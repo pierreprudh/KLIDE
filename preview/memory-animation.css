@@ -1,186 +1,75 @@
 * { box-sizing: border-box; }
-
-html,
-body,
-#root {
-  width: 100%;
-  min-width: 0;
-  min-height: 100%;
-  margin: 0;
-}
-
+html, body, #root { width: 100%; min-width: 0; min-height: 100%; margin: 0; }
 body {
-  --canvas: #f8f8f5;
-  --paper: #fff;
-  --paper-back: #f0f2ec;
-  --ink: #30372e;
-  --muted: #858d81;
-  --faint: #d9ded5;
-  --line: #bdc6b9;
-  --accent: #829576;
-  --accent-deep: #62765b;
-  --accent-wash: #edf1e9;
-  --signal: #bd8b49;
-  --signal-wash: #f4eddf;
-  --shadow: #45513f;
-  --glow: rgb(112 139 95 / .10);
-  background: var(--canvas);
-  color: var(--ink);
+  --paper: #f7f5f0;
+  --ink: #272822;
+  --quiet: #88877e;
+  --rule: #d9d6cc;
+  --accent: #a77542;
+  --sage: #78866b;
+  min-height: 100%; background: var(--paper); color: var(--ink);
+  font-family: ui-serif, Georgia, "Times New Roman", serif;
 }
-
-.memory-animation {
-  position: relative;
-  isolation: isolate;
-  min-height: 100svh;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  background: var(--canvas);
+.memory-stage { min-height: 100svh; display: grid; place-items: center; overflow: hidden; padding: 24px; }
+.memory-typography { display: block; width: min(620px, 100%); height: auto; max-height: 94svh; overflow: visible; }
+.folio-kicker, .folio-date, .draft-label, .margin-kicker, .page-source, .memory-label {
+  font: 500 10px ui-monospace, "SFMono-Regular", Menlo, monospace; letter-spacing: .13em;
 }
-.memory-animation::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 50% auto auto 50%;
-  width: min(78vw, 760px);
-  aspect-ratio: 1;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: radial-gradient(ellipse, var(--glow), transparent 68%);
-  pointer-events: none;
-}
-
-.memory-diagram {
-  display: block;
-  width: min(900px, 96vw);
-  max-height: 94svh;
-  height: auto;
-  overflow: visible;
-  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
-}
-.mobile-diagram { display: none; }
-
-.eyebrow,
-.card-label,
-.card-subtitle,
-.selected-caption,
-.memory-foot,
-.motion-caption {
-  font-family: inherit;
-  font-size: 9px;
-  font-weight: 500;
-  letter-spacing: .1em;
-}
-
-.eyebrow,
-.card-subtitle,
-.memory-foot,
-.motion-caption { fill: var(--muted); }
-.card-label { fill: var(--ink); font: 600 11px ui-sans-serif, system-ui, sans-serif; letter-spacing: -.015em; }
-.selected-caption { fill: var(--accent-deep); font-size: 7px; letter-spacing: .12em; }
-.lesson-name,
-.saved-name { fill: var(--ink); font: 500 9px ui-sans-serif, system-ui, sans-serif; }
-.lesson-detail,
-.saved-detail { fill: var(--muted); font: 8px ui-sans-serif, system-ui, sans-serif; }
-
-.conversation-paper,
-.foundation-sheet,
-.memory-front {
-  fill: var(--paper);
-  stroke: var(--faint);
-  stroke-width: 1;
-}
-.foundation-back,
-.memory-back { fill: var(--paper-back); stroke: var(--faint); stroke-width: 1; }
-.conversation-title { fill: var(--ink); font: 11px ui-sans-serif, system-ui, sans-serif; }
-.conversation-line { fill: none; stroke: var(--faint); stroke-width: 2; stroke-linecap: round; }
-.conversation-line.short { opacity: .75; }
-.provider-a { fill: #8d9b82; }
-.provider-b { fill: #c08d4b; }
-.provider-c { fill: #7189a4; }
-
-.flow-line {
-  fill: none;
-  stroke: var(--line);
-  stroke-width: 1.4;
-  stroke-dasharray: 2 6;
-  stroke-linecap: round;
-  animation: current 2.2s linear infinite;
-}
-.conversation-b .flow-line { animation-delay: -.8s; }
-.conversation-c .flow-line { animation-delay: -1.5s; }
-.signal { fill: var(--accent); }
-.signal-a { animation: signal-glow 1.8s ease-in-out infinite; }
-.signal-b { fill: var(--signal); animation: signal-glow 1.8s ease-in-out -0.6s infinite; }
-.signal-c { fill: #7189a4; animation: signal-glow 1.8s ease-in-out -1.1s infinite; }
-
-.foundation-rule,
-.memory-rule { stroke: var(--faint); stroke-width: 1; }
-.note-bullet { fill: #b8c0b4; }
-.note-line { fill: none; stroke: #cbd1c7; stroke-width: 2; stroke-linecap: round; }
-.selected-wash { fill: var(--accent-wash); stroke: #d8e0d1; stroke-width: .8; }
-.selected-bullet { fill: var(--accent); }
-.selected-line { fill: none; stroke: var(--accent-deep); stroke-width: 2; stroke-linecap: round; }
-.selected-line.faint { stroke: #a9b7a0; stroke-width: 1.5; }
-.note-selected { transform-box: fill-box; transform-origin: center; animation: selected-note 4.8s ease-in-out infinite; }
-
-.promotion-path {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.4;
-  stroke-dasharray: 3 6;
-  stroke-linecap: round;
-  opacity: .7;
-}
-.promotion-pulse { fill: var(--accent); }
-.pulse-two { fill: var(--signal); }
-
-.saved-wash { fill: var(--accent-wash); stroke: #dce4d5; stroke-width: .8; }
-.saved-check { fill: none; stroke: var(--accent-deep); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.saved-lesson { opacity: .9; animation: accepted 4.8s ease-in-out infinite; }
-.moving-paper { fill: var(--signal-wash); stroke: var(--signal); stroke-width: 1; }
-.moving-paper-title { fill: #8f6836; font: 500 6px ui-monospace, monospace; letter-spacing: .08em; }
-.moving-paper-dot { fill: var(--signal); }
-.memory-caption { fill: var(--accent-deep); }
-.motion-caption { font-size: 8px; letter-spacing: .16em; }
-
-@keyframes current { to { stroke-dashoffset: -16; } }
-@keyframes signal-glow { 50% { opacity: .35; transform: scale(.72); } }
-@keyframes selected-note { 0%, 12%, 80%, 100% { opacity: .72; } 24%, 68% { opacity: 1; } }
-@keyframes accepted { 0%, 66%, 100% { opacity: .9; } 76%, 92% { opacity: 1; } }
-
+.folio-kicker { fill: var(--ink); } .folio-date { fill: var(--quiet); font-size: 9px; }
+.folio-accent { fill: var(--accent); }
+.folio-rule, .page-rule, .memory-rule, .annotation-rule { stroke: var(--rule); stroke-width: 1; }
+.draft-page { animation: page-in 8s ease-in-out infinite; }
+.draft-label { fill: var(--accent); }
+.draft-label-text { fill: var(--quiet); }
+.draft-heading { fill: var(--ink); font-size: 33px; letter-spacing: -.035em; opacity: 0; animation: draft-in 8s ease-in-out infinite; }
+.draft-heading:nth-of-type(3) { animation-delay: .2s; }
+.type-caret { stroke: var(--accent); stroke-width: 1.5; opacity: 0; animation: caret 8s steps(2, end) infinite; }
+.second-label, .draft-copy { opacity: 0; animation: added-in 8s ease-in-out infinite; }
+.second-label { animation-delay: 1s; }
+.draft-copy { fill: var(--ink); font-size: 17px; }
+.draft-b { animation-delay: 1.2s; }
+.annotation-rule { stroke-dasharray: 1; stroke-dashoffset: 1; animation: rule-in 8s ease-in-out infinite; }
+.margin-note { opacity: 0; animation: note-in 8s ease-in-out infinite; }
+.annotation-bracket { fill: none; stroke: var(--sage); stroke-width: 1.5; stroke-linecap: round; }
+.margin-kicker { fill: var(--sage); font-size: 9px; }
+.margin-copy { fill: var(--quiet); font-size: 15px; }
+.page-source { fill: var(--quiet); font-size: 9px; }
+.provider-source { font-size: 8px; }
+.edit-stroke { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: edit 8s ease-in-out infinite; }
+.edit-tick { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; animation: edit-tick 8s ease-in-out infinite; }
+.edit-caption { fill: var(--accent); font: 500 8px ui-monospace, monospace; letter-spacing: .12em; opacity: 0; animation: edit-tick 8s ease-in-out infinite; }
+.proof-dot { fill: var(--sage); opacity: 0; animation: proof 8s ease-in-out infinite; }
+.memory-rule { stroke-dasharray: 1; stroke-dashoffset: 1; animation: memory-line-in 8s ease-in-out infinite; }
+.memory-label, .memory-statement, .memory-foot, .saved-check, .saved-ring { opacity: 0; animation: outcome 8s ease-in-out infinite; }
+.memory-label { fill: var(--sage); }
+.memory-statement { fill: var(--ink); font-size: 27px; letter-spacing: -.025em; }
+.memory-foot { fill: var(--quiet); font-size: 15px; }
+.saved-check { fill: none; stroke: var(--sage); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; animation-delay: .12s; }
+.saved-ring { fill: none; stroke: var(--sage); stroke-width: 1; animation-delay: .12s; }
+@keyframes page-in { 0%, 100% { opacity: 1; } }
+@keyframes draft-in { 0%, 5% { opacity: 0; transform: translateY(8px); } 13%, 44% { opacity: 1; transform: translateY(0); } 55%, 100% { opacity: .12; transform: translateY(-2px); } }
+@keyframes caret { 0%, 25% { opacity: 1; } 26%, 34% { opacity: 0; } 35%, 44% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes added-in { 0%, 22% { opacity: 0; transform: translateY(5px); } 31%, 55% { opacity: 1; transform: translateY(0); } 65%, 100% { opacity: .16; } }
+@keyframes rule-in { 0%, 33% { stroke-dashoffset: 1; } 42%, 60% { stroke-dashoffset: 0; } 70%, 100% { stroke-dashoffset: -1; } }
+@keyframes note-in { 0%, 33% { opacity: 0; transform: translateX(-5px); } 43%, 61% { opacity: 1; transform: translateX(0); } 70%, 100% { opacity: .15; } }
+@keyframes edit { 0%, 49% { stroke-dashoffset: 1; } 57%, 70% { stroke-dashoffset: 0; } 80%, 100% { stroke-dashoffset: -1; } }
+@keyframes edit-tick { 0%, 54% { opacity: 0; } 61%, 70% { opacity: 1; } 78%, 100% { opacity: 0; } }
+@keyframes proof { 0%, 66% { opacity: 0; transform: scale(.5); } 74%, 78% { opacity: 1; transform: scale(1.3); } 84%, 100% { opacity: 0; transform: scale(.5); } }
+@keyframes memory-line-in { 0%, 72% { stroke-dashoffset: 1; } 82%, 100% { stroke-dashoffset: 0; } }
+@keyframes outcome { 0%, 73% { opacity: 0; transform: translateY(7px); } 83%, 100% { opacity: 1; transform: translateY(0); } }
 @media (prefers-color-scheme: dark) {
-  body {
-    --canvas: #111411;
-    --paper: #191d18;
-    --paper-back: #20271e;
-    --ink: #e1e8dc;
-    --muted: #879181;
-    --faint: #30382e;
-    --line: #4c5945;
-    --accent: #a4b697;
-    --accent-deep: #b9c9ad;
-    --accent-wash: #293326;
-    --signal: #d2a362;
-    --signal-wash: #362d20;
-    --shadow: #000;
-    --glow: rgb(122 157 102 / .12);
-  }
+  body { --paper: #171814; --ink: #e7e3d9; --quiet: #9a978b; --rule: #403e35; --accent: #d0a36c; --sage: #a5b394; }
 }
-
 @media (prefers-reduced-motion: reduce) {
-  .memory-diagram animate,
-  .memory-diagram animateMotion,
-  .moving-lesson,
-  .signal,
-  .promotion-pulse { display: none; }
-  .flow-line,
-  .note-selected,
-  .saved-lesson { animation: none; }
-  .saved-lesson { opacity: 1; }
+  .draft-heading, .type-caret, .second-label, .draft-copy, .annotation-rule, .margin-note, .edit-stroke, .edit-tick, .edit-caption, .proof-dot, .memory-rule, .memory-label, .memory-statement, .memory-foot, .saved-check, .saved-ring { animation: none; opacity: 1; transform: none; stroke-dashoffset: 0; }
+  .type-caret, .edit-stroke, .edit-tick { display: none; }
+  .draft-heading { opacity: .5; }
 }
-
-@media (max-width: 600px) {
-  .memory-diagram:not(.mobile-diagram) { display: none; }
-  .mobile-diagram { display: block; width: min(430px, 94vw); max-height: 96svh; }
+@media (max-width: 540px) {
+  .memory-stage { padding: 18px; }
+  .memory-typography { max-height: 96svh; }
+  .draft-heading { font-size: 29px; }
+  .draft-copy { font-size: 15px; }
+  .memory-statement { font-size: 23px; }
+  .folio-kicker, .draft-label, .page-source, .memory-label { font-size: 8px; }
 }
