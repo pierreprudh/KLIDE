@@ -26,6 +26,7 @@ mod connector_pool;
 mod coordination_bridge;
 mod custom_cli;
 mod custom_providers;
+mod self_hosted_probe;
 mod delegate;
 mod documents;
 mod durable;
@@ -33,6 +34,7 @@ mod file_memo;
 mod gateway;
 mod git;
 mod local_servers;
+mod local_setup;
 mod mcp_client;
 pub mod mcp_server;
 mod memory;
@@ -1267,6 +1269,7 @@ pub fn run() {
             ai_model_pricing,
             custom_provider_list,
             custom_provider_upsert,
+            self_hosted_probe::custom_provider_probe,
             custom_provider_remove,
             custom_cli_list,
             custom_cli_upsert,
@@ -1284,6 +1287,7 @@ pub fn run() {
             local_servers::ai_local_server_start,
             local_servers::ai_local_server_stop,
             local_servers::ai_local_server_status,
+            local_setup::ai_local_setup_progress,
             local_servers::ollama_account_status,
             gateway::gateway_status,
             gateway::gateway_start,
