@@ -30,6 +30,42 @@ macOS and Windows, beyond the current x86_64 Linux host support.
   sleep/reboot recovery. The outstanding real Linux-host acceptance remains
   required too.
 
+## First-run setup — install a CLI where you select it, 2026-11-17
+
+Direction: a missing CLI used to end the story (dimmed row, docs link,
+terminal elsewhere). With `klide-box` unreachable for now, the local
+beginning got the work: selecting OpenCode or Claude Code installs it, and
+the Welcome screen sets up providers before the first message. Decisions:
+official installer scripts (not npm/brew); login runs in Klide's own
+terminal surface, not copy-paste; Claude Code + OpenCode only for now.
+
+- [x] `Delegate::install_command()` / `Delegate::login_args()` behind the
+  adapter seam; claude (`curl … claude.ai/install.sh | bash`, `claude`) and
+  opencode (`curl … opencode.ai/install`, `opencode auth login`) implement.
+  `cli_install` runs the vendor's installer in a PTY (login shell, output
+  streamed, stdin EOF like the updater path); `pty_login_spawn` runs the
+  CLI's interactive login in the native-PTY registry so the browser/OAuth
+  flow completes inside Klide. The same "Klide never invents an installer,
+  never runs one unasked" rule as updates.
+- [x] Picker wiring: a dimmed missing-CLI row in the AI panel menu and the
+  Focus hero opens the setup modal (choose → install → login → ready);
+  finishing selects the provider. Settings › CLI versions offers Install on
+  not-installed rows. `useMissingDelegateClis` re-probes on
+  `klide:clis-changed`.
+- [x] Welcome "Connect a model" card when no way in exists (no key, no
+  connected CLI, no local server, no self-hosted endpoint): subscription
+  install (the modal), inline API-key paste into the Keychain with a
+  cheapest-call verify, or open Settings › Local AI. Dismissible; never
+  blocks the project actions.
+- [x] Verification: 2,026 frontend tests (new: install-route picker rows,
+  the setup-needed decision, CliVersion wire), Rust install/login
+  declaration tests, sync-command and registration drift tests, typecheck.
+- [ ] Follow-ups: installed-app acceptance of a real install + login (the
+  automated tests cover the wiring, not a live `curl | bash`); Codex install
+  if wanted; recording that Klide performed an install (provenance for the
+  updater rule); the Remote machine's Claude Code install could reuse the
+  same modal over SSH once `klide-box` is reachable again.
+
 ## Conductor follow-up — product and business line, 2026-11-05
 
 Customer confirmed: solo developers and small teams bringing their own agent

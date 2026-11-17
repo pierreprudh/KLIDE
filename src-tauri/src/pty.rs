@@ -9,6 +9,7 @@
 //! vs custom-CLI command, Mission linkage, cwd rules — is assembled into a
 //! [`SpawnSpec`] by the Tauri-free [`crate::pty_spawn`] module.
 
+use crate::cli::resolve_command;
 use crate::delegate::{self, shell_quote};
 use crate::pty_client;
 // From `pty_wire`, not `pty_daemon`: the daemon module is `#![cfg(unix)]`, and
@@ -1005,6 +1006,96 @@ pub fn pty_write(state: State<PtyState>, id: String, data: String) -> Result<(),
             .write_all(data.as_bytes())
             .map_err(|e| e.to_string())?;
     }
+    Ok(())
+}
+
+/// Start one delegate CLI's interactive login (`claude`,
+/// `opencode auth login`) in the native-PTY registry under `id`, so the same
+/// `pty:data` / `pty_write` surface that drives a shell completes the CLI's
+/// own browser login inside Klide. Which command logs a CLI in is the
+/// adapter's answer ([`crate::delegate::Delegate::login_args`]); the binary
+/// resolves through the login-shell PATH with the install-path fallbacks, so
+/// a CLI the installer just put in `~/.local/bin` is found. Idempotent per id,
+/// like [`pty_spawn`]: adopting a login already running beats a second one.
+#[tauri::command]
+pub fn pty_login_spawn(
+    app: tauri::AppHandle,
+    state: State<PtyState>,
+    id: String,
+    provider: String,
+    rows: Option<u16>,
+    cols: Option<u16>,
+) -> Result<(), String> {
+    {
+        let shells = state.shells.lock().unwrap();
+        if shells.contains_key(&id) {
+            return Ok(());
+        }
+    }
+    let adapter =
+        delegate::lookup(&provider).ok_or_else(|| format!("\"{provider}\" is not a delegate CLI"))?;
+    let args = adapter
+        .login_args()
+        .ok_or_else(|| format!("{} has no login Klide can run", adapter.label()))?;
+    let path = resolve_command(adapter.binary())?;
+
+    let pair = native_pty_system()
+        .openpty(PtySize {
+            rows: rows.filter(|r| *r > 0).unwrap_or(30),
+            cols: cols.filter(|c| *c > 0).unwrap_or(100),
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|e| e.to_string())?;
+    let mut cmd = CommandBuilder::new(&path);
+    for arg in args {
+        cmd.arg(arg);
+    }
+    let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+    drop(pair.slave);
+
+    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    state.shells.lock().unwrap().insert(
+        id.clone(),
+        Shell {
+            writer,
+            master: pair.master,
+            cwd: None,
+        },
+    );
+
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        let mut framer = crate::pty_frame::Utf8Framer::new();
+        loop {
+            let (chunk, eof) = match reader.read(&mut buf) {
+                Ok(0) | Err(_) => (framer.finish(), true),
+                Ok(n) => (framer.push(&buf[..n]), false),
+            };
+            if chunk.is_empty() {
+                // Either the child is gone, or this read ended inside a
+                // character and the whole of it is still pending.
+                if eof {
+                    break;
+                }
+                continue;
+            }
+            let _ = app.emit(
+                "pty:data",
+                PtyChunk {
+                    id: id.clone(),
+                    chunk,
+                },
+            );
+        }
+        let _ = child.wait();
+        if let Some(state) = app.try_state::<PtyState>() {
+            state.shells.lock().unwrap().remove(&id);
+        }
+        let _ = app.emit("pty:exit", id);
+    });
+
     Ok(())
 }
 

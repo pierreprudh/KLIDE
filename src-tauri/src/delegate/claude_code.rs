@@ -440,6 +440,18 @@ impl Delegate for ClaudeCode {
         Some(&["update"])
     }
 
+    /// Anthropic's native installer — the same command `bootstrap.sh` runs on
+    /// a Remote machine and the machine facts suggest as their fix.
+    fn install_command(&self) -> Option<&'static str> {
+        Some("curl -fsSL https://claude.ai/install.sh | bash")
+    }
+
+    /// `claude` with no arguments starts the TUI and walks through login when
+    /// there is none — the one interactive path that always works.
+    fn login_args(&self) -> Option<&'static [&'static str]> {
+        Some(&[])
+    }
+
     fn release_package(&self) -> Option<&'static str> {
         Some("@anthropic-ai/claude-code")
     }

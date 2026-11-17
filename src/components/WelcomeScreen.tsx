@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import type { CSSProperties } from "react";
 import { FolderIcon, GitIcon, NewTaskIcon, SettingsIcon } from "../icons";
 import { PixelNature } from "./PixelNature";
+import { WelcomeModelSetup } from "./lazySurfaces";
 import { SETTINGS, useSetting } from "../settingsStore";
 
 type Props = {
@@ -118,6 +119,12 @@ export function WelcomeScreen({
           <div className="klide-welcome-rise" style={{ ...rise(60), marginTop: 30 }}>
             <h1 className="klide-welcome-title">Welcome back</h1>
           </div>
+
+          {/* First run: one quiet card asking how models get in — only when
+              nothing is set up yet. */}
+          <Suspense fallback={null}>
+            <WelcomeModelSetup />
+          </Suspense>
 
           {/* Actions — one clear primary, then quieter options; even 2×2 grid */}
           <div

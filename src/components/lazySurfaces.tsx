@@ -34,6 +34,17 @@ const DelegateConsoleImpl = lazy(() =>
   import("./ai/DelegateTerminal").then((m) => ({ default: m.DelegateConsole })),
 );
 
+// The CLI setup dialog and the Welcome setup card both embed xterm or probe
+// IPC on open, so they load the first time they render, never at first paint.
+// Exported as the lazy components themselves — the hosts that render them
+// wrap one `<Suspense fallback={null}>` and keep their state.
+export const CliSetupDialog = lazy(() =>
+  import("./cli/CliSetupModal").then((m) => ({ default: m.CliSetupModal })),
+);
+export const WelcomeModelSetup = lazy(() =>
+  import("./WelcomeSetup").then((m) => ({ default: m.WelcomeModelSetup })),
+);
+
 // Type-only: erased at build time, so this does not pull EditorArea back in.
 export type { EditorEmptyAction } from "./EditorArea";
 

@@ -157,6 +157,7 @@ Klide/
 │   ├── ipc/                     Typed Tauri command wire — one module per family, drift-tested
 │   │   ├── git.ts                 Every git_* / github_* / create_pr command + wire types
 │   │   ├── delegatePty.ts         Delegate PTY commands, events, reattach/replay handshake
+│   │   ├── cliLogin.ts           The CLI login PTY — one delegate's interactive login run in a terminal surface inside Klide
 │   │   ├── aiProviders.ts         Provider key status, model metadata, local-server start
 │   │   ├── delegates.ts           delegate_catalog — the adapters' facts over the wire (src/delegates.ts is the pinned mirror)
 │   │   ├── storage.ts             app_storage_* — the folders Klide writes for itself, measured
@@ -180,6 +181,7 @@ Klide/
 │   │   ├── design/              Design mode — DesignMode.tsx (canvas, inspector, comments, review bar) + designReview.ts (review → Kit task, page tokens → scales)
 │   │   ├── WorkspaceRail.tsx    The app's one sidebar — folder card, actions, conversations (Sections / Agent), one-line foot; shared by Focus + workbench
 │   │   ├── WhereItRuns.tsx      "Where it runs" — the logic behind Focus's InlineMenu over the start composer: This Mac or a Remote machine (Claude Code in tmux over SSH)
+│   │   ├── cli/CliSetupModal.tsx Install-and-login for a missing delegate CLI — the vendor's installer streamed in a dialog, then the CLI's own interactive login in an embedded terminal
 │   │   ├── ActivityHeatmap.tsx  52-week run activity grid
 │   │   ├── AiPanel.tsx          AI chat panel host + run interaction surface
 │   │   ├── AnchoredWorkbench.tsx Anchored layout shell — sidebar, tabs, editor, terminal, AI panels
@@ -232,6 +234,7 @@ Klide/
 │   │   ├── TodoStrip.tsx        Project-wide todo list strip
 │   │   ├── Tooltip.tsx          Portaled themed tooltip (replaces native title)
 │   │   ├── WelcomeScreen.tsx    Start/resume surface — recents, clone, new project
+│   │   ├── WelcomeSetup.tsx    The Welcome "Connect a model" card — only when no provider key, CLI login, local model or self-hosted endpoint exists
 │   │   ├── WorktreesModal.tsx   Worktree list — open-in-panel, merge, remove
 │   │   └── ai/                  Extracted AI panel modules
 │   │       ├── types.ts           Msg, QueuedTurn, stored Conversation
@@ -367,7 +370,7 @@ Klide/
     │       ├── mod.rs             Agent supervisor + run loop
     │       ├── run_host.rs        The one Run host door — placement (app vs ptyd), admission, spawn + backstop, card answers, the one "active" rule
     │       ├── daemon.rs          Background subscription chats — the Harness loop hosted in `klide ptyd`, survives app exit
-    │       ├── daemon_client.rs   App-side proxy to those runs — start, reconnect, replay the durable gap, route Stop/approvals
+    │       ├── daemon_client.rs          App-side proxy to those runs — start, reconnect, replay the durable gap, route Stop/approvals
     │       ├── stream_log.rs      Streamed output of a background turn — deltas merged per 150 ms, written without a disk wait
     │       ├── run_core.rs        Tauri-free turn prep — provider quirks, message assembly, compaction
     │       ├── routing.rs         The `auto` Provider → one concrete provider+model at run start (gate, rank, lock)

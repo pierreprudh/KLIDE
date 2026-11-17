@@ -2,6 +2,11 @@ import { useEffect, useState } from "react";
 import { DELEGATE_IDS } from "../delegates";
 import { readSubscriptionStatus } from "../ipc/aiProviders";
 
+/** Fired when an install or login may have changed which CLIs exist — the
+ * setup modal dispatches it so every picker dimming a missing CLI re-probes
+ * without waiting for a window focus. Same shape as the local-model event. */
+export const CLIS_CHANGED_EVENT = "klide:clis-changed";
+
 // Only a confirmed missing executable dims a row. Failed probes and a CLI
 // that is installed but signed out keep their normal appearance.
 export function useMissingDelegateClis(active = true, ids: readonly string[] = DELEGATE_IDS): ReadonlySet<string> {
@@ -23,9 +28,11 @@ export function useMissingDelegateClis(active = true, ids: readonly string[] = D
     };
     refresh();
     window.addEventListener("focus", refresh);
+    window.addEventListener(CLIS_CHANGED_EVENT, refresh);
     return () => {
       cancelled = true;
       window.removeEventListener("focus", refresh);
+      window.removeEventListener(CLIS_CHANGED_EVENT, refresh);
     };
   }, [active, key]);
   return missing;

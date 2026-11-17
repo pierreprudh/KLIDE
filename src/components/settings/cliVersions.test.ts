@@ -38,6 +38,7 @@ describe("afterUpdate", () => {
     raw: "omp/15.13.3",
     commandPath: "/usr/local/bin/omp",
     updateCommand: "omp update",
+    installCommand: null,
     detail: null,
     latest: "18.2.4",
     updateAvailable: true,

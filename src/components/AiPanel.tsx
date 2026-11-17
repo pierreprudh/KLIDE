@@ -10,6 +10,7 @@ import { SideQuestionResize } from "./ai/SideQuestionResize";
 import "./ai/sideQuestions.css";
 import { sideQuestionDirective, sideQuestionModel, sideQuestionContext } from "./ai/sideQuestions";
 import { useMissingDelegateClis } from "../hooks/useMissingDelegateClis";
+import { CliSetupDialog } from "./lazySurfaces";
 import { useRemoteRunConnection } from "./ai/useRemoteRunConnection";
 import { appendMissionReports } from "./ai/missionReports";
 import { MissionLibrary } from "./missionControl/MissionLibrary";
@@ -38,6 +39,7 @@ import {
   useReducer,
   useRef,
   useState,
+  Suspense,
   useSyncExternalStore,
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
@@ -1712,6 +1714,9 @@ export function AiPanel({
   // The menu plays a short leave animation after closing; closing clears the
   // position, so the last one is held for that window.
   const providerPresence = usePresence(providerOpen, 150);
+  // The picker's way in for a missing CLI: choosing a dimmed row opens the
+  // install-and-login modal instead of selecting a provider that can't run.
+  const [cliSetup, setCliSetup] = useState<string | null>(null);
   const lastProviderMenuPos = useRef(providerMenuPos);
   if (providerMenuPos) lastProviderMenuPos.current = providerMenuPos;
   const shownProviderMenuPos = providerMenuPos ?? (providerPresence.leaving ? lastProviderMenuPos.current : null);
@@ -4191,6 +4196,8 @@ This user request requires workspace inspection. Before answering, you MUST call
                   // No key Rust can resolve → the row can't run. Quiet it and
                   // (when the host wired Settings) send the click to API keys
                   // instead of selecting a provider that would fail on send.
+                  // A missing CLI routes to the install modal — the row can't
+                  // run yet, but it can become runnable without leaving Klide.
                   const keyless = keylessProviders.has(item.id);
                   const missingCli = missingDelegateClis.has(item.id);
                   const routesToSettings = keyless && !!onOpenSettingsSection;
@@ -4201,8 +4208,9 @@ This user request requires workspace inspection. Before answering, you MUST call
                     active: item.id === provider,
                     dimmed: keyless || missingCli,
                     leadout: routesToSettings,
-                    title: missingCli ? `${item.name} CLI is not installed` : keyless ? `${item.name} has no API key — open Settings` : undefined,
+                    title: missingCli ? `Install the ${item.name} CLI` : keyless ? `${item.name} has no API key — open Settings` : undefined,
                     onPick: () => {
+                      if (missingCli) { closeProviderMenu(); setCliSetup(item.id); return; }
                       if (routesToSettings) { closeProviderMenu(); onOpenSettingsSection?.("api"); return; }
                       selectProvider(item.id);
                     },
@@ -4222,6 +4230,15 @@ This user request requires workspace inspection. Before answering, you MUST call
     {designMounted && workspaceRoot && (
       <DesignMode workspaceRoot={workspaceRoot} open={designOpen} right={designRight} onClose={() => setDesignOpen(false)}
         onSend={(task) => { void send({ text: task, mode: goalOrPlan() }); }} />
+    )}
+    {cliSetup && (
+      <Suspense fallback={null}>
+        <CliSetupDialog
+          provider={cliSetup}
+          onClose={() => setCliSetup(null)}
+          onConnected={(id) => { setCliSetup(null); selectProvider(id as ProviderId); }}
+        />
+      </Suspense>
     )}
     {lightboxImage && createPortal(
       <div

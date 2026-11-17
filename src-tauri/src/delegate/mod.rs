@@ -602,6 +602,30 @@ pub trait Delegate: Sync {
         None
     }
 
+    // ── Install & login (the picker's way in) ───────────────────────────
+    //
+    // A missing CLI used to end the story: a dimmed row, a docs link, and a
+    // terminal somewhere else. These two say how the *first* run happens in
+    // Klide — the vendor's own installer for the binary, and the CLI's own
+    // interactive login to finish it. Both run only when the user asks, with
+    // the exact command shown first.
+
+    /// The CLI's own official installer, as one shell command the user could
+    /// have pasted. `None` means Klide knows no installer for this CLI and
+    /// must not invent one — the row keeps its docs link. The command runs
+    /// in a PTY with its output shown, never in the background.
+    fn install_command(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Arguments that make this CLI run its interactive login — what "Log in"
+    /// in Klide runs in a terminal surface, so the CLI's own browser/OAuth
+    /// flow completes in place. `None`: no in-app login, and Settings keeps
+    /// showing the copyable [`Delegate::login_commands`] instead.
+    fn login_args(&self) -> Option<&'static [&'static str]> {
+        None
+    }
+
     /// The CLI's version line, reduced to the number. Default: the first
     /// token that looks like one, which covers `2.1.274 (Claude Code)`,
     /// `codex-cli 0.154.0`, `1.18.31` and `omp/15.13.3` alike. An adapter

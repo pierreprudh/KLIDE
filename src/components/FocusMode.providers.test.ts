@@ -79,4 +79,24 @@ describe("Focus provider stack", () => {
     expect(row?.dimmed).toBeFalsy();
     expect(row?.resolve).toBeUndefined();
   });
+
+  it("routes a missing CLI to the install modal when the host offers one", () => {
+    const onInstallCli = vi.fn();
+    const options = buildProviderOptions([], new Set(), vi.fn(), "klide", new Set(["claude-code"]), onInstallCli);
+
+    const row = rowFor(options, "claude-code");
+    expect(row?.dimmed).toBeTruthy();
+    row?.resolve?.run();
+    expect(onInstallCli).toHaveBeenCalledWith("claude-code");
+  });
+
+  it("keeps a missing CLI a quiet row when no install door is wired", () => {
+    // A preview harness or an older host passes no installer — the row must
+    // not offer a button that does nothing.
+    const options = buildProviderOptions([], new Set(), vi.fn(), "klide", new Set(["opencode"]));
+
+    const row = rowFor(options, "opencode");
+    expect(row?.dimmed).toBeTruthy();
+    expect(row?.resolve).toBeUndefined();
+  });
 });

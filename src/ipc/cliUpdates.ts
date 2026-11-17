@@ -21,6 +21,9 @@ export type CliVersion = {
   commandPath: string | null;
   /** The updater Klide would run, spelled as you'd type it. `null` hides the action. */
   updateCommand: string | null;
+  /** The CLI's own installer, spelled as you'd type it — the Install action,
+   *  offered only while the CLI is missing. `null` hides it. */
+  installCommand: string | null;
   /** Why there is no version, when there is none. */
   detail: string | null;
   /** The newest published release — only after a check asked for it. */
@@ -65,4 +68,20 @@ export function runCliUpdate(
     if (event.kind === "output") onOutput(event.chunk);
   };
   return invoke<CliVersion>("cli_update", { provider, onEvent: channel });
+}
+
+/**
+ * Run one CLI's own official installer, streaming its terminal output as it
+ * arrives. Resolves with the row the install left behind. Like an update,
+ * only ever something the user asked for, with the command shown first.
+ */
+export function runCliInstall(
+  provider: string,
+  onOutput: (chunk: string) => void,
+): Promise<CliVersion> {
+  const channel = new Channel<CliUpdateEvent>();
+  channel.onmessage = (event) => {
+    if (event.kind === "output") onOutput(event.chunk);
+  };
+  return invoke<CliVersion>("cli_install", { provider, onEvent: channel });
 }

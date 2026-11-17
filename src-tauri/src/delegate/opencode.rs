@@ -419,6 +419,17 @@ impl Delegate for OpenCode {
         Some(&["upgrade"])
     }
 
+    /// OpenCode's official install script, exactly as its docs spell it.
+    fn install_command(&self) -> Option<&'static str> {
+        Some("curl -fsSL https://opencode.ai/install | bash")
+    }
+
+    /// `opencode auth login` stores a provider credential interactively; the
+    /// same flow the TUI's own `/connect` runs.
+    fn login_args(&self) -> Option<&'static [&'static str]> {
+        Some(&["auth", "login"])
+    }
+
     fn release_package(&self) -> Option<&'static str> {
         Some(if installed_v2() { "@opencode/cli" } else { "opencode-ai" })
     }

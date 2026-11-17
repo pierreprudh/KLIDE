@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   checkCliUpdates,
   cliVersions,
+  runCliInstall,
   runCliUpdate,
   type CliVersion,
 } from "../../ipc/cliUpdates";
@@ -78,7 +79,9 @@ function VersionLine({ row }: { row: CliVersion }) {
   );
 }
 
-function OutputStrip({ text }: { text: string }) {
+// Shared with the picker's setup modal — an installer's output belongs next
+// to whatever started it, in Settings or in a dialog.
+export function OutputStrip({ text }: { text: string }) {
   const ref = useRef<HTMLPreElement>(null);
   // Follow the tail the way a terminal does — an installer's interesting line
   // is always the last one.
@@ -118,6 +121,7 @@ function CliRow({
 }) {
   const [output, setOutput] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const title = delegateLabel(row.provider);
 
   async function update() {
@@ -143,6 +147,31 @@ function CliRow({
     }
   }
 
+  // The first run's other half: a missing CLI installs from its own official
+  // installer here too, not just from the picker — Settings is where someone
+  // looking at "not installed" already is.
+  async function install() {
+    if (installing || !row.installCommand) return;
+    setInstalling(true);
+    setOutput("");
+    try {
+      const next = await runCliInstall(row.provider, (chunk) =>
+        setOutput((current) => (current ?? "") + chunk),
+      );
+      onUpdated(next);
+      notify(
+        next.installed
+          ? `${title} installed${next.version ? ` (${next.version})` : ""}. Log in to use it.`
+          : `${title} install finished, but Klide still can't find ${next.binary}.`,
+        { tone: next.installed ? "success" : "error" },
+      );
+    } catch (e) {
+      notify(`${title} install failed: ${errMessage(e)}`, { tone: "error" });
+    } finally {
+      setInstalling(false);
+    }
+  }
+
   return (
     <>
       <div className="klide-settings-row">
@@ -164,6 +193,10 @@ function CliRow({
               : row.updateAvailable && row.latest
               ? `Update to ${row.latest}`
               : "Update"}
+          </LinkButton>
+        ) : !row.installed && row.installCommand ? (
+          <LinkButton onClick={() => void install()} disabled={installing}>
+            {installing ? "Installing…" : "Install"}
           </LinkButton>
         ) : null}
       </div>

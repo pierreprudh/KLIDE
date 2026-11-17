@@ -48,6 +48,10 @@ pub struct CliVersion {
     /// The updater Klide would run, written out as the user would type it.
     /// `None` hides the action entirely.
     pub update_command: Option<String>,
+    /// The CLI's own installer, written out as the user would type it — the
+    /// Install action, offered only while the CLI is missing. `None` hides
+    /// the action entirely.
+    pub install_command: Option<String>,
     /// Why there is no version, when there is none.
     pub detail: Option<String>,
     /// The newest published release, when a check asked for it. `None` on a
@@ -125,6 +129,7 @@ pub fn version_of(adapter: &'static dyn delegate::Delegate) -> CliVersion {
     let update_command = adapter
         .update_args()
         .map(|args| format!("{binary} {}", args.join(" ")));
+    let install_command = adapter.install_command().map(str::to_string);
 
     let path = match resolve_command(binary) {
         Ok(path) => path,
@@ -138,6 +143,9 @@ pub fn version_of(adapter: &'static dyn delegate::Delegate) -> CliVersion {
                 command_path: None,
                 // Nothing to update: there is no install to replace.
                 update_command: None,
+                // But there may be one to make: this is the row that offers
+                // the install in the first place.
+                install_command,
                 detail: Some(detail),
                 latest: None,
                 update_available: false,
@@ -172,6 +180,7 @@ pub fn version_of(adapter: &'static dyn delegate::Delegate) -> CliVersion {
         raw,
         command_path: Some(path),
         update_command,
+        install_command,
         detail,
         latest: None,
         update_available: false,
@@ -198,6 +207,7 @@ pub fn versions() -> Vec<CliVersion> {
                 raw: None,
                 command_path: None,
                 update_command: None,
+                install_command: adapter.install_command().map(str::to_string),
                 detail: Some("Version check crashed".to_string()),
                 latest: None,
                 update_available: false,
@@ -336,6 +346,7 @@ pub fn checked_versions() -> Vec<CliVersion> {
             raw: None,
             command_path: None,
             update_command: None,
+            install_command: adapter.install_command().map(str::to_string),
             detail: Some("Version check crashed".to_string()),
             latest: None,
             update_available: false,
@@ -437,6 +448,83 @@ pub async fn cli_update(
     blocking::run(move || run_update(adapter_for(&provider)?, on_event)).await
 }
 
+/// Run one delegate CLI's own installer in a real PTY, streaming its output
+/// to the caller, and answer with the version it left behind.
+///
+/// The two updater limits, read from the other side: nothing installs until
+/// the user asks (the exact command is shown first), and the command is the
+/// vendor's own installer, never one Klide composed — so an install Klide
+/// performed is one whose later replacement stays the CLI's own updater
+/// (`update_args`), never a Klide invention.
+fn run_install(
+    adapter: &'static dyn delegate::Delegate,
+    on_event: Channel<CliUpdateEvent>,
+) -> Result<CliVersion, String> {
+    let command = adapter
+        .install_command()
+        .ok_or_else(|| format!("Klide doesn't know an installer for {}", adapter.binary()))?;
+    // Already installed: an install that turns out unnecessary is a fact,
+    // not an error — answer with the row so the caller moves on to login.
+    if resolve_command(adapter.binary()).is_ok() {
+        return Ok(version_of(adapter));
+    }
+
+    // A login shell, so the installer sees the PATH the user's terminal has.
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+    let pair = native_pty_system()
+        .openpty(PtySize {
+            rows: 24,
+            cols: 100,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|e| e.to_string())?;
+    let mut cmd = CommandBuilder::new(&shell);
+    cmd.args(["-l", "-c", command]);
+    let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+    drop(pair.slave);
+
+    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    // Like the updater: an installer Klide can't answer must not sit on a
+    // prompt either, so stdin stays at EOF.
+    drop(pair.master);
+
+    let mut buf = [0u8; 4096];
+    let mut framer = crate::pty_frame::Utf8Framer::new();
+    loop {
+        let (chunk, eof) = match reader.read(&mut buf) {
+            Ok(0) | Err(_) => (framer.finish(), true),
+            Ok(n) => (framer.push(&buf[..n]), false),
+        };
+        if !chunk.is_empty() {
+            let _ = on_event.send(CliUpdateEvent::Output { chunk });
+        } else if eof {
+            break;
+        }
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+
+    let after = version_of(adapter);
+    if !status.success() {
+        return Err(format!("The installer exited with {}", status.exit_code()));
+    }
+    if !after.installed {
+        return Err(format!(
+            "The installer finished but {} is still not on PATH — its output above may say why",
+            adapter.binary()
+        ));
+    }
+    Ok(after)
+}
+
+#[tauri::command]
+pub async fn cli_install(
+    provider: String,
+    on_event: Channel<CliUpdateEvent>,
+) -> Result<CliVersion, String> {
+    blocking::run(move || run_install(adapter_for(&provider)?, on_event)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,6 +542,34 @@ mod tests {
                 adapter.id()
             );
         }
+    }
+
+    #[test]
+    fn the_two_installable_delegates_say_how() {
+        // Only CLIs whose official installer Klide verified may offer Install
+        // in the picker. A new one joins this list by declaring both halves —
+        // the installer for the binary and the interactive login to finish
+        // it — never by inventing either here.
+        for id in ["claude-code", "opencode"] {
+            let adapter = delegate::lookup(id).unwrap();
+            let command = adapter
+                .install_command()
+                .unwrap_or_else(|| panic!("{id} declares no installer"));
+            assert!(
+                command.starts_with("curl -fsSL https://"),
+                "{id}'s installer is not the vendor's own script"
+            );
+            assert!(
+                adapter.login_args().is_some(),
+                "{id} declares no in-app login"
+            );
+        }
+        // And nobody else quietly grew one.
+        let installable = delegate::ALL
+            .iter()
+            .filter(|d| d.install_command().is_some())
+            .count();
+        assert_eq!(installable, 2);
     }
 
     #[test]
@@ -566,6 +682,7 @@ mod tests {
             raw: None,
             command_path: None,
             update_command: None,
+            install_command: None,
             detail: Some("not installed".into()),
             latest: None,
             update_available: false,

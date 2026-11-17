@@ -21,6 +21,7 @@ import { sideQuestionDirective } from "./ai/sideQuestions";
 // surface. All of it collapses under prefers-reduced-motion.
 
 import {
+  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -29,6 +30,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { CliSetupDialog } from "./lazySurfaces";
 import {
   LOCAL_MODEL_CHANGED_EVENT,
   listProviderModels,
@@ -970,6 +972,7 @@ export function buildProviderOptions(
   onOpenKeySettings: () => void,
   llamaSetupMode: LlamaSetupMode = "klide",
   missingClis: ReadonlySet<string> = new Set(),
+  onInstallCli: ((provider: string) => void) | null = null,
 ): MenuOption[] {
   return providerGroupsWithCustom(custom).flatMap((group) => {
     // Delegate CLIs belong here too. They run on the subscription you already
@@ -985,16 +988,22 @@ export function buildProviderOptions(
       // through its own CLI login, so "no API key" is not a statement about it.
       const missingKey =
         keyless.has(item.id) && !isCustomProvider(item.id) && !isDelegateProvider(item.id);
+      // A missing CLI routes to the install modal when the host offers one —
+      // the row can't run yet, but it can become runnable without leaving
+      // Focus. Without a host, it stays a quiet dimmed row.
+      const missingCli = missingClis.has(item.id);
       return {
         label: item.name,
         value: item.id,
         icon: <ProviderLogo id={item.id} size={17} />,
-        dimmed: missingKey || missingClis.has(item.id),
+        dimmed: missingKey || missingCli,
         // No caption: the quieted row plus its ↗ already say "not set up, and
         // here's the way out". A sentence under every hosted provider would
         // turn a glance into a read.
         resolve: missingKey
           ? { title: `${item.name} has no API key — open Settings`, run: onOpenKeySettings }
+          : missingCli && onInstallCli
+          ? { title: `Install the ${item.name} CLI`, run: () => onInstallCli(item.id) }
           : undefined,
       };
     });
@@ -1615,9 +1624,12 @@ export function FocusComposer({
   const customProviders = useCustomProviders();
   const llamaSetupMode = useLlamaSetupMode();
   const missingDelegateClis = useMissingDelegateClis();
+  // The picker's install door: a missing CLI opens the setup modal instead of
+  // a dead end. `onConnected` lands the hero on the CLI once it's logged in.
+  const [cliSetup, setCliSetup] = useState<string | null>(null);
   const [addMachineOpen, setAddMachineOpen] = useState(false);
   const providerMenuOptions = useMemo(
-    () => buildProviderOptions(customProviders, keylessProviders, () => onOpenSettingsSection("api"), llamaSetupMode, missingDelegateClis),
+    () => buildProviderOptions(customProviders, keylessProviders, () => onOpenSettingsSection("api"), llamaSetupMode, missingDelegateClis, (id) => setCliSetup(id)),
     [customProviders, keylessProviders, onOpenSettingsSection, llamaSetupMode, missingDelegateClis],
   );
 
@@ -1973,6 +1985,15 @@ export function FocusComposer({
   return (
     <div className="klide-focus-composer-dock">
       {addMachineOpen && <AddMachineDialog workspaceRoot={workspaceRoot} onClose={() => setAddMachineOpen(false)} />}
+      {cliSetup && (
+        <Suspense fallback={null}>
+          <CliSetupDialog
+            provider={cliSetup}
+            onClose={() => setCliSetup(null)}
+            onConnected={(id) => { setCliSetup(null); onProviderChange(id as ProviderId); }}
+          />
+        </Suspense>
+      )}
       {((branch && onPingGit) || artifactOutput || whereItRuns) && (
         // The chosen output stands beside the branch tab, not inside it: the
         // tab carries the one git fact, the output is this turn's own. Where
