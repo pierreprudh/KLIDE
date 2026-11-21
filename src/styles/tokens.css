@@ -5383,9 +5383,12 @@ button:focus-visible .menu-leadout {
   color: var(--fg-strong);
 }
 
+/* The project name steps back so the Klide mark leads the card. */
 .klide-rail-folder-name {
   flex: 1;
   min-width: 0;
+  font-size: 12px;
+  color: var(--fg-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6976,6 +6979,7 @@ input.klide-rail-search:focus-visible {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
+  cursor: pointer;
   transform: translateY(0) scale(1);
   border-radius: 18px;
   transition:
