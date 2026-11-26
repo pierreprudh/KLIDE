@@ -10,7 +10,7 @@ name: Native host binaries
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'codex/remote-helper/**']
   pull_request:
     paths:
       # The host: PTY daemon and wire, Remote machines, the run host, and
@@ -18,6 +18,8 @@ on:
       - 'src-tauri/src/pty*.rs'
       - 'src-tauri/src/remote_platform.rs'
       - 'src-tauri/src/machine*.rs'
+      - 'src-tauri/src/providers.rs'
+      - 'src-tauri/src/delegate/chat.rs'
       - 'src-tauri/src/machine_setup/**'
       - 'src-tauri/src/process_lock.rs'
       - 'src-tauri/src/windows_detach.rs'
@@ -48,11 +50,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # main publishes all four. A PR checks three: Intel macOS runs the
+        # main publishes all five. A PR checks four: Intel macOS runs the
         # same code as Apple Silicon and would take a second macOS runner.
         include: >-
-          ${{ fromJSON(format('[{0}{1}]',
+          ${{ fromJSON(startsWith(github.ref, 'refs/heads/codex/remote-helper/') && '[{"runner":"ubuntu-24.04","asset":"klide-linux-x86_64"},{"runner":"ubuntu-24.04-arm","asset":"klide-linux-aarch64"},{"runner":"macos-15","asset":"klide-macos-aarch64"}]' || format('[{0}{1}]',
             '{"runner":"ubuntu-24.04","asset":"klide-linux-x86_64"},
+             {"runner":"ubuntu-24.04-arm","asset":"klide-linux-aarch64"},
              {"runner":"macos-15","asset":"klide-macos-aarch64"},
              {"runner":"windows-2025","asset":"klide-windows-x86_64.exe"}',
             github.event_name != 'pull_request' && ',{"runner":"macos-15-intel","asset":"klide-macos-x86_64"}' || '')) }}
@@ -72,6 +75,9 @@ jobs:
           workspaces: src-tauri
           key: native-host-${{ env.PROFILE }}
           cache-on-failure: true
+      - name: Unprivileged machine preparation
+        if: runner.os != 'Windows'
+        run: python3 tests/remote-prepare-smoke.py
       - name: Tauri system packages
         timeout-minutes: 20
         if: runner.os == 'Linux'

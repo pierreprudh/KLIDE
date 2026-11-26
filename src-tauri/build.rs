@@ -28,5 +28,36 @@ fn main() {
         println!("cargo:rustc-env=TAURI_CONFIG={compact}");
         println!("cargo:rerun-if-changed=tauri.design-parity.conf.json");
     }
+    #[cfg(target_os = "macos")]
+    notification_helper();
     tauri_build::build()
+}
+
+/// Compile the Swift notification helper (`resources/notifications.swift`).
+/// The binary is embedded with `include_bytes!` and turned into a small app
+/// bundle at runtime (`agent/mac_notifications.rs`), so macOS asks permission
+/// and shows the notification under Klide's name and icon.
+#[cfg(target_os = "macos")]
+fn notification_helper() {
+    const SOURCE: &str = "resources/notifications.swift";
+    println!("cargo:rerun-if-changed={SOURCE}");
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("klide-notifier");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        std::fs::write(&out, b"").unwrap();
+        return;
+    }
+    let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "aarch64" => "arm64",
+        other => other,
+    }
+    .to_owned();
+    // An explicit floor: the SDK's own default is the build machine's macOS,
+    // which an older Mac refuses to launch.
+    let status = std::process::Command::new("xcrun")
+        .args(["swiftc", "-O", "-target", &format!("{arch}-apple-macos13.0"), "-o"])
+        .arg(&out)
+        .arg(SOURCE)
+        .status()
+        .expect("xcrun swiftc (Xcode Command Line Tools) builds the notification helper");
+    assert!(status.success(), "compiling {SOURCE} failed");
 }

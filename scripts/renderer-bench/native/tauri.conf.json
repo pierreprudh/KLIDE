@@ -1,0 +1,8 @@
+{
+  "productName": "Klide Renderer Benchmark",
+  "version": "0.1.0",
+  "identifier": "com.pierre.klide.renderer-benchmark",
+  "build": { "frontendDist": "http://127.0.0.1:1477" },
+  "app": { "windows": [], "security": { "capabilities": [] } },
+  "bundle": { "active": false, "icon": ["../../../src-tauri/icons/icon.png"] }
+}

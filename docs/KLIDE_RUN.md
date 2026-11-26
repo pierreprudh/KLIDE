@@ -42,11 +42,29 @@ klide run [options] - < task.md        # task from stdin
 | `--cwd <dir>` | current dir | The Workspace |
 | `--format text\|json` | `text` | `text`: the answer on stdout, one dim line per Tool on stderr. `json`: one `AgentEvent` per line on stdout |
 | `--max-turns <n>` | 50 | Tool-turn cap |
+| `--timeout-secs <n>` | unlimited | Opt-in monotonic deadline across model calls and tools; unfinished runs emit `run_deadline` and exit 1 |
+| `--finalization-reserve-secs <n>` | 60 with a deadline | Stop starting tools and request the final answer; capped at half the total time |
+| `--command-timeout-secs <n>` | 180 | Bound foreground commands, post-edit checks and goal checks; also capped by remaining work time |
+| `--max-output-tokens <n>` | provider default | Reply-token cap, including reasoning for local Ollama models |
+| `--reasoning auto\|on\|off` | auto | Ollama thinking preference; on/off is boolean, not a separate reasoning-token budget |
+| `--context-window <n>` | model default | Local context ceiling |
 | `--runs-dir <dir>` | a temp dir, deleted at exit | Keep the Transcript (e.g. to upload as a CI artifact) |
 
 Exit codes: `0` finished, `1` the Run failed, `2` usage error, `3` no key
 for the chosen Provider (names the variable), `130` interrupted (Ctrl-C
 stops the Run cleanly).
+
+The deadline starts when the native run loop starts. A time update is supplied
+before each ordinary model turn. Runtime updates append as user-role metadata:
+late system messages invalidate the cached conversation prefix on the tested
+Ollama/Qwen path. Reasoning resamples remain under the explicit output-token cap,
+including limits below the retry's usual 512-token floor. Once the answer reserve begins, KIT withholds
+tools and refuses newly proposed calls, including later calls from the same batch.
+A check may time out while leaving the run enough time to inspect its result.
+The hard deadline drops pending model work, cancels token-aware work, and kills
+run-owned shells. It is reported as an error, never a successful completion.
+These controls are opt-in and do not alter ordinary app defaults. A slow model
+call may still consume the reserve; the hard deadline remains the final bound.
 
 ## Behaviour
 

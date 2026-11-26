@@ -136,6 +136,16 @@ pub struct StartRunRequest {
     /// harness default (180s); a hang guard, not a task limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command_timeout_secs: Option<u64>,
+    /// Optional wall-clock budget, including provider calls and tools. No limit by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_timeout_secs: Option<u64>,
+    /// Stop starting work this many seconds before the deadline (default 60,
+    /// capped at half the total budget). Only applies with run_timeout_secs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finalization_reserve_secs: Option<u64>,
+    /// Native monotonic clock; never trust or persist a renderer-supplied clock.
+    #[serde(skip)]
+    pub(crate) execution_budget: Option<super::budget::ExecutionBudget>,
     /// Optional project verification command to run after an accepted edit.
     /// User-configured in Settings → Harness; the edit stays applied, and a
     /// failing check is returned to the model as a not-ok tool result.
@@ -600,6 +610,8 @@ pub mod error_code {
     pub const PROVIDER_UNAVAILABLE: &str = "provider_unavailable";
     pub const CONTEXT_WINDOW_EXCEEDED: &str = "context_window_exceeded";
     pub const STEERING_GAVE_UP: &str = "steering_gave_up";
+    /// An opt-in wall-clock deadline stopped unfinished work.
+    pub const RUN_DEADLINE: &str = "run_deadline";
     /// The loop left without settling — a failed Transcript write, a panic —
     /// and its host wrote this one terminal line in its place.
     pub const RUN_HOST_FAILED: &str = "run_host_failed";
@@ -610,7 +622,7 @@ pub mod error_code {
     /// The set the drift test compares against the frontend mirror. Nothing in
     /// the running app iterates it — it exists so the contract has one home.
     #[allow(dead_code)]
-    pub const ALL: [&str; 8] = [
+    pub const ALL: [&str; 9] = [
         ABORTED,
         MAX_TURNS,
         GOAL_CHECK_FAILED,
@@ -618,6 +630,7 @@ pub mod error_code {
         CONTEXT_WINDOW_EXCEEDED,
         STEERING_GAVE_UP,
         RUN_HOST_FAILED,
+        RUN_DEADLINE,
         RUN_HOST_DISCONNECTED,
     ];
 }

@@ -1,0 +1,446 @@
+{
+  "checked_at": "2026-11-25T17:12:00+01:00",
+  "scope": "Readiness inventories, isolated setup and one completed local pilot; no production service configuration changed.",
+  "dev_mini": {
+    "ssh": "ontraak@100.95.229.40",
+    "reachable": true,
+    "chip": "Apple M4",
+    "logical_cpus": 10,
+    "ram_gib": 24,
+    "disk_available_gib_approx": 269,
+    "swap_used_mib_approx": 2304,
+    "docker": {
+      "ServerVersion": "29.3.1",
+      "OSType": "linux",
+      "Architecture": "aarch64",
+      "NCPU": 10,
+      "MemTotal": 15693168640,
+      "ContainersRunning": 28,
+      "Images": 111
+    },
+    "orbstack": "installed, stopped; left unchanged",
+    "load": "17:12  up 4 days,  4:29, 6 users, load averages: 3.89 3.88 4.01",
+    "ollama": "running on host loopback port 11434; no models loaded at check",
+    "models": [
+      {
+        "name": "bge-m3:latest",
+        "model": "bge-m3:latest",
+        "size": 1157672605,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "bert",
+          "families": [
+            "bert"
+          ],
+          "parameter_size": "566.70M",
+          "quantization_level": "F16",
+          "context_length": 8192,
+          "embedding_length": 1024,
+          "runner": "ggml"
+        }
+      },
+      {
+        "name": "llama3.2:latest",
+        "model": "llama3.2:latest",
+        "size": 2019393189,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "llama",
+          "families": [
+            "llama"
+          ],
+          "parameter_size": "3.2B",
+          "quantization_level": "Q4_K_M",
+          "context_length": 131072,
+          "embedding_length": 3072,
+          "runner": "ggml"
+        }
+      },
+      {
+        "name": "hf.co/LiquidAI/LFM2.5-8B-A1B-GGUF:Q8_0",
+        "model": "hf.co/LiquidAI/LFM2.5-8B-A1B-GGUF:Q8_0",
+        "size": 9010207232,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "lfm2moe",
+          "families": [
+            "lfm2moe"
+          ],
+          "parameter_size": "8.47B",
+          "quantization_level": "Q8_0",
+          "context_length": 128000,
+          "embedding_length": 2048,
+          "runner": "ggml"
+        }
+      },
+      {
+        "name": "glm-ocr:latest",
+        "model": "glm-ocr:latest",
+        "size": 2219299168,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "glmocr",
+          "families": [
+            "glmocr"
+          ],
+          "parameter_size": "1.1B",
+          "quantization_level": "F16",
+          "context_length": 131072,
+          "embedding_length": 1536,
+          "runner": "ggml"
+        }
+      },
+      {
+        "name": "gemma4:26b",
+        "model": "gemma4:26b",
+        "size": 17987581215,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "gemma4",
+          "families": [
+            "gemma4"
+          ],
+          "parameter_size": "25.8B",
+          "quantization_level": "Q4_K_M",
+          "context_length": 262144,
+          "embedding_length": 2816,
+          "runner": "ggml"
+        }
+      },
+      {
+        "name": "mistral:7b",
+        "model": "mistral:7b",
+        "size": 4372824384,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "llama",
+          "families": [
+            "llama"
+          ],
+          "parameter_size": "7.2B",
+          "quantization_level": "Q4_K_M",
+          "context_length": 32768,
+          "embedding_length": 4096,
+          "runner": "ggml"
+        }
+      },
+      {
+        "name": "qwen3.5:9b",
+        "model": "qwen3.5:9b",
+        "size": 6594474711,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "qwen35",
+          "families": [
+            "qwen35"
+          ],
+          "parameter_size": "9.7B",
+          "quantization_level": "Q4_K_M",
+          "context_length": 262144,
+          "embedding_length": 4096,
+          "runner": "ggml"
+        }
+      }
+    ],
+    "tool_capable_candidates": [
+      "qwen3.5:9b",
+      "hf.co/LiquidAI/LFM2.5-8B-A1B-GGUF:Q8_0",
+      "llama3.2:latest"
+    ],
+    "contention": "28 existing containers; one backend sampled at 308.54% CPU. No services stopped.",
+    "harbor_installed": false,
+    "installed_kit_has_run_subcommand": false,
+    "recommendation": "Provisional host for one sequential pilot with a small local model; not yet benchmark-ready."
+  },
+  "prod_mini": {
+    "ssh": "ontraak-prod",
+    "resolved_user": "ontraakprod",
+    "resolved_host": "100.114.165.110",
+    "identity_file": "~/.ssh/github_deploy",
+    "reachable": true,
+    "ssh_authenticated": true,
+    "chip": "Apple M4 Pro",
+    "logical_cpus": 14,
+    "ram_gib": 48,
+    "disk_available_gib_approx": 118,
+    "docker": {
+      "ServerVersion": "29.5.2",
+      "OSType": "linux",
+      "Architecture": "aarch64",
+      "NCPU": 14,
+      "MemTotal": 16747470848,
+      "ContainersRunning": 22,
+      "Images": 53
+    },
+    "load": "17:25  up 4 days,  4:42, 4 users, load averages: 1.22 1.43 1.44",
+    "swap_used_mib_at_check": 8224.94,
+    "memory_pressure_free_percentage_at_check": 89,
+    "ollama": "Host loopback port 11434 reachable; no models loaded at check",
+    "models": [
+      {
+        "name": "ontraak/lfm3-1.7b-mlx:128k",
+        "model": "ontraak/lfm3-1.7b-mlx:128k",
+        "size": 3475558265,
+        "details": {
+          "parent_model": "",
+          "format": "safetensors",
+          "family": "",
+          "families": null,
+          "parameter_size": "",
+          "quantization_level": "BF16",
+          "runner": "mlx"
+        }
+      },
+      {
+        "name": "lfm3:1.7b-mlx-bf16",
+        "model": "lfm3:1.7b-mlx-bf16",
+        "size": 3475558248,
+        "details": {
+          "parent_model": "",
+          "format": "safetensors",
+          "family": "",
+          "families": null,
+          "parameter_size": "",
+          "quantization_level": "BF16",
+          "runner": "mlx"
+        }
+      },
+      {
+        "name": "ontraak/qwen3.8-27b-mlx:128k",
+        "model": "ontraak/qwen3.8-27b-mlx:128k",
+        "size": 18174721839,
+        "details": {
+          "parent_model": "",
+          "format": "safetensors",
+          "family": "",
+          "families": null,
+          "parameter_size": "",
+          "quantization_level": "nvfp4",
+          "runner": "mlx"
+        }
+      },
+      {
+        "name": "ontraak/lfm2.5-8b-a1b:128k",
+        "model": "ontraak/lfm2.5-8b-a1b:128k",
+        "size": 16947271665,
+        "details": {
+          "parent_model": "hf.co/LiquidAI/LFM2.5-8B-A1B-GGUF:BF16",
+          "format": "gguf",
+          "family": "lfm2moe",
+          "families": [
+            "lfm2moe"
+          ],
+          "parameter_size": "8.47B",
+          "quantization_level": "BF16",
+          "context_length": 128000,
+          "embedding_length": 2048,
+          "runner": "ggml"
+        }
+      },
+      {
+        "name": "qwen3.8:27b-mlx",
+        "model": "qwen3.8:27b-mlx",
+        "size": 18174721847,
+        "details": {
+          "parent_model": "",
+          "format": "safetensors",
+          "family": "",
+          "families": null,
+          "parameter_size": "",
+          "quantization_level": "nvfp4",
+          "runner": "mlx"
+        }
+      },
+      {
+        "name": "klide-8b:latest",
+        "model": "klide-8b:latest",
+        "size": 9010207043,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "lfm2moe",
+          "families": [
+            "lfm2moe"
+          ],
+          "parameter_size": "8.5B",
+          "quantization_level": "Q8_0",
+          "context_length": 128000,
+          "embedding_length": 2048,
+          "runner": "ggml"
+        }
+      },
+      {
+        "name": "bge-m3:latest",
+        "model": "bge-m3:latest",
+        "size": 1157672605,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "bert",
+          "families": [
+            "bert"
+          ],
+          "parameter_size": "566.70M",
+          "quantization_level": "F16",
+          "context_length": 8192,
+          "embedding_length": 1024,
+          "runner": "ggml"
+        }
+      },
+      {
+        "name": "pierreprudh/gemma4-12b-mtp:latest",
+        "model": "pierreprudh/gemma4-12b-mtp:latest",
+        "size": 7577893221,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "gemma4",
+          "families": [
+            "gemma4"
+          ],
+          "parameter_size": "11.9B",
+          "quantization_level": "Q4_0",
+          "context_length": 262144,
+          "embedding_length": 3840,
+          "runner": "ggml"
+        }
+      },
+      {
+        "name": "glm-ocr:latest",
+        "model": "glm-ocr:latest",
+        "size": 2219299168,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "glmocr",
+          "families": [
+            "glmocr"
+          ],
+          "parameter_size": "1.1B",
+          "quantization_level": "F16",
+          "context_length": 131072,
+          "embedding_length": 1536,
+          "runner": "ggml"
+        }
+      },
+      {
+        "name": "hf.co/LiquidAI/LFM2.5-8B-A1B-GGUF:BF16",
+        "model": "hf.co/LiquidAI/LFM2.5-8B-A1B-GGUF:BF16",
+        "size": 16947272192,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "lfm2moe",
+          "families": [
+            "lfm2moe"
+          ],
+          "parameter_size": "8.47B",
+          "quantization_level": "BF16",
+          "context_length": 128000,
+          "embedding_length": 2048,
+          "runner": "ggml"
+        }
+      },
+      {
+        "name": "gpt-oss:20b",
+        "model": "gpt-oss:20b",
+        "size": 13793441244,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "gptoss",
+          "families": [
+            "gptoss"
+          ],
+          "parameter_size": "20.9B",
+          "quantization_level": "MXFP4",
+          "context_length": 131072,
+          "embedding_length": 2880,
+          "runner": "ggml"
+        }
+      }
+    ],
+    "selected_local_model": "ontraak/qwen3.8-27b-mlx:128k",
+    "model_format": "safetensors / MLX / nvfp4",
+    "model_capabilities": [
+      "completion",
+      "vision",
+      "tools",
+      "thinking"
+    ],
+    "model_configured_num_ctx": 131072,
+    "recommendation": "Preferred host: more RAM, stronger CPU, substantially lower observed load than dev mini."
+  },
+  "pilot_image": {
+    "name": "alexgshaw/git-multibranch:20251031",
+    "os": "linux",
+    "architecture": "amd64",
+    "digest": "sha256:5bc449921c138295f6ddd8dca2977319fee2ce523811dbe56cec4ca663385fb5",
+    "cpu_limit": 1,
+    "ram_gib": 2,
+    "storage_gib": 10,
+    "agent_timeout_seconds": 900,
+    "emulation_on_dev_mini": "required; execution not yet tested"
+  },
+  "remaining_setup": [
+    "Review the timeout and first local pilot before running the other nine tasks or paid cloud trials.",
+    "Match benchmark/model/context/budgets for a separate Terminus-2 baseline run."
+  ],
+  "comparison_plan": {
+    "order": [
+      "local models",
+      "cloud open-weight models",
+      "proprietary models"
+    ],
+    "local_start_candidate": "ontraak/qwen3.8-27b-mlx:128k on prod, MLX nvfp4",
+    "harnesses": [
+      "KIT",
+      "Terminus-2",
+      "Hermes as an optional additional comparison"
+    ],
+    "controls": [
+      "same exact task revision and verifier",
+      "same model weights/provider when comparing harnesses",
+      "same task CPU/RAM/time limits",
+      "fresh independent trials, no cross-trial memory",
+      "record effective context, quantization and reasoning settings",
+      "record harness versions and native prompts/tools; native prompts may differ between harnesses"
+    ],
+    "metrics": [
+      "verifier pass/fail",
+      "infrastructure errors separate from task failures",
+      "elapsed time",
+      "tokens including cached tokens when reported",
+      "provider charges versus estimated cost labelled separately",
+      "local throughput and host contention"
+    ],
+    "published_baselines": "Reference only until dataset version, task coverage, attempts, model and limits match. A 1- or 10-task pilot is not a full-suite score.",
+    "version_decision": "Existing pilot is pinned to TB 2.0. Select TB 2.1 for a new formal campaign if matching its published baselines; never pool the two.",
+    "next_gate": "Review the completed local pilot: verifier reward 1, agent timeout, model API charge $0."
+  },
+  "sources": [
+    "https://docs.docker.com/desktop/features/networking/networking-how-tos/",
+    "https://docs.harborframework.com/agents/custom-agents",
+    "https://www.tbench.ai/news/terminal-bench-2-1"
+  ],
+  "completed_setup": [
+    "Resolved working prod SSH alias supplied by user. Did not read the admin password.",
+    "Installed Harbor 0.27.0 in ~/kit-terminal-bench-pilot/.venv on prod.",
+    "Added local Ollama support with a loopback relay inside the disposable task container.",
+    "Added macOS Docker host support and an explicit amd64 container platform.",
+    "Verified linux/amd64 task container executes as x86_64 on prod.",
+    "Verified container can read host Ollama model metadata through host.docker.internal without inference.",
+    "11 local adapter tests pass.",
+    "Pinned KIT Linux binary runs inside task image.",
+    "Reference verifier reward 1, with missing-tmux reference-script exception retained.",
+    "One local KIT attempt graded reward 1 but timed out after 900 seconds; see pilot-result-2026-11-25.json.",
+    "Pilot container removed; 22 pre-existing containers remain running."
+  ]
+}

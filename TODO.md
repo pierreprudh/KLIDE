@@ -60,10 +60,18 @@ must pass before merge; physical-machine acceptance remains separate.
   not be mistaken for the merged build.
 - [ ] Finish desktop distribution: signed/notarized Mac app and signed
   Windows installer. Helper binaries are separate from desktop installers.
+- [x] Dev mini client-disconnect survival (2026-11-25): real Claude Code
+  launched through the native SSH Run host; client Mac closed after the first
+  heartbeat; all 21 heartbeats completed over 10 minutes 16 seconds, with
+  successive commands continuing while disconnected. Fresh SSH recovered the
+  completed transcript and `done` result. Evidence and scope:
+  [Remote machines](docs/REMOTE_MACHINES.md#dev-mini-disconnect-survival--passed-2026-11-25).
 - [ ] Clean physical-machine acceptance: install → sign in → launch a real
   task → turn off the client → reconnect and replay/live stream → Stop;
   verify active-upgrade refusal and host sleep/reboot behavior. Real Linux
-  `klide-box` acceptance remains open too.
+  `klide-box` acceptance remains open too (SSH timed out again 2026-11-25).
+  The dev mini pass above covers native-host disconnect survival and completed
+  replay, not the full desktop UI flow, live stream reconnection or Stop.
 - [ ] Add native Windows ARM64 and Linux ARM64 helper builds after acceptance.
 - [x] Accept repository-only access on the shared Mac mini: disconnect the
   earlier personal login, reuse the read-only repo key, clone into a named
@@ -446,8 +454,10 @@ time, workspace trust first (every competitor has closed it).
   live streaming/reconnection, controls and isolated conversation worktrees.
   Settings installs a source-matched CI host and refuses active upgrades;
   Remote changes reads the remote diff. Controlled-process and browser
-  acceptance passed. Real Linux/Mac-disconnection acceptance is still pending
-  because `klide-box` timed out. Remote Merge/Discard and individual artifact
+  acceptance passed. Real Claude client-disconnect survival and completed-result
+  replay passed on dev mini on 2026-11-25. Linux VPS acceptance remains pending
+  because `klide-box` timed out again; desktop/live-control and host sleep/reboot
+  checks remain open. Remote Merge/Discard and individual artifact
   opening remain follow-ups; the complete VPS item stays open.
 - [ ] Extend the unified launch readiness item above with minimal remote
   checks in the VPS slice, reusing `launch_readiness::Readiness` as the

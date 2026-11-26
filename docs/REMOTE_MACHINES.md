@@ -1,9 +1,10 @@
 # Remote machines
 
-Design note, started 2026-11-03, updated 2026-11-18. Native remote
+Design note, started 2026-11-03, updated 2026-11-25. Native remote
 conversations now launch through the SSH Run host, stream into Klide, replay
 missed activity and reconnect after a network interruption. The implementation
-has controlled-process and browser acceptance; live Linux acceptance on
+has controlled-process and browser acceptance, plus a real Claude disconnect
+survival pass on dev mini (2026-11-25); live Linux acceptance on
 `klide-box` remains pending because SSH timed out. Terms in **bold** are defined
 in `CONTEXT.md`.
 
@@ -114,9 +115,10 @@ release task; these are SSH helpers, not desktop installers.
 Keep the destination awake. SSH disconnects do not stop a task; remote sleep
 pauses progress, and a reboot or host crash interrupts execution. Transcripts
 remain available for replay, but interrupted tasks do not restart themselves.
-The Run host is not installed as a Windows boot service. Real Claude login,
-client power-off and host sleep/reboot acceptance on physical machines remain
-on the deployment checklist.
+The Run host is not installed as a Windows boot service. Real Claude execution
+across a client disconnect passed on dev mini (2026-11-25), as recorded below.
+Full client power-off, host sleep/reboot and Linux/Windows physical-machine
+acceptance remain on the deployment checklist.
 
 ## The idea
 
@@ -368,11 +370,39 @@ corrupt-placement refusal, transport framing, quoting, timeouts and detach.
 Browser checks cover Settings installation/errors and native remote
 conversation replay plus Remote changes without a terminal surface.
 
+#### Dev mini disconnect survival — passed 2026-11-25
+
+A real Claude Code agent launched through the installed native Run host on
+the saved **dev mini** remote Mac, using `ptyd connect` over SSH and
+`remote_start`. Run id: `disconnect-test-20261125-105614`. The operator closed
+the client Mac after the first heartbeat was verified, then returned and
+reconnected. No SSH client was left connected during the test.
+
+- All 21 numbered heartbeats were saved in order, from
+  **10:56:29 to 11:06:45 Europe/Paris** (09:56:29–10:06:45 UTC): 10 minutes
+  16 seconds, with intervals of about 30–33 seconds.
+- Claude continued launching successive heartbeat commands while disconnected;
+  this exercised agent continuation, not just one detached shell command.
+- A fresh SSH connection recovered the saved events and final `run_result`
+  with status `done`. The heartbeat file was read back independently.
+- Evidence remains on dev mini in
+  `~/.klide/run-host/worktrees/disconnect-test-20261125-105614/disconnect-test.log`
+  and the Run host's durable transcript for that run. No project code was changed.
+
+This passes real-agent execution across the operator's client-close/reconnect
+test and completed-result replay on dev mini. It did not exercise the desktop
+UI launch/reopen path, reconnection while the agent was still streaming, Stop,
+full client shutdown, active-upgrade refusal, or remote host sleep/reboot.
+Those checks remain pending.
+
+#### Linux VPS / klide-box — pending
+
 Live Linux SSH acceptance is still owed: `klide-box` timed out twice on
 2026-11-17. Once reachable, install the matching CI binary, launch a real
 Claude task in Klide, quit/reopen, then sleep/wake the Mac and confirm resumed
-streaming and Stop. These checks must not be called passed based on the
-controlled-process fixture.
+streaming and Stop. It also timed out during the 2026-11-25 test, so dev mini
+was used instead. Neither the dev mini pass nor the controlled-process fixture
+closes Linux VPS acceptance.
 
 Readiness, transport checks and new remote tasks share the same package-version
 and wire-protocol compatibility rule. Source identity remains diagnostic and is
@@ -487,4 +517,127 @@ fresh relay connection, and rejection of a mismatched upgrade without
 interrupting the installed host. Linux smoke tests have bounded deadlines and
 progress diagnostics. The first Linux release binaries compiled, but their
 unflushed relay smoke tests stalled and hit the workflow deadline; those runs
-are not acceptance evidence. The corrected Linux workflow run 44116806131 passed both controlled-process smoke tests. Actual Claude and sleep/wake acceptance on the user’s machine remains outstanding.
+are not acceptance evidence. The corrected Linux workflow run 44116806131
+passed both controlled-process smoke tests. Real Claude client-disconnect
+survival and completed-result replay passed on dev mini on 2026-11-25, as
+recorded above. Linux VPS acceptance and the remaining desktop/live-control
+and host sleep/reboot checks remain pending.
+
+## Execution and credential choices (2026-11-25)
+
+New machine setup offers **Direct** or **Isolated** execution. Direct keeps the
+existing SSH installation flow and uses the selected remote OS account's
+permissions. It is suitable for a dedicated VPS; it does not protect that
+account's other files, credentials or reachable services from the agent.
+Existing machine records retain direct execution and their existing destination
+credentials. New records default to a separate Claude subscription profile.
+
+Isolated execution uses a named, mountless **Docker Sandbox** on the SSH host.
+One guided setup action installs a missing runtime, opens Docker sign-in and
+creates the sandbox; the individual actions remain available for recovery. No host
+workspace path is passed; shared skills and static MCP access are disabled at
+creation. Project browsing, repository access, cloning, helper installation,
+transcript transport and task execution all target the sandbox. Runtime failure
+never falls back to the parent SSH account. Isolation runs Linux, including on
+an Apple silicon Mac; macOS-specific testing needs a separate macOS VM reached
+by SSH. Ubuntu hosts require usable KVM (nested virtualization on a VPS).
+Windows and Intel Macs keep direct support; this isolated setup targets Linux
+and Apple silicon. Docker's network policy remains the authority for access to
+private services; filesystem isolation is not a promise that all network
+services are unreachable. The remote host and its administrator remain trusted.
+
+The **Credentials** step offers:
+
+- **Subscription:** sign into a separate destination Claude profile. Authentication
+  variables for API keys and alternative providers are cleared. The resulting
+  login stays on the destination; no personal Mac login is copied.
+- **API key:** select a configured Anthropic or OpenRouter key and explicitly authorize
+  sending it to the named destination. The renderer handles key IDs and labels,
+  never key values. Rust transfers the secret over SSH stdin, without a TTY,
+  command-line argument or local temporary file. Direct execution stores a
+  permission-restricted key file, accessible to that remote account and its
+  agents. Isolated execution stores a sandbox-scoped service secret with `sbx`;
+  Docker's host-side proxy supplies the credential outside the sandbox. On
+  headless Linux, Docker may use permission-protected file storage instead of
+  an encrypted desktop keyring. API usage is billed separately. Deleting a
+  local key does not revoke the destination copy: revoke it with the provider.
+- **Existing destination credentials:** deliberately reuse the credentials
+  already configured in the selected execution environment.
+
+Anthropic and OpenRouter keys can be selected explicitly, including configured
+environment references resolved by Rust at authorization time. OpenRouter models
+use the existing Claude Code model bridge inside the destination; neither model
+requests nor key resolution depend on the personal Mac staying online. The
+OpenRouter sandbox uses the multi-provider template so its host-side proxy can
+authenticate OpenRouter requests without exposing the key. Other providers are
+not copied. Browser
+sign-in is interactive setup; subsequent execution does not depend on this Mac
+remaining online. A task can still wait for an approval or question.
+
+Each new conversation persists its execution mode, credential profile, helper
+path and Run host directory. Changing a saved machine does not relocate its
+existing conversations. Separate profiles have separate durable hosts, and a
+selected direct API key is resolved again for each CLI turn so authorization or
+rotation after installation does not leave a daemon using stale credentials.
+
+Implementation reference: [Docker Sandbox architecture](https://docs.docker.com/ai/sandboxes/architecture/),
+[credential storage](https://docs.docker.com/ai/sandboxes/configuration/credentials/),
+[installation prerequisites](https://docs.docker.com/ai/sandboxes/install/).
+Automated policy and UI checks do not replace live acceptance on the testing
+mini and a KVM-capable VPS; that acceptance and publication of matching helpers
+remain required before calling the isolated path deployment-verified.
+
+
+### Direct OpenRouter / DeepSeek acceptance — passed 2026-11-25
+
+The dev mini ran published helper source
+`0a386f863a6cd39ede960078b100d03f7650c519` directly over SSH, without Docker
+isolation, using OpenRouter model `deepseek/deepseek-v4.1-flash-1017`. A
+dedicated repository and Run host under
+`~/.klide/acceptance/remote-setup-9c04057f` kept existing projects and tasks
+separate. The selected key was transferred over SSH stdin to a private test
+profile; no key value was logged.
+
+Run `direct-work-disconnect-0a386f8` completed eight successive heartbeat tool
+calls between 17:09:38 and 17:11:34 UTC (18:09:38–18:11:34 Europe/Paris).
+Seven heartbeats were timestamped after the test clients disconnected. Brief
+reconnects recovered progress and closed again; the final reconnect recovered
+all eight lines and the durable `run_result` with status `done`. Approval was
+scoped to this dedicated run, which is settled. The initial Chat-mode attempt
+stopped after one heartbeat and is not counted as a pass.
+
+This verifies destination-hosted inference, execution without an attached test
+client, and completed-result recovery. Physical client shutdown, sandboxed
+execution and desktop UI launch/reopen were not tested. Evidence is in
+`artifacts/remote-setup-20261125/direct-work-report.json`.
+
+### Linux cloud OpenRouter / DeepSeek acceptance — passed 2026-11-26
+
+A fresh Hostinger x86_64 VPS (2 vCPU, 8 GB RAM, Ubuntu 26.04.1 LTS)
+ran helper source `15279e1ce399415300942d589b71abee8d50c1b6` with
+OpenRouter model `deepseek/deepseek-v4.1-flash-1017`. The helper's x86 Linux
+build passed target/lock, native disconnect/replay and installer CI checks.
+Preview helper releases now include x86 Linux alongside ARM Linux and macOS.
+
+The worker uses a dedicated non-root `klide` account with no sudo membership,
+a personal SSH key, no SSH agent forwarding, and a fixture under
+`~/.klide/acceptance/cloud-linux`. Only the selected OpenRouter key was copied
+to its private profile (directory mode 700, key-file mode 600); no subscription
+login or existing project was transferred. These account boundaries are not a
+sandbox: direct-mode code runs with access to that worker account's files.
+
+Run `cloud-disconnect-15279e1` completed eight successive tool calls between
+17:17:08 and 17:20:31 UTC. Seven entries were timestamped after the command
+approval client disconnected. Reconnect recovered progress, all eight entries,
+and a durable `run_result` with status `done`. Command approval was scoped to
+this bounded fixture run. After a real VPS reboot, reconnect started the host
+on demand and recovered the identical heartbeat log and completed result.
+This does not establish continuation of active work across a server reboot.
+
+Evidence: `artifacts/remote-setup-20261126/cloud-disconnect-report.json` and
+`cloud-status.json` in that directory. The cloud test disconnected all test
+clients; physical Mac closure was not repeated for this acceptance. The user
+had separately confirmed physically closing the Mac during the dev-mini test
+above. Desktop UI setup/reopen and concurrent build performance remain
+unverified. The VPS exposed no `/dev/kvm`, so Docker microVM isolation remains
+unverified and direct mode must not be presented as equivalent isolation.

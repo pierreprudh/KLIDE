@@ -12,6 +12,7 @@ mod usage;
 mod adapters;
 mod blocking;
 mod bot_settings;
+mod bot_mentions;
 mod cli;
 mod hermes_settings;
 mod harness_source;
@@ -65,6 +66,7 @@ mod remote_platform;
 #[cfg(windows)]
 mod windows_detach;
 mod machine_setup;
+mod machine_runtime;
 mod machine_files;
 mod machine_repository;
 mod machine_discovery;
@@ -1401,6 +1403,8 @@ pub fn run() {
             machine_install::machine_install_host,
             machine_install::machine_prepare_host,
             machine_setup::machine_setup_spawn,
+            machine_runtime::machine_api_keys,
+            machine_runtime::machine_authorize_api_key,
             machine_setup::machine_setup_close,
             machine_files::machine_remote_directories,
             machine_files::machine_remote_create_directory,
@@ -1456,6 +1460,8 @@ pub fn run() {
             agent::schedules::agent_schedule_create,
             bot_settings::klide_bot_settings,
             bot_settings::klide_bot_set_model,
+            bot_mentions::klide_bot_mentions,
+            bot_mentions::klide_bot_look,
             agent::ci_watch::ci_watch_get,
             agent::ci_watch::ci_watch_set,
             agent::ci_watch::ci_watch_take,
@@ -1708,6 +1714,7 @@ mod blocking_door_tests {
         ("machine_setup.rs", include_str!("machine_setup.rs")),
         ("machine_discovery.rs", include_str!("machine_discovery.rs")),
         ("machine_install.rs", include_str!("machine_install.rs")),
+        ("machine_runtime.rs", include_str!("machine_runtime.rs")),
         ("local_servers.rs", include_str!("local_servers.rs")),
         ("gateway.rs", include_str!("gateway.rs")),
         ("connectors.rs", include_str!("connectors.rs")),
@@ -1717,6 +1724,7 @@ mod blocking_door_tests {
         ("models.rs", include_str!("models.rs")),
         ("coordination/mod.rs", include_str!("coordination/mod.rs")),
         ("storage.rs", include_str!("storage.rs")),
+        ("bot_mentions.rs", include_str!("bot_mentions.rs")),
         ("providers.rs", include_str!("providers.rs")),
         ("agent/mod.rs", include_str!("agent/mod.rs")),
         ("agent/schedules.rs", include_str!("agent/schedules.rs")),

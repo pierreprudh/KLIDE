@@ -1,0 +1,94 @@
+{
+  "status": "running",
+  "source_model_digest": "437bdd01f3fb3d4138580b50b6db6dc1b4449bb3c3983ef864dc8d2fcdbeac69",
+  "profile": {
+    "context": 32768,
+    "output": 8192,
+    "thinking": false,
+    "temperature": 0.7,
+    "seed": 42,
+    "turn_cap": 50,
+    "task_limits": "Unchanged official task.toml; KIT internal deadline ends 5s earlier for cleanup"
+  },
+  "opencode_version": "2.4.2",
+  "kit_binary_sha256": "c0f15a04a608ad6b4b7787bdd0e167d55d2bc0442b881eadf59eb80d95e9a701",
+  "counts": {
+    "kit": {
+      "planned_tasks": 10,
+      "recorded_tasks": 1,
+      "reward_valid": 1,
+      "verifier_pass": 1,
+      "clean_pass": 1,
+      "external_timeout": 0,
+      "internal_deadline": 0,
+      "time_limit_exit": 0,
+      "integrity_flagged": 0,
+      "mean_setup_seconds": 144.837786
+    },
+    "opencode": {
+      "planned_tasks": 10,
+      "recorded_tasks": 1,
+      "reward_valid": 1,
+      "verifier_pass": 1,
+      "clean_pass": 1,
+      "external_timeout": 0,
+      "internal_deadline": 0,
+      "time_limit_exit": 0,
+      "integrity_flagged": 0,
+      "mean_setup_seconds": 41.709909
+    }
+  },
+  "rows": [
+    {
+      "task": "git-leak-recovery",
+      "harness": "opencode",
+      "reward": 1.0,
+      "reward_valid": true,
+      "verifier_pass": true,
+      "clean_pass": true,
+      "external_timeout": false,
+      "internal_deadline": false,
+      "time_limit_exit": false,
+      "exception_type": null,
+      "integrity_flagged": false,
+      "agent_seconds": 141.308473,
+      "setup_seconds": 41.709909,
+      "cell_wall_seconds": 199.31039825000335,
+      "output": "/Users/ontraakprod/kit-terminal-bench-pilot/results/kit-opencode-2026-11-26-v3/git-leak-recovery--opencode"
+    },
+    {
+      "task": "git-leak-recovery",
+      "harness": "kit",
+      "reward": 1.0,
+      "reward_valid": true,
+      "verifier_pass": true,
+      "clean_pass": true,
+      "external_timeout": false,
+      "internal_deadline": false,
+      "time_limit_exit": false,
+      "exception_type": null,
+      "integrity_flagged": false,
+      "agent_seconds": 320.870664,
+      "setup_seconds": 144.837786,
+      "cell_wall_seconds": 544.4329186670075,
+      "output": "/Users/ontraakprod/kit-terminal-bench-pilot/results/kit-opencode-2026-11-26-v5/git-leak-recovery--kit"
+    }
+  ],
+  "shared_clean_pass_timings": [
+    {
+      "task": "git-leak-recovery",
+      "kit_agent_seconds": 320.870664,
+      "opencode_agent_seconds": 141.308473,
+      "kit_over_opencode_time": 2.2707107166885883
+    }
+  ],
+  "model_api_charge_usd": 0,
+  "limitations": [
+    "One attempt per selected TB2.0 task; not a leaderboard estimate.",
+    "Text-only CLI profile; native vision and desktop integrations are not compared.",
+    "Reference-pattern scan is heuristic; passing traces need integrity review.",
+    "No overall speed or token-throughput ranking from timeout-censored trials.",
+    "KIT setup uses a verified APT download cache; distinguish setup from agent execution.",
+    "Thinking-off profile differs from the earlier KIT/Terminus-2 campaign."
+  ]
+}

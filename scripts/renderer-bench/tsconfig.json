@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": ["../../preview/renderer-bench/**/*.ts", "../../src/**/*.d.ts"],
+  "references": []
+}

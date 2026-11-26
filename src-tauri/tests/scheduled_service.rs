@@ -209,13 +209,21 @@ impl Service {
             .map(|line| serde_json::from_str(line).unwrap())
             .collect()
     }
+    /// A loaded CI runner can stall one child for many seconds, and a Run is
+    /// only seen to have finished on a later tick, so the ceiling is generous.
+    /// The failure message carries what each schedule was doing when it
+    /// expired, so a real stall names its own cause.
+    const WAIT_LIMIT: Duration = Duration::from_secs(120);
+
     #[track_caller]
     fn wait(&self, condition: impl Fn() -> bool) {
-        let until = Instant::now() + Duration::from_secs(30);
+        let until = Instant::now() + Self::WAIT_LIMIT;
         while !condition() {
             assert!(
                 Instant::now() < until,
-                "service timed out; stderr: {}; launchd stderr: {}; service log: {}",
+                "service timed out after {}s; schedules: [{}]; stderr: {}; launchd stderr: {}; service log: {}",
+                Self::WAIT_LIMIT.as_secs(),
+                self.schedule_states(),
                 std::fs::read_to_string(self.data.join("service-test.stderr")).unwrap_or_default(),
                 std::fs::read_to_string(self.data.join("scheduled-host/service.stderr.log"))
                     .unwrap_or_default(),
@@ -224,6 +232,38 @@ impl Service {
             );
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    /// `id=status(error)` per stored schedule. Never panics, and never waits:
+    /// a diagnostic that fails, or blocks, while reporting a failure is worth
+    /// nothing.
+    fn schedule_states(&self) -> String {
+        let read = || -> Result<String, String> {
+            let db = Connection::open(self.data.join("schedules.sqlite3"))
+                .map_err(|e| e.to_string())?;
+            db.busy_timeout(Duration::from_millis(200))
+                .map_err(|e| e.to_string())?;
+            let mut stmt = db
+                .prepare("SELECT id, body FROM schedules ORDER BY id")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })
+                .map_err(|e| e.to_string())?;
+            let mut states = Vec::new();
+            for row in rows {
+                let (id, body) = row.map_err(|e| e.to_string())?;
+                let value: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+                let status = value["status"].as_str().unwrap_or("?");
+                states.push(match value["error"].as_str().filter(|e| !e.is_empty()) {
+                    Some(error) => format!("{id}={status} ({error})"),
+                    None => format!("{id}={status}"),
+                });
+            }
+            Ok(states.join("; "))
+        };
+        read().unwrap_or_else(|error| format!("unreadable: {error}"))
     }
     fn request(&self, request: Value) -> Value {
         let dir = self.data.join("scheduled-host");

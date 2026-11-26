@@ -1,0 +1,86 @@
+{
+  "synthetic": true,
+  "model": "kit-eval-qwen3.8-27b:32k",
+  "rows": [
+    {
+      "deadline_role": "system",
+      "turn": 0,
+      "seconds": 18.059527250006795,
+      "prompt_eval_count": 1504,
+      "prompt_eval_cached_count": 0,
+      "prompt_eval_duration": 10998957625,
+      "eval_count": 1,
+      "eval_duration": 319514583
+    },
+    {
+      "deadline_role": "system",
+      "turn": 1,
+      "seconds": 13.48814529197989,
+      "prompt_eval_count": 1846,
+      "prompt_eval_cached_count": 0,
+      "prompt_eval_duration": 13134946125,
+      "eval_count": 1,
+      "eval_duration": 340796958
+    },
+    {
+      "deadline_role": "system",
+      "turn": 2,
+      "seconds": 5.167242333001923,
+      "prompt_eval_count": 2188,
+      "prompt_eval_cached_count": 1485,
+      "prompt_eval_duration": 4933845750,
+      "eval_count": 1,
+      "eval_duration": 221211333
+    },
+    {
+      "deadline_role": "system",
+      "turn": 3,
+      "seconds": 8.059025374997873,
+      "prompt_eval_count": 2530,
+      "prompt_eval_cached_count": 1497,
+      "prompt_eval_duration": 7700461833,
+      "eval_count": 1,
+      "eval_duration": 354723041
+    },
+    {
+      "deadline_role": "user",
+      "turn": 0,
+      "seconds": 11.151234749995638,
+      "prompt_eval_count": 1510,
+      "prompt_eval_cached_count": 0,
+      "prompt_eval_duration": 10808849833,
+      "eval_count": 1,
+      "eval_duration": 324412250
+    },
+    {
+      "deadline_role": "user",
+      "turn": 1,
+      "seconds": 2.8251204160042107,
+      "prompt_eval_count": 1856,
+      "prompt_eval_cached_count": 1512,
+      "prompt_eval_duration": 2542794667,
+      "eval_count": 1,
+      "eval_duration": 268940292
+    },
+    {
+      "deadline_role": "user",
+      "turn": 2,
+      "seconds": 2.7772642920026556,
+      "prompt_eval_count": 2202,
+      "prompt_eval_cached_count": 1858,
+      "prompt_eval_duration": 2550511791,
+      "eval_count": 1,
+      "eval_duration": 214108000
+    },
+    {
+      "deadline_role": "user",
+      "turn": 3,
+      "seconds": 2.7269801670045126,
+      "prompt_eval_count": 2548,
+      "prompt_eval_cached_count": 2203,
+      "prompt_eval_duration": 2567254666,
+      "eval_count": 1,
+      "eval_duration": 156863458
+    }
+  ]
+}

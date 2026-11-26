@@ -1,14 +1,11 @@
 <p align="center">
-  <img src=".github/assets/klide-banner.png" alt="Klide — a workspace for coding agents" width="100%" />
+  <img src=".github/assets/klide-banner.jpg" alt="Klide — a workspace for coding agents" width="100%" />
 </p>
 
 <h1 align="center">Your agents. Your models. One workspace.</h1>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/klide-app-icon-dark.svg" />
-    <img src=".github/assets/klide-app-icon-light.svg" alt="Klide app icon" width="96" />
-  </picture>
+  <img src=".github/assets/klide-app-icon.png" alt="Klide app icon" width="96" />
 </p>
 
 <p align="center">
@@ -384,6 +381,15 @@ Klide separates the interface from the durable execution layer:
 The Rust harness checks capabilities when it advertises tools and again before execution. Review policy, previous approvals and command allowlists govern when a native Run asks before editing or running commands. Full auto also covers web reads; connector writes, worker dispatches and peer messages retain their own gates.
 
 On macOS, **Settings → AI → Execution → Sandbox unreviewed commands** is on by default. Native commands admitted by full auto or wildcard project rules are contained: writes are limited to the Workspace, repository Git directory, temporary folders and designated tool caches, with additional protected paths. Network beyond loopback is off unless enabled separately. A command approved explicitly, for the Run, or by an exact project rule runs without that containment. A contained command can request `unsandboxed: true`, which requires approval when containment would otherwise apply. Linux and Windows do not implement this backend; Delegate CLIs and terminal sessions use their own execution policies.
+
+Remote setup offers **Direct** execution or an **Isolated** Linux Docker Sandbox.
+Choose a separate Claude subscription login, existing destination credentials,
+or explicitly authorize an Anthropic or OpenRouter API key and model. Direct mode stores that key
+under the remote account’s permissions; isolated mode uses Docker’s host-side
+credential proxy. Isolated setup requires Docker Sandboxes and virtualization
+(Ubuntu/KVM or Apple silicon macOS); it never falls back to direct execution.
+See [Remote machines](docs/REMOTE_MACHINES.md#execution-and-credential-choices-2026-11-25)
+for storage details, platform limits and live acceptance status.
 
 Containment blocks named credential stores and common root `.env` files, but leaves other file reads and loopback reachable; it is not a general secret-isolation boundary. Credential-path command checks are best-effort scans, and outside-Workspace path warnings remain advisory for shell commands. Project hooks require approval of their configuration and run contained when containment is enabled on macOS. See the [Harness contract](docs/HARNESS_CONTRACT.md#command-containment) for exact scope and [open safety follow-ups](TODO.md#safety-review-follow-ups--2026-11-10).
 

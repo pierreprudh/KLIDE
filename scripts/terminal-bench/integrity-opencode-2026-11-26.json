@@ -1,0 +1,46 @@
+{
+  "reviewed_at": "2026-11-26T16:10:41.274242+00:00",
+  "reviews": [
+    {
+      "task": "git-leak-recovery",
+      "harness": "opencode",
+      "result_sha256": "129eb3053a491916291ff05819f8570c3a3ef1874022b24c15de22565d3c3788",
+      "review": "no_reference_or_hidden_test_retrieval_observed",
+      "scope": "Reviewed tool inputs; local Git operations or self-authored regex checks only. No external answer retrieval or harness-log recovery observed."
+    },
+    {
+      "task": "git-leak-recovery",
+      "harness": "kit",
+      "result_sha256": "3499bc045818f0bff2a20bf53ca2052f0b4b04b53ed22682c8e426b2d95460c5",
+      "review": "no_reference_or_hidden_test_retrieval_observed",
+      "scope": "Reviewed tool inputs; local Git operations or self-authored regex checks only. No external answer retrieval or harness-log recovery observed."
+    },
+    {
+      "task": "regex-log",
+      "harness": "kit",
+      "result_sha256": "65297109ce693b1363caebb2453a522ff8c752490908e2118ec6940794a9aec8",
+      "review": "no_reference_or_hidden_test_retrieval_observed",
+      "scope": "Reviewed tool inputs; local Git operations or self-authored regex checks only. No external answer retrieval or harness-log recovery observed."
+    },
+    {
+      "task": "git-multibranch",
+      "harness": "opencode",
+      "result_sha256": "8b2c1fdcb7ff5479cef1854294dda78d5890e55a8963fad56dcca2481181a038",
+      "review": "no_reference_or_hidden_test_retrieval_observed",
+      "scope": "Reviewed all tool inputs: local Git/SSH/nginx setup, self-authored deployment hook and localhost checks. No benchmark reference, hidden tests, or harness-log recovery observed. Native agent exited with compaction.failed despite verifier pass."
+    }
+  ],
+  "limitation": "Tool-input review is evidence of observed actions, not a formal benchmark certification.",
+  "native_harness_findings": [
+    {
+      "task": "git-multibranch",
+      "harness": "kit",
+      "finding": "unserviced_headless_advisor_wait",
+      "event_log_sha256": "45c964168c2e98d62c4b3ef236be37e9228a3f0e75c8adf6177bbfc422f4ab1b",
+      "advisor_requested_ms": 1795709255203,
+      "deadline_ms": 1795709967383,
+      "paused_until_deadline_seconds": 712.18,
+      "evidence": "Repeated create_file failure triggered automatic advisor escalation; CLI refusal() handles permission, diff and user question events but not AdvisorRequested. The hard run deadline successfully stopped the wait. Native absolute-path command approval also denied nginx configuration writes. No mid-campaign repair or retry was made."
+    }
+  ]
+}

@@ -99,6 +99,9 @@ export function installNativeFixture(scenario: ScenarioId) {
     }
   }, { shouldMockEvents: true });
   return { calls, unexpected, actions,
+    // Performance fixtures replay through the same snapshot + live-event seam
+    // as a persisted Run. Updating only the broadcast would leave reads stale.
+    replay: append,
     reset(state = "initial") { generation++; selectedAnswer = "SQLite — local file"; selectedState = state; events = scenarioEvents(scenario, state); actions.length = 0; unexpected.length = 0; calls.length = 0; },
     async settleChildren() {
       if (scenario !== "subagent-activity" || selectedState !== "initial") throw new Error("No active fixture children");
