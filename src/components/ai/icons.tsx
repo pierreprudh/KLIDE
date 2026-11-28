@@ -187,9 +187,9 @@ const PROVIDER_LOGO_IMAGE: Partial<Record<BrandKey, string>> = {
   "claude-code": "/claude-code-logo.png",
   codex: "/codex-logo.png",
   vibe: "/mistral-logo.png",
-  // Google's own agent CLI; until it has a mark of its own it wears the
-  // Gemini star (it is not a one-house CLI, so no maker pairing is implied).
-  antigravity: "/gemini-logo.png",
+  // Antigravity's own arch, from antigravity.google/favicon.svg with the
+  // favicon's round backdrop removed — the gradient is the brand, never inverted.
+  antigravity: "/providers/antigravity.svg",
   // The hugging face in its own yellow (the mark its models wear, cropped
   // to its edge so it reads at the size of its neighbours).
   huggingface: "/providers/huggingface.png",
