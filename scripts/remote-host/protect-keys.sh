@@ -12,11 +12,20 @@ if ! test -d /etc/apparmor.d || ! command -v apparmor_parser >/dev/null 2>&1; th
   echo "  $b"
   exit 1
 fi
-if test "$(id -u)" = 0; then elevate=''
-elif command -v sudo >/dev/null 2>&1 && sudo -v; then elevate=sudo
-else echo 'Ask an administrator to run this step once.'; exit 1
-fi
 name="klide-host-$(id -un)"
+if test "$(id -u)" = 0; then elevate=''
+elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null || { command -v sudo >/dev/null 2>&1 && sudo -v 2>/dev/null; }; then elevate=sudo
+else
+  # A worker account without sudo (the recommended setup): hand the exact
+  # one-time root command over, with this account's real paths filled in.
+  echo "This account has no sudo (as intended). Run this once as root on this machine"
+  echo "(e.g. your provider's browser terminal, or ssh root@<this machine>):"
+  echo
+  printf '%s\n' "printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile $name $b flags=(unconfined) {' '  userns,' '}' > /etc/apparmor.d/$name && apparmor_parser -r /etc/apparmor.d/$name && echo PROFILE_OK"
+  echo
+  echo 'Then come back to Klide and check again.'
+  exit 1
+fi
 profile=$(mktemp)
 trap 'rm -f "$profile"' EXIT HUP INT TERM
 # Unconfined apart from being allowed to create a user namespace — the same
