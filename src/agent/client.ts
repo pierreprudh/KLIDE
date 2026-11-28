@@ -240,9 +240,22 @@ export async function reattachAgentRun(
       if (payload.event.type === "run_result" || payload.event.type === "run_error") settle();
     }
   );
+  // Several owners can reach detach on one teardown (a settle event racing a
+  // conversation switch or unmount). Tauri's unlisten is not idempotent: a
+  // second call reads its listener map after the entry is gone and rejects
+  // ("undefined is not an object (evaluating 'listeners[eventId].handlerId')"),
+  // which the last-resort rejection net in main.tsx shows as an error toast.
+  let detached = false;
   return {
     detach: () => {
-      void unlisten();
+      if (detached) return;
+      detached = true;
+      try {
+        // Typed `() => void`, but it returns the unregister promise.
+        void Promise.resolve(unlisten() as unknown).catch(() => {});
+      } catch {
+        // A listener the page already dropped needs no unregistering.
+      }
       settle();
     },
     done,
