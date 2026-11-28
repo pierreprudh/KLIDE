@@ -156,6 +156,8 @@ pub(crate) struct AiConnectionStatus {
     detail: String,
     command_path: Option<String>,
     login_options: Vec<String>,
+    /// Klide can run this CLI's official installer (Settings › Install).
+    installable: bool,
 }
 
 /// Installed / connected / login-options for a subscription CLI (built-in
@@ -179,6 +181,7 @@ pub(crate) fn subscription_status(provider: String) -> Result<AiConnectionStatus
             },
             command_path,
             login_options,
+            installable: false,
         });
     }
 
@@ -195,6 +198,7 @@ pub(crate) fn subscription_status(provider: String) -> Result<AiConnectionStatus
     // Every subscription provider is a delegate, so this lookup always resolves.
     let adapter = delegate::lookup(&provider);
     let login_options = adapter.map(|d| d.login_commands()).unwrap_or_default();
+    let installable = adapter.is_some_and(|d| d.install_command().is_some());
 
     if !installed {
         return Ok(AiConnectionStatus {
@@ -204,6 +208,7 @@ pub(crate) fn subscription_status(provider: String) -> Result<AiConnectionStatus
             detail: format!("{} CLI is not installed or not on PATH", spec.cmd()),
             command_path: None,
             login_options,
+            installable,
         });
     }
 
@@ -219,6 +224,7 @@ pub(crate) fn subscription_status(provider: String) -> Result<AiConnectionStatus
         detail,
         command_path,
         login_options,
+        installable,
     })
 }
 

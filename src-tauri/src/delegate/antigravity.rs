@@ -173,11 +173,53 @@ impl Delegate for Antigravity {
     fn login_commands(&self) -> Vec<String> {
         vec!["agy".into()]
     }
-    fn check_auth(&self, _path: &str) -> Result<(bool, String), String> {
-        Ok((true, "Antigravity is installed; sign-in is managed by the CLI (run agy once).".into()))
+    /// `agy models` lists models only for a signed-in CLI and otherwise says
+    /// "Please sign in…" — the cheapest question that needs a real login. It
+    /// asks Google's server, so it is bounded: a check that cannot finish says
+    /// so rather than holding Settings open.
+    fn check_auth(&self, command_path: &str) -> Result<(bool, String), String> {
+        let child = std::process::Command::new(command_path)
+            .arg("models")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Unable to check Antigravity sign-in: {e}"))?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let pid = child.id();
+        std::thread::spawn(move || {
+            let _ = tx.send(child.wait_with_output());
+        });
+        let output = match rx.recv_timeout(std::time::Duration::from_secs(15)) {
+            Ok(output) => output.map_err(|e| format!("Unable to check Antigravity sign-in: {e}"))?,
+            Err(_) => {
+                let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+                return Ok((false, "Antigravity didn't answer the sign-in check in time.".into()));
+            }
+        };
+        let text = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(auth_from_models_output(output.status.success(), &text))
     }
     fn install_paths(&self, home: &str) -> Vec<String> {
         vec![format!("{home}/.local/bin/agy")]
+    }
+    /// Google's installer (it checks the download's SHA-512 against its
+    /// manifest and puts `agy` in `~/.local/bin`), then `agy` by that path —
+    /// a fresh install is not on the login shell's PATH yet — whose first run
+    /// is the browser sign-in. `pipefail`: a failed download must not reach
+    /// bash as an empty, successful script.
+    fn install_command(&self) -> Option<String> {
+        Some(
+            "set -o pipefail; \
+             if curl -fsSL https://antigravity.google/cli/install.sh | bash; then \
+             \"$HOME/.local/bin/agy\"; \
+             else printf '\\nThe install did not finish. Press Enter to close.'; read -r _; fi"
+                .into(),
+        )
     }
     fn update_args(&self) -> Option<&'static [&'static str]> {
         Some(&["update"])
@@ -203,6 +245,17 @@ impl Delegate for Antigravity {
     }
     fn read_run(&self, _env: &dyn Env, _key: &str) -> Result<Vec<RunMessage>, String> {
         Err("Antigravity session history import is not supported yet.".into())
+    }
+}
+
+fn auth_from_models_output(ok: bool, text: &str) -> (bool, String) {
+    if ok && !text.to_lowercase().contains("sign in") {
+        (true, "Signed in to Antigravity.".into())
+    } else if text.to_lowercase().contains("sign in") {
+        (false, "Not signed in. Log in to finish setting up Antigravity.".into())
+    } else {
+        let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("Unknown");
+        (false, line.to_string())
     }
 }
 
@@ -359,6 +412,19 @@ mod tests {
         assert!(matches!(items[6], StreamItem::Usage { prompt: 120, completion: 7, .. }));
         assert_eq!(items[7], StreamItem::Finished { cost_usd: None, turns: Some(2) });
         assert_eq!(items.len(), 8);
+    }
+
+    #[test]
+    fn sign_in_is_read_from_agy_models() {
+        let out = "Fetching available models...\nError: Please sign in to view available models. Launch the CLI without arguments to sign in.";
+        assert!(!auth_from_models_output(false, out).0);
+        assert!(!auth_from_models_output(true, out).0);
+        assert!(auth_from_models_output(true, "gemini-3.8-flash-medium\n").0);
+        assert_eq!(auth_from_models_output(false, "\nnetwork down\n"), (false, "network down".into()));
+        let install = Antigravity.install_command().unwrap();
+        assert!(install.starts_with("set -o pipefail;"));
+        assert!(install.contains("https://antigravity.google/cli/install.sh | bash"));
+        assert!(install.contains("\"$HOME/.local/bin/agy\""));
     }
 
     #[test]

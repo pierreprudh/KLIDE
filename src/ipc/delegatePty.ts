@@ -108,6 +108,9 @@ export type DelegateSpawnArgs = {
   oneShot?: boolean;
   /** A Remote machine id (`src/ipc/machines.ts`); absent runs on this Mac. */
   machineId?: string | null;
+  /** Run the CLI's own installer (then its sign-in) instead of the CLI. Rust
+   *  owns the command; only built-in Delegates with an installer accept it. */
+  install?: boolean;
 };
 
 /**
@@ -137,6 +140,7 @@ export function spawnDelegatePty(sessionId: string, args: DelegateSpawnArgs): Pr
     effort: args.effort ?? null,
     task: args.task ?? null,
     machineId: args.machineId ?? null,
+    ...(args.install ? { install: true } : {}),
     ...(args.oneShot === undefined ? {} : { oneShot: args.oneShot }),
   });
 }

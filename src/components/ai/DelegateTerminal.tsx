@@ -58,6 +58,7 @@ export function DelegateTerminalSurface({
   machineId = null,
   attachOnly = false,
   readOnly = false,
+  install = false,
 }: {
   sessionId: string;
   providerId: ProviderId;
@@ -85,6 +86,8 @@ export function DelegateTerminalSurface({
    * review uses this so opening a settled attempt can never respawn it. */
   attachOnly?: boolean;
   readOnly?: boolean;
+  /** Run the CLI's installer, then the CLI (Settings › Install). */
+  install?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -125,6 +128,7 @@ export function DelegateTerminalSurface({
             effort: effort ?? null,
             task: task ?? null,
             machineId,
+            install,
           },
       onReady: syncSize,
       onError: (err) => {
@@ -158,7 +162,7 @@ export function DelegateTerminalSurface({
       resize.disconnect();
       term.dispose();
     };
-  }, [attachOnly, machineId, model, parentRunId, provider, providerId, readOnly, resumeSessionId, sessionId, task, workspaceRoot]);
+  }, [attachOnly, install, machineId, model, parentRunId, provider, providerId, readOnly, resumeSessionId, sessionId, task, workspaceRoot]);
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", background: "color-mix(in srgb, var(--terminal-bg) 94%, var(--bg))" }}>

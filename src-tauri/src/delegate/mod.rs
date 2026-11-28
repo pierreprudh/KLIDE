@@ -611,6 +611,15 @@ pub trait Delegate: Sync {
         Vec::new()
     }
 
+    /// The CLI's official installer as one shell command, run in a visible
+    /// terminal when the person clicks Install — and, on success, the CLI
+    /// itself, so its first-run sign-in follows in the same window. A failure
+    /// must stay on screen until the person dismisses it. `None` (the
+    /// default): Klide offers no install, only the docs link.
+    fn install_command(&self) -> Option<String> {
+        None
+    }
+
     // ── Version & update ────────────────────────────────────────────────
     //
     // Klide launches whatever binary the login shell hands it and, until now,

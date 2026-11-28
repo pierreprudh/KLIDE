@@ -141,6 +141,8 @@ type SubscriptionStatus = {
   detail: string;
   commandPath?: string | null;
   loginOptions: string[];
+  /** Klide can run this CLI's official installer. */
+  installable?: boolean;
 };
 
 // The signed-in ollama.com account, read from the local daemon
