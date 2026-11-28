@@ -49,14 +49,4 @@ describe("machine readiness ahead of time", () => {
     s.refreshMachineStatus("klide-box", null);
     await vi.waitFor(() => expect(s.machineStatusCheck("klide-box", null)?.state).toBe("failed"));
   });
-  it("counts a failed check or an offline host as unreachable, not a machine that needs setup", async () => {
-    const s = await fresh();
-    expect(s.machineUnreachable(undefined)).toBe(false);
-    expect(s.machineUnreachable({ state: "failed", error: "ssh: timed out", at: 0 })).toBe(true);
-    expect(s.machineUnreachable({ state: "done", status: status(false), at: 0 })).toBe(true);
-    expect(s.machineUnreachable({ state: "done", status: status(true), at: 0 })).toBe(false);
-    const needsTrust = { ...status(false), setup: { ...status(false).setup, connection: "needsTrust" as const } };
-    expect(s.machineUnreachable({ state: "done", status: needsTrust, at: 0 })).toBe(false);
-    expect(s.machineUnreachable({ state: "checking", last: status(false) })).toBe(false);
-  });
 });
