@@ -490,6 +490,7 @@ mod tests {
             "factory",
             "copilot",
             "hermes",
+            "antigravity",
             "opencode",
             "omp",
         ] {

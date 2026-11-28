@@ -33,6 +33,7 @@ mod opencode_images;
 mod runs;
 pub mod status;
 mod vibe;
+mod antigravity;
 
 pub use chat::run_subscription_chat;
 pub use claude_code::ClaudeCode;
@@ -46,6 +47,7 @@ pub use opencode::OpenCode;
 pub(crate) use runs::{fill_worktree_evidence, retain_candidates_in_workspace, worktree_label};
 pub use runs::{AgentRun, RunCandidate, RunMessage};
 pub use vibe::Vibe;
+pub use antigravity::Antigravity;
 pub(crate) use vibe::journal_usage_since;
 
 /// The frontend's "no model picked" sentinel (`DEFAULT_MODELS` in
@@ -691,7 +693,7 @@ pub trait RunParser {
 }
 
 /// The registry — one adapter per delegate CLI Klide can dispatch.
-pub const ALL: [&dyn Delegate; 10] = [
+pub const ALL: [&dyn Delegate; 11] = [
     &ClaudeCode,
     &Codex,
     &OpenCode,
@@ -702,6 +704,7 @@ pub const ALL: [&dyn Delegate; 10] = [
     &Copilot,
     &HERMES,
     &Vibe,
+    &Antigravity,
 ];
 
 /// Every Delegate's [`Delegate::secret_files`], for the command sandbox's

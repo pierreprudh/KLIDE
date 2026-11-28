@@ -22,7 +22,7 @@ export function FromOtherApps() {
   async function toggleSkill(enabled: boolean) {
     try {
       setSkill(await setKlideSkill(enabled));
-      if (enabled) notify("The /klide skill is in ~/.claude/skills — say “open this in Klide” to Claude Code", { tone: "success" });
+      if (enabled) notify("The /klide skill is installed — say “open this in Klide” to Claude Code, Codex or Antigravity", { tone: "success" });
     } catch (e) {
       notify(errMessage(e), { tone: "error" });
     }
@@ -48,10 +48,10 @@ export function FromOtherApps() {
         }
       />
       <Row
-        title="Continue in Klide from Claude Code"
-        description="Resume a Claude Code terminal conversation in Klide."
-        help="Installs the /klide skill for Claude Code. Ask “open this conversation in Klide” to resume the same session in its project."
-        control={<Toggle checked={skill === true} onChange={(v) => void toggleSkill(v)} label="Continue in Klide from Claude Code" />}
+        title="Continue in Klide from a CLI agent"
+        description="Resume a Claude Code, Codex, Antigravity or other CLI conversation in Klide."
+        help="Installs the /klide skill for Claude Code, the CLIs that read ~/.agents/skills, and Antigravity. Ask “open this conversation in Klide” to resume the same session in its project."
+        control={<Toggle checked={skill === true} onChange={(v) => void toggleSkill(v)} label="Continue in Klide from a CLI agent" />}
       />
       <Row
         title="Klide links"

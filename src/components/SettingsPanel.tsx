@@ -207,6 +207,10 @@ const DELEGATE_COPY: Record<DelegateId, { description: string; modelNote: string
     description: "Mistral's Vibe CLI on your Mistral subscription. Sign in by running vibe.",
     modelNote: "Loaded from Vibe's model catalogue cache when available.",
   },
+  antigravity: {
+    description: "Google's Antigravity CLI (agy). Run agy once to sign in.",
+    modelNote: "Uses Antigravity's default model; overrides follow agy models slugs.",
+  },
 };
 
 const subscriptionProviders: SubscriptionProviderRow[] = DELEGATES.map((d) => ({

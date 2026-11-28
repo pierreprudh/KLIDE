@@ -143,6 +143,8 @@ const BRAND_COLOR: Partial<Record<BrandKey | ModelColorBrand, { mark?: string; c
   // Vibe is Mistral's CLI — it wears the Mistral amber and the pixel M.
   vibe: { mark: "#F5A524", chart: "#F5A524" },
   gemini: { chart: "#3186FF" },
+  // Antigravity is Google's agent — it shares Gemini's blue.
+  antigravity: { chart: "#3186FF" },
   // Grape — the glyph colour from openrouter.ai/brand.
   openrouter: { mark: "#7624F4", chart: "#7624F4" },
   deepseek: { mark: "#4D6BFE", chart: "#4D6BFE" },
@@ -185,6 +187,9 @@ const PROVIDER_LOGO_IMAGE: Partial<Record<BrandKey, string>> = {
   "claude-code": "/claude-code-logo.png",
   codex: "/codex-logo.png",
   vibe: "/mistral-logo.png",
+  // Google's own agent CLI; until it has a mark of its own it wears the
+  // Gemini star (it is not a one-house CLI, so no maker pairing is implied).
+  antigravity: "/gemini-logo.png",
   // The hugging face in its own yellow (the mark its models wear, cropped
   // to its edge so it reads at the size of its neighbours).
   huggingface: "/providers/huggingface.png",
@@ -228,6 +233,7 @@ const PROVIDER_LOGO_IMAGE_CLASS: Partial<Record<BrandKey, string>> = {
   // Mistral's pixel M is a yellow→red gradient; inverting it would ruin it.
   mistral: "color-logo-img",
   vibe: "color-logo-img",
+  antigravity: "color-logo-img",
   huggingface: "color-logo-img",
   minimax: "color-logo-img",
   // Cloudflare's orange cloud (the two-tone mark, via SVG Repo).

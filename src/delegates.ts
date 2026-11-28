@@ -23,6 +23,7 @@ export const DELEGATES = [
   { id: "copilot", label: "Copilot", binary: "copilot", supportsAccounts: false },
   { id: "hermes", label: "Hermes", binary: "hermes", supportsAccounts: false },
   { id: "vibe", label: "Vibe", binary: "vibe", supportsAccounts: true },
+  { id: "antigravity", label: "Antigravity", binary: "agy", supportsAccounts: false },
 ] as const;
 
 export type DelegateId = (typeof DELEGATES)[number]["id"];
