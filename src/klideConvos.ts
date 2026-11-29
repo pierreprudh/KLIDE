@@ -126,6 +126,10 @@ const store = createPersistedStore<KlideConvo[]>({
   bound: (convos) => convos.slice(0, MAX_CONVOS),
   // A live status must not survive a restart — the durable form settles it.
   persist: (convos) => convos.map((c) => ({ ...c, status: safeStatus(c.status) })),
+  // Only the disk write is debounced (see publishKlideConvo): the store holds
+  // up to 100 conversations' message texts, and streaming publishes it per
+  // message change.
+  persistDebounceMs: 400,
 });
 
 export function subscribeKlideConvos(fn: () => void): () => void {
@@ -137,8 +141,12 @@ export function getKlideConvos(): KlideConvo[] {
 }
 
 // Upsert a convo snapshot (newest first). Called by AiPanel on every message
-// change — cheap, since snapshots are small and the board only re-renders
-// when the array identity changes.
+// change — the in-memory update and the board's notification stay immediate;
+// only the localStorage write is debounced (see `persistDebounceMs` below):
+// the mirror serializes up to 100 conversations × every message, and a run
+// that emits many message changes a second would otherwise pay that
+// stringify on the main thread per event. The SQLite index flushes at the
+// same 400 ms cadence.
 export function publishKlideConvo(convo: KlideConvo): void {
   store.mutate((convos) => {
     // Snapshots replace the whole record, so the start has to be carried across

@@ -89,10 +89,14 @@ fn open(dir: &Path) -> Result<(Connection, usize), String> {
         Connection::open(dir.join("conversations.sqlite3")).map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(5))
         .map_err(|e| e.to_string())?;
+    // WAL + NORMAL still fsyncs at checkpoints and survives an app crash; it
+    // only relaxes the per-commit flush, which the renderer paid every 400 ms
+    // while a turn streams. The durable record of a run is its JSONL
+    // transcript — this index is a rebuildable mirror, so throughput wins.
     conn.execute_batch(
         "PRAGMA foreign_keys=ON;
          PRAGMA journal_mode=WAL;
-         PRAGMA synchronous=FULL;
+         PRAGMA synchronous=NORMAL;
          CREATE TABLE IF NOT EXISTS conversations (
             id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, metadata TEXT NOT NULL
          );

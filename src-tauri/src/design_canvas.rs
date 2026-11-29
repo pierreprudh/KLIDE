@@ -495,9 +495,14 @@ pub fn run_dev(workspace: &str, command: &str) -> Result<(), String> {
         return Err("Not a dev command".into());
     }
     stop_dev();
-    let shell = std::env::var("SHELL")
+    // A test can pin the shell: the default is the user's login+interactive
+    // shell, whose rc files can block indefinitely when the suite spawns
+    // many shells at once — the wiring test flaked on exactly that in full
+    // runs while passing alone. Nothing outside the test harness sets this.
+    let shell = std::env::var("KLIDE_TEST_DEV_SHELL")
         .ok()
         .filter(|s| !s.is_empty())
+        .or_else(|| std::env::var("SHELL").ok().filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "/bin/zsh".into());
     let mut cmd = std::process::Command::new(&shell);
     cmd.args(["-l", "-i", "-c", command])
@@ -748,6 +753,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_started_server_reports_its_address_and_stops_with_its_children() {
+        // Hermetic: the default shell is the user's login+interactive one,
+        // whose rc files can block when the full suite spawns many shells at
+        // once (this test flaked that way in full runs while passing alone).
+        // A plain sh has no rc to hang on and still exercises the whole
+        // path this test exists for: spawn → tail → URL scrape → status → stop.
+        std::env::set_var("KLIDE_TEST_DEV_SHELL", "/bin/sh");
         let dir = std::env::temp_dir();
         run_dev(
             dir.to_str().unwrap(),

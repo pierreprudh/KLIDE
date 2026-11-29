@@ -16,7 +16,20 @@ import { fetchRunOrigins } from "./runs";
 import { verifyProviderCatalog } from "./agent/providerCatalog";
 import { listProviders } from "./ipc/aiProviders";
 import { notify } from "./toast";
+import { errMessage } from "./errors";
 import { installTapSound } from "./sound";
+
+// Last-resort rejection net: a `void promise` chain nobody catches surfaces
+// here instead of vanishing (WebKit logs nothing by default). The toast bus
+// caps its own stack; this only skips an exact repeat so a poll loop that
+// keeps failing doesn't fill the screen with the same line.
+let lastUnhandledRejection = "";
+window.addEventListener("unhandledrejection", (event) => {
+  const message = errMessage(event.reason);
+  if (message === lastUnhandledRejection) return;
+  lastUnhandledRejection = message;
+  notify(message, { tone: "error" });
+});
 
 // Dev only: the picker reads the generated Provider catalog mirror at first
 // paint; `cargo test` fails when it is stale, but a `tauri dev` that skipped

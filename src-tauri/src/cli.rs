@@ -81,17 +81,41 @@ fn resolved_executable(path: &std::path::Path) -> Option<String> {
 #[cfg(unix)]
 fn resolved_from_login_shell(command: &str) -> Option<String> {
     let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
-    let output = std::process::Command::new(shell)
+    let mut child = std::process::Command::new(shell)
         .arg("-lc")
         .arg("command -v -- \"$1\"")
         .arg("klide-resolve")
         .arg(command)
-        .output()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
         .ok()?;
-    if !output.status.success() {
+    // A login shell can hang: an interactive prompt in a rc file, a network
+    // home directory, a version manager waiting on the network. This probe
+    // sits on main-thread paths, so it gets the same cap as the version
+    // probe instead of waiting forever.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(_) => return None,
+        }
+    };
+    if !status.success() {
         return None;
     }
-    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let mut path = String::new();
+    if let Some(mut out) = child.stdout.take() {
+        let _ = std::io::Read::read_to_string(&mut out, &mut path);
+    }
+    let path = path.trim().to_string();
     resolved_executable(std::path::Path::new(&path))
 }
 

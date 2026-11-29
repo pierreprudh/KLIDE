@@ -36,6 +36,15 @@ export function ConnectorsMenu(props: ComponentProps<typeof ConnectorsMenuImpl>)
   return <Suspense fallback={null}><ConnectorsMenuImpl {...props} /></Suspense>;
 }
 
+// The run-artifact document viewer mounts only when a document is opened
+// from the artifacts rail, so it (and the app-logo table it carries) stays
+// off the entry chunk.
+const DocumentViewerImpl = lazy(() => import("./DocumentViewer").then((m) => ({ default: m.DocumentViewer })));
+
+export function DocumentViewer(props: ComponentProps<typeof DocumentViewerImpl>) {
+  return <Suspense fallback={null}><DocumentViewerImpl {...props} /></Suspense>;
+}
+
 export function DelegateLoginModal(props: ComponentProps<typeof DelegateLoginModalImpl>) {
   return <Suspense fallback={null}><DelegateLoginModalImpl {...props} /></Suspense>;
 }

@@ -1,10 +1,3 @@
-@import "@fontsource/inter/400.css";
-@import "@fontsource/inter/500.css";
-@import "@fontsource/inter/600.css";
-@import "@fontsource/inter/700.css";
-@import "@fontsource/inter/400-italic.css";
-@import "@fontsource/inter/700-italic.css";
-
 :root {
   /* Surfaces — cool light-grey chrome and white content. See Design.md. */
   --bg:           #F5F6F7;
@@ -171,7 +164,6 @@
 
   /* Typography */
   --font-ui:   -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", system-ui, sans-serif;
-  --font-brand: "Inter", var(--font-ui);
   --font-mono: "Monaspace Neon", "Monaspace Argon", "Monaspace", "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
 
   --fs-xs:   12px;

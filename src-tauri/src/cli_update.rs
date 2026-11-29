@@ -118,9 +118,43 @@ fn output_within(command: &str, args: &[&str], timeout: Duration) -> Result<Stri
     Ok(text)
 }
 
+/// Hot paths ask a CLI's version on every delegate spawn and every accounts
+/// refresh, and each probe shells out to the login shell — on whatever thread
+/// asked, sometimes the main one. Answers are memoised for the same TTL as the
+/// model catalog cache; explicit refreshes (Settings rows, the updater's
+/// "what did the update install" report) probe fresh and write through.
+static VERSION_CACHE: std::sync::Mutex<
+    Option<std::collections::HashMap<&'static str, (Instant, CliVersion)>>,
+> = std::sync::Mutex::new(None);
+const VERSION_TTL: Duration = Duration::from_secs(300);
+
+pub fn version_of(adapter: &'static dyn delegate::Delegate) -> CliVersion {
+    let id = adapter.id();
+    if let Some(map) = VERSION_CACHE.lock().unwrap().as_ref() {
+        if let Some((at, cached)) = map.get(id) {
+            if at.elapsed() < VERSION_TTL {
+                return cached.clone();
+            }
+        }
+    }
+    refresh_version_of(adapter)
+}
+
+/// Probe without consulting the cache, then store the answer. Surfaces whose
+/// whole job is to report what is installed right now go through here.
+pub fn refresh_version_of(adapter: &'static dyn delegate::Delegate) -> CliVersion {
+    let version = probe_version_of(adapter);
+    VERSION_CACHE
+        .lock()
+        .unwrap()
+        .get_or_insert_with(std::collections::HashMap::new)
+        .insert(adapter.id(), (Instant::now(), version.clone()));
+    version
+}
+
 /// Ask one delegate's CLI what it is. Never an `Err`: "not installed" and
 /// "wouldn't answer" are both answers the row can show.
-pub fn version_of(adapter: &'static dyn delegate::Delegate) -> CliVersion {
+fn probe_version_of(adapter: &'static dyn delegate::Delegate) -> CliVersion {
     let binary = adapter.binary();
     let update_command = adapter
         .update_args()
@@ -180,7 +214,7 @@ pub fn version_of(adapter: &'static dyn delegate::Delegate) -> CliVersion {
 pub fn versions() -> Vec<CliVersion> {
     let handles: Vec<_> = delegate::ALL
         .iter()
-        .map(|adapter| std::thread::spawn(move || version_of(*adapter)))
+        .map(|adapter| std::thread::spawn(move || refresh_version_of(*adapter)))
         .collect();
     handles
         .into_iter()
@@ -321,7 +355,7 @@ pub fn checked_versions() -> Vec<CliVersion> {
         .iter()
         .map(|adapter| {
             let adapter = *adapter;
-            std::thread::spawn(move || with_latest(version_of(adapter), adapter))
+            std::thread::spawn(move || with_latest(refresh_version_of(adapter), adapter))
         })
         .collect();
     handles
@@ -399,7 +433,7 @@ fn run_update(
     // The version afterwards is the honest report: an updater that says
     // "already up to date" and one that installed something both land here,
     // and the row compares for itself.
-    let after = version_of(adapter);
+    let after = refresh_version_of(adapter);
     if !status.success() {
         return Err(format!(
             "{} exited with {}",
@@ -422,7 +456,7 @@ pub async fn cli_versions() -> Result<Vec<CliVersion>, String> {
 
 #[tauri::command]
 pub async fn cli_version(provider: String) -> Result<CliVersion, String> {
-    blocking::run(move || Ok(version_of(adapter_for(&provider)?))).await
+    blocking::run(move || Ok(refresh_version_of(adapter_for(&provider)?))).await
 }
 
 #[tauri::command]

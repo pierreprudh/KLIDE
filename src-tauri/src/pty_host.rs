@@ -435,7 +435,9 @@ pub struct SpawnSpec {
 }
 
 struct HostedSession {
-    writer: Box<dyn Write + Send>,
+    /// Shared so a write can clone it out and write without holding the one
+    /// session lock — see [`SessionHost::write`].
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     master: Box<dyn MasterPty + Send>,
     cwd: Option<String>,
     provider: String,
@@ -541,17 +543,27 @@ impl SessionHost {
     /// requested cwd when that changed, and report `true` so the caller skips
     /// spawning. This is what makes `spawn` idempotent per session id.
     pub fn reuse_or_cd(&self, session_id: &str, cwd: Option<&str>) -> Result<bool, String> {
-        let mut sessions = self.sessions.lock().unwrap();
-        let Some(session) = sessions.get_mut(session_id) else {
-            return Ok(false);
+        let (writer, needs_cd) = {
+            let mut sessions = self.sessions.lock().unwrap();
+            let Some(session) = sessions.get_mut(session_id) else {
+                return Ok(false);
+            };
+            (
+                session.writer.clone(),
+                session.cwd.as_deref() != cwd && cwd.is_some(),
+            )
         };
-        if session.cwd.as_deref() != cwd {
-            if let Some(path) = cwd {
-                let cd = format!("cd {}\n", shell_quote(path));
-                session
-                    .writer
-                    .write_all(cd.as_bytes())
-                    .map_err(|e| e.to_string())?;
+        if let (true, Some(path)) = (needs_cd, cwd) {
+            let cd = format!("cd {}\n", shell_quote(path));
+            // Never hold the sessions lock across a blocking write — see
+            // [`SessionHost::write`].
+            writer
+                .lock()
+                .unwrap()
+                .write_all(cd.as_bytes())
+                .map_err(|e| e.to_string())?;
+            let mut sessions = self.sessions.lock().unwrap();
+            if let Some(session) = sessions.get_mut(session_id) {
                 session.cwd = Some(path.to_string());
             }
         }
@@ -602,7 +614,14 @@ impl SessionHost {
                 routed_env.extend(env);
             } else if matches!(spec.provider.as_str(), "claude-code" | "codex" | "opencode") && key == crate::harness_source::ENV {
                 let model = format!("{}{}", crate::harness_source::PREFIX, value);
-                let v2 = spec.provider == "opencode" && crate::cli_update::version_of(crate::delegate::lookup("opencode").unwrap()).version.is_some_and(|v| v.starts_with("2."));
+                let v2 = spec.provider == "opencode"
+                    && crate::delegate::lookup("opencode")
+                        .map(|a| {
+                            crate::cli_update::version_of(a)
+                                .version
+                                .is_some_and(|v| v.starts_with("2."))
+                        })
+                        .unwrap_or(false);
                 let env = crate::model_source_bridge::runtime_env(&spec.provider, &model, spec.cwd.as_deref().unwrap_or("."), v2)?;
                 for arg in crate::model_source_bridge::launch_args(&spec.provider, &model, &env)? { command.push(' '); command.push_str(&crate::delegate::shell_quote(&arg)); }
                 for (name, value) in &env { cmd.env(format!("KLIDE_ROUTE_{name}"), value); }
@@ -617,7 +636,9 @@ impl SessionHost {
 
         let master = pair.master;
         let mut reader = master.try_clone_reader().map_err(|e| e.to_string())?;
-        let writer = master.take_writer().map_err(|e| e.to_string())?;
+        let writer = Arc::new(Mutex::new(
+            master.take_writer().map_err(|e| e.to_string())?,
+        ));
         let started_ms = now_ms();
         // Persist scrollback write-through so this session's history survives
         // an app restart (the PTY itself does not — reopening spawns a fresh
@@ -748,16 +769,26 @@ impl SessionHost {
     /// Write user/terminal input into the session's PTY. Returns `false` when
     /// no such session is live (the write is dropped, matching the previous
     /// behavior of silently ignoring writes to dead sessions).
+    ///
+    /// The writer is cloned out and written to *outside* the session lock: a
+    /// PTY blocks in `write_all` when the child stops reading (a hung CLI, a
+    /// full slave-side buffer), and holding the one global `sessions` lock
+    /// through that would wedge spawn, snapshot and stop — the user's
+    /// recovery action — behind one blocked keystroke.
     pub fn write(&self, session_id: &str, data: &str) -> Result<bool, String> {
-        let mut sessions = self.sessions.lock().unwrap();
-        let Some(session) = sessions.get_mut(session_id) else {
-            return Ok(false);
+        let (writer, updated_ms) = {
+            let mut sessions = self.sessions.lock().unwrap();
+            let Some(session) = sessions.get_mut(session_id) else {
+                return Ok(false);
+            };
+            (session.writer.clone(), session.updated_ms.clone())
         };
-        session
-            .writer
+        writer
+            .lock()
+            .unwrap()
             .write_all(data.as_bytes())
             .map_err(|e| e.to_string())?;
-        session.updated_ms.store(now_ms(), Ordering::Relaxed);
+        updated_ms.store(now_ms(), Ordering::Relaxed);
         Ok(true)
     }
 
@@ -783,10 +814,13 @@ impl SessionHost {
     /// real exit and does the cleanup, so the session stays listed until the
     /// process actually dies.
     pub fn stop(&self, session_id: &str) {
-        if let Some(mut session) = self.sessions.lock().unwrap().remove(session_id) {
-            session.stop_requested.store(true, Ordering::Relaxed);
-            let _ = session.writer.write_all(b"\x03exit\n");
-        }
+        // let-else, not `if let`: the session lock must be released by the
+        // time the (potentially blocking) Ctrl-C/exit write happens below.
+        let Some(session) = self.sessions.lock().unwrap().remove(session_id) else {
+            return;
+        };
+        session.stop_requested.store(true, Ordering::Relaxed);
+        let _ = session.writer.lock().unwrap().write_all(b"\x03exit\n");
     }
 
     /// The session's replay buffer. For a live session, prefer the disk log —
