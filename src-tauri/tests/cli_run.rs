@@ -8,25 +8,32 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
-    Arc,
+    Arc, Mutex,
 };
 use std::time::Duration;
 
 /// Answers every chat request in turn from `script`: a tool call, or text.
 fn serve(script: Vec<serde_json::Value>) -> (String, Arc<AtomicUsize>) {
+    let (address, calls, _) = serve_recorded(script);
+    (address, calls)
+}
+
+fn serve_recorded(script: Vec<serde_json::Value>) -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<serde_json::Value>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}/v1", listener.local_addr().unwrap());
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = calls.clone();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let captured = requests.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            respond(stream, &script, &counter);
+            respond(stream, &script, &counter, &captured);
         }
     });
-    (address, calls)
+    (address, calls, requests)
 }
 
-fn respond(mut stream: TcpStream, script: &[serde_json::Value], calls: &AtomicUsize) {
+fn respond(mut stream: TcpStream, script: &[serde_json::Value], calls: &AtomicUsize, requests: &Mutex<Vec<serde_json::Value>>) {
     stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let mut start = String::new();
@@ -43,21 +50,43 @@ fn respond(mut stream: TcpStream, script: &[serde_json::Value], calls: &AtomicUs
             length = v.trim().parse().unwrap();
         }
     }
-    let _ = reader.read_exact(&mut vec![0; length]);
+    let mut input = vec![0; length];
+    let _ = reader.read_exact(&mut input);
     if !start.starts_with("POST ") {
         let body = r#"{"object":"list","data":[{"id":"fixture"}]}"#;
         let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
         return;
     }
     let n = calls.fetch_add(1, Ordering::SeqCst);
-    let delta = script.get(n).cloned().unwrap_or(json!({"content":"(script ended)"}));
-    let finish = if delta.get("tool_calls").is_some() { "tool_calls" } else { "stop" };
+    requests.lock().unwrap().push(serde_json::from_slice(&input).unwrap());
+    let mut delta = script.get(n).cloned().unwrap_or(json!({"content":"(script ended)"}));
+    let forced_finish = delta.as_object_mut().and_then(|d| d.remove("__finish_reason"));
+    let finish = forced_finish.as_ref().and_then(|v|v.as_str()).unwrap_or_else(||if delta.get("tool_calls").is_some() { "tool_calls" } else { "stop" });
     let body = format!(
         "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
         json!({"choices":[{"index":0,"delta":delta}]}),
         json!({"choices":[{"index":0,"delta":{},"finish_reason":finish}],"usage":{"prompt_tokens":10,"completion_tokens":5}})
     );
     let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+}
+
+#[test]
+fn output_limit_recovery_changes_the_actual_custom_provider_request() {
+    let (address, _, requests) = serve_recorded(vec![
+        json!({"reasoning":"Still thinking", "__finish_reason":"length"}),
+        json!({"tool_calls":[{"index":0,"id":"read","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"note.txt\"}"}}]}),
+        json!({"content":"Recovered with an answer"}),
+    ]);
+    let sandbox = Sandbox::new("wire-output-recovery", &address);
+    std::fs::write(sandbox.workspace().join("note.txt"), "ready").unwrap();
+    let out = sandbox.run(&["--model","custom:cli-fixture/fixture","--format","json","Answer briefly"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let seen = requests.lock().unwrap();
+    assert_eq!(seen.len(), 3);
+    assert_eq!(seen[0].get("max_tokens"), None, "the initial endpoint default must stay unchanged");
+    // Fixture usage reports five completion tokens; retries must never raise it.
+    assert_eq!(seen[1]["max_tokens"], 5, "recovery must reach the wire, not just a steering message");
+    assert_eq!(seen[2].get("max_tokens"), None, "usable progress restores the initial endpoint default");
 }
 
 struct Sandbox {
@@ -117,6 +146,11 @@ fn contract_delta(task: &str, path: &str, check: serde_json::Value) -> serde_jso
             "acceptance_criteria":[{"id":"acceptance","description":task,"source_quote":task,"check":check}]
         }).to_string()
     }}]})
+}
+
+fn coverage_delta(task: &str) -> serde_json::Value {
+    json!({"content":json!({"approved":true,"requirements":[{"source_quote":task,
+        "criterion_ids":["acceptance"],"adequate":true,"reason":"The fixture assertion checks the requested output."}],"omissions":[]}).to_string()})
 }
 
 #[test]
@@ -183,6 +217,7 @@ fn a_headless_failure_loop_falls_back_without_waiting_for_an_advisor() {
     }}]});
     let (address, calls) = serve(vec![
         contract_delta("complete the task", "exists.txt", json!({"type":"file_contains","path":"exists.txt","text":"keep"})),
+        coverage_delta("complete the task"),
         call("a"), call("b"), json!({"content":"I changed approach."})]);
     let sandbox = Sandbox::new("advisor-fallback", &address);
     std::fs::write(sandbox.workspace().join("exists.txt"), "keep").unwrap();
@@ -191,7 +226,7 @@ fn a_headless_failure_loop_falls_back_without_waiting_for_an_advisor() {
     let stdout = text(&out.stdout);
     assert!(stdout.contains("advisor_requested"), "the real failure-loop escalation must be exercised");
     assert!(stdout.contains("advisor_resolved"), "the CLI must answer the escalation");
-    assert_eq!(calls.load(Ordering::SeqCst), 4);
+    assert_eq!(calls.load(Ordering::SeqCst), 5);
     assert_eq!(std::fs::read_to_string(sandbox.workspace().join("exists.txt")).unwrap(), "keep");
 }
 
@@ -242,6 +277,7 @@ fn the_default_work_gate_repairs_a_regex_with_the_wrong_capture_shape() {
     let tool=|id:&str,name:&str,args:serde_json::Value|json!({"tool_calls":[{"index":0,"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}}]});
     let (address,calls)=serve(vec![
         contract_delta(task,"regex.txt",json!({"type":"command","command":check})),
+        coverage_delta(task),
         tool("wrong","create_file",json!({"path":"regex.txt","contents":wrong})),
         json!({"content":"Done."}),
         tool("repair","write_file",json!({"path":"regex.txt","old_str":wrong,"new_str":correct})),
@@ -251,7 +287,7 @@ fn the_default_work_gate_repairs_a_regex_with_the_wrong_capture_shape() {
     let out=sandbox.run(&["--model","custom:cli-fixture/fixture","--work","--allow-commands","--format","json",task]);
     assert_eq!(out.status.code(),Some(0),"stdout: {} stderr: {}",text(&out.stdout),text(&out.stderr));
     assert_eq!(std::fs::read_to_string(sandbox.workspace().join("regex.txt")).unwrap(),correct);
-    assert_eq!(calls.load(Ordering::SeqCst),5);
+    assert_eq!(calls.load(Ordering::SeqCst),6);
     let events:Vec<serde_json::Value>=text(&out.stdout).lines().map(|s|serde_json::from_str(s).unwrap()).collect();
     let results:Vec<_>=events.iter().filter(|e|e["type"]=="run_result").collect();
     assert_eq!(results.len(),1,"no success may be emitted before the repair");

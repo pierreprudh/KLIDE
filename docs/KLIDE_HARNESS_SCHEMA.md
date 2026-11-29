@@ -73,6 +73,26 @@ returns to the model for bounded repair; missing or failed contracts cannot
 produce successful native Work completion. The Transcript records the contract,
 verification tool exchanges, repair feedback and final evidence.
 
+Before a model-authored contract is frozen, a separate, tool-free request to the
+same Provider and model reviews the public task and the actual checker code.
+It enumerates obligations and rejects missing correctness/exhaustiveness or
+preservation checks, formatting-only substitutes, and assertions that silently
+skip. Approval must be valid structured JSON grounded in real task quotes and
+known criterion ids. A failed, capped, malformed or timed-out review cannot
+unlock execution. At most three reviews run per loop invocation, each bounded
+to 120 seconds. Review input, response and usage are recorded in tool-result
+metadata; the approved obligation map survives transcript replay and appears
+in final evidence. Explicit operator-supplied check commands retain their
+existing authority. This is a second model judgment, not a proof of complete
+coverage; independent task verification remains authoritative.
+
+Output-limit recovery forwards the reduced reply budget to OpenAI-compatible
+Providers (`max_tokens`, or `max_completion_tokens` for OpenAI/Azure OpenAI).
+Unset initial limits preserve endpoint defaults. Usable progress restores the
+original limit; the existing run-wide retry bound remains. Reasoning effort is
+unchanged, incomplete tool-call JSON is never executed, and exhausted recovery
+still settles as an error.
+
 ### Read-only workspace tools (Plan + Goal) — 9
 
 | Tool | Purpose | Lineage |

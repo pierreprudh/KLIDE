@@ -106,11 +106,13 @@ fn respond_api(mut stream: TcpStream, ask_permission: bool, calls: &AtomicUsize)
     let delta = if ask_permission && call == 0 {
         json!({"tool_calls":[{"index":0,"id":"completion-plan","type":"function","function":{"name":"set_completion_contract","arguments":json!({"required_artifacts":[],"acceptance_criteria":[{"id":"marker","description":"Preserve the fixture marker","source_quote":"preserve fixture-marker.txt","check":{"type":"file_contains","path":"fixture-marker.txt","text":"keep"}}]}).to_string()}}]})
     } else if ask_permission && call == 1 {
+        json!({"content":json!({"approved":true,"requirements":[{"source_quote":"preserve fixture-marker.txt","criterion_ids":["marker"],"adequate":true,"reason":"The fixture marker is read by a native content assertion."}],"omissions":[]}).to_string()})
+    } else if ask_permission && call == 2 {
         json!({"tool_calls":[{"index":0,"id":"approval-command","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"printf scheduled-approval\"}"}}]})
     } else {
         json!({"content":"Completed while Klide was closed."})
     };
-    let finish = if ask_permission && call <= 1 {
+    let finish = if ask_permission && (call == 0 || call == 2) {
         "tool_calls"
     } else {
         "stop"
@@ -361,7 +363,7 @@ fn a_native_scheduled_run_waits_for_approval_until_a_client_reconnects() {
     assert_eq!(status["status"], "waiting_for_permission");
     assert_eq!(
         api.calls.load(Ordering::SeqCst),
-        2,
+        3,
         "no approval may be synthesized while the desktop is absent"
     );
     assert_eq!(service.row("approval")["status"], "running");

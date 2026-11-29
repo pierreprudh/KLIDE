@@ -2835,6 +2835,7 @@ pub(crate) async fn dispatch(
                 None,
                 custom_token(&id, key_scope.as_deref()),
                 None,
+                num_predict,
                 crate::adapters::OpenAiCache::default(),
                 model,
                 Vec::new(),
@@ -2909,6 +2910,7 @@ pub(crate) async fn dispatch(
                 } else {
                     None
                 },
+                num_predict,
                 crate::adapters::OpenAiCache::for_turn(provider_id, &model, run_id.as_deref()),
                 model,
                 allowed_models,
