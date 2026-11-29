@@ -30,6 +30,22 @@ use std::time::{Duration, Instant};
 /// The only Delegate the first slice runs remotely.
 pub const REMOTE_PROVIDER: &str = "claude-code";
 
+/// The CLI agents a Remote machine runs, each installed and signed in there
+/// (Settings → Machines → Credentials) or routed to a synced API key. Claude
+/// Code first: it is the default. Every one runs inside the host's secret wall.
+pub const REMOTE_AGENTS: &[&str] = &["claude-code", "codex", "opencode"];
+
+pub fn is_remote_agent(id: &str) -> bool { REMOTE_AGENTS.contains(&id) }
+
+/// One CLI agent on a machine, as the probe found it.
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFact {
+    pub id: String,
+    pub version: Option<String>,
+    pub signed_in: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Machine {
@@ -292,6 +308,8 @@ pub struct SetupFacts {
     pub key_sync: String,
     /// Whether commands there can't see the keys: `ready` | `needsSetup` | `unknown`.
     pub wall: String,
+    /// The CLI agents of [`REMOTE_AGENTS`], installed or not.
+    pub agents: Vec<AgentFact>,
     pub credentials: String,
     pub github: String,
     pub github_scope: String,
@@ -305,7 +323,7 @@ fn fact(label: &str, value: impl Into<String>, tone: &'static str, fix: Option<S
 /// The probe one SSH round trip runs. Each line is `key=value`; nothing in it
 /// prints a secret (`claude auth status` reports a method, not a token).
 fn probe_script(checkout: Option<&str>) -> String {
-    let mut s = String::from(r#"export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH";
+    let mut s = String::from(r#"export PATH="$HOME/.local/bin:$HOME/.opencode/bin:/opt/homebrew/bin:/usr/local/bin:$PATH";
          echo host=$("$HOME/.klide/bin/klide" ptyd version 2>/dev/null);
          echo hostApi=$("$HOME/.klide/bin/klide" ptyd capabilities 2>/dev/null);
          echo apiKeys=$("$HOME/.klide/bin/klide" ptyd api-status 2>/dev/null);
@@ -313,6 +331,11 @@ fn probe_script(checkout: Option<&str>) -> String {
          echo wall=$("$HOME/.klide/bin/klide" ptyd wall-check 2>/dev/null);
          echo claude=$(claude --version 2>/dev/null | head -n1);
          echo login=$(claude auth status 2>/dev/null | tr -d ' \n' | grep -o '"loggedIn":[a-z]*' | cut -d: -f2);
+         echo codex=$(codex --version 2>/dev/null | head -n1);
+         if codex_status=$(codex login status 2>&1) && ! printf '%s' "$codex_status" | grep -qi 'not logged in'; then echo codexLogin=true; fi;
+         echo opencode=$(opencode --version 2>/dev/null | head -n1);
+         oc_auth="${XDG_DATA_HOME:-$HOME/.local/share}/opencode/auth.json";
+         if [ -s "$oc_auth" ] && grep -q '"type"' "$oc_auth"; then echo opencodeLogin=true; fi;
          echo ghVersion=$(gh --version 2>/dev/null | head -n1);
          if gh_status=$(gh auth status 2>&1); then
            gh_account=$(printf '%s' "$gh_status" | grep -o 'account [^ ]*' | head -n1 | cut -d' ' -f2);
@@ -362,7 +385,7 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         facts: Vec::new(),
         target: None,
         checkout: checkout.clone(),
-        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
+        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
     };
     // Re-validate at the point of use: the store is plain JSON, and a host
     // starting with `-` would be read as an ssh option (e.g. ProxyCommand).
@@ -427,8 +450,11 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
     // keys authorized for it would be unusable until it is updated.
     let api_host = got("hostApi").is_some_and(|value| value.split_whitespace().any(|v| v == crate::machine_inference::API_CAPABILITY));
     status.setup.host = match got("host") { Some(version) if crate::pty_wire::remote_host_identity_compatible(version) && (status.setup.api_keys.is_empty() || api_host) => "ready", Some(_) => "outdated", None => "missing" }.into();
+    status.setup.agents = [("claude-code", "claude", got("login") == Some("true")), ("codex", "codex", got("codexLogin") == Some("true")), ("opencode", "opencode", got("opencodeLogin") == Some("true"))]
+        .into_iter().map(|(id, key, signed_in)| AgentFact { id: id.into(), version: got(key).map(String::from), signed_in: got(key).is_some() && signed_in }).collect();
     status.setup.claude = match (got("claude"), got("login")) { (Some(_), Some("true")) => "ready", (Some(_), _) => "needsLogin", _ => "missing" }.into();
-    status.setup.credentials = if crate::machine_inference::credential_ready(got("claude").is_some(), got("login") == Some("true"), &status.setup.api_keys) { "ready" } else { "needsLogin" }.into();
+    let any_agent = status.setup.agents.iter().any(|agent| agent.signed_in);
+    status.setup.credentials = if any_agent || crate::machine_inference::credential_ready(got("claude").is_some(), got("login") == Some("true"), &status.setup.api_keys) { "ready" } else { "needsLogin" }.into();
     status.setup.github = match (got("ghVersion"), got("gh")) { (_, Some(_)) => "ready", (Some(_), _) => "needsLogin", _ => "missing" }.into();
     if status.setup.github_scope == "repository" {
         status.setup.github = if got("repositoryAccess") == Some("ready") { "ready" } else { "needsLogin" }.into();

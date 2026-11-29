@@ -30,6 +30,8 @@ export type WhereItRunsMenu = {
   remote: boolean;
   /** Providers whose key the chosen machine holds; null when unknown yet. */
   apiKeys: string[] | null;
+  /** CLI agents installed on the chosen machine; null when unknown yet. */
+  agents: string[] | null;
   display: string;
   leading: ReactNode;
   options: { label: string; value: string; icon: ReactNode; dimmed?: boolean; resolve?: { title: string; run: () => void; showArrow?: boolean } }[];
@@ -110,6 +112,7 @@ export function useWhereItRuns({
   return {
     remote: !!chosen,
     apiKeys: chosen ? lastKnownStatus(machineStatusCheck(chosen.id, workspaceRoot))?.setup.apiKeys ?? null : null,
+    agents: chosen ? lastKnownStatus(machineStatusCheck(chosen.id, workspaceRoot))?.setup.agents?.filter((agent) => agent.version).map((agent) => agent.id) ?? null : null,
     display: chosen ? machineLabel(chosen) : "This Mac",
     leading: chosen ? <MachineIcon size={13} /> : <ThisMacIcon size={13} />,
     options: [

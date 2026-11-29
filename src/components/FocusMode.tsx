@@ -125,7 +125,7 @@ import {
 } from "../projectPaths";
 import { listWorkspaceFiles } from "./ai/workspaceFiles";
 import { FocusGitIsland } from "./FocusGitIsland";
-import { isRemoteProvider, REMOTE_PROVIDER } from "../ipc/machines";
+import { isRemoteProvider, REMOTE_AGENTS } from "../ipc/machines";
 import { usePresence } from "../hooks/usePresence";
 
 type Props = {
@@ -977,7 +977,7 @@ export function buildProviderOptions(
   missingClis: ReadonlySet<string> = new Set(),
   // A Remote machine is chosen: offer only what runs there (Claude Code, Kit on
   // a hosted API), and judge a key by the machine's, not this Mac's.
-  remote?: { apiKeys: readonly string[] | null; onAuthorize: () => void },
+  remote?: { apiKeys: readonly string[] | null; agents: readonly string[] | null; onAuthorize: () => void },
 ): MenuOption[] {
   return providerGroupsWithCustom(custom).flatMap((group) => {
     // Delegate CLIs belong here too. They run on the subscription you already
@@ -991,8 +991,10 @@ export function buildProviderOptions(
     const rows: MenuOption[] = items.map((item) => {
       // A delegate is exempt by construction, not by luck: it authenticates
       // through its own CLI login, so "no API key" is not a statement about it.
+      // On a machine: a CLI agent needs installing there, an API needs its key synced there.
+      const remoteAgent = !!remote && (REMOTE_AGENTS as readonly string[]).includes(item.id);
       const missingKey = remote
-        ? item.id !== REMOTE_PROVIDER && !!remote.apiKeys && !remote.apiKeys.includes(item.id)
+        ? remoteAgent ? !!remote.agents && !remote.agents.includes(item.id) : !!remote.apiKeys && !remote.apiKeys.includes(item.id)
         : keyless.has(item.id) && !isCustomProvider(item.id) && !isDelegateProvider(item.id);
       return {
         label: item.name,
@@ -1004,7 +1006,7 @@ export function buildProviderOptions(
         // turn a glance into a read.
         resolve: missingKey
           ? remote
-            ? { title: `Authorize a ${item.name} key on this machine — open Machines`, run: remote.onAuthorize }
+            ? { title: remoteAgent ? `Install ${item.name} on this machine — open Machines` : `Sync a ${item.name} key to this machine — open Machines`, run: remote.onAuthorize }
             : { title: `${item.name} has no API key — open Settings`, run: onOpenKeySettings }
           : undefined,
       };
@@ -1988,12 +1990,13 @@ export function FocusComposer({
   const canSend = (skillToken ? draftBody.trim().length > 0 : draft.trim().length > 0) || attachments.length > 0;
   const remoteMachine = whereItRuns.remote;
   const remoteApiKeys = whereItRuns.apiKeys;
+  const remoteAgents = whereItRuns.agents;
   const agentMenuOptions = useMemo(
     () => remoteMachine
       ? buildProviderOptions(customProviders, keylessProviders, () => onOpenSettingsSection("api"), llamaSetupMode, missingDelegateClis,
-          { apiKeys: remoteApiKeys, onAuthorize: () => onOpenSettingsSection("machines") })
+          { apiKeys: remoteApiKeys, agents: remoteAgents, onAuthorize: () => onOpenSettingsSection("machines") })
       : providerMenuOptions,
-    [remoteMachine, remoteApiKeys, providerMenuOptions, customProviders, keylessProviders, onOpenSettingsSection, llamaSetupMode, missingDelegateClis],
+    [remoteMachine, remoteApiKeys, remoteAgents, providerMenuOptions, customProviders, keylessProviders, onOpenSettingsSection, llamaSetupMode, missingDelegateClis],
   );
 
   // The persistent task dock combines Codex's context ribbon with Claude's
