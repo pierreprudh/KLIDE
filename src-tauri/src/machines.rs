@@ -332,7 +332,7 @@ fn probe_script(checkout: Option<&str>) -> String {
          echo claude=$(claude --version 2>/dev/null | head -n1);
          echo login=$(claude auth status 2>/dev/null | tr -d ' \n' | grep -o '"loggedIn":[a-z]*' | cut -d: -f2);
          echo codex=$(codex --version 2>/dev/null | head -n1);
-         if codex login status 2>&1 | grep -qi 'logged in'; then echo codexLogin=true; fi;
+         if codex_status=$(codex login status 2>&1) && ! printf '%s' "$codex_status" | grep -qi 'not logged in'; then echo codexLogin=true; fi;
          echo opencode=$(opencode --version 2>/dev/null | head -n1);
          oc_auth="${XDG_DATA_HOME:-$HOME/.local/share}/opencode/auth.json";
          if [ -s "$oc_auth" ] && grep -q '"type"' "$oc_auth"; then echo opencodeLogin=true; fi;
