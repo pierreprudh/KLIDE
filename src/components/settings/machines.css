@@ -86,3 +86,8 @@
 .klide-machine-credential-group p { margin: 0 0 8px; }
 .klide-machine-key-consent { display: flex; gap: 8px; align-items: baseline; }
 .klide-machine-key-consent { margin: 14px 0; }
+
+.klide-machine-agents { list-style: none; margin: 0 0 8px; padding: 0; }
+.klide-machine-agents li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 4px 0; }
+.klide-machine-agents li + li { border-top: 1px solid var(--border-subtle); }
+.klide-machine-agent-version { color: var(--fg-subtle); font-size: 12px; }

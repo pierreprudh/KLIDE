@@ -221,7 +221,7 @@ pub(super) async fn start(
         request.naming = None; request.eyes = None; request.preferred_models.clear();
         request.delegate_session = None; request.command_allowlist.clear();
         if cancel.is_cancelled() { return Err("Cancelled before the remote task started".into()); }
-        let kit = request.provider != crate::machines::REMOTE_PROVIDER;
+        let kit = !crate::machines::is_remote_agent(&request.provider);
         let from = match query(&binding, &Request::RemoteStart { request: Box::new(request), checkout: binding.checkout.clone() }) {
             Ok(Response::ChatStarted { from_seq }) => from_seq,
             Ok(_) => return Err("Unexpected remote start response".into()),
@@ -414,8 +414,8 @@ fn validate_request(request: &StartRunRequest) -> Result<(), String> {
         && request.mission_id.is_none()
         && request.mission_task_id.is_none()
         && request.side_question_of.is_none();
-    if !standalone || remote_api(request)?.is_none() && request.provider != crate::machines::REMOTE_PROVIDER {
-        return Err("Remote tasks support standalone Claude Code or Kit-on-API conversations only".into());
+    if !standalone || remote_api(request)?.is_none() && !crate::machines::is_remote_agent(&request.provider) {
+        return Err("Remote tasks support standalone conversations with Claude Code, Codex, OpenCode, or Kit on an API".into());
     }
     if let Some(provider) = remote_api(request)? {
         if !crate::machine_inference::remote_api_provider(&provider) {
@@ -429,7 +429,7 @@ fn validate_request(request: &StartRunRequest) -> Result<(), String> {
 /// Provider, or the source a Claude Code run is routed to. None for Claude
 /// Code on its login.
 fn remote_api(request: &StartRunRequest) -> Result<Option<String>, String> {
-    if request.provider == crate::machines::REMOTE_PROVIDER {
+    if crate::machines::is_remote_agent(&request.provider) {
         return Ok(crate::harness_source::intelligence(&request.model)?.map(|source| source.provider));
     }
     Ok(crate::providers::lookup(&request.provider)
@@ -914,7 +914,7 @@ mod tests {
         assert_eq!(remote_api(&request).unwrap().as_deref(), Some("deepseek"));
         request.provider = "ollama".into();
         assert!(validate_request(&request).is_err());
-        request.provider = "codex".into();
+        request.provider = "amp".into();
         assert!(validate_request(&request).is_err());
     }
 
@@ -927,7 +927,20 @@ mod tests {
         request.parent_id = Some("parent".into());
         assert!(validate_request(&request).is_err());
         request.parent_id = None;
-        request.provider = "codex".into();
+        request.provider = "amp".into();
         assert!(validate_request(&request).is_err());
+    }
+
+    #[test]
+    fn codex_and_opencode_run_remotely_on_their_login_or_a_routed_key() {
+        for provider in ["codex", "opencode"] {
+            let mut request: StartRunRequest = serde_json::from_value(serde_json::json!({
+                "runId": "convo", "workspaceRoot": "/project", "mode": "goal", "provider": provider, "model": "default", "initialText": "work", "context": null, "systemPrompt": null
+            })).unwrap();
+            assert!(validate_request(&request).is_ok(), "{provider} on its own login");
+            assert_eq!(remote_api(&request).unwrap(), None);
+            request.model = r#"harness-source:{"provider":"deepseek","model":"deepseek-chat"}"#.into();
+            assert_eq!(remote_api(&request).unwrap().as_deref(), Some("deepseek"), "{provider} routed to a synced key");
+        }
     }
 }

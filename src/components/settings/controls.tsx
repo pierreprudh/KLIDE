@@ -613,14 +613,18 @@ export function GhostButton({
   children,
   onClick,
   disabled = false,
+  "aria-label": ariaLabel,
 }: {
   children: ReactNode;
   onClick: () => void;
   disabled?: boolean;
+  /** When the visible word needs its subject ("Install" → "Install Codex"). */
+  "aria-label"?: string;
 }) {
   return (
     <button
       type="button"
+      aria-label={ariaLabel}
       disabled={disabled}
       onClick={onClick}
       className="klide-button klide-button-ghost"

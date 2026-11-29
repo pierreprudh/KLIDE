@@ -505,6 +505,13 @@ this Mac. The machine supplies credentials, never a model:
 - **Kit** (Klide's own agent) runs on any hosted API whose key the machine
   holds. The Harness loop already runs inside the remote Run host; only the
   admission (`remote_machine::validate_request`) and the key lookup changed.
+- **Codex and OpenCode** run there too (`machines::REMOTE_AGENTS`). Settings →
+  Machines → Credentials lists each agent with Install / Sign in. Codex
+  installs from its own release binary into `~/.local/bin` (no Node, no sudo)
+  and signs in with `codex login --device-auth`; OpenCode uses its installer
+  into `~/.opencode/bin` and `opencode auth login`. Either can instead be
+  routed to a synced key. Like everything the host starts, they run inside the
+  secret wall.
 
 ### Key sync
 

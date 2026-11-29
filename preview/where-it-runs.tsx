@@ -94,6 +94,7 @@ function emit(event: string, payload: unknown) {
       if (args.action === "clone") (window as any).__MACHINE_CLONE_CHECKOUT__ = machines.find((machine) => machine.id === args.id)?.checkouts?.[args.workspaceRoot as string];
       (window as any).__MACHINE_SETUP_HOST__ = machines.find((machine) => machine.id === args.id)?.sshHost;
       (window as any).__MACHINE_SETUP_ACTIONS__ = [...((window as any).__MACHINE_SETUP_ACTIONS__ ?? []), args.action];
+      if (args.action === "installCodex") (window as any).__CODEX_INSTALLED__ = true;
       if (params.has("liveChecklist") && args.action === "prepare") {
         setTimeout(() => { componentsInstalled = true; }, 200);
         (window as any).__MACHINE_FINISH_SETUP__ = () => emit("machine-setup:exit", { id: args.terminalId, success: true });
@@ -173,7 +174,7 @@ function emit(event: string, payload: unknown) {
         caption: params.has("unsupported") ? "This remote architecture does not have a published helper yet" : reachable ? "Keeps going when this Mac sleeps" : "Not reached — is Tailscale on?",
         facts: reachable ? [] : [{ label: "Reached", value: "timeout", tone: "bad", fix: "ssh klide-box" }],
         checkout: "~/code/pixel-art-editor",
-        setup: { apiKeys, keySync: machine.syncKeys ? "inSync" : "off", wall: params.has("unprotected") && !(window as any).__MACHINE_PROTECTED__ ? "needsSetup" : "ready", credentials: credentialsReady ? "ready" : "needsLogin", connection: params.has("unsupported") ? "unsupported" : reachable ? "connected" : "offline", host: needsInstall && !params.has("hostReady") ? "missing" : "ready", claude: needsInstall ? "missing" : params.has("needsLogin") && !signedIn ? "needsLogin" : "ready", githubScope: params.has("oldBackend") ? undefined : params.has("repoAccess") ? "repository" : "account", github: params.has("missingGh") && !componentsInstalled ? "missing" : (params.has("needsGhLogin") || params.has("missingGh")) && !githubSignedIn ? "needsLogin" : "ready", project: params.has("needsProject") ? "missing" : "ready" },
+        setup: { agents: [{ id: "claude-code", version: needsInstall ? null : "2.1.0", signedIn: !needsInstall && (!params.has("needsLogin") || signedIn) }, { id: "codex", version: (window as any).__CODEX_INSTALLED__ ? "codex-cli 0.172.0" : null, signedIn: false }, { id: "opencode", version: null, signedIn: false }], apiKeys, keySync: machine.syncKeys ? "inSync" : "off", wall: params.has("unprotected") && !(window as any).__MACHINE_PROTECTED__ ? "needsSetup" : "ready", credentials: credentialsReady ? "ready" : "needsLogin", connection: params.has("unsupported") ? "unsupported" : reachable ? "connected" : "offline", host: needsInstall && !params.has("hostReady") ? "missing" : "ready", claude: needsInstall ? "missing" : params.has("needsLogin") && !signedIn ? "needsLogin" : "ready", githubScope: params.has("oldBackend") ? undefined : params.has("repoAccess") ? "repository" : "account", github: params.has("missingGh") && !componentsInstalled ? "missing" : (params.has("needsGhLogin") || params.has("missingGh")) && !githubSignedIn ? "needsLogin" : "ready", project: params.has("needsProject") ? "missing" : "ready" },
       };
     }
     if (cmd.endsWith("list") || cmd.includes("models") || cmd.includes("status")) return [];

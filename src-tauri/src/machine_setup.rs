@@ -56,7 +56,36 @@ pub enum SetupAction {
     Clone,
     /// Allow the secret wall where AppArmor restricts user namespaces.
     ProtectKeys,
+    InstallCodex,
+    SignInCodex,
+    InstallOpencode,
+    SignInOpencode,
 }
+
+/// Codex's own release binary for this machine — no Node, no sudo — into
+/// `~/.local/bin`, where the host finds it (`Codex::install_paths`).
+const INSTALL_CODEX: &str = r#"case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) t=x86_64-unknown-linux-musl ;;
+  Linux-aarch64) t=aarch64-unknown-linux-musl ;;
+  Darwin-arm64) t=aarch64-apple-darwin ;;
+  Darwin-x86_64) t=x86_64-apple-darwin ;;
+  *) echo 'No Codex build for this machine.'; exit 1 ;;
+esac
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT HUP INT TERM
+curl --fail --silent --show-error --location "https://github.com/openai/codex/releases/latest/download/codex-$t.tar.gz" | tar -xz -C "$d"
+mkdir -p "$HOME/.local/bin"
+install -m 0755 "$d/codex-$t" "$HOME/.local/bin/codex"
+codex --version
+printf '\nCodex installed. Sign in next, or route it to one of your synced API keys.\n'"#;
+
+/// OpenCode's own installer, into `~/.opencode/bin` (`OpenCode::install_paths`).
+const INSTALL_OPENCODE: &str = r#"installer=$(mktemp)
+trap 'rm -f "$installer"' EXIT HUP INT TERM
+curl --fail --silent --show-error --location https://opencode.ai/install -o "$installer"
+bash "$installer" --no-modify-path
+opencode --version
+printf '\nOpenCode installed. Sign in next, or route it to one of your synced API keys.\n'"#;
 
 fn script(
     action: &SetupAction,
@@ -73,6 +102,11 @@ fn script(
         SetupAction::Prepare => include_str!("../../scripts/remote-host/prepare-machine.sh").into(),
         SetupAction::SignIn => "exec claude auth login".into(),
         SetupAction::ProtectKeys => include_str!("../../scripts/remote-host/protect-keys.sh").into(),
+        SetupAction::InstallCodex => INSTALL_CODEX.into(),
+        // Device code: a browser on this Mac, nothing listening on the machine.
+        SetupAction::SignInCodex => "exec codex login --device-auth".into(),
+        SetupAction::InstallOpencode => INSTALL_OPENCODE.into(),
+        SetupAction::SignInOpencode => "exec opencode auth login".into(),
         SetupAction::GitHub => return Err("Open a project and connect repository-only access in the GitHub step. Personal GitHub login is not stored on remote machines.".into()),
         SetupAction::Clone => {
             let root = root.ok_or("Open a local project before cloning it remotely")?;
@@ -88,7 +122,7 @@ fn script(
         }
     };
     Ok(format!(
-        "export PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nset -e\n{body}"
+        "export PATH=\"$HOME/.local/bin:$HOME/.opencode/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nset -e\n{body}"
     ))
 }
 
@@ -104,6 +138,8 @@ fn windows_script(
         SetupAction::Prepare => include_str!("../../scripts/remote-host/prepare-machine.ps1").into(),
         SetupAction::SignIn => "& claude auth login; exit $LASTEXITCODE".into(),
         SetupAction::ProtectKeys => return Err("Key sync is available on Linux and macOS machines".into()),
+        SetupAction::InstallCodex | SetupAction::SignInCodex | SetupAction::InstallOpencode | SetupAction::SignInOpencode =>
+            return Err("Codex and OpenCode run on Linux and macOS machines for now".into()),
         SetupAction::GitHub => return Err("Open a project and connect repository-only access in the GitHub step. Personal GitHub login is not stored on remote machines.".into()),
         SetupAction::Clone => {
             let root=root.ok_or("Open a local project before cloning it remotely")?;

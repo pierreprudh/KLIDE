@@ -7,7 +7,7 @@ test("a VPS offers Claude Code and Kit on the APIs it holds keys for", async ({ 
   // Subscription holds Claude Code alone; no Local group: a local server can't run there.
   await expect(page.getByRole("menuitem", { name: "Subscription" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Local" })).toHaveCount(0);
-  await expect(page.getByRole("menu", { name: "Subscription" }).getByRole("menuitem")).toHaveText(["Claude Code"]);
+  await expect(page.getByRole("menu", { name: "Subscription" }).getByRole("menuitem")).toHaveText(["Claude Code", "Codex", "OpenCode"]);
   await page.getByRole("menuitem", { name: "API" }).hover();
   await expect(page.getByRole("menuitem", { name: /^OpenRouter/ })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /Azure/ })).toHaveCount(0);
@@ -159,4 +159,18 @@ test("this Mac's keys sync to a protected machine, and turning it off removes th
   await setup.getByRole("checkbox", { name: /Keep a copy of this Mac's API keys/ }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__MACHINE_KEY_SYNC__)).toEqual({ id: "klide-box", enabled: false });
   expect(await page.evaluate(() => (window as any).__MACHINE_SETUP_ACTIONS__ ?? [])).toEqual([]);
+});
+
+test("Codex and OpenCode install on the machine and then offer sign-in", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto("/preview/where-it-runs.html?settings=1&needsLogin=1&repoAccess=1");
+  await page.getByRole("button", { name: "Continue setup", exact: true }).click();
+  const setup = page.locator(".klide-machine-setup");
+  const agents = setup.locator(".klide-machine-agents li");
+  await expect(agents).toHaveCount(3);
+  await expect(agents.filter({ hasText: "Claude Code" })).toContainText("installed · not signed in");
+  await expect(agents.filter({ hasText: "OpenCode" })).toContainText("not installed");
+  await page.screenshot({ path: "artifacts/design-feedback/remote-agents.png", fullPage: true });
+  await setup.getByRole("button", { name: "Install Codex", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__MACHINE_SETUP_ACTIONS__ ?? [])).toEqual(["installCodex"]);
 });
