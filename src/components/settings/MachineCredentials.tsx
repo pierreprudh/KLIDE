@@ -15,6 +15,24 @@ export function MachineCredentials({ machine, status, disabled, onSignIn, onProt
   machine: Machine; status: MachineStatus | null; disabled: boolean;
   onSignIn: () => void; onProtect: () => void; onCheck: () => void;
 }) {
+  const claude = status?.setup.claude;
+  return <><h3>Model credentials</h3><p>Each conversation picks its agent and model. This machine supplies a Claude login, your API keys, or both.</p>
+    <div className="klide-machine-credential-group">
+      <p><strong>Claude subscription</strong> · {claude === "ready" ? "signed in — Claude Code runs on its own models." : claude === "missing" ? "Claude Code is not installed." : "sign in so Claude Code runs on its own models."}</p>
+      {claude !== "ready" && claude !== "missing" && <GhostButton disabled={disabled} onClick={onSignIn}>Sign in on this machine</GhostButton>}
+    </div>
+    {/* While a sign-in runs, its terminal needs the room. */}
+    {!disabled && <KeySync machine={machine} status={status} disabled={disabled} onProtect={onProtect} onCheck={onCheck} />}
+  </>;
+}
+
+/** "Your API keys": the key sync switch and its state. Shown in Credentials
+ *  and again on the Ready screen, where a finished setup lands — the switch
+ *  must not hide behind a step that is already ticked. */
+export function KeySync({ machine, status, disabled, onProtect, onCheck }: {
+  machine: Machine; status: MachineStatus | null; disabled: boolean;
+  onProtect: () => void; onCheck: () => void;
+}) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const setup = status?.setup;
@@ -35,27 +53,19 @@ export function MachineCredentials({ machine, status, disabled, onSignIn, onProt
     catch (reason) { setError(errMessage(reason)); }
     finally { setWorking(false); }
   }
-  const claude = setup?.claude;
   const syncLine = !syncing ? "Off." : setup?.keySync === "inSync" ? "In sync with this Mac." : setup?.keySync === "unavailable" ? "Update the Klide helper to sync keys." : setup?.keySync === "pending" ? "Changes waiting to sync." : "On.";
-  return <><h3>Model credentials</h3><p>Each conversation picks its agent and model. This machine supplies a Claude login, your API keys, or both.</p>
-    <div className="klide-machine-credential-group">
-      <p><strong>Claude subscription</strong> · {claude === "ready" ? "signed in — Claude Code runs on its own models." : claude === "missing" ? "Claude Code is not installed." : "sign in so Claude Code runs on its own models."}</p>
-      {claude !== "ready" && claude !== "missing" && <GhostButton disabled={busy} onClick={onSignIn}>Sign in on this machine</GhostButton>}
-    </div>
-    {/* While a sign-in runs, its terminal needs the room. */}
-    {!(disabled && !working) && <div className="klide-machine-credential-group">
-      <p><strong>Your API keys</strong> · {syncLine}{keys.length ? ` On the machine: ${keys.join(", ")}.` : ""}</p>
-      {!supported ? <p>Key sync is available on Linux machines for now.</p>
-        : !protectedKeys && !syncing ? <>
-          <p>First, make the keys unreadable to the commands agents run there. One sudo step on the machine.</p>
-          <GhostButton disabled={busy} onClick={onProtect}>Protect keys on {name}</GhostButton>
-        </> : <label className="klide-machine-key-consent">
-          <input type="checkbox" checked={syncing} disabled={busy} onChange={(event) => { void toggle(event.target.checked); }} />
-          {" "}Keep a copy of this Mac's API keys on {name}, so tasks keep running when my Mac is off. Turning this off removes them there.
-        </label>}
-      {syncing && !protectedKeys && setup?.wall === "needsSetup" && <><p role="alert">Commands there could read the keys, so Klide refuses to run them.</p><GhostButton disabled={busy} onClick={onProtect}>Protect keys on {name}</GhostButton></>}
-    </div>}
+  return <div className="klide-machine-credential-group">
+    <p><strong>Your API keys</strong> · {syncLine}{keys.length ? ` On the machine: ${keys.join(", ")}.` : ""}</p>
+    {!supported ? <p>Key sync is available on Linux machines for now.</p>
+      : !protectedKeys && !syncing ? <>
+        <p>First, make the keys unreadable to the commands agents run there. One sudo step on the machine.</p>
+        <GhostButton disabled={busy} onClick={onProtect}>Protect keys on {name}</GhostButton>
+      </> : <label className="klide-machine-key-consent">
+        <input type="checkbox" checked={syncing} disabled={busy} onChange={(event) => { void toggle(event.target.checked); }} />
+        {" "}Keep a copy of this Mac's API keys on {name}, so tasks keep running when my Mac is off. Turning this off removes them there.
+      </label>}
+    {syncing && !protectedKeys && setup?.wall === "needsSetup" && <><p role="alert">Commands there could read the keys, so Klide refuses to run them.</p><GhostButton disabled={busy} onClick={onProtect}>Protect keys on {name}</GhostButton></>}
     {working && <p role="status">{syncing ? "Removing the keys…" : "Sending the keys…"}</p>}
     {error && <p role="alert">{error}</p>}
-  </>;
+  </div>;
 }

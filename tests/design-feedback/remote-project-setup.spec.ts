@@ -149,6 +149,10 @@ test("this Mac's keys sync to a protected machine, and turning it off removes th
   await sync.click();
   await expect.poll(() => page.evaluate(() => (window as any).__MACHINE_KEY_SYNC__)).toEqual({ id: "klide-box", enabled: true });
   await expect(setup.getByRole("heading", { name: "Ready for remote tasks", exact: true })).toBeVisible();
+  // The finished screen shows the keys and their switch — no detour back to Credentials.
+  await expect(setup.getByText(/In sync with this Mac\. On the machine: DeepSeek, OpenRouter\./)).toBeVisible();
+  await expect(setup.getByRole("checkbox", { name: /Keep a copy of this Mac's API keys/ })).toBeChecked();
+  await page.screenshot({ path: "artifacts/design-feedback/remote-key-sync-ready.png", fullPage: true });
   await setup.getByRole("button", { name: "Credentials", exact: true }).click();
   await expect(setup.getByText(/In sync with this Mac\. On the machine: DeepSeek, OpenRouter\./)).toBeVisible();
   await page.screenshot({ path: "artifacts/design-feedback/remote-key-sync.png", fullPage: true });
