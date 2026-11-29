@@ -808,7 +808,7 @@ impl StreamingProvider for OpenAiAdapter {
         if let Some(limit) = self.max_output_tokens {
             // OpenAI reasoning models use the replacement field; custom and
             // other compatible endpoints keep the ordinary max_tokens wire.
-            let field = if self.provider == "openai" || self.provider == "azure-openai" {
+            let field = if self.provider == "openai" || self.provider == "azure" {
                 "max_completion_tokens"
             } else { "max_tokens" };
             body[field] = serde_json::json!(limit.max(1));
@@ -2622,6 +2622,12 @@ mod tests {
         assert_eq!(value["reasoning_effort"], "high");
         assert_eq!(value["max_completion_tokens"], 1024);
         assert!(value.get("max_tokens").is_none());
+        let mut adapter = adapter;
+        adapter.provider = "azure".into();
+        let request = adapter.build_request(&reqwest::Client::new()).unwrap().build().unwrap();
+        let azure: serde_json::Value = serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+        assert_eq!(azure["max_completion_tokens"], 1024, "Azure's registered provider id uses the same completion-budget field");
+        assert!(azure.get("max_tokens").is_none());
     }
 
     #[test]
