@@ -147,6 +147,11 @@ pub struct StartRunRequest {
     /// ordinary turn, which ends when the model stops calling tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<super::goal::GoalSpec>,
+    /// Native Work requires a frozen acceptance contract by default. False
+    /// is an explicit compatibility override for callers retaining legacy
+    /// completion semantics; the CLI always uses verification in Work mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_completion_verification: Option<bool>,
     /// A Delegate CLI's own session this conversation continues (`claude
     /// --resume <id>`) — set when a CLI conversation was carried into Focus
     /// (`klide://resume`, `open_cli_session`), so the first headless turn
@@ -596,6 +601,7 @@ impl PermissionRequest {
 pub mod error_code {
     pub const ABORTED: &str = "aborted";
     pub const OUTPUT_LIMIT: &str = "output_limit";
+    pub const COMPLETION_CHECK_FAILED: &str = "completion_check_failed";
     pub const GOAL_CHECK_FAILED: &str = "goal_check_failed";
     pub const MAX_TURNS: &str = "max_turns";
     pub const PROVIDER_UNAVAILABLE: &str = "provider_unavailable";
@@ -611,11 +617,12 @@ pub mod error_code {
     /// The set the drift test compares against the frontend mirror. Nothing in
     /// the running app iterates it — it exists so the contract has one home.
     #[allow(dead_code)]
-    pub const ALL: [&str; 9] = [
+    pub const ALL: [&str; 10] = [
         ABORTED,
         MAX_TURNS,
         GOAL_CHECK_FAILED,
         OUTPUT_LIMIT,
+        COMPLETION_CHECK_FAILED,
         PROVIDER_UNAVAILABLE,
         CONTEXT_WINDOW_EXCEEDED,
         STEERING_GAVE_UP,

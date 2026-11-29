@@ -52,6 +52,7 @@ mod memory_recall;
 pub(crate) mod delivery;
 mod glob_match;
 pub mod goal;
+mod completion;
 #[cfg(test)]
 mod eval;
 #[cfg(test)]
@@ -844,6 +845,7 @@ async fn run_subagent_to_completion(
         command_timeout_secs: spec.command_timeout_secs,
         test_after_edit_command: None,
         goal: None,
+        require_completion_verification: None,
         delegate_session: None,
         command_allowlist: vec![],
         require_diff_review: spec.require_diff_review,
@@ -1788,6 +1790,110 @@ struct ToolCtx<'a> {
     runs_dir: &'a std::path::Path,
 }
 
+/// Harness-authored checks use the ordinary command gate and the same
+/// replayable assistant/tool exchange. No model-supplied "passed" value is
+/// accepted, and no direct shell execution bypasses permissions here.
+#[allow(clippy::too_many_arguments)]
+async fn verify_completion<E: FnMut(AgentEvent) -> Result<(), String>>(
+    state: &completion::State,
+    ctx: &ToolCtx<'_>,
+    attempt: usize,
+    operator_check: Option<&goal::CheckOutcome>,
+    messages: &mut Vec<serde_json::Value>,
+    message_count: &mut u32,
+    project_hooks: &mut Option<hooks::Set>,
+    emit: &mut E,
+) -> Result<Option<completion::Verification>, String> {
+    let mut evidence = Vec::new();
+    let clock = std::time::Instant::now();
+    if let Some(prepared) = &state.prepared {
+        for (index, criterion) in prepared.contract.acceptance_criteria.iter().enumerate() {
+            let completion::Check::Command { command } = &criterion.check else { continue };
+            // An explicit operator check already executed at this finish
+            // boundary. Reuse that evidence; don't run it twice or shorten
+            // the operator's configured timeout to the native-check ceiling.
+            if let Some(check) = operator_check.filter(|check| check.ok && check.command == *command) {
+                let tail: String = check.output.chars().rev().take(2000).collect::<Vec<_>>().into_iter().rev().collect();
+                evidence.push(completion::Evidence { id:criterion.id.clone(), passed:true, detail:format!("Operator check `{command}` passed.\n{tail}") });
+                continue;
+            }
+            let remaining = completion::ROUND_SECONDS.saturating_sub(clock.elapsed().as_secs());
+            if remaining == 0 {
+                evidence.push(completion::Evidence { id:criterion.id.clone(), passed:false, detail:"Verification round exceeded its time limit".into() });
+                continue;
+            }
+            let call = NormalizedToolCall {
+                id: message_id(&format!("completion_{attempt}_{index}")), name: tools::RUN_COMMAND_TOOL.into(),
+                input: serde_json::json!({"command":command,"background":false}),
+            };
+            let text = format!("Verifying acceptance criterion {}: {}", criterion.id, criterion.description);
+            emit(AgentEvent::AssistantMessage {
+                run_id:ctx.id.into(), message_id:message_id("verification"),
+                content:vec![AgentContentBlock::Text { text:text.clone() }, AgentContentBlock::ToolCall {
+                    tool_call_id:call.id.clone(), name:call.name.clone(), input:call.input.clone(),
+                }], usage:None, timing:None, ts:now_ms(),
+            })?;
+            messages.push(assistant_provider_message(&text, &[wire_tool_call(&call.id, &call.name, &call.input)]));
+            *message_count += 1;
+            emit(AgentEvent::ToolCallStarted {
+                run_id:ctx.id.into(), tool_call_id:call.id.clone(), name:call.name.clone(), input:call.input.clone(),
+                summary:text, capability:Some("run_command".into()), ts:now_ms(),
+            })?;
+            let mut request = ctx.request.clone();
+            request.command_timeout_secs = Some(request.command_timeout_secs.unwrap_or(completion::CHECK_SECONDS)
+                .min(completion::CHECK_SECONDS).min(remaining).max(1));
+            let checked_ctx = ToolCtx { request:&request, ..*ctx };
+            let disabled = request.disabled_tools.iter().any(|name| name == tools::RUN_COMMAND_TOOL);
+            let mut refused = None;
+            if let (false, Some(set), Some(root)) = (disabled, project_hooks.as_ref(), request.workspace_root.as_deref()) {
+                let env = hooks::tool_env(hooks::On::PreTool, ctx.id, &call, None);
+                for hook in set.matching(hooks::On::PreTool, &call.name) {
+                    match hooks::run(hook, Path::new(root), &env, ctx.cancel).await {
+                        None => return Ok(None),
+                        Some(outcome) if !outcome.ok => { refused = Some(hooks::refusal(hook, &outcome)); break; }
+                        Some(_) => {}
+                    }
+                }
+            }
+            let run_post_hooks = !disabled && refused.is_none();
+            let mut result = if let Some(result) = refused { result }
+            else if disabled {
+                ToolResult { ok:false, content:"Verification command was not run: shell commands are disabled for this Run".into(), metadata:None }
+            } else {
+                match process_command_tool(&checked_ctx, &call, emit).await? {
+                    ToolOutcome::Produced(result) => result,
+                    ToolOutcome::Cancelled => return Ok(None),
+                }
+            };
+            if let (true, Some(set), Some(root)) = (run_post_hooks, project_hooks.as_mut(), request.workspace_root.as_deref()) {
+                let env = hooks::tool_env(hooks::On::PostTool, ctx.id, &call, Some(&result));
+                for hook in set.matching(hooks::On::PostTool, &call.name) {
+                    match hooks::run(hook, Path::new(root), &env, ctx.cancel).await {
+                        None => return Ok(None),
+                        Some(outcome) if !outcome.ok => hooks::note_failure(&mut result, hook, &outcome),
+                        Some(_) => {}
+                    }
+                }
+                if let Some(problem) = set.problem.take() { result.content.push_str(&format!("\n\n[Klide] {problem}")); }
+            }
+            emit(AgentEvent::ToolCallFinished { run_id:ctx.id.into(), tool_call_id:call.id.clone(), result:result.clone(), ts:now_ms() })?;
+            messages.push(tool_provider_message(&call, &result));
+            let tail: String = result.content.chars().rev().take(2000).collect::<Vec<_>>().into_iter().rev().collect();
+            evidence.push(completion::Evidence { id:criterion.id.clone(), passed:result.ok, detail:tail });
+        }
+    }
+    if ctx.cancel.is_cancelled() { return Ok(None); }
+    let native = match ctx.request.workspace_root.clone() {
+        Some(root) => {
+            let state = state.clone();
+            crate::blocking::run_infallible(move || state.native_evidence(&root)).await
+        }
+        None => vec![completion::Evidence { id:"workspace".into(), passed:false, detail:"No Workspace was supplied for verification".into() }],
+    };
+    evidence.extend(native);
+    Ok(Some(completion::report(state, attempt, evidence)))
+}
+
 /// What a per-tool handler hands back to the loop. `Produced` carries the
 /// result the loop will emit + append uniformly; `Cancelled` means the user
 /// cancelled during a pause, so the loop settles the run and returns — the
@@ -2480,6 +2586,23 @@ async fn loop_body(
     let mut setup_timing = types::AgentSetupTiming::default();
     let context_clock = diagnostics_enabled.then(std::time::Instant::now);
     let mut opening_context: Vec<serde_json::Value> = Vec::new();
+    let completion_required = completion::enabled(&request);
+    let completion_task = if completion_required && (wake || request.retry) {
+        completion::State::task_for_resume(&prior_events, &request.initial_text)?
+    } else { request.initial_text.clone() };
+    let mut completion_state = completion::State::restore(&prior_events, &completion_task)?;
+    let mut completion_attempts = 0usize;
+    if completion_required {
+        if request.goal.as_ref().is_some_and(|goal| goal.check_without_work) {
+            if let Some(command) = request.test_after_edit_command.as_deref() {
+                completion_state.configured(&completion_task, command);
+            }
+        }
+        let instruction = if completion_state.prepared.is_some() {
+            format!("The acceptance contract is already frozen for this task. Continue the work and satisfy it before success. Contract: {}", completion_state.summary())
+        } else { completion::INSTRUCTION.into() };
+        opening_context.push(user_provider_message(&instruction, &[]));
+    }
     let mut shared_notes_context = None;
     if let Some(root) = request.workspace_root.clone() {
         let conversation_id = request.parent_id.clone().unwrap_or_else(|| id.clone());
@@ -3480,8 +3603,11 @@ async fn loop_body(
                 // assistant message is already in `messages` (pushed above),
                 // so a retry reads as: the model said done, the user replied
                 // with the failing check.
+                if completion_required { completion_attempts += 1; }
+                let mut operator_check = None;
                 if let Some(spec) = request.goal.as_ref() {
-                    let check = match (request.workspace_root.as_deref(), goal_work_done) {
+                    let should_check = goal_work_done || completion_required;
+                    let check = match (request.workspace_root.as_deref(), should_check) {
                         (Some(root), true) => {
                             run_goal_check(
                                 root,
@@ -3497,14 +3623,15 @@ async fn loop_body(
                         finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
                         return Ok(());
                     }
-                    match goal::verdict(spec, goal_work_done, check.as_ref(), goal_rounds_used) {
+                    let mut effective_spec = spec.clone();
+                    let used = if completion_required {
+                        effective_spec.max_rounds = Some(spec.rounds().min(completion::MAX_ATTEMPTS));
+                        completion_attempts.saturating_sub(1)
+                    } else { goal_rounds_used };
+                    match goal::verdict(&effective_spec, should_check, check.as_ref(), used) {
                         goal::GateVerdict::Retry { marker, message } => {
                             goal_rounds_used += 1;
-                            emit(AgentEvent::SteeringInjected {
-                                run_id: id.clone(),
-                                reason: marker,
-                                ts: now_ms(),
-                            })?;
+                            emit(AgentEvent::SteeringInjected { run_id:id.clone(), reason:marker, ts:now_ms() })?;
                             inject_context(&mut messages, &mut emit, &id, user_provider_message(&message, &[]))?;
                             message_count += 1;
                             continue;
@@ -3532,21 +3659,53 @@ async fn loop_body(
                                 completed = true;
                                 break;
                             }
-                            emit(AgentEvent::SteeringInjected {
-                                run_id: id.clone(),
-                                reason: marker,
-                                ts: now_ms(),
-                            })?;
+                            if !(completion_required && check.is_none()) {
+                                let reason = if completion_required {
+                                    format!("Configured check passed: `{}`", check.as_ref().unwrap().command)
+                                } else { marker };
+                                emit(AgentEvent::SteeringInjected { run_id:id.clone(), reason, ts:now_ms() })?;
+                            }
                         }
                         goal::GateVerdict::Finish { marker: None } => {}
                     }
+                    operator_check = check;
+                }
+                let mut completion_report = None;
+                if completion_required {
+                    let ctx = ToolCtx { sup, id:&id, request:&request, cancel:&cancel, runs_dir:&runs_dir };
+                    let Some(report) = verify_completion(&completion_state, &ctx, completion_attempts, operator_check.as_ref(),
+                        &mut messages, &mut message_count, &mut project_hooks, &mut emit).await? else {
+                        finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
+                        return Ok(());
+                    };
+                    if !report.verified {
+                        let feedback = completion::feedback(&report);
+                        emit(AgentEvent::SteeringInjected { run_id:id.clone(), reason:format!("Completion check failed — attempt {} of {}", completion_attempts, completion::MAX_ATTEMPTS), ts:now_ms() })?;
+                        if completion_attempts < completion::MAX_ATTEMPTS && turn + 1 < max_turns {
+                            inject_context(&mut messages, &mut emit, &id, user_provider_message(&feedback, &[]))?;
+                            message_count += 1;
+                            continue;
+                        }
+                        emit(AgentEvent::RunResult { run_id:id.clone(), result:serde_json::json!({"status":"error","completion":report,"message":feedback}), ts:now_ms() })?;
+                        emit(AgentEvent::RunError { run_id:id.clone(), error:AgentError {
+                            code:error_code::COMPLETION_CHECK_FAILED.into(), message:feedback,
+                            detail:None, retryable:true,
+                        }, ts:now_ms() })?;
+                        settle_run(&mut lease, &runs_dir, &summary, message_count, AgentRunStatus::Error)?;
+                        completed = true;
+                        break;
+                    }
+                    emit(AgentEvent::SteeringInjected { run_id:id.clone(), reason:format!("Completion verified: {} checks passed", report.evidence.len()), ts:now_ms() })?;
+                    completion_report = Some(report);
                 }
                 if let Some(task) = naming_task.as_mut().filter(|task| !task.is_finished()) {
                     let _ = tokio::time::timeout(std::time::Duration::from_secs(4), task).await;
                 }
+                let mut result = serde_json::json!({ "status": "done" });
+                if let Some(report) = completion_report { result["completion"] = serde_json::to_value(report).map_err(|e| e.to_string())?; }
                 emit(AgentEvent::RunResult {
                     run_id: id.clone(),
-                    result: serde_json::json!({ "status": "done" }),
+                    result,
                     ts: now_ms(),
                 })?;
                 settle_run(
@@ -3660,6 +3819,16 @@ async fn loop_body(
                     continue;
                 }
             };
+
+            if completion_required && completion_state.prepared.is_none()
+                && (matches!(kind, Some(ToolKind::Write | ToolKind::Command | ToolKind::Connector))
+                    || matches!(tools::pause_flavor(&call.name), Some(tools::PauseFlavor::Subagent))) {
+                let result = ToolResult { ok:false, content:format!("Register the completion contract before changing files or running commands. {}", completion::INSTRUCTION), metadata:None };
+                turn_observations.push(steering::CallObservation { signature:steering::call_signature(&call), failed:true });
+                emit(AgentEvent::ToolCallFinished { run_id:id.clone(), tool_call_id:call.id.clone(), result:result.clone(), ts:now_ms() })?;
+                messages.push(tool_provider_message(&call, &result));
+                continue;
+            }
 
             // The project's `pre_tool` hooks: the first one to exit non-zero
             // refuses the call, and what it printed is the model's answer.
@@ -3790,6 +3959,18 @@ async fn loop_body(
                 if let Some(problem) = set.problem.take() {
                     tool_result.content.push_str(&format!("\n\n[Klide] {problem}"));
                 }
+            }
+            if call.name == completion::TOOL && tool_result.ok {
+                let mut state = std::mem::take(&mut completion_state);
+                let root = request.workspace_root.clone().unwrap_or_default();
+                let task = completion_task.clone();
+                let (updated, result) = crate::blocking::run(move || {
+                    let ws = crate::workspace::Workspace::new(&root)?;
+                    state.accept(&ws, &task, &mut tool_result);
+                    Ok((state, tool_result))
+                }).await?;
+                completion_state = updated;
+                tool_result = result;
             }
             turn_observations.push(steering::CallObservation {
                 signature: steering::call_signature(&call),
@@ -6314,6 +6495,7 @@ pub(crate) mod test_support {
             "systemPrompt": null,
             "numCtx": 32768,
             "requireDiffReview": false,
+            "requireCompletionVerification": false,
             "commandAllowlist": command_allowlist,
         }))
         .unwrap();
@@ -7135,6 +7317,82 @@ mod run_loop_tests {
         std::fs::write(root.join(hooks::FILE), file).unwrap();
         let digest = hooks::read(root).unwrap().expect("the fixture lists hooks").digest;
         hooks::approve(runs_dir, root, &digest).unwrap();
+    }
+
+    fn completion_plan(task: &str, path: &str, command: &str) -> Result<AiChatResponse, String> {
+        scripted_turn("Register the acceptance contract.", vec![scripted_tool_call("contract", completion::TOOL,
+            serde_json::json!({"required_artifacts":[{"path":path}],"acceptance_criteria":[{
+                "id":"required-check","description":task,"source_quote":task,
+                "check":{"type":"command","command":command}
+            }]}))])
+    }
+
+    #[tokio::test]
+    async fn completion_repairs_the_real_artifact_and_replays_verification_identically() {
+        let id="completion-artifact-repair";
+        let (runs_dir,root)=sandbox(id);
+        let task="Create expected.txt containing ready";
+        let caller=ScriptedProviderCaller::new(vec![
+            completion_plan(task,"expected.txt","test -f expected.txt"),
+            scripted_turn("Write the output.",vec![scripted_tool_call("wrong","create_file",serde_json::json!({"path":"other.txt","contents":"ready"}))]),
+            scripted_turn("Done.",vec![]),
+            scripted_turn("Repair the required location.",vec![scripted_tool_call("repair","create_file",serde_json::json!({"path":"expected.txt","contents":"ready"}))]),
+            scripted_turn("Verified.",vec![]),
+        ]);
+        let mut request=test_request(&root,&[]);request.initial_text=task.into();
+        request.require_completion_verification=Some(true);request.auto_approve_commands=Some(true);
+        let sup=Arc::new(FakeSupervisor::with_run(id));
+        sup.with_handle(id,&mut |h|h.trust.set_commands_policy(true));
+        tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request,caller.clone())).await.expect("completion repair must not wait for an unintended permission card");
+        assert_eq!(read_summary(&runs_dir,id).unwrap().status,"done");
+        let events=read_events(&runs_dir,id).unwrap();
+        let results:Vec<_>=events.iter().filter_map(|e|match e {AgentEvent::RunResult {result,..}=>Some(result),_=>None}).collect();
+        assert_eq!(results.len(),1);assert_eq!(results[0]["completion"]["verified"],true);
+        assert_eq!(results[0]["completion"]["attempt"],2);
+        let failed_at=events.iter().position(|e|matches!(e,AgentEvent::ContextInjected {content,..} if content.starts_with("Completion was NOT verified"))).unwrap();
+        let refs=events[..=failed_at].iter().collect::<Vec<_>>();
+        let replay=reconstruct_structured_messages(&refs,Some((&runs_dir,id)));
+        let seen=caller.seen_messages.lock().unwrap();assert_eq!(seen.len(),5);
+        assert_eq!(&replay[replay.len()-3..],&seen[3][seen[3].len()-3..],"the synthetic check call, reply and repair feedback must preserve cache/replay bytes");
+        assert_eq!(std::fs::read_to_string(Path::new(&root).join("expected.txt")).unwrap(),"ready");
+    }
+
+    #[tokio::test]
+    async fn completion_checks_do_not_bypass_disabled_commands_or_project_hooks() {
+        for blocked_by_hook in [false,true] {
+            let id=if blocked_by_hook {"completion-hook-gate"} else {"completion-command-disabled"};
+            let (runs_dir,root)=sandbox(id);let task="Complete the fixture task.";
+            std::fs::write(Path::new(&root).join("proof.txt"),"ready").unwrap();
+            if blocked_by_hook {allowed_hooks(&runs_dir,&root,r#"{"hooks":[{"on":"pre_tool","tools":["run_command"],"command":"echo blocked; exit 1"}]}"#);}
+            let caller=ScriptedProviderCaller::new(vec![completion_plan(task,"proof.txt","touch forbidden-marker"),
+                scripted_turn("Done.",vec![]),scripted_turn("Done.",vec![]),scripted_turn("Done.",vec![])]);
+            let mut request=test_request(&root,&[]);request.require_completion_verification=Some(true);request.auto_approve_commands=Some(true);
+            if !blocked_by_hook {request.disabled_tools.push("run_command".into());}
+            let sup=Arc::new(FakeSupervisor::with_run(id));
+            sup.with_handle(id,&mut |h|h.trust.set_commands_policy(true));
+            tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request,caller)).await.expect("denied verification must finish promptly");
+            assert_eq!(read_summary(&runs_dir,id).unwrap().status,"error");
+            assert!(!Path::new(&root).join("forbidden-marker").exists());
+            let events=read_events(&runs_dir,id).unwrap();
+            assert!(events.iter().any(|e|matches!(e,AgentEvent::RunError {error,..} if error.code=="completion_check_failed")));
+        }
+    }
+
+    #[tokio::test]
+    async fn completion_check_timeouts_are_failures_and_retries_are_bounded() {
+        let id="completion-command-timeout";let (runs_dir,root)=sandbox(id);
+        std::fs::write(Path::new(&root).join("proof.txt"),"ready").unwrap();
+        let caller=ScriptedProviderCaller::new(vec![completion_plan("Complete the fixture task.","proof.txt","sleep 5"),
+            scripted_turn("Done.",vec![]),scripted_turn("Done.",vec![]),scripted_turn("Done.",vec![])]);
+        let mut request=test_request(&root,&[]);request.require_completion_verification=Some(true);
+        request.auto_approve_commands=Some(true);request.command_timeout_secs=Some(1);
+        let start=std::time::Instant::now();
+        let sup=Arc::new(FakeSupervisor::with_run(id));
+        sup.with_handle(id,&mut |h|h.trust.set_commands_policy(true));
+        tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request,caller.clone())).await.expect("verification timeouts are bounded");
+        assert_eq!(read_summary(&runs_dir,id).unwrap().status,"error");
+        assert!(start.elapsed()<std::time::Duration::from_secs(12));
+        assert_eq!(caller.seen_messages.lock().unwrap().len(),4);
     }
 
     fn finished_result(events: &[AgentEvent], call_id: &str) -> ToolResult {

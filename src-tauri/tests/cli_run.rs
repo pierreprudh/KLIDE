@@ -110,6 +110,15 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
+fn contract_delta(task: &str, path: &str, check: serde_json::Value) -> serde_json::Value {
+    json!({"tool_calls":[{"index":0,"id":"contract","type":"function","function":{
+        "name":"set_completion_contract","arguments":json!({
+            "required_artifacts":[{"path":path}],
+            "acceptance_criteria":[{"id":"acceptance","description":task,"source_quote":task,"check":check}]
+        }).to_string()
+    }}]})
+}
+
 #[test]
 fn a_task_prints_the_answer_and_exits_zero() {
     let (address, calls) = serve(vec![json!({"content":"The test asserts 1 + 1 = 3."})]);
@@ -121,6 +130,17 @@ fn a_task_prints_the_answer_and_exits_zero() {
 }
 
 #[test]
+fn work_cannot_claim_success_without_an_acceptance_contract() {
+    let (address, _) = serve(vec![json!({"content":"Done: required.txt has been created."})]);
+    let sandbox = Sandbox::new("missing-contract", &address);
+    let out = sandbox.run(&["--model", "custom:cli-fixture/fixture", "--work", "--allow-commands",
+        "--format", "json", "Create required.txt and verify its contents."]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stdout));
+    assert!(text(&out.stdout).contains("completion_check_failed"));
+    assert!(!sandbox.workspace().join("required.txt").exists());
+}
+
+#[test]
 fn work_without_allow_commands_never_runs_a_command() {
     let marker = "klide-cli-run-marker";
     let (address, calls) = serve(vec![
@@ -129,9 +149,9 @@ fn work_without_allow_commands_never_runs_a_command() {
     ]);
     let sandbox = Sandbox::new("no-commands", &address);
     let out = sandbox.run(&["--model", "custom:cli-fixture/fixture", "--work", "--format", "json", "touch the marker"]);
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", text(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "stderr: {}", text(&out.stderr));
     assert!(!sandbox.workspace().join(marker).exists(), "a command ran without --allow-commands");
-    assert_eq!(calls.load(Ordering::SeqCst), 2, "the run went on after the refusal");
+    assert_eq!(calls.load(Ordering::SeqCst), 4, "the refused work must not turn into an unverified success");
     // --format json: every stdout line is one event.
     let stdout = text(&out.stdout);
     assert!(stdout.lines().filter(|l| !l.is_empty()).all(|l| serde_json::from_str::<serde_json::Value>(l).is_ok()));
@@ -161,7 +181,9 @@ fn a_headless_failure_loop_falls_back_without_waiting_for_an_advisor() {
     let call = |id: &str| json!({"tool_calls":[{"index":0,"id":id,"type":"function","function":{
         "name":"create_file","arguments":json!({"path":"exists.txt","contents":"again"}).to_string()
     }}]});
-    let (address, calls) = serve(vec![call("a"), call("b"), json!({"content":"I changed approach."})]);
+    let (address, calls) = serve(vec![
+        contract_delta("complete the task", "exists.txt", json!({"type":"file_contains","path":"exists.txt","text":"keep"})),
+        call("a"), call("b"), json!({"content":"I changed approach."})]);
     let sandbox = Sandbox::new("advisor-fallback", &address);
     std::fs::write(sandbox.workspace().join("exists.txt"), "keep").unwrap();
     let out = sandbox.run(&["--model", "custom:cli-fixture/fixture", "--work", "--format", "json", "complete the task"]);
@@ -169,7 +191,7 @@ fn a_headless_failure_loop_falls_back_without_waiting_for_an_advisor() {
     let stdout = text(&out.stdout);
     assert!(stdout.contains("advisor_requested"), "the real failure-loop escalation must be exercised");
     assert!(stdout.contains("advisor_resolved"), "the CLI must answer the escalation");
-    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
     assert_eq!(std::fs::read_to_string(sandbox.workspace().join("exists.txt")).unwrap(), "keep");
 }
 
@@ -209,4 +231,31 @@ fn completion_checks_can_pass_or_time_out() {
         assert_eq!(out.status.code(), Some(expected), "{name}: {}", text(&out.stderr));
         assert_eq!(calls.load(Ordering::SeqCst), calls_expected, "{name}");
     }
+}
+
+#[test]
+fn the_default_work_gate_repairs_a_regex_with_the_wrong_capture_shape() {
+    let task="Write regex.txt so re.findall returns dates as strings";
+    let wrong=r"((\d{4})-\d{2}-\d{2})";
+    let correct=r"(\d{4}-\d{2}-\d{2})";
+    let check="python3 -c \"import re; p=open('regex.txt').read(); assert re.compile(p).groups == 1; assert re.findall(p,'2025-01-09') == ['2025-01-09']\"";
+    let tool=|id:&str,name:&str,args:serde_json::Value|json!({"tool_calls":[{"index":0,"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}}]});
+    let (address,calls)=serve(vec![
+        contract_delta(task,"regex.txt",json!({"type":"command","command":check})),
+        tool("wrong","create_file",json!({"path":"regex.txt","contents":wrong})),
+        json!({"content":"Done."}),
+        tool("repair","write_file",json!({"path":"regex.txt","old_str":wrong,"new_str":correct})),
+        json!({"content":"The exact output interface is now verified."}),
+    ]);
+    let sandbox=Sandbox::new("regex-contract-repair",&address);
+    let out=sandbox.run(&["--model","custom:cli-fixture/fixture","--work","--allow-commands","--format","json",task]);
+    assert_eq!(out.status.code(),Some(0),"stdout: {} stderr: {}",text(&out.stdout),text(&out.stderr));
+    assert_eq!(std::fs::read_to_string(sandbox.workspace().join("regex.txt")).unwrap(),correct);
+    assert_eq!(calls.load(Ordering::SeqCst),5);
+    let events:Vec<serde_json::Value>=text(&out.stdout).lines().map(|s|serde_json::from_str(s).unwrap()).collect();
+    let results:Vec<_>=events.iter().filter(|e|e["type"]=="run_result").collect();
+    assert_eq!(results.len(),1,"no success may be emitted before the repair");
+    assert_eq!(results[0]["result"]["completion"]["verified"],true);
+    assert_eq!(results[0]["result"]["completion"]["attempt"],2);
+    assert!(events.iter().any(|e|e["type"]=="context_injected" && e["content"].as_str().unwrap_or("").contains("Completion was NOT verified")));
 }

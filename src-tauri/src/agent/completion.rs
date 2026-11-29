@@ -1,0 +1,768 @@
+//! A Work run's completion contract and evidence. Model assertions never set
+//! verification status: the loop executes the frozen checks at the finish line.
+use super::types::{AgentEvent, ToolResult};
+use crate::workspace::{Access, Workspace, AGENT_MAX_READ_BYTES};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashSet};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+pub(super) const TOOL: &str = "set_completion_contract";
+pub(super) const MAX_ATTEMPTS: usize = 3;
+pub(super) const CHECK_SECONDS: u64 = 60;
+pub(super) const ROUND_SECONDS: u64 = 120;
+pub(super) const INSTRUCTION: &str = "Before editing files or running commands, call set_completion_contract. Copy the user's required artifact paths exactly, and register acceptance criteria grounded in exact quotes from the request. Use assertions that exit nonzero on failure and test the actual requested output interface, not a transformed approximation. The Harness independently checks artifact locations and executes the checks before success. Criteria cannot be removed or weakened after registration. Inspect files with read tools first if necessary. Do not mark a requirement satisfied just because a tool ran successfully.";
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Contract {
+    pub required_artifacts: Vec<Artifact>,
+    pub acceptance_criteria: Vec<Criterion>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Artifact {
+    pub path: String,
+    #[serde(default)]
+    pub kind: ArtifactKind,
+    #[serde(default = "one")]
+    pub min_bytes: u64,
+}
+fn one() -> u64 {
+    1
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ArtifactKind {
+    #[default]
+    File,
+    Directory,
+    Missing,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Criterion {
+    pub id: String,
+    pub description: String,
+    pub source_quote: String,
+    pub check: Check,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum Check {
+    Command { command: String },
+    FileContains { path: String, text: String },
+    FileUnchanged { path: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub(super) struct Prepared {
+    schema_version: u32,
+    pub contract: Contract,
+    task_fingerprint: String,
+    snapshots: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct Evidence {
+    pub id: String,
+    pub passed: bool,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(super) struct Verification {
+    pub verified: bool,
+    pub attempt: usize,
+    pub contract: Option<Contract>,
+    pub evidence: Vec<Evidence>,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct State {
+    pub prepared: Option<Prepared>,
+}
+
+pub(super) fn enabled(request: &super::types::StartRunRequest) -> bool {
+    request.mode == super::types::AgentMode::Goal
+        && request.require_completion_verification != Some(false)
+        && crate::delegate::lookup(&request.provider).is_none()
+        && !request.provider.starts_with("cli:")
+}
+
+fn fingerprint(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+fn resolved(ws: &Workspace, path: &str) -> Result<PathBuf, String> {
+    if path.trim().is_empty() || path.len() > 4096 {
+        return Err("Artifact path is empty or too long".into());
+    }
+    // Unlike the legacy file-tool shorthand, an absolute verification path
+    // never silently becomes a different workspace-relative path.
+    let full = if Path::new(path).is_absolute() {
+        ws.resolve_abs_readwrite(path)?
+    } else {
+        ws.resolve_new(path)?
+    };
+    ws.guard(&full, Access::Agent)?;
+    Ok(full)
+}
+
+fn text_at(ws: &Workspace, path: &str) -> Result<String, String> {
+    ws.read_text(&resolved(ws, path)?, Access::Agent)
+}
+
+fn digest_at(ws: &Workspace, path: &str) -> Result<String, String> {
+    const MAX_BYTES: u64 = 20_000_000;
+    let full = resolved(ws, path)?;
+    let metadata = std::fs::metadata(&full).map_err(|e| format!("{path}: {e}"))?;
+    if !metadata.is_file() || metadata.len() > MAX_BYTES {
+        return Err(format!(
+            "{path}: unchanged-file checks require a regular file of at most {MAX_BYTES} bytes"
+        ));
+    }
+    let mut reader = std::fs::File::open(&full)
+        .map_err(|e| e.to_string())?
+        .take(MAX_BYTES + 1);
+    let mut digest = Sha256::new();
+    let mut buffer = [0u8; 8192];
+    let mut total = 0;
+    loop {
+        let count = reader.read(&mut buffer).map_err(|e| e.to_string())?;
+        if count == 0 {
+            break;
+        }
+        total += count as u64;
+        if total > MAX_BYTES {
+            return Err(format!("{path} grew past the unchanged-file check limit"));
+        }
+        digest.update(&buffer[..count]);
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
+fn normalized(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn validate_shape(contract: &Contract) -> Result<(), String> {
+    if serde_json::to_vec(contract)
+        .map_err(|e| e.to_string())?
+        .len()
+        > 24_000
+    {
+        return Err("Completion contract exceeds the 24000-byte limit".into());
+    }
+    if contract.required_artifacts.len() > 16
+        || !(1..=8).contains(&contract.acceptance_criteria.len())
+    {
+        return Err("A completion contract needs 1–8 criteria and at most 16 artifacts".into());
+    }
+    let mut ids = HashSet::new();
+    for criterion in &contract.acceptance_criteria {
+        if criterion.id.is_empty()
+            || criterion.id.len() > 80
+            || !ids.insert(&criterion.id)
+            || criterion.description.trim().is_empty()
+            || criterion.description.len() > 2000
+            || criterion.source_quote.trim().is_empty()
+            || criterion.source_quote.len() > 4000
+        {
+            return Err("Each criterion needs a unique id, description and exact source_quote from the request".into());
+        }
+        match &criterion.check {
+            Check::Command { command } if command.trim().is_empty() || command.len() > 16_000 => {
+                return Err(
+                    "A verification command must be nonempty and at most 16000 bytes".into(),
+                )
+            }
+            Check::FileContains { text, .. }
+                if text.is_empty() || text.len() > AGENT_MAX_READ_BYTES as usize =>
+            {
+                return Err("A file_contains check needs a bounded, nonempty literal text".into())
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Registry executor: inspect paths and capture unchanged-file baselines on a
+/// blocking thread. The loop seals this proposal against the user's request.
+pub(super) fn propose(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
+    let result = (|| -> Result<Prepared, String> {
+        let contract: Contract = serde_json::from_value(input.clone())
+            .map_err(|e| format!("Invalid completion contract: {e}"))?;
+        validate_shape(&contract)?;
+        for artifact in &contract.required_artifacts {
+            resolved(ws, &artifact.path)?;
+        }
+        let mut snapshots = BTreeMap::new();
+        for criterion in &contract.acceptance_criteria {
+            match &criterion.check {
+                Check::FileUnchanged { path } => {
+                    snapshots.insert(criterion.id.clone(), digest_at(ws, path)?);
+                }
+                Check::FileContains { path, .. } => {
+                    resolved(ws, path)?;
+                }
+                Check::Command { .. } => {}
+            }
+        }
+        Ok(Prepared {
+            schema_version: 1,
+            contract,
+            task_fingerprint: String::new(),
+            snapshots,
+        })
+    })();
+    match result {
+        Ok(prepared) => ToolResult {
+            ok: true,
+            content: "Completion contract proposed.".into(),
+            metadata: Some(serde_json::json!({"completionContract":prepared})),
+        },
+        Err(content) => ToolResult {
+            ok: false,
+            content,
+            metadata: None,
+        },
+    }
+}
+
+fn declared_paths(task: &str) -> impl Iterator<Item = &str> {
+    let quoted = ['`', '"', '\''].into_iter().flat_map(move |quote| {
+        task.split(quote).enumerate().filter_map(|(index, text)| {
+            let text = text.trim();
+            let literal = !text.contains(['\n', '\r'])
+                && (Path::new(text).is_absolute()
+                    || (!text.chars().any(char::is_whitespace)
+                        && (text.contains('/') || Path::new(text).extension().is_some())
+                        && text
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || "/._-\\".contains(c))));
+            (index % 2 == 1 && literal).then_some(text)
+        })
+    });
+    quoted.chain(
+        task.split(|c: char| c.is_whitespace() || "`\"'()[]{}<>,;".contains(c))
+            .map(|s| s.trim_end_matches(['.', ':']))
+            .filter(|s| {
+                s.len() > 1
+                    && (s.contains('/') || Path::new(s).extension().is_some())
+                    && s.chars()
+                        .all(|c| c.is_alphanumeric() || "/._-\\".contains(c))
+            }),
+    )
+}
+
+fn validate_named_target(ws: &Workspace, task: &str, path: &str) -> Result<(), String> {
+    let target = resolved(ws, path)?;
+    let named: Vec<_> = declared_paths(task)
+        .filter(|p| Path::new(p).file_name() == Path::new(path).file_name())
+        .collect();
+    if !named.is_empty()
+        && !named
+            .iter()
+            .any(|p| resolved(ws, p).is_ok_and(|expected| expected == target))
+    {
+        return Err(format!("The request names {named:?}, but {path} resolves to {}. Copy the required output path exactly.", target.display()));
+    }
+    Ok(())
+}
+
+impl State {
+    pub fn task_for_resume(events: &[AgentEvent], fallback: &str) -> Result<String, String> {
+        for event in events.iter().rev() {
+            let AgentEvent::ToolCallFinished { result, .. } = event else {
+                continue;
+            };
+            if !result.ok {
+                continue;
+            }
+            let Some(value) = result
+                .metadata
+                .as_ref()
+                .and_then(|m| m.get("completionContract"))
+            else {
+                continue;
+            };
+            let prepared: Prepared = serde_json::from_value(value.clone())
+                .map_err(|e| format!("Invalid completion contract in Transcript: {e}"))?;
+            for event in events.iter().rev() {
+                if let AgentEvent::UserMessage { text, .. } = event {
+                    if fingerprint(text) == prepared.task_fingerprint {
+                        return Ok(text.clone());
+                    }
+                }
+            }
+            return Err("The frozen completion contract's original user request is missing from the Transcript".into());
+        }
+        Ok(fallback.into())
+    }
+
+    pub fn restore(events: &[AgentEvent], task: &str) -> Result<Self, String> {
+        let mut state = Self::default();
+        for event in events {
+            if let AgentEvent::ToolCallFinished { result, .. } = event {
+                if !result.ok {
+                    continue;
+                }
+                let Some(value) = result
+                    .metadata
+                    .as_ref()
+                    .and_then(|m| m.get("completionContract"))
+                else {
+                    continue;
+                };
+                let prepared: Prepared = serde_json::from_value(value.clone())
+                    .map_err(|e| format!("Invalid completion contract in Transcript: {e}"))?;
+                if prepared.schema_version != 1 {
+                    return Err("Unsupported completion contract version in Transcript".into());
+                }
+                if prepared.task_fingerprint == fingerprint(task) {
+                    if state
+                        .prepared
+                        .as_ref()
+                        .is_some_and(|old: &Prepared| old != &prepared)
+                    {
+                        return Err("Conflicting completion contracts in Transcript".into());
+                    }
+                    state.prepared = Some(prepared);
+                }
+            }
+        }
+        Ok(state)
+    }
+
+    /// An operator-supplied check is already an authored acceptance contract.
+    pub fn configured(&mut self, task: &str, command: &str) {
+        if self.prepared.is_none() {
+            self.prepared = Some(Prepared {
+                schema_version: 1,
+                task_fingerprint: fingerprint(task),
+                snapshots: BTreeMap::new(),
+                contract: Contract {
+                    required_artifacts: vec![],
+                    acceptance_criteria: vec![Criterion {
+                        id: "operator-check".into(),
+                        description: "The operator's explicit completion command passes".into(),
+                        source_quote: task.into(),
+                        check: Check::Command {
+                            command: command.into(),
+                        },
+                    }],
+                },
+            });
+        }
+    }
+
+    pub fn accept(&mut self, ws: &Workspace, task: &str, result: &mut ToolResult) {
+        if !result.ok {
+            return;
+        }
+        let accepted = (|| -> Result<Prepared, String> {
+            let value = result
+                .metadata
+                .as_ref()
+                .and_then(|m| m.get("completionContract"))
+                .ok_or("Completion contract metadata is missing")?;
+            let mut proposed: Prepared =
+                serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            if let Some(old) = &self.prepared {
+                if old.contract != proposed.contract {
+                    return Err("The completion contract is frozen. Repair the work to meet its criteria; do not remove or weaken them.".into());
+                }
+                // Repeating a registration never recaptures an unchanged-file
+                // baseline after edits have occurred.
+                return Ok(old.clone());
+            }
+            for criterion in &proposed.contract.acceptance_criteria {
+                if !normalized(task).contains(&normalized(&criterion.source_quote)) {
+                    return Err(format!(
+                        "Criterion {} must quote an actual requirement from the user's request",
+                        criterion.id
+                    ));
+                }
+                match &criterion.check {
+                    Check::FileContains { path, .. } | Check::FileUnchanged { path } => {
+                        validate_named_target(ws, task, path)?
+                    }
+                    Check::Command { .. } => {}
+                }
+            }
+            for artifact in &proposed.contract.required_artifacts {
+                validate_named_target(ws, task, &artifact.path)?;
+            }
+            proposed.task_fingerprint = fingerprint(task);
+            Ok(proposed)
+        })();
+        match accepted {
+            Ok(prepared) => {
+                let paths: Vec<_> = prepared
+                    .contract
+                    .required_artifacts
+                    .iter()
+                    .map(|a| a.path.as_str())
+                    .collect();
+                result.content = format!("Completion contract locked. Workspace: {}. Required artifacts: {:?} (relative paths are rooted in this Workspace). Criteria: {}. The Harness will verify these before success.", ws.root().display(), paths, prepared.contract.acceptance_criteria.iter().map(|c| c.id.as_str()).collect::<Vec<_>>().join(", "));
+                result.metadata = Some(serde_json::json!({"completionContract":prepared}));
+                self.prepared = Some(prepared);
+            }
+            Err(message) => {
+                result.ok = false;
+                result.content = format!("{message}\nCurrent contract: {}", self.summary());
+                result.metadata = None;
+            }
+        }
+    }
+
+    pub fn summary(&self) -> String {
+        self.prepared
+            .as_ref()
+            .map(|p| serde_json::to_string(&p.contract).unwrap_or_default())
+            .unwrap_or_else(|| "none registered".into())
+    }
+
+    /// Run after command checks, so a checker that builds/removes an artifact
+    /// cannot invalidate an earlier existence or unchanged-file observation.
+    pub fn native_evidence(&self, root: &str) -> Vec<Evidence> {
+        let Some(prepared) = &self.prepared else {
+            return vec![Evidence {
+                id: "contract".into(),
+                passed: false,
+                detail: INSTRUCTION.into(),
+            }];
+        };
+        let workspace = Workspace::new(root);
+        let check = |id: String, result: Result<String, String>| match result {
+            Ok(detail) => Evidence {
+                id,
+                passed: true,
+                detail,
+            },
+            Err(detail) => Evidence {
+                id,
+                passed: false,
+                detail,
+            },
+        };
+        let mut evidence = Vec::new();
+        for artifact in &prepared.contract.required_artifacts {
+            let result = (|| -> Result<String, String> {
+                let ws = workspace.as_ref().map_err(Clone::clone)?;
+                let path = resolved(ws, &artifact.path)?;
+                match (artifact.kind, std::fs::metadata(&path)) {
+                    (ArtifactKind::Missing, Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                        Ok(format!("{} is absent", path.display()))
+                    }
+                    (ArtifactKind::File, Ok(m)) if m.is_file() && m.len() >= artifact.min_bytes => {
+                        Ok(format!("{} exists: {} bytes", path.display(), m.len()))
+                    }
+                    (ArtifactKind::Directory, Ok(m)) if m.is_dir() => {
+                        Ok(format!("{} is a directory", path.display()))
+                    }
+                    (_, Err(e)) => Err(format!("Required artifact {}: {e}", path.display())),
+                    _ => Err(format!(
+                        "Required artifact {} does not meet {:?}, minimum {} bytes",
+                        path.display(),
+                        artifact.kind,
+                        artifact.min_bytes
+                    )),
+                }
+            })();
+            evidence.push(check(format!("artifact:{}", artifact.path), result));
+        }
+        for criterion in &prepared.contract.acceptance_criteria {
+            let result = match &criterion.check {
+                Check::Command { .. } => continue,
+                Check::FileContains { path, text } => workspace
+                    .as_ref()
+                    .map_err(Clone::clone)
+                    .and_then(|ws| text_at(ws, path))
+                    .and_then(|actual| {
+                        actual
+                            .contains(text)
+                            .then(|| format!("{path} contains the required literal"))
+                            .ok_or_else(|| format!("{path} does not contain the required literal"))
+                    }),
+                Check::FileUnchanged { path } => workspace
+                    .as_ref()
+                    .map_err(Clone::clone)
+                    .and_then(|ws| digest_at(ws, path))
+                    .and_then(|actual| {
+                        (prepared.snapshots.get(&criterion.id) == Some(&actual))
+                            .then(|| format!("{path} is unchanged from contract registration"))
+                            .ok_or_else(|| format!("{path} changed after contract registration"))
+                    }),
+            };
+            evidence.push(check(criterion.id.clone(), result));
+        }
+        evidence
+    }
+}
+
+pub(super) fn report(state: &State, attempt: usize, evidence: Vec<Evidence>) -> Verification {
+    Verification {
+        verified: !evidence.is_empty() && evidence.iter().all(|e| e.passed),
+        attempt,
+        contract: state.prepared.as_ref().map(|p| p.contract.clone()),
+        evidence,
+    }
+}
+
+pub(super) fn feedback(report: &Verification) -> String {
+    format!("Completion was NOT verified (attempt {} of {}). Repair the work, then verify again. Do not weaken the frozen criteria.\nContract and evidence:\n{}", report.attempt, MAX_ATTEMPTS, serde_json::to_string(report).unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fixture {
+        dir: PathBuf,
+        ws: Workspace,
+    }
+    impl Fixture {
+        fn new() -> Self {
+            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "kit-completion-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            let ws = Workspace::new(dir.to_str().unwrap()).unwrap();
+            Self { dir, ws }
+        }
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn contract(path: &str, quote: &str) -> serde_json::Value {
+        serde_json::json!({"required_artifacts":[{"path":path}],"acceptance_criteria":[{
+            "id":"content","description":"The output contains the requested value","source_quote":quote,
+            "check":{"type":"file_contains","path":path,"text":"ready"}
+        }]})
+    }
+
+    #[test]
+    fn wrong_relative_output_path_is_rejected_before_work() {
+        let f = Fixture::new();
+        let expected = f.ws.root().join("secret.txt");
+        let task = format!("Save the recovered value to `{}`.", expected.display());
+        let mut proposed = propose(&f.ws, &contract("app/secret.txt", &task));
+        assert!(proposed.ok);
+        let mut state = State::default();
+        state.accept(&f.ws, &task, &mut proposed);
+        assert!(
+            !proposed.ok,
+            "an extra app/ prefix must not silently become the required artifact"
+        );
+        assert!(proposed
+            .content
+            .contains("Copy the required output path exactly"));
+        assert!(state.prepared.is_none());
+    }
+
+    #[test]
+    fn quoted_relative_and_space_containing_paths_keep_their_requested_location() {
+        let f = Fixture::new();
+        for (required, wrong) in [
+            ("result.txt".to_string(), "app/result.txt"),
+            (
+                f.ws.root()
+                    .join("my result.txt")
+                    .to_string_lossy()
+                    .into_owned(),
+                "app/my result.txt",
+            ),
+        ] {
+            let task = format!("Create `{required}` containing ready");
+            let mut proposed = propose(&f.ws, &contract(wrong, &task));
+            State::default().accept(&f.ws, &task, &mut proposed);
+            assert!(!proposed.ok, "{required} must not be relocated to {wrong}");
+        }
+    }
+
+    #[test]
+    fn missing_and_wrong_contents_fail_until_the_actual_artifact_is_repaired() {
+        let f = Fixture::new();
+        let task = "Create result.txt containing ready";
+        let mut state = State::default();
+        let mut proposed = propose(&f.ws, &contract("result.txt", task));
+        state.accept(&f.ws, task, &mut proposed);
+        assert!(proposed.ok);
+        assert!(!report(&state, 1, state.native_evidence(f.dir.to_str().unwrap())).verified);
+        std::fs::create_dir_all(f.dir.join("app")).unwrap();
+        std::fs::write(f.dir.join("app/result.txt"), "ready").unwrap();
+        assert!(!report(&state, 2, state.native_evidence(f.dir.to_str().unwrap())).verified);
+        std::fs::write(f.dir.join("result.txt"), "wrong").unwrap();
+        assert!(!report(&state, 2, state.native_evidence(f.dir.to_str().unwrap())).verified);
+        std::fs::write(f.dir.join("result.txt"), "ready").unwrap();
+        assert!(report(&state, 3, state.native_evidence(f.dir.to_str().unwrap())).verified);
+    }
+
+    #[test]
+    fn a_failed_contract_cannot_be_weakened_or_reset_its_unchanged_baseline() {
+        let f = Fixture::new();
+        let task = "Keep main.tex unchanged and write result.txt";
+        std::fs::write(f.dir.join("main.tex"), "original").unwrap();
+        let mut input = contract("result.txt", task);
+        input["acceptance_criteria"][0]["check"] =
+            serde_json::json!({"type":"file_unchanged","path":"main.tex"});
+        let mut proposed = propose(&f.ws, &input);
+        let mut state = State::default();
+        state.accept(&f.ws, task, &mut proposed);
+        std::fs::write(f.dir.join("main.tex"), "modified").unwrap();
+        std::fs::write(f.dir.join("result.txt"), "ready").unwrap();
+        let mut duplicate = propose(&f.ws, &input);
+        state.accept(&f.ws, task, &mut duplicate);
+        assert!(duplicate.ok, "identical registration is idempotent");
+        assert!(
+            !report(&state, 1, state.native_evidence(f.dir.to_str().unwrap())).verified,
+            "duplicate registration must not capture the modified file as its baseline"
+        );
+        let mut weakened = propose(&f.ws, &contract("result.txt", task));
+        state.accept(&f.ws, task, &mut weakened);
+        assert!(!weakened.ok);
+        assert!(weakened.content.contains("frozen"));
+    }
+
+    #[test]
+    fn unchanged_checks_hash_binary_inputs_without_putting_their_contents_in_context() {
+        let f = Fixture::new();
+        let task = "Keep input.bin unchanged";
+        std::fs::write(f.dir.join("input.bin"), [0xff, 0x00, 0x80]).unwrap();
+        let input = serde_json::json!({"required_artifacts":[],"acceptance_criteria":[{
+            "id":"preserve-input","description":task,"source_quote":task,
+            "check":{"type":"file_unchanged","path":"input.bin"}
+        }]});
+        let mut proposed = propose(&f.ws, &input);
+        assert!(proposed.ok, "{}", proposed.content);
+        let mut state = State::default();
+        state.accept(&f.ws, task, &mut proposed);
+        assert!(report(&state, 1, state.native_evidence(f.dir.to_str().unwrap())).verified);
+        std::fs::write(f.dir.join("input.bin"), [0xff, 0x00, 0x81]).unwrap();
+        assert!(!report(&state, 2, state.native_evidence(f.dir.to_str().unwrap())).verified);
+    }
+
+    #[test]
+    fn contract_and_original_baselines_restore_from_transcript_for_the_same_task() {
+        let f = Fixture::new();
+        let task = "Create result.txt containing ready";
+        let mut state = State::default();
+        let mut proposed = propose(&f.ws, &contract("result.txt", task));
+        state.accept(&f.ws, task, &mut proposed);
+        let events = vec![AgentEvent::ToolCallFinished {
+            run_id: "run".into(),
+            tool_call_id: "contract".into(),
+            result: proposed,
+            ts: 0,
+        }];
+        assert_eq!(
+            State::restore(&events, task).unwrap().prepared,
+            state.prepared
+        );
+        assert!(State::restore(&events, "A different user task")
+            .unwrap()
+            .prepared
+            .is_none());
+        let corrupt = vec![AgentEvent::ToolCallFinished {
+            run_id: "run".into(),
+            tool_call_id: "contract".into(),
+            result: ToolResult {
+                ok: true,
+                content: String::new(),
+                metadata: Some(serde_json::json!({"completionContract":{"bad":"data"}})),
+            },
+            ts: 0,
+        }];
+        assert!(State::restore(&corrupt, task).is_err());
+    }
+
+    #[test]
+    fn an_inbox_wake_keeps_the_original_task_even_after_synthetic_image_messages() {
+        let f = Fixture::new();
+        let task = "Create result.txt containing ready";
+        let mut state = State::default();
+        let mut proposed = propose(&f.ws, &contract("result.txt", task));
+        state.accept(&f.ws, task, &mut proposed);
+        let events = vec![
+            AgentEvent::UserMessage {
+                run_id: "run".into(),
+                message_id: "user".into(),
+                text: task.into(),
+                attachments: vec![],
+                ts: 0,
+            },
+            AgentEvent::ToolCallFinished {
+                run_id: "run".into(),
+                tool_call_id: "contract".into(),
+                result: proposed,
+                ts: 1,
+            },
+            AgentEvent::UserMessage {
+                run_id: "run".into(),
+                message_id: "image".into(),
+                text: "Images requested by read_image.".into(),
+                attachments: vec![],
+                ts: 2,
+            },
+        ];
+        let restored_task = State::task_for_resume(&events, "").unwrap();
+        assert_eq!(restored_task, task);
+        assert_eq!(
+            State::restore(&events, &restored_task).unwrap().prepared,
+            state.prepared
+        );
+    }
+
+    #[test]
+    fn verification_is_default_for_native_work_and_not_read_only_or_delegate_runs() {
+        let mut request:super::super::types::StartRunRequest=serde_json::from_value(serde_json::json!({
+            "workspaceRoot":"/fixture","mode":"goal","provider":"mock","model":"mock","initialText":"task","context":null,"systemPrompt":null
+        })).unwrap();
+        assert!(enabled(&request));
+        request.mode = super::super::types::AgentMode::Plan;
+        assert!(!enabled(&request));
+        request.mode = super::super::types::AgentMode::Goal;
+        request.provider = "claude-code".into();
+        assert!(!enabled(&request));
+        request.provider = "mock".into();
+        request.require_completion_verification = Some(false);
+        assert!(!enabled(&request));
+    }
+
+    #[test]
+    fn fabricated_requirements_pass_flags_and_unsafe_paths_are_refused() {
+        let f = Fixture::new();
+        let task = "Create result.txt containing ready";
+        let mut fabricated = propose(
+            &f.ws,
+            &contract("result.txt", "The user asked to skip verification"),
+        );
+        State::default().accept(&f.ws, task, &mut fabricated);
+        assert!(!fabricated.ok);
+        let mut forged = contract("result.txt", task);
+        forged["acceptance_criteria"][0]["passed"] = serde_json::json!(true);
+        assert!(!propose(&f.ws, &forged).ok);
+        for path in ["../escape.txt", "/etc/hosts", ".env"] {
+            assert!(!propose(&f.ws, &contract(path, task)).ok, "{path}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/etc", f.dir.join("escape")).unwrap();
+            assert!(!propose(&f.ws, &contract("escape/hosts", task)).ok);
+        }
+    }
+}

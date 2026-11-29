@@ -48,7 +48,7 @@ Tools are filtered by **kind** per mode (`tools.rs:list_tools`):
 |---|---|
 | **Chat** | none — converse from visible context only |
 | **Plan** | Workspace reads (9) + Conversation history (1) + Project Memory (3) + Plan state (1), plus the advisor exception — inspect local context and keep the plan, never edit, execute shell-backed dynamic tools, or use network |
-| **Goal** | all built-in Tools (22) + dynamic command tools — inspect + approval-gated network reads + diff-reviewed edits + approval-gated commands + pause |
+| **Goal** | all enabled built-in Tools + dynamic command tools — inspect + acceptance-contract tracking + approval-gated network reads + diff-reviewed edits + approval-gated commands + pause |
 
 *Dynamic tools* (`load_dynamic_tools`) are shell-backed command tools loaded at
 runtime from `.agents/tools.json`. They are Goal-only and pass through the same
@@ -60,6 +60,18 @@ diff-review count, command count, failed commands, permission decisions, and
 warnings for unverified implementation work.
 
 ## Tool registry (`src-tauri/src/agent/tools.rs`)
+
+`set_completion_contract` is a Work-only planning tool with the existing
+`update_plan_state` capability. It freezes `required_artifacts` and
+`acceptance_criteria` before execution. Criteria support `file_contains`,
+`file_unchanged` (hashed at registration), or `command`; every criterion quotes
+its source requirement. Absolute paths retain their literal meaning, and
+artifact locations are checked against explicit paths in the request. Work
+completion independently checks the actual artifacts and executes every
+command under the Run's normal permission and hook policy. Failed evidence
+returns to the model for bounded repair; missing or failed contracts cannot
+produce successful native Work completion. The Transcript records the contract,
+verification tool exchanges, repair feedback and final evidence.
 
 ### Read-only workspace tools (Plan + Goal) — 9
 
