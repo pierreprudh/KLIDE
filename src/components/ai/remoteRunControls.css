@@ -6,7 +6,7 @@
 .klide-remote-changes-trigger { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; padding: 5px 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .klide-remote-changes-trigger:hover, .klide-remote-changes-trigger[aria-expanded="true"] { color: var(--fg); }
 .klide-remote-changes-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 3px; }
-.klide-remote-changes-panel { position: fixed; box-sizing: border-box; max-height: min(680px, 78vh); display: flex; flex-direction: column; overflow: auto; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-elevated); color: var(--fg); box-shadow: 0 8px 32px rgb(0 0 0 / 10%); font: 12px/1.5 var(--font-ui); outline: none; }
+.klide-remote-changes-panel { position: fixed; box-sizing: border-box; max-height: min(520px, 62vh); display: flex; flex-direction: column; overflow: auto; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-elevated); color: var(--fg); box-shadow: 0 8px 32px rgb(0 0 0 / 10%); font: 12px/1.5 var(--font-ui); outline: none; }
 .klide-remote-changes-panel > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
 .klide-remote-changes-panel > header > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .klide-remote-changes-panel > header strong { font-size: 13px; font-weight: 500; }
@@ -28,3 +28,17 @@
 .klide-remote-changes-diff { padding: 4px 0 12px; min-height: 0; }
 .klide-remote-changes-count { font-variant-numeric: tabular-nums; }
 .klide-remote-changes-panel > .klide-remote-changes-note { margin: 4px 16px 8px; font-size: 11px; }
+/* Grows out of "View changes": the panel starts clipped to the trigger's
+   box (it is anchored to the trigger's bottom edge) and opens to its card. */
+@keyframes klide-remote-morph-in {
+  from { clip-path: inset(calc(100% - var(--from-h)) var(--from-r) 0 var(--from-l) round 8px); }
+  to { clip-path: inset(0 0 0 0 round 16px); }
+}
+@keyframes klide-remote-content-in { from { opacity: 0; } to { opacity: 1; } }
+.klide-remote-changes-panel { animation: klide-remote-morph-in 240ms cubic-bezier(.2, .8, .2, 1) both; }
+.klide-remote-changes-panel > * { animation: klide-remote-content-in 160ms ease-out 80ms both; }
+.klide-remote-changes-panel[data-leaving] { animation: klide-remote-morph-in 180ms cubic-bezier(.4, 0, .6, 1) reverse both; pointer-events: none; }
+.klide-remote-changes-panel[data-leaving] > * { animation: klide-remote-content-in 100ms ease-in reverse both; }
+@media (prefers-reduced-motion: reduce) {
+  .klide-remote-changes-panel, .klide-remote-changes-panel > * { animation: none !important; }
+}

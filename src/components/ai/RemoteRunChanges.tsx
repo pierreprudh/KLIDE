@@ -4,6 +4,7 @@ import { errMessage } from "../../errors";
 import { machineRunChanges, machinesList, subscribeMachines, type Machine, type RemoteChanges } from "../../ipc/machines";
 import { ChevronIcon, CloseIcon, MachineIcon, ReplayIcon } from "../../icons";
 import { Z } from "../../zLayers";
+import { usePresence } from "../../hooks/usePresence";
 import { DiffView, DiffStat } from "../diffView";
 import { parseRemotePatch } from "./remoteChanges";
 import "./remoteRunControls.css";
@@ -14,7 +15,10 @@ export function RemoteRunChanges({ runId, machineId, connectionError }: { runId?
   const [machine, setMachine] = useState<Machine | null>(null);
   const [changes, setChanges] = useState<RemoteChanges | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [position, setPosition] = useState({ left: 16, bottom: 50, width: 600 });
+  const [position, setPosition] = useState({ left: 16, bottom: 50, width: 640 });
+  // Where the trigger sits inside the panel — the panel grows out of it.
+  const [origin, setOrigin] = useState({ left: 0, right: 0, height: 28 });
+  const presence = usePresence(open, 180);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const request = useRef(0);
@@ -60,11 +64,13 @@ export function RemoteRunChanges({ runId, machineId, connectionError }: { runId?
     {runId && <button ref={trigger} type="button" className="klide-remote-changes-trigger" aria-expanded={open} aria-controls={open ? panelId : undefined} aria-haspopup="dialog" onClick={() => {
       if (open) { setOpen(false); return; }
       const rect = trigger.current!.getBoundingClientRect();
-      const width = Math.min(820, window.innerWidth - 32);
-      setPosition({ width, left: Math.max(16, Math.min(rect.right - width, window.innerWidth - width - 16)), bottom: window.innerHeight - rect.top + 8 });
+      const width = Math.min(640, window.innerWidth - 32);
+      const left = Math.max(16, Math.min(rect.right - width, window.innerWidth - width - 16));
+      setPosition({ width, left, bottom: window.innerHeight - rect.bottom });
+      setOrigin({ left: Math.max(0, rect.left - left), right: Math.max(0, left + width - rect.right), height: rect.height });
       setOpen(true); void refresh();
     }}>View changes<ChevronIcon size={11} open={open} /></button>}
-    {open && createPortal(<div ref={panel} id={panelId} role="dialog" aria-label="Remote changes" tabIndex={-1} className="klide-remote-changes-panel" style={{ ...position, zIndex: Z.popover }}>
+    {presence.mounted && createPortal(<div ref={panel} id={panelId} role="dialog" aria-label="Remote changes" tabIndex={-1} className="klide-remote-changes-panel" data-leaving={presence.leaving || undefined} style={{ ...position, zIndex: Z.popover, ["--from-l" as string]: `${origin.left}px`, ["--from-r" as string]: `${origin.right}px`, ["--from-h" as string]: `${origin.height}px` }}>
       <header><div><strong>Changes</strong><span>{label}</span>{patch.counts.size > 0 && <span className="klide-remote-changes-count">{patch.counts.size} file{patch.counts.size === 1 ? "" : "s"}</span>}{patch.counts.size > 0 && <DiffStat additions={totals.additions} deletions={totals.deletions} />}</div><div>
         <button type="button" aria-label="Refresh remote changes" title="Refresh" disabled={loading} onClick={() => { void refresh(); }}><ReplayIcon size={15} /></button>
         <button type="button" aria-label="Close remote changes" onClick={() => { setOpen(false); trigger.current?.focus(); }}><CloseIcon size={15} /></button>
