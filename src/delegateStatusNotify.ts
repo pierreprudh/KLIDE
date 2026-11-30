@@ -14,7 +14,7 @@
 
 import { playSound } from "./sound";
 import { isOnScreen } from "./runAttention";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "./tauriEvents";
 import { notify, type ToastAction } from "./toast";
 import { canOpenConversation, openDelegateSession } from "./conversationNavigation";
 import { SOURCE_LABEL, type RunSource } from "./runs";

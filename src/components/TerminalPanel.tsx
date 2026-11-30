@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "../tauriEvents";
 import "@xterm/xterm/css/xterm.css";
 import type { ThemeId } from "../theme";
 import { terminalLook } from "../terminalTheme";

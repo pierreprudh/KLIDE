@@ -6,7 +6,6 @@
 // and proposes a fix. Nothing is edited until you open the Run.
 
 import { useEffect, useMemo, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { ciFailureStands, ciNowLabel, ciWatchGet, ciWatchSet, type CiWatchFired, type CiWatchInfo } from "../../ipc/ciWatch";
 import { isAutoProvider, providerName } from "../../agent/providers";
 import type { ProviderId } from "../../agent/types";
@@ -24,7 +23,7 @@ import { scheduledRunInput } from "../../agent/scheduledRunInput";
 import { Toggle } from "../settings/controls";
 import { relativeTime } from "../../time";
 import { errMessage } from "../../errors";
-import { createListenerScope } from "../../tauriEvents";
+import { createListenerScope, listen } from "../../tauriEvents";
 import { ErrorIcon } from "../../icons";
 import { ProviderModelMark } from "../../modelIdentity";
 import { readAgentRunEvents } from "../../agent/client";

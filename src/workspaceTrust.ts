@@ -5,8 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { trustWorkspaces, workspaceTrustStatus, type WorkspaceTrust } from "./ipc/workspaceTrust";
-import { listen } from "@tauri-apps/api/event";
-import { createListenerScope } from "./tauriEvents";
+import { createListenerScope, listen } from "./tauriEvents";
 import { dismissToast, notify } from "./toast";
 import { errMessage } from "./errors";
 

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "../../tauriEvents";
 import type { Terminal } from "@xterm/xterm";
 import { openExternal } from "../../externalLink";
 import { errMessage } from "../../errors";

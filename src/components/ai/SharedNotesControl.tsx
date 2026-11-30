@@ -1,8 +1,7 @@
 import { DocumentIcon, ChevronIcon, MemoryIcon } from "../../icons";
 import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
-import { listen } from "@tauri-apps/api/event";
-import { createListenerScope } from "../../tauriEvents";
+import { createListenerScope, listen } from "../../tauriEvents";
 import { readSharedNotes, sharedNotesForConversation, sharedNotesSlot, type SharedNotesStore } from "../../sharedNotes";
 import "../sharedNotes.css";
 import "./completionCard.css";
