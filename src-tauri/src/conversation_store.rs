@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::Manager;
 
-fn conversations_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn conversations_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
         .map(|dir| dir.join("conversations"))
@@ -304,7 +304,7 @@ fn conversation(
 /// Every conversation, newest first. A row that no longer decodes is counted
 /// and left in place rather than failing the load: one bad row must not hide
 /// the whole history (the Run transcript still has what was said).
-fn load(dir: &Path) -> Result<LoadedConversations, String> {
+pub(crate) fn load(dir: &Path) -> Result<LoadedConversations, String> {
     with_store(dir, |store| {
         let mut skipped = 0;
         let mut records = Vec::new();
@@ -341,7 +341,7 @@ fn load(dir: &Path) -> Result<LoadedConversations, String> {
     })
 }
 
-fn write(dir: &Path, records: &[ConversationRecord], removed: &[String]) -> Result<(), String> {
+pub(crate) fn write(dir: &Path, records: &[ConversationRecord], removed: &[String]) -> Result<(), String> {
     with_store(dir, |store| {
         let tx = store
             .conn

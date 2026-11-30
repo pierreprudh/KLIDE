@@ -329,6 +329,17 @@ export function refreshConversations(): Promise<boolean> {
 }
 
 /** Whether the index is on disk (the app) or in localStorage (no backend). */
+/** What `conversations_export` wrote. */
+export type ConversationExport = { conversations: number; skipped: number; bytes: number };
+
+/** Every Stored conversation in one `.zip` at `path` — JSON to restore from,
+ *  plus a Markdown page each. Pending saves are flushed first, so the archive
+ *  holds what the rail shows right now. Rust reads the index itself. */
+export async function exportConversations(path: string): Promise<ConversationExport> {
+  await flushConversations();
+  return invoke<ConversationExport>("conversations_export", { path });
+}
+
 export function conversationsOnDisk(): boolean {
   return disk !== null;
 }

@@ -27,6 +27,7 @@ mod cli_update;
 mod agent;
 mod coordination;
 mod connectors;
+mod conversation_export;
 mod conversation_store;
 mod connector_pool;
 pub mod connector_relay;
@@ -1318,6 +1319,7 @@ pub fn run() {
             reveal_entry,
             conversation_store::conversations_load,
             conversation_store::conversations_write,
+            conversation_export::conversations_export,
             design_canvas::design_canvas_open,
             design_canvas::design_canvas_close,
             design_canvas::design_canvas_candidates,
