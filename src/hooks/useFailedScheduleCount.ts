@@ -6,9 +6,8 @@
 // No polling.
 
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { listSchedules, type Schedule } from "../agent/schedules";
-import { createListenerScope } from "../tauriEvents";
+import { createListenerScope, listen } from "../tauriEvents";
 
 /** Latest status per schedule, newer revisions only — a late event for an
  *  older revision never overwrites a newer one. */

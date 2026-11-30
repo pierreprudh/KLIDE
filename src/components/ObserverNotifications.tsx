@@ -1,6 +1,5 @@
 import { useEffect } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { createListenerScope } from "../tauriEvents";
+import { createListenerScope, listen } from "../tauriEvents";
 import { notify } from "../toast";
 import { getKlideConvos } from "../klideConvos";
 import { canOpenConversation, openConversation } from "../conversationNavigation";
