@@ -22,6 +22,12 @@ const POLL_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
 const MAX_FIRES_PER_POLL: usize = 3;
 const KEEP_FIRED: usize = 200;
 const LOG_TAIL_BYTES: usize = 12_000;
+/// Most klide-bot notifications one check posts; the rest are still marked seen.
+const MAX_MENTION_NOTICES: usize = 3;
+const KEEP_MENTIONS_SEEN: usize = 500;
+/// Read back this far before the last check: GitHub's `since` is per update,
+/// and a comment posted while a check ran must not fall between two checks.
+const MENTION_OVERLAP_MS: i64 = 10 * 60 * 1000;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +36,25 @@ struct State {
     watches: Vec<Watch>,
     #[serde(default)]
     fired: Vec<Fired>,
+    /// Projects with klide-bot whose comments post a notification.
+    #[serde(default)]
+    bot_watches: Vec<BotWatch>,
+    /// Comment ids a klide-bot notification was already posted for.
+    #[serde(default)]
+    mentions_seen: Vec<u64>,
+}
+
+/// klide-bot notifications for one project: on by itself the first time a
+/// project with `.github/workflows/klide-bot.yml` is opened, off by a switch.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BotWatch {
+    workspace_root: String,
+    enabled: bool,
+    /// When its comments were last read. None until the first check, which
+    /// only sets the starting point — never a replay of old comments.
+    #[serde(default)]
+    checked_at: Option<i64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -126,7 +151,9 @@ fn mutate<T>(data: &Path, change: impl FnOnce(&mut State) -> T) -> Result<T, Str
 }
 
 pub(crate) fn has_watches(data: &Path) -> bool {
-    read(data).map(|s| !s.watches.is_empty()).unwrap_or(false)
+    read(data)
+        .map(|s| !s.watches.is_empty() || s.bot_watches.iter().any(|b| b.enabled))
+        .unwrap_or(false)
 }
 
 // ── What counts as a new failure ─────────────────────────────────────────
@@ -361,7 +388,7 @@ async fn poll_once(data: &Path, host: &std::sync::Arc<super::daemon::RunHost>) -
     let d = data.to_path_buf();
     let state = crate::blocking::run(move || read(&d)).await?;
     let mut budget = MAX_FIRES_PER_POLL;
-    for watch in state.watches {
+    for watch in state.watches.clone() {
         let root = watch.workspace_root.clone();
         let since = watch.enabled_at;
         let listed = crate::blocking::run(move || {
@@ -407,7 +434,68 @@ async fn poll_once(data: &Path, host: &std::sync::Arc<super::daemon::RunHost>) -
             fire(data, host, &watch, pr, key).await?;
         }
     }
+    for bot in state.bot_watches.iter().filter(|b| b.enabled) {
+        check_mentions(data, bot).await;
+    }
     Ok(())
+}
+
+/// Record one klide-bot check of `root` at `now` and return what to post. The
+/// first check only sets the starting point; afterwards a comment is posted
+/// once, however many checks see it again.
+fn take_new_mentions(
+    s: &mut State,
+    root: &str,
+    now: i64,
+    found: Vec<crate::bot_mentions::BotMention>,
+) -> Vec<crate::bot_mentions::BotMention> {
+    let Some(watch) = s.bot_watches.iter_mut().find(|w| w.workspace_root == root && w.enabled) else {
+        return Vec::new();
+    };
+    let first = watch.checked_at.is_none();
+    watch.checked_at = Some(now);
+    let mut fresh = Vec::new();
+    for m in found {
+        if s.mentions_seen.contains(&m.comment_id()) {
+            continue;
+        }
+        s.mentions_seen.push(m.comment_id());
+        if !first {
+            fresh.push(m);
+        }
+    }
+    let excess = s.mentions_seen.len().saturating_sub(KEEP_MENTIONS_SEEN);
+    s.mentions_seen.drain(..excess);
+    fresh.truncate(MAX_MENTION_NOTICES);
+    fresh
+}
+
+/// Post a notification for each new klide-bot comment in `watch`'s repository.
+#[cfg(unix)]
+async fn check_mentions(data: &Path, watch: &BotWatch) {
+    let root = watch.workspace_root.clone();
+    let from = watch
+        .checked_at
+        .map(|t| t - MENTION_OVERLAP_MS)
+        .unwrap_or_else(transcripts::now_ms);
+    let found = match crate::blocking::run(move || crate::bot_mentions::notifiable_since(&root, from)).await {
+        Ok(found) => found,
+        Err(error) => {
+            // Nothing recorded: the next check reads the same window again.
+            eprintln!("klide ci watch: klide-bot mentions: {error}");
+            return;
+        }
+    };
+    let (d, root, now) = (data.to_path_buf(), watch.workspace_root.clone(), transcripts::now_ms());
+    let fresh = crate::blocking::run(move || mutate(&d, |s| take_new_mentions(s, &root, now, found))).await;
+    for m in fresh.unwrap_or_default() {
+        let (title, body) = m.notice();
+        let _ = crate::blocking::run(move || {
+            notify_mac(&title, &body);
+            Ok(())
+        })
+        .await;
+    }
 }
 
 #[cfg(unix)]
@@ -769,7 +857,8 @@ pub async fn ci_watch_set(
         mutate(&data, |s| {
             // Changing the model keeps the watch's start: failures it already
             // let pass stay passed.
-            let since = s.watches.iter().find(|w| w.workspace_root == workspace_root).map(|w| w.enabled_at);
+            let before = s.watches.iter().find(|w| w.workspace_root == workspace_root);
+            let since = before.map(|w| w.enabled_at);
             s.watches.retain(|w| w.workspace_root != workspace_root);
             if let Some(mut request) = request {
                 request.workspace_root = Some(workspace_root.clone());
@@ -785,6 +874,72 @@ pub async fn ci_watch_set(
         })
     })
     .await
+}
+
+// ── klide-bot notifications ──────────────────────────────────────────────
+
+fn has_klide_bot(root: &str) -> bool {
+    Path::new(root).join(".github/workflows/klide-bot.yml").is_file()
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BotNotify {
+    /// The project has klide-bot installed.
+    available: bool,
+    enabled: bool,
+}
+
+fn bot_notify(s: &State, root: &str) -> BotNotify {
+    BotNotify {
+        available: has_klide_bot(root),
+        enabled: s.bot_watches.iter().any(|b| b.workspace_root == root && b.enabled),
+    }
+}
+
+/// Turn a project's klide-bot notifications on or off. `None` means "the
+/// project was opened": on, once, when it has klide-bot and was never set —
+/// a switch someone turned off stays off.
+fn set_bot_notify(s: &mut State, root: &str, enabled: Option<bool>) -> BotNotify {
+    let known = s.bot_watches.iter().position(|b| b.workspace_root == root);
+    match (enabled, known) {
+        (None, None) if has_klide_bot(root) => s.bot_watches.push(BotWatch {
+            workspace_root: root.into(),
+            enabled: true,
+            checked_at: None,
+        }),
+        (Some(on), Some(i)) => s.bot_watches[i].enabled = on,
+        (Some(on), None) => s.bot_watches.push(BotWatch { workspace_root: root.into(), enabled: on, checked_at: None }),
+        _ => {}
+    }
+    bot_notify(s, root)
+}
+
+async fn bot_notify_change(app: tauri::AppHandle, root: String, enabled: Option<bool>) -> Result<BotNotify, String> {
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    crate::workspace::Workspace::new(&root)?;
+    let notify = crate::blocking::run(move || mutate(&data, |s| set_bot_notify(s, &root, enabled))).await?;
+    if notify.enabled {
+        crate::scheduled_service::ensure_for_app(&app).await?;
+    }
+    Ok(notify)
+}
+
+/// A project was opened: start its klide-bot notifications if it has klide-bot.
+#[tauri::command]
+pub async fn klide_bot_notify_opened(app: tauri::AppHandle, workspace_root: String) -> Result<BotNotify, String> {
+    bot_notify_change(app, workspace_root, None).await
+}
+
+#[tauri::command]
+pub async fn klide_bot_notify_set(app: tauri::AppHandle, workspace_root: String, enabled: bool) -> Result<BotNotify, String> {
+    bot_notify_change(app, workspace_root, Some(enabled)).await
+}
+
+#[tauri::command]
+pub async fn klide_bot_notify_get(app: tauri::AppHandle, workspace_root: String) -> Result<BotNotify, String> {
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    crate::blocking::run(move || Ok(bot_notify(&read(&data)?, &workspace_root))).await
 }
 
 #[cfg(test)]
@@ -947,4 +1102,44 @@ mod tests {
         assert!(!info(&read(&dir).unwrap(), "/other").enabled);
         std::fs::remove_dir_all(dir).unwrap();
     }
+    #[test]
+    fn a_klide_bot_comment_is_posted_once_and_never_on_the_first_check() {
+        use crate::bot_mentions::BotMention;
+        let mut s = State::default();
+        s.bot_watches.push(BotWatch { workspace_root: "/w".into(), enabled: true, checked_at: None });
+        // First check: only sets where to start; the old comment is remembered, not posted.
+        assert!(take_new_mentions(&mut s, "/w", 10, vec![BotMention::for_test(1)]).is_empty());
+        assert_eq!(s.bot_watches[0].checked_at, Some(10));
+        // Later checks: a new comment once, the old one never, however often seen.
+        let posted = take_new_mentions(&mut s, "/w", 20, vec![BotMention::for_test(1), BotMention::for_test(2)]);
+        assert_eq!(posted.iter().map(|m| m.comment_id()).collect::<Vec<_>>(), vec![2]);
+        assert!(take_new_mentions(&mut s, "/w", 30, vec![BotMention::for_test(2)]).is_empty());
+        // A burst posts at most a few, and marks the rest seen.
+        let burst: Vec<_> = (10..20).map(BotMention::for_test).collect();
+        assert_eq!(take_new_mentions(&mut s, "/w", 40, burst).len(), MAX_MENTION_NOTICES);
+        assert!(take_new_mentions(&mut s, "/w", 50, (10..20).map(BotMention::for_test).collect()).is_empty());
+        // Switched off, or never watched: nothing recorded or posted.
+        s.bot_watches[0].enabled = false;
+        assert!(take_new_mentions(&mut s, "/w", 55, vec![BotMention::for_test(98)]).is_empty());
+        assert!(take_new_mentions(&mut s, "/other", 60, vec![BotMention::for_test(99)]).is_empty());
+        assert!(!s.mentions_seen.contains(&99));
+    }
+
+    #[test]
+    fn klide_bot_notifications_start_on_open_and_a_switched_off_one_stays_off() {
+        let with_bot = std::env::temp_dir().join(format!("klide-botwatch-{}", std::process::id()));
+        std::fs::create_dir_all(with_bot.join(".github/workflows")).unwrap();
+        std::fs::write(with_bot.join(".github/workflows/klide-bot.yml"), "on: issue_comment").unwrap();
+        let without = std::env::temp_dir();
+        let (root, other) = (with_bot.to_string_lossy().to_string(), without.to_string_lossy().to_string());
+        let mut s = State::default();
+        assert_eq!(set_bot_notify(&mut s, &other, None), BotNotify { available: false, enabled: false });
+        assert!(s.bot_watches.is_empty(), "no klide-bot, nothing registered");
+        assert_eq!(set_bot_notify(&mut s, &root, None), BotNotify { available: true, enabled: true });
+        assert_eq!(set_bot_notify(&mut s, &root, Some(false)).enabled, false);
+        assert_eq!(set_bot_notify(&mut s, &root, None).enabled, false, "opening again keeps it off");
+        assert_eq!(set_bot_notify(&mut s, &root, Some(true)).enabled, true);
+        let _ = std::fs::remove_dir_all(with_bot);
+    }
+
 }

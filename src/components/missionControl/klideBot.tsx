@@ -4,7 +4,7 @@
 // they run on is two repository variables; this pane reads and sets them.
 
 import { useEffect, useId, useRef, useState } from "react";
-import { klideBotSetModel, klideBotSettings, splitBotModel, type BotKind, type BotSettings } from "../../ipc/klideBot";
+import { klideBotNotifyGet, klideBotNotifySet, klideBotSetModel, klideBotSettings, splitBotModel, type BotKind, type BotNotify, type BotSettings } from "../../ipc/klideBot";
 import { listProviderModels } from "../../ipc/aiProviders";
 import { providerName } from "../../agent/providers";
 import { providerDefaultModel } from "../../agent/providerCatalog";
@@ -33,13 +33,20 @@ export function useKlideBot(workspaceRoot: string | null, active = false) {
   const [settings, setSettings] = useState<BotSettings | null>(null);
   const [busy, setBusy] = useState<BotKind | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notify, setNotifyState] = useState<BotNotify | null>(null);
   useEffect(() => {
-    setSettings(null); setError(null);
+    setSettings(null); setError(null); setNotifyState(null);
     if (!workspaceRoot) return;
     let live = true;
     klideBotSettings(workspaceRoot).then(s => { if (live) setSettings(s); }).catch(e => { if (live) setError(errMessage(e)); });
+    klideBotNotifyGet(workspaceRoot).then(n => { if (live) setNotifyState(n); }).catch(() => {});
     return () => { live = false; };
   }, [workspaceRoot]);
+  async function setNotify(enabled: boolean) {
+    if (!workspaceRoot) return;
+    try { setNotifyState(await klideBotNotifySet(workspaceRoot, enabled)); }
+    catch (e) { setError(errMessage(e)); }
+  }
   async function set(bot: BotKind, model: string | null) {
     if (!workspaceRoot || busy) return;
     setBusy(bot); setError(null);
@@ -47,7 +54,7 @@ export function useKlideBot(workspaceRoot: string | null, active = false) {
     catch (e) { setError(errMessage(e)); }
     finally { setBusy(null); }
   }
-  return { settings, busy, error, set, mentions };
+  return { settings, busy, error, set, mentions, notify, setNotify };
 }
 
 function botStatus(bot: KlideBot): string {
@@ -120,6 +127,12 @@ export function KlideBotDetail({ bot }: { bot: KlideBot }) {
           caption="A comment that mentions @klide-bot on a PR or issue gets a read-only answer in the thread." />
         <BotRow bot={bot} kind="review" title="Reviews pull requests" installed={s.reviewInstalled} value={s.reviewModel}
           caption="Each pull request is reviewed against .github/review/REVIEW.md and gets a pass or fail status." />
+        {bot.notify?.available ? <section className="klide-bot-row" aria-label="Notifications on this Mac">
+          <div className="klide-bot-row-head">
+            <div><strong>Notifications on this Mac</strong><span>A notification when klide-bot replies on a pull request, or someone else asks it — whether Klide is open or not.</span></div>
+            <span><Toggle checked={bot.notify.enabled} label="Notifications on this Mac" onChange={on => void bot.setNotify(on)} /></span>
+          </div>
+        </section> : null}
         {s.keyedProviders.length === 0
           ? <p className="scheduled-error" role="status">No model key on {s.repo}. Add one as a repository secret: <code>gh secret set OPENROUTER_API_KEY</code> (or <code>DEEPSEEK_API_KEY</code>).</p>
           : null}
