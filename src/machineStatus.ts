@@ -33,6 +33,14 @@ export function lastKnownStatus(check: MachineCheck | undefined): MachineStatus 
   return null;
 }
 
+/** The machine couldn't be reached at all — SSH failed or the host is offline.
+ *  A machine that answered but needs setup (trust, sign-in, host) is reachable. */
+export function machineUnreachable(check: MachineCheck | undefined): boolean {
+  if (!check) return false;
+  if (check.state === "failed") return true;
+  return check.state === "done" && check.status.setup.connection === "offline";
+}
+
 export function refreshMachineStatus(id: string, root: string | null, opts?: { force?: boolean }): void {
   const k = key(id, root);
   if (inFlight.has(k)) return;
