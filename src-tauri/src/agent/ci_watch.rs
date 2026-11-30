@@ -534,10 +534,12 @@ fn notify_native(app: &tauri::AppHandle, f: &Fired) {
         (None, e) => format!("Couldn't start a Run: {}", e.as_deref().unwrap_or("unknown error")),
     };
     let title = format!("CI failed · #{} {}", f.pr_number, project);
-    // The plugin uses Terminal's identity in development. Our applet has
-    // Klide's name and logo even when the dev binary has no app bundle.
-    if cfg!(all(debug_assertions, target_os = "macos")) {
-        notify_mac(&title, &body);
+    // On macOS the plugin never asks for permission, so its notifications are
+    // filed silently. Klide's helper asks, and posts under Klide's name and
+    // icon in dev and release alike. It can wait on the permission prompt, so
+    // it runs off this async loop.
+    if cfg!(target_os = "macos") {
+        std::thread::spawn(move || notify_mac(&title, &body));
         return;
     }
     let _ = app.notification().builder().title(title).body(body).show();
