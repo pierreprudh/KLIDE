@@ -13,7 +13,7 @@ use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::Manager;
@@ -163,6 +163,68 @@ fn open(dir: &Path) -> Result<(Connection, usize), String> {
     Ok((conn, skipped))
 }
 
+/// `/Users/<name>` (or `/home/<name>`) and the rest of `path` under it.
+fn home_prefix(path: &str) -> Option<(&str, &str)> {
+    for root in ["/Users/", "/home/"] {
+        if let Some(after) = path.strip_prefix(root) {
+            let (name, rest) = after.split_once('/').unwrap_or((after, ""));
+            if name.is_empty() {
+                return None;
+            }
+            return Some((&path[..root.len() + name.len()], rest));
+        }
+    }
+    None
+}
+
+/// A conversation keeps the folder it worked in as an absolute path, so a new
+/// Mac with another user name (`/Users/pierre` → `/Users/pierre.prudhomme`)
+/// strands every conversation under a home that no longer exists, and the rail
+/// shows none of them. On open, an old home is moved to `home` only when some
+/// conversation's folder is gone under it and present under `home` — never a
+/// guess, never a path that still exists. Returns how many old homes moved.
+fn rehome(conn: &Connection, home: &Path) -> Result<usize, String> {
+    let home = home.to_string_lossy().trim_end_matches('/').to_string();
+    if home.is_empty() {
+        return Ok(0);
+    }
+    let cwds: Vec<String> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT DISTINCT json_extract(metadata, '$.cwd') FROM conversations
+                 WHERE json_type(metadata, '$.cwd') = 'text'",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
+    };
+    let mut old_homes = BTreeSet::new();
+    for cwd in &cwds {
+        let Some((old, rest)) = home_prefix(cwd) else {
+            continue;
+        };
+        if old != home && !Path::new(cwd).exists() && Path::new(&home).join(rest).exists() {
+            old_homes.insert(old.to_string());
+        }
+    }
+    for old in &old_homes {
+        let (from, to) = (format!("{old}/"), format!("{home}/"));
+        conn.execute(
+            "UPDATE conversations SET metadata = replace(metadata, ?1, ?2) WHERE instr(metadata, ?1) > 0",
+            params![from, to],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE conversation_messages SET body = replace(body, ?1, ?2) WHERE instr(body, ?1) > 0",
+            params![from, to],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(old_homes.len())
+}
+
 struct Store {
     conn: Connection,
     /// Legacy files the one-time import could not read; the next load reports them.
@@ -178,6 +240,12 @@ fn with_store<T>(dir: &Path, f: impl FnOnce(&mut Store) -> Result<T, String>) ->
     if !stores.contains_key(dir) {
         // A failed open is not cached, so a failed import retries next call.
         let (conn, unimported) = open(dir)?;
+        // A home that moved is healed before the first load reads a path.
+        if let Some(home) = crate::cli::home_dir_path() {
+            let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+            rehome(&tx, &home)?;
+            tx.commit().map_err(|e| e.to_string())?;
+        }
         stores.insert(dir.to_path_buf(), Store { conn, unimported });
     }
     f(stores.get_mut(dir).expect("inserted above"))
@@ -218,7 +286,10 @@ fn load(dir: &Path) -> Result<LoadedConversations, String> {
         let mut records = Vec::new();
         {
             // One read transaction keeps metadata and messages at the same revision.
-            let tx = store.conn.unchecked_transaction().map_err(|e| e.to_string())?;
+            let tx = store
+                .conn
+                .unchecked_transaction()
+                .map_err(|e| e.to_string())?;
             let mut rows = tx
                 .prepare("SELECT id, metadata FROM conversations ORDER BY updated_at DESC, id")
                 .map_err(|e| e.to_string())?;
@@ -440,8 +511,11 @@ mod tests {
         let dir = temp("corrupt-row");
         write(&dir, &[record("a", 1), record("b", 2), record("c", 3)], &[]).unwrap();
         let conn = Connection::open(dir.join("conversations.sqlite3")).unwrap();
-        conn.execute("UPDATE conversation_messages SET body='{' WHERE conversation_id='b'", [])
-            .unwrap();
+        conn.execute(
+            "UPDATE conversation_messages SET body='{' WHERE conversation_id='b'",
+            [],
+        )
+        .unwrap();
         conn.execute("UPDATE conversations SET metadata='[' WHERE id='c'", [])
             .unwrap();
         let loaded = load(&dir).unwrap();
@@ -482,5 +556,62 @@ mod tests {
         )
         .is_err());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_conversation_from_a_home_that_moved_follows_it_to_this_home() {
+        let dir = temp("rehome");
+        let home = temp("rehome-home");
+        std::fs::create_dir_all(home.join("Documents/KIDE")).unwrap();
+        let gone = "/Users/klide-test-gone-home";
+        let moved = format!(
+            r#"{{"id":"a","updatedAt":1,"cwd":"{gone}/Documents/KIDE","msgs":[{{"text":"see {gone}/Documents/KIDE/x.rs"}}]}}"#
+        );
+        let stranger =
+            r#"{"id":"b","updatedAt":2,"cwd":"/Users/klide-test-other/elsewhere","msgs":[]}"#;
+        write(
+            &dir,
+            &[
+                ConversationRecord {
+                    id: "a".into(),
+                    json: moved,
+                },
+                ConversationRecord {
+                    id: "b".into(),
+                    json: stranger.into(),
+                },
+            ],
+            &[],
+        )
+        .unwrap();
+        let moved_homes = with_store(&dir, |s| rehome(&s.conn, &home)).unwrap();
+        assert_eq!(moved_homes, 1);
+        let all = values(&dir);
+        let home = home.to_string_lossy();
+        let a = all.iter().find(|v| v["id"] == "a").unwrap();
+        assert_eq!(a["cwd"], format!("{home}/Documents/KIDE"));
+        assert_eq!(
+            a["msgs"][0]["text"],
+            format!("see {home}/Documents/KIDE/x.rs")
+        );
+        // No folder of its own under this home: left exactly as it was.
+        let b = all.iter().find(|v| v["id"] == "b").unwrap();
+        assert_eq!(b["cwd"], "/Users/klide-test-other/elsewhere");
+        // A second open finds nothing left to move.
+        assert_eq!(
+            with_store(&dir, |s| rehome(&s.conn, Path::new(&*home))).unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn home_prefix_reads_mac_and_linux_homes_only() {
+        assert_eq!(
+            home_prefix("/Users/pierre/Documents/KIDE"),
+            Some(("/Users/pierre", "Documents/KIDE"))
+        );
+        assert_eq!(home_prefix("/home/klide"), Some(("/home/klide", "")));
+        assert_eq!(home_prefix("/private/tmp/x"), None);
+        assert_eq!(home_prefix("/Users/"), None);
     }
 }
