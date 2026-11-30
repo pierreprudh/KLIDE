@@ -14,6 +14,7 @@
 
 use super::{transcripts, types::StartRunRequest};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use tauri::{Emitter, Manager};
 
@@ -32,6 +33,9 @@ struct State {
     watches: Vec<Watch>,
     #[serde(default)]
     mentions: Vec<Mention>,
+    // Display history is bounded; processed IDs must survive pruning and restart.
+    #[serde(default)]
+    seen_mentions: BTreeSet<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -143,10 +147,9 @@ struct Summons {
 }
 
 /// New summonses in one PR's issue comments (`gh api …/issues/<n>/comments`).
-fn summonses(json: &str, since: i64) -> Result<Vec<Summons>, String> {
-    let comments: Vec<serde_json::Value> = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    Ok(comments
-        .into_iter()
+fn summonses(comments: &[serde_json::Value], since: i64) -> Vec<Summons> {
+    comments
+        .iter()
         .filter_map(|c| {
             let body = c["body"].as_str()?.to_string();
             let created = c["created_at"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())?;
@@ -159,7 +162,7 @@ fn summonses(json: &str, since: i64) -> Result<Vec<Summons>, String> {
                 body,
             })
         })
-        .collect())
+        .collect()
 }
 
 fn excerpt(text: &str, max: usize) -> String {
@@ -221,6 +224,59 @@ fn pr_context(m: &Mention, description: &str, thread: &[(String, String)], diff:
 
 // ── The service's half ───────────────────────────────────────────────────
 
+type FoundMention = (String, u64, String, Summons);
+
+fn record_mentions(st: &mut State, watch: &Watch, found: Vec<FoundMention>, error: Option<String>) {
+    // Older state files have only display history. Seed their processed IDs
+    // before adding anything new or trimming that history.
+    st.seen_mentions
+        .extend(st.mentions.iter().map(|m| m.key.clone()));
+    if let Some(w) = st
+        .watches
+        .iter_mut()
+        .find(|w| w.workspace_root == watch.workspace_root)
+    {
+        w.last_poll_at = Some(transcripts::now_ms());
+        w.last_error = error;
+    }
+    for (repo, n, title, s) in found {
+        let key = format!("{}#{}/c{}", watch.workspace_root, n, s.id);
+        if !st.seen_mentions.insert(key.clone()) {
+            continue;
+        }
+        st.mentions.push(Mention {
+            key,
+            workspace_root: watch.workspace_root.clone(),
+            repo,
+            pr_number: n,
+            pr_title: title,
+            comment_url: s.url,
+            author: s.author,
+            excerpt: excerpt(&s.body, 280),
+            body: take_chars(&s.body, 8_000),
+            provider: watch.request.provider.clone(),
+            model: watch.request.model.clone(),
+            at: transcripts::now_ms(),
+            announced: false,
+            notified: false,
+        });
+    }
+    let excess = st.mentions.len().saturating_sub(KEEP_MENTIONS);
+    st.mentions.drain(..excess);
+}
+
+// Keep comment fetching independent of gh's transport so pagination can be
+// tested against the same response shape the service consumes.
+fn issue_comments(
+    endpoint: &str,
+    fetch: impl FnOnce(&[&str]) -> Result<String, String>,
+) -> Result<Vec<serde_json::Value>, String> {
+    let pages: Vec<Vec<serde_json::Value>> =
+        serde_json::from_str(&fetch(&["api", endpoint, "--paginate", "--slurp"])?)
+            .map_err(|e| e.to_string())?;
+    Ok(pages.into_iter().flatten().collect())
+}
+
 #[cfg(unix)]
 async fn poll_once(data: &Path) -> Result<(), String> {
     let d = data.to_path_buf();
@@ -240,8 +296,8 @@ async fn poll_once(data: &Path) -> Result<(), String> {
                 let (Some(n), Some(url)) = (pr["number"].as_u64(), pr["url"].as_str()) else { continue };
                 let Some(repo) = repo_of(url) else { continue };
                 let endpoint = format!("repos/{repo}/issues/{n}/comments?since={iso}&per_page=100");
-                let json = crate::git::github::gh_output(&root, &["api", &endpoint])?;
-                for s in summonses(&json, since)? {
+                let comments = issue_comments(&endpoint, |args| crate::git::github::gh_output(&root, args))?;
+                for s in summonses(&comments, since) {
                     out.push((repo.clone(), n, pr["title"].as_str().unwrap_or("").to_string(), s));
                 }
             }
@@ -255,34 +311,7 @@ async fn poll_once(data: &Path) -> Result<(), String> {
         let d = data.to_path_buf();
         crate::blocking::run(move || {
             mutate(&d, |st| {
-                if let Some(w) = st.watches.iter_mut().find(|w| w.workspace_root == watch.workspace_root) {
-                    w.last_poll_at = Some(transcripts::now_ms());
-                    w.last_error = error;
-                }
-                for (repo, n, title, s) in found {
-                    let key = format!("{}#{}/c{}", watch.workspace_root, n, s.id);
-                    if st.mentions.iter().any(|m| m.key == key) {
-                        continue;
-                    }
-                    st.mentions.push(Mention {
-                        key,
-                        workspace_root: watch.workspace_root.clone(),
-                        repo,
-                        pr_number: n,
-                        pr_title: title,
-                        comment_url: s.url,
-                        author: s.author,
-                        excerpt: excerpt(&s.body, 280),
-                        body: take_chars(&s.body, 8_000),
-                        provider: watch.request.provider.clone(),
-                        model: watch.request.model.clone(),
-                        at: transcripts::now_ms(),
-                        announced: false,
-                        notified: false,
-                    });
-                }
-                let excess = st.mentions.len().saturating_sub(KEEP_MENTIONS);
-                st.mentions.drain(..excess);
+                record_mentions(st, &watch, found, error);
             })
         })
         .await?;
@@ -314,7 +343,7 @@ fn notify(app: &tauri::AppHandle, m: &Mention) {
     let asked = m.excerpt.replacen("@klide-bot", "", 1);
     let body = asked.trim_start_matches([',', ':', ' ']).trim();
     let body = if body.is_empty() { m.pr_title.as_str() } else { body };
-    if cfg!(debug_assertions) {
+    if cfg!(all(debug_assertions, target_os = "macos")) {
         super::ci_watch::notify_mac(&title, body);
         return;
     }
@@ -492,9 +521,8 @@ pub async fn klide_bot_look(app: tauri::AppHandle, key: String) -> Result<LookWo
             _ => {}
         }
         let sha = view["headRefOid"].as_str().filter(|s| s.len() >= 8 && s.bytes().all(|b| b.is_ascii_hexdigit())).ok_or("GitHub didn't say which commit the PR is at")?.to_string();
-        let comments: Vec<serde_json::Value> = crate::git::github::gh_output(&root, &["api", &format!("repos/{}/issues/{n}/comments?per_page=100", mm.repo)])
-            .ok()
-            .and_then(|out| serde_json::from_str(&out).ok())
+        let endpoint = format!("repos/{}/issues/{n}/comments?per_page=100", mm.repo);
+        let comments = issue_comments(&endpoint, |args| crate::git::github::gh_output(&root, args))
             .unwrap_or_default();
         let thread: Vec<(String, String)> = comments
             .iter()
@@ -535,7 +563,8 @@ mod tests {
         ])
         .to_string();
         let since = chrono::DateTime::parse_from_rfc3339("2026-11-20T00:00:00Z").unwrap().timestamp_millis();
-        let found = summonses(&json, since).unwrap();
+        let comments: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
+        let found = summonses(&comments, since);
         assert_eq!(found.iter().map(|s| s.id).collect::<Vec<_>>(), vec![1]);
         assert_eq!(found[0].author, "pierre");
     }
@@ -564,5 +593,98 @@ mod tests {
         assert_eq!(excerpt("a   b\nc", 280), "a b c");
         assert_eq!(excerpt(&"x".repeat(300), 10).chars().count(), 10);
         assert_eq!(look_branch(583, "f909940abcdef"), "klide/pr-583-f909940a");
+    }
+
+    fn test_watch() -> Watch {
+        serde_json::from_value(serde_json::json!({
+            "workspaceRoot": "/w", "enabledAt": 0,
+            "request": { "mode": "plan", "provider": "auto", "model": "auto", "initialText": "" }
+        }))
+        .unwrap()
+    }
+
+    fn found_comments(first: u64, last: u64) -> Vec<FoundMention> {
+        (first..=last)
+            .map(|id| {
+                (
+                    "a/b".into(),
+                    id / 80 + 1,
+                    "Title".into(),
+                    Summons {
+                        id,
+                        url: format!("https://github.com/a/b/issues/1#issuecomment-{id}"),
+                        author: "pierre".into(),
+                        body: "@klide-bot why?".into(),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn comments_after_the_first_page_are_read() {
+        let first: Vec<serde_json::Value> =
+            (1..=100).map(|id| serde_json::json!({"id": id})).collect();
+        let last = serde_json::json!([{"id": 101}]);
+        let comments = issue_comments("repos/a/b/issues/1/comments?per_page=100", |args| {
+            // gh emits an array per page; --slurp wraps those pages in one array.
+            if args.contains(&"--paginate") && args.contains(&"--slurp") {
+                Ok(serde_json::json!([first, last]).to_string())
+            } else {
+                Ok(serde_json::to_string(&first).unwrap())
+            }
+        })
+        .unwrap();
+        assert_eq!(comments.len(), 101);
+        assert_eq!(comments.last().unwrap()["id"], 101);
+        assert!(issue_comments("endpoint", |_| Err("GitHub unavailable".into())).is_err());
+        assert!(issue_comments("endpoint", |_| Ok("not JSON".into())).is_err());
+    }
+
+    #[test]
+    fn pruned_mentions_stay_processed_after_restart() {
+        let watch = test_watch();
+        let mut state = State {
+            watches: vec![watch.clone()],
+            ..State::default()
+        };
+        record_mentions(&mut state, &watch, found_comments(1, 201), None);
+        assert_eq!(state.mentions.len(), KEEP_MENTIONS);
+        for m in &mut state.mentions {
+            m.announced = true;
+            m.notified = true;
+        }
+        let mut state: State =
+            serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+        for _ in 0..3 {
+            record_mentions(&mut state, &watch, found_comments(1, 201), None);
+            assert!(
+                state.mentions.iter().all(|m| m.announced && m.notified),
+                "old comments were announced again"
+            );
+        }
+        record_mentions(&mut state, &watch, found_comments(202, 202), None);
+        assert_eq!(state.mentions.len(), KEEP_MENTIONS);
+        assert_eq!(state.mentions.iter().filter(|m| !m.announced).count(), 1);
+    }
+
+    #[test]
+    fn legacy_history_is_not_announced_again() {
+        let watch = test_watch();
+        let mut state = State {
+            watches: vec![watch.clone()],
+            ..State::default()
+        };
+        record_mentions(&mut state, &watch, found_comments(1, 2), None);
+        for m in &mut state.mentions {
+            m.announced = true;
+            m.notified = true;
+        }
+        let mut legacy = serde_json::to_value(&state).unwrap();
+        legacy.as_object_mut().unwrap().remove("seenMentions");
+        let mut state: State = serde_json::from_value(legacy).unwrap();
+        record_mentions(&mut state, &watch, found_comments(1, 3), None);
+        assert_eq!(state.mentions.len(), 3);
+        assert_eq!(state.mentions.iter().filter(|m| !m.announced).count(), 1);
     }
 }
