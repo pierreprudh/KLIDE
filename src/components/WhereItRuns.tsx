@@ -134,9 +134,16 @@ export function useWhereItRuns({
   }, [fallbackFrom, workspaceRoot]);
 
   // Leaving a Remote agent, or the stage moving some other way, ends the wait.
+  // Reads the store, not this render's `machine`: the fallback effect above may
+  // have just cleared it in the same commit, and the stale id would undo it.
   useEffect(() => {
-    if (!isRemoteProvider(provider) || machine) setFallbackFrom(null);
+    if (!isRemoteProvider(provider) || startStageMachine()) setFallbackFrom(null);
   }, [provider, machine]);
+
+  // A machine removed while the stage waits for it is no longer worth asking.
+  useEffect(() => {
+    if (loaded && fallbackFrom && !machines.some((m) => m.id === fallbackFrom)) setFallbackFrom(null);
+  }, [loaded, fallbackFrom, machines]);
 
   const fallbackTarget = fallbackFrom ? machines.find((m) => m.id === fallbackFrom) : undefined;
   const fallbackReady = !!fallbackTarget && !machine && lastKnownStatus(machineStatusCheck(fallbackTarget.id, workspaceRoot))?.ready === true
