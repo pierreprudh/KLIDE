@@ -163,6 +163,85 @@ fn open(dir: &Path) -> Result<(Connection, usize), String> {
     Ok((conn, skipped))
 }
 
+/// `/Users/<name>` (or `/home/<name>`) and the rest of `path` under it.
+fn home_prefix(path: &str) -> Option<(&str, &str)> {
+    for root in ["/Users/", "/home/"] {
+        if let Some(after) = path.strip_prefix(root) {
+            let (name, rest) = after.split_once('/').unwrap_or((after, ""));
+            if name.is_empty() {
+                return None;
+            }
+            return Some((&path[..root.len() + name.len()], rest));
+        }
+    }
+    None
+}
+
+/// A conversation keeps the folder it worked in as an absolute path, so a new
+/// Mac with another user name (`/Users/pierre` → `/Users/pierre.prudhomme`)
+/// strands every conversation under a home that no longer exists, and the rail
+/// shows none of them. On open, each conversation is decided on its own: it
+/// moves to `home` only when its folder is gone under its old home and present
+/// under `home` — never a guess, never a path that still exists, never a
+/// neighbour carried along by another conversation's evidence. Its metadata
+/// and messages move together. Returns how many conversations moved.
+fn rehome(conn: &Connection, home: &Path) -> Result<usize, String> {
+    let home = home.to_string_lossy().trim_end_matches('/').to_string();
+    if home.is_empty() {
+        return Ok(0);
+    }
+    // Decoded here, not with JSON1 in SQL: a row that no longer parses is
+    // skipped, as `load` skips it, instead of failing the whole store.
+    let rows: Vec<(String, String)> = {
+        let mut stmt = conn
+            .prepare("SELECT id, metadata FROM conversations")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, json) = row.map_err(|e| e.to_string())?;
+            let cwd = serde_json::from_str::<Value>(&json)
+                .ok()
+                .and_then(|v| v.get("cwd").and_then(Value::as_str).map(str::to_string));
+            if let Some(cwd) = cwd {
+                out.push((id, cwd));
+            }
+        }
+        out
+    };
+    let mut moved = 0;
+    for (id, cwd) in &rows {
+        let Some((old, rest)) = home_prefix(cwd) else {
+            continue;
+        };
+        if old == home || Path::new(cwd).exists() || !Path::new(&home).join(rest).exists() {
+            continue;
+        }
+        // A path under the old home, and the old home itself as a whole JSON string.
+        let swaps = [
+            (format!("{old}/"), format!("{home}/")),
+            (format!("\"{old}\""), format!("\"{home}\"")),
+        ];
+        for (from, to) in &swaps {
+            conn.execute(
+                "UPDATE conversations SET metadata = replace(metadata, ?1, ?2) WHERE id = ?3",
+                params![from, to, id],
+            )
+            .map_err(|e| e.to_string())?;
+            conn.execute(
+                "UPDATE conversation_messages SET body = replace(body, ?1, ?2)
+                 WHERE conversation_id = ?3 AND instr(body, ?1) > 0",
+                params![from, to, id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        moved += 1;
+    }
+    Ok(moved)
+}
+
 struct Store {
     conn: Connection,
     /// Legacy files the one-time import could not read; the next load reports them.
@@ -178,6 +257,19 @@ fn with_store<T>(dir: &Path, f: impl FnOnce(&mut Store) -> Result<T, String>) ->
     if !stores.contains_key(dir) {
         // A failed open is not cached, so a failed import retries next call.
         let (conn, unimported) = open(dir)?;
+        // A home that moved is healed before the first load reads a path.
+        if let Some(home) = crate::cli::home_dir_path() {
+            // Best effort: a failed move leaves paths as they were, never the store closed.
+            let moved = conn
+                .unchecked_transaction()
+                .map_err(|e| e.to_string())
+                .and_then(|tx| {
+                    rehome(&tx, &home).and_then(|_| tx.commit().map_err(|e| e.to_string()))
+                });
+            if let Err(error) = moved {
+                eprintln!("Conversation home move skipped: {error}");
+            }
+        }
         stores.insert(dir.to_path_buf(), Store { conn, unimported });
     }
     f(stores.get_mut(dir).expect("inserted above"))
@@ -218,7 +310,10 @@ fn load(dir: &Path) -> Result<LoadedConversations, String> {
         let mut records = Vec::new();
         {
             // One read transaction keeps metadata and messages at the same revision.
-            let tx = store.conn.unchecked_transaction().map_err(|e| e.to_string())?;
+            let tx = store
+                .conn
+                .unchecked_transaction()
+                .map_err(|e| e.to_string())?;
             let mut rows = tx
                 .prepare("SELECT id, metadata FROM conversations ORDER BY updated_at DESC, id")
                 .map_err(|e| e.to_string())?;
@@ -440,8 +535,11 @@ mod tests {
         let dir = temp("corrupt-row");
         write(&dir, &[record("a", 1), record("b", 2), record("c", 3)], &[]).unwrap();
         let conn = Connection::open(dir.join("conversations.sqlite3")).unwrap();
-        conn.execute("UPDATE conversation_messages SET body='{' WHERE conversation_id='b'", [])
-            .unwrap();
+        conn.execute(
+            "UPDATE conversation_messages SET body='{' WHERE conversation_id='b'",
+            [],
+        )
+        .unwrap();
         conn.execute("UPDATE conversations SET metadata='[' WHERE id='c'", [])
             .unwrap();
         let loaded = load(&dir).unwrap();
@@ -482,5 +580,97 @@ mod tests {
         )
         .is_err());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_conversation_from_a_home_that_moved_follows_it_to_this_home() {
+        let dir = temp("rehome");
+        let home = temp("rehome-home");
+        std::fs::create_dir_all(home.join("Documents/KIDE")).unwrap();
+        let gone = "/Users/klide-test-gone-home";
+        let rec = |id: &str, cwd: &str, text: &str| ConversationRecord {
+            id: id.into(),
+            json: format!(
+                r#"{{"id":"{id}","updatedAt":1,"cwd":"{cwd}","msgs":[{{"text":"{text}"}}]}}"#
+            ),
+        };
+        write(
+            &dir,
+            &[
+                // Its folder exists under this home: it moves, messages too.
+                rec(
+                    "a",
+                    &format!("{gone}/Documents/KIDE"),
+                    &format!("see {gone}/Documents/KIDE/x.rs"),
+                ),
+                // Same old home, but no such folder here: left exactly as it was.
+                rec(
+                    "b",
+                    &format!("{gone}/Movies/Raw"),
+                    &format!("in {gone}/Movies/Raw"),
+                ),
+                // The old home itself: moves although no trailing slash follows it.
+                rec("c", gone, "home"),
+            ],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(with_store(&dir, |s| rehome(&s.conn, &home)).unwrap(), 2);
+        let all = values(&dir);
+        let find = |id: &str| all.iter().find(|v| v["id"] == id).unwrap().clone();
+        let h = home.to_string_lossy();
+        assert_eq!(find("a")["cwd"], format!("{h}/Documents/KIDE"));
+        assert_eq!(
+            find("a")["msgs"][0]["text"],
+            format!("see {h}/Documents/KIDE/x.rs")
+        );
+        assert_eq!(find("b")["cwd"], format!("{gone}/Movies/Raw"));
+        assert_eq!(
+            find("b")["msgs"][0]["text"],
+            format!("in {gone}/Movies/Raw")
+        );
+        assert_eq!(find("c")["cwd"], h.to_string());
+        // A second open finds nothing left to move.
+        assert_eq!(with_store(&dir, |s| rehome(&s.conn, &home)).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_corrupt_row_never_stops_a_home_move_or_the_store() {
+        let dir = temp("rehome-corrupt");
+        let home = temp("rehome-corrupt-home");
+        std::fs::create_dir_all(home.join("p")).unwrap();
+        let gone = "/Users/klide-test-gone-corrupt";
+        write(
+            &dir,
+            &[ConversationRecord {
+                id: "a".into(),
+                json: format!(r#"{{"id":"a","updatedAt":1,"cwd":"{gone}/p","msgs":[]}}"#),
+            }],
+            &[],
+        )
+        .unwrap();
+        with_store(&dir, |s| {
+            s.conn
+                .execute(
+                    "INSERT INTO conversations (id, updated_at, metadata) VALUES ('bad', 0, '[')",
+                    [],
+                )
+                .map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert_eq!(with_store(&dir, |s| rehome(&s.conn, &home)).unwrap(), 1);
+        let loaded = load(&dir).unwrap();
+        assert_eq!(loaded.skipped, 1);
+    }
+
+    #[test]
+    fn home_prefix_reads_mac_and_linux_homes_only() {
+        assert_eq!(
+            home_prefix("/Users/pierre/Documents/KIDE"),
+            Some(("/Users/pierre", "Documents/KIDE"))
+        );
+        assert_eq!(home_prefix("/home/klide"), Some(("/home/klide", "")));
+        assert_eq!(home_prefix("/private/tmp/x"), None);
+        assert_eq!(home_prefix("/Users/"), None);
     }
 }
