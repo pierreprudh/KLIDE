@@ -61,3 +61,15 @@ describe("graphical machine setup prompts", () => {
     expect(setupSignIn("One-time code: ABCD-1234\n", "prepare").deviceCode).toBeNull();
   });
 });
+
+// Codex's remote device login must open only its own authentication service.
+describe("Codex machine sign-in", () => {
+  it("extracts the device login URL and code", () => {
+    expect(setupSignIn("Open https://auth.openai.com/codex/device\nEnter this one-time code: ABCD-EFGH\n", "signInCodex")).toEqual({ url: "https://auth.openai.com/codex/device", deviceCode: "ABCD-EFGH" });
+  });
+  it("rejects lookalike and unrelated login URLs", () => {
+    for (const host of ["auth.openai.com.attacker.test", "claude.ai"]) {
+      expect(setupSignIn(`Open https://${host}/codex/device\n`, "signInCodex").url).toBeNull();
+    }
+  });
+});

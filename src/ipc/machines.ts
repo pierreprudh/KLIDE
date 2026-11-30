@@ -45,7 +45,7 @@ export type MachineStatus = {
     apiKeys?: string[];
     keySync?: "off" | "inSync" | "pending" | "unavailable" | "unknown";
     /** Each of `REMOTE_AGENTS` as the probe found it. */
-    agents?: { id: string; version: string | null; signedIn: boolean }[];
+    agents?: { id: string; version: string | null; signedIn: boolean; state?: "ready" | "needsLogin" | "missing" | "unknown" }[];
     /** Whether commands there can't read the keys (Rust `secret_wall`). */
     wall?: "ready" | "needsSetup" | "unsupported" | "unknown";
     credentials?: "ready" | "needsLogin" | "unknown";

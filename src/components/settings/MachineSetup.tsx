@@ -32,6 +32,8 @@ export function MachineSetup({ machine, status, checking, workspaceRoot, onCheck
   const [installingHost, setInstallingHost] = useState(false);
   const [actionStep, setActionStep] = useState<SetupStep | null>(null);
   const step = running && actionStep ? actionStep : selectedStep && canVisitMachineSetupStep(selectedStep, status, !!workspaceRoot) ? selectedStep : automaticStep;
+  const contentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { contentRef.current?.scrollTo({ top: 0 }); }, [step]);
   const checkRef = useRef(onCheck); checkRef.current = onCheck;
   const [progress, setProgress] = useState("");
   const [note, setNote] = useState("");
@@ -141,6 +143,7 @@ export function MachineSetup({ machine, status, checking, workspaceRoot, onCheck
   return <section className="klide-machine-setup" aria-label={`Set up ${machine.label ?? machine.id}`}>
     <MachineSetupChecklist status={status} workspace={!!workspaceRoot} active={step} action={running ? action : installingHost ? "host" : null} busy={busy} onSelect={(next) => { void changeStep(next); }} />
     <div className="klide-machine-setup-pane">
+    <div ref={contentRef} className="klide-machine-setup-scroll" role="region" aria-label="Machine setup content" tabIndex={0}>
     <div className="klide-machine-setup-copy" aria-live="polite">
       {step === "connection" && status?.setup.connection === "unsupported" && <><h3>Machine not supported yet</h3><p role="alert">{status.caption}</p><p>Available hosts: Linux on Intel / AMD, macOS on Apple silicon or Intel, and Windows on Intel / AMD.</p></>}
       {step === "connection" && status?.setup.connection !== "unsupported" && <><h3>Connect to your machine</h3><p>Use the account you sign in with on this machine.</p><MachineSshFields value={host} onChange={setHost} disabled={busy} />{!action && advanced && <label className="klide-machine-project">Machine system<select className="klide-field" value={target ? `${target.os}:${target.arch}` : offlineTarget} disabled={busy || !!target} onChange={(e) => setOfflineTarget(e.target.value)}><option value="linux:x86_64">Linux · Intel / AMD</option><option value="macos:aarch64">macOS · Apple silicon</option><option value="macos:x86_64">macOS · Intel</option><option value="windows:x86_64">Windows · Intel / AMD</option></select></label>}<div className="klide-machine-actions" hidden={running}><GhostButton disabled={busy || !canConnectSshAddress(host)} onClick={() => { void connect(); }}>Connect with SSH</GhostButton>{selectedTarget.os !== "windows" && <GhostButton disabled={busy || !canConnectSshAddress(host)} onClick={() => { void connect("authorize"); }}>Enable background access</GhostButton>}{!action && advanced && <GhostButton disabled={busy} onClick={() => { void download(); }}>Prepare setup files on this Mac</GhostButton>}</div>{!action && <GhostButton disabled={busy} onClick={() => setAdvanced((open) => !open)}>{advanced ? "Hide advanced options" : "Advanced options"}</GhostButton>}</>}
@@ -153,6 +156,7 @@ export function MachineSetup({ machine, status, checking, workspaceRoot, onCheck
       {note && <p role="status">{note}</p>}
     </div>
     {action && <Suspense fallback={<MachineSetupWaiting>Starting setup</MachineSetupWaiting>}><SetupSession key={attempt} machineId={machine.id} workspaceRoot={workspaceRoot} action={action} target={action === "authorize" ? selectedTarget : undefined} onDone={(success, output) => { void complete(success, output); }} /></Suspense>}
+    </div>
     <div className="klide-machine-actions klide-machine-setup-footer">{running ? <GhostButton onClick={() => { setAction(null); setRunning(false); setNote("Setup cancelled. Your saved connection is kept."); }}>Cancel setup</GhostButton> : <GhostButton disabled={busy} onClick={onCheck}>{checking ? "Checking…" : "Check again"}</GhostButton>}{step !== "ready" && <GhostButton disabled={running || working} onClick={() => { void saveAndClose(); }}>Save for later</GhostButton>}</div>
     </div>
   </section>;

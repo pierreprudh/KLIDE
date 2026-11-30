@@ -44,6 +44,8 @@ pub struct AgentFact {
     pub id: String,
     pub version: Option<String>,
     pub signed_in: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -326,6 +328,9 @@ fn probe_script(checkout: Option<&str>) -> String {
     let mut s = String::from(r#"export PATH="$HOME/.local/bin:$HOME/.opencode/bin:/opt/homebrew/bin:/usr/local/bin:$PATH";
          echo host=$("$HOME/.klide/bin/klide" ptyd version 2>/dev/null);
          echo hostApi=$("$HOME/.klide/bin/klide" ptyd capabilities 2>/dev/null);
+         if "$HOME/.klide/bin/klide" ptyd capabilities 2>/dev/null | grep -qw agent-credentials-v1; then
+           printf 'agentStatus=%s\n' "$("$HOME/.klide/bin/klide" ptyd agent-status 2>/dev/null)";
+         fi;
          echo apiKeys=$("$HOME/.klide/bin/klide" ptyd api-status 2>/dev/null);
          echo apiManifest=$("$HOME/.klide/bin/klide" ptyd api-manifest 2>/dev/null);
          echo wall=$("$HOME/.klide/bin/klide" ptyd wall-check 2>/dev/null);
@@ -361,6 +366,7 @@ fn windows_probe(checkout: Option<&str>) -> String {
     use crate::remote_platform::{WINDOWS_PATH, ps_path};
     let mut script = format!("{WINDOWS_PATH} $ErrorActionPreference='Continue'; if (Test-Path -LiteralPath (Join-Path $HOME '.klide/bin/klide.exe')) {{ Write-Output ('host='+(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd version)) }}; if (Get-Command claude -ErrorAction SilentlyContinue) {{ Write-Output ('claude='+(& claude --version | Select-Object -First 1)); try {{ $auth=(& claude auth status 2>$null | Out-String | ConvertFrom-Json); Write-Output ('login='+$auth.loggedIn.ToString().ToLowerInvariant()) }} catch {{}} }}; if (Get-Command gh -ErrorAction SilentlyContinue) {{ Write-Output ('ghVersion='+(& gh --version | Select-Object -First 1)); & gh auth status *> $null; if ($LASTEXITCODE -eq 0) {{ Write-Output 'gh=authenticated' }} }};");
     script.push_str("if (Test-Path -LiteralPath (Join-Path $HOME '.klide/bin/klide.exe')) { Write-Output ('hostApi='+(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd capabilities 2>$null)); Write-Output ('apiKeys='+(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd api-status 2>$null)) }; ");
+    script.push_str(r"if (Test-Path -LiteralPath (Join-Path $HOME '.klide/bin/klide.exe')) { $caps=(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd capabilities 2>$null); if ($caps -match '\bagent-credentials-v1\b') { Write-Output ('agentStatus='+(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd agent-status 2>$null)) } }; ");
     if let Some(checkout)=checkout {
         script.push_str(&format!("$p={}; if (Test-Path -LiteralPath (Join-Path $p '.git')) {{ & git -C $p rev-parse --is-inside-work-tree *> $null; if ($LASTEXITCODE -eq 0) {{ Write-Output 'checkout=yes'; Write-Output ('branch='+(& git -C $p branch --show-current)); Write-Output ('dirty='+(@(& git -C $p status --porcelain).Count)) }} else {{ Write-Output 'checkout=no' }} }} else {{ Write-Output 'checkout=no' }}",ps_path(checkout)));
     }
@@ -456,7 +462,10 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
     let vibe_host = got("hostApi").is_some_and(|value| value.split_whitespace().any(|v| v == crate::machine_inference::VIBE_CAPABILITY));
     status.setup.host = match got("host") { Some(version) if crate::pty_wire::remote_host_identity_compatible(version) && (status.setup.api_keys.is_empty() || api_host) && (got("vibe").is_none() || vibe_host) => "ready", Some(_) => "outdated", None => "missing" }.into();
     status.setup.agents = [("claude-code", "claude", got("login") == Some("true")), ("codex", "codex", got("codexLogin") == Some("true")), ("opencode", "opencode", got("opencodeLogin") == Some("true")), ("vibe", "vibe", got("vibeLogin") == Some("true"))]
-        .into_iter().map(|(id, key, signed_in)| AgentFact { id: id.into(), version: got(key).map(String::from), signed_in: got(key).is_some() && signed_in }).collect();
+        .into_iter().map(|(id, key, signed_in)| AgentFact { id: id.into(), version: got(key).map(String::from), signed_in: got(key).is_some() && signed_in, state: None }).collect();
+    if let Some(agents) = got("agentStatus").and_then(crate::machine_credentials::parse_inventory) {
+        status.setup.agents = agents.into_iter().map(|agent| AgentFact { id: agent.id, version: agent.version, signed_in: agent.state == "ready", state: Some(agent.state) }).collect();
+    }
     status.setup.claude = match (got("claude"), got("login")) { (Some(_), Some("true")) => "ready", (Some(_), _) => "needsLogin", _ => "missing" }.into();
     let any_agent = status.setup.agents.iter().any(|agent| agent.signed_in);
     status.setup.credentials = if any_agent || crate::machine_inference::credential_ready(got("claude").is_some(), got("login") == Some("true"), &status.setup.api_keys) { "ready" } else { "needsLogin" }.into();
