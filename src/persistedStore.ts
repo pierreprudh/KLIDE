@@ -29,7 +29,6 @@ export function createPersistedStore<T>({
   validate,
   bound,
   persist,
-  persistDebounceMs,
 }: {
   key: string;
   /** Total decoder: raw parsed JSON (`undefined` when the key is missing or
@@ -42,39 +41,12 @@ export function createPersistedStore<T>({
   /** The durable form, when it differs from the in-memory one (e.g. a live
    *  status that must not survive a restart). Defaults to the value itself. */
   persist?: (value: T) => unknown;
-  /** When set, only the localStorage write is debounced (trailing). The
-   *  in-memory value and the subscriber notification stay immediate, so a
-   *  burst of mutates coalesces into one write of the latest value — for
-   *  stores whose payload is expensive to serialize on a hot path. A
-   *  pagehide flushes the pending write. */
-  persistDebounceMs?: number;
 }): PersistedStore<T> {
   // Definite-assignment: `loaded` guards every read, so `value` is always
   // assigned before use even though TS can't see it through the closure.
   let value!: T;
   let loaded = false;
   const subscribers = new Set<() => void>();
-
-  const writeThrough = () => {
-    try {
-      localStorage.setItem(key, JSON.stringify(persist ? persist(value) : value));
-    } catch {
-      /* storage full or unavailable — subscribers still see the in-memory value */
-    }
-  };
-  let persistTimer: ReturnType<typeof setTimeout> | undefined;
-  const persistNow = () => {
-    if (persistTimer !== undefined) {
-      clearTimeout(persistTimer);
-      persistTimer = undefined;
-    }
-    writeThrough();
-  };
-  if (persistDebounceMs !== undefined && typeof window !== "undefined") {
-    // An app quit must not lose the last debounced write. (The guard: the
-    // module also loads in Node-side tests where window does not exist.)
-    window.addEventListener("pagehide", persistNow);
-  }
 
   function get(): T {
     if (!loaded) {
@@ -102,11 +74,10 @@ export function createPersistedStore<T>({
     mutate(updater) {
       const updated = updater(get());
       value = bound ? bound(updated) : updated;
-      if (persistDebounceMs === undefined) {
-        writeThrough();
-      } else {
-        if (persistTimer !== undefined) clearTimeout(persistTimer);
-        persistTimer = setTimeout(persistNow, persistDebounceMs);
+      try {
+        localStorage.setItem(key, JSON.stringify(persist ? persist(value) : value));
+      } catch {
+        /* storage full or unavailable — subscribers still see the in-memory value */
       }
       for (const fn of subscribers) fn();
       return value;

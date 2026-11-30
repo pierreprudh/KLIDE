@@ -4209,9 +4209,7 @@ export function MissionControl({
       setHasMore(hasMore);
       setNextOffset((o) => o + PAGE);
     } catch {
-      // A failed page fetch is not "history ends here": leave `hasMore` so
-      // Load More stays available as the retry, and say what happened.
-      notify("Could not load older runs", { tone: "error" });
+      setHasMore(false);
     } finally {
       setLoadingMore(false);
     }

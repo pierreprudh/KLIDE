@@ -310,7 +310,7 @@ impl ToolCapability {
 /// new prompting Tool is excluded without anyone listing it here.
 pub fn unattended_read_only_disabled_tool_names() -> Vec<String> {
     let mut names: Vec<String> = registry()
-        .iter()
+        .into_iter()
         .filter(|e| {
             !matches!(
                 e.kind.capability(),
@@ -332,7 +332,7 @@ pub fn unattended_read_only_disabled_tool_names() -> Vec<String> {
 
 pub fn interactive_tool_names() -> Vec<String> {
     registry()
-        .iter()
+        .into_iter()
         .filter(|e| e.kind.capability() == ToolCapability::PauseForUser)
         .filter_map(|e| {
             e.schema["function"]["name"]
@@ -815,16 +815,7 @@ fn function_schema(tool: &serde_json::Value) -> serde_json::Value {
     }})
 }
 
-/// Built once, then shared: the dispatch loop consults the registry several
-/// times per tool call, and rebuilding 40+ JSON schemas each time was pure
-/// hot-path churn. Entries are read-only after construction.
-fn registry() -> &'static [ToolEntry] {
-    static REGISTRY: std::sync::LazyLock<Vec<ToolEntry>> =
-        std::sync::LazyLock::new(build_registry);
-    &REGISTRY
-}
-
-fn build_registry() -> Vec<ToolEntry> {
+fn registry() -> Vec<ToolEntry> {
     vec![
         ToolEntry {
             kind: ToolKind::ReadOnly,
@@ -1444,12 +1435,12 @@ pub fn list_tools_for_workspace(
     workspace_root: Option<&str>,
 ) -> Vec<serde_json::Value> {
     let mut tools: Vec<serde_json::Value> = registry()
-        .iter()
+        .into_iter()
         .filter(|e| {
             let name = e.schema["function"]["name"].as_str().unwrap_or("");
             subject.permits(name, Some(e.kind)).is_ok()
         })
-        .map(|e| e.schema.clone())
+        .map(|e| e.schema)
         .collect();
     // Dynamic tools are shell-backed command tools. They are Goal-only and go
     // through the same permission gate as run_command; Plan stays read-only.
@@ -1494,7 +1485,7 @@ pub struct ToolCatalogEntry {
 pub fn tool_catalog(mode: &AgentMode) -> Vec<ToolCatalogEntry> {
     let subject = GateSubject::for_mode(mode.clone());
     registry()
-        .iter()
+        .into_iter()
         .filter_map(|e| {
             let function = &e.schema["function"];
             let name = function["name"].as_str()?;
@@ -1510,7 +1501,7 @@ pub fn tool_catalog(mode: &AgentMode) -> Vec<ToolCatalogEntry> {
 
 fn find_builtin_tool_kind(name: &str) -> Option<ToolKind> {
     registry()
-        .iter()
+        .into_iter()
         .find(|e| schema_has_name(&e.schema, name))
         .map(|e| e.kind)
 }
@@ -1530,7 +1521,7 @@ pub fn find_tool_kind_for_workspace(name: &str, workspace_root: Option<&str>) ->
 /// per-tool arg keys.
 pub fn tool_summary(call: &NormalizedToolCall) -> String {
     registry()
-        .iter()
+        .into_iter()
         .find(|e| schema_has_name(&e.schema, &call.name))
         .map(|e| (e.summary)(call))
         .unwrap_or_else(|| call.name.clone())
@@ -1603,7 +1594,7 @@ fn execute_non_mutating_tool(
         Err(e) => return err(e),
     };
     let entry = registry()
-        .iter()
+        .into_iter()
         .find(|e| schema_has_name(&e.schema, &call.name));
     let result = match entry.and_then(|e| e.run_read) {
         Some(f) => f(&ws, &call.input, run_id, runs_dir),
@@ -1638,7 +1629,7 @@ pub fn execute_write_tool_preview(
     #[cfg(debug_assertions)]
     super::design_pilot::check_write(run_id, root, call.input["path"].as_str().unwrap_or("")).map_err(err)?;
     let entry = registry()
-        .iter()
+        .into_iter()
         .find(|e| schema_has_name(&e.schema, &call.name));
     match entry.and_then(|e| e.run_write_preview) {
         // Key the proposal to the tool call's id (unique per call), not the
@@ -1871,36 +1862,22 @@ pub fn parse_tool_calls(raw: &[serde_json::Value]) -> Vec<NormalizedToolCall> {
 /// blocks and recovers the calls, returning them alongside the content with
 /// the blocks stripped out. Returns an empty vec (and the content unchanged)
 /// when there is nothing to recover — the common case for well-behaved models.
-///
-/// LFM3 speaks the same wire idea but a different dialect: its tokenizer
-/// registers both the LFM2.5-style `<|tool_call_start|>…<|tool_call_end|>`
-/// wrappers and its own bare `<|tool_call|>…<|/tool_call|>` pair (the one its
-/// chat template emits), and the body between them is native XML —
-/// `<function=NAME>` with `<parameter=ARG>value</parameter>` children —
-/// rather than a pythonic call. Both wrappers are accepted here; each block's
-/// body is parsed pythonic-first (LFM2.5) and then as LFM3 XML, so a single
-/// pass recovers either dialect, or a mix of both in one response.
 pub fn recover_text_tool_calls(content: &str) -> (Vec<NormalizedToolCall>, String) {
+    const START: &str = "<|tool_call_start|>";
+    const END: &str = "<|tool_call_end|>";
     let mut calls = Vec::new();
     let mut cleaned = String::new();
     let mut rest = content;
-    while let Some((start, end, s)) = find_tool_call_block(rest) {
+    while let Some(s) = rest.find(START) {
         cleaned.push_str(&rest[..s]);
-        let after = &rest[s + start.len()..];
-        let Some(e) = after.find(end) else {
+        let after = &rest[s + START.len()..];
+        let Some(e) = after.find(END) else {
             // Unterminated block — keep the remainder verbatim and stop.
             cleaned.push_str(&rest[s..]);
             rest = "";
             break;
         };
-        let body = after[..e].trim();
-        let parsed = parse_pythonic_calls(body);
-        let parsed = if parsed.is_empty() {
-            parse_lfm3_xml_calls(body)
-        } else {
-            parsed
-        };
-        for (name, input) in parsed {
+        for (name, input) in parse_pythonic_calls(after[..e].trim()) {
             let idx = calls.len();
             calls.push(NormalizedToolCall {
                 id: format!("tool_{idx}"),
@@ -1908,7 +1885,7 @@ pub fn recover_text_tool_calls(content: &str) -> (Vec<NormalizedToolCall>, Strin
                 input,
             });
         }
-        rest = &after[e + end.len()..];
+        rest = &after[e + END.len()..];
     }
     cleaned.push_str(rest);
     if calls.is_empty() {
@@ -1916,31 +1893,9 @@ pub fn recover_text_tool_calls(content: &str) -> (Vec<NormalizedToolCall>, Strin
         if !applied.is_empty() {
             return (applied, applied_cleaned);
         }
-        let (xml, xml_cleaned) = recover_unwrapped_lfm3_xml_calls(content);
-        if !xml.is_empty() {
-            return (xml, xml_cleaned);
-        }
         return recover_json_action_calls(content);
     }
     (calls, cleaned.trim().to_string())
-}
-
-/// The two wrapper pairs a local model may wrap a text tool call in: the
-/// LFM2.5-style piped tokens and LFM3's bare ones (both are real added tokens
-/// in LFM3's tokenizer). Returns the wrapper's (start, end) whose start
-/// appears first in `s`, plus the start's offset. The piped pair wins a tie
-/// because the bare start is a strict prefix of the piped one.
-fn find_tool_call_block(s: &str) -> Option<(&'static str, &'static str, usize)> {
-    const PIPED_START: &str = "<|tool_call_start|>";
-    const PIPED_END: &str = "<|tool_call_end|>";
-    const LFM3_START: &str = "<|tool_call|>";
-    const LFM3_END: &str = "<|/tool_call|>";
-    match (s.find(PIPED_START), s.find(LFM3_START)) {
-        (Some(p), Some(b)) if p <= b => Some((PIPED_START, PIPED_END, p)),
-        (Some(p), None) => Some((PIPED_START, PIPED_END, p)),
-        (_, Some(b)) => Some((LFM3_START, LFM3_END, b)),
-        (None, None) => None,
-    }
 }
 
 /// Last-resort recovery for the bare JSON "action" shape some small models
@@ -2231,133 +2186,6 @@ fn parse_pythonic_value(raw: &str) -> serde_json::Value {
     // otherwise keep the raw text as a string.
     serde_json::from_str::<serde_json::Value>(raw)
         .unwrap_or_else(|_| serde_json::Value::String(raw.to_string()))
-}
-
-/// Parse one complete LFM3 native-XML function span — the first
-/// `<function=NAME>…</function>` in `s` — returning the parsed call and the
-/// byte offset just past the span's close tag. `None` when no complete span
-/// starts in `s` (none present, or cut off mid-call — a truncated stream,
-/// which yields nothing rather than an invented call).
-fn parse_one_lfm3_function(s: &str) -> Option<((String, serde_json::Value), usize)> {
-    const FUNC: &str = "<function=";
-    const FUNC_CLOSE: &str = "</function>";
-    const PARAM: &str = "<parameter=";
-    const PARAM_CLOSE: &str = "</parameter>";
-
-    let start = s.find(FUNC)?;
-    let mut i = start + FUNC.len();
-    let name_end = i + s[i..].find('>')?;
-    let name = s[i..name_end].trim().to_string();
-    if name.is_empty() {
-        return None;
-    }
-    i = name_end + 1;
-    let mut input = serde_json::Map::new();
-    // Consume `<parameter=ARG>…</parameter>` children until the function
-    // closes. Text between the tags is separator whitespace — dropped, the
-    // same way the pythonic path ignores what it can't parse.
-    loop {
-        let close = s[i..].find(FUNC_CLOSE).map(|p| p + i);
-        let param = s[i..].find(PARAM).map(|p| p + i);
-        let open_param = match (param, close) {
-            (Some(p), Some(c)) if p < c => Some(p),
-            (Some(p), None) => Some(p),
-            _ => None,
-        };
-        if let Some(p) = open_param {
-            let tag = p + PARAM.len();
-            let tag_end = tag + s[tag..].find('>')?;
-            let arg = s[tag..tag_end].trim().to_string();
-            let value_start = tag_end + 1;
-            let v = value_start + s[value_start..].find(PARAM_CLOSE)?;
-            if !arg.is_empty() {
-                input.insert(arg, parse_lfm3_value(&s[value_start..v]));
-            }
-            i = v + PARAM_CLOSE.len();
-            continue;
-        }
-        return close.map(|c| {
-            (
-                (name.clone(), serde_json::Value::Object(input)),
-                c + FUNC_CLOSE.len(),
-            )
-        });
-    }
-}
-
-/// Parse LFM3's native-XML tool-call dialect, e.g.
-///
-/// ```text
-/// <function=read_file>
-/// <parameter=path>
-/// src/main.rs
-/// </parameter>
-/// </function>
-/// ```
-///
-/// Exactly the shape LFM3's chat template renders for a tool call. Every
-/// complete `<function=NAME>…</function>` span in `block` becomes one call,
-/// with parameter values trimmed and coerced (see `parse_lfm3_value`).
-/// Anything left incomplete — a stream cut mid-call — ends the scan with
-/// the calls parsed so far, mirroring the pythonic parser's graceful
-/// degradation.
-fn parse_lfm3_xml_calls(block: &str) -> Vec<(String, serde_json::Value)> {
-    let mut calls = Vec::new();
-    let mut rest = block;
-    while let Some((call, consumed)) = parse_one_lfm3_function(rest) {
-        calls.push(call);
-        rest = &rest[consumed..];
-    }
-    calls
-}
-
-/// Coerce one LFM3 parameter value into JSON. The template renders booleans
-/// as `true`/`false`, null as `null`, and structured values as JSON, while
-/// plain strings are emitted verbatim — so: try JSON first, keep the raw
-/// text as a string otherwise. An empty value stays an empty string.
-fn parse_lfm3_value(raw: &str) -> serde_json::Value {
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return serde_json::Value::String(String::new());
-    }
-    serde_json::from_str::<serde_json::Value>(raw)
-        .unwrap_or_else(|_| serde_json::Value::String(raw.to_string()))
-}
-
-/// Fallback for LFM3 dropping the wrapper special tokens entirely and
-/// emitting bare `<function=…>…</function>` XML — the delimiters are
-/// special tokens a small model can skip, and the XML underneath still
-/// means a tool call. Only reached when no wrapper (and no pythonic or
-/// "Applied:" payload) was found. Complete spans become calls and are
-/// stripped from the content; the first incomplete span ends the scan with
-/// the remainder kept verbatim.
-fn recover_unwrapped_lfm3_xml_calls(content: &str) -> (Vec<NormalizedToolCall>, String) {
-    const FUNC: &str = "<function=";
-    let mut calls = Vec::new();
-    let mut cleaned = String::new();
-    let mut rest = content;
-    while rest.contains(FUNC) {
-        let Some(((name, input), consumed)) = parse_one_lfm3_function(rest) else {
-            // Incomplete span — keep the remainder verbatim and stop.
-            cleaned.push_str(rest);
-            rest = "";
-            break;
-        };
-        let span_start = rest.find(FUNC).expect("checked above");
-        cleaned.push_str(&rest[..span_start]);
-        let idx = calls.len();
-        calls.push(NormalizedToolCall {
-            id: format!("tool_{idx}"),
-            name,
-            input,
-        });
-        rest = &rest[consumed..];
-    }
-    if calls.is_empty() {
-        return (Vec::new(), content.to_string());
-    }
-    cleaned.push_str(rest);
-    (calls, cleaned.trim().to_string())
 }
 
 // ── Execution helpers ────────────────────────────────────────────────────
@@ -4443,165 +4271,6 @@ mod tests {
         let (calls, cleaned) = recover_text_tool_calls(content);
         assert!(calls.is_empty());
         assert_eq!(cleaned, content);
-    }
-
-    // ── LFM3 native-XML dialect ─────────────────────────────────────────
-
-    #[test]
-    fn recovers_lfm3_native_xml_tool_call() {
-        // The exact shape LFM3's chat template renders: the bare `<|tool_call|>`
-        // wrapper (a real added token, distinct from LFM2.5's piped pair)
-        // around `<function=…>` / `<parameter=…>` XML.
-        let content = "Let me check. <|tool_call|>\n<function=read_file>\n<parameter=path>\nsrc/main.rs\n</parameter>\n</function>\n<|/tool_call|>";
-        let (calls, cleaned) = recover_text_tool_calls(content);
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].name, "read_file");
-        assert_eq!(calls[0].input, serde_json::json!({ "path": "src/main.rs" }));
-        // The wrapper block is stripped from the user-visible content.
-        assert_eq!(cleaned, "Let me check.");
-    }
-
-    #[test]
-    fn recovers_lfm3_xml_inside_piped_wrapper() {
-        // LFM3's tokenizer also registers the LFM2.5-style piped wrappers, so
-        // a server rendering with those wraps the same XML body — and the
-        // pythonic body parse leaves it alone before the XML parse runs.
-        let content =
-            "<|tool_call_start|>\n<function=get_git_status>\n</function>\n<|tool_call_end|>";
-        let (calls, cleaned) = recover_text_tool_calls(content);
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].name, "get_git_status");
-        assert_eq!(calls[0].input, serde_json::json!({}));
-        assert_eq!(cleaned, "");
-    }
-
-    #[test]
-    fn recovers_lfm3_xml_value_kinds() {
-        // The template renders booleans/numbers/structured values as JSON
-        // and strings verbatim; the parser inverts that. Prose with spaces
-        // stays a string, not a parse error.
-        let content = "<|tool_call|>\n<function=grep>\n<parameter=query>export default</parameter>\n<parameter=limit>20</parameter>\n<parameter=regex>true</parameter>\n<parameter=cursor>{\"line\":10}</parameter>\n</function>\n<|/tool_call|>";
-        let (calls, _) = recover_text_tool_calls(content);
-        assert_eq!(calls.len(), 1);
-        assert_eq!(
-            calls[0].input,
-            serde_json::json!({
-                "query": "export default",
-                "limit": 20,
-                "regex": true,
-                "cursor": { "line": 10 },
-            })
-        );
-    }
-
-    #[test]
-    fn recovers_lfm3_xml_whitespace_and_empty_value() {
-        // Extra newlines and indentation around the tags, plus an empty
-        // parameter value, must not defeat the scan. The value keeps its
-        // interior lines but loses separator whitespace.
-        let content = "<|tool_call|>\n\n<function=write_file>\n  <parameter=path>\n    a.rs\n\n  </parameter>\n<parameter=content>\n</parameter>\n</function>\n\n<|/tool_call|>";
-        let (calls, cleaned) = recover_text_tool_calls(content);
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].name, "write_file");
-        assert_eq!(
-            calls[0].input,
-            serde_json::json!({ "path": "a.rs", "content": "" })
-        );
-        assert_eq!(cleaned, "");
-    }
-
-    #[test]
-    fn recovers_lfm3_multiline_parameter_value() {
-        // A value spanning several lines — e.g. file content — is kept
-        // intact apart from the template's trailing separator newline.
-        let content = "<|tool_call|>\n<function=write_file>\n<parameter=content>\nline one\nline two\n</parameter>\n</function>\n<|/tool_call|>";
-        let (calls, _) = recover_text_tool_calls(content);
-        assert_eq!(calls.len(), 1);
-        assert_eq!(
-            calls[0].input,
-            serde_json::json!({ "content": "line one\nline two" })
-        );
-    }
-
-    #[test]
-    fn recovers_multiple_lfm3_xml_calls() {
-        // The template separates calls with a blank line, each in its own
-        // wrapper — all recovered in one pass.
-        let content = "<|tool_call|>\n<function=read_file>\n<parameter=path>\na.rs\n</parameter>\n</function>\n<|/tool_call|>\n\n<|tool_call|>\n<function=list_dir>\n<parameter=path>\n.\n</parameter>\n</function>\n<|/tool_call|>";
-        let (calls, cleaned) = recover_text_tool_calls(content);
-        assert_eq!(calls.len(), 2);
-        assert_eq!(calls[0].name, "read_file");
-        assert_eq!(calls[0].input, serde_json::json!({ "path": "a.rs" }));
-        assert_eq!(calls[1].name, "list_dir");
-        assert_eq!(calls[1].input, serde_json::json!({ "path": "." }));
-        assert_eq!(cleaned, "");
-    }
-
-    #[test]
-    fn recovers_pythonic_and_lfm3_xml_in_one_response() {
-        // Small models mix dialects in a single response; both are honored.
-        let content = "<|tool_call_start|>[get_git_status()]<|tool_call_end|> and <|tool_call|>\n<function=list_dir>\n<parameter=path>\n.\n</parameter>\n</function>\n<|/tool_call|>";
-        let (calls, cleaned) = recover_text_tool_calls(content);
-        assert_eq!(calls.len(), 2);
-        assert_eq!(calls[0].name, "get_git_status");
-        assert_eq!(calls[1].name, "list_dir");
-        assert_eq!(cleaned, "and");
-    }
-
-    #[test]
-    fn recovers_unwrapped_lfm3_xml_call() {
-        // No wrapper tokens at all — the model dropped the special tokens,
-        // but the bare XML still means a tool call (the "Applied:"-style
-        // fallback tier, for the LFM3 dialect).
-        let content = "I'll list the directory.\n<function=list_dir>\n<parameter=path>\npublic\n</parameter>\n</function>";
-        let (calls, cleaned) = recover_text_tool_calls(content);
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].name, "list_dir");
-        assert_eq!(calls[0].input, serde_json::json!({ "path": "public" }));
-        assert_eq!(cleaned, "I'll list the directory.");
-    }
-
-    #[test]
-    fn truncated_lfm3_stream_left_intact() {
-        // A stream cut mid-call (no END wrapper) must not drop content or
-        // invent a call — same contract as the pythonic path.
-        let content = "text <|tool_call|>\n<function=read_file>\n<parameter=path>\nsrc";
-        let (calls, cleaned) = recover_text_tool_calls(content);
-        assert!(calls.is_empty());
-        assert_eq!(cleaned, content);
-    }
-
-    #[test]
-    fn truncated_lfm3_function_inside_complete_wrapper_recovers_nothing() {
-        // The wrapper closed but the XML inside was cut mid-parameter: the
-        // block is unparseable, so no call is invented from the pieces.
-        let content = "<|tool_call_start|>\n<function=read_file>\n<parameter=path>\nsrc<|tool_call_end|>";
-        let (calls, cleaned) = recover_text_tool_calls(content);
-        assert!(calls.is_empty());
-        // The complete-but-garbage wrapper block is stripped, as with an
-        // unparseable pythonic body.
-        assert_eq!(cleaned, "");
-    }
-
-    #[test]
-    fn recovered_lfm3_calls_round_trip_through_synthesized_payload() {
-        // Same round-trip guard as the pythonic dialect: a recovered call is
-        // resynthesized into the structured `tool_calls` payload and must
-        // survive `parse_tool_calls` unchanged for the next turn's replay.
-        let content = "<|tool_call|>\n<function=read_file>\n<parameter=path>\na.rs\n</parameter>\n</function>\n<|/tool_call|>";
-        let (recovered, _) = recover_text_tool_calls(content);
-
-        let synthesized: Vec<serde_json::Value> = recovered
-            .iter()
-            .map(|c| serde_json::json!({ "function": { "name": c.name, "arguments": c.input } }))
-            .collect();
-
-        let reparsed = parse_tool_calls(&synthesized);
-        assert_eq!(reparsed.len(), recovered.len());
-        for (a, b) in recovered.iter().zip(reparsed.iter()) {
-            assert_eq!(a.name, b.name);
-            assert_eq!(a.input, b.input);
-        }
     }
 
     // ── Tolerant edit matching (omp-inspired) ────────────────────────────

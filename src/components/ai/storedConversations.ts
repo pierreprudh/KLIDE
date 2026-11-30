@@ -402,10 +402,6 @@ export function resetConversationStoreForTests(): void {
 
 /** Do these two records hold the same conversation, message for message? */
 function sameMessages(a: Msg[] | undefined, b: Msg[] | undefined): boolean {
-  // Identity fast path: an unchanged conversation keeps its message array, so
-  // the per-message compare only runs when the reference moved. This fires on
-  // every persist tick while a turn streams.
-  if (a === b) return true;
   if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
   return a.every((message, index) => {
     const other = b[index];

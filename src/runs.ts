@@ -654,6 +654,11 @@ export function peekAgentRunsCache(limit = 10, offset = 0): Run[] | null {
   return runsCache.runs;
 }
 
+// Drop the cache so the next fetch re-reads from disk (e.g. after new runs).
+export function invalidateAgentRunsCache() {
+  runsCache = null;
+}
+
 // Read a single run's conversation (the detail pane's résumé). Throws if the
 // command is unavailable; callers handle the empty/error state.
 /** One Delegate session by the id its CLI resumes it under — the Run row

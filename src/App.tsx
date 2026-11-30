@@ -6,7 +6,6 @@ import {
   Suspense,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type DragEvent as ReactDragEvent,
@@ -108,7 +107,8 @@ import { useAiPanelFleet } from "./hooks/useAiPanelFleet";
 import { useArtifactInspector } from "./hooks/useArtifactInspector";
 import { listCheckpoints, readAgentRunEvents } from "./agent/client";
 import { artifactOpensIn, artifactPreview, loadArtifactPreview, openArtifactInApp } from "./artifacts";
-import { DocumentViewer, SpreadsheetViewer } from "./components/lazySurfaces";
+import { DocumentViewer } from "./components/DocumentViewer";
+import { SpreadsheetViewer } from "./components/lazySurfaces";
 import { isSpreadsheetPath } from "./spreadsheets/paths";
 import { errMessage } from "./errors";
 import {
@@ -413,18 +413,6 @@ function App() {
   // One poll per root lives in `gitStatus.ts`; this only re-renders when
   // the branch or the changed-file list actually differs.
   const gitStatus = useGitStatus(workspaceRoot);
-  // FocusMode diffs its git rail by this token. Built from the status — not
-  // on every render — so a keystroke (which re-renders App) doesn't pay an
-  // O(changed files) string walk per keypress.
-  const gitRefreshToken = useMemo(
-    () =>
-      gitStatus
-        ? `${gitStatus.branch}|${gitStatus.files
-            .map((file) => `${file.path}:${file.status}:${file.staged ? 1 : 0}`)
-            .join("|")}`
-        : "",
-    [gitStatus],
-  );
   const [recentFolders, setRecentFolders] = useState<string[]>(() => {
     try {
       const parsed = JSON.parse(
@@ -616,31 +604,17 @@ function App() {
       // the anchored workbench's AI panel), so its binding must still count.
       const panelIds =
         aiPanels.length > 0 ? aiPanels.map((p) => p.id) : [DEFAULT_AI_PANEL_ID];
-      const next = panelIds.flatMap((panelId) => {
-        const convoId = loadPanelSession(panelId)?.convoId;
-        if (!convoId) return [];
-        const convo = stored.find((c) => c.id === convoId);
-        // A session pointing at a pruned conversation is not something to
-        // show — the panel is showing an empty chat, and so should the rail.
-        if (!convo) return [];
-        return [{ panelId, convoId, title: convo.title || "Untitled" }];
-      });
-      setOpenConversations((prev) => {
-        // Identity is the signal: an event that derived the same rows must
-        // not re-render everything that reads this state.
-        if (
-          prev.length === next.length &&
-          prev.every(
-            (row, i) =>
-              row.panelId === next[i].panelId &&
-              row.convoId === next[i].convoId &&
-              row.title === next[i].title,
-          )
-        ) {
-          return prev;
-        }
-        return next;
-      });
+      setOpenConversations(
+        panelIds.flatMap((panelId) => {
+          const convoId = loadPanelSession(panelId)?.convoId;
+          if (!convoId) return [];
+          const convo = stored.find((c) => c.id === convoId);
+          // A session pointing at a pruned conversation is not something to
+          // show — the panel is showing an empty chat, and so should the rail.
+          if (!convo) return [];
+          return [{ panelId, convoId, title: convo.title || "Untitled" }];
+        }),
+      );
     };
     read();
     window.addEventListener(CONVERSATIONS_CHANGED_EVENT, read);
@@ -3840,7 +3814,11 @@ function App() {
                   onComposerSeedConsumed={clearFocusComposerSeed}
                   branch={gitStatus?.branch ?? null}
                   gitChangeCount={gitStatus?.files.length ?? 0}
-                  gitRefreshToken={gitRefreshToken}
+                  gitRefreshToken={gitStatus
+                    ? `${gitStatus.branch}|${gitStatus.files
+                        .map((file) => `${file.path}:${file.status}:${file.staged ? 1 : 0}`)
+                        .join("|")}`
+                    : ""}
                   projects={recentFolders}
                   skills={skills}
                   chatActive={focusChatActive}

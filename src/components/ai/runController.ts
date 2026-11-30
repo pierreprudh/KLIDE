@@ -48,7 +48,6 @@ import { isAutoProvider, isDelegateProvider, providerName } from "../../agent/pr
 import { compactionMsg, interruptedMsg } from "../../agent/foldEvents";
 import { pendingGatesFromEvents } from "../../agent/pendingGates";
 import { errMessage, RunBusyError } from "../../errors";
-import { notify } from "../../toast";
 import type { ConversationRunActivity } from "./conversationSession";
 import { decideOnLeavingRun, type RunLeaveDecision } from "./leavingRun";
 import {
@@ -893,16 +892,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
             deps().hooks.onOpenCliSession?.(open);
           }
         }
-        void adopt()
-          .then((next) => restoreGates(next.events))
-          .catch((error) => {
-            // Gate restore is what puts a parked run's pending approvals back
-            // on screen; swallowing the failure would strand the user mid-run
-            // with a run that looks stuck and nothing to click.
-            notify(`Could not restore this run's pending approvals: ${errMessage(error)}`, {
-              tone: "error",
-            });
-          });
+        void adopt().then((next) => restoreGates(next.events)).catch(() => {});
         if (event.type === "run_result" || event.type === "run_error") settle();
       });
       // A conversation switch during the listen await would have moved the

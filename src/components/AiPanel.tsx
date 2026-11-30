@@ -2474,21 +2474,10 @@ This user request requires workspace inspection. Before answering, you MUST call
   const commandsPolicyToldRef = useRef(autoApproveCommands);
   useEffect(() => {
     if (commandsPolicyToldRef.current === autoApproveCommands) return;
-    const previous = commandsPolicyToldRef.current;
     commandsPolicyToldRef.current = autoApproveCommands;
     const runId = controller.getState().activeRunId;
     if (!runId) return;
-    void setRunCommandPolicy({ runId, autoApproveCommands }).catch((error) => {
-      // An undelivered flip is asymmetric: an OFF the harness never heard
-      // leaves it auto-answering command cards while the toggle says it
-      // doesn't. Re-arm the ref so the next flip carries this change again,
-      // and say what happened.
-      commandsPolicyToldRef.current = previous;
-      notify(
-        `Could not ${autoApproveCommands ? "enable" : "disable"} full auto for this run: ${errMessage(error)}`,
-        { tone: "error" },
-      );
-    });
+    void setRunCommandPolicy({ runId, autoApproveCommands }).catch(() => {});
   }, [autoApproveCommands, controller]);
   // MLX's port can be up while the model is still cold (false readiness), which
   // makes the first message stream-error. We warm the model on the first send
