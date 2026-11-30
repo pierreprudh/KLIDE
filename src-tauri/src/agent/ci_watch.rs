@@ -22,6 +22,12 @@ const POLL_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
 const MAX_FIRES_PER_POLL: usize = 3;
 const KEEP_FIRED: usize = 200;
 const LOG_TAIL_BYTES: usize = 12_000;
+/// Most klide-bot notifications one check posts; the rest are still marked seen.
+const MAX_MENTION_NOTICES: usize = 3;
+const KEEP_MENTIONS_SEEN: usize = 500;
+/// Read back this far before the last check: GitHub's `since` is per update,
+/// and a comment posted while a check ran must not fall between two checks.
+const MENTION_OVERLAP_MS: i64 = 10 * 60 * 1000;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +36,9 @@ struct State {
     watches: Vec<Watch>,
     #[serde(default)]
     fired: Vec<Fired>,
+    /// Comment ids a klide-bot notification was already posted for.
+    #[serde(default)]
+    mentions_seen: Vec<u64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -44,6 +53,11 @@ struct Watch {
     last_poll_at: Option<i64>,
     #[serde(default)]
     last_error: Option<String>,
+    /// When this Workspace's klide-bot comments were last read. None until the
+    /// first check, which only sets the starting point — turning a watch on
+    /// never replays a month of old mentions.
+    #[serde(default)]
+    mentions_checked_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -406,8 +420,67 @@ async fn poll_once(data: &Path, host: &std::sync::Arc<super::daemon::RunHost>) -
             budget -= 1;
             fire(data, host, &watch, pr, key).await?;
         }
+        check_mentions(data, &watch).await;
     }
     Ok(())
+}
+
+/// Record one klide-bot check of `root` at `now` and return what to post. The
+/// first check only sets the starting point; afterwards a comment is posted
+/// once, however many checks see it again.
+fn take_new_mentions(
+    s: &mut State,
+    root: &str,
+    now: i64,
+    found: Vec<crate::bot_mentions::BotMention>,
+) -> Vec<crate::bot_mentions::BotMention> {
+    let Some(watch) = s.watches.iter_mut().find(|w| w.workspace_root == root) else {
+        return Vec::new();
+    };
+    let first = watch.mentions_checked_at.is_none();
+    watch.mentions_checked_at = Some(now);
+    let mut fresh = Vec::new();
+    for m in found {
+        if s.mentions_seen.contains(&m.comment_id()) {
+            continue;
+        }
+        s.mentions_seen.push(m.comment_id());
+        if !first {
+            fresh.push(m);
+        }
+    }
+    let excess = s.mentions_seen.len().saturating_sub(KEEP_MENTIONS_SEEN);
+    s.mentions_seen.drain(..excess);
+    fresh.truncate(MAX_MENTION_NOTICES);
+    fresh
+}
+
+/// Post a notification for each new klide-bot comment in `watch`'s repository.
+#[cfg(unix)]
+async fn check_mentions(data: &Path, watch: &Watch) {
+    let root = watch.workspace_root.clone();
+    let from = watch
+        .mentions_checked_at
+        .map(|t| t - MENTION_OVERLAP_MS)
+        .unwrap_or_else(transcripts::now_ms);
+    let found = match crate::blocking::run(move || crate::bot_mentions::notifiable_since(&root, from)).await {
+        Ok(found) => found,
+        Err(error) => {
+            // Nothing recorded: the next check reads the same window again.
+            eprintln!("klide ci watch: klide-bot mentions: {error}");
+            return;
+        }
+    };
+    let (d, root, now) = (data.to_path_buf(), watch.workspace_root.clone(), transcripts::now_ms());
+    let fresh = crate::blocking::run(move || mutate(&d, |s| take_new_mentions(s, &root, now, found))).await;
+    for m in fresh.unwrap_or_default() {
+        let (title, body) = m.notice();
+        let _ = crate::blocking::run(move || {
+            notify_mac(&title, &body);
+            Ok(())
+        })
+        .await;
+    }
 }
 
 #[cfg(unix)]
@@ -769,7 +842,9 @@ pub async fn ci_watch_set(
         mutate(&data, |s| {
             // Changing the model keeps the watch's start: failures it already
             // let pass stay passed.
-            let since = s.watches.iter().find(|w| w.workspace_root == workspace_root).map(|w| w.enabled_at);
+            let before = s.watches.iter().find(|w| w.workspace_root == workspace_root);
+            let since = before.map(|w| w.enabled_at);
+            let mentions_checked_at = before.and_then(|w| w.mentions_checked_at);
             s.watches.retain(|w| w.workspace_root != workspace_root);
             if let Some(mut request) = request {
                 request.workspace_root = Some(workspace_root.clone());
@@ -779,6 +854,7 @@ pub async fn ci_watch_set(
                     enabled_at: since.unwrap_or_else(transcripts::now_ms),
                     last_poll_at: None,
                     last_error: None,
+                    mentions_checked_at,
                 });
             }
             info(s, &workspace_root)
@@ -941,10 +1017,34 @@ mod tests {
         let template: StartRunRequest = serde_json::from_value(serde_json::json!({
             "workspaceRoot": "/w", "mode": "plan", "provider": "ollama", "model": "m", "initialText": ""
         })).unwrap();
-        mutate(&dir, |s| s.watches.push(Watch { workspace_root: "/w".into(), request: template, enabled_at: 1, last_poll_at: None, last_error: None })).unwrap();
+        mutate(&dir, |s| s.watches.push(Watch { workspace_root: "/w".into(), request: template, enabled_at: 1, last_poll_at: None, last_error: None, mentions_checked_at: None })).unwrap();
         assert!(has_watches(&dir));
         assert!(info(&read(&dir).unwrap(), "/w").enabled);
         assert!(!info(&read(&dir).unwrap(), "/other").enabled);
         std::fs::remove_dir_all(dir).unwrap();
     }
+    #[test]
+    fn a_klide_bot_comment_is_posted_once_and_never_on_the_first_check() {
+        use crate::bot_mentions::BotMention;
+        let template: StartRunRequest = serde_json::from_value(serde_json::json!({
+            "workspaceRoot": "/w", "mode": "plan", "provider": "ollama", "model": "m", "initialText": ""
+        })).unwrap();
+        let mut s = State::default();
+        s.watches.push(Watch { workspace_root: "/w".into(), request: template, enabled_at: 1, last_poll_at: None, last_error: None, mentions_checked_at: None });
+        // First check: only sets where to start; the old comment is remembered, not posted.
+        assert!(take_new_mentions(&mut s, "/w", 10, vec![BotMention::for_test(1)]).is_empty());
+        assert_eq!(s.watches[0].mentions_checked_at, Some(10));
+        // Later checks: a new comment once, the old one never, however often seen.
+        let posted = take_new_mentions(&mut s, "/w", 20, vec![BotMention::for_test(1), BotMention::for_test(2)]);
+        assert_eq!(posted.iter().map(|m| m.comment_id()).collect::<Vec<_>>(), vec![2]);
+        assert!(take_new_mentions(&mut s, "/w", 30, vec![BotMention::for_test(2)]).is_empty());
+        // A burst posts at most a few, and marks the rest seen.
+        let burst: Vec<_> = (10..20).map(BotMention::for_test).collect();
+        assert_eq!(take_new_mentions(&mut s, "/w", 40, burst).len(), MAX_MENTION_NOTICES);
+        assert!(take_new_mentions(&mut s, "/w", 50, (10..20).map(BotMention::for_test).collect()).is_empty());
+        // An unwatched Workspace records nothing.
+        assert!(take_new_mentions(&mut s, "/other", 60, vec![BotMention::for_test(99)]).is_empty());
+        assert!(!s.mentions_seen.contains(&99));
+    }
+
 }

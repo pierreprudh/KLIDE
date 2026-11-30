@@ -139,6 +139,80 @@ fn parse_mentions(root: &str, repo: &str, comments: &[Value], since: i64) -> Vec
     found
 }
 
+/// What a background check posts about: someone else asking @klide-bot on a
+/// pull request, or klide-bot answering one. Your own mention is not news, and
+/// a review verdict already has its own surfaces.
+fn worth_a_notification(m: &BotMention, me: &str) -> bool {
+    match m.kind {
+        "reply" => true,
+        "mention" => !m.author.eq_ignore_ascii_case(me),
+        _ => false,
+    }
+}
+
+impl BotMention {
+    #[cfg(test)]
+    pub(crate) fn for_test(comment_id: u64) -> Self {
+        BotMention {
+            workspace_root: "/w".into(),
+            repo: "o/r".into(),
+            pr_number: 1,
+            comment_id,
+            comment_url: String::new(),
+            author: "someone".into(),
+            body: "@klide-bot hi".into(),
+            at: 0,
+            kind: "mention",
+            verdict: None,
+        }
+    }
+
+    pub(crate) fn comment_id(&self) -> u64 {
+        self.comment_id
+    }
+
+    /// Title and body for a notification about this comment.
+    pub(crate) fn notice(&self) -> (String, String) {
+        let project = self.repo.rsplit('/').next().unwrap_or(&self.repo);
+        let title = if self.kind == "reply" {
+            format!("klide-bot replied · #{} {project}", self.pr_number)
+        } else {
+            format!("@{} asked klide-bot · #{} {project}", self.author, self.pr_number)
+        };
+        let text = self
+            .body
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("<!--"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut body: String = text.chars().take(160).collect();
+        if text.chars().count() > 160 {
+            body.push('…');
+        }
+        (title, body)
+    }
+}
+
+/// Comments since `since_ms` in `root`'s repository a person would want to
+/// hear about (see `worth_a_notification`), oldest first. Blocking: shells out to gh.
+pub(crate) fn notifiable_since(root: &str, since_ms: i64) -> Result<Vec<BotMention>, String> {
+    let repo = repo(root)?;
+    let me = crate::git::github::gh_output(root, &["api", "user", "--jq", ".login"])?;
+    let since = chrono::DateTime::from_timestamp_millis(since_ms).ok_or("invalid time")?;
+    let endpoint = format!(
+        "repos/{repo}/issues/comments?since={}&per_page=100",
+        since.format("%Y-%m-%dT%H:%M:%SZ")
+    );
+    let comments = comments(root, &endpoint)?;
+    let mut found: Vec<BotMention> = parse_mentions(root, &repo, &comments, since_ms)
+        .into_iter()
+        .filter(|m| worth_a_notification(m, me.trim()))
+        .collect();
+    found.reverse();
+    Ok(found)
+}
+
 #[tauri::command]
 pub async fn klide_bot_mentions(workspace_root: String) -> Result<Vec<BotMention>, String> {
     crate::blocking::run(move || {
@@ -465,4 +539,27 @@ mod tests {
         );
         std::fs::remove_dir_all(base).unwrap();
     }
+    #[test]
+    fn a_notification_is_for_a_reply_or_someone_elses_question() {
+        let mut m = mention("/w", "o/r", &comment(7)).unwrap();
+        assert!(!worth_a_notification(&m, "Pierre"), "your own mention is not news");
+        assert!(worth_a_notification(&m, "someone-else"));
+        m.kind = "reply";
+        assert!(worth_a_notification(&m, "pierre"));
+        m.kind = "review";
+        assert!(!worth_a_notification(&m, "someone-else"));
+    }
+
+    #[test]
+    fn a_notice_names_the_pr_and_quotes_the_comment() {
+        let mut m = mention("/w", "o/r", &comment(7)).unwrap();
+        assert_eq!(m.notice(), ("@pierre asked klide-bot · #603 r".into(), "@klide-bot why?".into()));
+        m.kind = "reply";
+        m.body = format!("<!-- klide-bot -->\n{}", "x".repeat(200));
+        let (title, body) = m.notice();
+        assert_eq!(title, "klide-bot replied · #603 r");
+        assert_eq!(body.chars().count(), 161);
+        assert!(body.ends_with('…'));
+    }
+
 }
