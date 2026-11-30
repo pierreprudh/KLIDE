@@ -41,12 +41,15 @@
 .klide-remote-changes-panel > * { animation: klide-remote-content 220ms cubic-bezier(.2, .8, .2, 1) 110ms backwards; }
 /* Closing has its own keyframes: WebKit does not restart an animation whose
    name is unchanged, so reversing the opening one snapped to its end. */
+/* It heads back toward the trigger and is gone before it gets there: the
+   trigger's own label is never covered by a closing card. */
 @keyframes klide-remote-morph-out {
-  from { clip-path: inset(0 0 0 0 round 16px); transform: translateY(0); }
-  to { clip-path: inset(calc(100% - var(--from-h)) var(--from-r) 0 var(--from-l) round 8px); transform: translateY(var(--from-y)); }
+  0% { clip-path: inset(0 0 0 0 round 16px); transform: translateY(0); opacity: 1; }
+  45% { opacity: 1; }
+  100% { clip-path: inset(calc(100% - var(--from-h) * 3) calc(var(--from-r) * .6) 0 calc(var(--from-l) * .6) round 12px); transform: translateY(6px); opacity: 0; }
 }
 @keyframes klide-remote-content-out { from { opacity: 1; } to { opacity: 0; } }
-.klide-remote-changes-panel[data-leaving] { animation: klide-remote-morph-out 260ms cubic-bezier(.4, 0, .2, 1) forwards; pointer-events: none; }
+.klide-remote-changes-panel[data-leaving] { animation: klide-remote-morph-out 220ms cubic-bezier(.4, 0, .2, 1) forwards; pointer-events: none; }
 .klide-remote-changes-panel[data-leaving] > * { animation: klide-remote-content-out 120ms ease-out forwards; }
 @media (prefers-reduced-motion: reduce) {
   .klide-remote-changes-panel, .klide-remote-changes-panel > * { animation: none !important; }
