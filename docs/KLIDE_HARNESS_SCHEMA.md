@@ -79,9 +79,14 @@ It enumerates obligations and rejects missing correctness/exhaustiveness or
 preservation checks, formatting-only substitutes, and assertions that silently
 skip. Approval must be valid structured JSON grounded in real task quotes and
 known criterion ids. A failed, capped, malformed or timed-out review cannot
-unlock execution. At most three reviews run per loop invocation, each bounded
-to 120 seconds. Review input, response and usage are recorded in tool-result
-metadata; the approved obligation map survives transcript replay and appears
+unlock execution. Blocking omissions and advisory notes have separate fields;
+benign extra metadata does not invalidate an otherwise complete review.
+Malformed or contradictory review output gets one internal repair for the
+unchanged contract. Format repairs do not consume the substantive-review
+allowance: each invocation has at most three valid decisions and six total
+review calls. Each proposal and its format repair share a 120-second deadline.
+All review inputs, responses and usage are recorded in tool-result metadata;
+the approved obligation map survives transcript replay and appears
 in final evidence. Explicit operator-supplied check commands retain their
 existing authority. This is a second model judgment, not a proof of complete
 coverage; independent task verification remains authoritative.
@@ -92,6 +97,12 @@ Unset initial limits preserve endpoint defaults. Usable progress restores the
 original limit; the existing run-wide retry bound remains. Reasoning effort is
 unchanged, incomplete tool-call JSON is never executed, and exhausted recovery
 still settles as an error.
+
+The benchmark relay preserves pre-stream upstream HTTP status and `Retry-After`
+headers. This lets the native adapter's existing bounded 429/503 retries run,
+instead of disguising throttling as a 502 transport error. Persistent throttling
+fails after the adapter's initial attempt and three retries. Unknown charges
+retain conservative reservations under the existing hard campaign cap.
 
 ### Read-only workspace tools (Plan + Goal) — 9
 

@@ -2596,7 +2596,7 @@ async fn loop_body(
     } else { request.initial_text.clone() };
     let mut completion_state = completion::State::restore(&prior_events, &completion_task)?;
     let mut completion_attempts = 0usize;
-    let mut coverage_reviews = 0usize;
+    let mut coverage_budget = completion::ReviewBudget::default();
     if completion_required {
         if request.goal.as_ref().is_some_and(|goal| goal.check_without_work) {
             if let Some(command) = request.test_after_edit_command.as_deref() {
@@ -3984,47 +3984,73 @@ async fn loop_body(
                 tool_result = result;
                 if tool_result.ok && completion_state.prepared.as_ref().is_some_and(|p|p.coverage_review.is_none()) {
                     let contract = completion_state.prepared.as_ref().unwrap().contract.clone();
-                    let review_messages = completion::review_messages(&completion_task, &contract);
-                    let outcome = if coverage_reviews >= completion::REVIEW_LIMIT {
+                    let mut review_messages = completion::review_messages(&completion_task, &contract);
+                    let outcome = if !coverage_budget.available() {
                         Err("Independent coverage-review budget exhausted; no unchecked execution is allowed".into())
                     } else {
-                        coverage_reviews += 1;
-                        emit(AgentEvent::SteeringInjected { run_id:id.clone(), reason:format!("Independently reviewing acceptance coverage — review {} of {}", coverage_reviews, completion::REVIEW_LIMIT), ts:now_ms() })?;
-                        let review_request = ProviderTurnRequest {
-                            provider:request.provider.clone(), model:request.model.clone(), allowed_models:router_pool(&request),
-                            messages:review_messages.clone(), tools:None, workspace_root:request.workspace_root.clone(),
-                            run_id:Some(id.clone()), delegate_session:None, allowed_commands:vec![], native_permission_mode:None,
-                            mcp:None, num_ctx, num_predict:reply_budget_override.or(request.num_predict),
-                            reflection_level:request.reflection_level.clone(), cache_hour:false,
-                            stream:Channel::new(|_| Ok(())),
-                        };
-                        let response = tokio::select! {
-                            _ = cancel.cancelled() => {
-                                finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
-                                return Ok(());
+                        let clock = std::time::Instant::now();
+                        let mut repairs = 0;
+                        loop {
+                            let remaining = std::time::Duration::from_secs(120).saturating_sub(clock.elapsed());
+                            if !coverage_budget.available() || remaining.is_zero() {
+                                break Err("Independent coverage-review call/time budget exhausted".into());
                             }
-                            result = tokio::time::timeout(std::time::Duration::from_secs(120), provider_caller.call(review_request)) =>
-                                result.unwrap_or_else(|_|Err("Independent coverage review timed out".into())),
-                        };
-                        match response {
-                            Ok(response) => {
-                                let usage = agent_usage_from(response.usage.clone(), &summary.provider, &summary.model);
-                                if let Some(u) = &usage {
-                                    summary.input_tokens = summary.input_tokens.saturating_add(u.prompt_tokens.unwrap_or(0) as i64);
-                                    summary.output_tokens = summary.output_tokens.saturating_add(u.completion_tokens.unwrap_or(0) as i64);
-                                    if let Some(c) = u.cost_usd { summary.cost_usd = Some(summary.cost_usd.unwrap_or(0.0) + c); }
+                            coverage_budget.calls += 1;
+                            emit(AgentEvent::SteeringInjected { run_id:id.clone(), reason:format!("Independently reviewing acceptance coverage — call {} of {}, substantive decisions {} of {}", coverage_budget.calls, completion::REVIEW_CALL_LIMIT, coverage_budget.decisions, completion::REVIEW_LIMIT), ts:now_ms() })?;
+                            let review_request = ProviderTurnRequest {
+                                provider:request.provider.clone(), model:request.model.clone(), allowed_models:router_pool(&request),
+                                messages:review_messages.clone(), tools:None, workspace_root:request.workspace_root.clone(),
+                                run_id:Some(id.clone()), delegate_session:None, allowed_commands:vec![], native_permission_mode:None,
+                                mcp:None, num_ctx, num_predict:reply_budget_override.or(request.num_predict),
+                                reflection_level:request.reflection_level.clone(), cache_hour:false,
+                                stream:Channel::new(|_| Ok(())),
+                            };
+                            let response = tokio::select! {
+                                _ = cancel.cancelled() => {
+                                    finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
+                                    return Ok(());
                                 }
-                                // Auxiliary inference is durable metadata on the normal tool result;
-                                // it never splices a second assistant into a pending tool-call batch.
-                                tool_result.metadata.as_mut().unwrap()["coverageReviewCall"] = serde_json::json!({
-                                    "messages":review_messages, "response":response.content, "stopReason":response.stop_reason,
-                                    "usage":usage,
-                                });
-                                if response.stop_reason.as_deref().is_some_and(|s|matches!(s,"length"|"max_tokens"|"max_output_tokens")) || !response.tool_calls.is_empty() {
-                                    Err("Independent coverage review was incomplete; no approval was accepted".into())
-                                } else { completion::parse_review(&response.content, &completion_task, &contract) }
+                                result = tokio::time::timeout(remaining, provider_caller.call(review_request)) =>
+                                    result.unwrap_or_else(|_|Err("Independent coverage review timed out".into())),
+                            };
+                            let response = match response {
+                                Ok(response) => response,
+                                Err(error) => {
+                                    let metadata = tool_result.metadata.as_mut().unwrap();
+                                    if metadata.get("coverageReviewCalls").is_none() { metadata["coverageReviewCalls"] = serde_json::json!([]); }
+                                    metadata["coverageReviewCalls"].as_array_mut().unwrap().push(serde_json::json!({"messages":review_messages,"error":error}));
+                                    break Err(format!("Independent coverage review failed: {error}"));
+                                }
+                            };
+                            let usage = agent_usage_from(response.usage.clone(), &summary.provider, &summary.model);
+                            if let Some(u) = &usage {
+                                summary.input_tokens = summary.input_tokens.saturating_add(u.prompt_tokens.unwrap_or(0) as i64);
+                                summary.output_tokens = summary.output_tokens.saturating_add(u.completion_tokens.unwrap_or(0) as i64);
+                                if let Some(c) = u.cost_usd { summary.cost_usd = Some(summary.cost_usd.unwrap_or(0.0) + c); }
                             }
-                            Err(error) => Err(format!("Independent coverage review failed: {error}")),
+                            let record = serde_json::json!({"messages":review_messages,"response":response.content,"stopReason":response.stop_reason,"usage":usage});
+                            let metadata = tool_result.metadata.as_mut().unwrap();
+                            metadata["coverageReviewCall"] = record.clone();
+                            if metadata.get("coverageReviewCalls").is_none() { metadata["coverageReviewCalls"] = serde_json::json!([]); }
+                            metadata["coverageReviewCalls"].as_array_mut().unwrap().push(record);
+                            let review = if response.stop_reason.as_deref().is_some_and(|s|matches!(s,"length"|"max_tokens"|"max_output_tokens")) || !response.tool_calls.is_empty() {
+                                Err(completion::ReviewFailure::Format("Review was incomplete; return a concise complete JSON verdict without tools".into()))
+                            } else { completion::decode_review(&response.content, &completion_task, &contract) };
+                            match review {
+                                Ok(review) => { coverage_budget.decisions += 1; break Ok(review); }
+                                Err(completion::ReviewFailure::Blocking(error)) => {
+                                    coverage_budget.decisions += 1; break Err(error);
+                                }
+                                Err(completion::ReviewFailure::Format(error)) => {
+                                    if repairs < completion::REVIEW_FORMAT_REPAIRS && coverage_budget.available() && clock.elapsed() < std::time::Duration::from_secs(120) {
+                                        repairs += 1;
+                                        completion::repair_review_messages(&mut review_messages, &response.content, &error);
+                                        emit(AgentEvent::SteeringInjected { run_id:id.clone(), reason:"Repairing reviewer format or blocker/advice classification for the unchanged contract".into(), ts:now_ms() })?;
+                                        continue;
+                                    }
+                                    break Err(error);
+                                }
+                            }
                         }
                     };
                     match outcome {
@@ -7401,6 +7427,71 @@ mod run_loop_tests {
     fn coverage_turn(task: &str) -> Result<AiChatResponse, String> {
         scripted_turn(&serde_json::json!({"approved":true,"requirements":[{"source_quote":task,
             "criterion_ids":["required-check"],"adequate":true,"reason":"The isolated fixture check proves the required assertion."}],"omissions":[]}).to_string(),vec![])
+    }
+
+    #[tokio::test]
+    async fn malformed_review_repairs_the_same_proposal_without_a_worker_round_trip() {
+        let id="coverage-format-repair";let (runs_dir,root)=sandbox(id);
+        let task="Keep proof.txt containing ready";
+        std::fs::write(Path::new(&root).join("proof.txt"),"ready").unwrap();
+        let caller=ScriptedProviderCaller::new(vec![completion_plan(task,"proof.txt","test -s proof.txt"),
+            scripted_turn("{broken review JSON",vec![]),coverage_turn(task),scripted_turn("Done",vec![])]);
+        let mut request=test_request(&root,&[]);request.initial_text=task.into();
+        request.require_completion_verification=Some(true);request.auto_approve_commands=Some(true);
+        let sup=Arc::new(FakeSupervisor::with_run(id));sup.with_handle(id,&mut |h|h.trust.set_commands_policy(true));
+        tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request,caller.clone())).await.unwrap();
+        assert_eq!(read_summary(&runs_dir,id).unwrap().status,"done");
+        let seen=caller.seen_messages.lock().unwrap();assert_eq!(seen.len(),4);
+        assert_eq!(seen[1][0]["content"],completion::REVIEW_INSTRUCTION);
+        assert_eq!(&seen[2][..2],&seen[1][..],"format repair must retain the exact task and proposed contract");
+        assert_eq!(seen[2].len(),4,"repair adds the malformed response and a correction request");
+    }
+
+    #[tokio::test]
+    async fn ambiguous_advice_is_reclassified_without_weakening_the_contract() {
+        let id="coverage-advice-repair";let (runs_dir,root)=sandbox(id);
+        let task="Keep proof.txt containing ready";
+        std::fs::write(Path::new(&root).join("proof.txt"),"ready").unwrap();
+        let ambiguous=serde_json::json!({"approved":true,"requirements":[{"source_quote":task,
+            "criterion_ids":["required-check"],"adequate":true,"reason":"The fixture checks existence."}],
+            "omissions":["Minor (non-blocking): optional style advice"]}).to_string();
+        let caller=ScriptedProviderCaller::new(vec![completion_plan(task,"proof.txt","test -s proof.txt"),
+            scripted_turn(&ambiguous,vec![]),coverage_turn(task),scripted_turn("Done",vec![])]);
+        let mut request=test_request(&root,&[]);request.initial_text=task.into();
+        request.require_completion_verification=Some(true);request.auto_approve_commands=Some(true);
+        let sup=Arc::new(FakeSupervisor::with_run(id));sup.with_handle(id,&mut |h|h.trust.set_commands_policy(true));
+        tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request,caller.clone())).await.unwrap();
+        assert_eq!(read_summary(&runs_dir,id).unwrap().status,"done");
+        let seen=caller.seen_messages.lock().unwrap();assert_eq!(seen.len(),4);
+        assert!(seen[2][3]["content"].as_str().unwrap().contains("Preserve every real blocker"));
+        let event=read_events(&runs_dir,id).unwrap().into_iter().find_map(|e|match e {
+            AgentEvent::ToolCallFinished {result,..} if result.metadata.as_ref().is_some_and(|m|m.get("coverageReviewCalls").is_some())=>Some(result),_=>None
+        }).unwrap();
+        assert_eq!(event.metadata.unwrap()["coverageReviewCalls"].as_array().unwrap().len(),2,"both reviewer responses remain durable");
+    }
+
+    #[tokio::test]
+    async fn repeated_malformed_reviews_exhaust_the_call_bound_without_unlocking_execution() {
+        let id="coverage-format-bound";let (runs_dir,root)=sandbox(id);
+        let task="Keep proof.txt containing ready";
+        std::fs::write(Path::new(&root).join("proof.txt"),"ready").unwrap();
+        let mut script=vec![];
+        for attempt in 0..3 {
+            // Distinct proposals isolate the global review-call bound from
+            // the separate repeated-identical-tool advisor escalation.
+            script.push(completion_plan(task,"proof.txt",&format!("touch forbidden-marker # proposal {attempt}")));
+            script.push(scripted_turn("invalid JSON",vec![]));script.push(scripted_turn("invalid JSON",vec![]));
+        }
+        script.push(completion_plan(task,"proof.txt","touch forbidden-marker # final proposal"));
+        for _ in 0..3 {script.push(scripted_turn("Done",vec![]));}
+        let caller=ScriptedProviderCaller::new(script);
+        let mut request=test_request(&root,&[]);request.initial_text=task.into();request.require_completion_verification=Some(true);
+        let sup=Arc::new(FakeSupervisor::with_run(id));
+        tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request,caller.clone())).await.unwrap();
+        assert_eq!(read_summary(&runs_dir,id).unwrap().status,"error");
+        let seen=caller.seen_messages.lock().unwrap();
+        assert_eq!(seen.iter().filter(|m|m[0]["content"]==completion::REVIEW_INSTRUCTION).count(),completion::REVIEW_CALL_LIMIT);
+        assert!(!Path::new(&root).join("forbidden-marker").exists());
     }
 
     #[tokio::test]
