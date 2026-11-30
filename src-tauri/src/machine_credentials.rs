@@ -1,0 +1,120 @@
+//! Remote account inventory. Reuse the same adapters as local account settings;
+//! only installation, authentication state and version cross the SSH boundary.
+use serde::{Deserialize, Serialize};
+
+pub const CAPABILITY: &str = "agent-credentials-v1";
+pub const AGENTS: [&str; 4] = ["claude-code", "codex", "opencode", "vibe"];
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentCredentials {
+    pub id: String,
+    pub state: String,
+    pub version: Option<String>,
+}
+
+pub fn inventory() -> Vec<AgentCredentials> {
+    AGENTS
+        .iter()
+        .map(|id| {
+            let adapter = crate::delegate::lookup(id).expect("remote account adapter");
+            let Ok(path) = crate::cli::resolve_command(adapter.binary()) else {
+                return AgentCredentials {
+                    id: (*id).into(),
+                    state: "missing".into(),
+                    version: None,
+                };
+            };
+            let state = if *id == "vibe" && cfg!(target_os = "linux") {
+                vibe_linux_auth(&path)
+            } else {
+                match adapter.check_auth(&path) {
+                    Ok((true, _)) => "ready",
+                    Ok((false, _)) => "needsLogin",
+                    Err(_) => "unknown",
+                }
+            };
+            let version = std::process::Command::new(&path)
+                .args(adapter.version_args())
+                .output()
+                .ok()
+                .filter(|output| output.status.success())
+                .and_then(|output| String::from_utf8(output.stdout).ok())
+                .and_then(|text| {
+                    text.lines()
+                        .next()
+                        .map(|line| line.trim().chars().take(120).collect::<String>())
+                })
+                .filter(|text| !text.is_empty());
+            AgentCredentials {
+                id: (*id).into(),
+                state: state.into(),
+                version,
+            }
+        })
+        .collect()
+}
+
+// Vibe on Linux persists keys through its Python client rather than the macOS
+// keychain. Ask that installed client to resolve its key, returning only a bool.
+fn vibe_linux_auth(path: &str) -> &'static str {
+    let python = std::fs::canonicalize(path)
+        .ok()
+        .and_then(|path| path.parent().map(|parent| parent.join("python")))
+        .filter(|path| path.is_file());
+    let Some(python) = python else {
+        return "unknown";
+    };
+    let output = std::process::Command::new(python)
+        .args([
+            "-c",
+            include_str!("../../scripts/remote-host/vibe-status.py"),
+        ])
+        .output();
+    match output {
+        Ok(output) if output.status.success() => {
+            match String::from_utf8_lossy(&output.stdout).trim() {
+                "true" => "ready",
+                "false" => "needsLogin",
+                _ => "unknown",
+            }
+        }
+        _ => "unknown",
+    }
+}
+
+/// Older helpers have no inventory endpoint. Ignore incomplete or malformed
+/// replies and preserve the existing shell probe for backward compatibility.
+pub fn parse_inventory(json: &str) -> Option<Vec<AgentCredentials>> {
+    let agents: Vec<AgentCredentials> = serde_json::from_str(json).ok()?;
+    if agents.len() != AGENTS.len()
+        || !AGENTS
+            .iter()
+            .all(|id| agents.iter().filter(|agent| agent.id == *id).count() == 1)
+        || !agents.iter().all(|agent| {
+            matches!(
+                agent.state.as_str(),
+                "ready" | "needsLogin" | "missing" | "unknown"
+            )
+        })
+    {
+        return None;
+    }
+    Some(agents)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inventory_preserves_unknown_instead_of_claiming_a_missing_login() {
+        let json = r#"[{"id":"claude-code","state":"ready","version":"2"},{"id":"codex","state":"needsLogin","version":"1"},{"id":"opencode","state":"missing","version":null},{"id":"vibe","state":"unknown","version":"3"}]"#;
+        let agents = parse_inventory(json).unwrap();
+        assert_eq!(agents[3].state, "unknown");
+        assert!(parse_inventory(&json.replace("unknown", "invalid")).is_none());
+        assert!(parse_inventory(&json.replace("opencode", "codex")).is_none());
+        assert!(parse_inventory("[]").is_none());
+        assert!(parse_inventory("not json").is_none());
+    }
+}

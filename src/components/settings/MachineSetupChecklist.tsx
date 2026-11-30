@@ -19,8 +19,15 @@ export function MachineSetupChecklist({ status, workspace, active, action, busy,
     const measure = () => {
       const row = element.querySelector<HTMLElement>('[aria-current="step"]');
       if (!row) return;
+      // Keep the selected step visible when the checklist becomes a scrollable row.
+      if (element.scrollWidth > element.clientWidth) {
+        const left = row.offsetLeft;
+        if (left < element.scrollLeft || left + row.offsetWidth > element.scrollLeft + element.clientWidth) {
+          element.scrollLeft = left;
+        }
+      }
       const bounds = row.getBoundingClientRect();
-      const top = bounds.top - element.getBoundingClientRect().top;
+      const top = bounds.top - element.getBoundingClientRect().top - element.clientTop;
       setMarker((previous) => previous.top === top && previous.height === bounds.height ? previous : { top, height: bounds.height });
     };
     measure();
