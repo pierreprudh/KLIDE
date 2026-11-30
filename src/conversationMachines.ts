@@ -1,7 +1,8 @@
 // Where a conversation runs — this Mac (no entry) or a Remote machine's id.
 //
-// Chosen once, before the first message, and fixed after: a conversation keeps
-// its Machine the way it keeps its agent. A separate store rather than a field
+// Chosen before the first message. Afterwards it changes only by a move, from
+// this Mac to a machine (`MoveToMachine`, files and history follow); it never
+// drifts back on its own. A separate store rather than a field
 // on the stored Conversation, for the reason `pinnedConversations.ts` gives —
 // the panel persists a conversation whole on every snapshot.
 

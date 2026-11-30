@@ -256,10 +256,12 @@ import {
   resolveGaugeWindow,
 } from "./ai/contextWindow";
 import { Z } from "../zLayers";
-import { notify } from "../toast";
+import { notify, pushToast } from "../toast";
 import { delegateSessionId, stopDelegatePty, writeDelegatePty } from "../ipc/delegatePty";
 import { conversationMachine, conversationMachineIsNative, setConversationMachine, subscribeConversationMachines } from "../conversationMachines";
-import { isRemoteProvider } from "../ipc/machines";
+import { isRemoteProvider, machineLabel, machinesList, moveConversationToMachine } from "../ipc/machines";
+import { MoveToMachine } from "./ai/MoveToMachine";
+import { openSettingsSection } from "../settingsNavigation";
 import { initialsOf, useUserInfo } from "../hooks/useUserInfo";
 import { SETTINGS, useSetting } from "../settingsStore";
 
@@ -1463,6 +1465,43 @@ export function AiPanel({
   const nativeRemoteMachine = remoteMachine && conversationMachineIsNative(currentId) ? remoteMachine : null;
   const delegateSession = providerDelegatesWork && (remoteMachine ? !nativeRemoteMachine : variant !== "focus");
   const isLocalProvider = isManagedLocalProvider(provider);
+  // Moving a conversation that ran here to a Remote machine (`MoveToMachine`).
+  // A turn still running moves as soon as it ends.
+  const [pendingMove, setPendingMove] = useState<{ id: string; machineId: string } | null>(null);
+  const [moving, setMoving] = useState(false);
+  const canMove = !remoteMachine && !!workspaceRoot && isRemoteProvider(provider) && !delegateSession && !sideQuestionParent && msgs.length > 0;
+  async function moveConversation(id: string, machineId: string) {
+    if (!workspaceRoot) return;
+    setMoving(true);
+    const label = await machinesList().then((list) => {
+      const m = list.find((item) => item.id === machineId);
+      return m ? machineLabel(m) : machineId;
+    }).catch(() => machineId);
+    try {
+      try {
+        await moveConversationToMachine(id, machineId, workspaceRoot);
+      } catch (error) {
+        // The Run reports itself settled a moment before Rust releases it.
+        if (!errMessage(error).startsWith("Wait for this turn")) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await moveConversationToMachine(id, machineId, workspaceRoot);
+      }
+      setConversationMachine(id, machineId);
+      pushToast(`Moved to ${label}. It keeps working when this Mac sleeps.`, { tone: "success" });
+    } catch (error) {
+      pushToast(`Couldn't move to ${label}: ${errMessage(error)}`, { tone: "error", duration: 10000 });
+    } finally {
+      setMoving(false);
+      setPendingMove((current) => (current?.id === id ? null : current));
+    }
+  }
+  const movingRef = useRef(false);
+  useEffect(() => {
+    if (!pendingMove || pendingMove.id !== currentId || streaming || movingRef.current) return;
+    movingRef.current = true;
+    void moveConversation(pendingMove.id, pendingMove.machineId).finally(() => { movingRef.current = false; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingMove, currentId, streaming]);
   // A panel handed an explicit conversation — a Mission Control reattach, a
   // race-watch column — holds that thread from its first frame, but nothing
   // wrote it down: the durable binding is written by identity transitions, and
@@ -5959,6 +5998,18 @@ This user request requires workspace inspection. Before answering, you MUST call
             >
               {acceptingChanges ? "Accepting…" : "Accept modification"}
             </button>
+          )}
+          {canMove && workspaceRoot && (
+            <MoveToMachine
+              workspaceRoot={workspaceRoot}
+              provider={provider}
+              pending={pendingMove?.id === currentId ? pendingMove.machineId : null}
+              moving={moving}
+              onOpenMachineSettings={() => { openSettingsSection("machines"); }}
+              onMove={(machineId) => {
+                setPendingMove(machineId ? { id: currentId, machineId } : null);
+              }}
+            />
           )}
           {remoteMachine && <RemoteRunChanges key={currentId} machineId={remoteMachine} runId={nativeRemoteMachine ? currentId : undefined} connectionError={remoteConnectionError} />}
           {/* Recorded participants and direct CLI invocation evidence. */}

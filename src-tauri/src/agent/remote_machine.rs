@@ -457,16 +457,7 @@ pub(crate) fn start_on_host(
 
     let id = request.run_id.clone().ok_or("Missing remote Run id")?;
     validate_run_id(&id)?;
-    let checkout = if let Some(rest) = checkout.strip_prefix("~/") {
-        crate::cli::home_dir_path()
-            .ok_or("Home directory unavailable")?
-            .join(rest)
-    } else {
-        PathBuf::from(checkout)
-    };
-    let checkout = checkout
-        .canonicalize()
-        .map_err(|e| format!("Remote checkout is unavailable: {e}"))?;
+    let checkout = resolve_checkout(checkout)?;
     let worktrees = data.join("worktrees");
     std::fs::create_dir_all(&worktrees).map_err(|e| e.to_string())?;
     let root = worktrees.join(&id);
@@ -686,6 +677,302 @@ pub async fn machine_run_changes(
     .await
 }
 
+fn resolve_checkout(checkout: &str) -> Result<PathBuf, String> {
+    let checkout = if let Some(rest) = checkout.strip_prefix("~/") {
+        crate::cli::home_dir_path()
+            .ok_or("Home directory unavailable")?
+            .join(rest)
+    } else {
+        PathBuf::from(checkout)
+    };
+    checkout
+        .canonicalize()
+        .map_err(|e| format!("Remote checkout is unavailable: {e}"))
+}
+
+// ── Moving a conversation here ──────────────────────────────────────────────
+//
+// A conversation that began on the Mac can continue on a machine. Two things
+// cross: its files, as one snapshot commit of the Mac's working tree pushed to
+// the machine's checkout under `refs/klide/moves/<id>`, and its Transcript,
+// page by page over the Run host wire. The machine then owns the conversation
+// exactly as if it had started there: the next turn replays the whole history
+// (Kit) or folds it into a cold CLI session (Claude Code), so nothing is
+// summarised away. The Mac's own files and Transcript are left as they were.
+
+/// Where a move's pages collect until the last one publishes them.
+fn import_staging(runs: &Path) -> PathBuf {
+    runs.join(".importing")
+}
+
+fn valid_commit(rev: &str) -> Result<(), String> {
+    if matches!(rev.len(), 40 | 64) && rev.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err("Invalid commit for a conversation move".into())
+    }
+}
+
+/// A Mac path inside a recorded event, as the machine's worktree path. Only an
+/// absolute root of at least two components is rewritten — never `/`.
+fn rewrite_root(event: AgentEvent, from: &str, to: &str) -> Result<AgentEvent, String> {
+    let from = from.trim_end_matches('/');
+    if !from.starts_with('/') || from.matches('/').count() < 2 {
+        return Ok(event);
+    }
+    let quoted = |path: &str| serde_json::to_string(path).map(|q| q[1..q.len() - 1].to_string());
+    let (from, to) = (quoted(from).map_err(|e| e.to_string())?, quoted(to).map_err(|e| e.to_string())?);
+    let text = serde_json::to_string(&event).map_err(|e| e.to_string())?;
+    if !text.contains(&from) {
+        return Ok(event);
+    }
+    serde_json::from_str(&text.replace(&from, &to)).map_err(|e| e.to_string())
+}
+
+pub(crate) struct ImportPage<'a> {
+    pub checkout: &'a str,
+    pub start: &'a str,
+    pub base: &'a str,
+    pub local_root: &'a str,
+    pub from_seq: u64,
+    pub events: Vec<AgentEvent>,
+    pub last: bool,
+}
+
+pub(crate) fn import_on_host(
+    host: &Arc<daemon::RunHost>,
+    data: &Path,
+    id: &str,
+    page: ImportPage<'_>,
+) -> Result<(), String> {
+    validate_run_id(id)?;
+    valid_commit(page.start)?;
+    valid_commit(page.base)?;
+    if host.status(id).0.is_some() {
+        return Err(run_host::busy(id));
+    }
+    let runs = data.join("runs");
+    let staging = import_staging(&runs);
+    std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    if transcript_path(&runs, id).exists() {
+        return Err("This conversation is already on this machine".into());
+    }
+    let root = data.join("worktrees").join(id);
+    if page.from_seq == 0 {
+        let checkout = resolve_checkout(page.checkout)?;
+        std::fs::create_dir_all(data.join("worktrees")).map_err(|e| e.to_string())?;
+        // A retried move starts over: the earlier attempt never published a
+        // Transcript, so its worktree holds nothing a Run wrote.
+        if root.exists() {
+            let _ = crate::git::cmd::git_in(&checkout)?.args(["worktree", "remove", "--force"]).arg(&root).output();
+            if root.exists() {
+                std::fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
+            }
+            let _ = crate::git::cmd::git_in(&checkout)?.args(["worktree", "prune"]).output();
+        }
+        let added = crate::git::cmd::git_in(&checkout)?
+            .args(["worktree", "add", "--detach"])
+            .arg(&root)
+            .arg(page.start)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !added.status.success() {
+            return Err(format!("Could not create the conversation's worktree: {}", String::from_utf8_lossy(&added.stderr).trim()));
+        }
+        // Back to the Mac's HEAD, files kept: what was uncommitted there is
+        // uncommitted here, and Remote changes reads it against that base.
+        let reset = crate::git::cmd::git_in(&root)?
+            .args(["reset", "-q", page.base])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !reset.status.success() {
+            return Err(format!("Could not restore uncommitted work: {}", String::from_utf8_lossy(&reset.stderr).trim()));
+        }
+        crate::durable::write_atomic_private(&runs.join(format!("{id}.base")), format!("{}\n", page.base).as_bytes())?;
+        crate::durable::write_atomic_private(
+            &runs.join(format!("{id}.checkout.json")),
+            &serde_json::to_vec(&checkout).map_err(|e| e.to_string())?,
+        )?;
+        match std::fs::remove_file(transcript_path(&staging, id)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    } else {
+        let staged = if transcript_path(&staging, id).exists() { read_events(&staging, id)?.len() as u64 } else { 0 };
+        if staged != page.from_seq {
+            return Err("A conversation move lost its place; start the move again".into());
+        }
+    }
+    let remote_root = root.to_string_lossy().into_owned();
+    for (offset, event) in page.events.into_iter().enumerate() {
+        let event = rewrite_root(event, page.local_root, &remote_root)?;
+        append_event(&staging, id, page.from_seq + offset as u64, &event)?;
+    }
+    if page.last {
+        let staged = transcript_path(&staging, id);
+        if staged.exists() {
+            std::fs::rename(&staged, transcript_path(&runs, id)).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// The machine's checkout as a git URL over the same SSH alias.
+fn checkout_url(host: &str, checkout: &str) -> Result<String, String> {
+    crate::machines::validate_ssh_host(host)?;
+    if checkout.chars().any(|c| c.is_whitespace() || c.is_control() || "'\"\\$`;#?".contains(c)) {
+        return Err("Moving needs a checkout path without spaces or special characters".into());
+    }
+    match checkout.strip_prefix("~/") {
+        Some(rest) => Ok(format!("ssh://{host}/~/{rest}")),
+        None if checkout.starts_with('/') => Ok(format!("ssh://{host}{checkout}")),
+        None => Err("The machine's checkout must be an absolute or ~/ path".into()),
+    }
+}
+
+fn git_text(output: std::process::Output, what: &str) -> Result<String, String> {
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    } else {
+        Err(format!("{what}: {}", String::from_utf8_lossy(&output.stderr).trim()))
+    }
+}
+
+/// One commit holding the folder exactly as it is — tracked edits and new
+/// files alike, ignored files left out — built in a private index so the
+/// person's staging area and files are never touched. Returns (snapshot, HEAD).
+fn snapshot_commit(root: &Path, index: &Path) -> Result<(String, String), String> {
+    let head = git_text(crate::git::cmd::git_in(root)?.args(["rev-parse", "--verify", "HEAD"]).output().map_err(|e| e.to_string())?, "This project has no commit to move from")?;
+    let _ = std::fs::remove_file(index);
+    let in_index = |args: &[&str]| -> Result<std::process::Output, String> {
+        crate::git::cmd::git_in(root)?.env("GIT_INDEX_FILE", index).args(args).output().map_err(|e| e.to_string())
+    };
+    git_text(in_index(&["read-tree", "HEAD"])?, "Could not read the project's files")?;
+    git_text(in_index(&["add", "-A"])?, "Could not collect uncommitted work")?;
+    let tree = git_text(in_index(&["write-tree"])?, "Could not snapshot the project's files")?;
+    let _ = std::fs::remove_file(index);
+    let commit = crate::git::cmd::git_in(root)?
+        .envs([
+            ("GIT_AUTHOR_NAME", "Klide"),
+            ("GIT_AUTHOR_EMAIL", "klide@localhost"),
+            ("GIT_COMMITTER_NAME", "Klide"),
+            ("GIT_COMMITTER_EMAIL", "klide@localhost"),
+        ])
+        .args(["commit-tree", &tree, "-p", &head, "-m", "Klide: conversation move snapshot"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    Ok((git_text(commit, "Could not snapshot the project's files")?, head))
+}
+
+/// Pages of at most half a wire line each, so a long Transcript crosses
+/// whatever its size.
+fn import_pages(events: Vec<AgentEvent>) -> Result<Vec<Vec<AgentEvent>>, String> {
+    let budget = crate::pty_wire::MAX_WIRE_LINE.saturating_sub(64 * 1024) / 2;
+    let mut pages = vec![Vec::new()];
+    let mut bytes = 0;
+    for event in events {
+        let size = serde_json::to_vec(&event).map_err(|e| e.to_string())?.len() + 1;
+        if size > budget {
+            return Err("One message in this conversation is too large to move".into());
+        }
+        if bytes + size > budget && !pages.last().is_some_and(Vec::is_empty) {
+            pages.push(Vec::new());
+            bytes = 0;
+        }
+        bytes += size;
+        pages.last_mut().expect("one page").push(event);
+    }
+    Ok(pages)
+}
+
+/// Move a conversation that ran on this Mac to `machine_id`, files and
+/// history, between turns. Refused while a turn runs; afterwards the
+/// conversation is the machine's (`binding`), and local execution is refused.
+#[tauri::command]
+pub async fn agent_move_conversation(
+    app: tauri::AppHandle,
+    run_id: String,
+    machine_id: String,
+    workspace_root: String,
+) -> Result<(), String> {
+    validate_run_id(&run_id)?;
+    // Fences a start of this conversation for the whole move.
+    let _dispatch = dispatch_cancel::Dispatch::register(&run_id).map_err(|_| "Wait for this turn to finish, then move the conversation".to_string())?;
+    let _storage_guard = crate::storage::RUN_STORAGE_GATE.lock().await;
+    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let runs = app_runs_dir(&app)?;
+    if app.state::<AgentSupervisorState>().runs.lock().map_err(|_| "Agent state unavailable")?.contains_key(&run_id)
+        || daemon_client::statuses(&app)?.contains_key(&run_id)
+    {
+        return Err("Wait for this turn to finish, then move the conversation".into());
+    }
+    crate::blocking::run(move || {
+        let _storage_lease = crate::process_lock::exclusive(&base.join("run-storage.lock"))?;
+        let lock_dir = base.join("remote-runs");
+        std::fs::create_dir_all(&lock_dir).map_err(|e| e.to_string())?;
+        let _lock = crate::process_lock::exclusive(&lock_dir.join(format!("{run_id}.lock")))?;
+        if binding(&base, &run_id)?.is_some() {
+            return Err("This conversation already runs on a machine".into());
+        }
+        let machine = crate::machines::get(&machine_id).ok_or("Remote machine is no longer configured")?;
+        let os = crate::machine_install::detect_target(&machine.ssh_host)?.os;
+        if os == crate::remote_platform::HostOs::Windows {
+            return Err("Moving a conversation to a Windows machine isn't supported yet".into());
+        }
+        let binding = Binding { os, machine_id: machine.id.clone(), ssh_host: machine.ssh_host.clone(), checkout: machine.remote_checkout(&workspace_root), inference: None };
+        match query(&binding, &Request::Ping)? {
+            Response::Pong { version, protocol, .. } if crate::pty_wire::remote_host_compatible(&version, protocol) => {}
+            _ => return Err("Install the matching Run host in Settings → Machines before moving this conversation".into()),
+        }
+        if matches!(query(&binding, &Request::ChatStatus { run_id: run_id.clone() })?, Response::ChatStatus { status: Some(_), .. }) {
+            return Err(run_host::busy(&run_id));
+        }
+
+        let root = PathBuf::from(&workspace_root);
+        let (start, head) = snapshot_commit(&root, &lock_dir.join(format!("{run_id}.index")))?;
+        let url = checkout_url(&binding.ssh_host, &binding.checkout)?;
+        let refspec = format!("+{start}:refs/klide/moves/{run_id}");
+        let pushed = crate::git::cmd::git_action(&root, &["push", "--no-verify", "--quiet", &url, &refspec])?
+            .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes")
+            .output()
+            .map_err(|e| e.to_string())?;
+        git_text(pushed, &format!("Could not send this project's files to {}", machine.label()))?;
+
+        let events = if transcript_path(&runs, &run_id).exists() { read_events(&runs, &run_id)? } else { Vec::new() };
+        let pages = import_pages(events)?;
+        let count = pages.len();
+        let mut from_seq = 0u64;
+        for (index, events) in pages.into_iter().enumerate() {
+            let len = events.len() as u64;
+            let request = Request::RemoteImport {
+                run_id: run_id.clone(),
+                checkout: binding.checkout.clone(),
+                start: start.clone(),
+                base: head.clone(),
+                local_root: workspace_root.clone(),
+                from_seq,
+                events,
+                last: index + 1 == count,
+            };
+            match query(&binding, &request) {
+                Ok(_) => {}
+                Err(error) if error.contains("unknown variant") => return Err("Update the Run host in Settings → Machines to move conversations there".into()),
+                Err(error) => return Err(error),
+            }
+            from_seq += len;
+        }
+        // Published only now: a move that failed partway leaves the
+        // conversation on this Mac, where it was.
+        crate::durable::write_atomic_private(&binding_path(&base, &run_id)?, &serde_json::to_vec(&binding).map_err(|e| e.to_string())?)?;
+        if let Ok(mut cache) = cache().lock() {
+            cache.remove(&run_id);
+        }
+        Ok(())
+    })
+    .await
+}
+
 pub(crate) fn read_on_host(
     data: &Path,
     id: &str,
@@ -742,6 +1029,91 @@ mod tests {
             thinking: None,
             ts: 0,
         }
+    }
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .arg("-C").arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    #[test]
+    fn a_moved_conversation_arrives_with_its_files_and_its_whole_history() {
+        let dir = directory("move");
+        let mac = dir.join("mac");
+        std::fs::create_dir_all(&mac).unwrap();
+        git(&mac, &["init", "-q"]);
+        std::fs::write(mac.join("a.txt"), "one\n").unwrap();
+        std::fs::write(mac.join(".gitignore"), ".env\n").unwrap();
+        git(&mac, &["add", "-A"]);
+        git(&mac, &["commit", "-q", "-m", "first"]);
+        // Uncommitted work of every kind, and a secret that must stay home.
+        std::fs::write(mac.join("a.txt"), "one\ntwo\n").unwrap();
+        std::fs::write(mac.join("new.txt"), "fresh\n").unwrap();
+        std::fs::write(mac.join("staged.txt"), "staged\n").unwrap();
+        std::fs::write(mac.join(".env"), "KEY=secret\n").unwrap();
+        git(&mac, &["add", "staged.txt"]);
+        let status_before = git(&mac, &["status", "--porcelain"]);
+
+        let (start, head) = snapshot_commit(&mac, &dir.join("move.index")).unwrap();
+        assert_eq!(head, git(&mac, &["rev-parse", "HEAD"]));
+        assert_eq!(git(&mac, &["status", "--porcelain"]), status_before, "the person's index and files are untouched");
+        assert!(!git(&mac, &["ls-tree", "-r", "--name-only", &start]).contains(".env"));
+
+        let checkout = dir.join("checkout");
+        git(&dir, &["clone", "-q", mac.to_str().unwrap(), checkout.to_str().unwrap()]);
+        git(&mac, &["push", "-q", checkout.to_str().unwrap(), &format!("+{start}:refs/klide/moves/convo")]);
+
+        let data = dir.join("host");
+        let host = daemon::RunHost::new(data.clone(), Arc::new(|_, _, _| {}));
+        let local_root = mac.to_string_lossy().into_owned();
+        let page = |from_seq, events, last| ImportPage { checkout: checkout.to_str().unwrap(), start: &start, base: &head, local_root: &local_root, from_seq, events, last };
+        import_on_host(&host, &data, "convo", page(0, vec![delta(&format!("edited {local_root}/a.txt"))], false)).unwrap();
+        assert!(import_on_host(&host, &data, "convo", page(5, vec![delta("lost")], true)).unwrap_err().contains("lost its place"));
+        import_on_host(&host, &data, "convo", page(1, vec![delta("done")], true)).unwrap();
+
+        let root = data.join("worktrees").join("convo");
+        let status = git(&root, &["status", "--porcelain"]);
+        assert!(status.lines().any(|l| l.trim_start() == "M a.txt") && status.contains("?? new.txt") && status.contains("?? staged.txt"), "{status}");
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "one\ntwo\n");
+        assert!(!root.join(".env").exists());
+        assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
+        assert_eq!(std::fs::read_to_string(data.join("runs").join("convo.base")).unwrap().trim(), head);
+
+        let events = read_events(&data.join("runs"), "convo").unwrap();
+        assert_eq!(events.len(), 2);
+        let AgentEvent::AssistantDelta { text, .. } = &events[0] else { panic!() };
+        assert_eq!(text, &format!("edited {}/a.txt", root.to_string_lossy()));
+        assert!(import_on_host(&host, &data, "convo", page(0, vec![], true)).unwrap_err().contains("already on this machine"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_move_rewrites_only_a_real_project_root_and_pages_long_histories() {
+        let event = delta("/ and /Users/me/p/x");
+        let AgentEvent::AssistantDelta { text, .. } = rewrite_root(event.clone(), "/", "/home/k").unwrap() else { panic!() };
+        assert_eq!(text, "/ and /Users/me/p/x");
+        let AgentEvent::AssistantDelta { text, .. } = rewrite_root(event, "/Users/me/p/", "/home/k/w").unwrap() else { panic!() };
+        assert_eq!(text, "/ and /home/k/w/x");
+        let big = "x".repeat(1_000_000);
+        let pages = import_pages((0..10).map(|_| delta(&big)).collect()).unwrap();
+        assert!(pages.len() > 1 && pages.iter().map(Vec::len).sum::<usize>() == 10);
+        assert_eq!(import_pages(Vec::new()).unwrap().len(), 1, "an empty history still sends one page");
+        assert!(import_pages(vec![delta(&"x".repeat(5_000_000))]).is_err());
+    }
+
+    #[test]
+    fn a_move_reaches_the_checkout_over_the_same_ssh_alias() {
+        assert_eq!(checkout_url("klide-vps", "~/code/KLIDE").unwrap(), "ssh://klide-vps/~/code/KLIDE");
+        assert_eq!(checkout_url("klide-vps", "/srv/app").unwrap(), "ssh://klide-vps/srv/app");
+        assert!(checkout_url("-oProxyCommand=x", "~/code/a").is_err());
+        assert!(checkout_url("klide-vps", "~/code/a b").is_err());
+        assert!(checkout_url("klide-vps", "code/a").is_err());
     }
 
     #[test]
