@@ -439,7 +439,13 @@ pub(super) fn decide_turn(response: &AiChatResponse, prior_turns: usize, turn: u
             tool_calls = recovered;
             content_text = cleaned_content;
         }
-    } else if response.stop_reason.as_deref() != Some("length") && content_text.contains("<|tool_call_start|>") {
+    } else if response.stop_reason.as_deref() != Some("length")
+        && (content_text.contains("<|tool_call_start|>")
+            // LFM3 narrates its calls in the native XML form, with or without
+            // the wrapper tokens — same merge rationale as the pythonic marker.
+            || content_text.contains("<|tool_call|>")
+            || content_text.contains("<function="))
+    {
         // A native call is present but the model ALSO narrated a call in the
         // unambiguous delimited form in the same response (small models mix
         // formats). Merge the delimited call so it isn't rendered as raw tokens
