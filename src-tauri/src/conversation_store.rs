@@ -180,49 +180,57 @@ fn home_prefix(path: &str) -> Option<(&str, &str)> {
 /// A conversation keeps the folder it worked in as an absolute path, so a new
 /// Mac with another user name (`/Users/pierre` → `/Users/pierre.prudhomme`)
 /// strands every conversation under a home that no longer exists, and the rail
-/// shows none of them. On open, an old home is moved to `home` only when some
-/// conversation's folder is gone under it and present under `home` — never a
-/// guess, never a path that still exists. Returns how many old homes moved.
+/// shows none of them. On open, each conversation is decided on its own: it
+/// moves to `home` only when its folder is gone under its old home and present
+/// under `home` — never a guess, never a path that still exists, never a
+/// neighbour carried along by another conversation's evidence. Its metadata
+/// and messages move together. Returns how many conversations moved.
 fn rehome(conn: &Connection, home: &Path) -> Result<usize, String> {
     let home = home.to_string_lossy().trim_end_matches('/').to_string();
     if home.is_empty() {
         return Ok(0);
     }
-    let cwds: Vec<String> = {
+    let rows: Vec<(String, String)> = {
         let mut stmt = conn
             .prepare(
-                "SELECT DISTINCT json_extract(metadata, '$.cwd') FROM conversations
+                "SELECT id, json_extract(metadata, '$.cwd') FROM conversations
                  WHERE json_type(metadata, '$.cwd') = 'text'",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], |r| r.get::<_, String>(0))
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
             .map_err(|e| e.to_string())?;
         rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
     };
-    let mut old_homes = BTreeSet::new();
-    for cwd in &cwds {
+    let mut moved = 0;
+    for (id, cwd) in &rows {
         let Some((old, rest)) = home_prefix(cwd) else {
             continue;
         };
-        if old != home && !Path::new(cwd).exists() && Path::new(&home).join(rest).exists() {
-            old_homes.insert(old.to_string());
+        if old == home || Path::new(cwd).exists() || !Path::new(&home).join(rest).exists() {
+            continue;
         }
+        // A path under the old home, and the old home itself as a whole JSON string.
+        let swaps = [
+            (format!("{old}/"), format!("{home}/")),
+            (format!("\"{old}\""), format!("\"{home}\"")),
+        ];
+        for (from, to) in &swaps {
+            conn.execute(
+                "UPDATE conversations SET metadata = replace(metadata, ?1, ?2) WHERE id = ?3",
+                params![from, to, id],
+            )
+            .map_err(|e| e.to_string())?;
+            conn.execute(
+                "UPDATE conversation_messages SET body = replace(body, ?1, ?2)
+                 WHERE conversation_id = ?3 AND instr(body, ?1) > 0",
+                params![from, to, id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        moved += 1;
     }
-    for old in &old_homes {
-        let (from, to) = (format!("{old}/"), format!("{home}/"));
-        conn.execute(
-            "UPDATE conversations SET metadata = replace(metadata, ?1, ?2) WHERE instr(metadata, ?1) > 0",
-            params![from, to],
-        )
-        .map_err(|e| e.to_string())?;
-        conn.execute(
-            "UPDATE conversation_messages SET body = replace(body, ?1, ?2) WHERE instr(body, ?1) > 0",
-            params![from, to],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    Ok(old_homes.len())
+    Ok(moved)
 }
 
 struct Store {
@@ -564,44 +572,50 @@ mod tests {
         let home = temp("rehome-home");
         std::fs::create_dir_all(home.join("Documents/KIDE")).unwrap();
         let gone = "/Users/klide-test-gone-home";
-        let moved = format!(
-            r#"{{"id":"a","updatedAt":1,"cwd":"{gone}/Documents/KIDE","msgs":[{{"text":"see {gone}/Documents/KIDE/x.rs"}}]}}"#
-        );
-        let stranger =
-            r#"{"id":"b","updatedAt":2,"cwd":"/Users/klide-test-other/elsewhere","msgs":[]}"#;
+        let rec = |id: &str, cwd: &str, text: &str| ConversationRecord {
+            id: id.into(),
+            json: format!(
+                r#"{{"id":"{id}","updatedAt":1,"cwd":"{cwd}","msgs":[{{"text":"{text}"}}]}}"#
+            ),
+        };
         write(
             &dir,
             &[
-                ConversationRecord {
-                    id: "a".into(),
-                    json: moved,
-                },
-                ConversationRecord {
-                    id: "b".into(),
-                    json: stranger.into(),
-                },
+                // Its folder exists under this home: it moves, messages too.
+                rec(
+                    "a",
+                    &format!("{gone}/Documents/KIDE"),
+                    &format!("see {gone}/Documents/KIDE/x.rs"),
+                ),
+                // Same old home, but no such folder here: left exactly as it was.
+                rec(
+                    "b",
+                    &format!("{gone}/Movies/Raw"),
+                    &format!("in {gone}/Movies/Raw"),
+                ),
+                // The old home itself: moves although no trailing slash follows it.
+                rec("c", gone, "home"),
             ],
             &[],
         )
         .unwrap();
-        let moved_homes = with_store(&dir, |s| rehome(&s.conn, &home)).unwrap();
-        assert_eq!(moved_homes, 1);
+        assert_eq!(with_store(&dir, |s| rehome(&s.conn, &home)).unwrap(), 2);
         let all = values(&dir);
-        let home = home.to_string_lossy();
-        let a = all.iter().find(|v| v["id"] == "a").unwrap();
-        assert_eq!(a["cwd"], format!("{home}/Documents/KIDE"));
+        let find = |id: &str| all.iter().find(|v| v["id"] == id).unwrap().clone();
+        let h = home.to_string_lossy();
+        assert_eq!(find("a")["cwd"], format!("{h}/Documents/KIDE"));
         assert_eq!(
-            a["msgs"][0]["text"],
-            format!("see {home}/Documents/KIDE/x.rs")
+            find("a")["msgs"][0]["text"],
+            format!("see {h}/Documents/KIDE/x.rs")
         );
-        // No folder of its own under this home: left exactly as it was.
-        let b = all.iter().find(|v| v["id"] == "b").unwrap();
-        assert_eq!(b["cwd"], "/Users/klide-test-other/elsewhere");
+        assert_eq!(find("b")["cwd"], format!("{gone}/Movies/Raw"));
+        assert_eq!(
+            find("b")["msgs"][0]["text"],
+            format!("in {gone}/Movies/Raw")
+        );
+        assert_eq!(find("c")["cwd"], h.to_string());
         // A second open finds nothing left to move.
-        assert_eq!(
-            with_store(&dir, |s| rehome(&s.conn, Path::new(&*home))).unwrap(),
-            0
-        );
+        assert_eq!(with_store(&dir, |s| rehome(&s.conn, &home)).unwrap(), 0);
     }
 
     #[test]
