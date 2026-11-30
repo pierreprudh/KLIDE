@@ -57,6 +57,11 @@ must pass before merge; physical-machine acceptance remains separate.
   verify active-upgrade refusal and host sleep/reboot behavior. Real Linux
   `klide-box` acceptance remains open too.
 - [ ] Add native Windows ARM64 and Linux ARM64 helper builds after acceptance.
+- [ ] Accept remote folder browsing/creation and repository-only GitHub access
+  on the real Mac mini: disconnect the earlier personal login, register the
+  repo deploy key, clone into an empty selected folder, verify repo-local
+  author identity and key permissions, and check unrelated repo/global config.
+  Native tests cover isolation/key generation; browser fixtures cover setup.
 
 ## Conductor follow-up — product and business line, 2026-11-05
 

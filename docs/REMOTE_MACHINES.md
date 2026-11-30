@@ -38,12 +38,23 @@ in `CONTEXT.md`.
    A Mac destination with the same processor can use this app's own executable
    after checking its exact version, protocol and source identity. Other
    targets download a checksum-verified helper from `host-<commit>` releases.
-   No GitHub CLI is needed on the Mac. Advanced setup accepts a matching
+   No GitHub CLI is needed on the Mac for helper installation. Advanced setup accepts a matching
    downloaded binary. The helper checks the exact package/protocol/source
    signature and refuses to replace a host with active work.
 4. Sign in to Claude Code on the destination and choose or clone its Git
-   checkout. Logins remain on that machine. Local unsaved files are not
+   checkout. Claude login remains on that machine. Local unsaved files are not
    automatically copied. Settings › Machines manages saved machines.
+   **Browse folders** opens the destination's folders over SSH, with Home,
+   Up and New folder. Choose an existing checkout or an empty clone destination.
+   For private GitHub repos, **Repository access** registers a deploy key using
+   this Mac's GitHub account (repository admin access required). Personal
+   GitHub credentials are not copied or signed in on the remote machine.
+   Read-only access is the default; pushing requires an explicit choice.
+   Disconnect any earlier personal `gh` login using the named account action
+   in that step. Git author identity and the SSH command are saved with
+   `git config --local` in the chosen checkout. Other people sharing that OS
+   account can use the repo key, but it grants no access to other repositories
+   or personal GitHub API operations. Public repositories can clone anonymously.
 5. Select the machine above the Focus composer and launch a Claude Code
    task. Quit Klide or turn off the Mac, leaving the remote machine on.
    Reopen the conversation to replay missed output and resume live
