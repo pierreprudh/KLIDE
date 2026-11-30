@@ -4578,9 +4578,10 @@ mod tests {
         let content = "<|tool_call_start|>\n<function=read_file>\n<parameter=path>\nsrc<|tool_call_end|>";
         let (calls, cleaned) = recover_text_tool_calls(content);
         assert!(calls.is_empty());
-        // The complete-but-garbage wrapper block is stripped, as with an
-        // unparseable pythonic body.
-        assert_eq!(cleaned, "");
+        // No call is invented from the pieces, and since nothing was
+        // recovered the fallbacks hand back the original text verbatim —
+        // the same contract as an unparseable pythonic body.
+        assert_eq!(cleaned, content);
     }
 
     #[test]

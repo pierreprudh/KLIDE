@@ -1,3 +1,5 @@
+import { listen as tauriListen, type EventCallback, type EventName, type Options } from "@tauri-apps/api/event";
+
 export type Unlisten = () => void;
 
 /** Own asynchronous event registrations for one React effect lifetime.
@@ -25,4 +27,19 @@ export function createListenerScope() {
   }
 
   return { add, dispose };
+}
+
+/** `listen` from `@tauri-apps/api/event`, with an unlisten that is safe to call
+ * twice. Tauri's own unlisten throws `undefined is not an object (evaluating
+ * 'listeners[eventId].handlerId')` on a second call — its webview-side entry
+ * is already gone — and, being async, that surfaces as an unhandled rejection
+ * toast. Every renderer listener goes through here. */
+export async function listen<T>(event: EventName, handler: EventCallback<T>, options?: Options): Promise<Unlisten> {
+  const unlisten = await tauriListen<T>(event, handler, options);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    void Promise.resolve().then(unlisten).catch(() => {});
+  };
 }

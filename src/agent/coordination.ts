@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { listen, type Unlisten as UnlistenFn } from "../tauriEvents";
 
 /**
  * Frontend mirror of the Rust-owned coordination journal. The UI reads this

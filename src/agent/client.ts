@@ -1,6 +1,6 @@
 import { conversationMachine } from "../conversationMachines";
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "../tauriEvents";
 import type { LiveWorkerUsage } from "./capacityPlanner";
 import type {
   AgentEvent,

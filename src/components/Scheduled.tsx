@@ -1,9 +1,8 @@
 import { createPortal } from "react-dom";
 import { MissionViewTabs } from "./missionControl/MissionViewTabs";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
-import { createListenerScope } from "../tauriEvents";
+import { createListenerScope, listen } from "../tauriEvents";
 import { createSchedule, updateSchedule, listSchedules, scheduleAction, scheduleHistory, localScheduleTime, mergeScheduleRows, scheduleServiceStatus, enableScheduleService, type ScheduleService, type Schedule, type ScheduledRun } from "../agent/schedules";
 import { stopAgentRun } from "../agent/client";
 import { isAutoProvider, providerName } from "../agent/providers";
