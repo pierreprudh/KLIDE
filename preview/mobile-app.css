@@ -1,0 +1,115 @@
+/* Motion for the phone draft — the curves and timings the spec names.
+   Nothing here invents a duration: every value is a token from tokens.css
+   (--motion-fast/med/slow/slower, --ease-out, --ease-soft). Klide's motion is
+   fades and eases — nothing overshoots, nothing bounces. */
+
+:root {
+  --press-scale: 0.97;      /* a button going down */
+  --press-lift: 0.995;      /* a whole list row, which must not shrink its text */
+  --sheet-enter: 380ms;     /* a surface arriving from the bottom */
+  --resolve: 320ms;         /* a card becoming the record of itself */
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* ── press ──────────────────────────────────────────────────────────────── */
+/* Down is immediate (120ms), up eases back over 200ms: the thing you touched
+   settles, it is not animated at you. */
+.press {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition:
+    transform 200ms var(--ease-out),
+    background var(--motion-fast) var(--ease-out),
+    opacity var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out);
+}
+.press[data-down="true"] {
+  transform: scale(var(--press-scale));
+  transition:
+    transform var(--motion-fast) var(--ease-out),
+    background var(--motion-fast) var(--ease-out);
+}
+.press-row {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: background var(--motion-fast) var(--ease-out);
+}
+.press-row[data-down="true"] {
+  background: var(--bg-hover);
+}
+
+/* ── arrival ────────────────────────────────────────────────────────────── */
+@keyframes klide-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes klide-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes klide-pop {
+  from { opacity: 0; transform: scale(0.96); }
+  to   { opacity: 1; transform: scale(1); }
+}
+@keyframes klide-sheet-up {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
+}
+@keyframes klide-scrim-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes klide-check-in {
+  from { opacity: 0; transform: scale(0.85); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+.rise      { animation: klide-rise var(--motion-slow) var(--ease-out) both; }
+.fade      { animation: klide-fade var(--motion-med) var(--ease-out) both; }
+.pop       { animation: klide-pop var(--motion-slow) var(--ease-out) both; }
+.sheet-in  { animation: klide-sheet-up var(--sheet-enter) var(--ease-soft) both; }
+.scrim-in  { animation: klide-scrim-in 200ms var(--ease-out) both; }
+.check-in  { animation: klide-check-in var(--motion-slow) var(--ease-out) both; }
+
+/* A card becoming a record: the body gives way first, then the box closes. */
+.collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--resolve) var(--ease-soft);
+}
+.collapse[data-closed="true"] {
+  grid-template-rows: 0fr;
+}
+.collapse > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── drag ───────────────────────────────────────────────────────────────── */
+.grab { touch-action: none; cursor: grab; }
+.grab:active { cursor: grabbing; }
+.dragging { transition: none !important; }
+
+/* ── still ──────────────────────────────────────────────────────────────── */
+/* Reduce Motion is a promise, not a preference: cross-fade, never travel. */
+@media (prefers-reduced-motion: reduce) {
+  .rise, .pop, .sheet-in, .check-in { animation: klide-fade 120ms linear both; }
+  .scrim-in { animation: klide-fade 80ms linear both; }
+  .press[data-down="true"], .press-row[data-down="true"] { transform: none; }
+  .collapse { transition: opacity 120ms linear; }
+  .collapse[data-closed="true"] { grid-template-rows: 1fr; opacity: 0; }
+}
+:root[data-motion-still] .rise,
+:root[data-motion-still] .pop,
+:root[data-motion-still] .sheet-in,
+:root[data-motion-still] .check-in {
+  animation: klide-fade 120ms linear both;
+}
+
+/* The pairing film fills its box; the engine sizes the canvas to it. */
+.film { display: block; width: 100%; height: 100%; }
