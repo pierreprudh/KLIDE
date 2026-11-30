@@ -405,7 +405,7 @@ export function FocusMode({
             branch={branch}
             onPingGit={() => setGitPing((n) => n + 1)}
             // Four: `.klide-focus-card-grid` is a four-column grid that the
-            // starter set fills, so three resume cards left a hole in the row.
+            // last row fills — three resume cards left a hole in the row.
             recent={projectConvos.slice(0, 4)}
             onOpenConversation={openHistoryConversation}
             onSubmit={onSubmit}
@@ -2345,44 +2345,27 @@ function FocusHome({
           {projectName ? `What should we build in ${projectName}?` : "What should we build?"}
         </h1>
 
-        <div className="klide-focus-rise klide-focus-card-area" data-beat="1">
-          <div className="klide-focus-card-label">
-            {recent.length > 0 ? "Continue where you left off" : "Start with a direction"}
+        {/* Only what this project has actually used. A fresh project gets the
+            question and the composer, not canned directions. */}
+        {recent.length > 0 && (
+          <div className="klide-focus-rise klide-focus-card-area" data-beat="1">
+            <div className="klide-focus-card-label">Continue where you left off</div>
+            <div className="klide-focus-card-grid">
+              {recent.map((c, index) => (
+                <HomeCard
+                  key={c.id}
+                  title={c.title || "Untitled conversation"}
+                  sub={relativeTime(c.updatedAt)}
+                  kind="resume"
+                  model={c.model}
+                  provider={c.provider}
+                  index={index}
+                  onClick={() => onOpenConversation(c)}
+                />
+              ))}
+            </div>
           </div>
-          <div className="klide-focus-card-grid">
-            {(recent.length > 0
-              ? recent.map((c) => ({
-                  key: c.id,
-                  title: c.title || "Untitled conversation",
-                  sub: relativeTime(c.updatedAt),
-                  kind: "resume" as StarterKind,
-                  model: c.model,
-                  provider: c.provider,
-                  onClick: () => onOpenConversation(c),
-                }))
-              : STARTERS.map((s) => ({
-                  key: s.title,
-                  title: s.title,
-                  sub: s.sub,
-                  kind: s.kind,
-                  model: undefined,
-                  provider: undefined,
-                  onClick: () => onSubmit(s.prompt, []),
-                }))
-            ).map((card, index) => (
-              <HomeCard
-                key={card.key}
-                title={card.title}
-                sub={card.sub}
-                kind={card.kind}
-                model={card.model}
-                provider={card.provider}
-                index={index}
-                onClick={card.onClick}
-              />
-            ))}
-          </div>
-        </div>
+        )}
       </section>
 
       <FocusComposer
