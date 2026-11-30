@@ -13,7 +13,7 @@ use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::Manager;
@@ -190,17 +190,26 @@ fn rehome(conn: &Connection, home: &Path) -> Result<usize, String> {
     if home.is_empty() {
         return Ok(0);
     }
+    // Decoded here, not with JSON1 in SQL: a row that no longer parses is
+    // skipped, as `load` skips it, instead of failing the whole store.
     let rows: Vec<(String, String)> = {
         let mut stmt = conn
-            .prepare(
-                "SELECT id, json_extract(metadata, '$.cwd') FROM conversations
-                 WHERE json_type(metadata, '$.cwd') = 'text'",
-            )
+            .prepare("SELECT id, metadata FROM conversations")
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
             .map_err(|e| e.to_string())?;
-        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, json) = row.map_err(|e| e.to_string())?;
+            let cwd = serde_json::from_str::<Value>(&json)
+                .ok()
+                .and_then(|v| v.get("cwd").and_then(Value::as_str).map(str::to_string));
+            if let Some(cwd) = cwd {
+                out.push((id, cwd));
+            }
+        }
+        out
     };
     let mut moved = 0;
     for (id, cwd) in &rows {
@@ -250,9 +259,16 @@ fn with_store<T>(dir: &Path, f: impl FnOnce(&mut Store) -> Result<T, String>) ->
         let (conn, unimported) = open(dir)?;
         // A home that moved is healed before the first load reads a path.
         if let Some(home) = crate::cli::home_dir_path() {
-            let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-            rehome(&tx, &home)?;
-            tx.commit().map_err(|e| e.to_string())?;
+            // Best effort: a failed move leaves paths as they were, never the store closed.
+            let moved = conn
+                .unchecked_transaction()
+                .map_err(|e| e.to_string())
+                .and_then(|tx| {
+                    rehome(&tx, &home).and_then(|_| tx.commit().map_err(|e| e.to_string()))
+                });
+            if let Err(error) = moved {
+                eprintln!("Conversation home move skipped: {error}");
+            }
         }
         stores.insert(dir.to_path_buf(), Store { conn, unimported });
     }
@@ -616,6 +632,35 @@ mod tests {
         assert_eq!(find("c")["cwd"], h.to_string());
         // A second open finds nothing left to move.
         assert_eq!(with_store(&dir, |s| rehome(&s.conn, &home)).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_corrupt_row_never_stops_a_home_move_or_the_store() {
+        let dir = temp("rehome-corrupt");
+        let home = temp("rehome-corrupt-home");
+        std::fs::create_dir_all(home.join("p")).unwrap();
+        let gone = "/Users/klide-test-gone-corrupt";
+        write(
+            &dir,
+            &[ConversationRecord {
+                id: "a".into(),
+                json: format!(r#"{{"id":"a","updatedAt":1,"cwd":"{gone}/p","msgs":[]}}"#),
+            }],
+            &[],
+        )
+        .unwrap();
+        with_store(&dir, |s| {
+            s.conn
+                .execute(
+                    "INSERT INTO conversations (id, updated_at, metadata) VALUES ('bad', 0, '[')",
+                    [],
+                )
+                .map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert_eq!(with_store(&dir, |s| rehome(&s.conn, &home)).unwrap(), 1);
+        let loaded = load(&dir).unwrap();
+        assert_eq!(loaded.skipped, 1);
     }
 
     #[test]
