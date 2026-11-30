@@ -4,6 +4,11 @@ import type { MachineStatus } from "../../ipc/machines";
 const ready: MachineStatus = { id: "dev", label: "Dev", sshHost: "dev", ready: true, caption: "Ready", checkout: "~/code/app", facts: [], setup: { connection: "connected", host: "ready", claude: "ready", project: "ready" } };
 function status(changes: Partial<MachineStatus["setup"]>): MachineStatus { return { ...ready, ready: false, setup: { ...ready.setup, ...changes } }; }
 describe("guided SSH setup", () => {
+  it("accepts a Vibe-only machine without installing Claude Code", () => {
+    const vibe: MachineStatus = { ...ready, setup: { ...ready.setup, claude: "missing", credentials: "ready", agents: [{ id: "vibe", version: "3.1.5", signedIn: true }] } };
+    expect(machineSetupStep(vibe, true)).toBe("ready");
+    expect(machineSetupStep({ ...vibe, ready: false, setup: { ...vibe.setup, credentials: "needsLogin" } }, true)).toBe("signIn");
+  });
   it("lets ready machines revisit setup while gating unverified prerequisites", () => {
     for (const step of ["connection", "software", "signIn", "project", "ready"] as const) expect(canVisitMachineSetupStep(step, ready, true)).toBe(true);
     expect(canVisitMachineSetupStep("software", status({ connection: "offline" }), true)).toBe(false);

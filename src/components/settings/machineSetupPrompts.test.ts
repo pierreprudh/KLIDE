@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
 import { plainSetupOutput, setupPrompt, setupSignIn } from "./machineSetupPrompts";
 
 describe("graphical machine setup prompts", () => {
+  it("offers a complete Mistral sign-in link for Vibe setup only", () => {
+    const url = "https://console.mistral.ai/codestral/cli/authenticate?process_id=test&complete_token=example";
+    expect(setupSignIn(`${url}\n`, "signInVibe").url).toBe(url);
+    expect(setupSignIn(url, "signInVibe").url).toBeNull();
+    for (const invalid of [url.replace("console.mistral.ai", "console.mistral.ai.evil.test"), "https://console.mistral.ai/docs", "https://user:secret@console.mistral.ai/auth"]) {
+      expect(setupSignIn(`${invalid}\n`, "signInVibe").url).toBeNull();
+    }
+    expect(setupSignIn(`${url}\n`, "prepare").url).toBeNull();
+  });
   it("recognizes GitHub's confirmation with terminal cursor-save controls", () => {
     const question = "? Authenticate Git with your GitHub credentials? (Y/n) ";
     const output = `! Read more at https://gh.io/gh-expiring-tokens\r\n${question}\x1b7`;

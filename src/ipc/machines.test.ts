@@ -33,6 +33,7 @@ describe("machine configuration updates", () => {
     expect(isRemoteProvider("openrouter")).toBe(true);
     expect(isRemoteProvider("ollama")).toBe(false);
     expect(isRemoteProvider("codex")).toBe(true);
+    expect(isRemoteProvider("vibe")).toBe(true);
     expect(isRemoteProvider("amp")).toBe(false);
     expect(isRemoteProvider("azure")).toBe(false);
     expect(isRemoteProvider("google-vertex")).toBe(false);

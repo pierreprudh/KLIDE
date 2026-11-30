@@ -134,7 +134,7 @@ _Avoid_: box, host (that is the Run host, a process), environment
 **Remote machine**:
 A computer Klide reaches over SSH — a rented server (VPS), Mac or spare
 PC — with its own Machine logins and Remote checkout, which can stay on when
-this Mac sleeps. New Claude Code Conversations use a native SSH transport to
+this Mac sleeps. New Claude Code, Codex, OpenCode and Vibe Conversations use a native SSH transport to
 `klide ptyd`, selected through Where it runs and configured in Settings → Machines.
 The remote Run host persists events for replay and resumed streaming, owns
 execution and supplies remote changes. Existing tmux Conversations retain their

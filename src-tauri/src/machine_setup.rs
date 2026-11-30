@@ -60,6 +60,26 @@ pub enum SetupAction {
     SignInCodex,
     InstallOpencode,
     SignInOpencode,
+    InstallVibe,
+    SignInVibe,
+}
+
+const INSTALL_VIBE: &str = r#"installer=$(mktemp)
+trap 'rm -f "$installer"' EXIT HUP INT TERM
+curl --fail --silent --show-error --location https://mistral.ai/vibe/install.sh -o "$installer"
+bash "$installer"
+vibe --version
+printf '\nVibe installed. Sign in next.\n'"#;
+
+/// The uv install owns its Python and auth libraries. The sign-in helper
+/// displays the browser URL instead of opening a browser on the SSH machine.
+pub(crate) fn vibe_login_script(status: bool) -> String {
+    format!(
+        "vibe_python=\"$(uv tool dir 2>/dev/null)/mistral-vibe/bin/python\"\nif [ ! -x \"$vibe_python\" ]; then {} ; fi\n\"$vibe_python\" - {} <<'KLIDE_VIBE_LOGIN'\n{}\nKLIDE_VIBE_LOGIN\n",
+        if status { "exit 0" } else { "echo 'Reinstall Vibe using Install before signing in.' >&2; exit 1" },
+        if status { "--status" } else { "" },
+        include_str!("../../scripts/remote-host/vibe-login.py")
+    )
 }
 
 /// Codex's own release binary for this machine — no Node, no sudo — into
@@ -107,6 +127,8 @@ fn script(
         SetupAction::SignInCodex => "exec codex login --device-auth".into(),
         SetupAction::InstallOpencode => INSTALL_OPENCODE.into(),
         SetupAction::SignInOpencode => "exec opencode auth login".into(),
+        SetupAction::InstallVibe => INSTALL_VIBE.into(),
+        SetupAction::SignInVibe => vibe_login_script(false),
         SetupAction::GitHub => return Err("Open a project and connect repository-only access in the GitHub step. Personal GitHub login is not stored on remote machines.".into()),
         SetupAction::Clone => {
             let root = root.ok_or("Open a local project before cloning it remotely")?;
@@ -138,8 +160,8 @@ fn windows_script(
         SetupAction::Prepare => include_str!("../../scripts/remote-host/prepare-machine.ps1").into(),
         SetupAction::SignIn => "& claude auth login; exit $LASTEXITCODE".into(),
         SetupAction::ProtectKeys => return Err("Key sync is available on Linux and macOS machines".into()),
-        SetupAction::InstallCodex | SetupAction::SignInCodex | SetupAction::InstallOpencode | SetupAction::SignInOpencode =>
-            return Err("Codex and OpenCode run on Linux and macOS machines for now".into()),
+        SetupAction::InstallCodex | SetupAction::SignInCodex | SetupAction::InstallOpencode | SetupAction::SignInOpencode | SetupAction::InstallVibe | SetupAction::SignInVibe =>
+            return Err("Codex, OpenCode and Vibe run on Linux and macOS machines for now".into()),
         SetupAction::GitHub => return Err("Open a project and connect repository-only access in the GitHub step. Personal GitHub login is not stored on remote machines.".into()),
         SetupAction::Clone => {
             let root=root.ok_or("Open a local project before cloning it remotely")?;

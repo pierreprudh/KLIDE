@@ -33,7 +33,7 @@ pub const REMOTE_PROVIDER: &str = "claude-code";
 /// The CLI agents a Remote machine runs, each installed and signed in there
 /// (Settings → Machines → Credentials) or routed to a synced API key. Claude
 /// Code first: it is the default. Every one runs inside the host's secret wall.
-pub const REMOTE_AGENTS: &[&str] = &["claude-code", "codex", "opencode"];
+pub const REMOTE_AGENTS: &[&str] = &["claude-code", "codex", "opencode", "vibe"];
 
 pub fn is_remote_agent(id: &str) -> bool { REMOTE_AGENTS.contains(&id) }
 
@@ -336,11 +336,15 @@ fn probe_script(checkout: Option<&str>) -> String {
          echo opencode=$(opencode --version 2>/dev/null | head -n1);
          oc_auth="${XDG_DATA_HOME:-$HOME/.local/share}/opencode/auth.json";
          if [ -s "$oc_auth" ] && grep -q '"type"' "$oc_auth"; then echo opencodeLogin=true; fi;
+         echo vibe=$(vibe --version 2>/dev/null | head -n1);
          echo ghVersion=$(gh --version 2>/dev/null | head -n1);
          if gh_status=$(gh auth status 2>&1); then
            gh_account=$(printf '%s' "$gh_status" | grep -o 'account [^ ]*' | head -n1 | cut -d' ' -f2);
            echo gh=${gh_account:-authenticated};
          fi; "#);
+    s.push_str("\n(\n");
+    s.push_str(&crate::machine_setup::vibe_login_script(true));
+    s.push_str(") 2>/dev/null\n");
     if let Some(path) = checkout {
         let word = remote_path_word(path);
         s.push_str(&format!(
@@ -449,8 +453,9 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
     // A host older than `remote-api` runs only Claude Code on its login, so
     // keys authorized for it would be unusable until it is updated.
     let api_host = got("hostApi").is_some_and(|value| value.split_whitespace().any(|v| v == crate::machine_inference::API_CAPABILITY));
-    status.setup.host = match got("host") { Some(version) if crate::pty_wire::remote_host_identity_compatible(version) && (status.setup.api_keys.is_empty() || api_host) => "ready", Some(_) => "outdated", None => "missing" }.into();
-    status.setup.agents = [("claude-code", "claude", got("login") == Some("true")), ("codex", "codex", got("codexLogin") == Some("true")), ("opencode", "opencode", got("opencodeLogin") == Some("true"))]
+    let vibe_host = got("hostApi").is_some_and(|value| value.split_whitespace().any(|v| v == crate::machine_inference::VIBE_CAPABILITY));
+    status.setup.host = match got("host") { Some(version) if crate::pty_wire::remote_host_identity_compatible(version) && (status.setup.api_keys.is_empty() || api_host) && (got("vibe").is_none() || vibe_host) => "ready", Some(_) => "outdated", None => "missing" }.into();
+    status.setup.agents = [("claude-code", "claude", got("login") == Some("true")), ("codex", "codex", got("codexLogin") == Some("true")), ("opencode", "opencode", got("opencodeLogin") == Some("true")), ("vibe", "vibe", got("vibeLogin") == Some("true"))]
         .into_iter().map(|(id, key, signed_in)| AgentFact { id: id.into(), version: got(key).map(String::from), signed_in: got(key).is_some() && signed_in }).collect();
     status.setup.claude = match (got("claude"), got("login")) { (Some(_), Some("true")) => "ready", (Some(_), _) => "needsLogin", _ => "missing" }.into();
     let any_agent = status.setup.agents.iter().any(|agent| agent.signed_in);
@@ -489,6 +494,8 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         // An API key is enough for Kit, and for Claude Code routed to it.
         (None, _) if !keys.is_empty() => status.facts.push(fact("Claude Code", "not installed · Kit runs on the API keys", "quiet", None)),
         (Some(v), _) if !keys.is_empty() => status.facts.push(fact("Claude Code", format!("{v} · not logged in · runs on the API keys"), "quiet", Some(format!("ssh -t {} claude", machine.ssh_host)))),
+        (None, _) if any_agent => status.facts.push(fact("Claude Code", "Not installed · another agent is signed in", "quiet", None)),
+        (Some(v), _) if any_agent => status.facts.push(fact("Claude Code", format!("{v} · another agent is signed in"), "quiet", None)),
         (None, _) => {
             problems.push("Claude Code missing");
             status.facts.push(fact("Claude Code", "not installed", "bad", None));

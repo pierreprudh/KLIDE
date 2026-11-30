@@ -18,6 +18,7 @@ const AGENT_ACTIONS: Partial<Record<DelegateId, { install: MachineSetupAction | 
   "claude-code": { install: "prepare", signIn: "signIn" },
   codex: { install: "installCodex", signIn: "signInCodex" },
   opencode: { install: "installOpencode", signIn: "signInOpencode" },
+  vibe: { install: "installVibe", signIn: "signInVibe" },
 };
 
 export function MachineCredentials({ machine, status, disabled, onAction, onCheck }: {

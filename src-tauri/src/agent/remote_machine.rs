@@ -222,11 +222,13 @@ pub(super) async fn start(
         request.delegate_session = None; request.command_allowlist.clear();
         if cancel.is_cancelled() { return Err("Cancelled before the remote task started".into()); }
         let kit = !crate::machines::is_remote_agent(&request.provider);
+        let vibe = request.provider == "vibe";
         let from = match query(&binding, &Request::RemoteStart { request: Box::new(request), checkout: binding.checkout.clone() }) {
             Ok(Response::ChatStarted { from_seq }) => from_seq,
             Ok(_) => return Err("Unexpected remote start response".into()),
             // A host from before `remote-api` refuses anything but Claude Code.
             Err(error) if kit && error.contains("standalone Claude Code conversations only") => return Err("Update the Run host in Settings → Machines to run Kit on this machine".into()),
+            Err(error) if vibe && error.contains("Remote tasks support") => return Err("Update the Run host in Settings → Machines to run Vibe on this machine".into()),
             Err(error) => return Err(format!("Could not confirm remote task start: {error}. Reopen this conversation to check before retrying.")),
         };
         ensure_watch(app, id.clone(), binding, Some(channel), Some(reader), from)?;
@@ -415,7 +417,7 @@ fn validate_request(request: &StartRunRequest) -> Result<(), String> {
         && request.mission_task_id.is_none()
         && request.side_question_of.is_none();
     if !standalone || remote_api(request)?.is_none() && !crate::machines::is_remote_agent(&request.provider) {
-        return Err("Remote tasks support standalone conversations with Claude Code, Codex, OpenCode, or Kit on an API".into());
+        return Err("Remote tasks support standalone conversations with Claude Code, Codex, OpenCode, Vibe, or Kit on an API".into());
     }
     if let Some(provider) = remote_api(request)? {
         if !crate::machine_inference::remote_api_provider(&provider) {
@@ -942,5 +944,16 @@ mod tests {
             request.model = r#"harness-source:{"provider":"deepseek","model":"deepseek-chat"}"#.into();
             assert_eq!(remote_api(&request).unwrap().as_deref(), Some("deepseek"), "{provider} routed to a synced key");
         }
+    }
+
+    #[test]
+    fn vibe_runs_remotely_on_the_machine_login() {
+        let mut request: StartRunRequest = serde_json::from_value(serde_json::json!({
+            "runId": "vibe-convo", "workspaceRoot": "/project", "mode": "goal", "provider": "vibe", "model": "default", "initialText": "work", "context": null, "systemPrompt": null
+        })).unwrap();
+        assert!(validate_request(&request).is_ok());
+        assert_eq!(remote_api(&request).unwrap(), None);
+        request.parent_id = Some("parent".into());
+        assert!(validate_request(&request).is_err());
     }
 }
