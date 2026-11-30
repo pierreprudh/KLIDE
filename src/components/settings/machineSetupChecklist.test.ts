@@ -3,6 +3,12 @@ import type { MachineStatus } from "../../ipc/machines";
 import { machineSetupChecklist } from "./machineChecklistState";
 const ready: MachineStatus = { id: "mini", label: "Mini", sshHost: "mini", ready: true, facts: [], caption: "Ready", checkout: "~/code/app", setup: { connection: "connected", host: "ready", claude: "ready", github: "needsLogin", project: "ready" } };
 describe("live setup checklist", () => {
+  it("names Vibe credentials and tracks their sign-in action", () => {
+    const vibe: MachineStatus = { ...ready, setup: { ...ready.setup, claude: "missing", credentials: "ready", agents: [{ id: "vibe", version: "3.1.5", signedIn: true }] } };
+    expect(machineSetupChecklist(vibe, true, null).find((row) => row.step === "signIn")).toMatchObject({ caption: "Vibe · signed in", state: "done" });
+    const unsigned = { ...vibe, ready: false, setup: { ...vibe.setup, credentials: "needsLogin" as const, agents: [{ id: "vibe", version: "3.1.5", signedIn: false }] } };
+    expect(machineSetupChecklist(unsigned, true, "signInVibe").find((row) => row.step === "signIn")?.state).toBe("active");
+  });
   it("shows validated components and distinguishes GitHub installation from sign-in", () => {
     const rows = machineSetupChecklist(ready, true, null);
     expect(rows.find((row) => row.step === "signIn")).toMatchObject({ caption: "Claude · signed in", state: "done" });

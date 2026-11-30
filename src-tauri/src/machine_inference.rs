@@ -10,6 +10,8 @@ pub const API_CAPABILITY: &str = "remote-api";
 /// A host that takes the Mac's whole key set (`ptyd sync-keys`) behind the
 /// secret wall (`secret_wall.rs`).
 pub const SYNC_CAPABILITY: &str = "key-sync";
+/// A host that admits Vibe conversations on the machine's own login.
+pub const VIBE_CAPABILITY: &str = "remote-vibe";
 pub const KEY_PATH: &str = "~/.klide/remote-api/openrouter/api-key";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

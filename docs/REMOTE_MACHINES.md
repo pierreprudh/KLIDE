@@ -592,3 +592,49 @@ were preserved. The actual setup probe also found the API capability and key
 ready while using that empty Claude test profile. Physical Mac closure was
 not repeated in this acceptance. Evidence is recorded locally in
 `artifacts/remote-setup-20261127/openrouter-no-signin-report.json`.
+
+### Vibe setup and live acceptance — 2026-11-30
+
+In the app, open **Settings → Machines → the machine → Credentials**. The
+Vibe row offers **Install**, then **Sign in**. Installation uses Mistral's
+official installer in the machine's user account. Sign-in displays an
+**Open sign-in page** button on this Mac; the machine owns the PKCE attempt,
+polls for completion and stores its own credential through Vibe's credential
+client. A new check updates the row to **signed in**. A machine with Vibe as
+its only agent can finish setup without installing Claude Code.
+
+Start a **new task**, select the machine under **Where it runs**, choose
+**Vibe** and a model, then send the task. The conversation runs in a remote
+worktree and exposes its changes through **View changes**. Vibe's permission
+menu controls its own approval policy; the bounded coding acceptance used
+**Auto approve** in a disposable fixture. Its current adapter streams prose
+and the result, without live tool cards. Remote Missions remain unsupported.
+
+The setup helper (`scripts/remote-host/vibe-login.py`) runs with the official
+uv install's Python. The native Vibe 3.1.5 wizard repeatedly failed to poll
+on this VPS. The helper uses Vibe's installed browser-authentication client,
+with six bounded attempts for rate-limited polling GETs. Creation and exchange
+POSTs are never replayed. It never prints the credential. On this headless
+machine, Vibe's supported `.env` fallback was stored with mode 600. An older
+Run host without `remote-vibe` is shown as needing an update.
+
+Verified on `klide-vps`, with Vibe 3.1.5:
+
+- Tailscale established a direct path; subsequent SSH authentication and
+  independent requests succeeded. SSH and Tailscale start at boot, and the
+  worker's user services have linger enabled. Public SSH remains firewalled.
+- A real model returned `VIBE_READY` after the machine saved its credential.
+- A detached coding run fixed a fixture, passed both Python unit tests, slept,
+  then issued a separate completion tool call after SSH disconnected.
+- Native Run `vibe-native-20261130-a` repeated the coding test through the
+  actual remote host. Reconnect recovered `done` and the function/marker diff;
+  the fixture tests were unchanged.
+- The locally signed app bundle passed the boot/embedded-frontend smoke
+  check. Its real Credentials screen showed **Vibe · signed in · 3.1.5**.
+  A new conversation selected `klide-vps`, Vibe, and `zai-glm-5-3`, and
+  returned exactly `VIBE_UI_READY`.
+
+Physical Mac sleep and VPS reboot were not exercised. The remote product
+checkout was fast-forwarded from a clean main branch to `b3e1f5d2`; the local
+working checkout's uncommitted changes were preserved. Machine-specific
+evidence is kept locally in `artifacts/remote-setup-20261130/`.

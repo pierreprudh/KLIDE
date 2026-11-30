@@ -60,7 +60,7 @@ export const REMOTE_PROVIDER = "claude-code";
 
 /** The CLI agents a Remote machine runs, in catalog order (Rust
  *  `machines::REMOTE_AGENTS`; `machines.test.ts` pins the two together). */
-const REMOTE_AGENT_SET: ReadonlySet<DelegateId> = new Set<DelegateId>(["claude-code", "opencode", "codex"]);
+const REMOTE_AGENT_SET: ReadonlySet<DelegateId> = new Set<DelegateId>(["claude-code", "opencode", "codex", "vibe"]);
 export const REMOTE_AGENTS: readonly DelegateId[] = DELEGATE_IDS.filter((id) => REMOTE_AGENT_SET.has(id));
 
 /** What a conversation on a Remote machine may run: one of its CLI agents, or
@@ -112,6 +112,7 @@ export async function machineRemove(id: string): Promise<Machine[]> {
 }
 
 export type MachineSetupAction = "connect" | "authorize" | "prepare" | "signIn" | "gitHub" | "clone" | "protectKeys"
+  | "installVibe" | "signInVibe"
   | "installCodex" | "signInCodex" | "installOpencode" | "signInOpencode";
 
 export type RemoteDirectories = { path: string; parent: string | null; entries: { name: string; path: string }[]; truncated: boolean };
