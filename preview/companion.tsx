@@ -148,7 +148,7 @@ function Conversation() {
           <TerminalIcon size={14} /> Commands still ask here first. Full auto stays on the Mac.
         </div>
       </div>
-      <Composer placeholder="Reply, or tell Kit what to change…" model={STARRED[0]} />
+      <Composer placeholder="Reply to Kit…" model={STARRED[0]} />
     </>
   );
 }
@@ -164,7 +164,7 @@ function Composer({ placeholder, model }: { placeholder: string; model: Model })
   return (
     <div style={{ padding: "10px 14px 30px", borderTop: "1px solid var(--border)" }}>
       <div style={{ border: "1px solid var(--border-strong)", borderRadius: 14, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 }}>
-        <span style={{ flex: 1, fontSize: 15, color: text.dim }}>{placeholder}</span>
+        <span style={{ flex: 1, minWidth: 0, fontSize: 15, color: text.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{placeholder}</span>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: text.muted }}>
           <ProviderModelMark provider={model.provider} model={model.model} size={18} />{model.name}
         </span>
