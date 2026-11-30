@@ -31,8 +31,7 @@
 /* Grows out of "View changes": the panel starts as the trigger's own box,
    laid over it, and opens into its card above it — one shape, one curve.
    The clip is dropped when the opening ends (fill: backwards), so the card's
-   shadow and corners are its own again. Closing runs the same path back,
-   content first. */
+   shadow and corners are its own again. Closing runs the same path back, content first. */
 @keyframes klide-remote-morph {
   from { clip-path: inset(calc(100% - var(--from-h)) var(--from-r) 0 var(--from-l) round 8px); transform: translateY(var(--from-y)); }
   to { clip-path: inset(0 0 0 0 round 16px); transform: translateY(0); }
@@ -40,8 +39,15 @@
 @keyframes klide-remote-content { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .klide-remote-changes-panel { will-change: clip-path, transform; animation: klide-remote-morph 340ms cubic-bezier(.32, .72, 0, 1) backwards; }
 .klide-remote-changes-panel > * { animation: klide-remote-content 220ms cubic-bezier(.2, .8, .2, 1) 110ms backwards; }
-.klide-remote-changes-panel[data-leaving] { animation: klide-remote-morph 260ms cubic-bezier(.4, 0, .2, 1) 40ms reverse forwards; pointer-events: none; }
-.klide-remote-changes-panel[data-leaving] > * { animation: klide-remote-content 110ms ease-in reverse forwards; }
+/* Closing has its own keyframes: WebKit does not restart an animation whose
+   name is unchanged, so reversing the opening one snapped to its end. */
+@keyframes klide-remote-morph-out {
+  from { clip-path: inset(0 0 0 0 round 16px); transform: translateY(0); }
+  to { clip-path: inset(calc(100% - var(--from-h)) var(--from-r) 0 var(--from-l) round 8px); transform: translateY(var(--from-y)); }
+}
+@keyframes klide-remote-content-out { from { opacity: 1; } to { opacity: 0; } }
+.klide-remote-changes-panel[data-leaving] { animation: klide-remote-morph-out 260ms cubic-bezier(.4, 0, .2, 1) forwards; pointer-events: none; }
+.klide-remote-changes-panel[data-leaving] > * { animation: klide-remote-content-out 120ms ease-out forwards; }
 @media (prefers-reduced-motion: reduce) {
   .klide-remote-changes-panel, .klide-remote-changes-panel > * { animation: none !important; }
 }

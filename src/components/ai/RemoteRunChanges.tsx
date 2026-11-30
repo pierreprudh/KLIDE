@@ -18,7 +18,7 @@ export function RemoteRunChanges({ runId, machineId, connectionError }: { runId?
   const [position, setPosition] = useState({ left: 16, bottom: 50, width: 640 });
   // Where the trigger sits inside the panel — the panel grows out of it.
   const [origin, setOrigin] = useState({ left: 0, right: 0, height: 28 });
-  const presence = usePresence(open, 320);
+  const presence = usePresence(open, 280);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const request = useRef(0);
