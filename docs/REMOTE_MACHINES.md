@@ -467,8 +467,9 @@ For the open Workspace, choose an existing remote checkout path or save a
 new destination and clone the local project's origin. Other Workspace mappings
 are preserved. Private repositories use remote credentials, with an optional
 GitHub sign-in step. Existing destinations are never overwritten; local
-files and credential-bearing origin URLs are not copied. The only currently
-supported remote Delegate is Claude Code. Readiness is rechecked after actions.
+files and credential-bearing origin URLs are not copied. Claude Code, Codex,
+OpenCode and Vibe run on a remote machine (`machines::REMOTE_AGENTS`).
+Readiness is rechecked after actions.
 
 Saved changes refresh the “Where it runs” picker. Removing a Machine only
 removes its local configuration: remote files and running sessions stay there.
