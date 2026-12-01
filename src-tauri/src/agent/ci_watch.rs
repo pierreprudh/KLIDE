@@ -370,15 +370,15 @@ fn run_request(template: &StartRunRequest, run_id: &str, text: String) -> StartR
 }
 
 /// A macOS notification from the service, which has no window to toast in.
-pub(super) fn notify_mac(title: &str, body: &str) {
+pub(super) fn notify_mac(title: &str, subtitle: &str, body: &str) {
     #[cfg(target_os = "macos")]
     {
-        if let Err(error) = super::mac_notifications::send(title, body) {
+        if let Err(error) = super::mac_notifications::send(title, subtitle, body) {
             eprintln!("Klide notification failed: {error}");
         }
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = (title, body);
+    let _ = (title, subtitle, body);
 }
 
 // ── The service loop ─────────────────────────────────────────────────────
@@ -489,9 +489,9 @@ async fn check_mentions(data: &Path, watch: &BotWatch) {
     let (d, root, now) = (data.to_path_buf(), watch.workspace_root.clone(), transcripts::now_ms());
     let fresh = crate::blocking::run(move || mutate(&d, |s| take_new_mentions(s, &root, now, found))).await;
     for m in fresh.unwrap_or_default() {
-        let (title, body) = m.notice();
+        let (title, subtitle, body) = m.notice();
         let _ = crate::blocking::run(move || {
-            notify_mac(&title, &body);
+            notify_mac(&title, &subtitle, &body);
             Ok(())
         })
         .await;
@@ -562,7 +562,8 @@ async fn fire(
         Err(e) => Err(e),
     };
     let project = Path::new(&watch.workspace_root).file_name().and_then(|n| n.to_str()).unwrap_or("project");
-    let title = format!("CI failed · #{} {}", pr.number, project);
+    let title = format!("CI failed · {project}");
+    let subtitle = format!("#{} {}", fired.pr_number, fired.pr_title);
     let body = match &started {
         Ok(()) => format!("{} — Kit is looking into it.", fired.checks.join(", ")),
         Err(e) => format!("Couldn't start a Run: {e}"),
@@ -576,7 +577,7 @@ async fn fire(
         let _ = crate::blocking::run(move || {
             let claimed = read(&d)?.fired.iter().any(|f| f.key == announce_key && (f.notified || f.announced));
             if !claimed {
-                notify_mac(&title, &body);
+                notify_mac(&title, &subtitle, &body);
             }
             Ok(())
         })
@@ -621,16 +622,17 @@ fn notify_native(app: &tauri::AppHandle, f: &Fired) {
         (Some(_), _) => format!("{} — Kit is looking into it.", f.checks.join(", ")),
         (None, e) => format!("Couldn't start a Run: {}", e.as_deref().unwrap_or("unknown error")),
     };
-    let title = format!("CI failed · #{} {}", f.pr_number, project);
+    let title = format!("CI failed · {project}");
+    let subtitle = format!("#{} {}", f.pr_number, f.pr_title);
     // On macOS the plugin never asks for permission, so its notifications are
     // filed silently. Klide's helper asks, and posts under Klide's name and
     // icon in dev and release alike. It can wait on the permission prompt, so
     // it runs off this async loop.
     if cfg!(target_os = "macos") {
-        std::thread::spawn(move || notify_mac(&title, &body));
+        std::thread::spawn(move || notify_mac(&title, &subtitle, &body));
         return;
     }
-    let _ = app.notification().builder().title(title).body(body).show();
+    let _ = app.notification().builder().title(title).body(format!("{subtitle} — {body}")).show();
 }
 
 /// The app's half: keep the service up while anything is watched, and nudge
