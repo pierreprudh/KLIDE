@@ -7,7 +7,7 @@
 // as they were.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { MachineIcon, ThisMacIcon } from "../../icons";
-import { machineLabel, machinesList, moveConversationToMachine, subscribeMachines, type Machine, type MachineStatus } from "../../ipc/machines";
+import { THIS_MAC, bringConversationBack, machineLabel, machinesList, moveConversationToMachine, subscribeMachines, type Machine, type MachineStatus } from "../../ipc/machines";
 import { errMessage } from "../../errors";
 import { lastKnownStatus, machineStatusCheck, machineStatusVersion, refreshMachineStatus, subscribeMachineStatus } from "../../machineStatus";
 import { InlineMenu } from "../InlineMenu";
@@ -15,7 +15,6 @@ import { pushToast } from "../../toast";
 import { providerLabel } from "../../agent/providerCatalog";
 import { isDelegateId } from "../../delegates";
 
-const HERE = "__this-mac__";
 
 /** Why `provider` can't continue on the machine right now, or null. */
 export function moveBlockedReason(status: MachineStatus | null, failed: string | null, provider: string): string | null {
@@ -38,6 +37,7 @@ export function moveBlockedReason(status: MachineStatus | null, failed: string |
 export function MoveToMachine({
   workspaceRoot,
   provider,
+  current,
   pending,
   moving,
   onMove,
@@ -45,7 +45,10 @@ export function MoveToMachine({
 }: {
   workspaceRoot: string;
   provider: string;
-  /** The machine this conversation moves to when its turn ends. */
+  /** The machine this conversation runs on now, or null for this Mac. */
+  current: string | null;
+  /** Where this conversation goes when its turn ends: a machine id, or
+   *  `THIS_MAC` to bring it back. */
   pending: string | null;
   moving: boolean;
   onMove: (machineId: string | null) => void;
@@ -66,6 +69,34 @@ export function MoveToMachine({
     const check = machineStatusCheck(m.id, workspaceRoot);
     return moveBlockedReason(lastKnownStatus(check), check?.state === "failed" ? check.error : null, provider);
   };
+  const away = machines.find((m) => m.id === current);
+  if (current && away) {
+    const returning = pending === THIS_MAC;
+    const display = moving && returning ? "Bringing back to this Mac…"
+      : returning ? "Comes back after this turn"
+      : `On ${machineLabel(away)}`;
+    return (
+      <div className="klide-remote-controls" aria-label="Where it runs">
+        <InlineMenu
+          label="Where it runs"
+          width={240}
+          menuClassName="klide-where-menu"
+          display={display}
+          leading={returning ? <ThisMacIcon size={13} /> : <MachineIcon size={13} />}
+          selected={returning ? THIS_MAC : current}
+          options={[
+            { label: machineLabel(away), value: current, icon: <MachineIcon size={14} /> },
+            { label: "Bring back to this Mac", value: THIS_MAC, icon: <ThisMacIcon size={14} />, caption: "Files and history follow" },
+          ]}
+          onSelect={(value) => {
+            if (moving) return;
+            onMove(value === THIS_MAC ? THIS_MAC : null);
+          }}
+        />
+      </div>
+    );
+  }
+
   const target = machines.find((m) => m.id === pending);
   const display = moving && target ? `Moving to ${machineLabel(target)}…`
     : target ? `Moves to ${machineLabel(target)} after this turn`
@@ -78,10 +109,10 @@ export function MoveToMachine({
         menuClassName="klide-where-menu"
         display={display}
         leading={target ? <MachineIcon size={13} /> : <ThisMacIcon size={13} />}
-        selected={pending ?? HERE}
+        selected={pending ?? THIS_MAC}
         onOpen={() => { for (const m of machines) refreshMachineStatus(m.id, workspaceRoot, { force: true }); }}
         options={[
-          { label: "This Mac", value: HERE, icon: <ThisMacIcon size={14} /> },
+          { label: "This Mac", value: THIS_MAC, icon: <ThisMacIcon size={14} /> },
           ...machines.map((m) => ({
             label: `Move to ${machineLabel(m)}`,
             value: m.id,
@@ -92,7 +123,7 @@ export function MoveToMachine({
         ]}
         onSelect={(value) => {
           if (moving) return;
-          if (value === HERE || value === undefined) { onMove(null); return; }
+          if (value === THIS_MAC || value === undefined) { onMove(null); return; }
           const m = machines.find((item) => item.id === value);
           if (!m) return;
           const why = reason(m);
@@ -110,6 +141,27 @@ export function MoveToMachine({
       />
     </div>
   );
+}
+
+/** Bring one conversation back and say how it went. True when it runs on
+ *  this Mac again; the caller records that. */
+export async function runConversationBringBack(id: string, machineId: string, workspaceRoot: string): Promise<boolean> {
+  const label = await machinesList().then((list) => {
+    const m = list.find((item) => item.id === machineId);
+    return m ? machineLabel(m) : machineId;
+  }).catch(() => machineId);
+  try {
+    const back = await bringConversationBack(id, workspaceRoot);
+    if (back.applied) {
+      pushToast(`Back from ${label}. Its changes are in this checkout, uncommitted.`, { tone: "success" });
+    } else {
+      pushToast(`Back from ${label}. Its changes wait on ${back.branch}: ${back.reason ?? "this checkout was left as it is"}.`, { tone: "success", duration: 12000 });
+    }
+    return true;
+  } catch (error) {
+    pushToast(`Couldn't bring it back from ${label}: ${errMessage(error)}`, { tone: "error", duration: 10000 });
+    return false;
+  }
 }
 
 /** Move one conversation and say how it went. True when it now lives on the

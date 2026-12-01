@@ -84,6 +84,19 @@ export function machineRunChanges(runId: string): Promise<RemoteChanges> {
   return invoke("machine_run_changes", { runId });
 }
 
+/** The "where it runs" choice that means this Mac. */
+export const THIS_MAC = "__this-mac__";
+
+export type BroughtBack = { applied: boolean; branch: string; reason: string | null };
+
+/** Bring a conversation that runs on a machine back to this Mac, files and
+ *  history (`remote_machine::agent_bring_back_conversation`). The machine's
+ *  work lands in the checkout only when nothing there can be lost; it always
+ *  waits on `branch` too. */
+export function bringConversationBack(runId: string, workspaceRoot: string): Promise<BroughtBack> {
+  return invoke("agent_bring_back_conversation", { runId, workspaceRoot });
+}
+
 /** Move a conversation that ran on this Mac to a machine, files and history,
  *  between turns (`remote_machine::agent_move_conversation`). */
 export function moveConversationToMachine(runId: string, machineId: string, workspaceRoot: string): Promise<void> {

@@ -259,7 +259,7 @@ import { Z } from "../zLayers";
 import { notify } from "../toast";
 import { delegateSessionId, stopDelegatePty, writeDelegatePty } from "../ipc/delegatePty";
 import { conversationMachine, conversationMachineIsNative, setConversationMachine, subscribeConversationMachines } from "../conversationMachines";
-import { isRemoteProvider } from "../ipc/machines";
+import { THIS_MAC, isRemoteProvider } from "../ipc/machines";
 import { openSettingsSection } from "../settingsNavigation";
 import { initialsOf, useUserInfo } from "../hooks/useUserInfo";
 import { SETTINGS, useSetting } from "../settingsStore";
@@ -1469,13 +1469,18 @@ export function AiPanel({
   const [pendingMove, setPendingMove] = useState<{ id: string; machineId: string } | null>(null);
   const [moving, setMoving] = useState(false);
   const canMove = !remoteMachine && !!workspaceRoot && isRemoteProvider(provider) && !delegateSession && !sideQuestionParent && msgs.length > 0;
+  // …and bringing one that runs on a machine back here.
+  const canBringBack = !!nativeRemoteMachine && !!workspaceRoot && !sideQuestionParent;
   async function moveConversation(id: string, machineId: string) {
     if (!workspaceRoot) return;
     setMoving(true);
     try {
       // The move's wire and toasts load with the menu, off first paint.
-      const { runConversationMove } = await import("./ai/MoveToMachine");
-      if (await runConversationMove(id, machineId, workspaceRoot)) setConversationMachine(id, machineId);
+      const { runConversationMove, runConversationBringBack } = await import("./ai/MoveToMachine");
+      if (machineId === THIS_MAC) {
+        const away = conversationMachine(id);
+        if (away && await runConversationBringBack(id, away, workspaceRoot)) setConversationMachine(id, null);
+      } else if (await runConversationMove(id, machineId, workspaceRoot)) setConversationMachine(id, machineId);
     } finally {
       setMoving(false);
       setPendingMove((current) => (current?.id === id ? null : current));
@@ -5985,10 +5990,11 @@ This user request requires workspace inspection. Before answering, you MUST call
               {acceptingChanges ? "Accepting…" : "Accept modification"}
             </button>
           )}
-          {canMove && workspaceRoot && (
+          {(canMove || canBringBack) && workspaceRoot && (
             <MoveToMachine
               workspaceRoot={workspaceRoot}
               provider={provider}
+              current={canBringBack ? nativeRemoteMachine : null}
               pending={pendingMove?.id === currentId ? pendingMove.machineId : null}
               moving={moving}
               onOpenMachineSettings={() => { openSettingsSection("machines"); }}

@@ -789,10 +789,18 @@ fn cli_sessions_dir(provider: &str) -> Option<PathBuf> {
 fn carried_session(run_id: &str) -> Option<(String, String, PathBuf)> {
     CARRIED_SESSION_PROVIDERS.iter().find_map(|provider| {
         let session = crate::delegate::run_sessions::get(run_id, provider)?;
-        let projects = cli_sessions_dir(provider)?;
-        let file = std::fs::read_dir(&projects).ok()?.flatten().map(|dir| dir.path().join(format!("{session}.jsonl"))).find(|f| f.is_file())?;
+        let file = find_session_file(&cli_sessions_dir(provider)?, &session)?;
         Some((provider.to_string(), session, file))
     })
+}
+
+/// `<projects>/<any project>/<session>.jsonl` — found by id rather than by
+/// re-deriving the CLI's folder name for a cwd.
+fn find_session_file(projects: &Path, session: &str) -> Option<PathBuf> {
+    if !crate::delegate::run_sessions::plain_id(session) {
+        return None;
+    }
+    std::fs::read_dir(projects).ok()?.flatten().map(|dir| dir.path().join(format!("{session}.jsonl"))).find(|f| f.is_file())
 }
 
 /// Lines of a session file in pages that fit the wire, like `import_pages`.
@@ -1203,6 +1211,261 @@ pub async fn agent_move_conversation(
     .await
 }
 
+// ── Bringing a conversation back to the Mac ─────────────────────────────────
+//
+// The mirror of a move (docs/MACHINE_SWAP.md slice 2). The machine snapshots
+// the conversation's worktree into `refs/klide/returns/<id>`; the Mac fetches
+// it onto the branch `klide/returned/<id>`, pulls the Transcript and the CLI's
+// own session back with the root rewritten, and only then asks the machine to
+// archive its copy. The Mac's checkout changes only when nothing there can be
+// lost: clean, and still at the commit the machine started from. Otherwise the
+// branch waits for the person.
+
+pub(crate) struct Exported {
+    pub commit: String,
+    pub head: String,
+    pub base: String,
+    pub worktree: String,
+    pub worktree_real: String,
+    pub session: Option<(String, String)>,
+}
+
+pub(crate) fn export_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str) -> Result<Exported, String> {
+    validate_run_id(id)?;
+    if host.status(id).0.is_some() {
+        return Err(run_host::busy(id));
+    }
+    let runs = data.join("runs");
+    if !transcript_path(&runs, id).exists() {
+        return Err("This conversation isn't on this machine".into());
+    }
+    let root = data.join("worktrees").join(id);
+    if !root.is_dir() {
+        return Err("This conversation's files are no longer on this machine".into());
+    }
+    let base = std::fs::read_to_string(runs.join(format!("{id}.base"))).map_err(|e| e.to_string())?.trim().to_string();
+    valid_commit(&base)?;
+    let staging = import_staging(&runs);
+    std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    let (commit, head) = snapshot_commit(&root, &staging.join(format!("{id}.export-index")))?;
+    git_text(
+        crate::git::cmd::git_in(&root)?.args(["update-ref", &format!("refs/klide/returns/{id}"), &commit]).output().map_err(|e| e.to_string())?,
+        "Could not keep the conversation's files for the trip back",
+    )?;
+    let session = CARRIED_SESSION_PROVIDERS.iter().find_map(|provider| {
+        let session = crate::delegate::run_sessions::get(id, provider)?;
+        find_session_file(&cli_sessions_dir(provider)?, &session)?;
+        Some((provider.to_string(), session))
+    });
+    let worktree_real = std::fs::canonicalize(&root).map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+    Ok(Exported { commit, head, base, worktree: root.to_string_lossy().into_owned(), worktree_real, session })
+}
+
+pub(crate) fn read_session_on_host(id: &str, provider: &str, session: &str, from_line: u64) -> Result<(Vec<String>, u64, bool), String> {
+    validate_run_id(id)?;
+    if !CARRIED_SESSION_PROVIDERS.contains(&provider) || crate::delegate::run_sessions::get(id, provider).as_deref() != Some(session) {
+        return Err("That session isn't this conversation's".into());
+    }
+    let file = cli_sessions_dir(provider).and_then(|dir| find_session_file(&dir, session)).ok_or("The agent's session is no longer on this machine")?;
+    let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let all: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let start = usize::try_from(from_line).map_err(|_| "Invalid session line")?.min(all.len());
+    let budget = crate::pty_wire::MAX_WIRE_LINE.saturating_sub(64 * 1024) / 2;
+    let (mut lines, mut bytes) = (Vec::new(), 0);
+    for line in &all[start..] {
+        let size = serde_json::to_string(line).map_err(|e| e.to_string())?.len() + 1;
+        if size > budget {
+            return Err("One entry in this conversation's session is too large to bring back".into());
+        }
+        if !lines.is_empty() && bytes + size > budget {
+            break;
+        }
+        bytes += size;
+        lines.push(line.to_string());
+    }
+    let next = start as u64 + lines.len() as u64;
+    Ok((lines, next, (next as usize) < all.len()))
+}
+
+/// Archive this machine's copy: its Transcript files move to
+/// `runs/.returned/<id>-<ms>/`, the worktree goes (its files are kept in
+/// `refs/klide/returns/<id>`).
+pub(crate) fn release_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str) -> Result<(), String> {
+    validate_run_id(id)?;
+    if host.status(id).0.is_some() {
+        return Err(run_host::busy(id));
+    }
+    let runs = data.join("runs");
+    let archive = runs.join(".returned").join(format!("{id}-{}", transcripts::now_ms()));
+    std::fs::create_dir_all(&archive).map_err(|e| e.to_string())?;
+    let checkout: Option<PathBuf> = std::fs::read(runs.join(format!("{id}.checkout.json"))).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    let prefix = format!("{id}.");
+    for entry in std::fs::read_dir(&runs).map_err(|e| e.to_string())?.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            std::fs::rename(entry.path(), archive.join(entry.file_name())).map_err(|e| e.to_string())?;
+        }
+    }
+    let root = data.join("worktrees").join(id);
+    if root.exists() {
+        if let Some(checkout) = checkout {
+            let _ = crate::git::cmd::git_in(&checkout)?.args(["worktree", "remove", "--force"]).arg(&root).output();
+        }
+        if root.exists() {
+            std::fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BroughtBack {
+    /// The machine's work is in this checkout now, as uncommitted changes.
+    pub applied: bool,
+    /// Where the machine's work also waits, applied or not.
+    pub branch: String,
+    /// Why it wasn't applied, when it wasn't.
+    pub reason: Option<String>,
+}
+
+/// Rewrite the machine's worktree paths, as given and as resolved, to the Mac's root.
+fn rewrite_back(text_or_event: AgentEvent, exported: &Exported, local: &str) -> Result<AgentEvent, String> {
+    let event = rewrite_root(text_or_event, &exported.worktree, local)?;
+    if exported.worktree_real != exported.worktree { rewrite_root(event, &exported.worktree_real, local) } else { Ok(event) }
+}
+
+fn rewrite_line_back(line: String, exported: &Exported, local: &str) -> Result<String, String> {
+    let line = rewrite_root_in_json(&line, &exported.worktree, local)?.unwrap_or(line);
+    Ok(rewrite_root_in_json(&line, &exported.worktree_real, local)?.unwrap_or(line))
+}
+
+/// Put the machine's work into the Mac's checkout when nothing there can be
+/// lost. `Ok(None)` when applied; `Ok(Some(reason))` when it was left alone.
+fn apply_returned(root: &Path, exported: &Exported) -> Result<Option<String>, String> {
+    let status = git_text(crate::git::cmd::git_in(root)?.args(["status", "--porcelain"]).output().map_err(|e| e.to_string())?, "Could not read this project's status")?;
+    if !status.is_empty() {
+        return Ok(Some("this checkout has changes of its own".into()));
+    }
+    let here = git_text(crate::git::cmd::git_in(root)?.args(["rev-parse", "HEAD"]).output().map_err(|e| e.to_string())?, "Could not read this project's HEAD")?;
+    if here != exported.base {
+        return Ok(Some("this checkout moved on while the conversation was away".into()));
+    }
+    // The snapshot sits on top of the machine's own commits: fast-forward to
+    // it, then step back to those commits so its part stays uncommitted.
+    git_text(crate::git::cmd::git_in(root)?.args(["merge", "--ff-only", "--quiet", &exported.commit]).output().map_err(|e| e.to_string())?, "Could not bring the files back")?;
+    git_text(crate::git::cmd::git_in(root)?.args(["reset", "--quiet", &exported.head]).output().map_err(|e| e.to_string())?, "Could not restore uncommitted work")?;
+    Ok(None)
+}
+
+/// Bring a conversation that runs on a machine back to this Mac, files and
+/// history. Refused while a turn runs there.
+#[tauri::command]
+pub async fn agent_bring_back_conversation(app: tauri::AppHandle, run_id: String, workspace_root: String) -> Result<BroughtBack, String> {
+    validate_run_id(&run_id)?;
+    if cfg!(windows) {
+        return Err("Bringing a conversation back to Windows isn't supported yet".into());
+    }
+    let _dispatch = wait_for_idle(&app, &run_id).await?;
+    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let runs = app_runs_dir(&app)?;
+    crate::blocking::run(move || {
+        let lock_dir = base.join("remote-runs");
+        std::fs::create_dir_all(&lock_dir).map_err(|e| e.to_string())?;
+        let _lock = crate::process_lock::exclusive(&lock_dir.join(format!("{run_id}.lock")))?;
+        let binding = binding(&base, &run_id)?.ok_or("This conversation already runs on this Mac")?;
+        let label = crate::machines::get(&binding.machine_id).map(|m| m.label().to_string()).unwrap_or_else(|| binding.ssh_host.clone());
+        if matches!(query(&binding, &Request::ChatStatus { run_id: run_id.clone() })?, Response::ChatStatus { status: Some(_), .. }) {
+            return Err("Wait for this turn to finish, then bring the conversation back".into());
+        }
+        let exported = match query(&binding, &Request::RemoteExportPrepare { run_id: run_id.clone() }) {
+            Ok(Response::RemoteExported { commit, head, base, worktree, worktree_real, session }) => Exported { commit, head, base, worktree, worktree_real, session },
+            Ok(_) => return Err("Unexpected reply from the Run host".into()),
+            Err(error) if error.contains("unknown variant") => return Err("Update the Run host in Settings → Machines to bring conversations back".into()),
+            Err(error) => return Err(error),
+        };
+        for rev in [&exported.commit, &exported.head, &exported.base] {
+            valid_commit(rev)?;
+        }
+
+        // 1. Everything comes here first; nothing local changes yet.
+        let root = PathBuf::from(&workspace_root);
+        let branch = format!("klide/returned/{run_id}");
+        let url = checkout_url(&binding.ssh_host, &binding.checkout)?;
+        let fetched = crate::git::cmd::git_action(&root, &["fetch", "--no-tags", "--quiet", &url, &format!("+refs/klide/returns/{run_id}:refs/heads/{branch}")])?
+            .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes")
+            .output()
+            .map_err(|e| e.to_string())?;
+        git_text(fetched, &format!("Could not fetch this conversation's files from {label}"))?;
+        let events = fetch(&binding, &run_id, 0)?
+            .into_iter()
+            .map(|event| rewrite_back(event, &exported, &workspace_root))
+            .collect::<Result<Vec<_>, _>>()?;
+        let session = match &exported.session {
+            Some((provider, session)) => {
+                let mut text = String::new();
+                let mut from_line = 0;
+                loop {
+                    let request = Request::RemoteSessionRead { run_id: run_id.clone(), provider: provider.clone(), session: session.clone(), from_line };
+                    let Response::RemoteSessionLines { lines, next_line, more } = query(&binding, &request)? else {
+                        return Err("Unexpected reply from the Run host".into());
+                    };
+                    for line in lines {
+                        text.push_str(&rewrite_line_back(line, &exported, &workspace_root)?);
+                        text.push('\n');
+                    }
+                    if !more || next_line == from_line {
+                        break;
+                    }
+                    from_line = next_line;
+                }
+                Some((provider.clone(), session.clone(), text))
+            }
+            None => None,
+        };
+        let staging = import_staging(&runs);
+        std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+        let staged = transcript_path(&staging, &run_id);
+        match std::fs::remove_file(&staged) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
+        }
+        for (seq, event) in events.iter().enumerate() {
+            append_event(&staging, &run_id, seq as u64, event)?;
+        }
+
+        // 2. The machine lets go (archived there, never deleted).
+        query(&binding, &Request::RemoteRelease { run_id: run_id.clone() })?;
+
+        // 3. Published here: history, the CLI's session, then placement last.
+        if staged.exists() {
+            std::fs::rename(&staged, transcript_path(&runs, &run_id)).map_err(|e| e.to_string())?;
+        }
+        if let Some((provider, session, text)) = session {
+            if let Some(projects) = cli_sessions_dir(&provider) {
+                let target = projects.join(claude_project_dir_name(&workspace_root)).join(format!("{session}.jsonl"));
+                if let Some(dir) = target.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                }
+                crate::durable::write_atomic_private(&target, text.as_bytes())?;
+                crate::delegate::adopt_session(&run_id, &provider, &session);
+            }
+        }
+        std::fs::remove_file(binding_path(&base, &run_id)?).map_err(|e| e.to_string())?;
+        if let Ok(mut cache) = cache().lock() {
+            cache.remove(&run_id);
+        }
+
+        // 4. The files, when nothing here can be lost.
+        let reason = match apply_returned(&root, &exported) {
+            Ok(reason) => reason,
+            Err(error) => Some(error),
+        };
+        Ok(BroughtBack { applied: reason.is_none(), branch, reason })
+    })
+    .await
+}
+
 pub(crate) fn read_on_host(
     data: &Path,
     id: &str,
@@ -1353,6 +1616,70 @@ mod tests {
         assert!(pages.len() > 1 && pages.iter().map(Vec::len).sum::<usize>() == 10);
         assert_eq!(import_pages(Vec::new()).unwrap().len(), 1, "an empty history still sends one page");
         assert!(import_pages(vec![delta(&"x".repeat(5_000_000))]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_conversation_comes_back_with_the_machines_work() {
+        let dir = directory("return");
+        let mac = dir.join("mac");
+        std::fs::create_dir_all(&mac).unwrap();
+        git(&mac, &["init", "-q"]);
+        git(&mac, &["config", "core.autocrlf", "false"]);
+        std::fs::write(mac.join("a.txt"), "one\n").unwrap();
+        std::fs::write(mac.join("gone.txt"), "bye\n").unwrap();
+        git(&mac, &["add", "-A"]);
+        git(&mac, &["commit", "-q", "-m", "first"]);
+        let (start, base) = snapshot_commit(&mac, &dir.join("move.index")).unwrap();
+        let checkout = dir.join("checkout");
+        git(&dir, &["clone", "-q", mac.to_str().unwrap(), checkout.to_str().unwrap()]);
+        git(&checkout, &["config", "core.autocrlf", "false"]);
+        git(&mac, &["push", "-q", checkout.to_str().unwrap(), &format!("+{start}:refs/klide/moves/convo")]);
+        let data = dir.join("host");
+        let host = daemon::RunHost::new(data.clone(), Arc::new(|_, _, _| {}));
+        let local_root = mac.to_string_lossy().into_owned();
+        let page = ImportPage { checkout: checkout.to_str().unwrap(), start: &start, base: &base, local_root: &local_root, from_seq: 0, events: vec![delta("hello")], last: true };
+        import_on_host(&host, &data, "convo", page).unwrap();
+
+        // The machine commits one change and leaves others uncommitted.
+        let root = data.join("worktrees").join("convo");
+        std::fs::write(root.join("b.txt"), "committed\n").unwrap();
+        git(&root, &["add", "b.txt"]);
+        git(&root, &["commit", "-q", "-m", "machine work"]);
+        std::fs::write(root.join("a.txt"), "one\nmachine\n").unwrap();
+        std::fs::write(root.join("c.txt"), "new\n").unwrap();
+        std::fs::remove_file(root.join("gone.txt")).unwrap();
+        let machine_head = git(&root, &["rev-parse", "HEAD"]);
+
+        let exported = export_on_host(&host, &data, "convo").unwrap();
+        assert_eq!((exported.head.as_str(), exported.base.as_str()), (machine_head.as_str(), base.as_str()));
+        let event = rewrite_back(delta(&format!("edited {}/a.txt", exported.worktree)), &exported, &local_root).unwrap();
+        let AgentEvent::AssistantDelta { text, .. } = event else { panic!() };
+        assert_eq!(text, format!("edited {local_root}/a.txt"));
+
+        // A Mac with changes of its own keeps them; the work waits on a branch.
+        git(&mac, &["fetch", "-q", checkout.to_str().unwrap(), "+refs/klide/returns/convo:refs/heads/klide/returned/convo"]);
+        std::fs::write(mac.join("mine.txt"), "mine\n").unwrap();
+        assert!(apply_returned(&mac, &exported).unwrap().unwrap().contains("changes of its own"));
+        assert_eq!(git(&mac, &["rev-parse", "HEAD"]), base);
+        std::fs::remove_file(mac.join("mine.txt")).unwrap();
+
+        // A clean Mac at the same commit takes it: commits as commits,
+        // uncommitted work as uncommitted, deletions included.
+        assert_eq!(apply_returned(&mac, &exported).unwrap(), None);
+        assert_eq!(git(&mac, &["rev-parse", "HEAD"]), machine_head);
+        let status = git(&mac, &["status", "--porcelain"]);
+        let lines: Vec<&str> = status.lines().map(str::trim).collect();
+        assert!(lines.contains(&"M a.txt") && lines.contains(&"?? c.txt") && lines.contains(&"D gone.txt"), "{status}");
+        assert_eq!(std::fs::read_to_string(mac.join("a.txt")).unwrap(), "one\nmachine\n");
+
+        // The machine archives its copy and keeps the files' ref.
+        release_on_host(&host, &data, "convo").unwrap();
+        assert!(!transcript_path(&data.join("runs"), "convo").exists());
+        assert!(!root.exists());
+        assert!(std::fs::read_dir(data.join("runs").join(".returned")).unwrap().count() == 1);
+        assert!(!git(&checkout, &["for-each-ref", "refs/klide/returns"]).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

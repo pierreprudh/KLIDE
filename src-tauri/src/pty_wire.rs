@@ -138,6 +138,13 @@ pub enum Request {
         lines: Vec<String>,
         last: bool,
     },
+    /// Bringing a conversation back to the Mac: snapshot its worktree into
+    /// `refs/klide/returns/<id>` and say what the Mac needs to fetch.
+    RemoteExportPrepare { run_id: String },
+    /// One page of the conversation's CLI session file, for the trip back.
+    RemoteSessionRead { run_id: String, provider: String, session: String, from_line: u64 },
+    /// The Mac has everything: archive this machine's copy (never deleted).
+    RemoteRelease { run_id: String },
     RemoteChanges { run_id: String },
     ChatStatus { run_id: String },
     ChatList,
@@ -177,6 +184,8 @@ pub enum ChatControl {
 pub enum Response {
     RemoteIdentity { source: String },
     RemoteChanges { diff: String, status: String, worktree: String },
+    RemoteExported { commit: String, head: String, base: String, worktree: String, worktree_real: String, #[serde(default)] session: Option<(String, String)> },
+    RemoteSessionLines { lines: Vec<String>, next_line: u64, more: bool },
     RemoteEvents { events: Vec<crate::agent::types::AgentEvent>, next_seq: u64, #[serde(default)] more: bool },
     ChatStarted { from_seq: u64 },
     ChatOperations { operations: Vec<ChatOperation> },
