@@ -952,6 +952,10 @@ pub async fn agent_move_conversation(
     workspace_root: String,
 ) -> Result<(), String> {
     validate_run_id(&run_id)?;
+    // The history's paths are rewritten from a Unix root (`rewrite_root`).
+    if cfg!(windows) {
+        return Err("Moving a conversation from Windows isn't supported yet".into());
+    }
     // Fences a start of this conversation for the whole move. A turn reports
     // itself settled a moment before its Run lets go, so a move asked for at
     // that instant waits a little here rather than failing.
@@ -1091,6 +1095,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn git(dir: &Path, args: &[&str]) -> String {
         let out = std::process::Command::new("git")
             .arg("-C").arg(dir)
@@ -1102,6 +1107,8 @@ mod tests {
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     }
 
+    // Moves leave from a Unix app only (`agent_move_conversation`).
+    #[cfg(unix)]
     #[test]
     fn a_moved_conversation_arrives_with_its_files_and_its_whole_history() {
         let dir = directory("move");
