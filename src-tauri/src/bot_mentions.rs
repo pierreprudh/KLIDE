@@ -16,6 +16,9 @@ pub struct BotMention {
     at: i64,
     kind: &'static str,
     verdict: Option<String>,
+    /// The pull request's title, filled in only for a notification.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pr_title: Option<String>,
 }
 
 fn mentions_bot(body: &str) -> bool {
@@ -99,6 +102,7 @@ fn activity(root: &str, repo: &str, comment: &Value) -> Option<BotMention> {
         .timestamp_millis(),
         kind,
         verdict,
+        pr_title: None,
     })
 }
 
@@ -215,6 +219,16 @@ fn plain_text(markdown: &str) -> String {
     text
 }
 
+/// "feat(antigravity): Antigravity as a Delegate" → "Antigravity as a Delegate":
+/// a conventional-commit type is noise in a notification. Anything else is kept.
+fn without_commit_prefix(title: &str) -> &str {
+    let Some((head, rest)) = title.split_once(": ") else { return title };
+    let kind = head.split('(').next().unwrap_or(head).trim_end_matches('!');
+    let is_type = !kind.is_empty() && kind.chars().all(|c| c.is_ascii_lowercase());
+    let scope_ok = head.find('(').map_or(true, |i| head.ends_with(')') || head.ends_with(")!") && i > 0);
+    if is_type && scope_ok && !rest.trim().is_empty() { rest.trim() } else { title }
+}
+
 /// At most `max` characters, cut at a word boundary with an ellipsis.
 fn clip(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
@@ -242,6 +256,7 @@ impl BotMention {
             at: 0,
             kind: "mention",
             verdict: None,
+            pr_title: None,
         }
     }
 
@@ -249,15 +264,19 @@ impl BotMention {
         self.comment_id
     }
 
-    /// Title and body for a notification about this comment.
-    pub(crate) fn notice(&self) -> (String, String) {
-        let project = self.repo.rsplit('/').next().unwrap_or(&self.repo);
+    /// Title, subtitle and body for a notification about this comment, laid
+    /// out the way GitHub's own are: what happened, which pull request, the words.
+    pub(crate) fn notice(&self) -> (String, String, String) {
         let title = if self.kind == "reply" {
-            format!("klide-bot replied · #{} {project}", self.pr_number)
+            "klide-bot replied".to_string()
         } else {
-            format!("@{} asked klide-bot · #{} {project}", self.author, self.pr_number)
+            format!("@{} asked klide-bot", self.author)
         };
-        (title, clip(&plain_text(&self.body), 160))
+        let subtitle = match &self.pr_title {
+            Some(t) => format!("#{} · {}", self.pr_number, clip(without_commit_prefix(t.trim()), 70)),
+            None => format!("#{} · {}", self.pr_number, self.repo.rsplit('/').next().unwrap_or(&self.repo)),
+        };
+        (title, subtitle, clip(&plain_text(&self.body), 160))
     }
 }
 
@@ -276,6 +295,17 @@ pub(crate) fn notifiable_since(root: &str, since_ms: i64) -> Result<Vec<BotMenti
         .into_iter()
         .filter(|m| worth_a_notification(m, me.trim()))
         .collect();
+    // The subtitle names the pull request; one read per PR, none if it fails.
+    let mut titles: std::collections::BTreeMap<u64, Option<String>> = Default::default();
+    for m in &mut found {
+        let title = titles.entry(m.pr_number).or_insert_with(|| {
+            crate::git::github::gh_output(root, &["api", &format!("repos/{repo}/pulls/{}", m.pr_number), "--jq", ".title"])
+                .ok()
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+        });
+        m.pr_title = title.clone();
+    }
     found.reverse();
     Ok(found)
 }
@@ -620,11 +650,16 @@ mod tests {
     #[test]
     fn a_notice_names_the_pr_and_quotes_the_comment() {
         let mut m = mention("/w", "o/r", &comment(7)).unwrap();
-        assert_eq!(m.notice(), ("@pierre asked klide-bot · #603 r".into(), "@klide-bot why?".into()));
+        assert_eq!(m.notice(), ("@pierre asked klide-bot".into(), "#603 · r".into(), "@klide-bot why?".into()));
+        m.pr_title = Some("klide-bot: live activity history".into());
+        assert_eq!(m.notice().1, "#603 · klide-bot: live activity history", "a prefix that is not a commit type stays");
+        assert_eq!(without_commit_prefix("feat(antigravity): Antigravity as a Delegate"), "Antigravity as a Delegate");
+        assert_eq!(without_commit_prefix("fix!: drop it"), "drop it");
+        assert_eq!(without_commit_prefix("Improve remote setup"), "Improve remote setup");
         m.kind = "reply";
         m.body = format!("<!-- klide-bot -->\n{}", "x".repeat(200));
-        let (title, body) = m.notice();
-        assert_eq!(title, "klide-bot replied · #603 r");
+        let (title, _, body) = m.notice();
+        assert_eq!(title, "klide-bot replied");
         assert_eq!(body, format!("{}…", "x".repeat(160)));
     }
 
