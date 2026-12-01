@@ -655,7 +655,7 @@ fn respond(writer: &mut HostStream, response: &Response) -> std::io::Result<()> 
 }
 
 fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
-    let mut admission = if matches!(&request, Request::RemoteStart { .. } | Request::ChatStart { .. } | Request::Spawn { .. } | Request::PrepareUpgrade) {
+    let mut admission = if matches!(&request, Request::RemoteStart { .. } | Request::RemoteImport { .. } | Request::ChatStart { .. } | Request::Spawn { .. } | Request::PrepareUpgrade) {
         Some(state.upgrading.lock().unwrap())
     } else { None };
     if admission.as_deref().is_some_and(|upgrading| *upgrading) {
@@ -680,6 +680,13 @@ fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
         Request::RemoteStart { request, checkout } => {
             match crate::agent::remote_machine::start_on_host(&state.chats, &state.data_dir, *request, &checkout) {
                 Ok(from_seq) => Response::ChatStarted { from_seq },
+                Err(message) => Response::Err { message },
+            }
+        }
+        Request::RemoteImport { run_id, checkout, start, base, local_root, from_seq, events, last } => {
+            let page = crate::agent::remote_machine::ImportPage { checkout: &checkout, start: &start, base: &base, local_root: &local_root, from_seq, events, last };
+            match crate::agent::remote_machine::import_on_host(&state.chats, &state.data_dir, &run_id, page) {
+                Ok(()) => Response::Ok,
                 Err(message) => Response::Err { message },
             }
         }

@@ -360,6 +360,32 @@ Each step is one PR and ends with something checkable on `klide-box`.
 Out of the first slice: other CLIs, Harness Runs on API models, Missions,
 transfer between machines, phone, several machines.
 
+### Moving a conversation from this Mac (2026-11-30)
+
+A conversation that began on this Mac can move to a machine between turns —
+"This Mac ⌄" in its status row, where a Remote conversation shows its machine.
+A turn still running moves as soon as it ends. `agent_move_conversation`
+(`agent/remote_machine.rs`) sends two things:
+
+- **Files.** One snapshot commit of the working tree — tracked edits and new
+  files, ignored files (`.env`) left out — built in a private index, so the
+  person's staging area and files are untouched. It is pushed over the same SSH
+  alias to the machine's checkout as `refs/klide/moves/<id>` (`--no-verify`).
+  The host adds the conversation's worktree at the snapshot, then resets it to
+  the Mac's HEAD: uncommitted work arrives uncommitted, and Remote changes
+  reads it against that base.
+- **History.** The whole Transcript, in wire-sized pages (`RemoteImport`),
+  staged under `runs/.importing/` and published only by the last page, with the
+  Mac project root rewritten to the worktree path. The machine then owns the
+  conversation as if it had started there: Kit replays every turn, a CLI agent
+  starts a cold session with the conversation folded in. Nothing is
+  summarised.
+
+The binding is written only after the last page lands, so a move that fails
+partway leaves the conversation on this Mac. The Mac's files and its copy of
+the Transcript stay as they were. Not yet: moving back, moving several
+conversations at once, Windows hosts.
+
 ### Verification and remaining acceptance
 
 `python3 tests/remote-machine-smoke.py` uses a real detached host and a

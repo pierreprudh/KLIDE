@@ -1419,25 +1419,10 @@ export type PixelNatureOptions = {
   order?: PixelNatureOrder;
 };
 
-export type PixelNatureSceneId = "dawn" | "forest" | "lake" | "deep" | "meadow" | "pagoda" | "fuji" | "moonsea" | "karst";
-export type PixelNatureOrder = "shuffle" | "fixed" | PixelNatureSceneId;
-
-/** The landscapes, in authored order, with the words Settings shows. */
-export const PIXEL_NATURE_SCENES: ReadonlyArray<{ id: PixelNatureSceneId; label: string }> = [
-  { id: "dawn", label: "Dawn" },
-  { id: "forest", label: "Forest" },
-  { id: "lake", label: "Lake" },
-  { id: "deep", label: "Under the surface" },
-  { id: "meadow", label: "Meadow" },
-  { id: "pagoda", label: "Autumn temple" },
-  { id: "fuji", label: "Fuji at dawn" },
-  { id: "moonsea", label: "Moonsea" },
-  { id: "karst", label: "Karst valley" },
-];
-
-export function isPixelNatureOrder(v: unknown): v is PixelNatureOrder {
-  return v === "shuffle" || v === "fixed" || PIXEL_NATURE_SCENES.some((s) => s.id === v);
-}
+// The scene list lives apart from the engine so Settings can check a stored
+// value without loading the film.
+export { PIXEL_NATURE_SCENES, isPixelNatureOrder, type PixelNatureOrder, type PixelNatureSceneId } from "./pixelNatureScenes";
+import { PIXEL_NATURE_SCENES, type PixelNatureOrder, type PixelNatureSceneId } from "./pixelNatureScenes";
 
 /** Fisher–Yates over a copy; the authored list is never reordered in place. */
 function shuffled<T>(items: readonly T[]): T[] {

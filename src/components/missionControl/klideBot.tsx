@@ -10,7 +10,7 @@ import { providerName } from "../../agent/providers";
 import { providerDefaultModel } from "../../agent/providerCatalog";
 import type { ProviderId } from "../../agent/types";
 import { ModelPicker } from "../ai/ModelPicker";
-import { InlineMenu } from "../FocusMode";
+import { InlineMenu } from "../InlineMenu";
 import { KlideMark, ProviderLogo } from "../ai/icons";
 import { Toggle } from "../settings/controls";
 import { openExternal } from "../../externalLink";

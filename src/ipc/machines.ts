@@ -84,6 +84,12 @@ export function machineRunChanges(runId: string): Promise<RemoteChanges> {
   return invoke("machine_run_changes", { runId });
 }
 
+/** Move a conversation that ran on this Mac to a machine, files and history,
+ *  between turns (`remote_machine::agent_move_conversation`). */
+export function moveConversationToMachine(runId: string, machineId: string, workspaceRoot: string): Promise<void> {
+  return invoke("agent_move_conversation", { runId, machineId, workspaceRoot });
+}
+
 /** One SSH round trip — ask when a picker opens, not on every render. */
 export function machineCheck(id: string, workspaceRoot: string | null): Promise<MachineStatus> {
   return invoke<MachineStatus>("machine_check", { id, workspaceRoot });

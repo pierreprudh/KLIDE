@@ -113,6 +113,20 @@ pub enum Request {
     },
     RemoteStart { request: Box<crate::agent::types::StartRunRequest>, checkout: String },
     RemoteRead { run_id: String, from_seq: u64, limit: usize },
+    /// One page of a conversation moving here from the Mac (`remote_machine::move_to_machine`).
+    /// The first page (`from_seq == 0`) creates the worktree at `start`, a
+    /// snapshot of the Mac's files, and resets it to `base` so uncommitted work
+    /// stays uncommitted; `last` publishes the transcript the pages built.
+    RemoteImport {
+        run_id: String,
+        checkout: String,
+        start: String,
+        base: String,
+        local_root: String,
+        from_seq: u64,
+        events: Vec<crate::agent::types::AgentEvent>,
+        last: bool,
+    },
     RemoteChanges { run_id: String },
     ChatStatus { run_id: String },
     ChatList,
