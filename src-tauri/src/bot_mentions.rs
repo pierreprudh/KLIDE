@@ -150,6 +150,84 @@ fn worth_a_notification(m: &BotMention, me: &str) -> bool {
     }
 }
 
+/// A comment's Markdown as the plain sentence a notification shows: no
+/// emphasis marks, backticks, link targets, headings, list or quote markers,
+/// HTML comments or code fences; a leading "Answer:" label dropped; one line.
+fn plain_text(markdown: &str) -> String {
+    let mut lines = Vec::new();
+    let mut in_fence = false;
+    for line in markdown.lines() {
+        let t = line.trim();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence || t.is_empty() || t.starts_with("<!--") || t.chars().all(|c| "-*_=|: ".contains(c)) {
+            continue;
+        }
+        let t = t.trim_start_matches('#').trim_start_matches('>').trim_start();
+        let t = t
+            .strip_prefix("- ")
+            .or_else(|| t.strip_prefix("* "))
+            .or_else(|| t.strip_prefix("+ "))
+            .unwrap_or(t);
+        lines.push(t.to_string());
+    }
+    let joined = lines.join(" ");
+    // [text](url) → text
+    let mut out = String::with_capacity(joined.len());
+    let mut rest = joined.as_str();
+    while let Some(open) = rest.find('[') {
+        let after = &rest[open + 1..];
+        match after.find("](").and_then(|close| after[close + 2..].find(')').map(|end| (close, close + 2 + end))) {
+            Some((close, end)) => {
+                out.push_str(&rest[..open]);
+                out.push_str(&after[..close]);
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push_str(&rest[..open + 1]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    // Emphasis and code marks. A lone `_` or `*` inside a word (snake_case) stays.
+    let out = out.replace("**", "").replace("__", "").replace('`', "");
+    let chars: Vec<char> = out.chars().collect();
+    let mut text = String::with_capacity(out.len());
+    for (i, &c) in chars.iter().enumerate() {
+        if c == '*' || c == '_' {
+            let before = i.checked_sub(1).map(|j| chars[j].is_alphanumeric()).unwrap_or(false);
+            let after = chars.get(i + 1).is_some_and(|n| n.is_alphanumeric());
+            if !(before && after) {
+                continue;
+            }
+        }
+        text.push(c);
+    }
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for label in ["Answer:", "Short answer:", "TL;DR:", "Summary:"] {
+        if let Some(rest) = text.strip_prefix(label) {
+            return rest.trim_start().to_string();
+        }
+    }
+    text
+}
+
+/// At most `max` characters, cut at a word boundary with an ellipsis.
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(max).collect();
+    let cut = match cut.rfind(' ') {
+        Some(i) if i > max / 2 => &cut[..i],
+        _ => cut.as_str(),
+    };
+    format!("{}…", cut.trim_end_matches(|c: char| c.is_ascii_punctuation() || c == ' '))
+}
+
 impl BotMention {
     #[cfg(test)]
     pub(crate) fn for_test(comment_id: u64) -> Self {
@@ -179,18 +257,7 @@ impl BotMention {
         } else {
             format!("@{} asked klide-bot · #{} {project}", self.author, self.pr_number)
         };
-        let text = self
-            .body
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty() && !l.starts_with("<!--"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let mut body: String = text.chars().take(160).collect();
-        if text.chars().count() > 160 {
-            body.push('…');
-        }
-        (title, body)
+        (title, clip(&plain_text(&self.body), 160))
     }
 }
 
@@ -558,8 +625,19 @@ mod tests {
         m.body = format!("<!-- klide-bot -->\n{}", "x".repeat(200));
         let (title, body) = m.notice();
         assert_eq!(title, "klide-bot replied · #603 r");
-        assert_eq!(body.chars().count(), 161);
-        assert!(body.ends_with('…'));
+        assert_eq!(body, format!("{}…", "x".repeat(160)));
+    }
+
+    #[test]
+    fn a_notification_reads_as_plain_text() {
+        let md = "<!-- klide-bot -->\n**Answer:** it adds Google's Antigravity CLI (`agy`) as a Klide Delegate — see [the docs](https://x.y/z) and `run_core.rs`.\n\n```rust\nfn hidden() {}\n```\n- keeps snake_case_names\n> _quoted_ text";
+        assert_eq!(
+            plain_text(md),
+            "it adds Google's Antigravity CLI (agy) as a Klide Delegate — see the docs and run_core.rs. keeps snake_case_names quoted text"
+        );
+        assert_eq!(plain_text("## Heading\n\n---\n\nBody"), "Heading Body");
+        assert_eq!(clip("one two three four", 12), "one two…");
+        assert_eq!(clip("short", 12), "short");
     }
 
 }
