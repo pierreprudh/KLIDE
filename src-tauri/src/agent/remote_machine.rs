@@ -720,13 +720,22 @@ fn rewrite_root(event: AgentEvent, from: &str, to: &str) -> Result<AgentEvent, S
     if !from.starts_with('/') || from.matches('/').count() < 2 {
         return Ok(event);
     }
+    let text = serde_json::to_string(&event).map_err(|e| e.to_string())?;
+    match rewrite_root_in_json(&text, from, to)? {
+        Some(text) => serde_json::from_str(&text).map_err(|e| e.to_string()),
+        None => Ok(event),
+    }
+}
+
+/// `from` → `to` inside one line of JSON text, as each would be escaped in a
+/// string there. `None` when the line doesn't mention `from`.
+fn rewrite_root_in_json(text: &str, from: &str, to: &str) -> Result<Option<String>, String> {
     let quoted = |path: &str| serde_json::to_string(path).map(|q| q[1..q.len() - 1].to_string());
     let (from, to) = (quoted(from).map_err(|e| e.to_string())?, quoted(to).map_err(|e| e.to_string())?);
-    let text = serde_json::to_string(&event).map_err(|e| e.to_string())?;
     if !text.contains(&from) {
-        return Ok(event);
+        return Ok(None);
     }
-    serde_json::from_str(&replace_whole_path(&text, &from, &to)).map_err(|e| e.to_string())
+    Ok(Some(replace_whole_path(text, &from, &to)))
 }
 
 /// Replace `from` only where it is the whole root, never the front of a longer
@@ -751,6 +760,137 @@ fn replace_whole_path(text: &str, from: &str, to: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+// ── Carrying the CLI's own session ──────────────────────────────────────────
+//
+// A Claude Code conversation is better continued from Claude Code's own
+// session than from Klide's Transcript folded into a cold prompt: the session
+// holds the tool results, the cache and the CLI's compaction. A move copies
+// `<claude home>/projects/<encoded root>/<session>.jsonl` to the machine under
+// the worktree's encoded root, and records it for the conversation
+// (`delegate::run_sessions`), so the first turn there runs `claude --resume`.
+// Only Claude Code for now; other agents keep the folded history.
+
+const CARRIED_SESSION_PROVIDERS: &[&str] = &["claude-code"];
+
+/// Claude Code's project folder name for a working directory: every
+/// character but ASCII letters and digits becomes `-`.
+fn claude_project_dir_name(root: &str) -> String {
+    root.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
+}
+
+fn cli_sessions_dir(provider: &str) -> Option<PathBuf> {
+    crate::delegate::lookup(provider)?.sessions_dir(&crate::delegate::home::ProcessEnv)
+}
+
+/// The conversation's CLI session on this Mac, if it has one to carry:
+/// (provider, session id, file).
+fn carried_session(run_id: &str) -> Option<(String, String, PathBuf)> {
+    CARRIED_SESSION_PROVIDERS.iter().find_map(|provider| {
+        let session = crate::delegate::run_sessions::get(run_id, provider)?;
+        let projects = cli_sessions_dir(provider)?;
+        let file = std::fs::read_dir(&projects).ok()?.flatten().map(|dir| dir.path().join(format!("{session}.jsonl"))).find(|f| f.is_file())?;
+        Some((provider.to_string(), session, file))
+    })
+}
+
+/// Lines of a session file in pages that fit the wire, like `import_pages`.
+fn session_pages(text: &str) -> Result<Vec<Vec<String>>, String> {
+    let budget = crate::pty_wire::MAX_WIRE_LINE.saturating_sub(64 * 1024) / 2;
+    let mut pages = vec![Vec::new()];
+    let mut bytes = 0;
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let size = serde_json::to_string(line).map_err(|e| e.to_string())?.len() + 1;
+        if size > budget {
+            return Err("One entry in this conversation's Claude Code session is too large to move".into());
+        }
+        if bytes + size > budget && !pages.last().is_some_and(Vec::is_empty) {
+            pages.push(Vec::new());
+            bytes = 0;
+        }
+        bytes += size;
+        pages.last_mut().expect("one page").push(line.to_string());
+    }
+    Ok(pages)
+}
+
+pub(crate) struct SessionPage<'a> {
+    pub provider: &'a str,
+    pub session: &'a str,
+    pub local_root: &'a str,
+    pub from_line: u64,
+    pub lines: Vec<String>,
+    pub last: bool,
+}
+
+/// Where a carried session lands on this machine, for a conversation whose
+/// worktree is `root`.
+fn carried_session_target(projects: &Path, root: &Path, session: &str) -> PathBuf {
+    projects.join(claude_project_dir_name(&root.to_string_lossy())).join(format!("{session}.jsonl"))
+}
+
+pub(crate) fn import_session_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str, page: SessionPage<'_>) -> Result<(), String> {
+    let projects = cli_sessions_dir(page.provider).ok_or("This machine has no home for the agent's sessions")?;
+    import_session_into(host, data, &projects, id, page)
+}
+
+fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path, id: &str, page: SessionPage<'_>) -> Result<(), String> {
+    validate_run_id(id)?;
+    if !CARRIED_SESSION_PROVIDERS.contains(&page.provider) || !crate::delegate::run_sessions::plain_id(page.session) {
+        return Err("This agent's session can't be moved".into());
+    }
+    if host.status(id).0.is_some() {
+        return Err(run_host::busy(id));
+    }
+    let runs = data.join("runs");
+    // A conversation a turn has already run on here is the machine's own.
+    if transcript_path(&runs, id).exists()
+        && std::fs::read_to_string(runs.join(format!("{id}.moved"))).ok().and_then(|n| n.trim().parse::<usize>().ok())
+            != Some(read_events(&runs, id)?.len())
+    {
+        return Err("This conversation is already on this machine".into());
+    }
+    let staging = import_staging(&runs);
+    std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    let staged = staging.join(format!("{id}.session.jsonl"));
+    if page.from_line == 0 {
+        match std::fs::remove_file(&staged) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    } else {
+        let have = std::fs::read_to_string(&staged).map(|t| t.lines().count() as u64).unwrap_or(0);
+        if have != page.from_line {
+            return Err("A conversation move lost its place; start the move again".into());
+        }
+    }
+    // The worktree is created by the Transcript's first page, after this;
+    // its path is known already. Resolved like the CLI resolves its cwd.
+    let worktrees = data.join("worktrees");
+    std::fs::create_dir_all(&worktrees).map_err(|e| e.to_string())?;
+    let root = std::fs::canonicalize(&worktrees).map_err(|e| e.to_string())?.join(id);
+    let remote_root = root.to_string_lossy().into_owned();
+    let mut text = String::new();
+    for line in page.lines {
+        text.push_str(&rewrite_root_in_json(&line, page.local_root, &remote_root)?.unwrap_or(line));
+        text.push('\n');
+    }
+    use std::io::Write;
+    std::fs::OpenOptions::new().create(true).append(true).open(&staged).and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| e.to_string())?;
+    if page.last {
+        let target = carried_session_target(projects, &root, page.session);
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        if std::fs::rename(&staged, &target).is_err() {
+            std::fs::copy(&staged, &target).map_err(|e| e.to_string())?;
+            let _ = std::fs::remove_file(&staged);
+        }
+        crate::delegate::run_sessions::record(id, page.provider, page.session);
+    }
+    Ok(())
 }
 
 pub(crate) struct ImportPage<'a> {
@@ -1004,6 +1144,32 @@ pub async fn agent_move_conversation(
             .map_err(|e| e.to_string())?;
         git_text(pushed, &format!("Could not send this project's files to {}", machine.label()))?;
 
+        // The CLI's own session first: the Transcript's last page publishes
+        // the conversation there, so everything it needs is already in place.
+        if let Some((provider, session, file)) = carried_session(&run_id) {
+            let text = std::fs::read_to_string(&file).map_err(|e| format!("Could not read the Claude Code session: {e}"))?;
+            let pages = session_pages(&text)?;
+            let count = pages.len();
+            let mut from_line = 0u64;
+            for (index, lines) in pages.into_iter().enumerate() {
+                let len = lines.len() as u64;
+                let request = Request::RemoteImportSession {
+                    run_id: run_id.clone(),
+                    provider: provider.clone(),
+                    session: session.clone(),
+                    local_root: workspace_root.clone(),
+                    from_line,
+                    lines,
+                    last: index + 1 == count,
+                };
+                match query(&binding, &request) {
+                    Ok(_) => {}
+                    Err(error) if error.contains("unknown variant") => return Err("Update the Run host in Settings → Machines to move conversations there".into()),
+                    Err(error) => return Err(error),
+                }
+                from_line += len;
+            }
+        }
         let pages = import_pages(events)?;
         let count = pages.len();
         let mut from_seq = 0u64;
@@ -1187,6 +1353,40 @@ mod tests {
         assert!(pages.len() > 1 && pages.iter().map(Vec::len).sum::<usize>() == 10);
         assert_eq!(import_pages(Vec::new()).unwrap().len(), 1, "an empty history still sends one page");
         assert!(import_pages(vec![delta(&"x".repeat(5_000_000))]).is_err());
+    }
+
+    #[test]
+    fn a_moved_claude_code_conversation_resumes_its_own_session_there() {
+        let dir = directory("session");
+        let data = dir.join("host");
+        let projects = dir.join("claude-projects");
+        crate::delegate::run_sessions::use_test_dir(Some(dir.join("run-sessions")));
+        let host = daemon::RunHost::new(data.clone(), Arc::new(|_, _, _| {}));
+        let mac = "/Users/me/proj";
+        let lines = vec![
+            format!(r#"{{"cwd":"{mac}","message":"edited {mac}/a.txt"}}"#),
+            format!(r#"{{"cwd":"{mac}2","message":"a sibling stays"}}"#),
+        ];
+        let page = |from_line, lines: Vec<String>, last| SessionPage { provider: "claude-code", session: "sess-1", local_root: mac, from_line, lines, last };
+        import_session_into(&host, &data, &projects, "convo", page(0, lines[..1].to_vec(), false)).unwrap();
+        assert!(import_session_into(&host, &data, &projects, "convo", page(5, lines[1..].to_vec(), true)).unwrap_err().contains("lost its place"));
+        import_session_into(&host, &data, &projects, "convo", page(1, lines[1..].to_vec(), true)).unwrap();
+
+        let root = std::fs::canonicalize(data.join("worktrees")).unwrap().join("convo");
+        let file = carried_session_target(&projects, &root, "sess-1");
+        assert!(file.parent().unwrap().file_name().unwrap().to_string_lossy().starts_with('-'));
+        let text = std::fs::read_to_string(&file).unwrap();
+        let root = root.to_string_lossy();
+        assert_eq!(text, format!("{{\"cwd\":\"{root}\",\"message\":\"edited {root}/a.txt\"}}\n{{\"cwd\":\"{mac}2\",\"message\":\"a sibling stays\"}}\n"));
+        // The first turn there continues it.
+        assert_eq!(crate::delegate::run_sessions::get("convo", "claude-code").as_deref(), Some("sess-1"));
+        // Never another agent's session, never an id a CLI would read as a flag.
+        let bad = |provider, session| SessionPage { provider, session, local_root: mac, from_line: 0, lines: vec![], last: true };
+        assert!(import_session_into(&host, &data, &projects, "convo", bad("codex", "sess-1")).is_err());
+        assert!(import_session_into(&host, &data, &projects, "convo", bad("claude-code", "--x")).is_err());
+        assert_eq!(claude_project_dir_name("/Users/a.b/c_d"), "-Users-a-b-c-d");
+        crate::delegate::run_sessions::use_test_dir(None);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

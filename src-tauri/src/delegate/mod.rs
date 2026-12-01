@@ -27,6 +27,7 @@ mod codex;
 mod copilot;
 pub mod home;
 mod hosted_sessions;
+pub(crate) mod run_sessions;
 mod omp;
 mod opencode;
 mod opencode_images;

@@ -127,6 +127,17 @@ pub enum Request {
         events: Vec<crate::agent::types::AgentEvent>,
         last: bool,
     },
+    /// One page of the CLI's own session file for a conversation moving
+    /// here, sent before its Transcript (`remote_machine::import_session_on_host`).
+    RemoteImportSession {
+        run_id: String,
+        provider: String,
+        session: String,
+        local_root: String,
+        from_line: u64,
+        lines: Vec<String>,
+        last: bool,
+    },
     RemoteChanges { run_id: String },
     ChatStatus { run_id: String },
     ChatList,
