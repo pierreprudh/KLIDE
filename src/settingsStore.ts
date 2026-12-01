@@ -15,7 +15,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import { normalizeThemeId, type ThemeId } from "./theme";
 import { providerDefaultModel } from "./agent/providerCatalog";
 import { normalizeNativePermissions } from "./agent/nativePermissions";
-import { isPixelNatureOrder, type PixelNatureOrder } from "./components/pixelNatureEngine";
+import { isPixelNatureOrder, type PixelNatureOrder } from "./components/pixelNatureScenes";
 
 export type HarnessSettings = {
   chatPrompt?: string;

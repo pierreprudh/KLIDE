@@ -726,7 +726,31 @@ fn rewrite_root(event: AgentEvent, from: &str, to: &str) -> Result<AgentEvent, S
     if !text.contains(&from) {
         return Ok(event);
     }
-    serde_json::from_str(&text.replace(&from, &to)).map_err(|e| e.to_string())
+    serde_json::from_str(&replace_whole_path(&text, &from, &to)).map_err(|e| e.to_string())
+}
+
+/// Replace `from` only where it is the whole root, never the front of a longer
+/// name: `/Users/me/dev` must leave `/Users/me/dev2` and `/Users/me/dev.old`
+/// alone, while `/Users/me/dev/x`, a closing quote or `dev.` at a sentence's
+/// end still count as the root.
+fn replace_whole_path(text: &str, from: &str, to: &str) -> String {
+    let name_char = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '~' | '@' | '+');
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(from) {
+        let after = &rest[at + from.len()..];
+        let mut next = after.chars();
+        let ends_here = match next.next() {
+            None => true,
+            Some('.') => !next.next().is_some_and(|c| name_char(c) || c == '.'),
+            Some(c) => !name_char(c),
+        };
+        out.push_str(&rest[..at]);
+        out.push_str(if ends_here { to } else { from });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }
 
 pub(crate) struct ImportPage<'a> {
@@ -1048,6 +1072,8 @@ mod tests {
         let mac = dir.join("mac");
         std::fs::create_dir_all(&mac).unwrap();
         git(&mac, &["init", "-q"]);
+        // Windows runners convert line endings on checkout; the assertions are byte-exact.
+        git(&mac, &["config", "core.autocrlf", "false"]);
         std::fs::write(mac.join("a.txt"), "one\n").unwrap();
         std::fs::write(mac.join(".gitignore"), ".env\n").unwrap();
         git(&mac, &["add", "-A"]);
@@ -1067,6 +1093,7 @@ mod tests {
 
         let checkout = dir.join("checkout");
         git(&dir, &["clone", "-q", mac.to_str().unwrap(), checkout.to_str().unwrap()]);
+        git(&checkout, &["config", "core.autocrlf", "false"]);
         git(&mac, &["push", "-q", checkout.to_str().unwrap(), &format!("+{start}:refs/klide/moves/convo")]);
 
         let data = dir.join("host");
@@ -1100,6 +1127,9 @@ mod tests {
         assert_eq!(text, "/ and /Users/me/p/x");
         let AgentEvent::AssistantDelta { text, .. } = rewrite_root(event, "/Users/me/p/", "/home/k/w").unwrap() else { panic!() };
         assert_eq!(text, "/ and /home/k/w/x");
+        let siblings = delta("/Users/me/p2/a, /Users/me/p.old, /Users/me/pnotes.txt; in /Users/me/p. Also \"/Users/me/p\" and /Users/me/p/b");
+        let AgentEvent::AssistantDelta { text, .. } = rewrite_root(siblings, "/Users/me/p", "/home/k/w").unwrap() else { panic!() };
+        assert_eq!(text, "/Users/me/p2/a, /Users/me/p.old, /Users/me/pnotes.txt; in /home/k/w. Also \"/home/k/w\" and /home/k/w/b");
         let big = "x".repeat(1_000_000);
         let pages = import_pages((0..10).map(|_| delta(&big)).collect()).unwrap();
         assert!(pages.len() > 1 && pages.iter().map(Vec::len).sum::<usize>() == 10);

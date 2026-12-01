@@ -23,6 +23,14 @@ export function RemoteRunChanges(props: ComponentProps<typeof RemoteRunChangesIm
   return <Suspense fallback={null}><RemoteRunChangesImpl {...props} /></Suspense>;
 }
 
+// "This Mac ⌄" in the AI panel's status row: only a started conversation
+// shows it, so its menu and the machine probe stay off first paint.
+const MoveToMachineImpl = lazy(() => import("./ai/MoveToMachine").then((m) => ({ default: m.MoveToMachine })));
+
+export function MoveToMachine(props: ComponentProps<typeof MoveToMachineImpl>) {
+  return <Suspense fallback={null}><MoveToMachineImpl {...props} /></Suspense>;
+}
+
 // The sign-in dialog hosts a Delegate terminal, so it carries xterm with it.
 const DelegateLoginModalImpl = lazy(() =>
   import("./settings/DelegateLoginModal").then((m) => ({ default: m.DelegateLoginModal })),

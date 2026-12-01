@@ -149,7 +149,7 @@ import { stampBefore } from "./ai/turnStamps";
 import { WorkingRow } from "./ai/WorkingRow";
 import { AttachIcon, CloseIcon, CompactIcon, CopyIcon, ExpandIcon, MemoryIcon, MissionWorkflowIcon, SparkleIcon } from "../icons";
 import { FileTypeIcon } from "./fileMarks";
-import { DelegateLoginModal, DelegateTerminalSurface, DesignMode, RemoteRunChanges } from "./lazySurfaces";
+import { DelegateLoginModal, DelegateTerminalSurface, DesignMode, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
 import { promoteDesignOpener, registerDesignOpener } from "../designNavigation";
 import { designDockWidth, isInterfaceConversation } from "./design/designReview";
 import { PendingInboxRow, delegationThinking, renderMessageBody, CompactionRow, ToolRunRow, ThinkingBlock, extractThinking, RunInterruptedRow, RunFailedRow, WorkingSince } from "./ai/ChatMessage";
@@ -256,11 +256,10 @@ import {
   resolveGaugeWindow,
 } from "./ai/contextWindow";
 import { Z } from "../zLayers";
-import { notify, pushToast } from "../toast";
+import { notify } from "../toast";
 import { delegateSessionId, stopDelegatePty, writeDelegatePty } from "../ipc/delegatePty";
 import { conversationMachine, conversationMachineIsNative, setConversationMachine, subscribeConversationMachines } from "../conversationMachines";
-import { isRemoteProvider, machineLabel, machinesList, moveConversationToMachine } from "../ipc/machines";
-import { MoveToMachine } from "./ai/MoveToMachine";
+import { isRemoteProvider } from "../ipc/machines";
 import { openSettingsSection } from "../settingsNavigation";
 import { initialsOf, useUserInfo } from "../hooks/useUserInfo";
 import { SETTINGS, useSetting } from "../settingsStore";
@@ -1473,23 +1472,10 @@ export function AiPanel({
   async function moveConversation(id: string, machineId: string) {
     if (!workspaceRoot) return;
     setMoving(true);
-    const label = await machinesList().then((list) => {
-      const m = list.find((item) => item.id === machineId);
-      return m ? machineLabel(m) : machineId;
-    }).catch(() => machineId);
     try {
-      try {
-        await moveConversationToMachine(id, machineId, workspaceRoot);
-      } catch (error) {
-        // The Run reports itself settled a moment before Rust releases it.
-        if (!errMessage(error).startsWith("Wait for this turn")) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        await moveConversationToMachine(id, machineId, workspaceRoot);
-      }
-      setConversationMachine(id, machineId);
-      pushToast(`Moved to ${label}. It keeps working when this Mac sleeps.`, { tone: "success" });
-    } catch (error) {
-      pushToast(`Couldn't move to ${label}: ${errMessage(error)}`, { tone: "error", duration: 10000 });
+      // The move's wire and toasts load with the menu, off first paint.
+      const { runConversationMove } = await import("./ai/MoveToMachine");
+      if (await runConversationMove(id, machineId, workspaceRoot)) setConversationMachine(id, machineId);
     } finally {
       setMoving(false);
       setPendingMove((current) => (current?.id === id ? null : current));

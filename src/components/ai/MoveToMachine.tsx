@@ -7,9 +7,10 @@
 // as they were.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { MachineIcon, ThisMacIcon } from "../../icons";
-import { machineLabel, machinesList, subscribeMachines, type Machine, type MachineStatus } from "../../ipc/machines";
+import { machineLabel, machinesList, moveConversationToMachine, subscribeMachines, type Machine, type MachineStatus } from "../../ipc/machines";
+import { errMessage } from "../../errors";
 import { lastKnownStatus, machineStatusCheck, machineStatusVersion, refreshMachineStatus, subscribeMachineStatus } from "../../machineStatus";
-import { InlineMenu } from "../FocusMode";
+import { InlineMenu } from "../InlineMenu";
 import { pushToast } from "../../toast";
 import { providerLabel } from "../../agent/providerCatalog";
 import { isDelegateId } from "../../delegates";
@@ -107,4 +108,28 @@ export function MoveToMachine({
       />
     </div>
   );
+}
+
+/** Move one conversation and say how it went. True when it now lives on the
+ *  machine; the caller records that. */
+export async function runConversationMove(id: string, machineId: string, workspaceRoot: string): Promise<boolean> {
+  const label = await machinesList().then((list) => {
+    const m = list.find((item) => item.id === machineId);
+    return m ? machineLabel(m) : machineId;
+  }).catch(() => machineId);
+  try {
+    try {
+      await moveConversationToMachine(id, machineId, workspaceRoot);
+    } catch (error) {
+      // The Run reports itself settled a moment before Rust releases it.
+      if (!errMessage(error).startsWith("Wait for this turn")) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await moveConversationToMachine(id, machineId, workspaceRoot);
+    }
+    pushToast(`Moved to ${label}. It keeps working when this Mac sleeps.`, { tone: "success" });
+    return true;
+  } catch (error) {
+    pushToast(`Couldn't move to ${label}: ${errMessage(error)}`, { tone: "error", duration: 10000 });
+    return false;
+  }
 }
