@@ -1728,6 +1728,7 @@ mod blocking_door_tests {
         ("local_servers.rs", include_str!("local_servers.rs")),
         ("gateway.rs", include_str!("gateway.rs")),
         ("connectors.rs", include_str!("connectors.rs")),
+        ("conversation_export.rs", include_str!("conversation_export.rs")),
         ("conversation_store.rs", include_str!("conversation_store.rs")),
         ("deep_link.rs", include_str!("deep_link.rs")),
         ("services_menu.rs", include_str!("services_menu.rs")),

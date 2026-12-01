@@ -227,7 +227,10 @@ export function StorageSection() {
 
   /** Every conversation into one .zip the person picks the place of. */
   async function exportAll() {
-    const day = new Date().toISOString().slice(0, 10);
+    // Local date, as the folder inside the archive uses — not UTC, which
+    // names the file a day off near midnight.
+    const now = new Date();
+    const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     const path = await save({
       title: "Export all conversations",
       defaultPath: `klide-conversations-${day}.zip`,
@@ -238,7 +241,9 @@ export function StorageSection() {
     try {
       const done = await exportConversations(path.endsWith(".zip") ? path : `${path}.zip`);
       const skipped = done.skipped > 0 ? ` ${done.skipped} unreadable conversation${done.skipped === 1 ? " was" : "s were"} left out.` : "";
-      notify(`Exported ${done.conversations} conversation${done.conversations === 1 ? "" : "s"} (${formatBytes(done.bytes)}).${skipped}`, { tone: "success" });
+      const unsaved = done.unsaved ? " Recent changes couldn't be saved first, so the archive holds the last saved state." : "";
+      notify(`Exported ${done.conversations} conversation${done.conversations === 1 ? "" : "s"} (${formatBytes(done.bytes)}).${skipped}${unsaved}`,
+        { tone: done.unsaved ? "warn" : "success" });
     } catch (error) { notify(errMessage(error), { tone: "error" }); }
     finally { setExporting(false); }
   }

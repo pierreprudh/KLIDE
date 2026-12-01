@@ -328,18 +328,20 @@ export function refreshConversations(): Promise<boolean> {
   return index.refreshing;
 }
 
-/** Whether the index is on disk (the app) or in localStorage (no backend). */
-/** What `conversations_export` wrote. */
-export type ConversationExport = { conversations: number; skipped: number; bytes: number };
+/** What `conversations_export` wrote. `unsaved` is set when pending changes
+ *  could not be saved first, so the archive is the last saved state. */
+export type ConversationExport = { conversations: number; skipped: number; bytes: number; unsaved?: true };
 
 /** Every Stored conversation in one `.zip` at `path` — JSON to restore from,
- *  plus a Markdown page each. Pending saves are flushed first, so the archive
- *  holds what the rail shows right now. Rust reads the index itself. */
+ *  plus a Markdown page each. Pending saves are flushed first; if that fails
+ *  the export still runs on what is saved, and says so. Rust reads the index itself. */
 export async function exportConversations(path: string): Promise<ConversationExport> {
-  await flushConversations();
-  return invoke<ConversationExport>("conversations_export", { path });
+  const saved = await flushConversations();
+  const done = await invoke<ConversationExport>("conversations_export", { path });
+  return saved ? done : { ...done, unsaved: true };
 }
 
+/** Whether the index is on disk (the app) or in localStorage (no backend). */
 export function conversationsOnDisk(): boolean {
   return disk !== null;
 }
