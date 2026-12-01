@@ -25,8 +25,10 @@ export function moveBlockedReason(status: MachineStatus | null, failed: string |
   const label = providerLabel(provider) ?? provider;
   if (isDelegateId(provider)) {
     const agent = status.setup.agents?.find((a) => a.id === provider);
-    if (agent && !agent.version) return `${label} isn't installed there`;
-    if (agent && !agent.signedIn) return `${label} isn't signed in there`;
+    // No row: the machine doesn't report this agent, so it can't run it.
+    if (!agent) return `${label} can't run there yet`;
+    if (!agent.version) return `${label} isn't installed there`;
+    if (!agent.signedIn) return `${label} isn't signed in there`;
   } else if (status.setup.apiKeys && !status.setup.apiKeys.includes(provider)) {
     return `Authorize a ${label} key for this machine`;
   }
@@ -118,14 +120,8 @@ export async function runConversationMove(id: string, machineId: string, workspa
     return m ? machineLabel(m) : machineId;
   }).catch(() => machineId);
   try {
-    try {
-      await moveConversationToMachine(id, machineId, workspaceRoot);
-    } catch (error) {
-      // The Run reports itself settled a moment before Rust releases it.
-      if (!errMessage(error).startsWith("Wait for this turn")) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      await moveConversationToMachine(id, machineId, workspaceRoot);
-    }
+    // Rust waits out a turn that is just settling before it refuses.
+    await moveConversationToMachine(id, machineId, workspaceRoot);
     pushToast(`Moved to ${label}. It keeps working when this Mac sleeps.`, { tone: "success" });
     return true;
   } catch (error) {

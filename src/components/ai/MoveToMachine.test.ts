@@ -17,6 +17,8 @@ describe("moveBlockedReason", () => {
     expect(moveBlockedReason(status({ agents: [{ id: "claude-code", version: "2.1", signedIn: true }] }), null, "claude-code")).toBeNull();
     expect(moveBlockedReason(status({ agents: [{ id: "claude-code", version: "2.1", signedIn: false }] }), null, "claude-code")).toMatch(/isn't signed in/);
     expect(moveBlockedReason(status({ agents: [{ id: "codex", version: null, signedIn: false }] }), null, "codex")).toMatch(/isn't installed/);
+    expect(moveBlockedReason(status({ agents: [{ id: "codex", version: "1", signedIn: true }] }), null, "claude-code")).toMatch(/can't run there yet/);
+    expect(moveBlockedReason(status({}), null, "claude-code")).toMatch(/can't run there yet/);
   });
 
   it("needs Kit's API key on the machine", () => {

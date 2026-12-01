@@ -778,10 +778,20 @@ pub(crate) fn import_on_host(
     let runs = data.join("runs");
     let staging = import_staging(&runs);
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
-    if transcript_path(&runs, id).exists() {
-        return Err("This conversation is already on this machine".into());
-    }
     let root = data.join("worktrees").join(id);
+    let marker = runs.join(format!("{id}.moved"));
+    if transcript_path(&runs, id).exists() {
+        // The Mac publishes a move only after this reply. If the reply was
+        // lost, the Mac retries from page 0 and finds the copy published
+        // here: replace it as long as no turn has run on it since.
+        let untouched = page.from_seq == 0
+            && std::fs::read_to_string(&marker).ok().and_then(|n| n.trim().parse::<usize>().ok())
+                == Some(read_events(&runs, id)?.len());
+        if !untouched {
+            return Err("This conversation is already on this machine".into());
+        }
+        std::fs::remove_file(transcript_path(&runs, id)).map_err(|e| e.to_string())?;
+    }
     if page.from_seq == 0 {
         let checkout = resolve_checkout(page.checkout)?;
         std::fs::create_dir_all(data.join("worktrees")).map_err(|e| e.to_string())?;
@@ -803,6 +813,8 @@ pub(crate) fn import_on_host(
         if !added.status.success() {
             return Err(format!("Could not create the conversation's worktree: {}", String::from_utf8_lossy(&added.stderr).trim()));
         }
+        // The worktree holds the snapshot now; the ref only carried it here.
+        let _ = crate::git::cmd::git_in(&checkout)?.args(["update-ref", "-d", &format!("refs/klide/moves/{id}")]).output();
         // Back to the Mac's HEAD, files kept: what was uncommitted there is
         // uncommitted here, and Remote changes reads it against that base.
         let reset = crate::git::cmd::git_in(&root)?
@@ -835,6 +847,8 @@ pub(crate) fn import_on_host(
     }
     if page.last {
         let staged = transcript_path(&staging, id);
+        let count = if staged.exists() { read_events(&staging, id)?.len() } else { 0 };
+        crate::durable::write_atomic_private(&marker, format!("{count}\n").as_bytes())?;
         if staged.exists() {
             std::fs::rename(&staged, transcript_path(&runs, id)).map_err(|e| e.to_string())?;
         }
@@ -910,6 +924,23 @@ fn import_pages(events: Vec<AgentEvent>) -> Result<Vec<Vec<AgentEvent>>, String>
     Ok(pages)
 }
 
+/// Hold this conversation's dispatch fence once no turn of it runs here,
+/// waiting up to three seconds for one that is just settling.
+async fn wait_for_idle(app: &tauri::AppHandle, run_id: &str) -> Result<dispatch_cancel::Dispatch, String> {
+    for attempt in 0..12 {
+        if attempt > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        let Ok(dispatch) = dispatch_cancel::Dispatch::register(run_id) else { continue };
+        let running = app.state::<AgentSupervisorState>().runs.lock().map_err(|_| "Agent state unavailable")?.contains_key(run_id)
+            || daemon_client::statuses(app)?.contains_key(run_id);
+        if !running {
+            return Ok(dispatch);
+        }
+    }
+    Err("Wait for this turn to finish, then move the conversation".into())
+}
+
 /// Move a conversation that ran on this Mac to `machine_id`, files and
 /// history, between turns. Refused while a turn runs; afterwards the
 /// conversation is the machine's (`binding`), and local execution is refused.
@@ -921,18 +952,24 @@ pub async fn agent_move_conversation(
     workspace_root: String,
 ) -> Result<(), String> {
     validate_run_id(&run_id)?;
-    // Fences a start of this conversation for the whole move.
-    let _dispatch = dispatch_cancel::Dispatch::register(&run_id).map_err(|_| "Wait for this turn to finish, then move the conversation".to_string())?;
-    let _storage_guard = crate::storage::RUN_STORAGE_GATE.lock().await;
+    // Fences a start of this conversation for the whole move. A turn reports
+    // itself settled a moment before its Run lets go, so a move asked for at
+    // that instant waits a little here rather than failing.
+    let _dispatch = wait_for_idle(&app, &run_id).await?;
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let runs = app_runs_dir(&app)?;
-    if app.state::<AgentSupervisorState>().runs.lock().map_err(|_| "Agent state unavailable")?.contains_key(&run_id)
-        || daemon_client::statuses(&app)?.contains_key(&run_id)
-    {
-        return Err("Wait for this turn to finish, then move the conversation".into());
-    }
+    // The storage lock covers only reading the Transcript: every Run start
+    // takes it, and the push and pages below can take minutes.
+    let events = {
+        let _storage_guard = crate::storage::RUN_STORAGE_GATE.lock().await;
+        let runs = app_runs_dir(&app)?;
+        let (base, run_id) = (base.clone(), run_id.clone());
+        crate::blocking::run(move || {
+            let _storage_lease = crate::process_lock::exclusive(&base.join("run-storage.lock"))?;
+            if transcript_path(&runs, &run_id).exists() { read_events(&runs, &run_id) } else { Ok(Vec::new()) }
+        })
+        .await?
+    };
     crate::blocking::run(move || {
-        let _storage_lease = crate::process_lock::exclusive(&base.join("run-storage.lock"))?;
         let lock_dir = base.join("remote-runs");
         std::fs::create_dir_all(&lock_dir).map_err(|e| e.to_string())?;
         let _lock = crate::process_lock::exclusive(&lock_dir.join(format!("{run_id}.lock")))?;
@@ -963,7 +1000,6 @@ pub async fn agent_move_conversation(
             .map_err(|e| e.to_string())?;
         git_text(pushed, &format!("Could not send this project's files to {}", machine.label()))?;
 
-        let events = if transcript_path(&runs, &run_id).exists() { read_events(&runs, &run_id)? } else { Vec::new() };
         let pages = import_pages(events)?;
         let count = pages.len();
         let mut from_seq = 0u64;
@@ -1116,6 +1152,15 @@ mod tests {
         assert_eq!(events.len(), 2);
         let AgentEvent::AssistantDelta { text, .. } = &events[0] else { panic!() };
         assert_eq!(text, &format!("edited {}/a.txt", root.to_string_lossy()));
+        assert!(git(&checkout, &["for-each-ref", "refs/klide/moves"]).is_empty(), "the move ref is dropped once the worktree holds it");
+
+        // The reply to the last page was lost: the Mac starts over and the
+        // untouched copy is replaced, not refused.
+        git(&mac, &["push", "-q", checkout.to_str().unwrap(), &format!("+{start}:refs/klide/moves/convo")]);
+        import_on_host(&host, &data, "convo", page(0, vec![delta("again")], true)).unwrap();
+        assert_eq!(read_events(&data.join("runs"), "convo").unwrap().len(), 1);
+        // Once a turn has run there, the machine's copy is the conversation.
+        append_event(&data.join("runs"), "convo", 1, &delta("a turn on the machine")).unwrap();
         assert!(import_on_host(&host, &data, "convo", page(0, vec![], true)).unwrap_err().contains("already on this machine"));
         let _ = std::fs::remove_dir_all(dir);
     }
