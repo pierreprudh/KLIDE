@@ -261,7 +261,11 @@ fn auth_from_models_output(ok: bool, text: &str) -> (bool, String) {
 
 fn step_items(step: &Value) -> Vec<StreamItem> {
     let text = |key: &str| step.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
-    let done = text("state") == Some("DONE");
+    // A step ends DONE, or ERROR when its tool failed or was denied (seen on
+    // agy 1.5.22); either one settles the call the ACTIVE update opened.
+    let state = text("state");
+    let failed = matches!(state, Some("ERROR" | "CANCELED" | "CANCELLED"));
+    let done = state == Some("DONE") || failed;
     let id = || {
         let conversation = text("conversation_id").unwrap_or("agy");
         match step.get("step_index") {
@@ -301,7 +305,7 @@ fn step_items(step: &Value) -> Vec<StreamItem> {
                 },
             };
             // The ACTIVE update already reported the call under this id.
-            vec![StreamItem::ToolResult { id: id(), ok: error.is_none(), content }]
+            vec![StreamItem::ToolResult { id: id(), ok: error.is_none() && !failed, content }]
         }
         _ => Vec::new(),
     }
@@ -412,6 +416,20 @@ mod tests {
         assert!(matches!(items[6], StreamItem::Usage { prompt: 120, completion: 7, .. }));
         assert_eq!(items[7], StreamItem::Finished { cost_usd: None, turns: Some(2) });
         assert_eq!(items.len(), 8);
+    }
+
+    #[test]
+    fn a_denied_tool_settles_on_its_error_state() {
+        // Captured from agy 1.5.22: a denied command ends ERROR, never DONE.
+        let lines = [
+            r#"{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"ls"}}}}"#,
+            r#"{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"ERROR","step_type":"tool","tool_name":"run_command","duration_seconds":0.17,"tool_info":{"name":"run_command","parameters":{"CommandLine":"ls"},"error":{"type":"TOOL_ERROR","message":"user denied permission to run command"}}}}"#,
+        ];
+        let items: Vec<_> = lines.iter().flat_map(|l| Antigravity.parse_stream_line(l)).collect();
+        assert!(matches!(&items[0], StreamItem::ToolCall { id, name, .. } if id == "c1:2" && name == "run_command"));
+        assert!(matches!(&items[1], StreamItem::ToolResult { id, ok: false, content }
+            if id == "c1:2" && content == "user denied permission to run command"));
+        assert_eq!(items.len(), 2);
     }
 
     #[test]
