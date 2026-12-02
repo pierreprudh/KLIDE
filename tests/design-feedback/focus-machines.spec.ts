@@ -183,7 +183,7 @@ test("Claude sign-in offers a browser button and code field without a terminal",
   const dialog = page.getByRole("dialog", { name: "Add a machine" });
   await dialog.getByLabel("SSH host", { exact: true }).fill("mini-user@100.64.0.3");
   await dialog.getByRole("button", { name: "Continue", exact: true }).click();
-  await dialog.getByRole("button", { name: "Sign in on this machine", exact: true }).click();
+  await dialog.getByRole("button", { name: "Sign in to Claude Code", exact: true }).click();
   await expect(dialog.getByLabel("Authorization code")).toBeVisible();
   await expect(dialog.getByLabel("Setup details")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Open sign-in page", exact: true }).click();
@@ -201,7 +201,7 @@ test("an unsupported interactive prompt only opens a terminal on request", async
   const dialog = page.getByRole("dialog", { name: "Add a machine" });
   await dialog.getByLabel("SSH host", { exact: true }).fill("mini-user@100.64.0.3");
   await dialog.getByRole("button", { name: "Continue", exact: true }).click();
-  await dialog.getByRole("button", { name: "Sign in on this machine", exact: true }).click();
+  await dialog.getByRole("button", { name: "Sign in to Claude Code", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "Open interactive prompt", exact: true })).toBeVisible();
   await expect(dialog.getByLabel("Setup details")).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__MACHINE_INPUTS__)).toBeUndefined();
@@ -615,7 +615,7 @@ test("setup keeps its frame and recovery controls visible after SSH closes", asy
 for (const viewport of [{ width: 681, height: 865 }, { width: 800, height: 600 }]) {
   test(`setup fits every step without popup scrolling at ${viewport.width}×${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    for (const [state, action] of [["offline=1&failConnect=1", "Connect with SSH"], ["needsInstall=1", "Install and continue"], ["needsLogin=1", "Sign in on this machine"], ["needsProject=1", "Sign in to GitHub"]]) {
+    for (const [state, action] of [["offline=1&failConnect=1", "Connect with SSH"], ["needsInstall=1", "Install and continue"], ["needsLogin=1", "Sign in to Claude Code"], ["needsProject=1", "Sign in to GitHub"]]) {
       await page.goto(`/preview/where-it-runs.html?state=empty&theme=klide-light&system=macos&${state}`);
       await page.getByRole("button", { name: "Where it runs", exact: true }).click();
       await page.getByRole("option", { name: "Add a machine", exact: true }).click();

@@ -95,6 +95,9 @@ third writer to the journal.
 
 ### 4 · The phone app
 
+Product and interface spec: [MOBILE_APP.md](MOBILE_APP.md) — screens, the mobile
+type scale, states, and the slice order the app is built in.
+
 Tauri 2 builds iOS from the same React code, so the companion reuses
 `renderMessageBody`, the marks and the tokens, and Pierre stays on one stack.
 TestFlight needs the Apple developer account, the same one the signed macOS

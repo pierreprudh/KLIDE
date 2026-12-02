@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "../../tauriEvents";
 import { getAgentRunState } from "../../agent/client";
 import { errMessage } from "../../errors";
 

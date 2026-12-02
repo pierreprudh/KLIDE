@@ -26,6 +26,7 @@ import {
   dropCachedImages,
   forgetStoredConversation,
   conversationsOnDisk,
+  exportConversations,
   localCacheUsage,
   type CachedConversationSize,
 } from "../ai/storedConversations";
@@ -41,7 +42,7 @@ import {
   type RunsDirChange,
   type StorageDir,
 } from "../../ipc/storage";
-import { confirm, open } from "@tauri-apps/plugin-dialog";
+import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { relativeTime } from "../ai/utils";
 import { errMessage } from "../../errors";
 import { notify } from "../../toast";
@@ -98,6 +99,7 @@ export function StorageSection() {
   const [diskLimit, setDiskLimit] = useState(6);
   const [diskQuery, setDiskQuery] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const refreshRuns = useCallback(async () => {
     setDiskLoading(true);
     try { setDiskRuns(await readStoredRuns()); setDiskError(null); }
@@ -223,6 +225,29 @@ export function StorageSection() {
     }
   }
 
+  /** Every conversation into one .zip the person picks the place of. */
+  async function exportAll() {
+    // Local date, as the folder inside the archive uses — not UTC, which
+    // names the file a day off near midnight.
+    const now = new Date();
+    const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const path = await save({
+      title: "Export all conversations",
+      defaultPath: `klide-conversations-${day}.zip`,
+      filters: [{ name: "Zip archive", extensions: ["zip"] }],
+    });
+    if (typeof path !== "string") return;
+    setExporting(true);
+    try {
+      const done = await exportConversations(path.endsWith(".zip") ? path : `${path}.zip`);
+      const skipped = done.skipped > 0 ? ` ${done.skipped} unreadable conversation${done.skipped === 1 ? " was" : "s were"} left out.` : "";
+      const unsaved = done.unsaved ? " Recent changes couldn't be saved first, so the archive holds the last saved state." : "";
+      notify(`Exported ${done.conversations} conversation${done.conversations === 1 ? "" : "s"} (${formatBytes(done.bytes)}).${skipped}${unsaved}`,
+        { tone: done.unsaved ? "warn" : "success" });
+    } catch (error) { notify(errMessage(error), { tone: "error" }); }
+    finally { setExporting(false); }
+  }
+
   const diskBytes = diskRuns.reduce((sum, run) => sum + run.bytes, 0);
   const transcriptBytes = diskRuns.reduce((sum, run) => sum + run.transcriptBytes, 0);
   const supportingBytes = diskRuns.reduce((sum, run) => sum + run.supportingBytes, 0);
@@ -309,6 +334,22 @@ export function StorageSection() {
             </>}
         </div>
       </SettingBlock>
+
+      {conversationsOnDisk() && (
+        <SettingBlock title="Export">
+          <Panel>
+            <Row
+              title="Export all conversations"
+              description="One .zip with every conversation: a JSON copy to restore from, and a readable Markdown page each, grouped by project."
+              control={
+                <LinkButton disabled={exporting} onClick={() => void exportAll()}>
+                  {exporting ? "Exporting…" : "Export…"}
+                </LinkButton>
+              }
+            />
+          </Panel>
+        </SettingBlock>
+      )}
 
       <SettingBlock title="Local conversation cache">
         <Panel>

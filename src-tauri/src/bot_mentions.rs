@@ -16,6 +16,9 @@ pub struct BotMention {
     at: i64,
     kind: &'static str,
     verdict: Option<String>,
+    /// The pull request's title, filled in only for a notification.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pr_title: Option<String>,
 }
 
 fn mentions_bot(body: &str) -> bool {
@@ -99,6 +102,7 @@ fn activity(root: &str, repo: &str, comment: &Value) -> Option<BotMention> {
         .timestamp_millis(),
         kind,
         verdict,
+        pr_title: None,
     })
 }
 
@@ -137,6 +141,173 @@ fn parse_mentions(root: &str, repo: &str, comments: &[Value], since: i64) -> Vec
     found.sort_by(|a, b| b.at.cmp(&a.at).then(b.comment_id.cmp(&a.comment_id)));
     found.dedup_by_key(|m| m.comment_id);
     found
+}
+
+/// What a background check posts about: someone else asking @klide-bot on a
+/// pull request, or klide-bot answering one. Your own mention is not news, and
+/// a review verdict already has its own surfaces.
+fn worth_a_notification(m: &BotMention, me: &str) -> bool {
+    match m.kind {
+        "reply" => true,
+        "mention" => !m.author.eq_ignore_ascii_case(me),
+        _ => false,
+    }
+}
+
+/// A comment's Markdown as the plain sentence a notification shows: no
+/// emphasis marks, backticks, link targets, headings, list or quote markers,
+/// HTML comments or code fences; a leading "Answer:" label dropped; one line.
+fn plain_text(markdown: &str) -> String {
+    let mut lines = Vec::new();
+    let mut in_fence = false;
+    for line in markdown.lines() {
+        let t = line.trim();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence || t.is_empty() || t.starts_with("<!--") || t.chars().all(|c| "-*_=|: ".contains(c)) {
+            continue;
+        }
+        let t = t.trim_start_matches('#').trim_start_matches('>').trim_start();
+        let t = t
+            .strip_prefix("- ")
+            .or_else(|| t.strip_prefix("* "))
+            .or_else(|| t.strip_prefix("+ "))
+            .unwrap_or(t);
+        lines.push(t.to_string());
+    }
+    let joined = lines.join(" ");
+    // [text](url) → text
+    let mut out = String::with_capacity(joined.len());
+    let mut rest = joined.as_str();
+    while let Some(open) = rest.find('[') {
+        let after = &rest[open + 1..];
+        match after.find("](").and_then(|close| after[close + 2..].find(')').map(|end| (close, close + 2 + end))) {
+            Some((close, end)) => {
+                out.push_str(&rest[..open]);
+                out.push_str(&after[..close]);
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push_str(&rest[..open + 1]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    // Emphasis and code marks. A lone `_` or `*` inside a word (snake_case) stays.
+    let out = out.replace("**", "").replace("__", "").replace('`', "");
+    let chars: Vec<char> = out.chars().collect();
+    let mut text = String::with_capacity(out.len());
+    for (i, &c) in chars.iter().enumerate() {
+        if c == '*' || c == '_' {
+            let before = i.checked_sub(1).map(|j| chars[j].is_alphanumeric()).unwrap_or(false);
+            let after = chars.get(i + 1).is_some_and(|n| n.is_alphanumeric());
+            if !(before && after) {
+                continue;
+            }
+        }
+        text.push(c);
+    }
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for label in ["Answer:", "Short answer:", "TL;DR:", "Summary:"] {
+        if let Some(rest) = text.strip_prefix(label) {
+            return rest.trim_start().to_string();
+        }
+    }
+    text
+}
+
+/// "feat(antigravity): Antigravity as a Delegate" → "Antigravity as a Delegate":
+/// a conventional-commit type is noise in a notification. Anything else is kept.
+fn without_commit_prefix(title: &str) -> &str {
+    let Some((head, rest)) = title.split_once(": ") else { return title };
+    let kind = head.split('(').next().unwrap_or(head).trim_end_matches('!');
+    let is_type = !kind.is_empty() && kind.chars().all(|c| c.is_ascii_lowercase());
+    let scope_ok = head.find('(').map_or(true, |i| head.ends_with(')') || head.ends_with(")!") && i > 0);
+    if is_type && scope_ok && !rest.trim().is_empty() { rest.trim() } else { title }
+}
+
+/// At most `max` characters, cut at a word boundary with an ellipsis.
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(max).collect();
+    let cut = match cut.rfind(' ') {
+        Some(i) if i > max / 2 => &cut[..i],
+        _ => cut.as_str(),
+    };
+    format!("{}…", cut.trim_end_matches(|c: char| c.is_ascii_punctuation() || c == ' '))
+}
+
+impl BotMention {
+    #[cfg(test)]
+    pub(crate) fn for_test(comment_id: u64) -> Self {
+        BotMention {
+            workspace_root: "/w".into(),
+            repo: "o/r".into(),
+            pr_number: 1,
+            comment_id,
+            comment_url: String::new(),
+            author: "someone".into(),
+            body: "@klide-bot hi".into(),
+            at: 0,
+            kind: "mention",
+            verdict: None,
+            pr_title: None,
+        }
+    }
+
+    pub(crate) fn comment_id(&self) -> u64 {
+        self.comment_id
+    }
+
+    /// Title, subtitle and body for a notification about this comment, laid
+    /// out the way GitHub's own are: what happened, which pull request, the words.
+    pub(crate) fn notice(&self) -> (String, String, String) {
+        let title = if self.kind == "reply" {
+            "klide-bot replied".to_string()
+        } else {
+            format!("@{} asked klide-bot", self.author)
+        };
+        let subtitle = match &self.pr_title {
+            Some(t) => format!("#{} · {}", self.pr_number, clip(without_commit_prefix(t.trim()), 70)),
+            None => format!("#{} · {}", self.pr_number, self.repo.rsplit('/').next().unwrap_or(&self.repo)),
+        };
+        (title, subtitle, clip(&plain_text(&self.body), 160))
+    }
+}
+
+/// Comments since `since_ms` in `root`'s repository a person would want to
+/// hear about (see `worth_a_notification`), oldest first. Blocking: shells out to gh.
+pub(crate) fn notifiable_since(root: &str, since_ms: i64) -> Result<Vec<BotMention>, String> {
+    let repo = repo(root)?;
+    let me = crate::git::github::gh_output(root, &["api", "user", "--jq", ".login"])?;
+    let since = chrono::DateTime::from_timestamp_millis(since_ms).ok_or("invalid time")?;
+    let endpoint = format!(
+        "repos/{repo}/issues/comments?since={}&per_page=100",
+        since.format("%Y-%m-%dT%H:%M:%SZ")
+    );
+    let comments = comments(root, &endpoint)?;
+    let mut found: Vec<BotMention> = parse_mentions(root, &repo, &comments, since_ms)
+        .into_iter()
+        .filter(|m| worth_a_notification(m, me.trim()))
+        .collect();
+    // The subtitle names the pull request; one read per PR, none if it fails.
+    let mut titles: std::collections::BTreeMap<u64, Option<String>> = Default::default();
+    for m in &mut found {
+        let title = titles.entry(m.pr_number).or_insert_with(|| {
+            crate::git::github::gh_output(root, &["api", &format!("repos/{repo}/pulls/{}", m.pr_number), "--jq", ".title"])
+                .ok()
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+        });
+        m.pr_title = title.clone();
+    }
+    found.reverse();
+    Ok(found)
 }
 
 #[tauri::command]
@@ -465,4 +636,43 @@ mod tests {
         );
         std::fs::remove_dir_all(base).unwrap();
     }
+    #[test]
+    fn a_notification_is_for_a_reply_or_someone_elses_question() {
+        let mut m = mention("/w", "o/r", &comment(7)).unwrap();
+        assert!(!worth_a_notification(&m, "Pierre"), "your own mention is not news");
+        assert!(worth_a_notification(&m, "someone-else"));
+        m.kind = "reply";
+        assert!(worth_a_notification(&m, "pierre"));
+        m.kind = "review";
+        assert!(!worth_a_notification(&m, "someone-else"));
+    }
+
+    #[test]
+    fn a_notice_names_the_pr_and_quotes_the_comment() {
+        let mut m = mention("/w", "o/r", &comment(7)).unwrap();
+        assert_eq!(m.notice(), ("@pierre asked klide-bot".into(), "#603 · r".into(), "@klide-bot why?".into()));
+        m.pr_title = Some("klide-bot: live activity history".into());
+        assert_eq!(m.notice().1, "#603 · klide-bot: live activity history", "a prefix that is not a commit type stays");
+        assert_eq!(without_commit_prefix("feat(antigravity): Antigravity as a Delegate"), "Antigravity as a Delegate");
+        assert_eq!(without_commit_prefix("fix!: drop it"), "drop it");
+        assert_eq!(without_commit_prefix("Improve remote setup"), "Improve remote setup");
+        m.kind = "reply";
+        m.body = format!("<!-- klide-bot -->\n{}", "x".repeat(200));
+        let (title, _, body) = m.notice();
+        assert_eq!(title, "klide-bot replied");
+        assert_eq!(body, format!("{}…", "x".repeat(160)));
+    }
+
+    #[test]
+    fn a_notification_reads_as_plain_text() {
+        let md = "<!-- klide-bot -->\n**Answer:** it adds Google's Antigravity CLI (`agy`) as a Klide Delegate — see [the docs](https://x.y/z) and `run_core.rs`.\n\n```rust\nfn hidden() {}\n```\n- keeps snake_case_names\n> _quoted_ text";
+        assert_eq!(
+            plain_text(md),
+            "it adds Google's Antigravity CLI (agy) as a Klide Delegate — see the docs and run_core.rs. keeps snake_case_names quoted text"
+        );
+        assert_eq!(plain_text("## Heading\n\n---\n\nBody"), "Heading Body");
+        assert_eq!(clip("one two three four", 12), "one two…");
+        assert_eq!(clip("short", 12), "short");
+    }
+
 }

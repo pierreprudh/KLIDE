@@ -65,8 +65,12 @@ fn main() {
                 println!("{}", klide_lib::machine_inference::configured_providers().join(" "));
                 return;
             }
+            if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("agent-status") {
+                println!("{}", serde_json::to_string(&klide_lib::machine_credentials::inventory()).unwrap_or_default());
+                return;
+            }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("capabilities") {
-                println!("{} {} {}", klide_lib::machine_inference::CAPABILITY, klide_lib::machine_inference::API_CAPABILITY, klide_lib::machine_inference::SYNC_CAPABILITY);
+                println!("{} {} {} {} {}", klide_lib::machine_inference::CAPABILITY, klide_lib::machine_inference::API_CAPABILITY, klide_lib::machine_inference::SYNC_CAPABILITY, klide_lib::machine_inference::VIBE_CAPABILITY, klide_lib::machine_credentials::CAPABILITY);
                 return;
             }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("version") {

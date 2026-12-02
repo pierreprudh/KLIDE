@@ -27,6 +27,7 @@ mod cli_update;
 mod agent;
 mod coordination;
 mod connectors;
+mod conversation_export;
 mod conversation_store;
 mod connector_pool;
 pub mod connector_relay;
@@ -35,6 +36,7 @@ mod coordination_bridge;
 mod loopback_server;
 mod custom_cli;
 mod machines;
+pub mod machine_credentials;
 pub mod machine_inference;
 pub mod secret_wall;
 mod custom_providers;
@@ -1317,6 +1319,7 @@ pub fn run() {
             reveal_entry,
             conversation_store::conversations_load,
             conversation_store::conversations_write,
+            conversation_export::conversations_export,
             design_canvas::design_canvas_open,
             design_canvas::design_canvas_close,
             design_canvas::design_canvas_candidates,
@@ -1418,6 +1421,7 @@ pub fn run() {
             machine_repository::machine_github_accounts,
             machine_repository::machine_github_logout,
             agent::remote_machine::machine_run_changes,
+            agent::remote_machine::agent_move_conversation,
             custom_cli_upsert,
             custom_cli_remove,
             accounts_list,
@@ -1468,6 +1472,9 @@ pub fn run() {
             bot_mentions::klide_bot_look,
             agent::ci_watch::ci_watch_get,
             agent::ci_watch::ci_watch_set,
+            agent::ci_watch::klide_bot_notify_opened,
+            agent::ci_watch::klide_bot_notify_set,
+            agent::ci_watch::klide_bot_notify_get,
             agent::ci_watch::ci_watch_take,
             agent::ci_watch::ci_watch_fix_prepare,
             agent::schedules::agent_schedule_update,
@@ -1722,6 +1729,7 @@ mod blocking_door_tests {
         ("local_servers.rs", include_str!("local_servers.rs")),
         ("gateway.rs", include_str!("gateway.rs")),
         ("connectors.rs", include_str!("connectors.rs")),
+        ("conversation_export.rs", include_str!("conversation_export.rs")),
         ("conversation_store.rs", include_str!("conversation_store.rs")),
         ("deep_link.rs", include_str!("deep_link.rs")),
         ("services_menu.rs", include_str!("services_menu.rs")),

@@ -6,7 +6,6 @@
 // and proposes a fix. Nothing is edited until you open the Run.
 
 import { useEffect, useMemo, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { ciFailureStands, ciNowLabel, ciWatchGet, ciWatchSet, type CiWatchFired, type CiWatchInfo } from "../../ipc/ciWatch";
 import { isAutoProvider, providerName } from "../../agent/providers";
 import type { ProviderId } from "../../agent/types";
@@ -14,7 +13,8 @@ import type { HarnessSettings } from "../../settingsStore";
 import { listProviderModels } from "../../ipc/aiProviders";
 import { ModelPicker } from "../ai/ModelPicker";
 import { switchModelForProvider } from "../ai/rememberedModel";
-import { InlineMenu, buildProviderOptions, useKeylessProviders } from "../FocusMode";
+import { buildProviderOptions, useKeylessProviders } from "../FocusMode";
+import { InlineMenu } from "../InlineMenu";
 import { ProviderLogo } from "../ai/icons";
 import { useCustomProviders } from "../../hooks/useCustomProviders";
 import { useLlamaSetupMode } from "../../hooks/useLlamaSetupMode";
@@ -24,7 +24,7 @@ import { scheduledRunInput } from "../../agent/scheduledRunInput";
 import { Toggle } from "../settings/controls";
 import { relativeTime } from "../../time";
 import { errMessage } from "../../errors";
-import { createListenerScope } from "../../tauriEvents";
+import { createListenerScope, listen } from "../../tauriEvents";
 import { ErrorIcon } from "../../icons";
 import { ProviderModelMark } from "../../modelIdentity";
 import { readAgentRunEvents } from "../../agent/client";

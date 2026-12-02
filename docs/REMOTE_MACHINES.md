@@ -360,6 +360,32 @@ Each step is one PR and ends with something checkable on `klide-box`.
 Out of the first slice: other CLIs, Harness Runs on API models, Missions,
 transfer between machines, phone, several machines.
 
+### Moving a conversation from this Mac (2026-11-30)
+
+A conversation that began on this Mac can move to a machine between turns —
+"This Mac ⌄" in its status row, where a Remote conversation shows its machine.
+A turn still running moves as soon as it ends. `agent_move_conversation`
+(`agent/remote_machine.rs`) sends two things:
+
+- **Files.** One snapshot commit of the working tree — tracked edits and new
+  files, ignored files (`.env`) left out — built in a private index, so the
+  person's staging area and files are untouched. It is pushed over the same SSH
+  alias to the machine's checkout as `refs/klide/moves/<id>` (`--no-verify`).
+  The host adds the conversation's worktree at the snapshot, then resets it to
+  the Mac's HEAD: uncommitted work arrives uncommitted, and Remote changes
+  reads it against that base.
+- **History.** The whole Transcript, in wire-sized pages (`RemoteImport`),
+  staged under `runs/.importing/` and published only by the last page, with the
+  Mac project root rewritten to the worktree path. The machine then owns the
+  conversation as if it had started there: Kit replays every turn, a CLI agent
+  starts a cold session with the conversation folded in. Nothing is
+  summarised.
+
+The binding is written only after the last page lands, so a move that fails
+partway leaves the conversation on this Mac. The Mac's files and its copy of
+the Transcript stay as they were. Not yet: moving back, moving several
+conversations at once, Windows hosts.
+
 ### Verification and remaining acceptance
 
 `python3 tests/remote-machine-smoke.py` uses a real detached host and a
@@ -467,8 +493,9 @@ For the open Workspace, choose an existing remote checkout path or save a
 new destination and clone the local project's origin. Other Workspace mappings
 are preserved. Private repositories use remote credentials, with an optional
 GitHub sign-in step. Existing destinations are never overwritten; local
-files and credential-bearing origin URLs are not copied. The only currently
-supported remote Delegate is Claude Code. Readiness is rechecked after actions.
+files and credential-bearing origin URLs are not copied. Claude Code, Codex,
+OpenCode and Vibe run on a remote machine (`machines::REMOTE_AGENTS`).
+Readiness is rechecked after actions.
 
 Saved changes refresh the “Where it runs” picker. Removing a Machine only
 removes its local configuration: remote files and running sessions stay there.
@@ -505,6 +532,13 @@ this Mac. The machine supplies credentials, never a model:
 - **Kit** (Klide's own agent) runs on any hosted API whose key the machine
   holds. The Harness loop already runs inside the remote Run host; only the
   admission (`remote_machine::validate_request`) and the key lookup changed.
+- **Codex and OpenCode** run there too (`machines::REMOTE_AGENTS`). Settings →
+  Machines → Credentials lists each agent with Install / Sign in. Codex
+  installs from its own release binary into `~/.local/bin` (no Node, no sudo)
+  and signs in with `codex login --device-auth`; OpenCode uses its installer
+  into `~/.opencode/bin` and `opencode auth login`. Either can instead be
+  routed to a synced key. Like everything the host starts, they run inside the
+  secret wall.
 
 ### Key sync
 
@@ -585,3 +619,49 @@ were preserved. The actual setup probe also found the API capability and key
 ready while using that empty Claude test profile. Physical Mac closure was
 not repeated in this acceptance. Evidence is recorded locally in
 `artifacts/remote-setup-20261127/openrouter-no-signin-report.json`.
+
+### Vibe setup and live acceptance — 2026-11-30
+
+In the app, open **Settings → Machines → the machine → Credentials**. The
+Vibe row offers **Install**, then **Sign in**. Installation uses Mistral's
+official installer in the machine's user account. Sign-in displays an
+**Open sign-in page** button on this Mac; the machine owns the PKCE attempt,
+polls for completion and stores its own credential through Vibe's credential
+client. A new check updates the row to **signed in**. A machine with Vibe as
+its only agent can finish setup without installing Claude Code.
+
+Start a **new task**, select the machine under **Where it runs**, choose
+**Vibe** and a model, then send the task. The conversation runs in a remote
+worktree and exposes its changes through **View changes**. Vibe's permission
+menu controls its own approval policy; the bounded coding acceptance used
+**Auto approve** in a disposable fixture. Its current adapter streams prose
+and the result, without live tool cards. Remote Missions remain unsupported.
+
+The setup helper (`scripts/remote-host/vibe-login.py`) runs with the official
+uv install's Python. The native Vibe 3.1.5 wizard repeatedly failed to poll
+on this VPS. The helper uses Vibe's installed browser-authentication client,
+with six bounded attempts for rate-limited polling GETs. Creation and exchange
+POSTs are never replayed. It never prints the credential. On this headless
+machine, Vibe's supported `.env` fallback was stored with mode 600. An older
+Run host without `remote-vibe` is shown as needing an update.
+
+Verified on `klide-vps`, with Vibe 3.1.5:
+
+- Tailscale established a direct path; subsequent SSH authentication and
+  independent requests succeeded. SSH and Tailscale start at boot, and the
+  worker's user services have linger enabled. Public SSH remains firewalled.
+- A real model returned `VIBE_READY` after the machine saved its credential.
+- A detached coding run fixed a fixture, passed both Python unit tests, slept,
+  then issued a separate completion tool call after SSH disconnected.
+- Native Run `vibe-native-20261130-a` repeated the coding test through the
+  actual remote host. Reconnect recovered `done` and the function/marker diff;
+  the fixture tests were unchanged.
+- The locally signed app bundle passed the boot/embedded-frontend smoke
+  check. Its real Credentials screen showed **Vibe · signed in · 3.1.5**.
+  A new conversation selected `klide-vps`, Vibe, and `zai-glm-5-3`, and
+  returned exactly `VIBE_UI_READY`.
+
+Physical Mac sleep and VPS reboot were not exercised. The remote product
+checkout was fast-forwarded from a clean main branch to `b3e1f5d2`; the local
+working checkout's uncommitted changes were preserved. Machine-specific
+evidence is kept locally in `artifacts/remote-setup-20261130/`.

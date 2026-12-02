@@ -1,5 +1,6 @@
 import type { MachineSetupAction, MachineStatus } from "../../ipc/machines";
 import { machineCredentialsReady } from "./machineSetupSteps";
+import { providerLabel } from "../../agent/providerCatalog";
 import type { SetupStep } from "./machineSetupSteps";
 
 export type ChecklistRow = { step: SetupStep; label: string; caption: string; state: "done" | "waiting" | "needed" | "active" };
@@ -25,7 +26,7 @@ export function machineSetupChecklist(status: MachineStatus | null, hasWorkspace
     const active = (row.step === "connection" && (action === "connect" || action === "authorize")) ||
       (row.step === "software" && action === "host") ||
       (action === "prepare" && ((row.step === "software" && row.state !== "done") || (row.step === "signIn" && setup?.claude === "missing") || (row.step === "github" && github === "missing"))) ||
-      (row.step === "signIn" && action === "signIn" && row.state !== "done") ||
+      (row.step === "signIn" && (action === "signIn" || action?.startsWith("signIn") || action?.startsWith("install")) && row.state !== "done") ||
       (row.step === "github" && action === "gitHub" && row.state !== "done") || (row.step === "project" && action === "clone") || (row.step === "ready" && !!action);
     return active ? { ...row, state: "active", caption: row.step === "ready" ? "Finishing…" : row.step === "connection" ? "Connecting…" : action === "prepare" || action === "host" ? "Installing…" : action === "clone" ? "Cloning…" : "Signing in…" } : row;
   });
@@ -34,7 +35,8 @@ export function machineSetupChecklist(status: MachineStatus | null, hasWorkspace
 function credentialCaption(setup: MachineStatus["setup"] | undefined, connected: boolean): string {
   if (!connected || !setup) return "Waiting";
   const keys = setup.apiKeys?.length ?? 0;
-  const claude = setup.claude === "ready" ? "Claude · signed in" : "";
+  const agents = setup.agents?.filter((agent) => agent.signedIn).map((agent) => agent.id === "claude-code" ? "Claude" : providerLabel(agent.id) ?? agent.id);
+  const signedIn = agents?.length ? `${agents.join(", ")} · signed in` : setup.claude === "ready" ? "Claude · signed in" : "";
   const api = keys ? `${keys} API key${keys === 1 ? "" : "s"}` : "";
-  return [claude, api].filter(Boolean).join(" · ") || "Sign in or add an API key";
+  return [signedIn, api].filter(Boolean).join(" · ") || "Sign in or add an API key";
 }

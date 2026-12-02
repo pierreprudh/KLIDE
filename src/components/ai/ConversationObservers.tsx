@@ -1,7 +1,6 @@
 import { GithubObserverCard, type ObserverSidebar } from "./GithubObserverCard";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { createListenerScope } from "../../tauriEvents";
+import { createListenerScope, listen } from "../../tauriEvents";
 import { listObservers, stopObserver, observerLabel, type Observer } from "../../agent/observers";
 import { notify } from "../../toast";
 import { DotGridLoader } from "./icons";

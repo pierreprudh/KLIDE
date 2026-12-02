@@ -1,8 +1,7 @@
 // Nominate clock-started Runs for the existing app-wide attention and rail
 // watchers, including when their conversation has no mounted panel.
-import { listen } from "@tauri-apps/api/event";
 import { listSchedules, type Schedule } from "./agent/schedules";
-import { createListenerScope } from "./tauriEvents";
+import { createListenerScope, listen } from "./tauriEvents";
 import { getKlideConvos, publishKlideConvo, settleKlideConvo } from "./klideConvos";
 import { canOpenConversation, openConversation } from "./conversationNavigation";
 import { notify } from "./toast";

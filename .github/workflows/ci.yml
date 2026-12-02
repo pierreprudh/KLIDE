@@ -40,8 +40,18 @@ jobs:
     # macOS is the shipped target; the keyring backend is per-platform in
     # Cargo.toml, so a Linux/Windows job is a runner-image question, not a
     # build one.
-    runs-on: macos-latest
-    timeout-minutes: 30
+    #
+    # Intel, not macos-latest: GitHub is short of hosted Apple-silicon
+    # runners ("Due to capacity constraints, jobs targeting macOS arm64
+    # runners may experience longer queue times"), and a job no runner picks
+    # up is cancelled after 15 minutes — which failed the whole run and sent
+    # a "Run failed" email for code that was fine. Intel runners have been
+    # picked up every time. The tests are the same; the Swift notification
+    # helper builds for x86_64 here. Revisit before GitHub retires
+    # macos-15-intel (announced for 2027).
+    runs-on: macos-15-intel
+    # Intel is slower, and the first run per runner type has a cold cache.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4

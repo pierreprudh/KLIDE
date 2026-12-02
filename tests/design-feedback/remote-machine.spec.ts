@@ -45,7 +45,7 @@ test("remote sign-in and project clone advance only after a new readiness check"
   await page.goto("/preview/machines.html?project=1");
   const home = page.locator("article.klide-machine-entry").filter({ hasText: "Home server" });
   await home.getByRole("button", { name: "Continue setup", exact: true }).click();
-  await home.getByRole("button", { name: "Sign in on this machine" }).click();
+  await home.getByRole("button", { name: "Sign in to Claude Code" }).click();
   await expect(home.getByText("Choose the remote project", { exact: true })).toBeVisible();
   await home.getByLabel("Remote folder").fill("~/work/app");
   await home.getByRole("button", { name: "Use this folder" }).click();

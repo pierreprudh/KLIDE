@@ -1,20 +1,61 @@
-import { useEffect, useState } from "react";
-import { machineKeySync, type Machine, type MachineStatus } from "../../ipc/machines";
+import { useEffect, useId, useState } from "react";
+import { machineKeySync, REMOTE_AGENTS, type Machine, type MachineSetupAction, type MachineStatus } from "../../ipc/machines";
+import { delegateLabel, type DelegateId } from "../../delegates";
 import { providerLabel } from "../../agent/providerCatalog";
 import { errMessage } from "../../errors";
 import { GhostButton } from "./controls";
+import { ProviderLogo } from "../ai/icons";
 
-/**
- * What powers tasks on a machine. Claude Code runs on the machine's own Claude
- * login. With key sync on, the machine keeps a copy of this Mac's API keys —
- * Kit runs on them and Claude Code can be routed to them — refreshed whenever
- * Klide checks the machine and removed when sync is turned off. Keys are only
- * sent once the machine can hide them from the commands agents run there.
- */
-export function MachineCredentials({ machine, status, disabled, onSignIn, onProtect, onCheck }: {
+const AGENT_ACTIONS: Partial<Record<DelegateId, { install: MachineSetupAction | null; signIn: MachineSetupAction }>> = {
+  "claude-code": { install: "prepare", signIn: "signIn" },
+  codex: { install: "installCodex", signIn: "signInCodex" },
+  opencode: { install: "installOpencode", signIn: "signInOpencode" },
+  vibe: { install: "installVibe", signIn: "signInVibe" },
+};
+
+export function MachineCredentials({ machine, status, disabled, onAction, onCheck }: {
   machine: Machine; status: MachineStatus | null; disabled: boolean;
-  onSignIn: () => void; onProtect: () => void; onCheck: () => void;
+  onAction: (action: MachineSetupAction) => void; onCheck: () => void;
 }) {
+  const unix = status?.target?.os !== "windows";
+  const agents = REMOTE_AGENTS.map((id) => {
+    const found = status?.setup.agents?.find((agent) => agent.id === id);
+    const state = found?.state ?? (found ? !found.version ? "missing" : found.signedIn ? "ready" : "needsLogin"
+      : id === "claude-code" ? status?.setup.claude ?? "unknown" : "unknown");
+    return { id, state, version: found?.version };
+  });
+  return <div className="klide-machine-credentials" data-session={disabled}>
+    <header className="klide-machine-credentials-heading">
+      <h3>Model credentials</h3>
+      <p>Sign in to use an agent’s own models, or sync API keys from your Mac.</p>
+    </header>
+    <section className="klide-machine-credential-card" aria-label="Agent accounts">
+      <div className="klide-machine-credential-heading"><h4>Agent accounts</h4><span className="klide-machine-agent-count">{agents.filter((agent) => agent.state === "ready").length} of {agents.length} signed in</span></div>
+      {agents.map((agent) => <div className="klide-machine-agent-row" key={agent.id}>
+        <span className="klide-machine-agent-logo" aria-hidden="true"><ProviderLogo id={agent.id} size={22} /></span>
+        <div className="klide-machine-agent-copy">
+          <strong>{delegateLabel(agent.id)}</strong>
+          {agent.version && <span>{agent.version}</span>}
+        </div>
+        <span className="klide-machine-credential-status" data-tone={agent.state === "ready" ? "ok" : "quiet"}>
+          {agent.state === "ready" ? "Signed in" : agent.state === "missing" ? "Not installed" : agent.state === "needsLogin" ? "Not signed in" : "Not checked"}
+        </span>
+        {agent.state === "missing" && (agent.id === "claude-code" || unix) && AGENT_ACTIONS[agent.id]?.install && <button type="button" className="klide-button klide-button-ghost" disabled={disabled}
+          aria-label={`Install ${delegateLabel(agent.id)}`} onClick={() => onAction(AGENT_ACTIONS[agent.id]!.install!)}>Install</button>}
+        {(agent.id === "claude-code" || unix) && agent.state !== "ready" && agent.state !== "missing" && <button type="button" className="klide-button klide-button-ghost" disabled={disabled}
+          aria-label={`Sign in to ${delegateLabel(agent.id)}`}
+          onClick={() => onAction(AGENT_ACTIONS[agent.id]!.signIn)}>Sign in</button>}
+      </div>)}
+    </section>
+    {!disabled && <KeySync machine={machine} status={status} disabled={disabled} onProtect={() => onAction("protectKeys")} onCheck={onCheck} />}
+  </div>;
+}
+
+export function KeySync({ machine, status, disabled, onProtect, onCheck }: {
+  machine: Machine; status: MachineStatus | null; disabled: boolean;
+  onProtect: () => void; onCheck: () => void;
+}) {
+  const syncDescriptionId = useId();
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const setup = status?.setup;
@@ -27,7 +68,7 @@ export function MachineCredentials({ machine, status, disabled, onSignIn, onProt
   const [toggled, setToggled] = useState<boolean | null>(null);
   useEffect(() => setToggled(null), [setup?.keySync]);
   const syncing = toggled ?? (setup?.keySync ? setup.keySync !== "off" : !!machine.syncKeys);
-  const keys = (setup?.apiKeys ?? []).map((id) => providerLabel(id) ?? id);
+  const keys = (setup?.apiKeys ?? []).map((id) => ({ id, label: providerLabel(id) ?? id }));
   const busy = disabled || working;
   async function toggle(enabled: boolean) {
     setWorking(true); setError("");
@@ -35,27 +76,30 @@ export function MachineCredentials({ machine, status, disabled, onSignIn, onProt
     catch (reason) { setError(errMessage(reason)); }
     finally { setWorking(false); }
   }
-  const claude = setup?.claude;
-  const syncLine = !syncing ? "Off." : setup?.keySync === "inSync" ? "In sync with this Mac." : setup?.keySync === "unavailable" ? "Update the Klide helper to sync keys." : setup?.keySync === "pending" ? "Changes waiting to sync." : "On.";
-  return <><h3>Model credentials</h3><p>Each conversation picks its agent and model. This machine supplies a Claude login, your API keys, or both.</p>
-    <div className="klide-machine-credential-group">
-      <p><strong>Claude subscription</strong> · {claude === "ready" ? "signed in — Claude Code runs on its own models." : claude === "missing" ? "Claude Code is not installed." : "sign in so Claude Code runs on its own models."}</p>
-      {claude !== "ready" && claude !== "missing" && <GhostButton disabled={busy} onClick={onSignIn}>Sign in on this machine</GhostButton>}
-    </div>
-    {/* While a sign-in runs, its terminal needs the room. */}
-    {!(disabled && !working) && <div className="klide-machine-credential-group">
-      <p><strong>Your API keys</strong> · {syncLine}{keys.length ? ` On the machine: ${keys.join(", ")}.` : ""}</p>
-      {!supported ? <p>Key sync is available on Linux machines for now.</p>
-        : !protectedKeys && !syncing ? <>
-          <p>First, make the keys unreadable to the commands agents run there. One sudo step on the machine.</p>
-          <GhostButton disabled={busy} onClick={onProtect}>Protect keys on {name}</GhostButton>
-        </> : <label className="klide-machine-key-consent">
-          <input type="checkbox" checked={syncing} disabled={busy} onChange={(event) => { void toggle(event.target.checked); }} />
-          {" "}Keep a copy of this Mac's API keys on {name}, so tasks keep running when my Mac is off. Turning this off removes them there.
-        </label>}
-      {syncing && !protectedKeys && setup?.wall === "needsSetup" && <><p role="alert">Commands there could read the keys, so Klide refuses to run them.</p><GhostButton disabled={busy} onClick={onProtect}>Protect keys on {name}</GhostButton></>}
-    </div>}
+  const syncLine = !syncing ? "Off" : setup?.keySync === "inSync" ? "In sync" : setup?.keySync === "unavailable" ? "Helper update needed" : setup?.keySync === "pending" ? "Sync pending" : "On";
+  return <div className="klide-machine-credentials"><section className="klide-machine-credential-card" aria-label="API key sync">
+      <div className="klide-machine-credential-heading">
+        <h4>API keys</h4>
+        <span className="klide-machine-credential-status" data-tone={syncing && setup?.keySync === "inSync" ? "ok" : "quiet"}>{syncLine}</span>
+      </div>
+      <div className="klide-machine-key-body">
+        {!supported ? <p>Key sync is available on Linux machines.</p>
+          : !protectedKeys && !syncing ? <>
+            <p>Protect this machine’s key storage before syncing API keys from your Mac.</p>
+            <GhostButton disabled={busy} onClick={onProtect}>Protect keys on {name}</GhostButton>
+            <p className="klide-machine-credential-note">Requires one sudo step on the machine.</p>
+          </> : <>
+            <div className="klide-machine-key-toggle-row"><label className="klide-machine-key-consent">
+              <input type="checkbox" checked={syncing} disabled={busy} aria-describedby={syncDescriptionId} onChange={(event) => { void toggle(event.target.checked); }} />
+              <span>Sync this Mac’s API keys</span>
+            </label></div>
+            <p id={syncDescriptionId}>Tasks on {name} can keep running while your Mac is off. Turning sync off removes the copied keys.</p>
+          </>}
+        {keys.length > 0 && <div className="klide-machine-key-inventory"><span>Available on this machine</span><ul>{keys.map((key) => <li key={key.id}>{key.label}</li>)}</ul></div>}
+        {syncing && !protectedKeys && setup?.wall === "needsSetup" && <><p role="alert">Protect key storage to let Klide use these keys.</p><GhostButton disabled={busy} onClick={onProtect}>Protect keys on {name}</GhostButton></>}
+      </div>
+    </section>
     {working && <p role="status">{syncing ? "Removing the keys…" : "Sending the keys…"}</p>}
     {error && <p role="alert">{error}</p>}
-  </>;
+  </div>;
 }

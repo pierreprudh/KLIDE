@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "../../tauriEvents";
 import type { Terminal } from "@xterm/xterm";
 import { openExternal } from "../../externalLink";
 import { errMessage } from "../../errors";
@@ -11,7 +11,7 @@ import { GhostButton } from "./controls";
 import { CheckIcon } from "../../icons";
 
 const DetailsTerminal = lazy(() => import("./MachineSetupTerminal"));
-const progress: Record<MachineSetupAction, string> = { connect: "Connecting to your machine", authorize: "Enabling background access", prepare: "Installing requirements", signIn: "Waiting for Claude sign-in", gitHub: "Waiting for GitHub sign-in", clone: "Cloning your project", protectKeys: "Protecting the API keys" };
+const progress: Record<MachineSetupAction, string> = { connect: "Connecting to your machine", authorize: "Enabling background access", prepare: "Installing requirements", signIn: "Waiting for Claude sign-in", gitHub: "Waiting for GitHub sign-in", clone: "Cloning your project", protectKeys: "Protecting the API keys", installCodex: "Installing Codex", signInCodex: "Waiting for Codex sign-in", installOpencode: "Installing OpenCode", signInOpencode: "Waiting for OpenCode sign-in", installVibe: "Installing Vibe", signInVibe: "Waiting for Vibe sign-in" };
 
 export default function MachineSetupSession({ machineId, workspaceRoot, action, target, onDone }: {
   machineId: string; workspaceRoot: string | null; action: MachineSetupAction; target?: HostTarget;
@@ -20,8 +20,8 @@ export default function MachineSetupSession({ machineId, workspaceRoot, action, 
   const [id] = useState(() => `machine-setup-${crypto.randomUUID()}`);
   const [output, setOutput] = useState("");
   const [finished, setFinished] = useState(false);
-  const [showDetails, setShowDetails] = useState(action === "gitHub");
-  const [interactive, setInteractive] = useState(false);
+  const [showDetails, setShowDetails] = useState(action === "gitHub" || action === "signInOpencode");
+  const [interactive, setInteractive] = useState(action === "signInOpencode");
   const [value, setValue] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -103,7 +103,7 @@ export default function MachineSetupSession({ machineId, workspaceRoot, action, 
     try { await navigator.clipboard.writeText(signIn.deviceCode); setCopiedCode(signIn.deviceCode); }
     catch { setError("Could not copy the code. You can select it and copy it manually."); }
   }
-  return <div className="klide-machine-session" data-details={showDetails} data-signin={action === "gitHub"}>
+  return <div className="klide-machine-session" data-details={showDetails} data-signin={action === "gitHub" || action === "signInCodex"}>
     {showDetails && (interactive && terminal ? <Suspense fallback={<MachineSetupWaiting>Opening interactive prompt</MachineSetupWaiting>}><DetailsTerminal id={id} terminal={terminal} /></Suspense> : <pre ref={log} className="klide-machine-log" aria-label="Setup details">{plainSetupOutput(output) || "Waiting for setup output…"}</pre>)}
     {(!showDetails || action === "gitHub") && !interactive && !finished && !signIn.deviceCode && <div className="klide-machine-session-card">
       {parsed?.kind === "trust" ? <><h4>Trust this machine?</h4><p>Check its SSH fingerprint before connecting.</p><code className="klide-machine-fingerprint">{parsed.fingerprint ?? "Open Details to review the fingerprint."}</code><div className="klide-machine-actions"><GhostButton disabled={submitting || !parsed.fingerprint} onClick={() => { void send("yes\r"); }}>Trust and connect</GhostButton><GhostButton disabled={submitting} onClick={() => { void send("no\r"); }}>Cancel</GhostButton></div></> :

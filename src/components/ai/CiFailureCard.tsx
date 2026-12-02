@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { CiWatchPrompt } from "../../agent/ciWatchPrompt";
 import { openExternal } from "../../externalLink";
 import { ciFailureStands, ciWatchGet, type CiWatchFired, type CiWatchNow } from "../../ipc/ciWatch";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "../../tauriEvents";
 import { DotGridLoader } from "./icons";
 import { canStartCiFix, startCiFix } from "../../ciFixNavigation";
 import { notify } from "../../toast";

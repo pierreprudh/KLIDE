@@ -30,6 +30,24 @@ use std::time::{Duration, Instant};
 /// The only Delegate the first slice runs remotely.
 pub const REMOTE_PROVIDER: &str = "claude-code";
 
+/// The CLI agents a Remote machine runs, each installed and signed in there
+/// (Settings → Machines → Credentials) or routed to a synced API key. Claude
+/// Code first: it is the default. Every one runs inside the host's secret wall.
+pub const REMOTE_AGENTS: &[&str] = &["claude-code", "codex", "opencode", "vibe"];
+
+pub fn is_remote_agent(id: &str) -> bool { REMOTE_AGENTS.contains(&id) }
+
+/// One CLI agent on a machine, as the probe found it.
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFact {
+    pub id: String,
+    pub version: Option<String>,
+    pub signed_in: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Machine {
@@ -292,6 +310,8 @@ pub struct SetupFacts {
     pub key_sync: String,
     /// Whether commands there can't see the keys: `ready` | `needsSetup` | `unknown`.
     pub wall: String,
+    /// The CLI agents of [`REMOTE_AGENTS`], installed or not.
+    pub agents: Vec<AgentFact>,
     pub credentials: String,
     pub github: String,
     pub github_scope: String,
@@ -305,19 +325,31 @@ fn fact(label: &str, value: impl Into<String>, tone: &'static str, fix: Option<S
 /// The probe one SSH round trip runs. Each line is `key=value`; nothing in it
 /// prints a secret (`claude auth status` reports a method, not a token).
 fn probe_script(checkout: Option<&str>) -> String {
-    let mut s = String::from(r#"export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH";
+    let mut s = String::from(r#"export PATH="$HOME/.local/bin:$HOME/.opencode/bin:/opt/homebrew/bin:/usr/local/bin:$PATH";
          echo host=$("$HOME/.klide/bin/klide" ptyd version 2>/dev/null);
          echo hostApi=$("$HOME/.klide/bin/klide" ptyd capabilities 2>/dev/null);
+         if "$HOME/.klide/bin/klide" ptyd capabilities 2>/dev/null | grep -qw agent-credentials-v1; then
+           printf 'agentStatus=%s\n' "$("$HOME/.klide/bin/klide" ptyd agent-status 2>/dev/null)";
+         fi;
          echo apiKeys=$("$HOME/.klide/bin/klide" ptyd api-status 2>/dev/null);
          echo apiManifest=$("$HOME/.klide/bin/klide" ptyd api-manifest 2>/dev/null);
          echo wall=$("$HOME/.klide/bin/klide" ptyd wall-check 2>/dev/null);
          echo claude=$(claude --version 2>/dev/null | head -n1);
          echo login=$(claude auth status 2>/dev/null | tr -d ' \n' | grep -o '"loggedIn":[a-z]*' | cut -d: -f2);
+         echo codex=$(codex --version 2>/dev/null | head -n1);
+         if codex_status=$(codex login status 2>&1) && ! printf '%s' "$codex_status" | grep -qi 'not logged in'; then echo codexLogin=true; fi;
+         echo opencode=$(opencode --version 2>/dev/null | head -n1);
+         oc_auth="${XDG_DATA_HOME:-$HOME/.local/share}/opencode/auth.json";
+         if [ -s "$oc_auth" ] && grep -q '"type"' "$oc_auth"; then echo opencodeLogin=true; fi;
+         echo vibe=$(vibe --version 2>/dev/null | head -n1);
          echo ghVersion=$(gh --version 2>/dev/null | head -n1);
          if gh_status=$(gh auth status 2>&1); then
            gh_account=$(printf '%s' "$gh_status" | grep -o 'account [^ ]*' | head -n1 | cut -d' ' -f2);
            echo gh=${gh_account:-authenticated};
          fi; "#);
+    s.push_str("\n(\n");
+    s.push_str(&crate::machine_setup::vibe_login_script(true));
+    s.push_str(") 2>/dev/null\n");
     if let Some(path) = checkout {
         let word = remote_path_word(path);
         s.push_str(&format!(
@@ -334,6 +366,7 @@ fn windows_probe(checkout: Option<&str>) -> String {
     use crate::remote_platform::{WINDOWS_PATH, ps_path};
     let mut script = format!("{WINDOWS_PATH} $ErrorActionPreference='Continue'; if (Test-Path -LiteralPath (Join-Path $HOME '.klide/bin/klide.exe')) {{ Write-Output ('host='+(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd version)) }}; if (Get-Command claude -ErrorAction SilentlyContinue) {{ Write-Output ('claude='+(& claude --version | Select-Object -First 1)); try {{ $auth=(& claude auth status 2>$null | Out-String | ConvertFrom-Json); Write-Output ('login='+$auth.loggedIn.ToString().ToLowerInvariant()) }} catch {{}} }}; if (Get-Command gh -ErrorAction SilentlyContinue) {{ Write-Output ('ghVersion='+(& gh --version | Select-Object -First 1)); & gh auth status *> $null; if ($LASTEXITCODE -eq 0) {{ Write-Output 'gh=authenticated' }} }};");
     script.push_str("if (Test-Path -LiteralPath (Join-Path $HOME '.klide/bin/klide.exe')) { Write-Output ('hostApi='+(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd capabilities 2>$null)); Write-Output ('apiKeys='+(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd api-status 2>$null)) }; ");
+    script.push_str(r"if (Test-Path -LiteralPath (Join-Path $HOME '.klide/bin/klide.exe')) { $caps=(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd capabilities 2>$null); if ($caps -match '\bagent-credentials-v1\b') { Write-Output ('agentStatus='+(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd agent-status 2>$null)) } }; ");
     if let Some(checkout)=checkout {
         script.push_str(&format!("$p={}; if (Test-Path -LiteralPath (Join-Path $p '.git')) {{ & git -C $p rev-parse --is-inside-work-tree *> $null; if ($LASTEXITCODE -eq 0) {{ Write-Output 'checkout=yes'; Write-Output ('branch='+(& git -C $p branch --show-current)); Write-Output ('dirty='+(@(& git -C $p status --porcelain).Count)) }} else {{ Write-Output 'checkout=no' }} }} else {{ Write-Output 'checkout=no' }}",ps_path(checkout)));
     }
@@ -362,7 +395,7 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         facts: Vec::new(),
         target: None,
         checkout: checkout.clone(),
-        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
+        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
     };
     // Re-validate at the point of use: the store is plain JSON, and a host
     // starting with `-` would be read as an ssh option (e.g. ProxyCommand).
@@ -426,9 +459,16 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
     // A host older than `remote-api` runs only Claude Code on its login, so
     // keys authorized for it would be unusable until it is updated.
     let api_host = got("hostApi").is_some_and(|value| value.split_whitespace().any(|v| v == crate::machine_inference::API_CAPABILITY));
-    status.setup.host = match got("host") { Some(version) if crate::pty_wire::remote_host_identity_compatible(version) && (status.setup.api_keys.is_empty() || api_host) => "ready", Some(_) => "outdated", None => "missing" }.into();
+    let vibe_host = got("hostApi").is_some_and(|value| value.split_whitespace().any(|v| v == crate::machine_inference::VIBE_CAPABILITY));
+    status.setup.host = match got("host") { Some(version) if crate::pty_wire::remote_host_identity_compatible(version) && (status.setup.api_keys.is_empty() || api_host) && (got("vibe").is_none() || vibe_host) => "ready", Some(_) => "outdated", None => "missing" }.into();
+    status.setup.agents = [("claude-code", "claude", got("login") == Some("true")), ("codex", "codex", got("codexLogin") == Some("true")), ("opencode", "opencode", got("opencodeLogin") == Some("true")), ("vibe", "vibe", got("vibeLogin") == Some("true"))]
+        .into_iter().map(|(id, key, signed_in)| AgentFact { id: id.into(), version: got(key).map(String::from), signed_in: got(key).is_some() && signed_in, state: None }).collect();
+    if let Some(agents) = got("agentStatus").and_then(crate::machine_credentials::parse_inventory) {
+        status.setup.agents = agents.into_iter().map(|agent| AgentFact { id: agent.id, version: agent.version, signed_in: agent.state == "ready", state: Some(agent.state) }).collect();
+    }
     status.setup.claude = match (got("claude"), got("login")) { (Some(_), Some("true")) => "ready", (Some(_), _) => "needsLogin", _ => "missing" }.into();
-    status.setup.credentials = if crate::machine_inference::credential_ready(got("claude").is_some(), got("login") == Some("true"), &status.setup.api_keys) { "ready" } else { "needsLogin" }.into();
+    let any_agent = status.setup.agents.iter().any(|agent| agent.signed_in);
+    status.setup.credentials = if any_agent || crate::machine_inference::credential_ready(got("claude").is_some(), got("login") == Some("true"), &status.setup.api_keys) { "ready" } else { "needsLogin" }.into();
     status.setup.github = match (got("ghVersion"), got("gh")) { (_, Some(_)) => "ready", (Some(_), _) => "needsLogin", _ => "missing" }.into();
     if status.setup.github_scope == "repository" {
         status.setup.github = if got("repositoryAccess") == Some("ready") { "ready" } else { "needsLogin" }.into();
@@ -463,6 +503,8 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         // An API key is enough for Kit, and for Claude Code routed to it.
         (None, _) if !keys.is_empty() => status.facts.push(fact("Claude Code", "not installed · Kit runs on the API keys", "quiet", None)),
         (Some(v), _) if !keys.is_empty() => status.facts.push(fact("Claude Code", format!("{v} · not logged in · runs on the API keys"), "quiet", Some(format!("ssh -t {} claude", machine.ssh_host)))),
+        (None, _) if any_agent => status.facts.push(fact("Claude Code", "Not installed · another agent is signed in", "quiet", None)),
+        (Some(v), _) if any_agent => status.facts.push(fact("Claude Code", format!("{v} · another agent is signed in"), "quiet", None)),
         (None, _) => {
             problems.push("Claude Code missing");
             status.facts.push(fact("Claude Code", "not installed", "bad", None));

@@ -15,7 +15,6 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { documentDir } from "@tauri-apps/api/path";
-import { listen } from "@tauri-apps/api/event";
 import { WorkspaceRail, type RailNavItem } from "./components/WorkspaceRail";
 import {
   CloseIcon,
@@ -135,7 +134,7 @@ import {
   worktreeName,
   type WorktreeSetupDone,
 } from "./worktrees";
-import { createListenerScope } from "./tauriEvents";
+import { createListenerScope, listen } from "./tauriEvents";
 import { registerSettingsOpener } from "./settingsNavigation";
 import { openDesignMode } from "./designNavigation";
 import { registerAttachmentOpener } from "./attachmentNavigation";
@@ -159,6 +158,7 @@ import {
   parentDirectory,
 } from "./projectPaths";
 import { promoteWorkedFolder, rememberOpenedFolder } from "./recentFolders";
+import { klideBotNotifyOpened } from "./ipc/klideBot";
 import "./styles/tokens.css";
 
 const MissionControl = lazy(() => import("./components/MissionControl").then((m) => ({ default: m.MissionControl })));
@@ -3058,6 +3058,12 @@ function App() {
     saveSkills(next);
     setSkills(next);
   }
+
+  // A project with klide-bot starts its notifications the first time it is
+  // opened; a switch turned off in Mission Control stays off.
+  useEffect(() => {
+    if (workspaceRoot) void klideBotNotifyOpened(workspaceRoot).catch(() => {});
+  }, [workspaceRoot]);
 
   // Navigation must not reshuffle the project rail. A newly discovered folder
   // is appended; actual task activity promotes it through `markFolderWorked`.

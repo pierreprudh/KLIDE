@@ -24,7 +24,34 @@ fn main() {
         println!("cargo:rustc-env=TAURI_CONFIG={compact}");
         println!("cargo:rerun-if-changed=tauri.design-parity.conf.json");
     }
+    notification_helper();
     tauri_build::build()
+}
+
+/// Compile the Swift notification helper (`resources/notifications.swift`)
+/// into `OUT_DIR/klide-notifier`. `agent/mac_notifications.rs` embeds it and
+/// wraps it in a small app bundle at runtime, so macOS asks permission and
+/// shows the notification under Klide's name and icon. macOS targets only.
+fn notification_helper() {
+    const SOURCE: &str = "resources/notifications.swift";
+    println!("cargo:rerun-if-changed={SOURCE}");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return;
+    }
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("klide-notifier");
+    let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "aarch64" => "arm64".to_owned(),
+        other => other.to_owned(),
+    };
+    // An explicit floor: swiftc otherwise targets the build machine's macOS,
+    // and an older Mac refuses to launch the helper (-10825).
+    let status = std::process::Command::new("xcrun")
+        .args(["swiftc", "-O", "-target", &format!("{arch}-apple-macos13.0"), "-o"])
+        .arg(&out)
+        .arg(SOURCE)
+        .status()
+        .expect("xcrun swiftc (Xcode Command Line Tools) builds the notification helper");
+    assert!(status.success(), "compiling {SOURCE} failed");
 }
 
 /// `git ls-tree HEAD -- <source-paths> | git hash-object --stdin`, the same

@@ -50,3 +50,19 @@ export function klideBotMentions(workspaceRoot: string): Promise<BotMention[]> {
 export function klideBotLook(mention: BotMention): Promise<MentionWorkspace> {
   return invoke("klide_bot_look", { workspaceRoot: mention.workspaceRoot, prNumber: mention.prNumber, commentId: mention.commentId });
 }
+
+/** klide-bot notifications on this Mac for one project. */
+export type BotNotify = { available: boolean; enabled: boolean };
+
+/** A project was opened: its klide-bot notifications start, once, if it has klide-bot. */
+export function klideBotNotifyOpened(workspaceRoot: string): Promise<BotNotify> {
+  return invoke("klide_bot_notify_opened", { workspaceRoot });
+}
+
+export function klideBotNotifyGet(workspaceRoot: string): Promise<BotNotify> {
+  return invoke("klide_bot_notify_get", { workspaceRoot });
+}
+
+export function klideBotNotifySet(workspaceRoot: string, enabled: boolean): Promise<BotNotify> {
+  return invoke("klide_bot_notify_set", { workspaceRoot, enabled });
+}

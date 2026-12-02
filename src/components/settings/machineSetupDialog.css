@@ -12,9 +12,15 @@
 .klide-add-machine-close:hover { background: var(--bg-hover); }
 .klide-add-machine-body { display: flex; flex: 1; flex-direction: column; gap: 10px; min-height: 0; padding: 20px 26px; }
 .klide-add-machine-dialog .klide-machine-setup { display: grid; flex: 1; grid-template-columns: 172px minmax(0, 1fr); gap: 18px; min-height: 0; margin: 0; border: 0; padding: 0; line-height: 1.5; }
+.klide-machine-setup-scroll { display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
+.klide-machine-setup-scroll::-webkit-scrollbar { width: 6px; }
+.klide-machine-setup-scroll::-webkit-scrollbar-track { background: transparent; }
+.klide-machine-setup-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+.klide-machine-setup-scroll:focus-visible { outline: 2px solid var(--fg-subtle); outline-offset: -2px; border-radius: 8px; }
+.klide-machine-setup-scroll > .klide-machine-setup-copy { flex-shrink: 0; }
 .klide-machine-setup-pane { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
-.klide-machine-checklist { display: grid; align-content: start; gap: 6px; padding: 0; margin: 0; list-style: none; }
-.klide-machine-checklist-nav { position: relative; align-self: start; min-width: 0; padding-left: 8px; }
+.klide-machine-checklist { display: grid; box-sizing: border-box; align-content: start; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.klide-machine-checklist-nav { position: relative; align-self: stretch; min-width: 0; padding-left: 8px; }
 .klide-machine-checklist-track { position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: var(--border); }
 .klide-machine-step-marker { position: absolute; left: 0; top: 0; width: 3px; border-radius: 3px; background: var(--fg); transition: transform 180ms ease-out, height 180ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .klide-machine-step-marker { transition: none; } }
@@ -42,7 +48,7 @@
   border-color: transparent;
   color: var(--fg-subtle);
 }
-.klide-machine-setup-footer { align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--border); }
+.klide-machine-setup-footer { flex-shrink: 0; align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--border); }
 .klide-machine-setup-footer > .klide-button { flex-shrink: 0; }
 .klide-add-machine-dialog .klide-machine-steps { flex-shrink: 0; margin: 0; }
 .klide-add-machine-dialog .klide-machine-setup-copy { display: grid; flex-shrink: 0; gap: 10px; }

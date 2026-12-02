@@ -5,7 +5,6 @@ import { useMissingDelegateClis } from "../hooks/useMissingDelegateClis";
 import { useLlamaSetupMode, isSelectedLlamaProvider, type LlamaSetupMode } from "../hooks/useLlamaSetupMode";
 import { ArtifactOutputRows, ArtifactOutputSelection } from "./ai/ArtifactOutputPicker";
 import { artifactPrompt, type ArtifactOutput } from "./ai/artifactOutput";
-import { StackSideMenu, type Stack } from "./ai/StackSideMenu";
 import { ConnectorsMenu } from "./lazySurfaces";
 import { sideQuestionDirective } from "./ai/sideQuestions";
 // FocusMode — Klide's chat-first workspace, blending the project/thread
@@ -125,8 +124,8 @@ import {
 } from "../projectPaths";
 import { listWorkspaceFiles } from "./ai/workspaceFiles";
 import { FocusGitIsland } from "./FocusGitIsland";
-import { isRemoteProvider, REMOTE_PROVIDER } from "../ipc/machines";
-import { usePresence } from "../hooks/usePresence";
+import { isRemoteProvider, REMOTE_AGENTS } from "../ipc/machines";
+import { InlineMenu, type MenuOption } from "./InlineMenu";
 
 type Props = {
   workspaceRoot: string | null;
@@ -405,7 +404,7 @@ export function FocusMode({
             branch={branch}
             onPingGit={() => setGitPing((n) => n + 1)}
             // Four: `.klide-focus-card-grid` is a four-column grid that the
-            // starter set fills, so three resume cards left a hole in the row.
+            // last row fills — three resume cards left a hole in the row.
             recent={projectConvos.slice(0, 4)}
             onOpenConversation={openHistoryConversation}
             onSubmit={onSubmit}
@@ -455,24 +454,6 @@ function ConversationRetrievalError({
 
 /* ------------------------------------------------------------ inline menu */
 
-type MenuOption = {
-  label: string;
-  value: string | number | undefined;
-  /** Non-clickable section eyebrow inside the menu (provider groups). */
-  heading?: boolean;
-  /** Per-row mark, in the ModelPicker idiom (provider logo, effort bars). */
-  icon?: ReactNode;
-  /** Quiet second line under the label. */
-  caption?: string;
-  /** Quiet the row (or a whole stack's eyebrow): it exists but isn't usable
-   *  yet — a provider with no API key resolved, for instance. */
-  dimmed?: boolean;
-  /** Turns the row into a way out instead of a choice: it grows a trailing ↗
-   *  and clicking anywhere on it runs this rather than selecting the value.
-   *  Focus uses it to send keyless providers to Settings → API keys. */
-  resolve?: { title: string; run: () => void; showArrow?: boolean };
-};
-
 /** Reasoning-effort glyph — the AI panel's reflection-bars language: five
  *  bars, filled up to the chosen level; Auto shows them all at rest. */
 export function EffortBars({ level, size = 16 }: { level: number; size?: number }) {
@@ -495,27 +476,6 @@ export function EffortBars({ level, size = 16 }: { level: number; size?: number 
   );
 }
 
-/** The "this leads out of here" mark — a small arrow to the top-right, the
- *  same stroke language as the rail glyphs. Sits at the end of a menu row that
- *  opens Settings instead of selecting a value. */
-function ArrowUpRightIcon({ size = 12 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M7 17 17 7" />
-      <path d="M8 7h9v9" />
-    </svg>
-  );
-}
 
 /** Context-window glyph — a simple gauge arc in the same stroke language. */
 function ContextGaugeIcon({ size = 15 }: { size?: number }) {
@@ -536,425 +496,6 @@ function ContextGaugeIcon({ size = 15 }: { size?: number }) {
   );
 }
 
-/** A flat text trigger opening the AI panel's picker surface — the same
- *  design as the ModelPicker dropdown: glass card, framed-icon header with a
- *  caption, hairline dividers, icon rows with the accent-tint active state.
- *  Portalled to <body> so no ancestor clip can swallow it. */
-export function InlineMenu({
-  label,
-  display,
-  options,
-  selected,
-  onSelect,
-  onOpen,
-  mono = false,
-  leading,
-  header,
-  width = 236,
-  variant = "text",
-  ringRatio = 0,
-  menuClassName,
-}: {
-  label: string;
-  display: string;
-  options: MenuOption[];
-  selected: string | number | undefined;
-  onSelect: (value: string | number | undefined) => void;
-  onOpen?: () => void;
-  mono?: boolean;
-  /** Optional glyph before the value (the provider trigger's logo). */
-  leading?: ReactNode;
-  /** The picker header: framed icon + title + quiet caption. Omit it when the
-   *  trigger already names what the menu is — the provider picker opens right
-   *  under a logo and a provider name, so a "Provider / where this runs" block
-   *  is a sentence you've already read. Skipping it also lets the glass show
-   *  through the whole card instead of being capped by a tinted bar. */
-  header?: { icon: ReactNode; title: string; caption: string };
-  width?: number;
-  /** "ring" renders the AI panel's context-meter circle as the trigger —
-   *  28px round button, border track ring, accent arc — instead of text.
-   *  `ringRatio` (0..1) drives the arc; the panel floors it at 2 so the glyph
-   *  always reads as a meter.
-   *
-   *  **A ring means "this much of the window is used".** The context-window
-   *  menu used to render one from `contextWindow / 131072` — the size the user
-   *  had *chosen*, divided by the largest option. Picking 128K read as 100%
-   *  full, 32K as 25%, and the default "Auto" sat on the 2% floor forever,
-   *  while the visually identical ring in the AI panel showed real measured
-   *  usage. There is no usage to show on the start stage — no conversation
-   *  exists yet — so a setting gets a label, not a gauge. Only pass `ringRatio`
-   *  a measured fraction. */
-  variant?: "text" | "ring";
-  ringRatio?: number;
-  /** An extra class on the open menu, for a picker that shapes its own card. */
-  menuClassName?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const [hover, setHover] = useState(false);
-  const [focusIdx, setFocusIdx] = useState(-1);
-  // Headings make it the provider picker: each stack is one eyebrow and its
-  // rows open in a card beside the menu (StackSideMenu, shared with the AI
-  // panel's picker, so both open the same way).
-  const presence = usePresence(open, 150);
-  const stacked = options.some((o) => o.heading);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  // Portalled to <body> (fixed, measured from the trigger) so it escapes the
-  // composer card's `overflow: hidden` clip — the same reason the AI panel
-  // portals its ModelPicker and mode menus.
-  const [menuPos, setMenuPos] = useState<{ bottom: number; left: number } | null>(null);
-
-  function toggleMenu() {
-    if (open) {
-      setOpen(false);
-      return;
-    }
-    const r = rootRef.current?.getBoundingClientRect();
-    if (!r) return;
-    const left = Math.max(8, Math.min(Math.round(r.left), window.innerWidth - width - 8));
-    setMenuPos({ bottom: Math.round(window.innerHeight - r.top + 8), left });
-    setFocusIdx(-1);
-    onOpen?.();
-    setOpen(true);
-  }
-
-  useEffect(() => {
-    if (!open) return;
-    function onDown(e: MouseEvent) {
-      const target = e.target as Node | null;
-      if (rootRef.current?.contains(target)) return;
-      if (menuRef.current?.contains(target)) return;
-      setOpen(false);
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
-    }
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  const hasIcons = options.some((o) => !o.heading && o.icon);
-  // The provider picker's stacks, as StackSideMenu reads them.
-  const stacks: Stack[] = [];
-  if (stacked) {
-    for (const o of options) {
-      if (o.heading) {
-        stacks.push({ label: o.label, rows: [] });
-        continue;
-      }
-      stacks[stacks.length - 1]?.rows.push({
-        id: String(o.value),
-        label: o.label,
-        icon: o.icon,
-        active: o.value === selected,
-        dimmed: o.dimmed,
-        leadout: !!o.resolve && o.resolve.showArrow !== false,
-        title: o.resolve?.title,
-        onPick: () => {
-          setOpen(false);
-          if (o.resolve) o.resolve.run();
-          else onSelect(o.value);
-        },
-      });
-    }
-  }
-
-  return (
-    <div ref={rootRef} style={{ position: "relative", display: "flex", minWidth: 0 }}>
-      {variant === "ring" ? (
-        /* The AI panel's context-meter circle, verbatim: 28px round button,
-           `--border` track ring, accent arc floored at 2% so the glyph
-           always reads as a meter. */
-        <button
-          type="button"
-          onClick={toggleMenu}
-          onMouseEnter={() => setHover(true)}
-          onMouseLeave={() => setHover(false)}
-          aria-label={`${label} — ${display}`}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          title={`${label} · ${display}`}
-          style={{
-            width: 28,
-            height: 28,
-            flexShrink: 0,
-            display: "grid",
-            placeItems: "center",
-            border: "none",
-            borderRadius: "50%",
-            background: open || hover ? "var(--bg-hover)" : "transparent",
-            color: "var(--accent)",
-            cursor: "pointer",
-            transition:
-              "background var(--motion-fast) var(--ease-out), color var(--motion-med) var(--ease-out)",
-          }}
-        >
-          <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
-            <circle cx="11" cy="11" r="7.5" fill="none" stroke="var(--border)" strokeWidth="1.6" />
-            <circle
-              cx="11"
-              cy="11"
-              r="7.5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              pathLength="100"
-              strokeDasharray={`${Math.max(2, Math.round(ringRatio * 100))} 100`}
-              transform="rotate(-90 11 11)"
-              style={{
-                transition:
-                  "stroke-dasharray var(--motion-med) var(--ease-out), stroke var(--motion-med) var(--ease-out)",
-              }}
-            />
-          </svg>
-        </button>
-      ) : (
-      <button
-        type="button"
-        onClick={toggleMenu}
-        onMouseEnter={() => setHover(true)}
-        onMouseLeave={() => setHover(false)}
-        aria-label={label}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        title={label}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          height: 26,
-          border: "1px solid transparent",
-          background: open || hover ? "var(--bg-hover)" : "transparent",
-          padding: "0 9px 0 8px",
-          borderRadius: 12,
-          fontSize: 11,
-          fontWeight: 500,
-          fontFamily: mono ? "var(--font-mono)" : "inherit",
-          color: open || hover ? "var(--fg-strong)" : "var(--fg-subtle)",
-          cursor: "pointer",
-          minWidth: 0,
-          transition:
-            "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
-        }}
-      >
-        {leading && <span style={{ display: "flex", flexShrink: 0 }}>{leading}</span>}
-        <span
-          style={{
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-            maxWidth: 170,
-          }}
-        >
-          {display}
-        </span>
-        <svg
-          width="9"
-          height="9"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden
-          style={{
-            flexShrink: 0,
-            color: "var(--fg-dim)",
-            transform: open ? "rotate(180deg)" : "none",
-            transition: "transform var(--motion-fast) var(--ease-out)",
-          }}
-        >
-          <path d="M6 9l6 6 6-6" />
-        </svg>
-      </button>
-      )}
-      {presence.mounted && menuPos && stacked && createPortal(
-        <div ref={menuRef} style={{ position: "fixed", bottom: menuPos.bottom, left: menuPos.left, zIndex: Z.popover }}>
-          <StackSideMenu stacks={stacks} leaving={presence.leaving} origin="bottom left" />
-        </div>,
-        document.body
-      )}
-      {presence.mounted && menuPos && !stacked && createPortal(
-        <div
-          ref={menuRef}
-          role="listbox"
-          aria-label={label}
-          className={menuClassName ? `picker-menu menu-glass ${menuClassName}` : "picker-menu menu-glass"}
-          data-leaving={presence.leaving}
-          style={{
-            transformOrigin: "bottom left",
-            position: "fixed",
-            bottom: menuPos.bottom,
-            left: menuPos.left,
-            width,
-            maxHeight: 340,
-            display: "flex",
-            flexDirection: "column",
-            overflow: "hidden",
-            zIndex: Z.popover,
-          }}
-        >
-          {/* Header — same frame as the ModelPicker's: a bordered icon tile,
-              the menu's name, and a quiet caption. Menus whose trigger already
-              names them go without, and open straight onto their options. */}
-          {header && (
-          <div
-            style={{
-              flexShrink: 0,
-              display: "flex",
-              alignItems: "center",
-              gap: 9,
-              padding: "10px 12px 9px",
-              borderBottom: "1px solid var(--panel-border)",
-              background: "color-mix(in srgb, var(--panel-highlight) 30%, transparent)",
-            }}
-          >
-            <span
-              style={{
-                display: "grid",
-                placeItems: "center",
-                width: 26,
-                height: 26,
-                borderRadius: 8,
-                background: "var(--bg-elevated)",
-                border: "1px solid var(--border)",
-                color: "var(--fg-subtle)",
-                flexShrink: 0,
-              }}
-            >
-              {header.icon}
-            </span>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div
-                style={{
-                  fontSize: 12,
-                  fontWeight: 600,
-                  color: "var(--fg-strong)",
-                  letterSpacing: "-0.005em",
-                }}
-              >
-                {header.title}
-              </div>
-              <div style={{ fontSize: 10, color: "var(--fg-dim)", marginTop: 1 }}>
-                {header.caption}
-              </div>
-            </div>
-          </div>
-          )}
-          {/* Row geometry reads --inline-menu-* custom properties, so a picker
-              that shapes its own card (`menuClassName`) restyles its rows in
-              CSS, on the token scale, without overriding inline styles. */}
-          <div className="menu-scroll" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "var(--inline-menu-pad, 5px)" }}>
-            {options.map((o, idx) => {
-              const active = o.value === selected;
-              const focused = idx === focusIdx;
-              return (
-                <button
-                  key={String(o.value)}
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  title={o.resolve?.title}
-                  onClick={() => {
-                    setOpen(false);
-                    if (o.resolve) {
-                      o.resolve.run();
-                      return;
-                    }
-                    onSelect(o.value);
-                  }}
-                  onMouseEnter={() => setFocusIdx(idx)}
-                  onMouseLeave={() => setFocusIdx((i) => (i === idx ? -1 : i))}
-                  style={{
-                    display: "block",
-                    width: "100%",
-                    padding: "var(--inline-menu-row-pad, 7px 9px)",
-                    border: "none",
-                    borderRadius: "var(--inline-menu-row-radius, var(--radius-sm))",
-                    background: active
-                      ? "var(--inline-menu-active-bg, var(--menu-row-active))"
-                      : focused
-                        ? "var(--menu-row-hover)"
-                        : "transparent",
-                    color: "var(--fg-strong)",
-                    textAlign: "left",
-                    cursor: "pointer",
-                    transition: "background var(--motion-fast) var(--ease-out)",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "var(--inline-menu-gap, 6px)" }}>
-                    {hasIcons && (
-                      <span
-                        style={{
-                          width: 20,
-                          height: 20,
-                          flexShrink: 0,
-                          display: "grid",
-                          placeItems: "center",
-                          color: "var(--fg-subtle)",
-                          opacity: o.dimmed ? 0.4 : 1,
-                          transition: "opacity var(--motion-fast) var(--ease-out)",
-                        }}
-                      >
-                        {o.icon}
-                      </span>
-                    )}
-                    <span
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                        fontSize: "var(--inline-menu-label-size, 12px)",
-                        fontWeight: active ? "var(--inline-menu-active-weight, 550)" : 500,
-                        fontFamily: mono ? "var(--font-mono)" : "inherit",
-                        opacity: o.dimmed ? 0.45 : 1,
-                        transition: "opacity var(--motion-fast) var(--ease-out)",
-                      }}
-                    >
-                      {o.label}
-                    </span>
-                    {o.resolve && o.resolve.showArrow !== false && (
-                      <span
-                        className="menu-leadout"
-                        style={{ flexShrink: 0, display: "grid", placeItems: "center" }}
-                      >
-                        <ArrowUpRightIcon />
-                      </span>
-                    )}
-                  </div>
-                  {o.caption && (
-                    <div
-                      style={{
-                        marginTop: 2,
-                        marginLeft: hasIcons ? 26 : 0,
-                        fontSize: 10,
-                        color: "var(--fg-dim)",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {o.caption}
-                    </div>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>,
-        document.body
-      )}
-    </div>
-  );
-}
 
 // Providers the hero can start a conversation on — the same groups the AI
 // panel's picker shows, minus the not-yet-available rows. Each row carries
@@ -977,7 +518,7 @@ export function buildProviderOptions(
   missingClis: ReadonlySet<string> = new Set(),
   // A Remote machine is chosen: offer only what runs there (Claude Code, Kit on
   // a hosted API), and judge a key by the machine's, not this Mac's.
-  remote?: { apiKeys: readonly string[] | null; onAuthorize: () => void },
+  remote?: { apiKeys: readonly string[] | null; agents: readonly string[] | null; onAuthorize: () => void },
 ): MenuOption[] {
   return providerGroupsWithCustom(custom).flatMap((group) => {
     // Delegate CLIs belong here too. They run on the subscription you already
@@ -991,8 +532,10 @@ export function buildProviderOptions(
     const rows: MenuOption[] = items.map((item) => {
       // A delegate is exempt by construction, not by luck: it authenticates
       // through its own CLI login, so "no API key" is not a statement about it.
+      // On a machine: a CLI agent needs installing there, an API needs its key synced there.
+      const remoteAgent = !!remote && (REMOTE_AGENTS as readonly string[]).includes(item.id);
       const missingKey = remote
-        ? item.id !== REMOTE_PROVIDER && !!remote.apiKeys && !remote.apiKeys.includes(item.id)
+        ? remoteAgent ? !!remote.agents && !remote.agents.includes(item.id) : !!remote.apiKeys && !remote.apiKeys.includes(item.id)
         : keyless.has(item.id) && !isCustomProvider(item.id) && !isDelegateProvider(item.id);
       return {
         label: item.name,
@@ -1004,7 +547,7 @@ export function buildProviderOptions(
         // turn a glance into a read.
         resolve: missingKey
           ? remote
-            ? { title: `Authorize a ${item.name} key on this machine — open Machines`, run: remote.onAuthorize }
+            ? { title: remoteAgent ? `Install ${item.name} on this machine — open Machines` : `Sync a ${item.name} key to this machine — open Machines`, run: remote.onAuthorize }
             : { title: `${item.name} has no API key — open Settings`, run: onOpenKeySettings }
           : undefined,
       };
@@ -1988,12 +1531,13 @@ export function FocusComposer({
   const canSend = (skillToken ? draftBody.trim().length > 0 : draft.trim().length > 0) || attachments.length > 0;
   const remoteMachine = whereItRuns.remote;
   const remoteApiKeys = whereItRuns.apiKeys;
+  const remoteAgents = whereItRuns.agents;
   const agentMenuOptions = useMemo(
     () => remoteMachine
       ? buildProviderOptions(customProviders, keylessProviders, () => onOpenSettingsSection("api"), llamaSetupMode, missingDelegateClis,
-          { apiKeys: remoteApiKeys, onAuthorize: () => onOpenSettingsSection("machines") })
+          { apiKeys: remoteApiKeys, agents: remoteAgents, onAuthorize: () => onOpenSettingsSection("machines") })
       : providerMenuOptions,
-    [remoteMachine, remoteApiKeys, providerMenuOptions, customProviders, keylessProviders, onOpenSettingsSection, llamaSetupMode, missingDelegateClis],
+    [remoteMachine, remoteApiKeys, remoteAgents, providerMenuOptions, customProviders, keylessProviders, onOpenSettingsSection, llamaSetupMode, missingDelegateClis],
   );
 
   // The persistent task dock combines Codex's context ribbon with Claude's
@@ -2342,44 +1886,27 @@ function FocusHome({
           {projectName ? `What should we build in ${projectName}?` : "What should we build?"}
         </h1>
 
-        <div className="klide-focus-rise klide-focus-card-area" data-beat="1">
-          <div className="klide-focus-card-label">
-            {recent.length > 0 ? "Continue where you left off" : "Start with a direction"}
+        {/* Only what this project has actually used. A fresh project gets the
+            question and the composer, not canned directions. */}
+        {recent.length > 0 && (
+          <div className="klide-focus-rise klide-focus-card-area" data-beat="1">
+            <div className="klide-focus-card-label">Continue where you left off</div>
+            <div className="klide-focus-card-grid">
+              {recent.map((c, index) => (
+                <HomeCard
+                  key={c.id}
+                  title={c.title || "Untitled conversation"}
+                  sub={relativeTime(c.updatedAt)}
+                  kind="resume"
+                  model={c.model}
+                  provider={c.provider}
+                  index={index}
+                  onClick={() => onOpenConversation(c)}
+                />
+              ))}
+            </div>
           </div>
-          <div className="klide-focus-card-grid">
-            {(recent.length > 0
-              ? recent.map((c) => ({
-                  key: c.id,
-                  title: c.title || "Untitled conversation",
-                  sub: relativeTime(c.updatedAt),
-                  kind: "resume" as StarterKind,
-                  model: c.model,
-                  provider: c.provider,
-                  onClick: () => onOpenConversation(c),
-                }))
-              : STARTERS.map((s) => ({
-                  key: s.title,
-                  title: s.title,
-                  sub: s.sub,
-                  kind: s.kind,
-                  model: undefined,
-                  provider: undefined,
-                  onClick: () => onSubmit(s.prompt, []),
-                }))
-            ).map((card, index) => (
-              <HomeCard
-                key={card.key}
-                title={card.title}
-                sub={card.sub}
-                kind={card.kind}
-                model={card.model}
-                provider={card.provider}
-                index={index}
-                onClick={card.onClick}
-              />
-            ))}
-          </div>
-        </div>
+        )}
       </section>
 
       <FocusComposer

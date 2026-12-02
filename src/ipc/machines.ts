@@ -3,6 +3,7 @@
 // conversation placed on it streams from its durable Run host.
 import { invoke } from "@tauri-apps/api/core";
 import { providerEndpointVars, providerGroup, providerRow } from "../agent/providerCatalog";
+import { DELEGATE_IDS, type DelegateId } from "../delegates";
 
 export type MachineFactTone = "ok" | "warn" | "bad" | "quiet";
 
@@ -43,6 +44,8 @@ export type MachineStatus = {
     /** Providers whose API key is authorized on the machine. */
     apiKeys?: string[];
     keySync?: "off" | "inSync" | "pending" | "unavailable" | "unknown";
+    /** Each of `REMOTE_AGENTS` as the probe found it. */
+    agents?: { id: string; version: string | null; signedIn: boolean; state?: "ready" | "needsLogin" | "missing" | "unknown" }[];
     /** Whether commands there can't read the keys (Rust `secret_wall`). */
     wall?: "ready" | "needsSetup" | "unsupported" | "unknown";
     credentials?: "ready" | "needsLogin" | "unknown";
@@ -52,13 +55,18 @@ export type MachineStatus = {
   };
 };
 
-/** The only Delegate a Remote machine runs (Rust `REMOTE_PROVIDER`). */
+/** The default agent on a Remote machine (Rust `REMOTE_PROVIDER`). */
 export const REMOTE_PROVIDER = "claude-code";
 
-/** What a conversation on a Remote machine may run: Claude Code, or Kit on a
- *  hosted API whose key the machine holds (Rust `remote_machine::validate_request`). */
+/** The CLI agents a Remote machine runs, in catalog order (Rust
+ *  `machines::REMOTE_AGENTS`; `machines.test.ts` pins the two together). */
+const REMOTE_AGENT_SET: ReadonlySet<DelegateId> = new Set<DelegateId>(["claude-code", "opencode", "codex", "vibe"]);
+export const REMOTE_AGENTS: readonly DelegateId[] = DELEGATE_IDS.filter((id) => REMOTE_AGENT_SET.has(id));
+
+/** What a conversation on a Remote machine may run: one of its CLI agents, or
+ *  Kit on a hosted API whose key the machine holds (Rust `remote_machine::validate_request`). */
 export function isRemoteProvider(provider: string): boolean {
-  return provider === REMOTE_PROVIDER || isRemoteApiProvider(provider);
+  return (REMOTE_AGENTS as readonly string[]).includes(provider) || isRemoteApiProvider(provider);
 }
 
 /** A hosted API a machine can hold a key for: a plain secret, and a URL that
@@ -74,6 +82,12 @@ export function machinesList(): Promise<Machine[]> {
 export type RemoteChanges = { diff: string; status: string; worktree: string };
 export function machineRunChanges(runId: string): Promise<RemoteChanges> {
   return invoke("machine_run_changes", { runId });
+}
+
+/** Move a conversation that ran on this Mac to a machine, files and history,
+ *  between turns (`remote_machine::agent_move_conversation`). */
+export function moveConversationToMachine(runId: string, machineId: string, workspaceRoot: string): Promise<void> {
+  return invoke("agent_move_conversation", { runId, machineId, workspaceRoot });
 }
 
 /** One SSH round trip — ask when a picker opens, not on every render. */
@@ -103,7 +117,9 @@ export async function machineRemove(id: string): Promise<Machine[]> {
   return machines;
 }
 
-export type MachineSetupAction = "connect" | "authorize" | "prepare" | "signIn" | "gitHub" | "clone" | "protectKeys";
+export type MachineSetupAction = "connect" | "authorize" | "prepare" | "signIn" | "gitHub" | "clone" | "protectKeys"
+  | "installVibe" | "signInVibe"
+  | "installCodex" | "signInCodex" | "installOpencode" | "signInOpencode";
 
 export type RemoteDirectories = { path: string; parent: string | null; entries: { name: string; path: string }[]; truncated: boolean };
 export function machineRemoteDirectories(id: string, path: string): Promise<RemoteDirectories> {

@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
 import { plainSetupOutput, setupPrompt, setupSignIn } from "./machineSetupPrompts";
 
 describe("graphical machine setup prompts", () => {
+  it("offers a complete Mistral sign-in link for Vibe setup only", () => {
+    const url = "https://console.mistral.ai/codestral/cli/authenticate?process_id=test&complete_token=example";
+    expect(setupSignIn(`${url}\n`, "signInVibe").url).toBe(url);
+    expect(setupSignIn(url, "signInVibe").url).toBeNull();
+    for (const invalid of [url.replace("console.mistral.ai", "console.mistral.ai.evil.test"), "https://console.mistral.ai/docs", "https://user:secret@console.mistral.ai/auth"]) {
+      expect(setupSignIn(`${invalid}\n`, "signInVibe").url).toBeNull();
+    }
+    expect(setupSignIn(`${url}\n`, "prepare").url).toBeNull();
+  });
   it("recognizes GitHub's confirmation with terminal cursor-save controls", () => {
     const question = "? Authenticate Git with your GitHub credentials? (Y/n) ";
     const output = `! Read more at https://gh.io/gh-expiring-tokens\r\n${question}\x1b7`;
@@ -50,5 +59,17 @@ describe("graphical machine setup prompts", () => {
     expect(setupSignIn("One-time code: AAAA-1111\nOne-time code (BBBB-2222) copied to clipboard\n", "gitHub").deviceCode).toBe("BBBB-2222");
     expect(setupSignIn("One-time code (ABCD-12", "gitHub").deviceCode).toBeNull();
     expect(setupSignIn("One-time code: ABCD-1234\n", "prepare").deviceCode).toBeNull();
+  });
+});
+
+// Codex's remote device login must open only its own authentication service.
+describe("Codex machine sign-in", () => {
+  it("extracts the device login URL and code", () => {
+    expect(setupSignIn("Open https://auth.openai.com/codex/device\nEnter this one-time code: ABCD-EFGH\n", "signInCodex")).toEqual({ url: "https://auth.openai.com/codex/device", deviceCode: "ABCD-EFGH" });
+  });
+  it("rejects lookalike and unrelated login URLs", () => {
+    for (const host of ["auth.openai.com.attacker.test", "claude.ai"]) {
+      expect(setupSignIn(`Open https://${host}/codex/device\n`, "signInCodex").url).toBeNull();
+    }
   });
 });

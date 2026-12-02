@@ -12,7 +12,7 @@
 // Only transitions toast: a worker that asks twice in a row is one toast.
 
 import { useSyncExternalStore } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "./tauriEvents";
 import { dismissToast, notify, type ToastAction } from "./toast";
 import { canOpenConversation, openConversation } from "./conversationNavigation";
 import { listWorkerStatuses, resolvePermission } from "./agent/client";

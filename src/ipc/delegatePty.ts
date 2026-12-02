@@ -16,7 +16,7 @@
 // tested with a recording stub instead of a real terminal.
 
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "../tauriEvents";
 import type { DelegateId } from "../delegates";
 
 /** Rust emits these globally — `pty.rs`'s `TauriSink`. */
