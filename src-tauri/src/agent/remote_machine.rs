@@ -1682,6 +1682,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    // Moves leave from and land on Unix machines only.
+    #[cfg(unix)]
     #[test]
     fn a_moved_claude_code_conversation_resumes_its_own_session_there() {
         let dir = directory("session");
