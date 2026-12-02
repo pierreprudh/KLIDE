@@ -24,6 +24,40 @@ use crate::providers::{text_from_message, AiChatResponse, ObservedToolActivity, 
 /// Hard ceiling for one headless delegate turn. See `run_cli_with_stdin`.
 pub(super) const CHAT_TURN_CEILING: Duration = Duration::from_secs(30 * 60);
 
+/// When a turn that reports itself line by line is given up on.
+///
+/// A prose turn says nothing until it is done, so the only thing that can end
+/// a stuck one is a wall clock ([`CHAT_TURN_CEILING`]). A streaming turn says
+/// what it is doing as it goes, so silence is the signal instead: it stops
+/// after `quiet` with no line, however long it has been working. That is what
+/// lets a long task on a Remote machine run while the Mac is closed. `ceiling`
+/// is only a backstop for a CLI that never stops talking.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct TurnLimits {
+    pub quiet: Duration,
+    pub ceiling: Duration,
+}
+
+impl TurnLimits {
+    /// Quiet as long as a whole prose turn may take, so no turn is ended
+    /// sooner than before; eight hours in all.
+    pub(super) const STREAMING: TurnLimits = TurnLimits {
+        quiet: CHAT_TURN_CEILING,
+        ceiling: Duration::from_secs(8 * 60 * 60),
+    };
+}
+
+/// "30 minutes", "8 hours" — how an error names a limit.
+fn span(limit: Duration) -> String {
+    let minutes = limit.as_secs() / 60;
+    match minutes {
+        m if m >= 60 && m % 60 == 0 => format!("{} hour{}", m / 60, if m == 60 { "" } else { "s" }),
+        1 => "1 minute".to_string(),
+        m if m >= 1 => format!("{m} minutes"),
+        _ => format!("{} seconds", limit.as_secs()),
+    }
+}
+
 /// The CLI session each conversation is talking to, keyed by run id + provider.
 ///
 /// A headless turn used to be self-contained: spawn the CLI, paste the whole
@@ -442,7 +476,7 @@ async fn run_stream_turn(
             }
         }
     }
-    run_cli_streaming(adapter, command, prompt, label, cwd, session_key, emitted, on_chunk).await
+    run_cli_streaming(adapter, command, prompt, label, cwd, session_key, emitted, on_chunk, TurnLimits::STREAMING).await
 }
 
 /// Drive a CLI that reports itself line by line: prompt on stdin, one JSON
@@ -452,6 +486,7 @@ async fn run_stream_turn(
 ///
 /// The returned string is the assistant text only — the answer — so a saved
 /// transcript reads as prose rather than as a mixture of prose and tool logs.
+#[allow(clippy::too_many_arguments)]
 async fn run_cli_streaming(
     adapter: &dyn Delegate,
     mut command: TokioCommand,
@@ -461,6 +496,7 @@ async fn run_cli_streaming(
     session_key: Option<&str>,
     emitted: &AtomicBool,
     on_chunk: &Channel<StreamChunk>,
+    limits: TurnLimits,
 ) -> Result<String, String> {
     command.stdin(Stdio::piped());
     command.stdout(Stdio::piped());
@@ -487,14 +523,15 @@ async fn run_cli_streaming(
         .take()
         .ok_or_else(|| format!("Unable to capture {label} stderr"))?;
 
-    let answer = timeout(CHAT_TURN_CEILING, async {
+    let answer = timeout(limits.ceiling, async {
         let mut lines = BufReader::new(stdout).lines();
         let mut emitter = Emitter::new(adapter, cwd, session_key, emitted, on_chunk);
-        while let Some(line) = lines
-            .next_line()
-            .await
-            .map_err(|e| format!("Unable to read {label} stdout: {e}"))?
-        {
+        loop {
+            let line = timeout(limits.quiet, lines.next_line())
+                .await
+                .map_err(|_| format!("{label} stopped: nothing heard from it for {}", span(limits.quiet)))?
+                .map_err(|e| format!("Unable to read {label} stdout: {e}"))?;
+            let Some(line) = line else { break };
             for item in adapter.parse_stream_line(&line) {
                 emitter.handle(item);
             }
@@ -529,12 +566,7 @@ async fn run_cli_streaming(
         emitter.finish()
     })
     .await
-    .map_err(|_| {
-        format!(
-            "{label} timed out after {} minutes",
-            CHAT_TURN_CEILING.as_secs() / 60
-        )
-    })??;
+    .map_err(|_| format!("{label} timed out after {}", span(limits.ceiling)))??;
 
     Ok(answer)
 }
@@ -1006,6 +1038,7 @@ mod tests {
                     None,
                     &AtomicBool::new(false),
                     &channel,
+                    TurnLimits::STREAMING,
                 )
                 .await
             } else {
@@ -1293,9 +1326,45 @@ mod tests {
         command.args(["-c", "cat >/dev/null; printf '%s\\n' '{\"type\":\"turn.failed\",\"error\":{\"message\":\"The selected model is not supported with this account.\"}}'; exit 1"]);
         let emitted = AtomicBool::new(false);
         let channel = Channel::new(|_| Ok(()));
-        let result = run_cli_streaming(&super::super::Codex, command, "test".into(), "Codex", "/tmp", None, &emitted, &channel).await;
+        let result = run_cli_streaming(&super::super::Codex, command, "test".into(), "Codex", "/tmp", None, &emitted, &channel, TurnLimits::STREAMING).await;
         assert_eq!(result, Err("The selected model is not supported with this account.".into()));
         assert!(emitted.load(Ordering::Relaxed), "a provider rejection must prevent a cold retry");
+    }
+
+    /// A line every 200 ms for a second, then a final answer. Under limits of
+    /// 400 ms quiet / 5 s in all it outlives the quiet window several times
+    /// over, so it only finishes if each line resets it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_streaming_turn_that_keeps_reporting_outlives_the_quiet_limit() {
+        let mut command = TokioCommand::new("/bin/sh");
+        command.args(["-c", "cat >/dev/null; for i in 1 2 3 4 5; do printf '%s\\n' '{\"type\":\"item.started\",\"item\":{}}'; sleep 0.2; done; printf '%s\\n' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}'"]);
+        let channel = Channel::new(|_| Ok(()));
+        let limits = TurnLimits { quiet: Duration::from_millis(400), ceiling: Duration::from_secs(5) };
+        let result = run_cli_streaming(&super::super::Codex, command, "test".into(), "Codex", "/tmp", None, &AtomicBool::new(false), &channel, limits).await;
+        assert_eq!(result, Ok("done".to_string()));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_streaming_turn_that_goes_quiet_is_stopped_and_says_why() {
+        let mut command = TokioCommand::new("/bin/sh");
+        command.args(["-c", "cat >/dev/null; printf '%s\\n' '{\"type\":\"item.started\",\"item\":{}}'; sleep 30"]);
+        let channel = Channel::new(|_| Ok(()));
+        let limits = TurnLimits { quiet: Duration::from_millis(300), ceiling: Duration::from_secs(20) };
+        let started = std::time::Instant::now();
+        let result = run_cli_streaming(&super::super::Codex, command, "test".into(), "Vibe", "/tmp", None, &AtomicBool::new(false), &channel, limits).await;
+        let error = result.expect_err("a silent turn must not succeed");
+        assert!(error.starts_with("Vibe stopped: nothing heard from it for"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(5), "the quiet limit, not the ceiling, ended it");
+    }
+
+    #[test]
+    fn limits_read_as_people_say_them() {
+        assert_eq!(span(Duration::from_secs(30 * 60)), "30 minutes");
+        assert_eq!(span(Duration::from_secs(60 * 60)), "1 hour");
+        assert_eq!(span(TurnLimits::STREAMING.ceiling), "8 hours");
+        assert_eq!(span(Duration::from_secs(60)), "1 minute");
     }
 }
 
