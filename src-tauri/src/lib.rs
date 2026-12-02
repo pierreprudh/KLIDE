@@ -1422,6 +1422,7 @@ pub fn run() {
             machine_repository::machine_github_logout,
             agent::remote_machine::machine_run_changes,
             agent::remote_machine::agent_move_conversation,
+            agent::remote_machine::agent_bring_back_conversation,
             custom_cli_upsert,
             custom_cli_remove,
             accounts_list,

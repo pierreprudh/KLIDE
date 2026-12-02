@@ -60,11 +60,22 @@ history folded into its prompt. The CLI's own session is the better context
 - **Unlocks:** this terminal session → `/klide` → Klide → move.
 
 ### 2 · Bring back to this Mac
-Mirror of slice 0. The host snapshots the worktree against the base it started
-from; the Mac fetches it into a **review branch**, never into the checkout
-directly, and shows *View changes* before applying (the Mac's checkout may have
-moved on while away). Transcript pages back (new `RemoteExport` request), the
-binding is removed last, the host's copy is archived, not deleted.
+Mirror of slice 0, from the same "Where it runs" menu (**On klide-vps ⌄ →
+Bring back to this Mac**; a running turn comes back when it ends).
+
+- **Machine:** snapshots the worktree on top of its own commits into
+  `refs/klide/returns/<id>` (`RemoteExportPrepare`), serves the Transcript
+  (`RemoteRead`) and Claude Code's session (`RemoteSessionRead`).
+- **Mac:** fetches the snapshot onto the branch `klide/returned/<id>`, pulls the
+  history and session with the machine's root rewritten to the Mac's, stages
+  the Transcript — nothing local changes yet.
+- **Machine lets go** (`RemoteRelease`): its Transcript files move to
+  `runs/.returned/<id>-<ms>/`, the worktree goes; the returns ref stays as the backup.
+- **Mac publishes:** Transcript, session (next turn resumes it), binding removed last.
+- **Files:** applied to the checkout only when it is clean **and** still at the
+  commit the machine started from — then the machine's commits fast-forward and
+  its uncommitted work arrives uncommitted, so the Git panel is the review.
+  Otherwise the checkout is left alone and the toast names the branch.
 
 ### 3 · Hand over / bring back everything
 One action in the rail foot: every idle conversation of the project moves
@@ -86,6 +97,7 @@ own iPhone on a free account, Apple Developer Program only for outside testers.
 
 - One home per conversation; a move is refused while a turn runs on either side.
 - A failed move leaves the conversation where it was (publish last, both ways).
-- Nothing lands in the person's checkout without a diff they can see.
+- Nothing in the person's checkout is overwritten: work comes back only into a
+  clean checkout at its starting commit, as reviewable uncommitted changes.
 - Secrets never travel: `.env` stays out of snapshots, logins are made on the machine.
 - Moves leave from macOS / Linux only (path rewrite assumes a Unix root).

@@ -142,6 +142,16 @@ fn seed_session(key: &str, seed: &str) -> bool {
     true
 }
 
+/// A conversation came back from a machine on `session`: its next turn here
+/// continues that session, and is told Klide's instructions again since this
+/// process last saw an older one.
+pub(crate) fn adopt_session(run_id: &str, provider: &str, session: &str) {
+    let key = session_key(run_id, provider);
+    forget_session(&key);
+    remember_session(&key, session);
+    super::run_sessions::record(run_id, provider, session);
+}
+
 fn forget_session(key: &str) {
     if let Ok(mut map) = sessions().lock() {
         map.remove(key);

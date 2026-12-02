@@ -655,7 +655,7 @@ fn respond(writer: &mut HostStream, response: &Response) -> std::io::Result<()> 
 }
 
 fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
-    let mut admission = if matches!(&request, Request::RemoteStart { .. } | Request::RemoteImport { .. } | Request::RemoteImportSession { .. } | Request::ChatStart { .. } | Request::Spawn { .. } | Request::PrepareUpgrade) {
+    let mut admission = if matches!(&request, Request::RemoteStart { .. } | Request::RemoteImport { .. } | Request::RemoteImportSession { .. } | Request::RemoteExportPrepare { .. } | Request::RemoteRelease { .. } | Request::ChatStart { .. } | Request::Spawn { .. } | Request::PrepareUpgrade) {
         Some(state.upgrading.lock().unwrap())
     } else { None };
     if admission.as_deref().is_some_and(|upgrading| *upgrading) {
@@ -697,6 +697,20 @@ fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
                 Err(message) => Response::Err { message },
             }
         }
+        Request::RemoteExportPrepare { run_id } => match crate::agent::remote_machine::export_on_host(&state.chats, &state.data_dir, &run_id) {
+            Ok(e) => Response::RemoteExported { commit: e.commit, head: e.head, base: e.base, worktree: e.worktree, worktree_real: e.worktree_real, session: e.session },
+            Err(message) => Response::Err { message },
+        },
+        Request::RemoteSessionRead { run_id, provider, session, from_line } => {
+            match crate::agent::remote_machine::read_session_on_host(&run_id, &provider, &session, from_line) {
+                Ok((lines, next_line, more)) => Response::RemoteSessionLines { lines, next_line, more },
+                Err(message) => Response::Err { message },
+            }
+        }
+        Request::RemoteRelease { run_id } => match crate::agent::remote_machine::release_on_host(&state.chats, &state.data_dir, &run_id) {
+            Ok(()) => Response::Ok,
+            Err(message) => Response::Err { message },
+        },
         Request::RemoteRead { run_id, from_seq, limit } => {
             match crate::agent::remote_machine::read_on_host(&state.data_dir, &run_id, from_seq, limit) {
                 Ok((events, next_seq, more)) => Response::RemoteEvents { events, next_seq, more },
