@@ -61,6 +61,10 @@ trait StreamingProvider {
 
     fn build_request(&self, client: &reqwest::Client) -> Result<reqwest::RequestBuilder, String>;
 
+    fn buffers_response(&self) -> bool {
+        false
+    }
+
     /// Parse one streamed line. Err means the provider reported a fatal
     /// mid-stream error (delivered over HTTP 200) — the whole request fails.
     /// `on_chunk` is a closure so unit tests can record chunks without
@@ -143,6 +147,15 @@ async fn stream_provider<S: StreamingProvider>(
 
     let mut stream = res;
     let mut provider = provider;
+    if provider.buffers_response() {
+        let body = stream
+            .json::<serde_json::Value>()
+            .await
+            .map_err(|e| format!("Invalid {} completion response: {e}", provider.name()))?;
+        // The OpenAI parser accepts a full message as well as a streamed delta.
+        provider.parse_line(&format!("data: {body}"), &mut content, &mut thinking, &mut tools, &send)?;
+        return Ok(provider.finalize_response(content, thinking, tools));
+    }
     let mut guard = RepetitionGuard::default();
     let mut looped = false;
     'read: while let Some(bytes) = stream.chunk().await.map_err(|e| stream_error(provider.name(), STREAM_IDLE, &e))? {
@@ -794,6 +807,15 @@ impl StreamingProvider for OpenAiAdapter {
         &self.provider
     }
 
+    fn buffers_response(&self) -> bool {
+        // MLX-VLM can reject LFM3 tool calls when the final arguments differ
+        // from the partial arguments it already sent to the client.
+        self.provider == "mlx"
+            && self.model.to_ascii_lowercase().contains("lfm3")
+            && self.include_tools
+            && self.tools.as_ref().is_some_and(|tools| !tools.is_empty())
+    }
+
     fn build_request(&self, client: &reqwest::Client) -> Result<reqwest::RequestBuilder, String> {
         let mut body = openai_chat_body(
             &self.model,
@@ -801,6 +823,9 @@ impl StreamingProvider for OpenAiAdapter {
             self.tools.clone(),
             self.include_tools,
         );
+        if self.buffers_response() {
+            body["stream"] = serde_json::Value::Bool(false);
+        }
         if let Some(effort) = &self.reasoning_effort {
             body["reasoning_effort"] = serde_json::Value::String(effort.clone());
         }
@@ -874,6 +899,8 @@ impl StreamingProvider for OpenAiAdapter {
             let message = error
                 .get("message")
                 .and_then(|v| v.as_str())
+                // MLX-VLM also sends stream errors as a JSON string.
+                .or_else(|| error.as_str())
                 .unwrap_or("stream error");
             // An aggregator puts the upstream's status on the error; keep it,
             // so a broken upstream reads apart from a refused request.
@@ -2919,6 +2946,16 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("mistral"), "provider tag missing: {err}");
         assert!(err.contains("rate limited"), "got: {err}");
+        let err = adapter
+            .parse_line(
+                r#"data: {"error":"generation failed"}"#,
+                &mut content,
+                &mut thinking,
+                &mut tools,
+                &rec.as_sink(),
+            )
+            .unwrap_err();
+        assert_eq!(err, "mistral error: generation failed");
         // An upstream's own status rides along when the aggregator gives one.
         let err = adapter
             .parse_line(
