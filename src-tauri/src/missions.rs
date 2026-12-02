@@ -879,12 +879,23 @@ fn runs_locally(task: &MissionTaskSpec) -> bool {
 
 /// Whether `task` may start beside what is already running: a local model
 /// waits while another task on the same provider is active.
-fn has_room(bundle: &DurableMissionBundle, runtime: &FoldedMissionRuntime, task: &MissionTaskSpec, starting: &[&MissionTaskSpec]) -> bool {
+/// Checked when the supervisor picks a batch, when an operator asks, and again
+/// where an attempt is attached — whoever dispatches.
+fn has_room(
+    bundle: &DurableMissionBundle,
+    runtime: &FoldedMissionRuntime,
+    task: &MissionTaskSpec,
+    starting: &[&MissionTaskSpec],
+) -> bool {
+    let Some(provider) = task.dispatch.as_ref().map(|route| route.provider.as_str()) else {
+        return true;
+    };
     if !runs_locally(task) {
         return true;
     }
-    let provider = task.dispatch.as_ref().map(|route| route.provider.as_str());
-    let same = |other: &MissionTaskSpec| other.dispatch.as_ref().map(|route| route.provider.as_str()) == provider;
+    let same = |other: &MissionTaskSpec| {
+        other.dispatch.as_ref().is_some_and(|route| route.provider == provider)
+    };
     let active = bundle.tasks.iter().any(|other| {
         same(other) && runtime.tasks.get(&other.id).is_some_and(|t| !t.active.is_empty())
     });
@@ -919,7 +930,17 @@ fn operator_request_gate(
             "Task `{task_id}` is not ready. Every dependency must be accepted first."
         ));
     }
+    if let Some(task) = bundle.tasks.iter().find(|task| task.id == task_id) {
+        if !has_room(bundle, runtime, task, &[]) {
+            return Err(local_busy(task));
+        }
+    }
     Ok(())
+}
+
+fn local_busy(task: &MissionTaskSpec) -> String {
+    let provider = task.dispatch.as_ref().map(|route| route.provider.as_str()).unwrap_or("this model");
+    format!("Another task is running on {provider}, which works one task at a time on this machine. Run it when that one settles.")
 }
 
 /// Every task whose dependencies are accepted starts at once, each in its own
@@ -938,11 +959,11 @@ fn supervisor_decision(
     }
     let mut starting: Vec<&MissionTaskSpec> = Vec::new();
     if let Some(task_id) = requested {
+        // The gate already holds the local-model rule, so a request it
+        // passes is never dropped here.
         if operator_request_gate(bundle, runtime, task_id).is_ok() {
             if let Some(task) = bundle.tasks.iter().find(|task| task.id == task_id) {
-                if has_room(bundle, runtime, task, &starting) {
-                    starting.push(task);
-                }
+                starting.push(task);
             }
         }
     }
@@ -1742,8 +1763,8 @@ async fn dispatch_task_for(
         let dir = mission_dir(workspace_root, mission_id, true)?;
         let bundle = load_bundle_from_dir(&dir)?;
         let runtime = fold_runtime(&bundle);
-        if let Some(actor) = coordinator {
-            if let Some(id) = orchestration::existing_attempt(&runtime, actor, task_id)? {
+        if coordinator.is_some() {
+            if let Some(id) = orchestration::existing_attempt(&runtime, task_id)? {
                 return Ok(id);
             }
         }
@@ -1761,6 +1782,12 @@ async fn dispatch_task_for(
             .find(|task| task.id == task_id)
             .cloned()
             .ok_or_else(|| format!("Unknown Mission task `{task_id}`."))?;
+        // The one-at-a-time rule for a local model, re-derived from the
+        // journal here so no door (supervisor batch, operator, coordinator)
+        // can start a second task beside it.
+        if !has_room(&bundle, &runtime, &task, &[]) {
+            return Err(local_busy(&task));
+        }
         let attempt_run_id = run_id();
         append_event(
             &dir,
@@ -1904,15 +1931,15 @@ async fn dispatch_task_for(
 }
 
 /// Only a genuinely recorded dispatch failure parks the mission; a "not
-/// ready" race must not. Other tasks already running keep running: the park
-/// stops new dispatch, it does not cancel work.
+/// ready" race must not. Returns whether it parked. Tasks already running keep
+/// running: the park stops new dispatch, it does not cancel work.
 async fn park_after_dispatch_failure(
     app: &tauri::AppHandle,
     workspace_root: &str,
     mission_id: &str,
     task_id: &str,
     error: String,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let app_handle = app.clone();
     let root = workspace_root.to_string();
     let id = mission_id.to_string();
@@ -1925,16 +1952,17 @@ async fn park_after_dispatch_failure(
             .map_err(|_| "Mission store is unavailable.".to_string())?;
         let dir = mission_dir(&root, &id, true)?;
         let bundle = load_bundle_from_dir(&dir)?;
-        if dispatch_failure_should_park(&bundle, &failed_task) {
-            append_lifecycle_event(
-                &dir,
-                &id,
-                MissionEvent::MissionParked {
-                    reason: format!("Task `{failed_task}` could not start: {error}"),
-                },
-            )?;
+        if !dispatch_failure_should_park(&bundle, &failed_task) {
+            return Ok(false);
         }
-        Ok(())
+        append_lifecycle_event(
+            &dir,
+            &id,
+            MissionEvent::MissionParked {
+                reason: format!("Task `{failed_task}` could not start: {error}"),
+            },
+        )?;
+        Ok(true)
     })
     .await
 }
@@ -1978,7 +2006,11 @@ async fn drive_mission_inner(
             // branch and the rest fork from it. The Runs themselves overlap.
             for task_id in task_ids {
                 if let Err(error) = dispatch_task(app, workspace_root, mission_id, &task_id).await {
-                    park_after_dispatch_failure(app, workspace_root, mission_id, &task_id, error).await?;
+                    // A recorded failure parks the Mission, and a parked
+                    // Mission starts nothing more until the operator moves.
+                    if park_after_dispatch_failure(app, workspace_root, mission_id, &task_id, error).await? {
+                        break;
+                    }
                 }
             }
             Ok(())
@@ -3515,6 +3547,19 @@ src/agent/durableMissions.ts — update both"
             SupervisorDecision::Dispatch(vec!["inspect".to_string()]),
             "two tasks on one local model would share one machine's memory"
         );
+        // With one of them running, a request for the other is refused out
+        // loud, never taken and dropped.
+        let mut running = bundle.clone();
+        running.events.push(MissionEventLine {
+            schema_version: 1,
+            mission_id: "mission-one".into(),
+            seq: 99,
+            ts: 0,
+            event: MissionEvent::AttemptAttached { task_id: "inspect".into(), run_id: "run-inspect".into() },
+        });
+        let error = operator_request_gate(&running, &fold_runtime(&running), "implement").unwrap_err();
+        assert!(error.contains("one task at a time"), "{error}");
+        assert_eq!(supervisor_decision(&running, &fold_runtime(&running), Some("implement")).unwrap(), SupervisorDecision::Wait);
         for task in &mut bundle.tasks {
             task.dispatch = Some(route("openrouter"));
         }

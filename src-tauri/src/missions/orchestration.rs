@@ -174,7 +174,6 @@ fn authorized(
 
 pub(super) fn existing_attempt(
     runtime: &FoldedMissionRuntime,
-    actor: &str,
     task_id: &str,
 ) -> Result<Option<String>, String> {
     let task = runtime.tasks.get(task_id).ok_or("Unknown Mission task.")?;
@@ -182,17 +181,16 @@ pub(super) fn existing_attempt(
     if let Some(id) = task.attempts.last() {
         return Ok(Some(id.clone()));
     }
-    let _ = actor;
     Ok(None)
 }
 
-fn task_rows(bundle: &DurableMissionBundle, actor: &str) -> Vec<Value> {
+fn task_rows(bundle: &DurableMissionBundle) -> Vec<Value> {
     let runtime = fold_runtime(bundle);
     bundle.tasks.iter().map(|task| {
         let state = runtime.tasks.get(&task.id).cloned().unwrap_or_default();
         json!({"taskId":task.id,"title":task.title,"dispatch":task.dispatch,
             "dependencies":task.dependencies,"acceptanceCriteria":task.acceptance_criteria,
-            "ready":task_is_ready(bundle,&runtime,&task.id).unwrap_or(false) && state.attempts.is_empty() && existing_attempt(&runtime, actor, &task.id).is_ok(),
+            "ready":task_is_ready(bundle,&runtime,&task.id).unwrap_or(false) && state.attempts.is_empty() && existing_attempt(&runtime, &task.id).is_ok(),
             "runIds":state.attempts,"acceptedRunId":state.accepted_run_id})
     }).collect()
 }
@@ -350,7 +348,7 @@ pub async fn execute(
         Request::List {} => {
             let missions = list_missions(&root)?.into_iter()
                 .filter(|b| authorized(registration, &b.mission.id) && fold_runtime(b).approved)
-                .map(|b| json!({"missionId":b.mission.id,"title":b.mission.title,"tasks":task_rows(&b, &actor)})).collect::<Vec<_>>();
+                .map(|b| json!({"missionId":b.mission.id,"title":b.mission.title,"tasks":task_rows(&b)})).collect::<Vec<_>>();
             Ok(json!({"schemaVersion":1,"action":"list","missions":missions}))
         }
         Request::Dispatch {
@@ -617,7 +615,7 @@ mod tests {
     fn lost_dispatch_response_and_failed_launch_return_same_attempt() {
         let mut b = bundle(vec![attached("r1")]);
         assert_eq!(
-            existing_attempt(&fold_runtime(&b), "coordinator", "t1").unwrap(),
+            existing_attempt(&fold_runtime(&b), "t1").unwrap(),
             Some("r1".into())
         );
         b.events.push(MissionEventLine {
@@ -632,7 +630,7 @@ mod tests {
             },
         });
         assert_eq!(
-            existing_attempt(&fold_runtime(&b), "coordinator", "t1").unwrap(),
+            existing_attempt(&fold_runtime(&b), "t1").unwrap(),
             Some("r1".into())
         );
         assert_eq!(
@@ -644,7 +642,7 @@ mod tests {
     fn unknown_tasks_cannot_launch_and_a_busy_sibling_does_not_block() {
         let b = bundle(vec![]);
         let mut runtime = fold_runtime(&b);
-        assert!(existing_attempt(&runtime, "coordinator", "unknown").is_err());
+        assert!(existing_attempt(&runtime, "unknown").is_err());
         runtime.tasks.insert(
             "busy".into(),
             FoldedTaskRuntime {
@@ -653,7 +651,7 @@ mod tests {
             },
         );
         assert_eq!(
-            existing_attempt(&runtime, "coordinator", "t1").unwrap(),
+            existing_attempt(&runtime, "t1").unwrap(),
             None,
             "another task running is no reason to wait"
         );
