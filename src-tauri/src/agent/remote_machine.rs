@@ -1355,6 +1355,8 @@ mod tests {
         assert!(import_pages(vec![delta(&"x".repeat(5_000_000))]).is_err());
     }
 
+    // Moves leave from and land on Unix machines only.
+    #[cfg(unix)]
     #[test]
     fn a_moved_claude_code_conversation_resumes_its_own_session_there() {
         let dir = directory("session");
