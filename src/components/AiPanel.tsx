@@ -1,3 +1,4 @@
+import { MissionGateReviews, MissionWorkerTray, parsePlanMissionReceipt } from "./ai/MissionCard";
 import { composerDraftKey, readComposerDraft, useComposerDraft } from "./ai/composerDraft";
 import { playSound } from "../sound";
 import { ContextDetailFlyout } from "./ai/ContextDetailFlyout";
@@ -1040,6 +1041,14 @@ export function AiPanel({
   }, [msgs]);
   const streaming = conversationSession.run.active;
   const turnSubagentRows = useMemo(() => turnSubagents(msgs, streaming), [msgs, streaming]);
+  const missionReceipt = useMemo(() => {
+    for (const msg of [...msgs].reverse()) {
+      if (msg.role !== "tool" || msg.toolName !== "plan_mission") continue;
+      const receipt = parsePlanMissionReceipt(msg.content);
+      if (receipt) return receipt;
+    }
+    return null;
+  }, [msgs]);
   const hasSideMessages = msgs.length > 0;
   useEffect(() => {
     sideQuestion?.onActivityChange?.({ parentId: sideQuestion.parentId, active: streaming, hasContent: hasSideMessages });
@@ -2299,10 +2308,10 @@ export function AiPanel({
     closeReflectionMenu();
   }
   const toolsAvailableForDraft =
-    !providerDelegatesWork && modelSupportsTools && effectiveMode !== "chat";
+    !providerDelegatesWork && modelSupportsTools;
   const systemPromptForDraft = useMemo(() => {
     let prompt: string;
-    if (effectiveMode === "chat" && providerCaps(provider).minimalChatContext) {
+    if (effectiveMode === "chat" && providerCaps(provider).minimalChatContext && !(workspaceRoot && toolsAvailableForDraft)) {
       prompt = MINIMAL_CHAT_SYSTEM_PROMPT;
     } else {
       prompt = buildSystemPrompt(
@@ -3615,9 +3624,9 @@ This user request requires workspace inspection. Before answering, you MUST call
     const toolsAvailable = turn.modelSupportsTools;
     const disabledTools = disabledToolsFor(turn.mode, harnessSettings?.toolOverrides);
     // Use the same provider capability and prompt as the draft estimate.
-    let systemPrompt = turn.mode === "chat" && providerCaps(turn.provider).minimalChatContext
+    let systemPrompt = turn.mode === "chat" && providerCaps(turn.provider).minimalChatContext && !(workspaceRoot && toolsAvailable)
       ? MINIMAL_CHAT_SYSTEM_PROMPT
-      : buildSystemPrompt(workspaceRoot, stopAfterRejection, skills, turn.mode, toolsAvailable && turn.mode !== "chat", projectRules, harnessSettings, turn.model, turn.provider);
+      : buildSystemPrompt(workspaceRoot, stopAfterRejection, skills, turn.mode, toolsAvailable, projectRules, harnessSettings, turn.model, turn.provider);
     // Subagent turn: append the role specialisation to the base prompt.
     const subagentDef = turn.subagent ? resolveSubagent(turn.subagent) : undefined;
     if (subagentDef) systemPrompt = buildSubagentSystemPrompt(subagentDef, systemPrompt);
@@ -5085,6 +5094,7 @@ This user request requires workspace inspection. Before answering, you MUST call
             <CompactionRow status="running" error={compactError} source="manual" />
           </div>
         )}
+        {missionReceipt && <MissionGateReviews key={missionReceipt.missionId} workspaceRoot={workspaceRoot} missionId={missionReceipt.missionId} />}
         {pendingDiff && (
           <div style={{ margin: "2px 0 4px 32px" }}>
             <InlineDiffReview
@@ -5386,6 +5396,7 @@ This user request requires workspace inspection. Before answering, you MUST call
             conversation: a fan-out of explorers is what the answer is waiting
             on, and as cards it pushed the answer off the screen. Keyed by
             them so a new turn's tray opens fresh. */}
+        {missionReceipt && <MissionWorkerTray key={missionReceipt.missionId} workspaceRoot={workspaceRoot} missionId={missionReceipt.missionId} onOpenRun={onOpenRunInMissionControl} />}
         {turnSubagentRows.length > 0 && (
           <SubagentTray key={turnSubagentRows[0].id} subagents={turnSubagentRows} />
         )}

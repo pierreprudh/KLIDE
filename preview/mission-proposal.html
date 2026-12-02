@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Klide — Mission proposal</title><style>
+body { background:var(--bg); color:var(--fg); font:14px/1.5 var(--font-ui); }
+.proposal { box-sizing:border-box; width:min(100%, 760px); min-height:100vh; display:flex; flex-direction:column; margin:auto; padding:16px clamp(14px, 5vw, 36px) 24px; }
+.proposal header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:12px; border-bottom:1px solid var(--composer-border); }
+.proposal .conversation { flex:1; padding:22px 0; }
+.proposal .prompt { width:fit-content; margin-left:auto; padding:9px 14px; background:var(--bg-elevated); border:1px solid var(--composer-border); border-radius:14px; }
+.proposal .quiet { background:transparent; color:var(--fg-subtle); padding:4px 0; border:0; font:inherit; cursor:pointer; }
+.proposal .todo { max-width:540px; padding:16px; background:var(--bg-elevated); border:1px solid var(--composer-border); border-radius:14px; }
+.proposal .todo h2 { font-size:17px; margin:3px 0 12px; }
+.proposal .todo ul { padding:0; margin:0 0 14px; list-style:none; display:grid; gap:9px; }
+.proposal .todo li { display:flex; gap:9px; }
+.proposal .todo small { display:block; font-size:12px; }
+.proposal .todo input { font:inherit; max-width:100%; }
+.proposal .actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; }
+.proposal .approve { background:var(--fg-strong); color:var(--bg); border:0; border-radius:8px; padding:7px 11px; font:inherit; cursor:pointer; }
+.proposal .actions + div { margin-top:12px; }
+.proposal .muted { color:var(--fg-subtle); }
+.proposal .queue, .proposal .detail { padding:5px 12px; margin:0 14px; font-size:12px; background:var(--bg-elevated); border-inline:1px solid var(--composer-border); }
+.proposal textarea { display:block; box-sizing:border-box; background:transparent; border:0; color:var(--fg); font:inherit; width:100%; min-height:68px; resize:vertical; padding:14px; }
+</style></head>
+<body style="margin:0"><div id="root"></div><script type="module" src="/preview/mission-proposal.tsx"></script></body></html>

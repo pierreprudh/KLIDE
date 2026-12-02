@@ -14,7 +14,7 @@ import { childTranscriptRows } from "./subagentWatch";
 import { traySummary, type TraySubagent } from "./turnSubagents";
 import { useElapsed } from "./WorkingRow";
 
-export function SubagentTray({ subagents }: { subagents: TraySubagent[] }) {
+export function SubagentTray({ subagents, onOpenRun }: { subagents: TraySubagent[]; onOpenRun?: (id: string) => void }) {
   const running = subagents.some((s) => s.status === "running");
   // Open while any of them works, folded to its header once all have settled;
   // a click overrides either until the next turn brings new sub-agents (the
@@ -53,7 +53,7 @@ export function SubagentTray({ subagents }: { subagents: TraySubagent[] }) {
         <div style={{ minHeight: 0, overflow: "hidden" }}>
           <div style={{ maxHeight: 260, overflowY: "auto", padding: "0 0 6px" }}>
             {subagents.map((s) => (
-              <TrayRow key={s.id} subagent={s} showKind={mixedKinds} open={opened === s.id} onToggle={() => setOpened((was) => (was === s.id ? null : s.id))} />
+              <TrayRow key={s.id} subagent={s} showKind={mixedKinds} open={opened === s.id} onToggle={() => setOpened((was) => (was === s.id ? null : s.id))} onOpenRun={onOpenRun ? () => onOpenRun(s.id) : undefined} />
             ))}
           </div>
         </div>
@@ -62,7 +62,7 @@ export function SubagentTray({ subagents }: { subagents: TraySubagent[] }) {
   );
 }
 
-function TrayRow({ subagent: s, showKind, open, onToggle }: { subagent: TraySubagent; showKind: boolean; open: boolean; onToggle: () => void }) {
+function TrayRow({ subagent: s, showKind, open, onToggle, onOpenRun }: { subagent: TraySubagent; showKind: boolean; open: boolean; onToggle: () => void; onOpenRun?: () => void }) {
   const working = s.status === "running";
   const done = s.status === "completed";
   const rows = useMemo(
@@ -101,7 +101,8 @@ function TrayRow({ subagent: s, showKind, open, onToggle }: { subagent: TraySuba
       </button>
       {open && (
         <div style={{ margin: "2px 12px 8px 36px", padding: "0 0 0 12px", borderLeft: "1px solid var(--border)", minWidth: 0 }}>
-          {rows.length === 0 ? (
+          {onOpenRun && <button type="button" className="klide-button" onClick={onOpenRun}>Open worker</button>}
+          {rows.length === 0 && !onOpenRun ? (
             <span style={{ fontSize: 12, color: "var(--fg-dim)" }}>No steps yet.</span>
           ) : (
             rows.map((row, i) => <div key={i}>{renderMessageBody(row, false, { nested: true })}</div>)
@@ -117,11 +118,26 @@ function TrayRow({ subagent: s, showKind, open, onToggle }: { subagent: TraySuba
  *  colour; a sub-agent that stopped or ended without a report keeps a broken
  *  ring, because nothing said it finished. */
 function SubagentMark({ status }: { status: TraySubagent["status"] }) {
-  const state = status === "running" ? "running" : status === "completed" ? "done" : status === "failed" ? "failed" : "ended";
+  return <TaskMark state={status === "running" ? "running" : status === "completed" ? "done" : status === "failed" ? "failed" : "ended"} />;
+}
+
+/** The one mark for a unit of delegated work — a sub-agent here, a Mission
+ *  task in its card and tray. `queued` is a faint ring (nothing has started);
+ *  `review` is a full accent ring (it waits on you); `failed` and
+ *  `interrupted` a red ring holding a small exclamation. */
+export type TaskMarkState = "running" | "done" | "failed" | "ended" | "queued" | "review" | "interrupted";
+
+export function TaskMark({ state, size = 14 }: { state: TaskMarkState; size?: number }) {
   return (
-    <svg className="klide-subagent-mark" data-state={state} width={14} height={14} viewBox="0 0 14 14" aria-label={state} role="img">
+    <svg className="klide-subagent-mark" data-state={state} width={size} height={size} viewBox="0 0 14 14" aria-label={state} role="img">
       <circle className="klide-subagent-mark-track" cx={7} cy={7} r={6} fill="none" pathLength={100} />
       {state === "running" && <circle className="klide-subagent-mark-arc" cx={7} cy={7} r={6} fill="none" pathLength={100} strokeLinecap="round" />}
+      {(state === "interrupted" || state === "failed") && (
+        <>
+          <path className="klide-subagent-mark-alert" d="M7 4.1v3.4" fill="none" strokeLinecap="round" />
+          <circle className="klide-subagent-mark-alert-dot" cx={7} cy={9.7} r={0.8} />
+        </>
+      )}
       {state === "done" && (
         <>
           <circle className="klide-subagent-mark-complete" cx={7} cy={7} r={6} />

@@ -1237,12 +1237,12 @@ where
     };
 
     if matches!(flavor, tools::CoordinationFlavor::Orchestrate | tools::CoordinationFlavor::PlanMission) {
-        // Enforce at execution too: a hallucinated tool name cannot let a
-        // Chat/Plan Run launch a Goal worker indirectly.
-        if !matches!(ctx.request.mode, AgentMode::Goal) {
-            return Ok(coordination_tool_error("Mission orchestration requires Goal mode."));
-        }
         let planning = flavor == tools::CoordinationFlavor::PlanMission;
+        if !(matches!(ctx.request.mode, AgentMode::Goal)
+            || (planning && matches!(ctx.request.mode, AgentMode::Chat)))
+        {
+            return Ok(coordination_tool_error("This Mission action requires Goal mode."));
+        }
         // `plan_mission` is the `plan` action under its own name: the schema
         // the model saw has no `action`, so it is set here, never by the model.
         let mut input = call.input.clone();

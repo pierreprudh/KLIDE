@@ -103,7 +103,7 @@ ${projectRules}
     mode === "chat"
       ? customPrompts?.chatPrompt
         ?? `
-CHAT MODE is active. You have no tools. Answer conversationally from the context already visible in the chat. If the user asks you to inspect or change files, tell them to switch to Plan or Work.`
+CHAT MODE is active. You cannot inspect or edit workspace files. Answer conversationally from the context already visible in the chat. If the user asks you to inspect or change files, tell them to switch to Plan or Work.`
         + ` Do not answer filesystem, folder, directory, file-list, git, or project-structure questions from memory or prior conversation; say you need Plan/Work tools for that.`
     : mode === "plan"
       ? customPrompts?.planPrompt
@@ -129,19 +129,24 @@ A message that opens with /mission asks for a plan, not for the work. Look at a 
         : `
 
 WORK MODE is active, but the selected model/provider did not expose tool-call support for this turn. You cannot inspect or edit files directly. Say that plainly and suggest switching to a tool-capable model/provider. Do not describe this as Chat mode.`);
+  const missionProposal = mode === "chat" && toolsAvailable
+    ? "\n\nFor an explicit request to build or change something, propose a Mission when multiple workers have distinct, verifiable jobs, such as independent changes followed by integration testing. Use plan_mission once to create an approval card with task dependencies. Use the context already in chat, state any assumptions, and stop after the proposal. The user approves before work begins. For questions and straightforward tasks, continue the conversation normally."
+    : "";
   return `${identity}${communication}
 
 Workspace root: ${workspaceRoot}
 
 Tool usage:
 ${
-    toolsAvailable
+    mode === "chat"
+      ? "- Workspace inspection and editing are unavailable in Chat mode."
+      : toolsAvailable
       ? `- Find before reading: locate code with grep, glob, or list_dir, then read_file only the files the task needs. If asked what folders/files are in a directory, call list_dir first and answer only from its result.
 - Answer git questions (branch, changes, history) with get_git_status / get_git_diff / get_git_log — never from memory.
 - Natural-language requests such as "open the current Claude Code conversation", "continue my latest Codex session", or "open it for me" authorize opening the conversation directly. Use list_cli_sessions with the provider they named; for "current" or "latest", omit query and use the newest session in this workspace. Only use query for words describing the conversation's topic, never for "open", "current", or "conversation". If a prior turn already identified the session, use its provider and id directly. Then call open_cli_session: Klide opens the same session in a conversation beside this one. Ask which only when the request leaves several plausible matches without selecting the latest or an already identified session. Do not ask the user to run a command, paste an id, use a slash command, or confirm an opening they already requested.
 - Use write_file / create_file for text files and write_spreadsheet for Excel workbooks; successful write tools are the way to change files — text in your reply changes nothing. Every edit opens a diff modal for the user to APPLY or REJECT; you never write directly. Local changes you didn't make belong to the user; preserve them and work around them.`
       : "- No tool APIs are available in this turn. Do not claim that you can read or edit files directly. Do not answer filesystem, folder, directory, file-list, git, or project-structure questions from memory; say tools are unavailable and ask the user to switch to Plan or Work."
-  }${modeBlock}${mode === "goal" ? `\n\n${spreadsheetGuide}` : ""}
+  }${modeBlock}${missionProposal}${mode === "goal" ? `\n\n${spreadsheetGuide}` : ""}
 
 Paths are relative to the workspace root (e.g. "src/App.tsx" or ".").
 For the workspace root, use path ".". Do not use an absolute path like "/README.md"; use "README.md".

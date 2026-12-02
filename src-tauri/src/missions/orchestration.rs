@@ -686,7 +686,7 @@ mod tests {
         }
     }
     #[test]
-    fn native_catalog_limits_orchestration_to_goal() {
+    fn native_catalog_allows_chat_to_draft_but_not_dispatch() {
         for mode in [AgentMode::Chat, AgentMode::Plan, AgentMode::Goal] {
             let tools = crate::agent::tools::list_tools(&mode);
             assert_eq!(
@@ -694,6 +694,10 @@ mod tests {
                     .iter()
                     .any(|t| t["function"]["name"] == "mission_orchestrate"),
                 matches!(mode, AgentMode::Goal)
+            );
+            assert_eq!(
+                tools.iter().any(|t| t["function"]["name"] == "plan_mission"),
+                matches!(mode, AgentMode::Chat | AgentMode::Goal)
             );
         }
     }
