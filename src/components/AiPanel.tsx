@@ -6003,7 +6003,7 @@ This user request requires workspace inspection. Before answering, you MUST call
               }}
             />
           )}
-          {remoteMachine && <RemoteRunChanges key={currentId} machineId={remoteMachine} runId={nativeRemoteMachine ? currentId : undefined} connectionError={remoteConnectionError} />}
+          {remoteMachine && <RemoteRunChanges key={currentId} machineId={remoteMachine} runId={nativeRemoteMachine ? currentId : undefined} connectionError={remoteConnectionError} showMachine={!canBringBack} />}
           {/* Recorded participants and direct CLI invocation evidence. */}
           <AgentActivity
             msgs={msgs}

@@ -9,7 +9,10 @@ import { DiffView, DiffStat } from "../diffView";
 import { parseRemotePatch } from "./remoteChanges";
 import "./remoteRunControls.css";
 
-export function RemoteRunChanges({ runId, machineId, connectionError }: { runId?: string; machineId: string; connectionError?: string | null }) {
+/** `showMachine={false}` when the status row already names the machine — the
+ * move menu reads "On klide-vps ⌄" — so it is not said twice. The
+ * reconnecting note still shows: it is news, not the name. */
+export function RemoteRunChanges({ runId, machineId, connectionError, showMachine = true }: { runId?: string; machineId: string; connectionError?: string | null; showMachine?: boolean }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [machine, setMachine] = useState<Machine | null>(null);
@@ -57,10 +60,10 @@ export function RemoteRunChanges({ runId, machineId, connectionError }: { runId?
   const patch = useMemo(() => parseRemotePatch(changes?.diff ?? ""), [changes]);
   const totals = useMemo(() => [...patch.counts.values()].reduce((sum, f) => ({ additions: sum.additions + f.additions, deletions: sum.deletions + f.deletions }), { additions: 0, deletions: 0 }), [patch]);
   return <div className="klide-remote-controls" aria-label="Remote task">
-    <span className="klide-remote-controls-machine" title={connectionError || (machine?.sshHost ? `Runs on ${machine.sshHost}. Keeps going when this Mac sleeps.` : "Runs on a remote machine.")}>
+    {showMachine ? <span className="klide-remote-controls-machine" title={connectionError || (machine?.sshHost ? `Runs on ${machine.sshHost}. Keeps going when this Mac sleeps.` : "Runs on a remote machine.")}>
       <MachineIcon size={13} /><span>{label}</span>
       {connectionError && <span role="status" className="klide-remote-reconnecting">Reconnecting…</span>}
-    </span>
+    </span> : connectionError && <span role="status" className="klide-remote-reconnecting" title={connectionError}>Reconnecting…</span>}
     {runId && <button ref={trigger} type="button" className="klide-remote-changes-trigger" aria-expanded={open} aria-controls={open ? panelId : undefined} aria-haspopup="dialog" onClick={() => {
       if (open) { setOpen(false); return; }
       const rect = trigger.current!.getBoundingClientRect();
