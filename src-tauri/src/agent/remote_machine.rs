@@ -1375,7 +1375,10 @@ fn rewrite_line_back(line: String, exported: &Exported, local: &str) -> Result<S
 /// Put the machine's work into the Mac's checkout when nothing there can be
 /// lost. `Ok(None)` when applied; `Ok(Some(reason))` when it was left alone.
 fn apply_returned(root: &Path, exported: &Exported) -> Result<Option<String>, String> {
-    let status = git_text(crate::git::cmd::git_in(root)?.args(["status", "--porcelain"]).output().map_err(|e| e.to_string())?, "Could not read this project's status")?;
+    // Untracked files are not changes to the project: Klide's own `.klide/`
+    // folder is one, and it is in nearly every checkout. Git still refuses a
+    // fast-forward that would overwrite one, which is handled below.
+    let status = git_text(crate::git::cmd::git_in(root)?.args(["status", "--porcelain", "--untracked-files=no"]).output().map_err(|e| e.to_string())?, "Could not read this project's status")?;
     if !status.is_empty() {
         return Ok(Some("this checkout has changes of its own".into()));
     }
@@ -1385,7 +1388,17 @@ fn apply_returned(root: &Path, exported: &Exported) -> Result<Option<String>, St
     }
     // The snapshot sits on top of the machine's own commits: fast-forward to
     // it, then step back to those commits so its part stays uncommitted.
-    git_text(crate::git::cmd::git_in(root)?.args(["merge", "--ff-only", "--quiet", &exported.commit]).output().map_err(|e| e.to_string())?, "Could not bring the files back")?;
+    // A refused fast-forward changes nothing, so the work simply waits on its
+    // branch — the same outcome as a checkout with changes of its own.
+    let merged = crate::git::cmd::git_in(root)?.args(["merge", "--ff-only", "--quiet", &exported.commit]).output().map_err(|e| e.to_string())?;
+    if !merged.status.success() {
+        let why = String::from_utf8_lossy(&merged.stderr);
+        return Ok(Some(if why.contains("untracked") {
+            "files here that aren't in git have the same names as files it brings".into()
+        } else {
+            "this checkout couldn't take it as is".into()
+        }));
+    }
     git_text(crate::git::cmd::git_in(root)?.args(["reset", "--quiet", &exported.head]).output().map_err(|e| e.to_string())?, "Could not restore uncommitted work")?;
     Ok(None)
 }
@@ -1700,10 +1713,23 @@ mod tests {
 
         // A Mac with changes of its own keeps them; the work waits on a branch.
         git(&mac, &["fetch", "-q", checkout.to_str().unwrap(), "+refs/klide/returns/convo:refs/heads/klide/returned/convo"]);
-        std::fs::write(mac.join("mine.txt"), "mine\n").unwrap();
+        std::fs::write(mac.join("a.txt"), "one\nmine\n").unwrap();
         assert!(apply_returned(&mac, &exported).unwrap().unwrap().contains("changes of its own"));
         assert_eq!(git(&mac, &["rev-parse", "HEAD"]), base);
-        std::fs::remove_file(mac.join("mine.txt")).unwrap();
+        git(&mac, &["checkout", "-q", "--", "a.txt"]);
+
+        // An untracked file the machine's work would overwrite: refused before
+        // anything moves, and the file is untouched.
+        std::fs::write(mac.join("b.txt"), "mine\n").unwrap();
+        assert!(apply_returned(&mac, &exported).unwrap().unwrap().contains("same names"));
+        assert_eq!(git(&mac, &["rev-parse", "HEAD"]), base);
+        assert_eq!(std::fs::read_to_string(mac.join("b.txt")).unwrap(), "mine\n");
+        std::fs::remove_file(mac.join("b.txt")).unwrap();
+
+        // Untracked files of its own — Klide's `.klide/` above all — are not
+        // changes; they stay as they are.
+        std::fs::create_dir_all(mac.join(".klide")).unwrap();
+        std::fs::write(mac.join(".klide/state.json"), "{}").unwrap();
 
         // A clean Mac at the same commit takes it: commits as commits,
         // uncommitted work as uncommitted, deletions included.
@@ -1713,6 +1739,7 @@ mod tests {
         let lines: Vec<&str> = status.lines().map(str::trim).collect();
         assert!(lines.contains(&"M a.txt") && lines.contains(&"?? c.txt") && lines.contains(&"D gone.txt"), "{status}");
         assert_eq!(std::fs::read_to_string(mac.join("a.txt")).unwrap(), "one\nmachine\n");
+        assert_eq!(std::fs::read_to_string(mac.join(".klide/state.json")).unwrap(), "{}");
 
         // The machine archives its copy and keeps the files' ref.
         release_on_host(&host, &data, "convo").unwrap();
