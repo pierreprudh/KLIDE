@@ -209,8 +209,9 @@ pub async fn run_subscription_chat(
     }
     // Which conversation this turn belongs to. Without a run id there is
     // nothing to key a session on, so the turn stays a cold start.
+    let run_id = run_id.filter(|id| !id.trim().is_empty());
     let key = run_id
-        .filter(|id| !id.trim().is_empty())
+        .clone()
         .map(|id| match &routed_source {
             Some(source) => format!("{}:{}:{}:{:?}", session_key(&id, adapter.id()), source.provider, source.model, source.effort),
             None => session_key(&id, adapter.id()),
@@ -224,6 +225,15 @@ pub async fn run_subscription_chat(
             seed_session(k, seed);
             // This conversation is that session's row now (`hosted_sessions`).
             super::hosted_sessions::record(adapter.id(), seed);
+        }
+    }
+    // Nothing in memory after a restart, or on the machine a conversation
+    // moved to: continue the session it last used (`run_sessions`).
+    if let (Some(k), Some(id), None) = (key.as_deref(), run_id.as_deref(), routed_source.as_ref()) {
+        if remembered_session(k).is_none() {
+            if let Some(session) = super::run_sessions::get(id, adapter.id()) {
+                seed_session(k, &session);
+            }
         }
     }
     let base_spec = ChatSpec {
@@ -722,6 +732,11 @@ impl<'a> Emitter<'a> {
                 if let Some(key) = self.session_key {
                     remember_session(key, &session);
                     super::hosted_sessions::record(self.provider_id, &session);
+                    // Only the plain `<run>:<provider>` key: a routed source
+                    // runs a different session of the same CLI.
+                    if let Some(run) = key.strip_suffix(&format!(":{}", self.provider_id)) {
+                        super::run_sessions::record(run, self.provider_id, &session);
+                    }
                 }
             }
             // The CLI's name for its session rides its own chunk; nothing
