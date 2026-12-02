@@ -1141,6 +1141,7 @@ pub async fn agent_move_conversation(
         if matches!(query(&binding, &Request::ChatStatus { run_id: run_id.clone() })?, Response::ChatStatus { status: Some(_), .. }) {
             return Err(run_host::busy(&run_id));
         }
+        settle_pending_release(&base, &run_id, &machine.id)?;
 
         let root = PathBuf::from(&workspace_root);
         let (start, head) = snapshot_commit(&root, &lock_dir.join(format!("{run_id}.index")))?;
@@ -1296,6 +1297,9 @@ pub(crate) fn release_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str
         return Err(run_host::busy(id));
     }
     let runs = data.join("runs");
+    if !transcript_path(&runs, id).exists() {
+        return Err("This conversation isn't on this machine".into());
+    }
     let archive = runs.join(".returned").join(format!("{id}-{}", transcripts::now_ms()));
     std::fs::create_dir_all(&archive).map_err(|e| e.to_string())?;
     let checkout: Option<PathBuf> = std::fs::read(runs.join(format!("{id}.checkout.json"))).ok().and_then(|b| serde_json::from_slice(&b).ok());
@@ -1307,11 +1311,14 @@ pub(crate) fn release_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str
     }
     let root = data.join("worktrees").join(id);
     if root.exists() {
-        if let Some(checkout) = checkout {
-            let _ = crate::git::cmd::git_in(&checkout)?.args(["worktree", "remove", "--force"]).arg(&root).output();
+        if let Some(checkout) = &checkout {
+            let _ = crate::git::cmd::git_in(checkout)?.args(["worktree", "remove", "--force"]).arg(&root).output();
         }
         if root.exists() {
             std::fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
+        }
+        if let Some(checkout) = &checkout {
+            let _ = crate::git::cmd::git_in(checkout)?.args(["worktree", "prune"]).output();
         }
     }
     Ok(())
@@ -1326,6 +1333,32 @@ pub struct BroughtBack {
     pub branch: String,
     /// Why it wasn't applied, when it wasn't.
     pub reason: Option<String>,
+}
+
+/// A conversation this Mac took back whose machine hasn't archived its copy
+/// yet: `remote-runs/<id>.release.json`, holding that machine's binding.
+fn pending_release_path(base: &Path, id: &str) -> Result<PathBuf, String> {
+    validate_run_id(id)?;
+    Ok(base.join("remote-runs").join(format!("{id}.release.json")))
+}
+
+/// Finish a release an earlier bring-back couldn't, before the conversation
+/// goes back to that machine.
+fn settle_pending_release(base: &Path, id: &str, machine_id: &str) -> Result<(), String> {
+    let path = pending_release_path(base, id)?;
+    let Ok(bytes) = std::fs::read(&path) else { return Ok(()) };
+    let earlier: Binding = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    if earlier.machine_id != machine_id {
+        return Ok(());
+    }
+    match query(&earlier, &Request::RemoteRelease { run_id: id.to_string() }) {
+        Ok(_) => {}
+        // Already archived (or never arrived): nothing left to let go of.
+        Err(error) if error.contains("isn't on this machine") => {}
+        Err(error) => return Err(format!("The machine still holds an earlier copy of this conversation: {error}")),
+    }
+    let _ = std::fs::remove_file(path);
+    Ok(())
 }
 
 /// Rewrite the machine's worktree paths, as given and as resolved, to the Mac's root.
@@ -1434,10 +1467,9 @@ pub async fn agent_bring_back_conversation(app: tauri::AppHandle, run_id: String
             append_event(&staging, &run_id, seq as u64, event)?;
         }
 
-        // 2. The machine lets go (archived there, never deleted).
-        query(&binding, &Request::RemoteRelease { run_id: run_id.clone() })?;
-
-        // 3. Published here: history, the CLI's session, then placement last.
+        // 2. Published here first — history, the CLI's session, then the
+        // placement — so a failure from here on never strands the
+        // conversation: either it is still the machine's, or it is this Mac's.
         if staged.exists() {
             std::fs::rename(&staged, transcript_path(&runs, &run_id)).map_err(|e| e.to_string())?;
         }
@@ -1451,9 +1483,18 @@ pub async fn agent_bring_back_conversation(app: tauri::AppHandle, run_id: String
                 crate::delegate::adopt_session(&run_id, &provider, &session);
             }
         }
+        // The machine still has to let go; remembered until it has.
+        let pending = pending_release_path(&base, &run_id)?;
+        crate::durable::write_atomic_private(&pending, &serde_json::to_vec(&binding).map_err(|e| e.to_string())?)?;
         std::fs::remove_file(binding_path(&base, &run_id)?).map_err(|e| e.to_string())?;
         if let Ok(mut cache) = cache().lock() {
             cache.remove(&run_id);
+        }
+
+        // 3. The machine lets go (archived there, never deleted). A failure
+        // only delays it: the next move to that machine sends it first.
+        if query(&binding, &Request::RemoteRelease { run_id: run_id.clone() }).is_ok() {
+            let _ = std::fs::remove_file(&pending);
         }
 
         // 4. The files, when nothing here can be lost.
@@ -1679,6 +1720,10 @@ mod tests {
         assert!(!root.exists());
         assert!(std::fs::read_dir(data.join("runs").join(".returned")).unwrap().count() == 1);
         assert!(!git(&checkout, &["for-each-ref", "refs/klide/returns"]).is_empty());
+        // A release retried after a lost reply finds nothing left to archive,
+        // which is how the Mac's pending release settles.
+        assert!(release_on_host(&host, &data, "convo").unwrap_err().contains("isn't on this machine"));
+        assert!(git(&checkout, &["worktree", "list", "--porcelain"]).lines().filter(|l| l.starts_with("worktree ")).count() == 1, "the machine's worktree list is pruned");
         let _ = std::fs::remove_dir_all(dir);
     }
 
