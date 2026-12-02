@@ -33,7 +33,7 @@ mod opencode_images;
 mod runs;
 pub mod status;
 mod vibe;
-mod antigravity;
+pub(crate) mod antigravity;
 
 pub use chat::run_subscription_chat;
 pub use claude_code::ClaudeCode;
