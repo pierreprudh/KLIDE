@@ -926,6 +926,13 @@ pub(super) fn transient_provider_failure(error: &str) -> bool {
     if lower.starts_with("ollama error: xml syntax error") && lower.contains("unexpected eof") {
         return true;
     }
+    // The adapter uses this marker for a non-timeout response-body read error.
+    // It may be a truncated stream even if HTTP headers arrived successfully.
+    if lower.split_once("'s stream broke: ").is_some_and(|(provider, detail)| {
+        !provider.is_empty() && !detail.is_empty()
+    }) {
+        return true;
+    }
     ["returned 500", "returned 502", "returned 529", "(http 500)", "(http 502)", "(http 529)"]
         .iter()
         .any(|code| lower.contains(code))

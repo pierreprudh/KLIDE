@@ -8168,6 +8168,26 @@ mod run_loop_tests {
     }
 
     #[tokio::test]
+    async fn a_prod_response_body_break_retries_before_dispatching_tools() {
+        let (runs_dir, root) = sandbox("prod-body-retry");
+        let id = "prod-body-retry";
+        let mut request = test_request(&root, &[]);
+        request.provider = "custom:ontraak-prod".into();
+        let caller = ScriptedProviderCaller::new(vec![
+            Err("custom:ontraak-prod's stream broke: error decoding response body".into()),
+            scripted_turn("Recovered.", vec![scripted_tool_call(
+                "write", "create_file", serde_json::json!({"path": "recovered.txt", "contents": "one write"}),
+            )]),
+            scripted_turn("Done.", vec![]),
+        ]);
+        drive_loop(Arc::new(FakeSupervisor::with_run(id)), &runs_dir, id, request, caller.clone()).await;
+        assert_eq!(caller.seen_messages.lock().unwrap().len(), 3);
+        assert_eq!(retry_notices(&runs_dir, id), 1);
+        assert_eq!(run_errors(&runs_dir, id), 0);
+        assert_eq!(read_events(&runs_dir, id).unwrap().iter().filter(|event| matches!(event, AgentEvent::ToolCallStarted { .. })).count(), 1);
+    }
+
+    #[tokio::test]
     async fn an_ollama_truncation_retries_without_replaying_tools() {
         let (runs_dir, root) = sandbox("ollama-xml-retry");
         let id = "ollama-xml-retry";

@@ -68,15 +68,25 @@ class DriverTests(unittest.TestCase):
             self.assertTrue(json.loads(output.getvalue())["preview"])
             self.assertFalse(destination.exists())
 
+    @staticmethod
+    def native_build_result(command, **kwargs):
+        stdout = json.dumps({
+            "reason": "compiler-artifact",
+            "executable": "/tmp/klide-benchmark-test",
+            "profile": {"test": True},
+            "target": {"kind": ["staticlib", "cdylib", "rlib"]},
+        }) if command[0] == "cargo" else "revision"
+        return subprocess.CompletedProcess(command, 0, stdout, "")
+
     def test_native_mode_uses_independent_grader_without_hermes(self):
         task = next(t for t in bench.TASKS if t["id"] == "order-summary")
         def execute(command, base, env, **kwargs):
-            self.assertEqual(command[0], "cargo")
+            self.assertEqual(command[0], "/tmp/klide-benchmark-test")
             self.assertNotIn("HERMES_HOME", {k: v for k, v in env.items() if v == str(base / "hermes-home")})
             (base / "workspace/summary.json").write_text(json.dumps(task["expected"]))
             (base / "native-result.json").write_text(json.dumps({"elapsedSeconds": 1, "error": None}))
             return {"elapsedSeconds": 1, "error": None}
-        with tempfile.TemporaryDirectory() as directory, patch.object(bench.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "revision", "")), patch.object(bench, "execute", side_effect=execute), contextlib.redirect_stdout(io.StringIO()):
+        with tempfile.TemporaryDirectory() as directory, patch.object(bench.subprocess, "run", side_effect=self.native_build_result), patch.object(bench, "execute", side_effect=execute), contextlib.redirect_stdout(io.StringIO()):
             code = bench.main(["--harness", "native", "--model", "fixture", "--task", "order-summary", "--repeats", "1", "--run", "--output", directory])
             self.assertEqual(code, 0)
             report = json.loads((Path(directory) / "report.json").read_text())
@@ -84,7 +94,7 @@ class DriverTests(unittest.TestCase):
             self.assertFalse((Path(directory) / "order-summary-0-native/hermes-home").exists())
 
     def test_missing_native_result_fails_and_retains_evidence(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(bench.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "revision", "")), patch.object(bench, "execute", return_value={"error": None}), contextlib.redirect_stdout(io.StringIO()):
+        with tempfile.TemporaryDirectory() as directory, patch.object(bench.subprocess, "run", side_effect=self.native_build_result), patch.object(bench, "execute", return_value={"error": None}), contextlib.redirect_stdout(io.StringIO()):
             code = bench.main(["--harness", "native", "--model", "fixture", "--task", "order-summary", "--repeats", "1", "--run", "--output", directory])
             self.assertEqual(code, 1)
             results = json.loads((Path(directory) / "results.json").read_text())
@@ -97,7 +107,7 @@ class DriverTests(unittest.TestCase):
             (base / "workspace/summary.json").write_text(json.dumps(task["expected"]))
             (base / "native-result.json").write_text(json.dumps({"elapsedSeconds": 1, "error": None}))
             return {"elapsedSeconds": 1, "error": "Process exited 1"}
-        with tempfile.TemporaryDirectory() as directory, patch.object(bench.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "revision", "")), patch.object(bench, "execute", side_effect=execute), contextlib.redirect_stdout(io.StringIO()):
+        with tempfile.TemporaryDirectory() as directory, patch.object(bench.subprocess, "run", side_effect=self.native_build_result), patch.object(bench, "execute", side_effect=execute), contextlib.redirect_stdout(io.StringIO()):
             code = bench.main(["--harness", "native", "--model", "fixture", "--task", "order-summary", "--repeats", "1", "--run", "--output", directory])
             self.assertEqual(code, 1)
             self.assertEqual(json.loads((Path(directory) / "report.json").read_text())["status"], "failed")
