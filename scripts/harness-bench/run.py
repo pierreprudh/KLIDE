@@ -11,13 +11,14 @@ import os
 import platform
 from pathlib import Path
 import random
+import shlex
 import signal
 import subprocess
 import sys
 import tempfile
 import time
 from datetime import datetime, timezone
-from quality_tasks import TASKS as QUALITY_TASKS, GRADERS as QUALITY_GRADERS
+from quality_tasks import ACCEPTANCE_CHECKS, TASKS as QUALITY_TASKS, GRADERS as QUALITY_GRADERS
 from verification_report import write_report
 
 REPO = Path(__file__).resolve().parents[2]
@@ -133,6 +134,7 @@ def main(argv=None):
     parser.add_argument("--output", type=Path)
     parser.add_argument("--run", action="store_true", help="Execute model calls (may incur provider charges)")
     parser.add_argument("--harness", choices=["both", "native", "hermes"], default="both", help="Use native for Klide-only verification; Hermes is not required")
+    parser.add_argument("--check-and-repair", action="store_true", help="Enable Klide's Goal check with a separate acceptance check on quality tasks")
     parser.add_argument("--task", action="append", choices=[task["id"] for task in TASKS], help="Run only these tasks within the selected suite (repeatable)")
     parser.add_argument("--engine-version", help="Operator-reported engine/version; unknown when omitted")
     parser.add_argument("--model-revision", help="Operator-reported weights revision or digest")
@@ -140,6 +142,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.repeats < 1 or args.timeout < 1:
         parser.error("repeats and timeout must be positive")
+    if args.check_and_repair and (args.harness != "native" or args.suite != "quality"):
+        parser.error("--check-and-repair requires --harness native --suite quality")
     tasks = [task for task in TASKS if args.suite == "all" or
              (task["id"] in QUALITY_GRADERS) == (args.suite == "quality")]
     if args.task:
@@ -159,6 +163,7 @@ def main(argv=None):
     manifest["sourceDirty"] = bool(dirty.stdout.strip()) if dirty.returncode == 0 else None
     if args.harness == "native":
         manifest.pop("hermesProvider")
+        manifest["checkAndRepair"] = args.check_and_repair
         manifest["limits"] = ["Synthetic Klide coding tasks, not a general quality leaderboard",
                               "Real native Harness with edits and commands pre-approved in disposable workspaces",
                               "Server cache state is uncontrolled; missing measurements remain null",
@@ -178,8 +183,27 @@ def main(argv=None):
     # Compile before timing trials. This test drives KIDE's real Rust loop.
     if "native" in harnesses:
         try:
-            subprocess.run(["cargo", "test", "--manifest-path", str(REPO / "src-tauri/Cargo.toml"), "--lib", "paired_harness_benchmark", "--no-run"], check=True, cwd=REPO)
-        except (OSError, subprocess.CalledProcessError) as error:
+            build = subprocess.run(
+                ["cargo", "test", "--manifest-path", str(REPO / "src-tauri/Cargo.toml"),
+                 "--lib", "paired_harness_benchmark", "--no-run", "--message-format=json"],
+                cwd=REPO, stdout=subprocess.PIPE, text=True,
+            )
+            artifacts = [json.loads(line) for line in build.stdout.splitlines()]
+            if build.returncode:
+                for message in artifacts:
+                    if message.get("reason") == "compiler-message":
+                        print(message["message"].get("rendered") or "", file=sys.stderr, end="")
+                build.check_returncode()
+            native_binary = next(
+                (artifact["executable"] for artifact in artifacts
+                 if artifact.get("reason") == "compiler-artifact" and artifact.get("executable")
+                 and artifact["profile"]["test"]
+                 and {"lib", "rlib", "dylib", "staticlib", "cdylib"}.intersection(artifact["target"]["kind"])),
+                None,
+            )
+            if not native_binary:
+                raise ValueError("Cargo did not report the native benchmark test executable")
+        except (OSError, subprocess.CalledProcessError, ValueError) as error:
             write_report(output, manifest, [], setup_error=str(error))
             return 1
     rng, results = random.Random(args.seed), []
@@ -191,13 +215,17 @@ def main(argv=None):
                 workspace = base / "workspace"; workspace.mkdir(parents=True, exist_ok=False)
                 for name, contents in task["files"].items(): (workspace / name).write_text(contents)
                 case = {"provider": args.provider, "model": args.model, "prompt": task["prompt"], "timeoutSeconds": args.timeout}
+                if args.check_and_repair:
+                    check = base / "acceptance.py"
+                    check.write_text("import sys\nsys.path.insert(0, '.')\n" + ACCEPTANCE_CHECKS[task["id"]])
+                    case["acceptanceCommand"] = shlex.join([sys.executable, "-I", str(check)])
                 (base / "case.json").write_text(json.dumps(case, indent=2))
                 env = os.environ.copy()
                 # Keep Hermes memories, sessions, skills and config out of
                 # repeated trials and out of the user's ordinary Hermes home.
                 if harness == "native":
                     env["KLIDE_BENCH_CASE"] = str(base)
-                    measured = execute(["cargo", "test", "--manifest-path", str(REPO / "src-tauri/Cargo.toml"), "--lib", "paired_harness_benchmark", "--", "--ignored", "--exact", "agent::live_eval::paired_harness_benchmark", "--nocapture"], base, env, timeout=args.timeout + 60)
+                    measured = execute([native_binary, "--ignored", "--exact", "agent::live_eval::paired_harness_benchmark", "--nocapture"], base, env, timeout=args.timeout + 60)
                     measured = read_native_result(base, measured)
                 else:
                     home = base / "hermes-home"; home.mkdir()

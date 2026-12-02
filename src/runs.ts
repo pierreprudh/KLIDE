@@ -447,6 +447,7 @@ export const SOURCE_COLOR: Record<RunSource, string> = {
   hermes: "var(--fg-subtle)",
   // Vibe is Mistral's CLI — its mark wears Mistral's amber.
   vibe: "#F5A524",
+  antigravity: "#3186FF",
   klide: "var(--accent)",
 };
 

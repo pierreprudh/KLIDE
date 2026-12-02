@@ -49,5 +49,11 @@
     { "id": "accept-edits", "label": "Accept edits", "description": "Use Vibe’s native accept-edits agent." },
     { "id": "smart-approve", "label": "Smart approve", "description": "Use Vibe’s native classifier to approve safe actions." },
     { "id": "auto-approve", "label": "Auto approve", "description": "Use Vibe’s native agent that approves tool calls automatically." }
+  ],
+  "antigravity": [
+    { "id": "accept-edits", "label": "Accept edits", "description": "Apply file edits automatically. Other actions that need approval are skipped in KLIDE." },
+    { "id": "auto", "label": "Auto", "description": "Let Antigravity’s auto mode decide which actions are safe to run. Requires a CLI that supports auto mode." },
+    { "id": "plan", "label": "Plan", "description": "Use Antigravity’s planning mode; it does not change files." },
+    { "id": "skip", "label": "Skip permissions", "description": "Approve every tool call for this conversation." }
   ]
 }

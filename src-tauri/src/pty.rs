@@ -1140,7 +1140,9 @@ pub fn delegate_pty_spawn(
     one_shot: Option<bool>,
     mission_root: Option<String>,
     machine_id: Option<String>,
+    install: Option<bool>,
 ) -> Result<(), String> {
+    let install = install.unwrap_or(false);
     let cwd = crate::pty_spawn::validated_cwd(workspace_root)?;
     let machine = match machine_id.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
         Some(id) => Some(
@@ -1182,7 +1184,7 @@ pub fn delegate_pty_spawn(
     // CLI Klide's MCP server. Warn-only, like the status hooks — a Delegate
     // that cannot be wired still runs, it just has no `agent_*` tools.
     let mcp = match (adapter, cwd.as_deref()) {
-        (Some(adapter), Some(root)) if machine.is_none() => wire_coordination(
+        (Some(adapter), Some(root)) if machine.is_none() && !install => wire_coordination(
             &app,
             adapter,
             &session_id,
@@ -1219,6 +1221,7 @@ pub fn delegate_pty_spawn(
         mission_task_id,
         mission_root,
         one_shot: one_shot.unwrap_or(false),
+        install,
         hook_url,
         custom_cli: if adapter.is_none() {
             crate::custom_cli::get(&provider)

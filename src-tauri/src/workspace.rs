@@ -80,6 +80,8 @@ pub fn is_sensitive_path(root: &Path, path: &Path) -> bool {
                 // Vibe's non-secret login-identity cache — names the signed-in
                 // account even though it holds no token.
                 | "whoami_cache.json"
+                // Antigravity's OAuth tokens for remote MCP servers.
+                | "mcp_oauth_tokens.json"
                 | "secrets.json"
                 | "secrets.yaml"
                 | "secrets.yml"

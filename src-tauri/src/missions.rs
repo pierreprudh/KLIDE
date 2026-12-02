@@ -853,26 +853,60 @@ fn task_is_ready(
 #[derive(Debug, PartialEq, Eq)]
 enum SupervisorDecision {
     Wait,
-    Dispatch(String),
+    /// Every task that can start now, in plan order — the workers run side
+    /// by side, each in its own worktree.
+    Dispatch(Vec<String>),
     Complete,
     Park(String),
 }
 
-/// Invariant 4 as one check: some attempt of this Mission is running or waiting
-/// on operator review. `exclude` is a coordinator that is itself an active
-/// attempt of the Mission, so it can hand work to a worker without counting
-/// against itself.
-fn mission_is_busy(runtime: &FoldedMissionRuntime, exclude: Option<&str>) -> bool {
-    runtime.tasks.values().any(|task| {
-        !task.reviewing.is_empty() || task.active.iter().any(|id| Some(id.as_str()) != exclude)
+/// Some attempt of this Mission is running or waiting on operator review.
+/// Not a gate any more — tasks run side by side — but what tells "waiting on
+/// work in flight" from "stuck" when nothing new can start.
+fn mission_in_flight(runtime: &FoldedMissionRuntime) -> bool {
+    runtime.tasks.values().any(|task| !task.reviewing.is_empty() || !task.active.is_empty())
+}
+
+/// A model on this machine (Ollama, MLX, LM Studio) shares one machine's
+/// memory, so it works one task at a time; hosted APIs and CLI subscriptions
+/// take as many as the plan has ready.
+fn runs_locally(task: &MissionTaskSpec) -> bool {
+    task.dispatch.as_ref().is_some_and(|route| {
+        crate::providers::lookup(&route.provider)
+            .is_some_and(|entry| matches!(entry.group, crate::providers::ProviderGroup::Local))
     })
+}
+
+/// Whether `task` may start beside what is already running: a local model
+/// waits while another task on the same provider is active.
+/// Checked when the supervisor picks a batch, when an operator asks, and again
+/// where an attempt is attached — whoever dispatches.
+fn has_room(
+    bundle: &DurableMissionBundle,
+    runtime: &FoldedMissionRuntime,
+    task: &MissionTaskSpec,
+    starting: &[&MissionTaskSpec],
+) -> bool {
+    let Some(provider) = task.dispatch.as_ref().map(|route| route.provider.as_str()) else {
+        return true;
+    };
+    if !runs_locally(task) {
+        return true;
+    }
+    let same = |other: &MissionTaskSpec| {
+        other.dispatch.as_ref().is_some_and(|route| route.provider == provider)
+    };
+    let active = bundle.tasks.iter().any(|other| {
+        same(other) && runtime.tasks.get(&other.id).is_some_and(|t| !t.active.is_empty())
+    });
+    !active && !starting.iter().any(|other| same(other))
 }
 
 /// Whether an operator may ask the supervisor to run `task_id` now. The same
 /// readiness as automatic dispatch, minus the no-prior-attempt rule: an
 /// explicit request is how a rejected, failed or interrupted Task is retried
-/// (invariant 6). Nothing else in the Mission may be in flight, which also
-/// makes every earlier attempt of this Task terminal.
+/// (invariant 6). Other tasks may be running; this one may not have an
+/// attempt in flight, which `task_is_ready` already refuses.
 fn operator_request_gate(
     bundle: &DurableMissionBundle,
     runtime: &FoldedMissionRuntime,
@@ -885,10 +919,8 @@ fn operator_request_gate(
         .tasks
         .get(task_id)
         .ok_or_else(|| format!("Unknown Mission task `{task_id}`."))?;
-    if mission_is_busy(runtime, None) {
-        return Err(
-            "Another attempt is active or awaiting review. Wait for it to settle.".to_string(),
-        );
+    if !task_runtime.active.is_empty() || !task_runtime.reviewing.is_empty() {
+        return Err(format!("Task `{task_id}` has an attempt running or awaiting review."));
     }
     if task_runtime.accepted_run_id.is_some() {
         return Err(format!("Task `{task_id}` already has an accepted Run."));
@@ -898,10 +930,21 @@ fn operator_request_gate(
             "Task `{task_id}` is not ready. Every dependency must be accepted first."
         ));
     }
+    if let Some(task) = bundle.tasks.iter().find(|task| task.id == task_id) {
+        if !has_room(bundle, runtime, task, &[]) {
+            return Err(local_busy(task));
+        }
+    }
     Ok(())
 }
 
-/// One Mission owns one active Harness attempt at a time in this slice. The
+fn local_busy(task: &MissionTaskSpec) -> String {
+    let provider = task.dispatch.as_ref().map(|route| route.provider.as_str()).unwrap_or("this model");
+    format!("Another task is running on {provider}, which works one task at a time on this machine. Run it when that one settles.")
+}
+
+/// Every task whose dependencies are accepted starts at once, each in its own
+/// worktree; a dependent task starts when its last dependency is accepted. The
 /// decision is pure so the accept-not-exit edge and no-automatic-retry rule are
 /// independently testable from Tauri/provider plumbing. `requested` is an
 /// operator's explicit request, taken out of its slot for this pass: it goes
@@ -914,19 +957,33 @@ fn supervisor_decision(
     if !runtime.approved {
         return Ok(SupervisorDecision::Wait);
     }
-    if mission_is_busy(runtime, None) {
-        return Ok(SupervisorDecision::Wait);
-    }
+    let mut starting: Vec<&MissionTaskSpec> = Vec::new();
     if let Some(task_id) = requested {
+        // The gate already holds the local-model rule, so a request it
+        // passes is never dropped here.
         if operator_request_gate(bundle, runtime, task_id).is_ok() {
-            return Ok(SupervisorDecision::Dispatch(task_id.to_string()));
+            if let Some(task) = bundle.tasks.iter().find(|task| task.id == task_id) {
+                starting.push(task);
+            }
         }
     }
     for task in &bundle.tasks {
-        let task_runtime = runtime.tasks.get(&task.id).cloned().unwrap_or_default();
-        if task_runtime.attempts.is_empty() && task_is_ready(bundle, runtime, &task.id)? {
-            return Ok(SupervisorDecision::Dispatch(task.id.clone()));
+        if starting.iter().any(|picked| picked.id == task.id) {
+            continue;
         }
+        let task_runtime = runtime.tasks.get(&task.id).cloned().unwrap_or_default();
+        if task_runtime.attempts.is_empty()
+            && task_is_ready(bundle, runtime, &task.id)?
+            && has_room(bundle, runtime, task, &starting)
+        {
+            starting.push(task);
+        }
+    }
+    if !starting.is_empty() {
+        return Ok(SupervisorDecision::Dispatch(starting.iter().map(|task| task.id.clone()).collect()));
+    }
+    if mission_in_flight(runtime) {
+        return Ok(SupervisorDecision::Wait);
     }
     if bundle.tasks.iter().all(|task| {
         runtime
@@ -938,7 +995,7 @@ fn supervisor_decision(
         return Ok(SupervisorDecision::Complete);
     }
     Ok(SupervisorDecision::Park(
-        "No unattempted task is ready. Retry a rejected task or revise the plan.".to_string(),
+        "No unattempted task is ready. Retry a stopped task or revise the plan.".to_string(),
     ))
 }
 
@@ -1706,17 +1763,14 @@ async fn dispatch_task_for(
         let dir = mission_dir(workspace_root, mission_id, true)?;
         let bundle = load_bundle_from_dir(&dir)?;
         let runtime = fold_runtime(&bundle);
-        if let Some(actor) = coordinator {
-            if let Some(id) = orchestration::existing_attempt(&runtime, actor, task_id)? {
+        if coordinator.is_some() {
+            if let Some(id) = orchestration::existing_attempt(&runtime, task_id)? {
                 return Ok(id);
             }
         }
-        // Invariant 4 at the one place an attempt is attached, whoever asked:
-        // the supervisor's decision was made under an earlier lock, and an
-        // agent coordinator only excludes itself.
-        if mission_is_busy(&runtime, coordinator) {
-            return Err("Another Mission attempt is active or awaiting review.".to_string());
-        }
+        // Readiness at the one place an attempt is attached, whoever asked:
+        // the supervisor's decision was made under an earlier lock. Other
+        // tasks may be running; this one may not.
         if !task_is_ready(&bundle, &runtime, task_id)? {
             return Err(format!(
                 "Task `{task_id}` is not ready. Its plan must be approved and every dependency accepted."
@@ -1728,6 +1782,12 @@ async fn dispatch_task_for(
             .find(|task| task.id == task_id)
             .cloned()
             .ok_or_else(|| format!("Unknown Mission task `{task_id}`."))?;
+        // The one-at-a-time rule for a local model, re-derived from the
+        // journal here so no door (supervisor batch, operator, coordinator)
+        // can start a second task beside it.
+        if !has_room(&bundle, &runtime, &task, &[]) {
+            return Err(local_busy(&task));
+        }
         let attempt_run_id = run_id();
         append_event(
             &dir,
@@ -1860,6 +1920,7 @@ async fn dispatch_task_for(
             Some(true),
             mission_root,
             None,
+            None,
         ),
     };
     if let Err(error) = result {
@@ -1867,6 +1928,43 @@ async fn dispatch_task_for(
         return Err(error);
     }
     Ok(run_id)
+}
+
+/// Only a genuinely recorded dispatch failure parks the mission; a "not
+/// ready" race must not. Returns whether it parked. Tasks already running keep
+/// running: the park stops new dispatch, it does not cancel work.
+async fn park_after_dispatch_failure(
+    app: &tauri::AppHandle,
+    workspace_root: &str,
+    mission_id: &str,
+    task_id: &str,
+    error: String,
+) -> Result<bool, String> {
+    let app_handle = app.clone();
+    let root = workspace_root.to_string();
+    let id = mission_id.to_string();
+    let failed_task = task_id.to_string();
+    crate::blocking::run(move || {
+        let state = app_handle.state::<MissionStoreState>();
+        let _guard = state
+            .write_gate
+            .lock()
+            .map_err(|_| "Mission store is unavailable.".to_string())?;
+        let dir = mission_dir(&root, &id, true)?;
+        let bundle = load_bundle_from_dir(&dir)?;
+        if !dispatch_failure_should_park(&bundle, &failed_task) {
+            return Ok(false);
+        }
+        append_lifecycle_event(
+            &dir,
+            &id,
+            MissionEvent::MissionParked {
+                reason: format!("Task `{failed_task}` could not start: {error}"),
+            },
+        )?;
+        Ok(true)
+    })
+    .await
 }
 
 async fn drive_mission_inner(
@@ -1902,36 +2000,18 @@ async fn drive_mission_inner(
     };
     match decision {
         SupervisorDecision::Wait => Ok(()),
-        SupervisorDecision::Dispatch(task_id) => {
-            if let Err(error) = dispatch_task(app, workspace_root, mission_id, &task_id).await {
-                // Only a genuinely recorded dispatch failure parks the
-                // mission; a "not ready" race must not.
-                let app_handle = app.clone();
-                let root = workspace_root.to_string();
-                let id = mission_id.to_string();
-                let failed_task = task_id.clone();
-                crate::blocking::run(move || {
-                    let state = app_handle.state::<MissionStoreState>();
-                    let _guard = state
-                        .write_gate
-                        .lock()
-                        .map_err(|_| "Mission store is unavailable.".to_string())?;
-                    let dir = mission_dir(&root, &id, true)?;
-                    let bundle = load_bundle_from_dir(&dir)?;
-                    if dispatch_failure_should_park(&bundle, &failed_task) {
-                        append_lifecycle_event(
-                            &dir,
-                            &id,
-                            MissionEvent::MissionParked {
-                                reason: format!(
-                                    "Task `{failed_task}` could not start: {error}"
-                                ),
-                            },
-                        )?;
+        SupervisorDecision::Dispatch(task_ids) => {
+            // One after another: each attach and worktree is recorded before
+            // the next reads the journal, so the first creates the Mission
+            // branch and the rest fork from it. The Runs themselves overlap.
+            for task_id in task_ids {
+                if let Err(error) = dispatch_task(app, workspace_root, mission_id, &task_id).await {
+                    // A recorded failure parks the Mission, and a parked
+                    // Mission starts nothing more until the operator moves.
+                    if park_after_dispatch_failure(app, workspace_root, mission_id, &task_id, error).await? {
+                        break;
                     }
-                    Ok(())
-                })
-                .await?;
+                }
             }
             Ok(())
         }
@@ -3356,11 +3436,17 @@ src/agent/durableMissions.ts — update both"
     }
 
     #[test]
-    fn operator_request_refuses_while_another_attempt_is_active() {
+    fn independent_tasks_start_together_and_a_busy_task_refuses_a_second_attempt() {
         let root = temp_workspace("request-busy");
         do_create(root.to_str().unwrap(), independent_input()).unwrap();
         let dir = mission_dir(root.to_str().unwrap(), "mission-one", true).unwrap();
         append_event(&dir, "mission-one", MissionEvent::PlanApproved).unwrap();
+        let bundle = load_bundle_from_dir(&dir).unwrap();
+        assert_eq!(
+            supervisor_decision(&bundle, &fold_runtime(&bundle), None).unwrap(),
+            SupervisorDecision::Dispatch(vec!["inspect".to_string(), "implement".to_string()]),
+            "two tasks with nothing between them start side by side"
+        );
         append_event(
             &dir,
             "mission-one",
@@ -3372,11 +3458,19 @@ src/agent/durableMissions.ts — update both"
         .unwrap();
 
         let bundle = load_bundle_from_dir(&dir).unwrap();
-        let error = operator_request_gate(&bundle, &fold_runtime(&bundle), "implement")
-            .expect_err("a second Task must not start beside a running one");
-        assert!(error.contains("active or awaiting review"), "{error}");
+        assert!(
+            operator_request_gate(&bundle, &fold_runtime(&bundle), "implement").is_ok(),
+            "another task may start beside a running one"
+        );
+        assert_eq!(
+            supervisor_decision(&bundle, &fold_runtime(&bundle), None).unwrap(),
+            SupervisorDecision::Dispatch(vec!["implement".to_string()])
+        );
+        let error = operator_request_gate(&bundle, &fold_runtime(&bundle), "inspect")
+            .expect_err("one task never runs two attempts at once");
+        assert!(error.contains("running or awaiting review"), "{error}");
 
-        // Awaiting review holds the slot as firmly as running does.
+        // Awaiting review holds the task as firmly as running does.
         append_event(
             &dir,
             "mission-one",
@@ -3389,7 +3483,6 @@ src/agent/durableMissions.ts — update both"
         )
         .unwrap();
         let bundle = load_bundle_from_dir(&dir).unwrap();
-        assert!(operator_request_gate(&bundle, &fold_runtime(&bundle), "implement").is_err());
         assert!(operator_request_gate(&bundle, &fold_runtime(&bundle), "inspect").is_err());
     }
 
@@ -3418,7 +3511,7 @@ src/agent/durableMissions.ts — update both"
         ));
         assert_eq!(
             supervisor_decision(&bundle, &runtime, Some("inspect")).unwrap(),
-            SupervisorDecision::Dispatch("inspect".to_string())
+            SupervisorDecision::Dispatch(vec!["inspect".to_string()])
         );
         // A stale request (its dependency is not accepted) falls through to
         // the ordinary scan rather than erroring the supervisor.
@@ -3433,31 +3526,63 @@ src/agent/durableMissions.ts — update both"
     }
 
     #[test]
-    fn agent_dispatch_refuses_while_another_attempt_is_active() {
+    fn a_local_model_takes_one_task_at_a_time_and_a_hosted_one_takes_all() {
+        let root = temp_workspace("local-room");
+        do_create(root.to_str().unwrap(), independent_input()).unwrap();
+        let dir = mission_dir(root.to_str().unwrap(), "mission-one", true).unwrap();
+        append_event(&dir, "mission-one", MissionEvent::PlanApproved).unwrap();
+        let route = |provider: &str| MissionTaskDispatch {
+            worker_kind: MissionWorkerKind::Harness,
+            provider: provider.to_string(),
+            model: "m".to_string(),
+            require_diff_review: false,
+            auto_approve_commands: false,
+        };
+        let mut bundle = load_bundle_from_dir(&dir).unwrap();
+        for task in &mut bundle.tasks {
+            task.dispatch = Some(route("ollama"));
+        }
+        assert_eq!(
+            supervisor_decision(&bundle, &fold_runtime(&bundle), None).unwrap(),
+            SupervisorDecision::Dispatch(vec!["inspect".to_string()]),
+            "two tasks on one local model would share one machine's memory"
+        );
+        // With one of them running, a request for the other is refused out
+        // loud, never taken and dropped.
+        let mut running = bundle.clone();
+        running.events.push(MissionEventLine {
+            schema_version: 1,
+            mission_id: "mission-one".into(),
+            seq: 99,
+            ts: 0,
+            event: MissionEvent::AttemptAttached { task_id: "inspect".into(), run_id: "run-inspect".into() },
+        });
+        let error = operator_request_gate(&running, &fold_runtime(&running), "implement").unwrap_err();
+        assert!(error.contains("one task at a time"), "{error}");
+        assert_eq!(supervisor_decision(&running, &fold_runtime(&running), Some("implement")).unwrap(), SupervisorDecision::Wait);
+        for task in &mut bundle.tasks {
+            task.dispatch = Some(route("openrouter"));
+        }
+        assert_eq!(
+            supervisor_decision(&bundle, &fold_runtime(&bundle), None).unwrap(),
+            SupervisorDecision::Dispatch(vec!["inspect".to_string(), "implement".to_string()])
+        );
+    }
+
+    #[test]
+    fn work_in_flight_is_running_or_awaiting_review() {
         let mut runtime = FoldedMissionRuntime {
             approved: true,
             ..Default::default()
         };
-        runtime.tasks.insert(
-            "lead".into(),
-            FoldedTaskRuntime {
-                attempts: vec!["coordinator".into()],
-                active: HashSet::from(["coordinator".into()]),
-                ..Default::default()
-            },
-        );
         runtime.tasks.insert("tests".into(), FoldedTaskRuntime::default());
-        // The coordinator is itself an attempt of the Mission; it may hand work on.
-        assert!(!mission_is_busy(&runtime, Some("coordinator")));
-        // Nobody else may: not the supervisor, not a different agent.
-        assert!(mission_is_busy(&runtime, None));
-        assert!(mission_is_busy(&runtime, Some("other-agent")));
-
-        runtime.tasks.get_mut("tests").unwrap().reviewing.insert("worker".into());
-        assert!(
-            mission_is_busy(&runtime, Some("coordinator")),
-            "an attempt awaiting review blocks even the coordinator"
-        );
+        assert!(!mission_in_flight(&runtime));
+        runtime.tasks.get_mut("tests").unwrap().active.insert("worker".into());
+        assert!(mission_in_flight(&runtime));
+        let tests = runtime.tasks.get_mut("tests").unwrap();
+        tests.active.clear();
+        tests.reviewing.insert("worker".into());
+        assert!(mission_in_flight(&runtime), "an attempt awaiting review is still in flight");
     }
 
     #[test]
@@ -3587,7 +3712,7 @@ src/agent/durableMissions.ts — update both"
         let bundle = load_bundle_from_dir(&dir).unwrap();
         assert_eq!(
             supervisor_decision(&bundle, &fold_runtime(&bundle), None).unwrap(),
-            SupervisorDecision::Dispatch("inspect".to_string())
+            SupervisorDecision::Dispatch(vec!["inspect".to_string()])
         );
 
         append_event(
@@ -3688,7 +3813,7 @@ src/agent/durableMissions.ts — update both"
         let accepted = load_bundle_from_dir(&dir).unwrap();
         assert_eq!(
             supervisor_decision(&accepted, &fold_runtime(&accepted), None).unwrap(),
-            SupervisorDecision::Dispatch("implement".to_string())
+            SupervisorDecision::Dispatch(vec!["implement".to_string()])
         );
     }
 
@@ -3721,7 +3846,7 @@ src/agent/durableMissions.ts — update both"
             .unwrap();
             let bundle = load_bundle_from_dir(&dir).unwrap();
             let expected = if task_id == "inspect" {
-                SupervisorDecision::Dispatch("implement".to_string())
+                SupervisorDecision::Dispatch(vec!["implement".to_string()])
             } else {
                 SupervisorDecision::Complete
             };
@@ -3846,7 +3971,7 @@ src/agent/durableMissions.ts — update both"
         );
         assert_eq!(
             supervisor_decision(&bundle, &runtime, None).unwrap(),
-            SupervisorDecision::Dispatch("implement".to_string())
+            SupervisorDecision::Dispatch(vec!["implement".to_string()])
         );
     }
 
@@ -4119,10 +4244,10 @@ src/agent/durableMissions.ts — update both"
         let dir = mission_dir(root_str, "mission-one", true).unwrap();
         append_event(&dir, "mission-one", MissionEvent::PlanApproved).unwrap();
         let checkout = attach_isolated(&root, "inspect", "run-moved").await;
-        std::fs::write(Path::new(&checkout.path).join("a.txt"), "a\n").unwrap();
-        // Something else moves the Mission branch meanwhile.
-        std::fs::write(root.join("other.txt"), "o\n").unwrap();
-        crate::git::git_output(root_str, &["add", "other.txt"]).unwrap();
+        std::fs::write(Path::new(&checkout.path).join("same.txt"), "attempt\n").unwrap();
+        // Something else moves the Mission branch meanwhile, on the same file.
+        std::fs::write(root.join("same.txt"), "other\n").unwrap();
+        crate::git::git_output(root_str, &["add", "same.txt"]).unwrap();
         crate::git::git_output(root_str, &["commit", "-qm", "other"]).unwrap();
         crate::git::git_output(root_str, &["branch", "-f", &checkout.mission_branch, "HEAD"]).unwrap();
 
@@ -4136,7 +4261,7 @@ src/agent/durableMissions.ts — update both"
         }).expect("a rejected validation");
         let check = validation.checks.iter().find(|c| c.id == "mission-integration").unwrap();
         assert_eq!(check.status, "failed");
-        assert!(check.evidence.as_deref().unwrap().contains("moved"));
+        assert!(check.evidence.as_deref().unwrap().contains("conflicts"));
         assert!(Path::new(&checkout.path).exists(), "kept for the operator");
     }
 }

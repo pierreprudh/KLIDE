@@ -8,7 +8,8 @@
 //! Why a skill and not an MCP server: a server would be a child of the CLI
 //! and would not know the parent's session id either — the id reaches a
 //! shell as `CLAUDE_CODE_SESSION_ID`, so a skill that runs `open` is the whole
-//! bridge. Claude Code only, for now: no other Delegate exports its id.
+//! bridge. Other CLIs get copies that resume the newest session in the folder
+//! (`~/.agents/skills`) or, for Antigravity, by id or a pre-filled brief.
 
 use std::path::PathBuf;
 
@@ -18,14 +19,19 @@ const SKILL_CLAUDE: &str = include_str!("../resources/klide-skill/SKILL.md");
 /// folder; OpenCode and omp read it too): the newest session in the folder,
 /// since those CLIs don't tell their shell their own id.
 const SKILL_AGENTS: &str = include_str!("../resources/klide-skill/SKILL.agents.md");
+/// Antigravity's copy, in `~/.gemini/config/skills` (the global folder its CLI
+/// and app share): it does not read `~/.agents/skills`, and Klide cannot list
+/// its conversations, so it resumes by id when it knows one and otherwise
+/// hands off a brief into a pre-filled, unsent composer.
+const SKILL_ANTIGRAVITY: &str = include_str!("../resources/klide-skill/SKILL.antigravity.md");
 /// The line that makes a file ours to remove.
 const MARKER: &str = "Installed by Klide";
 
-/// Both files the toggle owns: `<Claude Code skills dir>/klide/SKILL.md` (the
-/// adapter owns where that is, `CLAUDE_CONFIG_DIR` honoured) and
+/// Every file the toggle owns: `<Claude Code skills dir>/klide/SKILL.md` (the
+/// adapter owns where that is, `CLAUDE_CONFIG_DIR` honoured),
 /// `~/.agents/skills/klide/SKILL.md`, the cross-agent folder the Skills
-/// loader already lists.
-fn skill_files() -> Result<[(PathBuf, &'static str); 2], String> {
+/// loader already lists, and Antigravity's `~/.gemini/config/skills/klide`.
+fn skill_files() -> Result<[(PathBuf, &'static str); 3], String> {
     let claude = crate::delegate::ClaudeCode
         .skills_dir(&crate::delegate::ProcessEnv)
         .ok_or("No home directory")?;
@@ -33,6 +39,7 @@ fn skill_files() -> Result<[(PathBuf, &'static str); 2], String> {
     Ok([
         (claude.join("klide").join("SKILL.md"), SKILL_CLAUDE),
         (home.join(".agents").join("skills").join("klide").join("SKILL.md"), SKILL_AGENTS),
+        (home.join(".gemini").join("config").join("skills").join("klide").join("SKILL.md"), SKILL_ANTIGRAVITY),
     ])
 }
 
@@ -40,7 +47,7 @@ fn ours(file: &std::path::Path) -> bool {
     std::fs::read_to_string(file).is_ok_and(|s| s.contains(MARKER))
 }
 
-/// Installed means both copies are in place and still ours.
+/// Installed means every copy are in place and still ours.
 pub fn installed() -> bool {
     skill_files().is_ok_and(|files| files.iter().all(|(f, _)| ours(f)))
 }
@@ -90,7 +97,7 @@ mod tests {
 
     #[test]
     fn the_skills_open_a_resume_link_each_cli_can_fill() {
-        for skill in [SKILL_CLAUDE, SKILL_AGENTS] {
+        for skill in [SKILL_CLAUDE, SKILL_AGENTS, SKILL_ANTIGRAVITY] {
             assert!(skill.starts_with("---\nname: klide\n"));
             assert!(skill.contains(MARKER), "the uninstall marker must be in the file");
             assert!(skill.contains("klide://resume?provider="));
@@ -102,5 +109,8 @@ mod tests {
             assert!(SKILL_AGENTS.contains(&format!("`{}`", d.id())), "{} missing from the cross-agent skill", d.id());
         }
         assert!(SKILL_AGENTS.contains("&project=$("));
+        // Antigravity resumes by id, else hands a brief to an unsent composer.
+        assert!(SKILL_ANTIGRAVITY.contains("klide://resume?provider=antigravity&session=ID&project=$("));
+        assert!(SKILL_ANTIGRAVITY.contains("klide://new?project="));
     }
 }

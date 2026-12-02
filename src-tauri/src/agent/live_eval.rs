@@ -148,14 +148,47 @@ async fn paired_harness_benchmark() {
     request.model = case["model"].as_str().unwrap().into();
     request.initial_text = case["prompt"].as_str().unwrap().into();
     request.max_turns = Some(30);
-    request.auto_approve_commands = Some(true);
-    request.system_prompt = Some(format!("You are Klide's coding agent. Workspace: {}. Complete the requested task and verify the result. Edits and commands in this disposable benchmark workspace are pre-approved.", workspace.display()));
+    let shell_allowed = case["allowShell"].as_bool().unwrap_or(true);
+    request.auto_approve_commands = Some(shell_allowed);
+    if !shell_allowed {
+        request.disabled_tools.extend(
+            ["run_command", "read_command_output", "kill_command", "spawn_subagent"]
+                .map(str::to_string),
+        );
+    }
+    if let Some(command) = case["acceptanceCommand"].as_str() {
+        request.test_after_edit_command = Some(command.into());
+        request.goal = Some(goal::GoalSpec {
+            objective: request.initial_text.clone(),
+            max_rounds: None,
+            check_without_work: true,
+        });
+    }
+    let permissions = if shell_allowed {
+        "Edits and commands in this disposable benchmark workspace are pre-approved."
+    } else {
+        "File edits are pre-approved. Shell access is disabled. The benchmark runs the checks independently."
+    };
+    request.system_prompt = Some(format!("You are Klide's coding agent. Workspace: {}. Complete the requested task and verify the result. {permissions}", workspace.display()));
     let id = "paired-benchmark";
     let supervisor = Arc::new(FakeSupervisor::for_request(id, &request));
     let cancel = CancellationToken::new();
     let started = std::time::Instant::now();
+    let reply_supervisor = supervisor.clone();
+    let on_event = Channel::new(move |body| {
+        if let tauri::ipc::InvokeResponseBody::Json(json) = body {
+            if matches!(serde_json::from_str::<AgentEvent>(&json), Ok(AgentEvent::AdvisorRequested { .. })) {
+                reply_supervisor.with_handle(id, &mut |handle| {
+                    if let Some(reply) = handle.pending_question.lock().unwrap().take() {
+                        let _ = reply.send(format!("{ADVISOR_ERROR_PREFIX}No advisor in the standalone benchmark"));
+                    }
+                });
+            }
+        }
+        Ok(())
+    });
     let future = run_agent_loop(supervisor, runs.clone(), id.into(), request,
-        Channel::new(|_| Ok(())), cancel.clone(), RealProviderCaller);
+        on_event, cancel.clone(), RealProviderCaller);
     tokio::pin!(future);
     let outcome = tokio::select! {
         result = &mut future => result,
@@ -166,6 +199,12 @@ async fn paired_harness_benchmark() {
         }
     };
     let events = read_events(&runs, id).unwrap_or_default();
+    let error = outcome.err().or_else(|| {
+        events.iter().rev().find_map(|event| match event {
+            AgentEvent::RunError { error, .. } => Some(error.message.clone()),
+            _ => None,
+        })
+    });
     let provider_usages: Vec<_> = events.iter().filter_map(|e| match e {
         AgentEvent::AssistantMessage { usage, timing: Some(_), .. } => Some(usage.as_ref()), _ => None,
     }).collect();
@@ -173,7 +212,7 @@ async fn paired_harness_benchmark() {
     let cost = complete_usage_sum(&provider_usages, |u| u.cost_usd);
     let tokens = |input| complete_usage_sum(&provider_usages, |u| if input { u.prompt_tokens } else { u.completion_tokens });
     std::fs::write(base.join("native-result.json"), serde_json::to_vec_pretty(&serde_json::json!({
-        "elapsedSeconds":started.elapsed().as_secs_f64(),"error":outcome.err(),
+        "elapsedSeconds":started.elapsed().as_secs_f64(),"error":error,
         "inputTokens":tokens(true),"outputTokens":tokens(false),"costUsd":cost,
         "enginePromptMs":engine_ms(true),"engineGenerationMs":engine_ms(false),
         "toolCalls":events.iter().filter(|e| matches!(e, AgentEvent::ToolCallStarted {..})).count(),

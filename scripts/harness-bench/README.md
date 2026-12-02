@@ -27,6 +27,11 @@ python3 scripts/harness-bench/run.py --harness native \
 
 Use `--task order-summary` for one small task, or `--suite quality` for cache
 expiry and atomic inventory cases. Compilation happens outside measured trials.
+`--harness native --suite quality --check-and-repair` enables the existing
+post-edit and Goal completion checks. Run the same command without
+`--check-and-repair` in a fresh output directory for the baseline. Both arms
+use the same independent graders. The repair arm sees feedback from separate,
+smaller acceptance checks.
 `--recipe-url` records an optional deployment evidence link. Engine/revision
 metadata is operator-reported; omit it rather than guessing. Source revision,
 dirty state, platform, architecture and cache limitations are recorded too.

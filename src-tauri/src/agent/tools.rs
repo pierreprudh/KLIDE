@@ -1298,7 +1298,7 @@ fn registry() -> Vec<ToolEntry> {
         // runs the command (via `run_command_capture`) once the user approves.
         ToolEntry {
             kind: ToolKind::Command,
-            schema: schema("run_command", "Run a shell command in the workspace and return its stdout, stderr, and exit code. Use this to run tests, build, typecheck, lint, install dependencies, or any CLI step — it is how you verify your own work. Every command is shown to the user for approval before it runs. Commands run from the workspace root; keep them non-interactive (no prompts/pagers).",
+            schema: schema("run_command", "Run a shell command in the workspace and return its stdout, stderr, and exit code. To verify an edit, run the relevant test or assertion directly against the changed code. Preserve its stderr and exit status. Report verification only if the check actually ran and passed. Every command is shown to the user for approval before it runs. Commands run from the workspace root; keep them non-interactive (no prompts/pagers).",
                 serde_json::json!({
                     "command": { "type": "string", "description": "The shell command to run, e.g. 'npm test' or 'cargo check'." },
                     "background": { "type": "boolean", "description": "Start it and return a shell id immediately instead of waiting for it to finish. Use this for anything that waits on the world — a deploy, `gh run watch`, a watch task, a long migration — because a foreground command is stopped after a few minutes. You keep working; read what it has printed with read_command_output, and stop it with kill_command. Default false. For a persistent deployment/CI observer also set notifyOnExit: true, then finish your reply instead of polling." },
@@ -3838,8 +3838,9 @@ fn preview_write_file(
     // trailing newlines are part of the match and the replacement.
     let old_str = string_arg(input, "old_str")
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| err("write_file requires old_str".to_string()))?;
-    let new_str = string_arg(input, "new_str").unwrap_or_default();
+        .ok_or_else(|| err("write_file requires old_str: copy a unique snippet from read_file, then send path, old_str, and new_str.".to_string()))?;
+    let new_str = string_arg(input, "new_str")
+        .ok_or_else(|| err("write_file requires new_str: send the replacement text, or an explicit empty string to delete the matched snippet.".to_string()))?;
     let full = ws.resolve_existing(&path).map_err(err)?;
     let rel = ws.display(&full);
     // Agent-tier read: an edit to a credential-shaped file is refused here,

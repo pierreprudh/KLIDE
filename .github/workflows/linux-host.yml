@@ -87,14 +87,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # main publishes all four. A PR checks three: Intel macOS runs the
-        # same code as Apple Silicon and would take a second macOS runner.
+        # main publishes all four. A PR checks three, with macOS on Intel:
+        # it runs the same code as Apple Silicon, and hosted Apple-silicon
+        # runners are short enough that a PR's job could wait 15 minutes and
+        # be cancelled. main still builds the arm64 asset on arm64.
         include: >-
           ${{ fromJSON(format('[{0}{1}]',
             '{"runner":"ubuntu-24.04","asset":"klide-linux-x86_64"},
-             {"runner":"macos-15","asset":"klide-macos-aarch64"},
              {"runner":"windows-2025","asset":"klide-windows-x86_64.exe"}',
-            github.event_name != 'pull_request' && ',{"runner":"macos-15-intel","asset":"klide-macos-x86_64"}' || '')) }}
+            github.event_name != 'pull_request'
+              && ',{"runner":"macos-15","asset":"klide-macos-aarch64"},{"runner":"macos-15-intel","asset":"klide-macos-x86_64"}'
+              || ',{"runner":"macos-15-intel","asset":"klide-macos-x86_64"}')) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     env:

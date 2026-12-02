@@ -14,6 +14,7 @@ const DEFAULTS: Record<keyof typeof catalog, string> = {
   copilot: "Pre-approved tools",
   hermes: "Configured permissions",
   vibe: "Configured agent",
+  antigravity: "Accept edits",
 };
 
 /** The runner and menu share one catalog. An empty id preserves the existing

@@ -42,6 +42,9 @@ pub struct SpawnRequest {
     pub mission_root: Option<String>,
     /// A bounded one-shot Mission dispatch instead of the interactive TUI.
     pub one_shot: bool,
+    /// Run the adapter's [`install_command`](delegate::Delegate::install_command)
+    /// instead of the CLI. The command is the adapter's, never the caller's.
+    pub install: bool,
     /// This session's private status-hook callback URL, when the hook server
     /// is up. Becomes the `KLIDE_HOOK_URL` env var — custom CLIs get it too,
     /// so a user-authored wrapper can post its own status.
@@ -105,6 +108,24 @@ pub fn spawn_spec_for(mut req: SpawnRequest) -> Result<SpawnSpec, String> {
         if !crate::harness_source::support(&req.provider, &source.provider).supported { return Err("This harness has no adapter for the selected intelligence source.".into()); }
     }
     let adapter = delegate::lookup(&req.provider);
+    if req.install {
+        let command = adapter
+            .and_then(|a| a.install_command())
+            .ok_or_else(|| format!("Klide can't install {} for you", req.provider))?;
+        return Ok(SpawnSpec {
+            session_id: req.session_id,
+            provider: req.provider,
+            cwd: req.cwd,
+            command,
+            env: Vec::new(),
+            task: None,
+            model: None,
+            resume_session_id: None,
+            mission_link: None,
+            detect_session_id: false,
+            coord_secret_sha256: None,
+        });
+    }
     let mut command = if let Some(adapter) = adapter {
         let mut command = if req.one_shot {
             adapter.mission_command(req.task.as_deref(), req.model.as_deref())?
@@ -284,12 +305,22 @@ mod tests {
             mission_task_id: None,
             mission_root: None,
             one_shot: false,
+            install: false,
             hook_url: None,
             custom_cli: None,
             mcp: None,
             coord_secret_sha256: None,
             machine: None,
         }
+    }
+
+    #[test]
+    fn install_runs_only_the_adapters_own_installer() {
+        let spec = spawn_spec_for(SpawnRequest { install: true, task: Some("rm -rf ~".into()), ..request("antigravity") }).unwrap();
+        assert_eq!(Some(spec.command), delegate::lookup("antigravity").unwrap().install_command());
+        assert!(spec.task.is_none() && spec.env.is_empty());
+        assert!(spawn_spec_for(SpawnRequest { install: true, ..request("codex") }).unwrap_err().contains("install"));
+        assert!(spawn_spec_for(SpawnRequest { install: true, ..request("cli:mine") }).is_err());
     }
 
     fn klide_box() -> crate::machines::Machine {

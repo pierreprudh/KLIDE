@@ -1,5 +1,7 @@
 // One-click CLI sign-in: a Klide dialog hosting a real delegate terminal, so
 // the CLI's own login (browser OAuth, device code, …) completes in place.
+// With `install`, the same terminal first runs the CLI's official installer
+// (Rust owns the command), then the CLI — download and sign-in, one window.
 // Spawned with no task, the PTY runs the bare binary — the TUI's first-run
 // sign-in screen — exactly what an interactive `vibe` / `claude` shows.
 //
@@ -22,11 +24,14 @@ export function DelegateLoginModal({
   providerId,
   title,
   workspaceRoot,
+  install = false,
   onClose,
   onExited,
 }: {
   providerId: ProviderId;
   title: string;
+  /** Install the CLI first, then sign in. */
+  install?: boolean;
   workspaceRoot: string | null;
   onClose: () => void;
   /** Fired when the modal unmounts (closed) — the caller re-probes auth. */
@@ -34,10 +39,12 @@ export function DelegateLoginModal({
 }) {
   // A fixed id per provider: reopening the modal reattaches the same PTY
   // instead of stacking a second login terminal.
-  const sessionId = `login:${providerId}`;
+  const sessionId = `${install ? "install" : "login"}:${providerId}`;
+  // Only Vibe takes a pasted key here; every other CLI signs in in its terminal.
+  const keyForm = providerId === "vibe" && !install;
   const dialog = useRef<HTMLDialogElement>(null);
   // Native sign-in form (API key) vs. the CLI's own terminal flow.
-  const [showTerminal, setShowTerminal] = useState(false);
+  const [showTerminal, setShowTerminal] = useState(!keyForm);
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -97,46 +104,56 @@ export function DelegateLoginModal({
       }}
     >
       <header>
-        <h2 id="klide-login-title">Sign in to {title}</h2>
+        <h2 id="klide-login-title">{install ? `Install ${title}` : `Sign in to ${title}`}</h2>
         <button
           type="button"
           className="klide-login-close"
-          aria-label={`Close sign in to ${title}`}
+          aria-label={install ? `Close install ${title}` : `Close sign in to ${title}`}
           onClick={close}
         >
           <CloseIcon size={18} />
         </button>
       </header>
       <div className="klide-login-body">
-        <p className="klide-login-hint">
-          Sign in to {title} with a Mistral API key (create one at console.mistral.ai), or open {title}'s
-          own browser sign-in in a terminal below.
-        </p>
-        <form
-          className="klide-login-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            saveKey();
-          }}
-        >
-          <input
-            type="password"
-            className="klide-field"
-            placeholder="MISTRAL_API_KEY"
-            aria-label={`${title} API key`}
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <button type="submit" className="klide-button klide-button-primary" disabled={!apiKey.trim() || saving}>
-            {saving ? "Saving…" : "Save and sign in"}
+        {keyForm ? (
+          <>
+          <p className="klide-login-hint">
+            Sign in to {title} with a Mistral API key (create one at console.mistral.ai), or open {title}'s
+            own browser sign-in in a terminal below.
+          </p>
+          <form
+            className="klide-login-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveKey();
+            }}
+          >
+            <input
+              type="password"
+              className="klide-field"
+              placeholder="MISTRAL_API_KEY"
+              aria-label={`${title} API key`}
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button type="submit" className="klide-button klide-button-primary" disabled={!apiKey.trim() || saving}>
+              {saving ? "Saving…" : "Save and sign in"}
+            </button>
+          </form>
+          {saveError ? <p className="klide-login-error">{saveError}</p> : null}
+          <button type="button" className="klide-button klide-button-ghost" onClick={() => setShowTerminal((v) => !v)}>
+            {showTerminal ? "Hide terminal" : "Use browser sign-in in a terminal"}
           </button>
-        </form>
-        {saveError ? <p className="klide-login-error">{saveError}</p> : null}
-        <button type="button" className="klide-button klide-button-ghost" onClick={() => setShowTerminal((v) => !v)}>
-          {showTerminal ? "Hide terminal" : "Use browser sign-in in a terminal"}
-        </button>
+          </>
+        ) : (
+          <p className="klide-login-hint">
+            {install
+              ? `Klide runs ${title}'s official installer below, then starts ${title} so you can sign in. Quit ${title} when you're signed in.`
+              : `Sign in to ${title} in its own terminal below. Quit it when you're signed in.`}
+          </p>
+        )}
         {showTerminal ? (
           <div className="klide-login-terminal">
             <DelegateTerminalSurface
@@ -144,6 +161,7 @@ export function DelegateLoginModal({
               providerId={providerId}
               provider={title}
               workspaceRoot={workspaceRoot}
+              install={install}
             />
           </div>
         ) : null}

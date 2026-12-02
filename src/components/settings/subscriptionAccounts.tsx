@@ -9,7 +9,7 @@ import { DelegateLoginModal } from "../lazySurfaces";
 import { ProviderWordmark } from "./providerWordmarks";
 
 type Provider = { id: string; title: string; description: string; accounts: boolean };
-type Status = { installed: boolean; connected: boolean; detail: string };
+type Status = { installed: boolean; connected: boolean; detail: string; installable?: boolean };
 type OllamaAccount = { running: boolean; signedIn: boolean; name?: string | null; detail: string };
 
 function AccountGroup({ title, description, action, children }: {
@@ -33,6 +33,8 @@ export function SubscriptionAccounts({ providers, statuses, ollamaAccount, refre
 }) {
   // Which CLI's sign-in terminal is open, if any.
   const [loginFor, setLoginFor] = useState<string | null>(null);
+  // Whether that terminal installs the CLI first.
+  const [installing, setInstalling] = useState(false);
   const loginProvider = providers.find((p) => p.id === loginFor);
   return (
     <div className="klide-subscription-accounts" data-setting="Connections & Accounts" tabIndex={-1}>
@@ -60,7 +62,9 @@ export function SubscriptionAccounts({ providers, statuses, ollamaAccount, refre
                     {status?.installed ? "Not connected" : "Not installed"}
                   </StatusText>
                   {status?.installed ? (
-                    <GhostButton onClick={() => setLoginFor(provider.id)}>Log in</GhostButton>
+                    <GhostButton onClick={() => { setInstalling(false); setLoginFor(provider.id); }}>Log in</GhostButton>
+                  ) : status?.installable ? (
+                    <GhostButton onClick={() => { setInstalling(true); setLoginFor(provider.id); }}>Install</GhostButton>
                   ) : null}
                 </span>
               )} />;
@@ -79,6 +83,7 @@ export function SubscriptionAccounts({ providers, statuses, ollamaAccount, refre
           providerId={loginProvider.id as ProviderId}
           title={loginProvider.title}
           workspaceRoot={workspaceRoot}
+          install={installing}
           onClose={() => setLoginFor(null)}
           onExited={onRefresh}
         />

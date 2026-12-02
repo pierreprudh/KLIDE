@@ -1,7 +1,8 @@
 // Klide's notification helper: a tiny accessory app with its own bundle id,
 // name and icon. It asks macOS for permission (the first time, macOS shows
 // "Klide would like to send notifications"), posts one notification, and quits.
-// Usage: notifier --klide-notification <status-file> <title> <body>
+// Usage: notifier --klide-notification <status-file> <title> <subtitle> <body>
+// An empty subtitle is left out.
 import Foundation
 import UserNotifications
 
@@ -25,12 +26,12 @@ center.delegate = presenter
 let args = CommandLine.arguments
 
 func finish(_ status: String, _ code: Int32) -> Never {
-    if args.count == 5 { try? status.write(toFile: args[2], atomically: true, encoding: .utf8) }
+    if args.count == 6 { try? status.write(toFile: args[2], atomically: true, encoding: .utf8) }
     exit(code)
 }
 
 // Launched by a click on an old notification (no payload): never repost it.
-guard args.count == 5, args[1] == "--klide-notification" else {
+guard args.count == 6, args[1] == "--klide-notification" else {
     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { exit(0) }
     dispatchMain()
 }
@@ -43,7 +44,8 @@ center.requestAuthorization(options: [.alert, .sound]) { granted, error in
     guard granted else { finish("denied", 2) }
     let content = UNMutableNotificationContent()
     content.title = args[3]
-    content.body = args[4]
+    if !args[4].isEmpty { content.subtitle = args[4] }
+    content.body = args[5]
     content.sound = .default
     let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
     center.add(request) { error in

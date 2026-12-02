@@ -146,10 +146,15 @@ records it as `attempt_checkout_prepared` before anything runs there.
 Acceptance integrates before it is recorded. A Harness attempt that validates,
 or a Delegate attempt the operator accepts, has whatever it left uncommitted
 committed, then fast-forwards the Mission branch (`attempt_integrated` with the
-commit), and its worktree and branch are removed. Because the supervisor runs
-one attempt at a time and only acceptance moves the Mission branch, the
-fast-forward holds; if the branch moved anyway, the attempt is not accepted, a
-failed `mission-integration` check says why, and its worktree is kept. A
+commit), and its worktree and branch are removed. Tasks with nothing between
+them run side by side (2026-12-02): the supervisor starts every ready task at
+once, so a sibling's acceptance has usually moved the Mission branch by the
+time an attempt is accepted. Integration then replays the attempt's commits
+onto the branch's tip (a rebase in its own worktree) and fast-forwards. If the
+replay conflicts, the attempt is not accepted, a failed `mission-integration`
+check says why, and its worktree is kept to merge by hand. A model on this
+machine (Ollama, MLX, LM Studio) runs one task at a time per provider; hosted
+APIs and CLI subscriptions take every ready task. A
 dependent task therefore starts from the exact commit its dependencies were
 accepted at, and `inspect` reports the attempt's own diff against its base
 commit (`exclusive: true`).

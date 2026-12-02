@@ -100,10 +100,11 @@ fn prepare(root: &Path) -> Result<PathBuf, String> {
     Ok(app)
 }
 
-/// Post one notification as Klide. The first call asks the person for
+/// Post one notification as Klide: a bold title, an optional subtitle (empty
+/// leaves it out) and the body — the three lines macOS gives every app. The first call asks the person for
 /// permission (and waits up to two minutes for the answer); a refusal comes
 /// back as an error, so callers can log it rather than assume it showed.
-pub(super) fn send(title: &str, body: &str) -> Result<(), String> {
+pub(super) fn send(title: &str, subtitle: &str, body: &str) -> Result<(), String> {
     // One launch at a time, in this process and across processes (the
     // scheduled service and other worktrees share the same bundle).
     let _guard = SENDER.lock().map_err(|e| e.to_string())?;
@@ -128,7 +129,7 @@ pub(super) fn send(title: &str, body: &str) -> Result<(), String> {
             .arg("--args")
             .arg("--klide-notification")
             .arg(&status_file)
-            .args([title, body]),
+            .args([title, subtitle, body]),
     )?;
     match std::fs::read_to_string(&status_file).unwrap_or_default().trim() {
         "posted" => Ok(()),
@@ -175,6 +176,6 @@ mod tests {
     #[test]
     #[ignore = "posts a real notification"]
     fn posts_a_klide_notification() {
-        send("Klide", "Notifications work.").unwrap();
+        send("Klide", "Test", "Notifications work.").unwrap();
     }
 }

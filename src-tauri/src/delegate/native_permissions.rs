@@ -96,6 +96,13 @@ fn arguments(provider: &str, mode: &str, mut args: Vec<String>) -> Vec<String> {
             _ => {}
         },
         "vibe" => args.extend(["--agent".into(), mode.into()]),
+        "antigravity" => {
+            remove_option(&mut args, "--mode");
+            match mode {
+                "skip" => args.push("--dangerously-skip-permissions".into()),
+                _ => args.extend(["--mode".into(), mode.into()]),
+            }
+        }
         _ => {}
     }
     args
@@ -230,6 +237,8 @@ mod tests {
             ("copilot", "all-tools", "--allow-all-tools"),
             ("copilot", "all", "--allow-all"),
             ("vibe", "smart-approve", "smart-approve"),
+            ("antigravity", "auto", "auto"),
+            ("antigravity", "skip", "--dangerously-skip-permissions"),
         ] {
             assert!(validate(provider, Some(mode)).is_ok());
             assert!(

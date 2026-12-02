@@ -41,6 +41,38 @@ class Cache:
      "prompt": "Fix inventory reservation and fulfillment. Every quantity must be a positive integer: booleans, zero, negatives and non-integers raise ValueError. Unknown SKUs raise KeyError; insufficient stock raises ValueError. Every failed reservation/order leaves all stock unchanged. fulfill validates every input line, sums repeated SKUs, reserves their total once, and returns that totals dictionary. Empty orders return {} unchanged. Preserve public APIs and standard library; do not mutate caller-provided stock, requests or item lists. Verify successful and failing multi-item orders."},
 ]
 
+ACCEPTANCE_CHECKS = {
+    "ttl-cache-contract": """
+from cache import Cache
+from service import fetch_or_load
+now = [0]
+cache = Cache(2, lambda: now[0])
+cache.set("key", None)
+assert fetch_or_load(cache, "key", lambda: "unexpected") is None, "Cached None must be a hit"
+now[0] = 2
+assert fetch_or_load(cache, "key", lambda: "loaded") == "loaded", "Exact expiry must reload"
+""",
+    "atomic-inventory-order": """
+from inventory import Inventory
+from orders import fulfill
+inventory = Inventory({"a": 3, "b": 1})
+assert fulfill(inventory, [{"sku": "a", "qty": 1}, {"sku": "a", "qty": 2}]) == {"a": 3}
+try:
+    inventory.reserve({"b": 1, "a": 1})
+except ValueError:
+    assert inventory.stock == {"a": 0, "b": 1}, "A failed reservation changed stock"
+else:
+    raise AssertionError("Reservation should reject insufficient stock")
+inventory = Inventory({"a": 5})
+try:
+    fulfill(inventory, [{"sku": "a", "qty": True}, {"sku": "a", "qty": 2}])
+except ValueError:
+    assert inventory.stock == {"a": 5}, "An invalid order changed stock"
+else:
+    raise AssertionError("Validate each line before summing duplicate SKUs")
+""",
+}
+
 GRADERS = {
     "ttl-cache-contract": '''
 Cache, fetch = load('cache').Cache, load('service').fetch_or_load
