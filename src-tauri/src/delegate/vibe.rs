@@ -115,40 +115,38 @@ impl Delegate for Vibe {
         ))
     }
 
-    /// Headless prose turn. `vibe -p` with no value reads the prompt from
-    /// stdin, which is how the runner sends it — no argv size limit, and the
-    /// text never passes through a shell.
+    /// Headless prose turn — the fallback; Klide runs Vibe structured
+    /// (`chat_stream_invocation`). `vibe -p` with no value reads the prompt
+    /// from stdin, which is how the runner sends it — no argv size limit, and
+    /// the text never passes through a shell.
     fn chat_args(&self, _cwd: &str, model: &str) -> Result<Vec<String>, String> {
-        let mut args: Vec<String> = vec![
-            "-p".into(),
-            "--trust".into(),
-            "--output".into(),
-            "text".into(),
-        ];
-        let model = crate::harness_source::cli_model(self.id(), model)?;
-        if !model.trim().is_empty() && !model.eq_ignore_ascii_case(super::CLI_DEFAULT_MODEL) {
-            args.extend(["--model".into(), model]);
-        }
-        Ok(args)
+        headless_args("text", model)
     }
 
     fn chat_invocation(&self, cwd: &str, model: &str) -> Result<tokio::process::Command, String> {
-        let cli = crate::cli::resolve_command(self.binary())?;
-        let mut command = tokio::process::Command::new(cli);
-        command
-            .current_dir(cwd)
-            .args(self.chat_args(cwd, model)?)
-            .envs(self.headless_env());
-        // `vibe` is a bundled Python: an inherited venv or PYTHONHOME aborts
-        // it at startup ("Fatal Python error: init_import_site"). The PTY
-        // launch scrubs these (`pty_host`); a headless turn — in the app or in
-        // `klide ptyd`, which inherits whatever started it — must too.
-        for var in PYTHON_ENV_VARS {
-            command.env_remove(var);
-        }
-        let env = self.chat_source_env(cwd, model)?;
-        command.args(self.chat_source_args(model, &env)?).envs(env);
-        Ok(command)
+        self.headless_command(cwd, model, self.chat_args(cwd, model)?)
+    }
+
+    /// `--output streaming` prints one JSON entry per step as each settles —
+    /// reasoning, every tool it ran with its result, each message — so a turn
+    /// shows its work while it runs instead of nothing until it ends. Without
+    /// it a long turn is indistinguishable from a stuck one.
+    fn chat_stream_args(&self, _cwd: &str, spec: &super::ChatSpec) -> Option<Vec<String>> {
+        headless_args("streaming", spec.model).ok()
+    }
+
+    /// Overridden for the same Python scrub as [`Delegate::chat_invocation`];
+    /// Vibe has no MCP wiring, so the default's `spec.mcp` is never set here.
+    fn chat_stream_invocation(
+        &self,
+        cwd: &str,
+        spec: &super::ChatSpec,
+    ) -> Option<Result<tokio::process::Command, String>> {
+        Some(headless_args("streaming", spec.model).and_then(|args| self.headless_command(cwd, spec.model, args)))
+    }
+
+    fn parse_stream_line(&self, line: &str) -> Vec<super::chat_stream::StreamItem> {
+        parse_streaming_entry(line)
     }
 
     /// Not yet: the headless turn (`chat_invocation`) never passes
@@ -317,6 +315,119 @@ fn user_text(text: &str) -> String {
 }
 
 /// Interpreter variables that break the bundled Python `vibe` binary.
+impl Vibe {
+    fn headless_command(&self, cwd: &str, model: &str, args: Vec<String>) -> Result<tokio::process::Command, String> {
+        let cli = crate::cli::resolve_command(self.binary())?;
+        let mut command = tokio::process::Command::new(cli);
+        command.current_dir(cwd).args(args).envs(self.headless_env());
+        // `vibe` is a bundled Python: an inherited venv or PYTHONHOME aborts
+        // it at startup ("Fatal Python error: init_import_site"). The PTY
+        // launch scrubs these (`pty_host`); a headless turn — in the app or in
+        // `klide ptyd`, which inherits whatever started it — must too.
+        for var in PYTHON_ENV_VARS {
+            command.env_remove(var);
+        }
+        let env = self.chat_source_env(cwd, model)?;
+        command.args(self.chat_source_args(model, &env)?).envs(env);
+        Ok(command)
+    }
+}
+
+/// `vibe -p --trust --output <output> [--model M]`.
+fn headless_args(output: &str, model: &str) -> Result<Vec<String>, String> {
+    let mut args: Vec<String> = vec!["-p".into(), "--trust".into(), "--output".into(), output.into()];
+    let model = crate::harness_source::cli_model("vibe", model)?;
+    if !model.trim().is_empty() && !model.eq_ignore_ascii_case(super::CLI_DEFAULT_MODEL) {
+        args.extend(["--model".into(), model]);
+    }
+    Ok(args)
+}
+
+/// One line of `vibe -p --output streaming`: a whole session entry, printed
+/// once it settles (Vibe 3.1 sends no token deltas). Each kind maps to what
+/// the other CLIs already report:
+///
+/// - `message` / `assistant` → the answer's text, one whole message per line.
+///   The user's own message is echoed first and skipped.
+/// - `reasoning` → thinking, kept apart from the answer.
+/// - `effect` → a tool it ran: the call and, once settled, its result. Vibe
+///   prints an effect after it ran, so both usually come on the one line.
+///
+/// Anything else — or a line that is not JSON — is nothing, never an error.
+fn parse_streaming_entry(line: &str) -> Vec<super::chat_stream::StreamItem> {
+    use super::chat_stream::StreamItem;
+    let Ok(entry) = serde_json::from_str::<Value>(line.trim()) else {
+        return Vec::new();
+    };
+    let id = entry.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+    match entry.get("type").and_then(Value::as_str) {
+        Some("message") if entry.get("role").and_then(Value::as_str) == Some("assistant") => {
+            let text = entry
+                .get("content")
+                .and_then(Value::as_array)
+                .map(|parts| {
+                    parts
+                        .iter()
+                        .filter(|p| p.get("type").and_then(Value::as_str) == Some("text"))
+                        .filter_map(|p| p.get("text").and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join("")
+                })
+                .unwrap_or_default();
+            if text.trim().is_empty() {
+                Vec::new()
+            } else {
+                // Each entry is printed once, settled, so it is one whole
+                // delta; `MessageStart` makes a second message of prose its
+                // own paragraph.
+                vec![StreamItem::MessageStart, StreamItem::TextDelta(text)]
+            }
+        }
+        Some("reasoning") => entry
+            .get("text")
+            .and_then(Value::as_str)
+            .filter(|t| !t.trim().is_empty())
+            .map(|text| vec![StreamItem::ThinkingPart { id, text: text.to_string() }])
+            .unwrap_or_default(),
+        Some("effect") => {
+            let detail = entry.get("detail").cloned().unwrap_or(Value::Null);
+            let call_id = entry
+                .get("toolCallId")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or(id);
+            // `file_system.bash` → `bash`: the namespace is Vibe's plumbing.
+            let full = detail
+                .get("toolName")
+                .or_else(|| entry.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or("tool");
+            let name = full.rsplit('.').next().unwrap_or(full).to_string();
+            let input = detail.get("input").cloned().unwrap_or(Value::Null);
+            let mut items = vec![StreamItem::ToolCall { id: call_id.clone(), name, input }];
+            let state = entry.get("state").cloned().unwrap_or(Value::Null);
+            let status = state.get("status").and_then(Value::as_str).unwrap_or("");
+            if matches!(status, "completed" | "failed" | "error" | "rejected" | "cancelled") {
+                let success = state.pointer("/display/success").and_then(Value::as_bool);
+                let ok = success.unwrap_or(status == "completed");
+                let content = [
+                    state.get("outputText").and_then(Value::as_str),
+                    state.pointer("/output/content").and_then(Value::as_str),
+                    state.pointer("/display/message").and_then(Value::as_str),
+                ]
+                .into_iter()
+                .flatten()
+                .find(|t| !t.trim().is_empty())
+                .unwrap_or_default()
+                .to_string();
+                items.push(StreamItem::ToolResult { id: call_id, ok, content });
+            }
+            items
+        }
+        _ => Vec::new(),
+    }
+}
+
 const PYTHON_ENV_VARS: [&str; 3] = ["PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV"];
 
 struct VibeRunParser;
@@ -995,20 +1106,25 @@ mod tests {
 
     #[test]
     fn a_headless_turn_reads_stdin_and_drops_python_env() {
-        let Ok(command) = Vibe.chat_invocation("/tmp", "mistral-large-4-0") else {
+        let spec = super::super::ChatSpec { model: "mistral-large-4-0", effort: None, resume: None, mcp: None, allowed_commands: &[] };
+        let (Ok(prose), Some(Ok(structured))) =
+            (Vibe.chat_invocation("/tmp", "mistral-large-4-0"), Vibe.chat_stream_invocation("/tmp", &spec))
+        else {
             return; // `vibe` not installed on this machine: nothing to build.
         };
-        let std = command.as_std();
-        let args: Vec<_> = std.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
-        assert_eq!(args, ["-p", "--trust", "--output", "text", "--model", "mistral-large-4-0"]);
-        assert!(!std.get_program().to_string_lossy().ends_with("sh"), "no shell wrapper");
-        let removed: Vec<_> = std
-            .get_envs()
-            .filter(|(_, v)| v.is_none())
-            .map(|(k, _)| k.to_string_lossy().into_owned())
-            .collect();
-        for var in PYTHON_ENV_VARS {
-            assert!(removed.iter().any(|r| r == var), "{var} is scrubbed");
+        for (command, output) in [(prose, "text"), (structured, "streaming")] {
+            let std = command.as_std();
+            let args: Vec<_> = std.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+            assert_eq!(args, ["-p", "--trust", "--output", output, "--model", "mistral-large-4-0"]);
+            assert!(!std.get_program().to_string_lossy().ends_with("sh"), "no shell wrapper");
+            let removed: Vec<_> = std
+                .get_envs()
+                .filter(|(_, v)| v.is_none())
+                .map(|(k, _)| k.to_string_lossy().into_owned())
+                .collect();
+            for var in PYTHON_ENV_VARS {
+                assert!(removed.iter().any(|r| r == var), "{var} is scrubbed from the {output} turn");
+            }
         }
     }
 
@@ -1089,4 +1205,70 @@ mod tests {
         assert_eq!(run.cost_usd, None, "subscription runs stay unpriced");
         let _ = std::fs::remove_dir_all(&home);
     }
+
+    #[test]
+    fn a_turn_runs_structured_so_its_work_shows_while_it_runs() {
+        use super::super::ChatSpec;
+        let spec = ChatSpec { model: "mistral-large-4-0", effort: None, resume: None, mcp: None, allowed_commands: &[] };
+        assert_eq!(
+            Vibe.chat_stream_args("/tmp", &spec).unwrap(),
+            ["-p", "--trust", "--output", "streaming", "--model", "mistral-large-4-0"]
+        );
+    }
+
+    #[test]
+    fn a_streamed_turn_reads_as_thinking_tools_and_answer() {
+        use super::super::chat_stream::StreamItem;
+        const TURN: &str = include_str!("fixtures/vibe/streaming-turn.jsonl");
+        let items: Vec<StreamItem> = TURN.lines().flat_map(|line| Vibe.parse_stream_line(line)).collect();
+        let shape: Vec<String> = items
+            .iter()
+            .map(|item| match item {
+                StreamItem::ThinkingPart { .. } => "thinking".to_string(),
+                StreamItem::ToolCall { name, .. } => format!("call {name}"),
+                StreamItem::ToolResult { ok, .. } => format!("result ok={ok}"),
+                StreamItem::MessageStart => "message".to_string(),
+                StreamItem::TextDelta(text) => format!("text {text}"),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                "thinking",
+                "call read_file",
+                "result ok=true",
+                "call bash",
+                "result ok=true",
+                "thinking",
+                "message",
+                "text README.md contains just \"# test\", and the directory listing shows a small git repo with README.md, .git, and .klide.",
+            ],
+            "the user's echoed prompt is not part of the answer"
+        );
+        // A read with no outputText still shows what it read; the call keeps
+        // its input so the row names the file.
+        assert!(matches!(&items[2], StreamItem::ToolResult { content, .. } if content == "# test\n"));
+        assert!(matches!(&items[1], StreamItem::ToolCall { id, input, .. }
+            if id == "Jdu549yax" && input["filePath"] == "/home/klide/code/swap-test/README.md"));
+        assert!(matches!(&items[4], StreamItem::ToolResult { content, .. } if content.contains("README.md")));
+    }
+
+    #[test]
+    fn a_failed_tool_and_noise_lines_read_safely() {
+        use super::super::chat_stream::StreamItem;
+        let failed = r#"{"id":"effect-1","type":"effect","title":"file_system.bash","toolCallId":"c1","detail":{"toolName":"file_system.bash","input":{"command":"false"}},"state":{"status":"completed","outputText":"","display":{"success":false,"message":"exit 1"}}}"#;
+        assert_eq!(
+            Vibe.parse_stream_line(failed),
+            [
+                StreamItem::ToolCall { id: "c1".into(), name: "bash".into(), input: serde_json::json!({"command": "false"}) },
+                StreamItem::ToolResult { id: "c1".into(), ok: false, content: "exit 1".into() },
+            ]
+        );
+        let running = r#"{"id":"effect-2","type":"effect","toolCallId":"c2","detail":{"toolName":"file_system.bash","input":{}},"state":{"status":"running"}}"#;
+        assert_eq!(Vibe.parse_stream_line(running).len(), 1, "a running tool is a call with no result yet");
+        assert!(Vibe.parse_stream_line("Reading API keys from the macOS Keychain").is_empty());
+        assert!(Vibe.parse_stream_line(r#"{"type":"something_new"}"#).is_empty());
+    }
+
 }
