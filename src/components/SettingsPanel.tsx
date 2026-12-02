@@ -141,6 +141,8 @@ type SubscriptionStatus = {
   detail: string;
   commandPath?: string | null;
   loginOptions: string[];
+  /** Klide can run this CLI's official installer. */
+  installable?: boolean;
 };
 
 // The signed-in ollama.com account, read from the local daemon
@@ -206,6 +208,10 @@ const DELEGATE_COPY: Record<DelegateId, { description: string; modelNote: string
   vibe: {
     description: "Mistral's Vibe CLI on your Mistral subscription. Sign in by running vibe.",
     modelNote: "Loaded from Vibe's model catalogue cache when available.",
+  },
+  antigravity: {
+    description: "Google's Antigravity CLI (agy). Run agy once to sign in.",
+    modelNote: "Uses Antigravity's default model; overrides follow agy models slugs.",
   },
 };
 

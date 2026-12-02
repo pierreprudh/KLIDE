@@ -492,7 +492,7 @@ mod tests {
         // unknown instead of presenting a fabricated latest-version check.
         for adapter in delegate::ALL {
             match adapter.id() {
-                "amp" | "cursor" | "factory" | "hermes" | "vibe" => {
+                "amp" | "cursor" | "factory" | "hermes" | "vibe" | "antigravity" => {
                     assert!(adapter.release_package().is_none())
                 }
                 _ => assert!(

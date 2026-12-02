@@ -8,7 +8,7 @@
 //!
 //! [`discover`] reads the MCP config the user already has — Claude Code's
 //! `~/.claude.json` and a project's `.mcp.json`, Codex's `~/.codex/config.toml`,
-//! OpenCode's `opencode.json` — and offers each entry for import. Reading only:
+//! OpenCode's `opencode.json`, Antigravity's `mcp_config.json` — and offers each entry for import. Reading only:
 //! Klide never edits another tool's config file. Importing copies the launch
 //! spec into Klide's own store, so a later change there is Klide's, and
 //! removing a connector here never touches the file it came from.
@@ -193,7 +193,7 @@ pub fn discover(workspace: Option<&Path>) -> Vec<Discovered> {
 
     // Where each CLI keeps its config is the adapter's knowledge — including
     // a home the user moved (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, XDG).
-    use crate::delegate::{ClaudeCode, Codex, Delegate, OpenCode, ProcessEnv};
+    use crate::delegate::{Antigravity, ClaudeCode, Codex, Delegate, OpenCode, ProcessEnv};
     let env = ProcessEnv;
     if let Some(claude) = ClaudeCode.user_state_file(&env) {
         for candidate in from_claude_json(&claude, workspace) {
@@ -210,6 +210,16 @@ pub fn discover(workspace: Option<&Path>) -> Vec<Discovered> {
             push(candidate);
         }
     }
+    // Antigravity (CLI and app) share `~/.gemini/config/mcp_config.json`;
+    // `~/.gemini/antigravity/mcp_config.json` is where the app kept it before.
+    if let Some(home) = crate::cli::home_dir_path() {
+        let gemini = home.join(".gemini");
+        for path in [gemini.join("config").join("mcp_config.json"), gemini.join("antigravity").join("mcp_config.json")] {
+            for candidate in from_mcp_servers_file(&path, Antigravity.id()) {
+                push(candidate);
+            }
+        }
+    }
     if let Some(dir) = OpenCode.config_home(&env) {
         for path in [dir.join("opencode.json"), dir.join("cli.json")] {
             for candidate in from_opencode_json(&path) {
@@ -222,6 +232,9 @@ pub fn discover(workspace: Option<&Path>) -> Vec<Discovered> {
             push(candidate);
         }
         for candidate in from_opencode_json(&workspace.join("opencode.json")) {
+            push(candidate);
+        }
+        for candidate in from_mcp_servers_file(&workspace.join(".agents").join("mcp_config.json"), "workspace") {
             push(candidate);
         }
     }
@@ -269,8 +282,9 @@ fn mcp_servers_block(block: Option<&Value>, origin: &str, path: &Path) -> Vec<Di
     map.iter()
         .filter_map(|(name, entry)| {
             // A remote connector: `"type": "http"` (or the older `"sse"`) with
-            // a `url` and optional `headers`.
-            if let Some(url) = entry.get("url").and_then(Value::as_str) {
+            // a `url` and optional `headers`. Antigravity spells it `serverUrl`.
+            let url = entry.get("url").or_else(|| entry.get("serverUrl")).and_then(Value::as_str);
+            if let Some(url) = url {
                 return Some(discovered(
                     name,
                     origin,
@@ -875,6 +889,26 @@ web_search = true
         assert_eq!(stdio(&found[0].server).env["NODE_REPL_HOME"], "/Users/x/repl");
         // A relative cwd means "wherever Codex ran", which Klide cannot honour.
         assert_eq!(stdio(&found[1].server).cwd, None);
+    }
+
+    #[test]
+    fn reads_antigravitys_mcp_config() {
+        let dir = temp_dir("antigravity");
+        let path = write(
+            &dir,
+            "mcp_config.json",
+            r#"{"mcpServers":{
+                "remote":{"serverUrl":"https://mcp.example.com/mcp","headers":{"Authorization":"Bearer ${TOKEN}"}},
+                "local":{"command":"npx","args":["-y","some-mcp"],"env":{"A":"b"}}}}"#,
+        );
+        let found = from_mcp_servers_file(&path, "antigravity");
+        assert_eq!(found.len(), 2);
+        let remote = found.iter().find(|f| f.id == "remote").unwrap();
+        assert_eq!(http(&remote.server).url, "https://mcp.example.com/mcp");
+        assert_eq!(http(&remote.server).headers["Authorization"], "Bearer ${TOKEN}");
+        let local = found.iter().find(|f| f.id == "local").unwrap();
+        assert_eq!(stdio(&local.server).args, ["-y", "some-mcp"]);
+        assert_eq!(local.origin, "antigravity");
     }
 
     #[test]
