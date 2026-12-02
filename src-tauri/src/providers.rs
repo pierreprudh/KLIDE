@@ -1436,7 +1436,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
         key: KeySource::Local, models: ModelsHandler::Subscription,
         subscription: Some(SubscriptionSpec {
             delegate: &crate::delegate::Antigravity, default_models: &["default"],
-            cached_models: || None,
+            cached_models: crate::delegate::antigravity::cached_models,
         }),
         default_model: None, presets: NO_PRESETS, auto: NO_LADDER, brand: "antigravity",
         credits: CreditsSource::None, is_local_server: false, has_num_ctx: false,

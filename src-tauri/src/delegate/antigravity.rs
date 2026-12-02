@@ -180,31 +180,10 @@ impl Delegate for Antigravity {
     /// asks Google's server, so it is bounded: a check that cannot finish says
     /// so rather than holding Settings open.
     fn check_auth(&self, command_path: &str) -> Result<(bool, String), String> {
-        let child = std::process::Command::new(command_path)
-            .arg("models")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("Unable to check Antigravity sign-in: {e}"))?;
-        let (tx, rx) = std::sync::mpsc::channel();
-        let pid = child.id();
-        std::thread::spawn(move || {
-            let _ = tx.send(child.wait_with_output());
-        });
-        let output = match rx.recv_timeout(std::time::Duration::from_secs(15)) {
-            Ok(output) => output.map_err(|e| format!("Unable to check Antigravity sign-in: {e}"))?,
-            Err(_) => {
-                let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
-                return Ok((false, "Antigravity didn't answer the sign-in check in time.".into()));
-            }
-        };
-        let text = format!(
-            "{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        Ok(auth_from_models_output(output.status.success(), &text))
+        match agy_models(command_path)? {
+            Some((ok, text)) => Ok(auth_from_models_output(ok, &text)),
+            None => Ok((false, "Antigravity didn't answer the sign-in check in time.".into())),
+        }
     }
     fn install_paths(&self, home: &str) -> Vec<String> {
         vec![format!("{home}/.local/bin/agy")]
@@ -248,6 +227,75 @@ impl Delegate for Antigravity {
     fn read_run(&self, _env: &dyn Env, _key: &str) -> Result<Vec<RunMessage>, String> {
         Err("Antigravity session history import is not supported yet.".into())
     }
+}
+
+/// `agy models`, bounded: it asks Google's server, so a call that cannot
+/// finish in 15 s is killed and answers `None`. `Some((exit ok, stdout+stderr))`.
+fn agy_models(command_path: &str) -> Result<Option<(bool, String)>, String> {
+    let child = std::process::Command::new(command_path)
+        .arg("models")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Unable to run agy models: {e}"))?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let pid = child.id();
+    std::thread::spawn(move || {
+        let _ = tx.send(child.wait_with_output());
+    });
+    let output = match rx.recv_timeout(std::time::Duration::from_secs(15)) {
+        Ok(output) => output.map_err(|e| format!("Unable to run agy models: {e}"))?,
+        Err(_) => {
+            let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+            return Ok(None);
+        }
+    };
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(Some((output.status.success(), text)))
+}
+
+/// The model ids `agy models` prints, one `id<TAB>label` row each, in agy's
+/// order. A signed-out CLI prints no rows, so it lists nothing.
+fn model_ids(text: &str) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let Some((id, _label)) = line.split_once('\t') else { continue };
+        let id = id.trim();
+        if !id.is_empty() && !id.contains(char::is_whitespace) && !ids.iter().any(|seen| seen == id) {
+            ids.push(id.to_string());
+        }
+    }
+    ids
+}
+
+/// The picker's Antigravity models: the CLI's own default first (so a thread
+/// on `default` keeps a row), then what `agy models` lists for this sign-in.
+/// The answer is a network round-trip, so it is kept for ten minutes.
+pub(crate) fn cached_models() -> Option<Vec<String>> {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+    static MEMO: OnceLock<Mutex<Option<(Instant, Vec<String>)>>> = OnceLock::new();
+    let memo = MEMO.get_or_init(|| Mutex::new(None));
+    if let Some((at, models)) = memo.lock().ok()?.as_ref() {
+        if at.elapsed() < Duration::from_secs(600) {
+            return Some(models.clone());
+        }
+    }
+    let cli = crate::cli::resolve_command(Antigravity.binary()).ok()?;
+    let (ok, text) = agy_models(&cli).ok()??;
+    let ids = model_ids(&text);
+    if !ok || ids.is_empty() {
+        return None;
+    }
+    let mut models = vec![super::CLI_DEFAULT_MODEL.to_string()];
+    models.extend(ids);
+    *memo.lock().ok()? = Some((Instant::now(), models.clone()));
+    Some(models)
 }
 
 fn auth_from_models_output(ok: bool, text: &str) -> (bool, String) {
@@ -433,6 +481,15 @@ mod tests {
         assert!(matches!(&items[1], StreamItem::ToolResult { id, ok: false, content }
             if id == "c1:2" && content == "user denied permission to run command"));
         assert_eq!(items.len(), 2);
+    }
+
+    #[test]
+    fn models_are_read_from_agy_models_rows() {
+        // Captured from agy 1.5.22.
+        let out = "Fetching available models...\ngemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\ngemini-4-hydrogen-high\tdup\n";
+        assert_eq!(model_ids(out), ["gemini-4-hydrogen-high", "gemini-4-hydrogen-low"]);
+        let signed_out = "Fetching available models...\nError: Please sign in to view available models. Launch the CLI without arguments to sign in.";
+        assert!(model_ids(signed_out).is_empty());
     }
 
     #[test]
