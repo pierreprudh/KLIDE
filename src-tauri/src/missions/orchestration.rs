@@ -92,7 +92,7 @@ impl PlanTaskInput {
 pub fn plan_tool() -> Value {
     json!({
         "name": "plan_mission",
-        "description": "Turn the operator's objective into a durable Mission: 3 to 8 concrete tasks with dependencies, written to the workspace for the operator to approve in the conversation. Call it once per objective and never before you have inspected enough to name real files and checks. It never dispatches work: after the operator approves, mission_orchestrate list/dispatch/inspect coordinate the tasks. Task ids are short slugs you choose; dependsOn names them. A task should be one bounded change a single worker can finish and verify.",
+        "description": "Turn the operator's objective into a durable Mission: 3 to 8 concrete tasks with dependencies, written to the workspace for the operator to approve in the conversation. Call it once per objective and never before you have inspected enough to name real files and checks. It never dispatches work: after the operator approves, mission_orchestrate list/dispatch/inspect coordinate the tasks. Task ids are short slugs you choose; dependsOn names them. A task should be one bounded change a single worker can finish and verify. Every task whose dependencies are accepted starts at once, each worker in its own worktree, so depend only on what a task truly needs: work that touches different files (a module and its docs, tests for an existing API) should not wait on each other.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -109,7 +109,7 @@ pub fn plan_tool() -> Value {
                             "phase": {"type":"string", "enum":["Understand","Build","Verify"]},
                             "risk": {"type":"string", "enum":["low","medium","high"]},
                             "writesFiles": {"type":"boolean"},
-                            "dependsOn": {"type":"array", "items":{"type":"string"}, "description":"Ids of tasks that must be accepted first."},
+                            "dependsOn": {"type":"array", "items":{"type":"string"}, "description":"Ids of tasks whose result this one needs before it can start. Leave out what it does not need, so it runs beside them."},
                             "acceptanceCriteria": {"type":"array", "items":{"type":"string"}, "description":"How a reviewer knows it is done."}
                         },
                         "required":["id","title","phase"],
@@ -182,9 +182,7 @@ pub(super) fn existing_attempt(
     if let Some(id) = task.attempts.last() {
         return Ok(Some(id.clone()));
     }
-    if mission_is_busy(runtime, Some(actor)) {
-        return Err("Another Mission attempt is active or awaiting review.".into());
-    }
+    let _ = actor;
     Ok(None)
 }
 
@@ -643,7 +641,7 @@ mod tests {
         );
     }
     #[test]
-    fn unknown_tasks_and_busy_missions_cannot_launch() {
+    fn unknown_tasks_cannot_launch_and_a_busy_sibling_does_not_block() {
         let b = bundle(vec![]);
         let mut runtime = fold_runtime(&b);
         assert!(existing_attempt(&runtime, "coordinator", "unknown").is_err());
@@ -654,7 +652,11 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(existing_attempt(&runtime, "coordinator", "t1").is_err());
+        assert_eq!(
+            existing_attempt(&runtime, "coordinator", "t1").unwrap(),
+            None,
+            "another task running is no reason to wait"
+        );
     }
     #[test]
     fn worker_scope_and_request_fields_cannot_be_forged() {

@@ -9,10 +9,13 @@
 //! dependencies were accepted at. The checkout itself is never written to:
 //! the operator merges the Mission branch when the work is wanted.
 //!
-//! Fast-forward is always possible in the normal case, because the supervisor
-//! runs one attempt at a time and only acceptance moves the Mission branch. If
-//! the branch moved anyway (someone committed to it), integration refuses and
-//! says so; the attempt's branch is kept to merge by hand.
+//! Tasks with nothing between them run side by side, each forked from the
+//! Mission branch as it stood when it started, so the branch has usually moved
+//! by the time an attempt is accepted: a sibling was accepted first. The
+//! attempt's commits are then replayed onto the branch's tip (a rebase in the
+//! attempt's own worktree) and the branch fast-forwards to them. When the
+//! replay conflicts — two tasks changed the same lines — integration refuses
+//! and says so; the attempt's branch is kept to merge by hand.
 //!
 //! Older Missions that already ran an attempt in the checkout keep doing so:
 //! their accepted work may be uncommitted there, and a worktree from HEAD would
@@ -158,7 +161,8 @@ pub(crate) async fn prepare(checkout: &str, mission_id: &str, task_id: &str, run
 }
 
 /// Bring an accepted attempt into the Mission branch: commit what it left
-/// uncommitted, fast-forward the branch to it, then drop the attempt's
+/// uncommitted, replay it onto the branch's tip when a sibling moved it,
+/// fast-forward the branch to it, then drop the attempt's
 /// worktree and branch (the commit now lives on the Mission branch). Returns
 /// the commit the Mission branch points at.
 pub(crate) fn integrate(checkout: &str, attempt: &AttemptCheckout, run_id: &str) -> Result<String, String> {
@@ -175,12 +179,21 @@ pub(crate) fn integrate(checkout: &str, attempt: &AttemptCheckout, run_id: &str)
     let branch_ref = format!("refs/heads/{}", attempt.mission_branch);
     let mission_tip = rev(&toplevel, &branch_ref)
         .map_err(|_| format!("The Mission branch `{}` is gone; merge `{}` by hand.", attempt.mission_branch, attempt.branch))?;
-    if crate::git::git_output(&toplevel, &["merge-base", "--is-ancestor", &mission_tip, &tip]).is_err() {
-        return Err(format!(
-            "The Mission branch `{}` moved since this attempt started; `{}` was kept to merge by hand.",
-            attempt.mission_branch, attempt.branch
-        ));
-    }
+    let tip = if crate::git::git_output(&toplevel, &["merge-base", "--is-ancestor", &mission_tip, &tip]).is_ok() {
+        tip
+    } else {
+        // A sibling was accepted first: replay this attempt on top of it.
+        if let Err(error) = crate::git::git_output(&attempt.path, &["rebase", "-q", &mission_tip]) {
+            let _ = crate::git::git_output(&attempt.path, &["rebase", "--abort"]);
+            return Err(format!(
+                "This attempt conflicts with work accepted on `{}` since it started; `{}` was kept to merge by hand. ({})",
+                attempt.mission_branch,
+                attempt.branch,
+                error.lines().next().unwrap_or("").trim()
+            ));
+        }
+        rev(&attempt.path, "HEAD")?
+    };
     match checked_out_at(&toplevel, &branch_ref)? {
         // Moving a branch under a working tree would leave that tree stale.
         Some(worktree) => crate::git::git_output(&worktree, &["merge", "--ff-only", "-q", &tip])
@@ -302,22 +315,42 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_mission_branch_that_moved_refuses_and_keeps_the_attempt() {
+    async fn side_by_side_attempts_both_land_on_the_mission_branch() {
+        let dir = repo("siblings");
+        let root = dir.to_str().unwrap();
+        let first = prepare(root, "m2", "t1", "run_one", true).await.unwrap();
+        let second = prepare(root, "m2", "t2", "run_two", false).await.unwrap();
+        assert_eq!(first.base_commit, second.base_commit, "both fork from the same tip");
+        std::fs::write(Path::new(&first.path).join("x.txt"), "x\n").unwrap();
+        std::fs::write(Path::new(&second.path).join("y.txt"), "y\n").unwrap();
+
+        let after_first = integrate(root, &first, "run_one").unwrap();
+        let after_second = integrate(root, &second, "run_two").unwrap();
+        assert_eq!(git(&dir, &["rev-parse", "klide/mission-m2"]).trim(), after_second);
+        assert!(
+            git(&dir, &["merge-base", "--is-ancestor", &after_first, &after_second]).is_empty(),
+            "the second was replayed on top of the first"
+        );
+        let files = git(&dir, &["ls-tree", "--name-only", "klide/mission-m2"]);
+        assert!(files.contains("x.txt") && files.contains("y.txt"), "{files}");
+        assert!(!Path::new(&second.path).exists(), "an integrated attempt's worktree is dropped");
+    }
+
+    #[tokio::test]
+    async fn conflicting_siblings_refuse_and_keep_the_attempt() {
         let dir = repo("moved");
         let root = dir.to_str().unwrap();
-        let attempt = prepare(root, "m2", "t1", "run_one", true).await.unwrap();
-        std::fs::write(Path::new(&attempt.path).join("x.txt"), "x\n").unwrap();
+        let first = prepare(root, "m4", "t1", "run_one", true).await.unwrap();
+        let second = prepare(root, "m4", "t2", "run_two", false).await.unwrap();
+        std::fs::write(Path::new(&first.path).join("same.txt"), "first\n").unwrap();
+        std::fs::write(Path::new(&second.path).join("same.txt"), "second\n").unwrap();
+        integrate(root, &first, "run_one").unwrap();
 
-        // Someone commits to the Mission branch meanwhile.
-        git(&dir, &["switch", "-q", "klide/mission-m2"]);
-        std::fs::write(dir.join("y.txt"), "y\n").unwrap();
-        git(&dir, &["add", "."]);
-        git(&dir, &["commit", "-qm", "by hand"]);
-        git(&dir, &["switch", "-q", "main"]);
-
-        let error = integrate(root, &attempt, "run_one").unwrap_err();
-        assert!(error.contains("moved"), "{error}");
-        assert!(Path::new(&attempt.path).exists(), "kept to merge by hand");
+        let error = integrate(root, &second, "run_two").unwrap_err();
+        assert!(error.contains("conflicts"), "{error}");
+        assert!(Path::new(&second.path).exists(), "kept to merge by hand");
+        let status = git(Path::new(&second.path), &["status", "--porcelain"]);
+        assert!(!status.contains("UU") && !status.contains("AA"), "the failed replay was undone: {status}");
     }
 
     #[tokio::test]

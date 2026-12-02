@@ -35,7 +35,7 @@
       ]
     },
     {
-      "name": "a running attempt anywhere holds every task back",
+      "name": "a running attempt holds only its own task back",
       "events": [
         {
           "type": "plan_approved"
@@ -46,10 +46,12 @@
           "runId": "run-a1"
         }
       ],
-      "requestable": []
+      "requestable": [
+        "b"
+      ]
     },
     {
-      "name": "an attempt awaiting review holds every task back",
+      "name": "an attempt awaiting review holds only its own task back",
       "events": [
         {
           "type": "plan_approved"
@@ -66,7 +68,9 @@
           "exitCode": 0
         }
       ],
-      "requestable": []
+      "requestable": [
+        "b"
+      ]
     },
     {
       "name": "a rejected task can be retried beside an untouched one",
@@ -183,7 +187,7 @@
       ]
     },
     {
-      "name": "a dependent's running attempt holds the independent task back",
+      "name": "a dependent's running attempt leaves the independent task free",
       "events": [
         {
           "type": "plan_approved"
@@ -216,7 +220,9 @@
           "runId": "run-c1"
         }
       ],
-      "requestable": []
+      "requestable": [
+        "b"
+      ]
     }
   ]
 }
