@@ -396,8 +396,9 @@ export function missionTaskReady(task: MissionTask, tasksById: Record<string, Mi
   return taskDependenciesAccepted(task, tasksById);
 }
 
-/** Invariant 4 of ADR-0002: some attempt of this Mission is running or
- *  awaiting review, so no other Task may start beside it. */
+/** Some attempt of this Mission is running or awaiting review. Tasks run
+ *  side by side, so this no longer holds others back; it tells work in
+ *  flight from a Mission that is stuck. */
 export function missionHasInFlightAttempt(state: MissionState, missionId: string): boolean {
   const mission = state.missions[missionId];
   if (!mission) return false;
@@ -413,7 +414,6 @@ export function missionHasInFlightAttempt(state: MissionState, missionId: string
 export function readyMissionTaskIds(state: MissionState, missionId: string): string[] {
   const mission = state.missions[missionId];
   if (!mission || mission.approvedAtMs === null) return [];
-  if (missionHasInFlightAttempt(state, missionId)) return [];
   return mission.taskIds.filter((taskId) => {
     const task = state.tasks[taskId];
     return task ? missionTaskReady(task, state.tasks) : false;
