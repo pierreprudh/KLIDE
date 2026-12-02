@@ -99,10 +99,12 @@ impl Delegate for Antigravity {
     fn mission_command(&self, task: Option<&str>, model: Option<&str>) -> Result<String, String> {
         let task = shell_quote(self.mission_task(task)?);
         let model = self.mission_model_arg(model);
-        Ok(format!("agy --mode accept-edits --output-format text{model} -p {task}"))
+        Ok(format!("agy --mode accept-edits --disable-slash-commands --output-format text{model} -p {task}"))
     }
     fn chat_args(&self, _cwd: &str, model: &str) -> Result<Vec<String>, String> {
-        let mut args: Vec<String> = ["--mode", "accept-edits", "--output-format", "text"]
+        // Klide's prompt names its own `/goal` and `/plan`; agy expands a slash
+        // command found anywhere in `-p` text, so a headless turn turns that off.
+        let mut args: Vec<String> = ["--mode", "accept-edits", "--disable-slash-commands", "--output-format", "text"]
             .into_iter()
             .map(str::to_string)
             .collect();
@@ -361,6 +363,7 @@ mod tests {
         let nasty = "don't run $(touch /tmp/nope)";
         let mission = Antigravity.mission_command(Some(nasty), Some("default")).unwrap();
         assert!(!mission.contains("--model"));
+        assert!(mission.contains(" --disable-slash-commands "));
         assert!(mission.ends_with(&format!("-p {}", shell_quote(nasty))));
         assert!(Antigravity.mission_command(None, None).is_err());
         assert_eq!(
@@ -375,7 +378,7 @@ mod tests {
         let args = Antigravity.chat_stream_args("/tmp", &spec("default", Some(" c-42 "))).unwrap();
         assert_eq!(
             args,
-            ["--mode", "accept-edits", "--output-format", "stream-json", "--conversation", "c-42"]
+            ["--mode", "accept-edits", "--disable-slash-commands", "--output-format", "stream-json", "--conversation", "c-42"]
         );
         let args = Antigravity.chat_stream_args("/tmp", &spec("gemini-x", None)).unwrap();
         assert!(args.windows(2).any(|w| w == ["--model", "gemini-x"]));
