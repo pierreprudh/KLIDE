@@ -530,7 +530,9 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         } else {
             problems.push("no checkout of this project");
             let repo = workspace_root.and_then(origin_repo);
-            let fix = repo.map(|r| format!("ssh {} 'git clone {r} {path}'", machine.ssh_host));
+            // The origin URL comes from the repository's own config, so it is
+            // quoted like any untrusted string before it lands in a shell line.
+            let fix = repo.map(|r| clone_fix_command(&machine.ssh_host, &r, path));
             status.facts.push(fact("Checkout", format!("{path} not found"), "warn", fix));
         }
     }
@@ -553,6 +555,13 @@ fn capitalize(s: &str) -> String {
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
         None => String::new(),
     }
+}
+
+/// The copyable "clone this repo on the machine" fix command. The origin URL
+/// comes from the repository's own config, so it is shell-quoted like any
+/// untrusted string before it lands in a copy-pasted shell line.
+fn clone_fix_command(ssh_host: &str, repo: &str, path: &str) -> String {
+    format!("ssh {} 'git clone {} {}'", shell_quote(ssh_host), shell_quote(repo), shell_quote(path))
 }
 
 /// The workspace's `origin` URL, so a missing Remote checkout can say how to
@@ -712,6 +721,16 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn the_clone_fix_command_quotes_a_hostile_origin_url() {
+        let hostile = "https://x/'$(rm -rf ~)'";
+        let cmd = clone_fix_command("vps", hostile, "~/code/app");
+        let expected = format!("ssh {} 'git clone {} {}'", shell_quote("vps"), shell_quote(hostile), shell_quote("~/code/app"));
+        assert_eq!(cmd, expected);
+        // The quote inside the URL was escaped, not left as a breakout.
+        assert!(cmd.contains("'\\''"), "{cmd}");
+    }
+
     fn tmux_names_drop_the_provider_and_anything_tmux_refuses() {
         assert_eq!(tmux_session_name("convo-1a2b:claude-code"), "klide-convo-1a2b");
         assert_eq!(tmux_session_name("a.b c"), "klide-a-b-c");

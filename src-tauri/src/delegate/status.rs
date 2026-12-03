@@ -221,6 +221,20 @@ pub fn start_hook_server(statuses: StatusMap, on_change: OnChange) -> Result<Hoo
 /// Pull the CLI's own session id out of a hook body. Key names vary per CLI
 /// (Claude: `session_id`, Codex: `thread-id`); accept the common spellings,
 /// top-level only.
+/// Constant-time string equality: the hook token is a bearer secret, so the
+/// comparison must not leak how many leading bytes matched through timing.
+fn token_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 fn extract_external_session_id(body: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(body).ok()?;
     for key in [
@@ -265,7 +279,7 @@ fn handle_hook_request(
     if segments.len() < 4 || segments[0] != "hook" {
         return 404;
     }
-    if segments[1] != token {
+    if !token_eq(segments[1], token) {
         return 403;
     }
     let state = *segments.last().unwrap();
@@ -586,6 +600,15 @@ pub fn install_opencode_hooks(dir: &std::path::Path) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn token_compare_is_exact_and_constant_time_in_shape() {
+        assert!(token_eq("s3cret-token", "s3cret-token"));
+        assert!(!token_eq("s3cret-token", "s3cret-tokem"));
+        assert!(!token_eq("s3cret-token", "s3cret-token-longer"));
+        assert!(!token_eq("", "x"));
+        assert!(token_eq("", ""));
+    }
 
     fn collecting() -> (Arc<Mutex<Vec<(String, String, Option<String>)>>>, OnChange) {
         let seen: Arc<Mutex<Vec<(String, String, Option<String>)>>> =
