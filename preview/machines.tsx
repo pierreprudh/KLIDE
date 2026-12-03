@@ -35,7 +35,7 @@ mockIPC(async (command, args = {}) => {
     if (command === "machine_install_host") {
       if (new URLSearchParams(location.search).has("active")) throw new Error("Finish the remote host's active sessions before updating");
       installed = true;
-      return null;
+      return true;
     }
     if (command === "machine_discover") return { machines: [], message: "Choose a saved machine or add an SSH address." };
     if (command === "machines_list") return machines;

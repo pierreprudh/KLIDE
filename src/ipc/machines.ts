@@ -149,10 +149,13 @@ export function machineRepositoryConfigure(id: string, workspaceRoot: string, pa
 export function machineGithubAccounts(id: string): Promise<string[]> { return invoke("machine_github_accounts", { id }); }
 export function machineGithubLogout(id: string, login: string): Promise<void> { return invoke("machine_github_logout", { id, login }); }
 
-/** Explicit setup action; omitted binaryPath downloads this revision's public helper. */
-export async function machineInstallHost(id: string, binaryPath?: string): Promise<void> {
-  await invoke("machine_install_host", { id, binaryPath: binaryPath ?? null });
-  for (const listener of listeners) listener();
+/** Explicit setup action; downloads this revision's public helper. With
+ *  `chooseBinary`, Rust opens the native file dialog itself (the webview never
+ *  names a path) and resolves `false` when the person cancels it. */
+export async function machineInstallHost(id: string, { chooseBinary = false }: { chooseBinary?: boolean } = {}): Promise<boolean> {
+  const installed = await invoke<boolean>("machine_install_host", { id, chooseBinary });
+  if (installed) for (const listener of listeners) listener();
+  return installed;
 }
 
 export type MachineConnectionMethod = "tailscale" | "vpn" | "ssh";
