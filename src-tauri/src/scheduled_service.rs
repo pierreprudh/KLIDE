@@ -62,10 +62,39 @@ pub(crate) fn definition(data: &Path, executable: &Path, path: &str) -> String {
     )
 }
 
+/// The program a registration starts, read back from the plist `definition`
+/// wrote. None when there is no registration or it isn't in that shape.
+fn registered_program(plist: &str) -> Option<PathBuf> {
+    let start = plist.find("<key>ProgramArguments</key><array><string>")?
+        + "<key>ProgramArguments</key><array><string>".len();
+    let end = start + plist[start..].find("</string>")?;
+    let escaped = &plist[start..end];
+    Some(PathBuf::from(
+        escaped
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&"),
+    ))
+}
+
+/// A registration whose program is gone — the Klide it pointed at was moved,
+/// deleted or lived in a checkout that no longer exists. launchd can never
+/// start it, so it isn't an installed service, and nothing running needs
+/// sparing before it is replaced.
+fn registered_program_missing(data: &Path) -> bool {
+    agent_path(data)
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|body| registered_program(&body))
+        .is_some_and(|program| !program.exists())
+}
+
 pub(crate) fn status(data: &Path) -> ServiceInfo {
     let mut info = ServiceInfo {
         supported: cfg!(target_os = "macos"),
-        installed: agent_path(data).is_ok_and(|p| p.exists()),
+        installed: agent_path(data).is_ok_and(|p| p.exists()) && !registered_program_missing(data),
         running: false,
         compatible: false,
         pid: None,
@@ -251,7 +280,8 @@ pub(crate) fn ensure(data: &Path) -> Result<ServiceInfo, String> {
         let loaded = launchctl(&[OsStr::new("print"), OsStr::new(&job)])?
             .status
             .success();
-        if loaded && !current.running {
+        // A job whose program is gone can only fail to start: replace it.
+        if loaded && !current.running && !registered_program_missing(data) {
             // A loaded job may be starting, crash-throttled, or unreachable.
             // kickstart without -k never kills an existing process.
             let _ = launchctl(&[OsStr::new("kickstart"), OsStr::new(&job)]);
@@ -401,5 +431,13 @@ mod tests {
         assert!(!plist.contains("API_KEY"));
         assert!(!plist.contains("/bin/sh"));
         assert_ne!(label(Path::new("/tmp/dev")), label(Path::new("/tmp/prod")));
+    }
+
+    #[test]
+    fn a_registration_reads_back_the_program_it_starts() {
+        let program = Path::new("/Users/me/Old <checkout> & co/target/debug/klide");
+        let plist = definition(Path::new("/tmp/data"), program, "/usr/bin");
+        assert_eq!(registered_program(&plist).as_deref(), Some(program));
+        assert_eq!(registered_program("not a plist"), None);
     }
 }
