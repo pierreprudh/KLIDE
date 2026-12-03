@@ -45,10 +45,21 @@ jobs:
       PR: ${{ github.event.pull_request.number || github.event.issue.number }}
       EVENT: ${{ github.event_name }}
       ACTION: ${{ github.event.action }}
+      BEFORE: ${{ github.event.before }}
       COMMENT: ${{ github.event.comment.body }}
       DEFAULT_MODEL: ${{ vars.REVIEW_MODEL }}
       MARKER: "<!-- klide-review -->"
     steps:
+      # The review speaks as klide-bot when its App is set up, so a PR gets one
+      # voice and one sticky comment, not a second bot beside it.
+      - name: Identity
+        id: app
+        if: vars.KLIDE_BOT_APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.KLIDE_BOT_APP_ID }}
+          private-key: ${{ secrets.KLIDE_BOT_PRIVATE_KEY }}
+
       - name: Decide
         id: decide
         run: |
@@ -76,10 +87,12 @@ jobs:
               skip "Docs only"
             fi
             # A push after a pass keeps the pass; only a failed review re-runs.
-            if [ "$ACTION" = synchronize ]; then
-              last=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-                --jq '.[] | select(.body | startswith(env.MARKER)) | .body | split("\n")[0]' | tail -1)
-              if grep -q 'verdict=pass' <<<"$last"; then
+            # A pass leaves no comment, so the pass is read from the review
+            # status on the commit before this push.
+            if [ "$ACTION" = synchronize ] && [ -n "$BEFORE" ]; then
+              prev=$(gh api "repos/$REPO/commits/$BEFORE/statuses" \
+                --jq '[.[] | select(.context == "review")][0] // {} | select(.state == "success" and (.description // "" | startswith("Passed"))) | "pass"' 2>/dev/null || true)
+              if [ "$prev" = pass ]; then
                 skip "Passed on an earlier commit; comment /review to re-run"
               fi
             fi
@@ -112,6 +125,8 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           MODEL: ${{ steps.decide.outputs.model }}
           SHA: ${{ steps.decide.outputs.sha }}
+          BOT_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          BOT_LOGIN: ${{ steps.app.outputs.app-slug && format('{0}[bot]', steps.app.outputs.app-slug) || 'github-actions[bot]' }}
         run: |
           set -euo pipefail
           mkdir -p .review
@@ -142,13 +157,16 @@ jobs:
             echo "<sub>Fix and push to re-review · \`/review\` or \`/review model=…\` to run again · label \`review-override\` to skip</sub>"
           } > .review/comment.md
 
-          # One sticky comment per PR, edited in place.
+          # Quiet on a pass: the check says it, and a new comment is an email.
+          # A comment only when there is something to read — findings, or no
+          # verdict — and then one sticky comment per PR, edited in place (an
+          # edit sends no email). A pass after a fail edits that comment too.
           id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-            --jq '.[] | select(.body | startswith(env.MARKER)) | .id' | tail -1)
+            --jq '.[] | select((.body | startswith(env.MARKER)) and .user.login == env.BOT_LOGIN) | .id' | tail -1)
           if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@.review/comment.md >/dev/null
-          else
-            gh api "repos/$REPO/issues/$PR/comments" -F body=@.review/comment.md >/dev/null
+            GH_TOKEN="$BOT_TOKEN" gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@.review/comment.md >/dev/null
+          elif [ "$verdict" != pass ]; then
+            GH_TOKEN="$BOT_TOKEN" gh api "repos/$REPO/issues/$PR/comments" -F body=@.review/comment.md >/dev/null
           fi
 
           gh api "repos/$REPO/statuses/$SHA" -f state="$state" -f context=review \
