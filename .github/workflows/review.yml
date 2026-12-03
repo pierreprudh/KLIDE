@@ -45,6 +45,7 @@ jobs:
       PR: ${{ github.event.pull_request.number || github.event.issue.number }}
       EVENT: ${{ github.event_name }}
       ACTION: ${{ github.event.action }}
+      BEFORE: ${{ github.event.before }}
       COMMENT: ${{ github.event.comment.body }}
       DEFAULT_MODEL: ${{ vars.REVIEW_MODEL }}
       MARKER: "<!-- klide-review -->"
@@ -86,10 +87,12 @@ jobs:
               skip "Docs only"
             fi
             # A push after a pass keeps the pass; only a failed review re-runs.
-            if [ "$ACTION" = synchronize ]; then
-              last=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-                --jq '.[] | select(.body | startswith(env.MARKER)) | .body | split("\n")[0]' | tail -1)
-              if grep -q 'verdict=pass' <<<"$last"; then
+            # A pass leaves no comment, so the pass is read from the review
+            # status on the commit before this push.
+            if [ "$ACTION" = synchronize ] && [ -n "$BEFORE" ]; then
+              prev=$(gh api "repos/$REPO/commits/$BEFORE/statuses" \
+                --jq '[.[] | select(.context == "review")][0] // {} | select(.state == "success" and (.description // "" | startswith("Passed"))) | "pass"' 2>/dev/null || true)
+              if [ "$prev" = pass ]; then
                 skip "Passed on an earlier commit; comment /review to re-run"
               fi
             fi
@@ -154,13 +157,15 @@ jobs:
             echo "<sub>Fix and push to re-review · \`/review\` or \`/review model=…\` to run again · label \`review-override\` to skip</sub>"
           } > .review/comment.md
 
-          # One sticky comment per PR, edited in place: an edit sends no new
-          # email, so a re-review after a push is quiet unless you open the PR.
+          # Quiet on a pass: the check says it, and a new comment is an email.
+          # A comment only when there is something to read — findings, or no
+          # verdict — and then one sticky comment per PR, edited in place (an
+          # edit sends no email). A pass after a fail edits that comment too.
           id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
             --jq '.[] | select((.body | startswith(env.MARKER)) and .user.login == env.BOT_LOGIN) | .id' | tail -1)
           if [ -n "$id" ]; then
             GH_TOKEN="$BOT_TOKEN" gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@.review/comment.md >/dev/null
-          else
+          elif [ "$verdict" != pass ]; then
             GH_TOKEN="$BOT_TOKEN" gh api "repos/$REPO/issues/$PR/comments" -F body=@.review/comment.md >/dev/null
           fi
 
