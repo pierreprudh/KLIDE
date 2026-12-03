@@ -24,6 +24,8 @@ type Entry = {
   status: GitStatus | null;
   listeners: Set<() => void>;
   timer: ReturnType<typeof setInterval> | null;
+  /** Detaches the visibility/focus re-read installed with the poll. */
+  stopWake: (() => void) | null;
   /** The read in flight, so two callers in the same tick share one `git status`. */
   inflight: Promise<void> | null;
 };
@@ -33,7 +35,7 @@ const entries = new Map<string, Entry>();
 function entryFor(root: string): Entry {
   let entry = entries.get(root);
   if (!entry) {
-    entry = { status: null, listeners: new Set(), timer: null, inflight: null };
+    entry = { status: null, listeners: new Set(), timer: null, stopWake: null, inflight: null };
     entries.set(root, entry);
   }
   return entry;
@@ -84,20 +86,45 @@ export function getGitStatus(root: string | null): GitStatus | null {
   return entries.get(root)?.status ?? null;
 }
 
+/** No DOM (tests) reads as visible, so the poll runs. */
+function pageHidden(): boolean {
+  return typeof document !== "undefined" && document.hidden;
+}
+
+/** Re-read the moment the window is shown or focused. macOS WebKit can report
+ *  a window you are looking at as hidden (main.tsx), so the skipped poll must
+ *  not be the only way back — a focus or a visibility flip reads at once. */
+function onPageReturn(read: () => void): () => void {
+  const onVisibility = () => { if (!pageHidden()) read(); };
+  if (typeof window !== "undefined") window.addEventListener("focus", read);
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+  return () => {
+    if (typeof window !== "undefined") window.removeEventListener("focus", read);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+  };
+}
+
 /** Follow `root`: the first subscriber starts the poll (and an immediate
- *  read), the last one leaving stops it. `fn` fires only on a real change. */
+ *  read), the last one leaving stops it. Ticks are skipped while the page is
+ *  hidden; showing or focusing the window reads at once. `fn` fires only on a real change. */
 export function subscribeGitStatus(root: string, fn: () => void): () => void {
   const entry = entryFor(root);
   entry.listeners.add(fn);
   if (entry.timer === null) {
     void refreshGitStatus(root);
-    entry.timer = setInterval(() => void refreshGitStatus(root), GIT_STATUS_POLL_MS);
+    // Skip the subprocess while the tab is hidden — nobody is watching.
+    entry.timer = setInterval(() => {
+      if (!pageHidden()) void refreshGitStatus(root);
+    }, GIT_STATUS_POLL_MS);
+    entry.stopWake = onPageReturn(() => void refreshGitStatus(root));
   }
   return () => {
     entry.listeners.delete(fn);
     if (entry.listeners.size === 0 && entry.timer !== null) {
       clearInterval(entry.timer);
       entry.timer = null;
+      entry.stopWake?.();
+      entry.stopWake = null;
     }
   };
 }
@@ -119,6 +146,7 @@ export function useGitStatus(root: string | null): GitStatus | null {
 export function resetGitStatusStoreForTests() {
   for (const entry of entries.values()) {
     if (entry.timer !== null) clearInterval(entry.timer);
+    entry.stopWake?.();
   }
   entries.clear();
 }

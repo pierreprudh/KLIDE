@@ -456,13 +456,23 @@ export function Sidebar({
     };
 
     // One read as the tree appears, so a reveal never shows a stale row for
-    // up to three seconds, then the normal cadence.
+    // up to three seconds, then the normal cadence — skipped while hidden.
+    // macOS WebKit can call a visible window hidden (main.tsx), so showing or
+    // focusing the window reads at once rather than waiting on a skipped tick.
     void refresh();
-    const interval = window.setInterval(refresh, 3_000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 3_000);
+    const onFocus = () => void refresh();
+    const onVisibility = () => { if (!document.hidden) void refresh(); };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       cancelled = true;
       window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [root, expanded, active]);
 
