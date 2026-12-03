@@ -42,9 +42,12 @@ context. Judge the diff only, not code it did not touch.
 
 ## Output
 
-Write a short review in Markdown: each finding as `file:line — what is wrong —
-why it matters`, blocking findings first. No praise, no summary of the diff.
-If nothing is wrong, say so in one line.
+Write a short review in Markdown. Blocking findings go under a `### Blocking`
+heading, the rest under `### Non-blocking`; omit an empty heading. Each finding
+is one bullet: `- file:line — what is wrong and why it matters — how to fix
+it`. The night-shift recap quotes the first blocking bullet as the PR's "how
+to fix", so make that one stand alone. No praise, no summary of the diff. If
+nothing is wrong, say so in one line.
 
 The very last line must be exactly one of:
 

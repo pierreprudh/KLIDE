@@ -29,6 +29,14 @@ bring back to this Mac (#679, #681). Plan: `docs/MACHINE_SWAP.md`.
   work and merge is refused. Later (scaling): more repos per installation,
   a token broker instead of a key on each machine, then a Settings row in
   Klide's machine setup instead of the script.
+- [ ] **Night shift on GitHub** (docs/SOFTWARE_FACTORY.md › Night shift).
+  Built 2026-12-03: the `night-shift` skill (one branch + PR per finding, a
+  stub recap issue at the end), `recap.yml` filling and refreshing recaps from
+  GitHub per the recap contract, `@klide-bot merge passed | merge #n… | fix #n`
+  for the owner. Left: create the `klide-recap` label and the
+  `KLIDE_MERGE_TOKEN` secret; give the machine token `issues: write` (PR #710);
+  then one real night — stub filled, a merge, a fix that re-reviews. Next: the
+  in-app recap panel reads the same contract.
 - [ ] Machine setup checks git's author identity on the host. klide-vps had
   none, so Vibe set a repo-local "Mistral Vibe" to commit.
 - [ ] Publish each host platform as soon as its own checks pass

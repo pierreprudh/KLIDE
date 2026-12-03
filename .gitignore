@@ -87,8 +87,10 @@ src-tauri/gen/
 # Per-conversation agent todo stores — run scratch state, never repo content.
 .agents/todos/
 # Skills installed into this checkout by hand or by a Run — personal tooling,
-# not part of Klide.
-.agents/skills/
+# not part of Klide. The night-shift skill is the exception: the overnight run
+# on a Remote machine reads it from the checkout.
+.agents/skills/*
+!.agents/skills/night-shift/
 
 # --- Prompt A/B harness output ---
 scripts/prompt-ab/results.json
