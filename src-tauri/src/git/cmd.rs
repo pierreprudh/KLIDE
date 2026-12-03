@@ -32,9 +32,6 @@ const SETTINGS: &[&str] = &[
     // `ext::<command>` remotes run that command on fetch or push; a
     // repository's own config can allow them.
     "protocol.ext.allow=never",
-    // `core.sshCommand` runs through a shell on ssh URLs; an empty value
-    // outranks anything a surrounding repository's config says.
-    "core.sshCommand=",
 ];
 
 /// Added in a restricted folder: hooks are found nowhere.
@@ -46,9 +43,6 @@ const ENV: &[(&str, &str)] = &[
     ("GIT_EDITOR", ":"),
     ("GIT_SEQUENCE_EDITOR", ":"),
     ("GIT_TERMINAL_PROMPT", "0"),
-    // Belt to the `-c core.sshCommand=` above: the environment outranks any
-    // config file, so a surrounding repo cannot name an ssh program.
-    ("GIT_SSH_COMMAND", ""),
 ];
 
 /// What a git call in a paused folder answers.
@@ -63,11 +57,15 @@ fn configure(cmd: &mut std::process::Command, extra: &[&str]) {
 }
 
 /// `git` with the fixed settings and no folder — only for a command that
-/// runs outside any repository (`clone` into a parent folder). Everything
-/// that runs in a folder goes through [`git_in`].
+/// runs outside any repository (`clone` into an absolute target). It starts
+/// in `/`, not in the app's own cwd (a checkout, under `npm run tauri dev`),
+/// so no surrounding repository's config is discovered; only the person's
+/// own global and system config apply. Everything that runs in a folder goes
+/// through [`git_in`].
 pub(super) fn git_unscoped() -> std::process::Command {
     let mut cmd = std::process::Command::new("git");
     configure(&mut cmd, &[]);
+    cmd.current_dir("/");
     cmd
 }
 
@@ -450,18 +448,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&paused);
     }
 
-    /// Source scan: outside test modules, git is started here and nowhere
-    /// else, so a setting added above reaches every call.
+    /// A clone never runs a surrounding repository's `core.sshCommand`, and
+    /// the person's own ssh still runs: no empty pin replaces it (git treats
+    /// an empty `core.sshCommand` or `GIT_SSH_COMMAND` as a program named "",
+    /// which breaks every ssh remote).
+    #[cfg(unix)]
     #[test]
-    fn every_git_carries_the_ssh_command_pin() {
-        assert!(SETTINGS.contains(&"core.sshCommand="));
-        assert!(ENV.contains(&("GIT_SSH_COMMAND", "")));
-        let mut cmd = git_unscoped();
-        cmd.arg("status");
-        let debug = format!("{cmd:?}");
-        assert!(debug.contains("core.sshCommand="), "{debug}");
+    fn a_clone_ignores_a_surrounding_repository_and_keeps_ssh() {
+        let outer = scratch("clone-outer").canonicalize().unwrap();
+        let marker = outer.join("marker");
+        assert!(git_raw(&outer, &["init", "-q"]).status.success());
+        let evil = format!("touch '{}'; false", marker.display());
+        assert!(git_raw(&outer, &["config", "core.sshCommand", &evil]).status.success());
+        assert_eq!(git_unscoped().get_current_dir(), Some(Path::new("/")));
+        let out = git_unscoped()
+            .args(["clone", "--", "ssh://klide-test.invalid/x.git"])
+            .arg(outer.join("y"))
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(!marker.exists(), "a surrounding repository's ssh command ran");
+        assert!(!stderr.contains("cannot run :"), "ssh was pinned to an empty program: {stderr}");
+        let _ = std::fs::remove_dir_all(&outer);
     }
 
+    /// Source scan: outside test modules, git is started here and nowhere
+    /// else, so a setting added above reaches every call.
     #[test]
     fn git_in_klide_is_only_started_here() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
