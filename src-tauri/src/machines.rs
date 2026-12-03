@@ -438,23 +438,16 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
     status.setup.api_keys = got("apiKeys").map(|v| v.split_whitespace().filter(|p| crate::machine_inference::remote_api_provider(p)).map(String::from).collect()).unwrap_or_default();
     status.setup.wall = match got("wall") { Some("ready") => "ready", Some("unsupported") => "unsupported", Some(_) => "needsSetup", None => "unknown" }.into();
     if machine.sync_keys {
-        // This check also *writes*: with key sync on, a key changed on this Mac
-        // is pushed here, so it reaches the machine before the next remote
-        // conversation (the picker checks first). Keep it on this path.
+        // A status read must never write: with key sync on, a differing key is
+        // reported as "pending" and only an explicit `machine_key_sync` — with
+        // its own confirmation — pushes the Mac's keys anywhere.
         let can_sync = got("hostApi").is_some_and(|v| v.split_whitespace().any(|c| c == crate::machine_inference::SYNC_CAPABILITY));
         let remote: crate::machine_inference::Manifest = got("apiManifest").and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
         let local = crate::machine_inference::local_keys();
         let differs = local.as_ref().map_or(true, |keys| !crate::machine_inference::pending(keys, &remote).is_empty());
         status.setup.key_sync = if !can_sync { "unavailable".into() }
             else if !differs { "inSync".into() }
-            else if status.setup.wall != "ready" { "pending".into() }
-            else {
-                match local.and_then(|_| crate::machine_inference::push_if_still_on(&machine.id)) {
-                    Ok(Some(manifest)) => { status.setup.api_keys = manifest.into_keys().collect(); "inSync".into() }
-                    Ok(None) => "off".into(),
-                    Err(error) => { status.facts.push(fact("Key sync", error, "warn", None)); "pending".into() }
-                }
-            };
+            else { "pending".into() };
     }
     // A host older than `remote-api` runs only Claude Code on its login, so
     // keys authorized for it would be unusable until it is updated.

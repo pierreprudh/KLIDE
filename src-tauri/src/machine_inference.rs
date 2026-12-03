@@ -221,24 +221,37 @@ pub fn pending(local: &BTreeMap<String, String>, remote: &Manifest) -> Vec<Strin
 /// push the Mac's keys right after the switch erased them.
 static SYNC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// What a machine check pushes when sync is on and the manifests differ:
-/// re-read the switch under the lock, so a sync turned off meanwhile wins.
-pub(crate) fn push_if_still_on(id: &str) -> Result<Option<Manifest>, String> {
-    let _held = SYNC_LOCK.lock().map_err(|_| "Key sync lock unavailable")?;
-    match crate::machines::get(id).filter(|m| m.sync_keys) {
-        Some(machine) => push(&machine.ssh_host, local_keys()?).map(Some),
-        None => Ok(None),
+/// Verify the remote helper is the binary Klide installed: the key bundle
+/// goes to `~/.klide/bin/klide` over stdin, and that file lives in the
+/// remote account's home — without this check the account can swap it and
+/// harvest every synced key on the next push.
+fn verify_remote_helper(ssh_host: &str, expected: &str) -> Result<(), String> {
+    let out = crate::machine_install::ssh(
+        ssh_host,
+        "sha256sum \"$HOME/.klide/bin/klide\" 2>/dev/null || shasum -a 256 \"$HOME/.klide/bin/klide\"",
+    )?;
+    let actual = String::from_utf8_lossy(&out.stdout);
+    let actual = actual.split_whitespace().next().unwrap_or("").to_string();
+    if actual.is_empty() {
+        return Err("Could not fingerprint the remote helper ~/.klide/bin/klide; refusing to send keys".into());
     }
+    if !actual.eq_ignore_ascii_case(expected) {
+        return Err("The remote helper ~/.klide/bin/klide does not match the fingerprint recorded at install — reinstall the host before syncing keys".into());
+    }
+    Ok(())
 }
 
 /// Erase every key Klide put on a machine being removed, under the lock.
-pub(crate) fn revoke(ssh_host: &str) -> Result<(), String> {
+pub(crate) fn revoke(ssh_host: &str, expected_helper_sha256: Option<&str>) -> Result<(), String> {
     let _held = SYNC_LOCK.lock().map_err(|_| "Key sync lock unavailable")?;
-    push(ssh_host, BTreeMap::new()).map(|_| ())
+    push(ssh_host, BTreeMap::new(), expected_helper_sha256).map(|_| ())
 }
 
 /// Push `keys` (the whole set; empty revokes all) to `ssh_host`.
-pub(crate) fn push(ssh_host: &str, keys: BTreeMap<String, String>) -> Result<Manifest, String> {
+pub(crate) fn push(ssh_host: &str, keys: BTreeMap<String, String>, expected_helper_sha256: Option<&str>) -> Result<Manifest, String> {
+    if let Some(expected) = expected_helper_sha256 {
+        verify_remote_helper(ssh_host, expected)?;
+    }
     let bundle = serde_json::to_vec(&Bundle { version: BUNDLE_VERSION, keys }).map_err(|e| e.to_string())?;
     let out = crate::machine_install::ssh_input(ssh_host, r#""$HOME/.klide/bin/klide" ptyd sync-keys"#, bundle)?;
     // The manifest is the last line: a login banner may come first.
