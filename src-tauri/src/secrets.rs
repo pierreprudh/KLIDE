@@ -9,11 +9,11 @@
 // cdhash, and "Always allow" only ever covered the one before it — a password
 // prompt per rebuild, per process.
 //
-// The first debug read of a secret that is only in the Keychain still asks
-// once, then copies it into the file; after that the Keychain is not read.
-// Debug writes go to the file only, so a key saved in dev is not visible to
-// the installed app. A delete clears both, so a removed key can't come back
-// from the Keychain on the next read.
+// A debug read never copies a Keychain secret into the plaintext file: the
+// Keychain entry is read directly, so the file only ever holds secrets that
+// were *saved in a debug build*. Debug writes go to the file only, so a key
+// saved in dev is not visible to the installed app. A delete clears both,
+// so a removed key can't come back from the Keychain on the next read.
 //
 // The CLI logins in `accounts.rs` are not ours — they live under the CLIs'
 // own Keychain services — and stay on the Keychain in every build.
@@ -25,10 +25,9 @@ pub fn get(service: &str, account: &str) -> Option<String> {
     if let Some(hit) = dev::get(service, account) {
         return Some(hit);
     }
-    let found = keychain::get(service, account)?;
-    #[cfg(debug_assertions)]
-    let _ = dev::set(service, account, &found);
-    Some(found)
+    // Read the Keychain directly and never persist it into the plaintext dev
+    // file — a Keychain item stays a Keychain item.
+    keychain::get(service, account)
 }
 
 pub fn set(service: &str, account: &str, secret: &str) -> Result<(), String> {
