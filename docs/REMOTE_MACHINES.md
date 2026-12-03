@@ -607,6 +607,92 @@ older machine-wide `inference` setting (one OpenRouter model forced on every
 run) is still parsed, never applied, and dropped on the next save; a
 conversation bound under it keeps its original model.
 
+### GitHub as klide-bot (2026-12-03)
+
+A machine can push branches and open pull requests by itself, as the
+**klide-bot** GitHub App, and can't merge them. The "can't" is GitHub's: `main`
+requires a pull request and one approval after the last push (admin bypass
+only), and GitHub never lets an App approve a pull request it opened, so a
+machine-opened PR waits for Pierre. Nothing in Klide has to hold that line.
+Same shape as the hosted agents (Copilot, Codex, Devin): an App, short tokens,
+branches.
+
+**Settings → Machines → GitHub** holds this Mac's copy of the App: **Choose App
+key…** opens a native dialog from Rust (the webview never names the path or
+sees the key), checks the file is an RSA private key (PKCS#1 as GitHub
+downloads it, or PKCS#8), and stores it like other secrets (`secrets.rs`:
+Keychain in release, the dev file in debug). The App id defaults to klide-bot's
+(5890720, also the repository variable `KLIDE_BOT_APP_ID`) and is editable,
+kept in `~/.klide/github-app.json`. Removing the key is refused while a machine
+still has the switch on.
+
+Each machine then has **Opens PRs as klide-bot** (Linux only, like key sync,
+because the key goes behind the secret wall). On sends the key and App id over
+SSH to `klide ptyd github-app`, which stores them in
+`~/.klide/remote-api/github-app/` (`private-key.pem` 0600, `app.json`) — inside
+the covered folder, so no agent command can read the key — and answers by
+minting a token for the open project's repository. Off removes the key and
+every cached token. Key sync leaves that folder alone; removing a machine
+takes the key back too. The machine check runs `ptyd github-status --repo
+owner/name` (a host without the `github-app` capability shows "update the Run
+host"), pushes again when the machine holds a different key than this Mac
+(compared by fingerprint, never by value), and the row carries one quiet line:
+"Opens PRs as klide-bot", "GitHub: klide-bot isn't installed on owner/repo",
+"GitHub: key missing on the machine", …
+
+**What a Run gets** (`machine_github.rs`). When the walled Run host holds the
+key and a Run's checkout has an `origin` on github.com, every command the Run
+starts (`agent/process.rs`) and every Delegate CLI turn (`delegate/chat.rs`)
+gets, in its own environment only:
+
+| Variable | Value |
+|---|---|
+| `GH_TOKEN` | an installation token with at least 45 minutes left |
+| `KLIDE_GITHUB_REPO` | `owner/name`, from the checkout |
+| `GIT_CONFIG_COUNT` / `_KEY_n` / `_VALUE_n` | `credential.https://github.com.helper` reset, then `!klide github-token get`; `useHttpPath=true`; `url.https://github.com/.insteadOf` for `git@github.com:` and `ssh://git@github.com/` |
+| `GIT_AUTHOR_*`, `GIT_COMMITTER_*` | `klide-bot[bot]` `<360338153+klide-bot[bot]@users.noreply.github.com>` |
+| `GIT_TERMINAL_PROMPT` | `0` — a failed helper fails, never hangs on a prompt |
+| `PATH` | led by `~/.klide/github/bin`, a `gh` shim, when `gh` is installed |
+
+No global git config, no `gh auth login`, no `~/.profile` line. Each token is
+narrowed to the checkout's one repository with `contents: write`,
+`pull_requests: write`, `metadata: read`, whatever else the App holds — so more
+repositories later need only the App installed on them.
+
+**An hour is short.** Tokens live an hour. The credential helper runs inside
+the wall and can't mint (it can't see the key): it reads the per-repository
+token cache (`~/.klide/github/tokens/<owner>/<name>.json`, 0600), which the host
+refreshes every five minutes for each repository a Run used in the last 12
+hours. A push therefore always gets a current token. `gh` reads `GH_TOKEN` once
+per call, so the shim asks the helper for the current token before each call;
+a process that kept `GH_TOKEN` from its start (a long-lived script calling the
+API itself) still holds a token that expires within the hour.
+
+**`klide github-token`** is the same code as a command: with no argument it
+prints a token for `--repo owner/name`, `$KLIDE_GITHUB_REPO` or the folder's
+`origin`; with `get` it speaks git's credential protocol and answers only
+`host=github.com` over https (`username=x-access-token`); `store` / `erase` do
+nothing. Outside the wall (a login shell on the machine) it mints with the key,
+refusing one that isn't mode 600 or 400; inside it settles for any cached token
+still valid. It replaces the bash reference in `scripts/machine-github/` from
+#707, which is removed. A machine set up with that script keeps its global
+`credential.https://github.com.helper` and `~/.local/bin/gh` wrapper: remove
+them (`git config --global --unset-all credential.https://github.com.helper`,
+`rm ~/.local/bin/gh ~/.local/bin/klide-github-token ~/.klide/github-app.*`)
+before turning the switch on, or a login shell keeps using the old script.
+
+What it can't stop: the token allows `pull_requests: write`, which also lets it
+approve someone else's pull request (one whose last push isn't klide-bot's),
+and `contents: write` lets it merge a PR that already meets the ruleset. The
+ruleset protects `main` from klide-bot's own work, not from klide-bot
+approving Pierre's. Tokens in the cache are readable by every agent on the
+machine; on a shared machine, a Run can use a token another Run's repository
+caused to be minted, until it expires.
+
+Not built yet: one-click App creation through GitHub's manifest flow (slice
+3), and checking — and offering — `main` protection on a repository before the
+switch is turned on (slice 4).
+
 ### OpenRouter without Claude subscription login — live acceptance 2026-11-27
 
 Helper host source `6c5d6deed83e9a5c871badf0019bef8a670f8c19` passed the native

@@ -213,6 +213,10 @@ fn spawn_with_setup_env(spec: SpawnSpec<'_>, envs: Option<&[(String, String)]>, 
         cmd.env_clear().envs(super::command_env::env_for(spec.cwd));
     }
     cmd.envs(extra.iter().cloned());
+    // On a Remote machine with GitHub access on: klide-bot, for this child only.
+    let path = cmd.as_std().get_envs().find(|(k, _)| *k == "PATH").and_then(|(_, v)| v.map(std::ffi::OsStr::to_os_string))
+        .or_else(|| std::env::var_os("PATH"));
+    cmd.envs(crate::machine_github::run_env(spec.cwd, path.as_deref()));
     #[cfg(unix)]
     cmd.process_group(0);
     let mut child = cmd

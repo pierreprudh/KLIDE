@@ -50,6 +50,8 @@ pub const PINNED: &str = ".klide/bin";
 /// else and while single-threaded — and record the outcome in `data_dir`.
 /// Exits when keys are present and the wall can't be raised.
 pub fn host_start(data_dir: &std::path::Path) {
+    // Runs this host starts may work on GitHub as klide-bot (machine_github.rs).
+    crate::machine_github::mark_host();
     #[cfg(target_os = "linux")]
     {
         let _ = std::fs::create_dir_all(data_dir);
@@ -89,6 +91,17 @@ pub fn read_key(provider: &str) -> Option<Result<Option<String>, String>> {
     { linux::read_key(provider) }
     #[cfg(not(target_os = "linux"))]
     { let _ = provider; None }
+}
+
+/// A file under the covered folder (`relative`, e.g.
+/// `github-app/private-key.pem`), read through the walled host's handle.
+/// `None` when this process isn't a walled host. A missing file is
+/// `Ok(None)`; anything but a regular file of mode 600 or 400 is refused.
+pub fn read_file(relative: &str) -> Option<Result<Option<Vec<u8>>, String>> {
+    #[cfg(target_os = "linux")]
+    { linux::read_file(relative) }
+    #[cfg(not(target_os = "linux"))]
+    { let _ = relative; None }
 }
 
 /// Whether this machine holds keys the wall must cover.
@@ -228,6 +241,33 @@ mod linux {
         Ok(Some(key.into()))
     }
 
+    pub fn read_file(relative: &str) -> Option<Result<Option<Vec<u8>>, String>> {
+        let dir = KEYS.load(std::sync::atomic::Ordering::SeqCst);
+        if dir < 0 { return None; }
+        Some(read_file_at(dir, relative))
+    }
+
+    pub fn read_file_at(dir: libc::c_int, relative: &str) -> Result<Option<Vec<u8>>, String> {
+        let unreadable = || format!("Cannot read {relative}.");
+        let name = CString::new(relative).map_err(|e| e.to_string())?;
+        let fd = unsafe { libc::openat(dir, name.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW) };
+        if fd < 0 {
+            let error = std::io::Error::last_os_error();
+            return if error.raw_os_error() == Some(libc::ENOENT) { Ok(None) } else { Err(unreadable()) };
+        }
+        use std::io::Read;
+        use std::os::fd::FromRawFd;
+        use std::os::unix::fs::PermissionsExt;
+        let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+        let meta = file.metadata().map_err(|_| unreadable())?;
+        if !meta.is_file() || meta.len() > 16384 || !matches!(meta.permissions().mode() & 0o777, 0o600 | 0o400) {
+            return Err(format!("{relative} must be a regular file of mode 600 or 400."));
+        }
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).map_err(|_| unreadable())?;
+        Ok(Some(bytes))
+    }
+
     fn write_file(path: &[u8], data: &[u8]) -> std::io::Result<()> {
         let fd = unsafe { libc::open(path.as_ptr().cast(), libc::O_WRONLY | libc::O_CLOEXEC) };
         if fd < 0 { return Err(std::io::Error::last_os_error()); }
@@ -289,6 +329,11 @@ mod tests {
         assert!(linux::read_key_at(fd, "deepseek").is_err(), "a folder without its key is an error");
         std::fs::set_permissions(dir.join("openrouter/api-key"), std::fs::Permissions::from_mode(0o644)).unwrap();
         assert!(linux::read_key_at(fd, "openrouter").is_err(), "a readable-by-others key is refused");
+        assert!(linux::read_file_at(fd, "openrouter/api-key").is_err(), "a file read refuses 644 too");
+        std::fs::set_permissions(dir.join("openrouter/api-key"), std::fs::Permissions::from_mode(0o400)).unwrap();
+        assert_eq!(linux::read_file_at(fd, "openrouter/api-key").unwrap().as_deref(), Some(&b"sk-or\n"[..]));
+        assert_eq!(linux::read_file_at(fd, "github-app/private-key.pem").unwrap(), None);
+        std::fs::set_permissions(dir.join("openrouter/api-key"), std::fs::Permissions::from_mode(0o600)).unwrap();
         unsafe { libc::close(fd) };
         std::fs::remove_dir_all(dir).unwrap();
     }
