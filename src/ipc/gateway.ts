@@ -26,8 +26,16 @@ export type GatewayStatus = {
   codexRouted: boolean;
   /** One human-readable line describing the state above. */
   detail: string;
-  /** Set when a start succeeded but a follow-up step didn't. */
+  /**
+   * Set when a start succeeded but a follow-up step didn't (e.g. the Codex
+   * config could not be un-injected). Toasted after Start / Stop.
+   */
   warning: string | null;
+  /**
+   * Who can reach whatever answers the port — set on every status read while
+   * it is running. A standing note shown in the row, never toasted.
+   */
+  exposure: string | null;
 };
 
 export function readGatewayStatus(): Promise<GatewayStatus> {

@@ -80,6 +80,10 @@ pub(crate) struct GatewayStatus {
     /// Set when a start succeeded but something after it didn't, e.g. the Codex
     /// config could not be un-injected. Never swallowed silently.
     pub warning: Option<String>,
+    /// A standing note about who can reach whatever answers the port, set on
+    /// every status read while it is running (`exposure_note`). Settings shows
+    /// it in the row; it is not a follow-up failure, so it is never toasted.
+    pub exposure: Option<String>,
 }
 
 // ── Binary resolution (TTL-cached) ──────────────────────────────────────────
@@ -118,15 +122,48 @@ async fn gateway_running() -> bool {
 
 /// What Settings shows when the proxy port answers beyond this machine.
 /// opencodex holds the user's provider credentials and serves them to
-/// whoever can reach the port; on loopback that is only this user's
-/// processes, but a bind on every interface would spend them from the whole
-/// network.
+/// whoever can reach the port; a bind on every interface widens that from
+/// this machine (see `loopback_exposure_warning`) to the whole network.
 fn exposure_warning() -> String {
     format!(
         "The gateway answers on port {GATEWAY_PORT} beyond this machine — anything on the \
          network can spend the provider credentials the proxy holds. Stop it if that is not \
          intended."
     )
+}
+
+/// Even a loopback-only bind is a shared credential endpoint: the proxy has no
+/// authentication, so any local process can spend the keys, and any website
+/// can send a cross-origin POST (CORS never blocks sending) or rebind DNS to
+/// read the answers.
+fn loopback_exposure_warning() -> String {
+    format!(
+        "The gateway answers on 127.0.0.1:{GATEWAY_PORT} with no authentication — any local \
+         process, and any website via a cross-origin POST, can spend the provider credentials \
+         the proxy holds. Run it only while this machine and its browser tabs are trusted."
+    )
+}
+
+/// When something answers the port but `ocx` is not on PATH, the listener is
+/// not known to be the proxy — a service install, or another app squatting
+/// 10100 — so it is not credited with credentials it may not hold.
+fn unknown_listener_note(off_loopback: bool) -> String {
+    let reach = if off_loopback { "from beyond this machine" } else { "on this machine" };
+    format!(
+        "Something other than a known `{GATEWAY_BINARY}` answers port {GATEWAY_PORT} {reach}. \
+         Check what it is before sending requests to the gateway endpoint."
+    )
+}
+
+/// The standing exposure note for a running port, kept pure so every arm can
+/// be asserted without a proxy on the machine. `off_loopback` is the probe's
+/// `Some(true)`; an unmeasured probe counts as loopback, which is still a note.
+fn exposure_note(off_loopback: bool, installed: bool) -> String {
+    match (installed, off_loopback) {
+        (true, true) => exposure_warning(),
+        (true, false) => loopback_exposure_warning(),
+        (false, off_loopback) => unknown_listener_note(off_loopback),
+    }
 }
 
 /// Whether the gateway port is reachable from beyond this machine.
@@ -136,8 +173,8 @@ fn exposure_warning() -> String {
 /// primary interface's LAN address without sending anything, and a TCP probe
 /// of the gateway port on that address succeeds only when something listens
 /// on every interface (a loopback-only bind refuses it). `None` means the
-/// probe could not run — no route, or an offline machine — in which case no
-/// warning is shown, because nothing was measured.
+/// probe could not run — no route, or an offline machine — and the caller
+/// falls back to the loopback note: the port is still answering locally.
 async fn gateway_reachable_off_loopback() -> Option<bool> {
     let lan_ip = match tokio::task::spawn_blocking(|| {
         let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
@@ -219,15 +256,15 @@ async fn build_status(managed: bool, warning: Option<String>) -> GatewayStatus {
         .await
         .unwrap_or(false);
     // The proxy is a shared local credential endpoint. Verify the loopback
-    // boundary and carry the exposure as a warning rather than silently
-    // routing the user's keys through a port the whole network can reach.
-    let mut warning = warning;
-    if running && gateway_reachable_off_loopback().await == Some(true) {
-        warning = Some(match warning {
-            Some(existing) => format!("{existing}\n{}", exposure_warning()),
-            None => exposure_warning(),
-        });
-    }
+    // boundary and carry who can reach it as a standing note, apart from
+    // `warning`, so Settings can show it in the row without toasting it on
+    // every start.
+    let exposure = if running {
+        let off_loopback = gateway_reachable_off_loopback().await == Some(true);
+        Some(exposure_note(off_loopback, installed))
+    } else {
+        None
+    };
     GatewayStatus {
         installed,
         running,
@@ -237,6 +274,7 @@ async fn build_status(managed: bool, warning: Option<String>) -> GatewayStatus {
         codex_routed,
         detail: gateway_detail(installed, running, managed && running),
         warning,
+        exposure,
     }
 }
 
@@ -447,6 +485,31 @@ mod tests {
         // The fixed port, so the user can check it themselves.
         assert!(warning.contains("10100"));
         // What is actually at risk, not just "check your firewall".
+        assert!(warning.contains("credentials"));
+    }
+
+    #[test]
+    fn exposure_note_picks_the_arm_for_reach_and_listener() {
+        // The proxy itself, on every interface: the network-wide warning.
+        assert_eq!(exposure_note(true, true), exposure_warning());
+        // The proxy itself, loopback only (or unmeasured): still a note.
+        assert_eq!(exposure_note(false, true), loopback_exposure_warning());
+        // Something else on the port is never credited with credentials.
+        for off_loopback in [true, false] {
+            let note = exposure_note(off_loopback, false);
+            assert!(note.contains("10100"));
+            assert!(!note.contains("credentials"));
+            assert_eq!(note, unknown_listener_note(off_loopback));
+        }
+        assert!(exposure_note(true, false).contains("beyond this machine"));
+        assert!(exposure_note(false, false).contains("on this machine"));
+    }
+
+    #[test]
+    fn loopback_exposure_is_also_a_warning() {
+        let warning = loopback_exposure_warning();
+        assert!(warning.contains("127.0.0.1:10100"));
+        assert!(warning.contains("no authentication"));
         assert!(warning.contains("credentials"));
     }
 }
