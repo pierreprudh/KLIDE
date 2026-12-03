@@ -19,14 +19,16 @@ history, live tool rows (#678), a 4½-minute turn that tested and committed,
 bring back to this Mac (#679, #681). Plan: `docs/MACHINE_SWAP.md`.
 
 - [ ] **GitHub access for the VPS that can open PRs but never merge.** Pierre
-  wants an overnight run to push branches, open one PR per finding and mention
-  klide-bot by itself. Enforced by GitHub, not the prompt: a separate machine
-  account with **Write** (not Admin) logged in on the VPS (`gh auth login` +
-  `gh auth setup-git`), and a ruleset on `main` — PR required, 1 approval, no
-  force-push or deletion, Repository admin may bypass. The VPS cannot approve
-  its own PR, so it cannot merge; Pierre and the reviewer merge as before.
-  `main` has no protection today. Then surface it in Settings → Machines
-  (the "GitHub: Connect access for this repository only" row).
+  wants an overnight run to push branches and open PRs by itself. Decided
+  2026-12-03: as **klide-bot** (the App), the way hosted agents do it, not a
+  machine account. Done: the `main` ruleset (PR + 1 approval, no force-push or
+  deletion, admin bypass only) and `scripts/machine-github/` — the machine keeps
+  the App key (0600) and mints 1-hour tokens narrowed to this repo, contents +
+  pull requests write; git and gh use them; commits read as klide-bot[bot].
+  Left: run `setup.sh` on klide-vps with a VPS-only App key, prove push + PR
+  work and merge is refused. Later (scaling): more repos per installation,
+  a token broker instead of a key on each machine, then a Settings row in
+  Klide's machine setup instead of the script.
 - [ ] Machine setup checks git's author identity on the host. klide-vps had
   none, so Vibe set a repo-local "Mistral Vibe" to commit.
 - [ ] Publish each host platform as soon as its own checks pass
