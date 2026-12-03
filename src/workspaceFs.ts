@@ -66,3 +66,10 @@ export function workspacePathExists(workspaceRoot: string, path: string): Promis
     path: workspacePath(workspaceRoot, path),
   });
 }
+
+export function deleteWorkspaceEntry(workspaceRoot: string, path: string): Promise<void> {
+  return invoke<void>("delete_entry", {
+    workspaceRoot,
+    path: workspacePath(workspaceRoot, path),
+  });
+}

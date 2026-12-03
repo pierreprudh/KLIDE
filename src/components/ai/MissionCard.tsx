@@ -41,8 +41,7 @@ import { useMissionGates, type MissionGate } from "./missionGates";
 import { InlineCommandReview, type CommandInterpreter } from "../InlineCommandReview";
 import { InlineDiffReview } from "../InlineDiffReview";
 import { listCheckpoints, revertCheckpoint } from "../../agent/client";
-import { invoke } from "@tauri-apps/api/core";
-import { workspacePath, writeWorkspaceTextFile } from "../../workspaceFs";
+import { deleteWorkspaceEntry, writeWorkspaceTextFile } from "../../workspaceFs";
 import { openGitChange } from "../../gitNavigation";
 import type { CheckpointEntry } from "../../agent/types";
 import { ProviderLogo } from "./icons";
@@ -232,7 +231,7 @@ export function MissionGateReviews({ workspaceRoot, missionId }: { workspaceRoot
   const warn = (error: unknown) => notify(`Couldn't answer — ${errMessage(error)}`, { tone: "warn" });
   const write = async (edit: AppliedEdit, content: "old" | "new") => {
     const root = edit.workspaceRoot;
-    if (content === "old" && edit.isCreate) await invoke("delete_entry", { workspaceRoot: root, path: workspacePath(root, edit.path) });
+    if (content === "old" && edit.isCreate) await deleteWorkspaceEntry(root, edit.path);
     else await writeWorkspaceTextFile(root, edit.path, content === "old" ? edit.oldContent : edit.newContent);
   };
   const revert = async (edit: AppliedEdit) => {
