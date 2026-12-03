@@ -530,7 +530,9 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         } else {
             problems.push("no checkout of this project");
             let repo = workspace_root.and_then(origin_repo);
-            let fix = repo.map(|r| format!("ssh {} 'git clone {r} {path}'", machine.ssh_host));
+            // The origin URL comes from the repository's own config, so it is
+            // quoted like any untrusted string before it lands in a shell line.
+            let fix = repo.map(|r| clone_fix_command(&machine.ssh_host, &r, path));
             status.facts.push(fact("Checkout", format!("{path} not found"), "warn", fix));
         }
     }
@@ -553,6 +555,18 @@ fn capitalize(s: &str) -> String {
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
         None => String::new(),
     }
+}
+
+/// The copyable "clone this repo on the machine" fix command. The origin URL
+/// comes from the repository's own config, so it is untrusted. Two shells read
+/// this line — the local one, then the remote one sshd starts — and single
+/// quotes don't nest, so the remote command is built first with every word
+/// quoted, then quoted once more as a whole for the local `ssh` line (the same
+/// shape as `remote_spawn_command`). `--` keeps a `-`-prefixed URL from being
+/// read as a git option, or a host as an ssh option.
+fn clone_fix_command(ssh_host: &str, repo: &str, path: &str) -> String {
+    let remote = format!("git clone -- {} {}", shell_quote(repo), remote_path_word(path));
+    format!("ssh -- {} {}", shell_quote(ssh_host), shell_quote(&remote))
 }
 
 /// The workspace's `origin` URL, so a missing Remote checkout can say how to
@@ -740,6 +754,46 @@ mod tests {
             String::from_utf8(argv.stdout).unwrap(),
             "[new-session][-A][-s][klide-c1][-c][/srv/app][env 'A=b c' claude 'it'\\''s \"done\"; rm -rf nope']"
         );
+    }
+
+    /// A hostile origin URL survives both shells as one literal argument: the
+    /// local shell hands `ssh` exactly `--`, the host and one remote command,
+    /// and the remote shell hands `git` the URL byte for byte — nothing is
+    /// expanded or split on either side.
+    #[cfg(unix)]
+    #[test]
+    fn the_clone_fix_command_keeps_a_hostile_origin_url_one_literal_argument() {
+        for hostile in [
+            "https://example.com/o/$(echo PWNED).git",
+            "https://x/'$(echo PWNED)'",
+            "https://x/a.git; echo PWNED",
+            "https://x/`echo PWNED`\"'\\'; echo PWNED #",
+            "-uhttps://x/a.git",
+        ] {
+            let cmd = clone_fix_command("vps", hostile, "~/code/app");
+            assert!(cmd.starts_with("ssh -- "), "{cmd}");
+            // The local shell: stub `ssh` to print its argv, one bracket per word.
+            let local = Command::new("sh")
+                .arg("-c")
+                .arg(format!("ssh() {{ for a; do printf '[%s]' \"$a\"; done; }}; {cmd}"))
+                .output()
+                .unwrap();
+            let local = String::from_utf8(local.stdout).unwrap();
+            // Exactly three words reach ssh; the third is the whole remote command.
+            let remote = format!("git clone -- {} \"$HOME\"/'code/app'", shell_quote(hostile));
+            assert_eq!(local, format!("[--][vps][{remote}]"), "{cmd}");
+            // The remote shell: stub `git` the same way, with a known $HOME.
+            let argv = Command::new("sh")
+                .arg("-c")
+                .arg(format!("HOME=/home/k; git() {{ for a; do printf '[%s]' \"$a\"; done; }}; {remote}"))
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8(argv.stdout).unwrap(),
+                format!("[clone][--][{hostile}][/home/k/code/app]"),
+                "{cmd}"
+            );
+        }
     }
 
     /// Live: `KLIDE_LIVE_MACHINE=klide-box cargo test --lib live_machine -- --ignored --nocapture`.

@@ -181,7 +181,7 @@ pub fn start_hook_server(statuses: StatusMap, on_change: OnChange) -> Result<Hoo
             // A body still on the socket is read on a counted thread, never
             // here, so a stalled caller cannot hold up the next hook
             // (loopback_server).
-            let known = request.url().split('?').next().unwrap_or("").trim_matches('/').split('/').nth(1) == Some(thread_token.as_str());
+            let known = url_carries_token(request.url(), &thread_token);
             if request.body_length().is_some_and(|len| len > 64 * 1024) {
                 crate::loopback_server::abandon(request, tiny_http::Response::empty(413));
                 continue;
@@ -216,6 +216,20 @@ pub fn start_hook_server(statuses: StatusMap, on_change: OnChange) -> Result<Hoo
         }
     });
     Ok(HookServer { port, token })
+}
+
+/// Whether a hook URL (`/hook/<token>/…`) carries this server's token — the
+/// gate that decides 403 before a byte of the body is read. Constant-time
+/// (`same_token` hashes both sides), so a caller cannot learn the token a byte
+/// at a time from how long a rejection took.
+fn url_carries_token(url: &str, token: &str) -> bool {
+    url.split('?')
+        .next()
+        .unwrap_or("")
+        .trim_matches('/')
+        .split('/')
+        .nth(1)
+        .is_some_and(|segment| crate::coordination_bridge::same_token(segment, token))
 }
 
 /// Pull the CLI's own session id out of a hook body. Key names vary per CLI
@@ -265,7 +279,7 @@ fn handle_hook_request(
     if segments.len() < 4 || segments[0] != "hook" {
         return 404;
     }
-    if segments[1] != token {
+    if !crate::coordination_bridge::same_token(segments[1], token) {
         return 403;
     }
     let state = *segments.last().unwrap();
@@ -586,6 +600,19 @@ pub fn install_opencode_hooks(dir: &std::path::Path) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hook_gate_admits_only_this_servers_token() {
+        let token = "s3cret-token";
+        assert!(url_carries_token("/hook/s3cret-token/sess/working", token));
+        assert!(url_carries_token("/hook/s3cret-token/sess/idle?x=1", token));
+        assert!(!url_carries_token("/hook/s3cret-tokem/sess/working", token));
+        assert!(!url_carries_token("/hook/s3cret-token-longer/sess/working", token));
+        assert!(!url_carries_token("/hook/s3cret/sess/working", token));
+        assert!(!url_carries_token("/hook//sess/working", token));
+        assert!(!url_carries_token("/hook", token));
+        assert!(!url_carries_token("", token));
+    }
 
     fn collecting() -> (Arc<Mutex<Vec<(String, String, Option<String>)>>>, OnChange) {
         let seen: Arc<Mutex<Vec<(String, String, Option<String>)>>> =
