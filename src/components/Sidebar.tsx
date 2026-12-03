@@ -456,9 +456,11 @@ export function Sidebar({
     };
 
     // One read as the tree appears, so a reveal never shows a stale row for
-    // up to three seconds, then the normal cadence.
+    // up to three seconds, then the normal cadence — skipped while hidden.
     void refresh();
-    const interval = window.setInterval(refresh, 3_000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 3_000);
 
     return () => {
       cancelled = true;

@@ -91,7 +91,10 @@ export function subscribeGitStatus(root: string, fn: () => void): () => void {
   entry.listeners.add(fn);
   if (entry.timer === null) {
     void refreshGitStatus(root);
-    entry.timer = setInterval(() => void refreshGitStatus(root), GIT_STATUS_POLL_MS);
+    // Skip the subprocess while the tab is hidden — nobody is watching.
+    entry.timer = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) void refreshGitStatus(root);
+    }, GIT_STATUS_POLL_MS);
   }
   return () => {
     entry.listeners.delete(fn);

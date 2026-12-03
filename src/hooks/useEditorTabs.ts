@@ -319,7 +319,9 @@ export function useEditorTabs(opts: {
           });
       }
     };
-    const interval = window.setInterval(poll, 2_000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) poll();
+    }, 2_000);
 
     return () => {
       cancelled = true;
