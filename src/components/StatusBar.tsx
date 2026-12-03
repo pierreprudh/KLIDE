@@ -8,6 +8,8 @@ import { useNeedsYouIds } from "../runAttention";
 import { useWorkspaceTrust, restrictedFolderMessage } from "../workspaceTrust";
 import type { GridLayout } from "../gridLayouts";
 import type { GitStatus } from "../gitTypes";
+import { notify } from "../toast";
+import { errMessage } from "../errors";
 
 type Props = {
   path: string | null;
@@ -201,7 +203,11 @@ export function StatusBar({
       {restricted && (
         <Tooltip label={`${restrictedFolderMessage(gitPaused)} Click to trust this folder.`}>
           <button
-            onClick={() => void trustFolder()}
+            onClick={() =>
+              trustFolder().catch((error: unknown) =>
+                notify(`Couldn't trust this folder: ${errMessage(error)}`, { tone: "error" }),
+              )
+            }
             aria-label={`Restricted folder — click to trust ${workspaceRoot ?? "this folder"}`}
             className="klide-status-chip-btn"
             style={{ color: "var(--warning)" }}

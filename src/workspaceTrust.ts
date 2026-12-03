@@ -109,12 +109,20 @@ export function useWorkspaceTrust(root: string | null, onTrusted?: (root: string
       live = false;
     };
   }, [root, version]);
-  const trustFolder = useCallback(async () => {
-    if (!root) return;
-    await trustWorkspaces([root]);
+  /** True once the folder is trusted; false when there is no folder or the
+   *  person cancelled the confirmation — an answer, not a failure. */
+  const trustFolder = useCallback(async (): Promise<boolean> => {
+    if (!root) return false;
+    try {
+      await trustWorkspaces([root]);
+    } catch (error) {
+      if (errMessage(error) === TRUST_DECLINED) return false;
+      throw error;
+    }
     setTrust({ root, value: { trusted: true, gitPaused: false } });
     onTrusted?.(root);
     trustListChanged();
+    return true;
   }, [root, onTrusted]);
   const current = trust && trust.root === root ? trust.value : null;
   return { restricted: current ? !current.trusted : false, gitPaused: current?.gitPaused ?? false, trustFolder };
@@ -164,10 +172,10 @@ export function useRestrictedFolderToast(root: string | null, onTrusted?: (root:
         primary: true,
         run: () => {
           trustFolder().then(
-            () => notify("Folder trusted", { tone: "success" }),
+            (trusted) => {
+              if (trusted) notify("Folder trusted", { tone: "success" });
+            },
             (error: unknown) => {
-              // Cancelling the confirmation is an answer, not a failure.
-              if (errMessage(error) === TRUST_DECLINED) return;
               notify(`Couldn't trust this folder: ${errMessage(error)}`, { tone: "error" });
             },
           );

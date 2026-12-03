@@ -59,7 +59,8 @@ fn is_trusted_by(folders: &[PathBuf], dir: &Path) -> bool {
     // pointer that resolves to a real `<repo>/.git/worktrees/<name>` counts,
     // and only when that admin dir's own `gitdir` file points back at this
     // folder's `.git` — git's back-reference, so a stranger's `.git` file
-    // naming someone else's worktree borrows nothing. Anything else
+    // naming someone else's worktree borrows nothing. A folder inside that
+    // worktree finds the same `.git` file and shares its trust. Anything else
     // (including a nonexistent path) trusts nothing.
     crate::agent::sandbox::git_dirs(&dir)
         .iter()
@@ -73,7 +74,7 @@ fn is_trusted_by(folders: &[PathBuf], dir: &Path) -> bool {
             }
             let back = std::fs::read_to_string(gitdir.join("gitdir")).ok()?;
             let back = canonical_strict(Path::new(back.trim()))?; // <worktree>/.git
-            (back.parent()? == dir).then(|| repo.to_path_buf())
+            dir.starts_with(back.parent()?).then(|| repo.to_path_buf())
         })
         .any(|repo| covered(&repo))
 }
@@ -298,6 +299,13 @@ mod tests {
         let folders = vec![repo.clone()];
         assert!(is_trusted_by(&folders, &real));
         assert!(!is_trusted_by(&folders, &stranger), "only the worktree git points back at is trusted");
+        // A folder inside that worktree finds the same `.git` and stays trusted.
+        let inner = real.join("src/deep");
+        std::fs::create_dir_all(&inner).unwrap();
+        assert!(is_trusted_by(&folders, &inner), "the worktree's subfolders keep its trust");
+        let stranger_inner = stranger.join("src");
+        std::fs::create_dir_all(&stranger_inner).unwrap();
+        assert!(!is_trusted_by(&folders, &stranger_inner));
         let _ = std::fs::remove_dir_all(&base);
     }
 
