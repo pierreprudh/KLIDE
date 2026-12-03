@@ -69,6 +69,12 @@ pub struct Machine {
     /// what the store says, so a stale form can never switch it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sync_keys: bool,
+    /// sha256 of the remote helper binary recorded at install time. Key sync
+    /// verifies the remote's `~/.klide/bin/klide` against it before any key
+    /// bundle leaves this Mac — the remote account could otherwise swap the
+    /// binary and harvest every synced key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub helper_sha256: Option<String>,
 }
 
 impl Machine {
@@ -159,13 +165,22 @@ pub async fn machine_save(machine: Machine, creating: bool) -> Result<Vec<Machin
             let mut machine = machine;
             match (existing, creating) {
                 (Some(_), true) => return Err("A machine with this ID already exists".into()),
-                (Some(index), false) => { machine.sync_keys = store.machines[index].sync_keys; store.machines[index] = machine }
+                (Some(index), false) => { machine.sync_keys = store.machines[index].sync_keys; machine.helper_sha256 = store.machines[index].helper_sha256.clone(); store.machines[index] = machine }
                 (None, true) => { machine.sync_keys = false; store.machines.push(machine) }
                 (None, false) => return Err("Machine was removed; reload Settings before saving".into()),
             }
             Ok(())
         })
     }).await
+}
+
+/// Record the remote helper's sha256 in the store — that field only.
+pub(crate) fn set_helper_sha256(id: &str, sha256: &str) -> Result<(), String> {
+    let path = store_path().ok_or("Home directory unavailable")?;
+    update_store(&path, |store| {
+        store.machines.iter_mut().find(|m| m.id == id).ok_or("Machine was removed")?.helper_sha256 = Some(sha256.to_string());
+        Ok(())
+    }).map(|_| ())
 }
 
 /// Flip key sync's switch in the store — that field only, read and written
@@ -184,7 +199,7 @@ pub async fn machine_remove(id: String) -> Result<Vec<Machine>, String> {
         // Removing a machine takes back the keys Klide put on it. If it can't
         // be reached, say so rather than forget a copy we can no longer erase.
         if let Some(machine) = get(&id).filter(|m| m.sync_keys) {
-            crate::machine_inference::revoke(&machine.ssh_host)
+            crate::machine_inference::revoke(&machine.ssh_host, machine.helper_sha256.as_deref())
                 .map_err(|e| format!("Could not remove the API keys on {} ({e}). Connect to it and remove it again, or turn off key sync first.", machine.label()))?;
         }
         let path = store_path().ok_or("Home directory unavailable")?;
@@ -623,7 +638,7 @@ mod tests {
             label: None,
             ssh_host: "klide-box".into(),
             checkouts: BTreeMap::from([("/Users/me/src/app".into(), "/srv/app".into())]),
-            inference: None, sync_keys: false,
+            inference: None, sync_keys: false, helper_sha256: None,
         }
     }
 

@@ -253,20 +253,75 @@ pub struct SyncResult { synced: Vec<String> }
 
 /// Turn key sync on (push this Mac's keys now) or off (remove every key Klide
 /// put on the machine). Either way the switch is saved on the Machine.
+/// The confirmation prompt for a key push: destination plus one fingerprint
+/// per key, never the keys themselves.
+fn key_sync_prompt(ssh_host: &str, keys: &BTreeMap<String, String>) -> String {
+    let mut lines: Vec<String> = keys
+        .iter()
+        .map(|(id, key)| format!("  {id}  {}", fingerprint(key.trim())))
+        .collect();
+    if lines.is_empty() {
+        lines.push("  (no keys on this Mac — this removes every synced key)".into());
+    }
+    format!(
+        "Send this Mac's provider API keys to\n\n  {ssh_host}\n\n{} \
+         \n\nOnly fingerprints are shown here; the keys travel over your existing SSH connection.",
+        lines.join("\n")
+    )
+}
+
 #[tauri::command]
-pub async fn machine_key_sync(id: String, enabled: bool) -> Result<SyncResult, String> {
-    crate::blocking::run(move || {
-        let machine = crate::machines::get(&id).ok_or("Machine is no longer configured")?;
+pub async fn machine_key_sync(
+    app: tauri::AppHandle,
+    id: String,
+    enabled: bool,
+) -> Result<SyncResult, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+    let lookup_id = id.clone();
+    let (ssh_host, keys, expected_helper) = crate::blocking::run(move || {
+        let machine = crate::machines::get(&lookup_id).ok_or("Machine is no longer configured")?;
         crate::machines::validate_machine(&machine)?;
         // The secret wall that guards synced keys exists on Linux only.
         if crate::machine_install::detect_target(&machine.ssh_host)?.os != crate::remote_platform::HostOs::Linux {
             return Err("Key sync is available on Linux machines for now.".into());
         }
+        let keys = if enabled { local_keys()? } else { BTreeMap::new() };
+        Ok((machine.ssh_host, keys, machine.helper_sha256))
+    })
+    .await?;
+    // A key bundle leaves this Mac only after a native, Rust-side confirmation
+    // naming the destination and every key's fingerprint.
+    let prompt = key_sync_prompt(&ssh_host, &keys);
+    let dialog_app = app.clone();
+    let approved = crate::blocking::run(move || {
+        Ok(dialog_app
+            .dialog()
+            .message(prompt)
+            .title(if enabled { "Send API Keys To Machine" } else { "Remove Keys From Machine" })
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                if enabled { "Send Keys".into() } else { "Remove Keys".into() },
+                "Cancel".into(),
+            ))
+            .blocking_show())
+    })
+    .await?;
+    if !approved {
+        return Err("Key sync was not approved".into());
+    }
+    crate::blocking::run(move || {
         let _held = SYNC_LOCK.lock().map_err(|_| "Key sync lock unavailable")?;
-        let manifest = push(&machine.ssh_host, if enabled { local_keys()? } else { BTreeMap::new() })?;
-        crate::machines::set_sync_keys(&machine.id, enabled)?;
+        // No recorded fingerprint (host installed before pinning): refuse to
+        // send keys until the helper is reinstalled and pinned.
+        let expected = expected_helper.as_deref().ok_or(
+            "The remote helper's fingerprint is not pinned yet — reinstall the host on this machine, then sync again",
+        )?;
+        let manifest = push(&ssh_host, keys, Some(expected))?;
+        crate::machines::set_sync_keys(&id, enabled)?;
         Ok(SyncResult { synced: manifest.into_keys().collect() })
-    }).await
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -297,6 +352,18 @@ mod tests {
         assert_eq!(std::fs::read_dir(home.join(".klide/remote-api")).unwrap().count(), 0);
         std::fs::remove_dir_all(home).unwrap();
     }
+    #[test]
+    fn the_key_sync_prompt_names_the_destination_and_fingerprints_only() {
+        let keys: BTreeMap<String, String> = [("mistral".to_string(), "sk-live-secret".to_string())].into();
+        let prompt = key_sync_prompt("user@vps.example", &keys);
+        assert!(prompt.contains("user@vps.example"));
+        assert!(prompt.contains("mistral"));
+        assert!(prompt.contains(&fingerprint("sk-live-secret")));
+        assert!(!prompt.contains("sk-live-secret"));
+        let empty = key_sync_prompt("user@vps.example", &BTreeMap::new());
+        assert!(empty.contains("no keys"));
+    }
+
     #[test]
     fn only_plain_keyed_hosted_apis_can_be_sent_to_a_machine() {
         for id in ["openrouter", "anthropic", "openai", "deepseek", "mistral"] { assert!(remote_api_provider(id), "{id}"); }

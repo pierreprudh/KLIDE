@@ -312,6 +312,10 @@ pub async fn machine_install_host(
         let host = scp_host(&machine.ssh_host);
         run(Command::new("scp").args(crate::machines::SSH_OPTS).args(["-o", "StrictHostKeyChecking=yes", "--"]).arg(&binary).arg(format!("{host}:{relative}")))?;
         ssh(&machine.ssh_host, &install_script(&staged, target.os))?;
+        // Record the installed helper's sha256 so key sync can verify the
+        // remote binary against it before any key bundle is pushed.
+        let fingerprint = sha256_file(&binary)?;
+        crate::machines::set_helper_sha256(&machine.id, &fingerprint)?;
         Ok(())
     })
     .await

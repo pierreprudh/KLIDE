@@ -329,7 +329,7 @@ mod tests {
             label: None,
             ssh_host: "klide-box".into(),
             checkouts: Default::default(),
-            inference: None, sync_keys: false,
+            inference: None, sync_keys: false, helper_sha256: None,
         }
     }
 
