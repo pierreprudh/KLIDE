@@ -3,8 +3,8 @@
 //!
 //! A machine with GitHub access on holds the klide-bot App's private key and
 //! mints its own installation tokens — one hour long, narrowed to the one
-//! repository a Run's checkout points at, `contents` + `pull_requests` write
-//! and nothing else. The "never merges" half is GitHub's, not ours: `main`
+//! repository a Run's checkout points at, `contents`, `pull_requests` and
+//! `issues` write and nothing else. The "never merges" half is GitHub's, not ours: `main`
 //! requires a PR and one approval after the last push, and GitHub never lets
 //! an App approve a pull request it opened.
 //!
@@ -20,6 +20,13 @@
 //! (`klide github-token get`), an `insteadOf` so an ssh origin uses it, and
 //! klide-bot as author and committer. Nothing global is written: no
 //! `~/.gitconfig`, no `gh auth`.
+//!
+//! **Never on the spawn path.** [`run_env`] runs for every command, so it
+//! only reads the token cache; a mint (two GitHub calls) runs on a background
+//! thread, one per repository at a time, and a failed one backs off before
+//! it is tried again. A child that starts before its token lands gets the
+//! helper and the shim, which find it later; while minting fails it gets no
+//! GitHub access at all — never a late start.
 //!
 //! **Long runs.** A token lives an hour. The helper inside the wall cannot
 //! mint (it can't see the key) — it reads the per-repository token cache the
@@ -101,17 +108,30 @@ impl Repo {
 
 /// The repository a checkout's `origin` points at, when it is on github.com.
 type OriginMemo = Mutex<HashMap<PathBuf, (Instant, Option<Repo>)>>;
+const ORIGIN_TTL: Duration = Duration::from_secs(60);
+/// A long-lived host sees worktrees come and go: the memo stays this small.
+const ORIGIN_MEMO_MAX: usize = 256;
 
 fn checkout_repo(cwd: &Path) -> Option<Repo> {
     static MEMO: OnceLock<OriginMemo> = OnceLock::new();
     let memo = MEMO.get_or_init(Default::default);
     // A command per tool call would otherwise pay a `git` spawn each time.
     if let Some((at, repo)) = memo.lock().ok().and_then(|m| m.get(cwd).cloned()) {
-        if at.elapsed() < Duration::from_secs(60) { return repo; }
+        if at.elapsed() < ORIGIN_TTL { return repo; }
     }
     let repo = crate::machines::origin_repo(&cwd.to_string_lossy()).and_then(|o| Repo::from_origin(&o));
-    if let Ok(mut m) = memo.lock() { m.insert(cwd.to_path_buf(), (Instant::now(), repo.clone())); }
+    if let Ok(mut m) = memo.lock() { remember_origin(&mut m, cwd, repo.clone(), Instant::now()); }
     repo
+}
+
+/// Insert one answer, dropping expired ones and then the oldest past the cap.
+fn remember_origin(memo: &mut HashMap<PathBuf, (Instant, Option<Repo>)>, cwd: &Path, repo: Option<Repo>, now: Instant) {
+    memo.retain(|_, (at, _)| now.saturating_duration_since(*at) < ORIGIN_TTL);
+    while memo.len() >= ORIGIN_MEMO_MAX {
+        let Some(oldest) = memo.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| k.clone()) else { break };
+        memo.remove(&oldest);
+    }
+    memo.insert(cwd.to_path_buf(), (now, repo));
 }
 
 // ── The App key ───────────────────────────────────────────────────────────
@@ -238,8 +258,11 @@ fn cache_path(home: &Path, repo: &Repo) -> PathBuf {
     home.join(".klide/github/tokens").join(&repo.owner).join(format!("{}.json", repo.name))
 }
 
-fn read_cache(path: &Path) -> Option<Cached> {
-    serde_json::from_slice(&read_private(path).ok()??).ok()
+/// Missing is `Ok(None)`; a cache readable by others, or one that isn't a
+/// token, is an error the caller reports (and a host overwrites at 0600).
+fn read_cache(path: &Path) -> Result<Option<Cached>, String> {
+    let Some(bytes) = read_private(path)? else { return Ok(None) };
+    serde_json::from_slice(&bytes).map(Some).map_err(|_| format!("{} is not a token cache.", path.display()))
 }
 
 fn write_cache(path: &Path, cached: &Cached) -> Result<(), String> {
@@ -283,11 +306,11 @@ impl std::fmt::Display for MintError {
 }
 
 /// What a token request asks GitHub for: this one repository, and no more
-/// than a branch and a pull request need.
+/// than a branch, a pull request and an issue (an overnight recap) need.
 fn token_request_body(repo: &Repo) -> serde_json::Value {
     serde_json::json!({
         "repositories": [repo.name],
-        "permissions": { "contents": "write", "pull_requests": "write", "metadata": "read" },
+        "permissions": { "contents": "write", "pull_requests": "write", "issues": "write", "metadata": "read" },
     })
 }
 
@@ -343,15 +366,26 @@ fn mint(app: &AppKey, repo: &Repo) -> Result<Cached, MintError> {
 /// Is a cached token good for at least `min_left` more seconds?
 fn fresh(cached: &Cached, now: i64, min_left: i64) -> bool { cached.expires - now >= min_left }
 
-static MINTING: Mutex<()> = Mutex::new(());
+/// One lock per repository: two mints for the same repository wait for each
+/// other (the second finds the first's token), different ones never do.
+fn repo_lock(repo: &Repo) -> std::sync::Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<Repo, std::sync::Arc<Mutex<()>>>>> = OnceLock::new();
+    let mut locks = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    locks.entry(repo.clone()).or_default().clone()
+}
 
 /// A token for `repo`: the cached one when it has `min_left` to go, a fresh
 /// one when this process can read the key, else (inside the wall) whatever
-/// cached token is still valid.
+/// cached token is still valid. This one may wait on GitHub: it is for the
+/// CLI, a status probe and the host's background refresh — never a spawn.
 pub fn token(home: &Path, repo: &Repo, min_left: i64) -> Result<String, MintError> {
     let path = cache_path(home, repo);
-    let _one_at_a_time = MINTING.lock().unwrap_or_else(|e| e.into_inner());
-    let cached = read_cache(&path);
+    let lock = repo_lock(repo);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let cached = match read_cache(&path) {
+        Ok(cached) => cached,
+        Err(problem) => { eprintln!("klide-bot: {problem}"); None }
+    };
     if let Some(cached) = cached.as_ref().filter(|c| fresh(c, now(), min_left)) { return Ok(cached.token.clone()); }
     match load_app(home).map_err(MintError::Other)? {
         Some(app) => {
@@ -371,6 +405,71 @@ static HOST: AtomicBool = AtomicBool::new(false);
 /// the Runs it starts may get GitHub access (when the key is here).
 pub fn mark_host() { HOST.store(true, Ordering::SeqCst); }
 
+/// A Run's child is handed a cached token with at least this long left; a
+/// shorter one is not worth starting with (the helper and shim still find
+/// the refreshed one).
+const HAND_OUT_MIN_LEFT: i64 = 5 * 60;
+
+/// A mint that failed, and when to try again: a host must not ask GitHub per
+/// command while it is unreachable or the App isn't installed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Failure { at: Instant, wait: Duration }
+
+const BACKOFF_FIRST: Duration = Duration::from_secs(60);
+const BACKOFF_MAX: Duration = Duration::from_secs(30 * 60);
+
+impl Failure {
+    /// The next failure after `previous`: a minute, doubling to half an hour;
+    /// half an hour at once when retrying can't help (no App on the repository,
+    /// no key).
+    fn after(previous: Option<Failure>, error: &MintError, at: Instant) -> Failure {
+        let wait = match error {
+            MintError::NotInstalled | MintError::NoKey => BACKOFF_MAX,
+            MintError::Other(_) => previous.map_or(BACKOFF_FIRST, |p| (p.wait * 2).min(BACKOFF_MAX)),
+        };
+        Failure { at, wait }
+    }
+
+    fn waiting(&self, now: Instant) -> bool { now.saturating_duration_since(self.at) < self.wait }
+}
+
+fn failures() -> &'static Mutex<HashMap<Repo, Failure>> {
+    static FAILURES: OnceLock<Mutex<HashMap<Repo, Failure>>> = OnceLock::new();
+    FAILURES.get_or_init(Default::default)
+}
+
+fn backing_off(repo: &Repo) -> bool {
+    failures().lock().ok().and_then(|f| f.get(repo).copied()).is_some_and(|f| f.waiting(Instant::now()))
+}
+
+/// The host's own mint for `repo`, off the spawn path: skipped while a recent
+/// failure is backing off, and remembered either way.
+fn refresh(home: &Path, repo: &Repo) {
+    if backing_off(repo) { return; }
+    let result = token(home, repo, RUN_MIN_LEFT);
+    let Ok(mut failures) = failures().lock() else { return };
+    match result {
+        Ok(_) => { failures.remove(repo); }
+        Err(error) => {
+            eprintln!("klide-bot: could not mint a token for {}: {error}", repo.slug());
+            let next = Failure::after(failures.get(repo).copied(), &error, Instant::now());
+            failures.insert(repo.clone(), next);
+        }
+    }
+}
+
+/// Mint `repo` on a background thread, at most one at a time per repository.
+fn request_mint(home: &Path, repo: &Repo) {
+    static IN_FLIGHT: OnceLock<Mutex<std::collections::HashSet<Repo>>> = OnceLock::new();
+    let in_flight = IN_FLIGHT.get_or_init(Default::default);
+    if !in_flight.lock().is_ok_and(|mut set| set.insert(repo.clone())) { return; }
+    let (home, repo) = (home.to_path_buf(), repo.clone());
+    std::thread::spawn(move || {
+        refresh(&home, &repo);
+        if let Ok(mut set) = in_flight.lock() { set.remove(&repo); }
+    });
+}
+
 /// Repositories a Run used, and when — the refresher keeps their tokens
 /// fresh for the helper inside the wall, and drops one unused for 12 hours.
 static IN_USE: OnceLock<Mutex<HashMap<Repo, Instant>>> = OnceLock::new();
@@ -387,11 +486,7 @@ fn keep_fresh(home: &Path, repo: &Repo) {
                 }
                 None => Vec::new(),
             };
-            for repo in repos {
-                if let Err(error) = token(&home, &repo, RUN_MIN_LEFT) {
-                    eprintln!("klide-bot: could not refresh the token for {}: {error}", repo.slug());
-                }
-            }
+            for repo in repos { request_mint(&home, &repo); }
         });
         Mutex::new(HashMap::new())
     });
@@ -445,9 +540,32 @@ fn ensure_gh_shim(home: &Path, binary: &Path, path: Option<&OsStr>) -> Option<Pa
     Some(dir)
 }
 
+/// What a child's environment already holds, by name — `None` when unset.
+pub type EnvLookup<'a> = &'a dyn Fn(&str) -> Option<OsString>;
+
+/// One variable as `cmd` will hand it to its child: set or removed on the
+/// command, else inherited from this process unless `inherits` is false
+/// (the command's environment was cleared).
+pub fn command_var(cmd: &std::process::Command, inherits: bool, key: &str) -> Option<OsString> {
+    match cmd.get_envs().find(|(k, _)| *k == key) {
+        Some((_, value)) => value.map(OsStr::to_os_string),
+        None if inherits => std::env::var_os(key),
+        None => None,
+    }
+}
+
+/// How many `GIT_CONFIG_KEY_n` entries the child already carries, so ours
+/// go after them rather than over them. An unreadable count is git's error
+/// to report; ours then start at 0 as git would have.
+fn existing_config_count(env: EnvLookup<'_>) -> usize {
+    env("GIT_CONFIG_COUNT").and_then(|v| v.to_str()?.trim().parse::<usize>().ok()).filter(|n| *n <= 1000).unwrap_or(0)
+}
+
 /// The environment GitHub access adds to one child of a Run — exactly these
-/// keys. `shim_dir` leads `path` when there is a `gh` to wrap.
-pub fn env_pairs(binary: &Path, repo: &Repo, token: &str, shim_dir: Option<&Path>, path: Option<&OsStr>) -> Vec<(OsString, OsString)> {
+/// keys, plus `GH_TOKEN` when a current token is at hand. `GIT_CONFIG_*`
+/// entries already in `env` are kept: ours follow them (and, coming later,
+/// win). `shim_dir` leads `PATH` when there is a `gh` to wrap.
+pub fn env_pairs(binary: &Path, repo: &Repo, token: Option<&str>, shim_dir: Option<&Path>, env: EnvLookup<'_>) -> Vec<(OsString, OsString)> {
     let helper = format!("!{} github-token get", crate::delegate::shell_quote(&binary.to_string_lossy()));
     // An empty helper first clears any configured ones (a personal login, an
     // older setup), so git asks ours and nothing else for github.com.
@@ -458,34 +576,42 @@ pub fn env_pairs(binary: &Path, repo: &Repo, token: &str, shim_dir: Option<&Path
         ("url.https://github.com/.insteadOf", "git@github.com:"),
         ("url.https://github.com/.insteadOf", "ssh://git@github.com/"),
     ];
-    let mut env: Vec<(OsString, OsString)> = vec![
-        ("GH_TOKEN".into(), token.into()),
+    let first = existing_config_count(env);
+    let mut pairs: Vec<(OsString, OsString)> = Vec::new();
+    if let Some(token) = token { pairs.push(("GH_TOKEN".into(), token.into())); }
+    pairs.extend([
         ("KLIDE_GITHUB_REPO".into(), repo.slug().into()),
         ("GIT_TERMINAL_PROMPT".into(), "0".into()),
         ("GIT_AUTHOR_NAME".into(), BOT_NAME.into()),
         ("GIT_AUTHOR_EMAIL".into(), BOT_EMAIL.into()),
         ("GIT_COMMITTER_NAME".into(), BOT_NAME.into()),
         ("GIT_COMMITTER_EMAIL".into(), BOT_EMAIL.into()),
-        ("GIT_CONFIG_COUNT".into(), config.len().to_string().into()),
-    ];
+        ("GIT_CONFIG_COUNT".into(), (first + config.len()).to_string().into()),
+    ]);
     for (i, (key, value)) in config.iter().enumerate() {
-        env.push((format!("GIT_CONFIG_KEY_{i}").into(), (*key).into()));
-        env.push((format!("GIT_CONFIG_VALUE_{i}").into(), (*value).into()));
+        pairs.push((format!("GIT_CONFIG_KEY_{}", first + i).into(), (*key).into()));
+        pairs.push((format!("GIT_CONFIG_VALUE_{}", first + i).into(), (*value).into()));
     }
     if let Some(dir) = shim_dir {
         let mut paths = vec![dir.to_path_buf()];
-        if let Some(path) = path { paths.extend(std::env::split_paths(path)); }
-        if let Ok(joined) = std::env::join_paths(paths) { env.push(("PATH".into(), joined)); }
+        if let Some(path) = env("PATH") { paths.extend(std::env::split_paths(&path)); }
+        if let Ok(joined) = std::env::join_paths(paths) { pairs.push(("PATH".into(), joined)); }
     }
-    env
+    pairs
 }
 
 /// What a Run's child started in `cwd` adds to its environment: nothing
 /// unless this process is a Run host holding the klide-bot key and `cwd` is
-/// a checkout whose `origin` is on github.com. `path` is the `PATH` the child
-/// would otherwise get. A failure to mint is logged, and the child starts
-/// without GitHub access rather than not at all.
-pub fn run_env(cwd: &Path, path: Option<&OsStr>) -> Vec<(OsString, OsString)> {
+/// a checkout whose `origin` is on github.com. `env` reads the child's
+/// environment as it stands (`PATH`, `GIT_CONFIG_COUNT`).
+///
+/// **Never waits on GitHub.** This runs on the spawn path of every command,
+/// so it only reads the token cache; minting happens on a background thread
+/// (asked for here, and every five minutes by the refresher). The child starts
+/// without GitHub access rather than late: with no token yet it still gets
+/// the helper and the shim, which find the token once it lands; while a mint
+/// is failing (backing off) it gets nothing.
+pub fn run_env(cwd: &Path, env: EnvLookup<'_>) -> Vec<(OsString, OsString)> {
     if !HOST.load(Ordering::SeqCst) { return Vec::new(); }
     let Some(home) = crate::cli::home_dir_path() else { return Vec::new() };
     match load_app(&home) {
@@ -495,14 +621,30 @@ pub fn run_env(cwd: &Path, path: Option<&OsStr>) -> Vec<(OsString, OsString)> {
     }
     let Some(repo) = checkout_repo(cwd) else { return Vec::new() };
     let Some(binary) = this_binary() else { return Vec::new() };
-    match token(&home, &repo, RUN_MIN_LEFT) {
-        Ok(token) => {
-            keep_fresh(&home, &repo);
-            let shim = ensure_gh_shim(&home, &binary, path);
-            env_pairs(&binary, &repo, &token, shim.as_deref(), path)
-        }
-        Err(error) => { eprintln!("klide-bot: no GitHub token for {}: {error}", repo.slug()); Vec::new() }
+    keep_fresh(&home, &repo);
+    let shim = |path: Option<OsString>| ensure_gh_shim(&home, &binary, path.as_deref());
+    let (pairs, needs_mint) = env_from_cache(&home, &binary, &repo, env, &shim);
+    if needs_mint { request_mint(&home, &repo); }
+    pairs
+}
+
+/// [`run_env`] past its gates: the pairs from the cache alone, and whether a
+/// background mint should be asked for. Touches no lock a mint holds.
+fn env_from_cache(home: &Path, binary: &Path, repo: &Repo, env: EnvLookup<'_>, shim: &dyn Fn(Option<OsString>) -> Option<PathBuf>) -> (Vec<(OsString, OsString)>, bool) {
+    let cached = match read_cache(&cache_path(home, repo)) {
+        Ok(cached) => cached,
+        Err(problem) => { eprintln!("klide-bot: {problem}"); None }
+    };
+    let now = now();
+    let failing = backing_off(repo);
+    let needs_mint = !failing && !cached.as_ref().is_some_and(|c| fresh(c, now, RUN_MIN_LEFT));
+    let token = cached.filter(|c| fresh(c, now, HAND_OUT_MIN_LEFT)).map(|c| c.token);
+    if token.is_none() && failing {
+        eprintln!("klide-bot: no GitHub token for {} (minting is failing; retrying in the background)", repo.slug());
+        return (Vec::new(), false);
     }
+    let shim_dir = shim(env("PATH"));
+    (env_pairs(binary, repo, token.as_deref(), shim_dir.as_deref(), env), needs_mint)
 }
 
 // ── `klide github-token` ──────────────────────────────────────────────────
@@ -915,11 +1057,20 @@ mod tests {
         assert!(Repo::parse("a/..").is_err());
     }
 
+    fn lookup(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
+        let vars: HashMap<String, OsString> = vars.iter().map(|(k, v)| (k.to_string(), OsString::from(v))).collect();
+        move |key| vars.get(key).cloned()
+    }
+
+    fn as_map(env: &[(OsString, OsString)]) -> HashMap<String, String> {
+        env.iter().map(|(k, v)| (k.to_string_lossy().into(), v.to_string_lossy().into())).collect()
+    }
+
     #[test]
     fn a_run_gets_exactly_the_github_keys_and_the_shim_leads_path() {
         let repo = Repo::parse("pierreprudh/KLIDE").unwrap();
-        let env = env_pairs(Path::new("/home/k/.klide/bin/klide"), &repo, "ghs_t", Some(Path::new("/home/k/.klide/github/bin")), Some(OsStr::new("/usr/bin:/bin")));
-        let map: HashMap<String, String> = env.iter().map(|(k, v)| (k.to_string_lossy().into(), v.to_string_lossy().into())).collect();
+        let env = env_pairs(Path::new("/home/k/.klide/bin/klide"), &repo, Some("ghs_t"), Some(Path::new("/home/k/.klide/github/bin")), &lookup(&[("PATH", "/usr/bin:/bin")]));
+        let map = as_map(&env);
         assert_eq!(map.len(), env.len(), "no key twice");
         let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
         keys.sort();
@@ -936,14 +1087,124 @@ mod tests {
         assert_eq!((map["GIT_CONFIG_KEY_1"].as_str(), map["GIT_CONFIG_VALUE_1"].as_str()), ("credential.https://github.com.helper", "!'/home/k/.klide/bin/klide' github-token get"));
         assert_eq!((map["GIT_CONFIG_KEY_3"].as_str(), map["GIT_CONFIG_VALUE_3"].as_str()), ("url.https://github.com/.insteadOf", "git@github.com:"));
         assert_eq!(map["PATH"], "/home/k/.klide/github/bin:/usr/bin:/bin");
-        // No gh to wrap: PATH is left alone.
-        assert!(!env_pairs(Path::new("/k"), &repo, "t", None, Some(OsStr::new("/usr/bin"))).iter().any(|(k, _)| k == "PATH"));
+        // No gh to wrap: PATH is left alone. No token yet: no GH_TOKEN, the rest stays.
+        let bare = env_pairs(Path::new("/k"), &repo, None, None, &lookup(&[("PATH", "/usr/bin")]));
+        assert!(!bare.iter().any(|(k, _)| k == "PATH" || k == "GH_TOKEN"));
+        assert_eq!(as_map(&bare)["GIT_CONFIG_COUNT"], "5");
+    }
+
+    #[test]
+    fn a_childs_own_git_config_entries_are_kept_and_ours_follow() {
+        let repo = Repo::parse("o/r").unwrap();
+        let incoming = lookup(&[("GIT_CONFIG_COUNT", "2"), ("GIT_CONFIG_KEY_0", "core.pager"), ("GIT_CONFIG_VALUE_0", "cat"), ("GIT_CONFIG_KEY_1", "user.signingkey"), ("GIT_CONFIG_VALUE_1", "x")]);
+        let map = as_map(&env_pairs(Path::new("/k"), &repo, Some("t"), None, &incoming));
+        assert_eq!(map["GIT_CONFIG_COUNT"], "7");
+        assert!(!map.contains_key("GIT_CONFIG_KEY_0") && !map.contains_key("GIT_CONFIG_KEY_1"), "the child's own entries are not rewritten");
+        assert_eq!((map["GIT_CONFIG_KEY_2"].as_str(), map["GIT_CONFIG_VALUE_2"].as_str()), ("credential.https://github.com.helper", ""));
+        assert_eq!(map["GIT_CONFIG_KEY_6"], "url.https://github.com/.insteadOf");
+        // An unreadable count is git's to report; ours start at 0.
+        assert_eq!(as_map(&env_pairs(Path::new("/k"), &repo, Some("t"), None, &lookup(&[("GIT_CONFIG_COUNT", "many")])))["GIT_CONFIG_COUNT"], "5");
+    }
+
+    #[test]
+    fn the_command_sees_the_variable_its_child_will() {
+        let mut cmd = std::process::Command::new("true");
+        cmd.env("KLIDE_TEST_SET", "yes").env_remove("PATH");
+        assert_eq!(command_var(&cmd, true, "KLIDE_TEST_SET").as_deref(), Some(OsStr::new("yes")));
+        assert_eq!(command_var(&cmd, true, "PATH"), None, "removed on the command");
+        assert_eq!(command_var(&cmd, false, "HOME"), None, "a cleared environment inherits nothing");
+        assert_eq!(command_var(&cmd, true, "HOME"), std::env::var_os("HOME"));
+    }
+
+    #[test]
+    fn the_spawn_path_reads_the_cache_and_never_waits_for_a_mint() {
+        let home = temp("spawn");
+        let binary = Path::new("/h/.klide/bin/klide");
+        let no_shim = |_: Option<OsString>| None;
+        let env = lookup(&[("PATH", "/usr/bin")]);
+        // No cache, and a mint for this repository holding its lock (as one
+        // stuck on an unreachable GitHub would): the child starts at once,
+        // with the helper but no token, and a background mint is asked for.
+        let repo = Repo::parse("spawn-test/no-cache").unwrap();
+        let lock = repo_lock(&repo);
+        let held = lock.lock().unwrap();
+        let started = Instant::now();
+        let (pairs, needs_mint) = env_from_cache(&home, binary, &repo, &env, &no_shim);
+        assert!(started.elapsed() < Duration::from_secs(1), "took {:?}", started.elapsed());
+        drop(held);
+        assert!(needs_mint);
+        let map = as_map(&pairs);
+        assert!(!map.contains_key("GH_TOKEN"));
+        assert_eq!(map["KLIDE_GITHUB_REPO"], "spawn-test/no-cache");
+        // A current token is handed out; one past the refresh line asks for another.
+        let fresh_repo = Repo::parse("spawn-test/fresh").unwrap();
+        write_cache(&cache_path(&home, &fresh_repo), &Cached { token: "ghs_fresh".into(), expires: now() + 3600 }).unwrap();
+        let (pairs, needs_mint) = env_from_cache(&home, binary, &fresh_repo, &env, &no_shim);
+        assert_eq!(as_map(&pairs)["GH_TOKEN"], "ghs_fresh");
+        assert!(!needs_mint);
+        write_cache(&cache_path(&home, &fresh_repo), &Cached { token: "ghs_aging".into(), expires: now() + 20 * 60 }).unwrap();
+        let (pairs, needs_mint) = env_from_cache(&home, binary, &fresh_repo, &env, &no_shim);
+        assert_eq!(as_map(&pairs)["GH_TOKEN"], "ghs_aging");
+        assert!(needs_mint);
+        // A failing mint backs off: no token means no GitHub env, and no retry per command.
+        let failing = Repo::parse("spawn-test/failing").unwrap();
+        failures().lock().unwrap().insert(failing.clone(), Failure::after(None, &MintError::Other("unreachable".into()), Instant::now()));
+        let (pairs, needs_mint) = env_from_cache(&home, binary, &failing, &env, &no_shim);
+        assert!(pairs.is_empty());
+        assert!(!needs_mint);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn a_failed_mint_backs_off_doubling_to_half_an_hour() {
+        let t0 = Instant::now();
+        let other = MintError::Other("x".into());
+        let first = Failure::after(None, &other, t0);
+        assert_eq!(first.wait, BACKOFF_FIRST);
+        assert!(first.waiting(t0 + Duration::from_secs(59)));
+        assert!(!first.waiting(t0 + Duration::from_secs(61)));
+        let second = Failure::after(Some(first), &other, t0);
+        assert_eq!(second.wait, BACKOFF_FIRST * 2);
+        let mut f = second;
+        for _ in 0..10 { f = Failure::after(Some(f), &other, t0); }
+        assert_eq!(f.wait, BACKOFF_MAX);
+        assert_eq!(Failure::after(None, &MintError::NotInstalled, t0).wait, BACKOFF_MAX);
+    }
+
+    #[test]
+    fn the_origin_memo_stays_bounded() {
+        let mut memo = HashMap::new();
+        let t0 = Instant::now();
+        for i in 0..(ORIGIN_MEMO_MAX + 50) {
+            remember_origin(&mut memo, Path::new(&format!("/w/{i}")), None, t0 + Duration::from_millis(i as u64));
+        }
+        assert_eq!(memo.len(), ORIGIN_MEMO_MAX);
+        assert!(!memo.contains_key(Path::new("/w/0")), "the oldest went first");
+        // Expired entries go on the next insert.
+        remember_origin(&mut memo, Path::new("/w/late"), None, t0 + ORIGIN_TTL * 2);
+        assert_eq!(memo.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cache_readable_by_others_or_not_a_token_is_reported() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = temp("badcache");
+        let path = cache_path(&home, &Repo::parse("o/r").unwrap());
+        write_cache(&path, &Cached { token: "t".into(), expires: now() + 3600 }).unwrap();
+        assert!(read_cache(&path).unwrap().is_some());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(read_cache(&path).unwrap_err().contains("mode 600"));
+        std::fs::write(&path, "nope").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(read_cache(&path).unwrap_err().contains("not a token cache"));
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
     fn nothing_is_added_off_a_host_without_a_key_or_off_github() {
         // Not a Run host (tests never call mark_host): nothing, whatever the folder.
-        assert!(run_env(Path::new(env!("CARGO_MANIFEST_DIR")), Some(OsStr::new("/usr/bin"))).is_empty());
+        assert!(run_env(Path::new(env!("CARGO_MANIFEST_DIR")), &lookup(&[("PATH", "/usr/bin")])).is_empty());
         // A host without the key, and a key with a non-GitHub checkout, both
         // stop before minting: `load_app` says off, `from_origin` says None.
         let home = temp("nokey");
@@ -994,10 +1255,10 @@ mod tests {
     }
 
     #[test]
-    fn a_token_asks_for_one_repository_and_no_admin_rights() {
+    fn a_token_asks_for_one_repository_issues_included_and_no_admin_rights() {
         assert_eq!(token_request_body(&Repo::parse("pierreprudh/KLIDE").unwrap()), serde_json::json!({
             "repositories": ["KLIDE"],
-            "permissions": { "contents": "write", "pull_requests": "write", "metadata": "read" },
+            "permissions": { "contents": "write", "pull_requests": "write", "issues": "write", "metadata": "read" },
         }));
     }
 

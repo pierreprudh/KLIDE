@@ -214,9 +214,10 @@ fn spawn_with_setup_env(spec: SpawnSpec<'_>, envs: Option<&[(String, String)]>, 
     }
     cmd.envs(extra.iter().cloned());
     // On a Remote machine with GitHub access on: klide-bot, for this child only.
-    let path = cmd.as_std().get_envs().find(|(k, _)| *k == "PATH").and_then(|(_, v)| v.map(std::ffi::OsStr::to_os_string))
-        .or_else(|| std::env::var_os("PATH"));
-    cmd.envs(crate::machine_github::run_env(spec.cwd, path.as_deref()));
+    // Never waits on GitHub: it reads the token cache, minting is in the background.
+    let inherits = envs.is_some();
+    let github = crate::machine_github::run_env(spec.cwd, &|key| crate::machine_github::command_var(cmd.as_std(), inherits, key));
+    cmd.envs(github);
     #[cfg(unix)]
     cmd.process_group(0);
     let mut child = cmd

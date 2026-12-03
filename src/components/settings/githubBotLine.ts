@@ -6,7 +6,7 @@ import type { GithubBotState } from "../../ipc/machines";
 export function githubBotLine(state: GithubBotState | undefined, repo?: string): string | null {
   switch (state) {
     case "ready": return "Opens PRs as klide-bot";
-    case "unverified": return "Opens PRs as klide-bot · not verified yet";
+    case "unverified": return "Opens PRs as klide-bot · open a GitHub project to verify";
     case "notInstalled": return `GitHub: klide-bot isn’t installed on ${repo ?? "this repository"}`;
     case "keyMissing": return "GitHub: key missing on the machine";
     case "macKeyMissing": return "GitHub: add the klide-bot key on this Mac";

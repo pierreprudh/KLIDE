@@ -647,17 +647,32 @@ gets, in its own environment only:
 
 | Variable | Value |
 |---|---|
-| `GH_TOKEN` | an installation token with at least 45 minutes left |
+| `GH_TOKEN` | the cached installation token, when one with at least 5 minutes left is there (the host refreshes below 45) |
 | `KLIDE_GITHUB_REPO` | `owner/name`, from the checkout |
-| `GIT_CONFIG_COUNT` / `_KEY_n` / `_VALUE_n` | `credential.https://github.com.helper` reset, then `!klide github-token get`; `useHttpPath=true`; `url.https://github.com/.insteadOf` for `git@github.com:` and `ssh://git@github.com/` |
+| `GIT_CONFIG_COUNT` / `_KEY_n` / `_VALUE_n` | after any entries the child already carries: `credential.https://github.com.helper` reset, then `!klide github-token get`; `useHttpPath=true`; `url.https://github.com/.insteadOf` for `git@github.com:` and `ssh://git@github.com/` |
 | `GIT_AUTHOR_*`, `GIT_COMMITTER_*` | `klide-bot[bot]` `<360338153+klide-bot[bot]@users.noreply.github.com>` |
 | `GIT_TERMINAL_PROMPT` | `0` — a failed helper fails, never hangs on a prompt |
 | `PATH` | led by `~/.klide/github/bin`, a `gh` shim, when `gh` is installed |
 
 No global git config, no `gh auth login`, no `~/.profile` line. Each token is
 narrowed to the checkout's one repository with `contents: write`,
-`pull_requests: write`, `metadata: read`, whatever else the App holds — so more
-repositories later need only the App installed on them.
+`pull_requests: write`, `issues: write` (an overnight Run opens its recap as an
+issue), `metadata: read`, whatever else the App holds — so more repositories
+later need only the App installed on them. The App must itself hold Issues:
+write (klide-bot does), or GitHub refuses the token.
+
+**Starting a command never waits on GitHub.** Adding this environment runs for
+every command a Run starts, so it only reads the token cache. Minting (two
+GitHub calls) happens on a background thread — when a repository is first
+seen, when its token drops below 45 minutes, and on the five-minute refresh —
+one at a time per repository. A command that starts before the first token
+lands still gets the helper and the shim, which pick the token up once it is
+cached; turning the switch on already mints for the workspace's repository. A
+failed mint is remembered and retried after a minute, doubling to half an hour
+(half an hour at once when the App isn't installed on the repository); while it
+backs off with no usable token, commands start with no GitHub environment at
+all. A token cache that is readable by others or isn't a token is reported in
+the host's log and rewritten at 0600 by the next mint.
 
 **An hour is short.** Tokens live an hour. The credential helper runs inside
 the wall and can't mint (it can't see the key): it reads the per-repository

@@ -44,7 +44,7 @@ function MachineDetails({ machine, workspaceRoot, onEdit, onRemove, disabled, in
   }, [machine.id, machine.sshHost, checkout, workspaceRoot, revision]);
   const caption = error || (checking ? "Checking…" : status?.ready ? "Ready" : status?.caption ?? "Not checked");
   // From the check, not the form's copy: a toggle re-checks and this follows.
-  const githubLine = !checking ?githubBotLine(status?.setup.githubBot, status?.setup.githubBotRepo) : null;
+  const githubLine = !checking ? githubBotLine(status?.setup.githubBot, status?.setup.githubBotRepo) : null;
   function check() { setRevision((r) => r + 1); refreshMachineStatus(machine.id, workspaceRoot, { force: true }); }
   async function install(chooseFile = false): Promise<boolean> {
     setInstalling(true); setInstallError("");

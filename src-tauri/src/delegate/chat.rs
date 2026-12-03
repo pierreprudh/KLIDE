@@ -237,9 +237,8 @@ pub async fn run_subscription_chat(
     let configure = |command| {
         let mut command = super::native_permissions::configure(command, adapter.id(), native_permission_mode.as_deref())?;
         // On a Remote machine with GitHub access on: klide-bot, for this CLI only.
-        let path = command.as_std().get_envs().find(|(k, _)| *k == "PATH").and_then(|(_, v)| v.map(std::ffi::OsStr::to_os_string))
-            .or_else(|| std::env::var_os("PATH"));
-        command.envs(crate::machine_github::run_env(std::path::Path::new(&cwd), path.as_deref()));
+        let github = crate::machine_github::run_env(std::path::Path::new(&cwd), &|key| crate::machine_github::command_var(command.as_std(), true, key));
+        command.envs(github);
         Ok::<_, String>(command)
     };
     // The "default" sentinel means "no model picked" — hand the adapter an
