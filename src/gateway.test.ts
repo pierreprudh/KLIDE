@@ -87,6 +87,7 @@ describe("provider gateway", () => {
       codexRouted: false,
       detail: "Running on port 10100, started by Klide.",
       warning: null,
+      exposure: null,
     };
     invokeMock.mockResolvedValue(status);
 

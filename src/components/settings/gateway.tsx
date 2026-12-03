@@ -147,6 +147,17 @@ export function GatewayBlock() {
         <Row
           title="opencodex proxy"
           description={status?.detail ?? "Checking…"}
+          footer={
+            status?.exposure ? (
+              <div
+                className="klide-row-description"
+                role="note"
+                style={{ color: "var(--warning)" }}
+              >
+                {status.exposure}
+              </div>
+            ) : undefined
+          }
           control={
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <StatusText tone={running ? "ok" : "idle"}>
