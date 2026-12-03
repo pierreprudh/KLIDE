@@ -877,17 +877,7 @@ pub fn pty_spawn(
     rows: Option<u16>,
     cols: Option<u16>,
 ) -> Result<(), String> {
-    let cwd = workspace_root
-        .filter(|path| !path.trim().is_empty())
-        .map(|path| {
-            let dir = std::path::Path::new(&path);
-            if dir.is_dir() {
-                Ok(path)
-            } else {
-                Err(format!("Terminal cwd is not a directory: {path}"))
-            }
-        })
-        .transpose()?;
+    let cwd = confine_terminal_cwd(workspace_root)?;
 
     {
         let mut shells = state.shells.lock().unwrap();
@@ -1882,6 +1872,23 @@ mod tests {
     //! bugs were: the account-switch guard asked only the in-process host, and
     //! stop/resize skipped the daemon whenever the persistence toggle was off.
     use super::*;
+
+    #[test]
+    fn terminal_cwd_is_confined_to_the_open_workspace() {
+        let root = std::env::temp_dir().join(format!("klide-pty-test-{}", std::process::id()));
+        let inside = root.join("nested");
+        std::fs::create_dir_all(&inside).unwrap();
+        crate::providers::set_active_workspace(Some(root.to_string_lossy().to_string()));
+        assert_eq!(
+            confine_terminal_cwd(Some(inside.to_string_lossy().to_string())).unwrap(),
+            Some(inside.to_string_lossy().to_string())
+        );
+        assert!(confine_terminal_cwd(Some("/etc".into())).is_err());
+        assert!(confine_terminal_cwd(Some("/nonexistent-klide-path".into())).is_err());
+        assert_eq!(confine_terminal_cwd(None).unwrap(), None);
+        crate::providers::set_active_workspace(None);
+        std::fs::remove_dir_all(&root).ok();
+    }
 
     /// The reader is never slowed: a flood is gathered into a few emits, and
     /// dropping the sender flushes the tail before the thread ends.

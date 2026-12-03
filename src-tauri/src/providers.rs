@@ -2095,6 +2095,12 @@ pub fn set_active_workspace(root: Option<String>) {
     *ACTIVE_WORKSPACE.lock().unwrap() = next;
 }
 
+/// The currently-open workspace root, if a folder is open. Shell-spawning
+/// commands use this as the trust boundary for a renderer-supplied cwd.
+pub fn active_workspace() -> Option<std::path::PathBuf> {
+    ACTIVE_WORKSPACE.lock().unwrap().clone()
+}
+
 fn keyring_lookup(provider: &str) -> Option<String> {
     crate::secrets::get(KEYCHAIN_SERVICE, provider)
         .map(|v| v.trim().to_string())

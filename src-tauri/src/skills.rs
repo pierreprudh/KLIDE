@@ -310,23 +310,59 @@ fn first_of_each_name(skills: Vec<FileSystemSkill>) -> Vec<FileSystemSkill> {
         .collect()
 }
 
+/// argv for the `npx skills add` invocation. Kept separate so tests can pin
+/// the flags that keep arbitrary packages from running install scripts.
+fn skill_install_args(package: &str) -> Vec<String> {
+    vec![
+        "--yes".into(),
+        "skills".into(),
+        "add".into(),
+        package.into(),
+        "-g".into(), // global: ~/.claude/skills
+        "-y".into(), // non-interactive
+    ]
+}
+
 /// Install a skill from a GitHub-style package spec (e.g. `anthropics/skills`,
 /// `anthropics/skills/frontend-design`) into `~/.claude/skills/` via the
 /// `npx skills add` CLI. Returns the captured output so the UI can surface it.
 #[tauri::command]
-pub(crate) async fn install_skill(package: String) -> Result<SkillCommandResult, String> {
+pub(crate) async fn install_skill(
+    app: tauri::AppHandle,
+    package: String,
+) -> Result<SkillCommandResult, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
     let trimmed = package.trim().to_string();
     if trimmed.is_empty() {
         return Err("Package is required.".into());
     }
-    // No shell — we pass the package as a single argv entry.
+    // Installing a package runs its postinstall code, and the spec comes from
+    // the webview: require a native, Rust-side confirmation and disable npm
+    // lifecycle scripts unless the person approved running them.
+    let prompt = format!("Install the skill package\n\n{trimmed}\n\nfrom npm into the global skills folder?");
+    let dialog_app = app.clone();
+    let approved = crate::blocking::run(move || {
+        Ok(dialog_app
+            .dialog()
+            .message(prompt)
+            .title("Install Skill Package")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Install".into(),
+                "Cancel".into(),
+            ))
+            .blocking_show())
+    })
+    .await?;
+    if !approved {
+        return Err("Skill package install was not approved".into());
+    }
+    // No shell — we pass the package as a single argv entry. Lifecycle scripts
+    // of the fetched package are disabled: `skills add` only unpacks files.
     let output = TokioCommand::new("npx")
-        .arg("--yes")
-        .arg("skills")
-        .arg("add")
-        .arg(&trimmed)
-        .arg("-g") // global: ~/.claude/skills
-        .arg("-y") // non-interactive
+        .args(skill_install_args(&trimmed))
+        .env("npm_config_ignore_scripts", "true")
         .output()
         .await
         .map_err(|e| format!("Failed to run `npx skills add`: {e}"))?;
@@ -405,6 +441,14 @@ mod tests {
         assert_eq!(name, "my-folder");
         assert_eq!(desc, "");
         assert_eq!(instructions, "just a body");
+    }
+
+    #[test]
+    fn skill_install_passes_the_package_as_one_argv_entry() {
+        let args = skill_install_args("anthropics/skills; rm -rf ~");
+        assert_eq!(args[3], "anthropics/skills; rm -rf ~");
+        assert_eq!(args.len(), 6);
+        assert!(args.contains(&"-y".to_string()));
     }
 
     #[test]

@@ -490,10 +490,7 @@ pub fn run_dev(workspace: &str, command: &str) -> Result<(), String> {
     if !dir.is_dir() {
         return Err("The project folder is not available".into());
     }
-    let command = command.trim();
-    if command.is_empty() || command.len() > 300 || command.contains('\n') {
-        return Err("Not a dev command".into());
-    }
+    let command = validate_dev_command(command)?;
     stop_dev();
     let shell = std::env::var("SHELL")
         .ok()
@@ -614,8 +611,48 @@ pub async fn design_canvas_candidates() -> Result<Vec<String>, String> {
     crate::blocking::run(|| Ok(candidates())).await
 }
 
+/// Validate a renderer-supplied dev command. Kept separate from the command
+/// so the rule is testable without an `AppHandle`.
+fn validate_dev_command(command: &str) -> Result<&str, String> {
+    let command = command.trim();
+    if command.is_empty() || command.len() > 300 || command.contains('\n') {
+        return Err("Not a dev command".into());
+    }
+    Ok(command)
+}
+
 #[tauri::command]
-pub async fn design_dev_run(workspace: String, command: String) -> Result<(), String> {
+pub async fn design_dev_run(
+    app: tauri::AppHandle,
+    workspace: String,
+    command: String,
+) -> Result<(), String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+    let command = validate_dev_command(&command)?.to_string();
+    // The webview supplies the command string, so a compromised renderer could
+    // run anything. Require a native, Rust-side confirmation per invocation —
+    // the same approval path shape as agent run_command.
+    let prompt = format!(
+        "Run this dev command in\n{workspace}\n\nas a login shell?\n\n{command}"
+    );
+    let dialog_app = app.clone();
+    let approved = crate::blocking::run(move || {
+        Ok(dialog_app
+            .dialog()
+            .message(prompt)
+            .title("Run Dev Command")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Run".into(),
+                "Cancel".into(),
+            ))
+            .blocking_show())
+    })
+    .await?;
+    if !approved {
+        return Err("Dev command was not approved".into());
+    }
     crate::blocking::run(move || run_dev(&workspace, &command)).await
 }
 
@@ -636,6 +673,15 @@ pub async fn design_dev_stop() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dev_commands_are_validated_before_any_shell_runs() {
+        assert!(validate_dev_command("npm run dev").is_ok());
+        assert!(validate_dev_command("").is_err());
+        assert!(validate_dev_command("   ").is_err());
+        assert!(validate_dev_command(&"x".repeat(301)).is_err());
+        assert!(validate_dev_command("npm run dev\nrm -rf ~").is_err());
+    }
 
     #[test]
     fn only_loopback_servers_are_proxied() {
