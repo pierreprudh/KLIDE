@@ -10,14 +10,18 @@
 // waits on a check. A machine whose last check failed stays in the menu; picking
 // it raises a notification with the reason and a setup action instead of
 // choosing it. A remembered machine that turns out to be unreachable falls back
-// to This Mac on the stage, and switches back once it answers again. Picking a Remote machine puts the conversation on Claude Code —
-// the one CLI the first slice runs there.
+// to This Mac on the stage — visibly, with a way to wait for the machine instead
+// — and switches back once it answers again (`startStageFallback.ts`). Only a
+// new conversation falls back; one that started on a machine stays there.
+// Picking a Remote machine puts the conversation on Claude Code — the one CLI
+// the first slice runs there.
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MachineIcon, NewTaskIcon, ThisMacIcon } from "../icons";
 import { isRemoteProvider, machineLabel, machinesList, subscribeMachines, REMOTE_PROVIDER, type Machine } from "../ipc/machines";
 import { restoreStartStageMachine, setStartStageMachine, startStageMachine, subscribeStartStageMachine } from "../conversationMachines";
 import { lastKnownStatus, machineStatusCheck, machineStatusVersion, machineUnreachable, refreshMachineStatus, subscribeMachineStatus } from "../machineStatus";
 import { pushToast } from "../toast";
+import { createStageFallback } from "../startStageFallback";
 
 /** The menu value for this Mac (a Remote machine's value is its id). */
 export const THIS_MAC = "__this-mac__";
@@ -61,7 +65,9 @@ export function useWhereItRuns({
   const machine = useStartStageMachine();
   // The machine the stage fell back from while it can't be reached; null when
   // the stage shows what the person chose.
-  const [fallbackFrom, setFallbackFrom] = useState<string | null>(null);
+  const [fallback] = useState(createStageFallback);
+  useSyncExternalStore(fallback.subscribe, fallback.version, fallback.version);
+  const fallbackFrom = fallback.from();
   const [machines, setMachines] = useState<Machine[]>([]);
   const [loaded, setLoaded] = useState(false);
   useSyncExternalStore(subscribeMachineStatus, machineStatusVersion, machineStatusVersion);
@@ -76,17 +82,15 @@ export function useWhereItRuns({
 
   // Each project opens on the Machine it last started on. An agent that can't
   // run there (a local server, another CLI) becomes Claude Code.
-  const onOpenMachineSettingsRef = useRef(onOpenMachineSettings);
-  onOpenMachineSettingsRef.current = onOpenMachineSettings;
   const providerRef = useRef(provider);
   providerRef.current = provider;
   const onProviderChangeRef = useRef(onProviderChange);
   onProviderChangeRef.current = onProviderChange;
   useEffect(() => {
-    setFallbackFrom(null);
+    fallback.reset();
     restoreStartStageMachine(workspaceRoot);
     if (startStageMachine() && !isRemoteProvider(providerRef.current)) onProviderChangeRef.current(REMOTE_PROVIDER);
-  }, [workspaceRoot]);
+  }, [fallback, workspaceRoot]);
 
   // Choosing an agent the machine can't run is choosing this Mac — only a
   // *change* away from a runnable one counts, not a mismatch mid-restore.
@@ -111,21 +115,15 @@ export function useWhereItRuns({
 
   const chosen = machines.find((m) => m.id === machine);
 
-  // A chosen machine that can't be reached falls back to this Mac for now, and
+  // A chosen machine that can't be reached falls back to this Mac for now —
+  // once, with a notification and a way to wait for the machine instead — and
   // the stage keeps asking it: a slow answer or a short disconnection switches
   // back by itself as soon as the machine is ready again. The project still
   // remembers the machine throughout.
   const chosenUnreachable = !!chosen && machineUnreachable(machineStatusCheck(chosen.id, workspaceRoot));
   useEffect(() => {
-    if (!chosen || !chosenUnreachable) return;
-    setStartStageMachine(null);
-    setFallbackFrom(chosen.id);
-    pushToast(`${machineLabel(chosen)} can't be reached — using This Mac until it's back`, {
-      tone: "warn",
-      duration: 8000,
-      action: { label: "Set up machine", run: onOpenMachineSettingsRef.current },
-    });
-  }, [chosen, chosenUnreachable]);
+    if (chosen && chosenUnreachable) fallback.unreachable({ id: chosen.id, label: machineLabel(chosen) });
+  }, [fallback, chosen, chosenUnreachable]);
 
   useEffect(() => {
     if (!fallbackFrom) return;
@@ -147,27 +145,29 @@ export function useWhereItRuns({
     };
   }, [fallbackFrom, workspaceRoot]);
 
-  // Leaving a Remote agent, or the stage moving some other way, ends the wait.
+  // Leaving a Remote agent ends the fallback and any wait; the stage moving
+  // some other way only stops asking the machine it left.
   // Reads the store, not this render's `machine`: the fallback effect above may
   // have just cleared it in the same commit, and the stale id would undo it.
   useEffect(() => {
-    if (!isRemoteProvider(provider) || startStageMachine()) setFallbackFrom(null);
-  }, [provider, machine]);
+    if (!isRemoteProvider(provider)) fallback.reset();
+    else if (startStageMachine()) fallback.stopAsking();
+  }, [fallback, provider, machine]);
 
   // A machine removed while the stage waits for it is no longer worth asking.
   useEffect(() => {
-    if (loaded && fallbackFrom && !machines.some((m) => m.id === fallbackFrom)) setFallbackFrom(null);
-  }, [loaded, fallbackFrom, machines]);
+    if (loaded && fallbackFrom && !machines.some((m) => m.id === fallbackFrom)) fallback.reset();
+  }, [fallback, loaded, fallbackFrom, machines]);
 
-  const fallbackTarget = fallbackFrom ? machines.find((m) => m.id === fallbackFrom) : undefined;
-  const fallbackReady = !!fallbackTarget && !machine && lastKnownStatus(machineStatusCheck(fallbackTarget.id, workspaceRoot))?.ready === true
-    && machineStatusCheck(fallbackTarget.id, workspaceRoot)?.state === "done";
+  // A machine that answers ready: the one the stage fell back from comes back,
+  // and a wait for it ends. Only a finished check counts — "checking" is not
+  // an answer.
+  const answeredTarget = machines.find((m) => m.id === (fallbackFrom ?? machine));
+  const answeredCheck = answeredTarget ? machineStatusCheck(answeredTarget.id, workspaceRoot) : undefined;
+  const answeredReady = answeredCheck?.state === "done" && answeredCheck.status.ready;
   useEffect(() => {
-    if (!fallbackTarget || !fallbackReady) return;
-    setFallbackFrom(null);
-    setStartStageMachine(fallbackTarget.id);
-    pushToast(`${machineLabel(fallbackTarget)} is back`, { duration: 4000 });
-  }, [fallbackTarget, fallbackReady]);
+    if (answeredTarget && answeredReady) fallback.answered({ id: answeredTarget.id, label: machineLabel(answeredTarget) });
+  }, [fallback, answeredTarget, answeredReady]);
   const blockedReason = (m: Machine): { why: string } | null => {
     const check = machineStatusCheck(m.id, workspaceRoot);
     if (check?.state === "failed") return { why: check.error };
@@ -197,7 +197,7 @@ export function useWhereItRuns({
     selected: chosen ? chosen.id : THIS_MAC,
     onOpen: () => { for (const m of machines) refreshMachineStatus(m.id, workspaceRoot, { force: true }); },
     onSelect: (value) => {
-      setFallbackFrom(null);
+      fallback.reset();
       if (value === THIS_MAC || value === undefined) {
         setStartStageMachine(null, workspaceRoot);
         return;
