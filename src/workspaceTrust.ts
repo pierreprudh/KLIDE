@@ -4,7 +4,13 @@
 // owns the list.
 
 import { useCallback, useEffect, useState } from "react";
-import { trustWorkspaces, workspaceTrustStatus, type WorkspaceTrust } from "./ipc/workspaceTrust";
+import {
+  migrateWorkspaceTrust,
+  TRUST_DECLINED,
+  trustWorkspaces,
+  workspaceTrustStatus,
+  type WorkspaceTrust,
+} from "./ipc/workspaceTrust";
 import { createListenerScope, listen } from "./tauriEvents";
 import { dismissToast, notify } from "./toast";
 import { errMessage } from "./errors";
@@ -25,11 +31,12 @@ function readList(key: string): string[] {
 let migration: Promise<void> | null = null;
 
 /** On the first launch with trust, every folder already in recents (and every
- *  one the older consent approved) is trusted, once. Later folders start
- *  restricted. A failed grant is retried next launch. */
+ *  one the older consent approved) is trusted, once, without a prompt — Rust
+ *  only honours it while no trusted list exists. Later folders start
+ *  restricted. A failed migration is retried next launch. */
 export function migrateTrustOnce(
   recents: readonly string[],
-  grant: (roots: string[]) => Promise<void> = trustWorkspaces,
+  grant: (roots: string[]) => Promise<void> = migrateWorkspaceTrust,
 ): Promise<void> {
   if (migration) return migration;
   migration = (async () => {
@@ -40,7 +47,9 @@ export function migrateTrustOnce(
     }
     const roots = [...new Set([...recents, ...readList(LEGACY_KEY)])].filter((root) => root.startsWith("/"));
     try {
-      if (roots.length) await grant(roots);
+      // Called even with nothing to trust: Rust then writes an empty list,
+      // which closes the one-time door.
+      await grant(roots);
       localStorage.setItem(MIGRATED_KEY, "1");
     } catch {
       /* Not marked: tried again next launch. */
@@ -156,7 +165,11 @@ export function useRestrictedFolderToast(root: string | null, onTrusted?: (root:
         run: () => {
           trustFolder().then(
             () => notify("Folder trusted", { tone: "success" }),
-            (error: unknown) => notify(`Couldn't trust this folder: ${errMessage(error)}`, { tone: "error" }),
+            (error: unknown) => {
+              // Cancelling the confirmation is an answer, not a failure.
+              if (errMessage(error) === TRUST_DECLINED) return;
+              notify(`Couldn't trust this folder: ${errMessage(error)}`, { tone: "error" });
+            },
           );
         },
       },
