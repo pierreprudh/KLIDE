@@ -28,7 +28,11 @@ export function useElapsed(since?: number): string {
   const anchor = since ?? start;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 100);
+    // No re-render ticks while the tab is hidden — the elapsed label catches
+    // up on the next visible tick.
+    const t = setInterval(() => {
+      if (!document.hidden) setNow(Date.now());
+    }, 100);
     return () => clearInterval(t);
   }, []);
   return formatElapsed(now - anchor);

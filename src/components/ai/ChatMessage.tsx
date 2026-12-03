@@ -1503,7 +1503,10 @@ export function WorkingSince({ since }: { since?: number }) {
   const from = since ?? mountedAt;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    // Skip the re-render ticks while hidden; the clock catches up on refocus.
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setNow(Date.now());
+    }, 250);
     return () => window.clearInterval(timer);
   }, []);
   const seconds = Math.max(0, Math.floor((now - from) / 1000));

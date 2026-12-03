@@ -16,14 +16,20 @@ export async function listWorkspaceFiles(root: string): Promise<string[]> {
     } catch {
       return;
     }
+    const dirs: string[] = [];
     for (const e of entries) {
       if (out.length >= MAX) return;
       const childRel = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory) {
-        if (!WALK_IGNORE.has(e.name)) await walk(childRel, depth + 1);
+        if (!WALK_IGNORE.has(e.name)) dirs.push(childRel);
       } else {
         out.push(childRel);
       }
+    }
+    // Descend with bounded concurrency instead of one directory at a time.
+    const CONC = 8;
+    for (let i = 0; i < dirs.length && out.length < MAX; i += CONC) {
+      await Promise.all(dirs.slice(i, i + CONC).map((d) => walk(d, depth + 1)));
     }
   }
   await walk("", 0);
