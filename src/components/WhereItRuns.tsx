@@ -9,8 +9,8 @@
 // background when the start stage appears (`machineStatus.ts`), and nothing
 // waits on a check. A machine whose last check failed stays in the menu; picking
 // it raises a notification with the reason and a setup action instead of
-// choosing it. A remembered machine that turns out to be unreachable falls back
-// to This Mac on the stage, and switches back once it answers again. Picking a Remote machine puts the conversation on Claude Code —
+// choosing it. A remembered machine that turns out to be unreachable stays
+// chosen — the run goes there unless the person explicitly picks This Mac. Picking a Remote machine puts the conversation on Claude Code —
 // the one CLI the first slice runs there.
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MachineIcon, NewTaskIcon, ThisMacIcon } from "../icons";
@@ -111,21 +111,34 @@ export function useWhereItRuns({
 
   const chosen = machines.find((m) => m.id === machine);
 
-  // A chosen machine that can't be reached falls back to this Mac for now, and
-  // the stage keeps asking it: a slow answer or a short disconnection switches
-  // back by itself as soon as the machine is ready again. The project still
-  // remembers the machine throughout.
+  // A chosen machine that can't be reached is still where the run goes: a
+  // 10 s SSH blip must not silently move the person's prompts to This Mac.
+  // The stage keeps asking the machine, and only an explicit choice in the
+  // toast switches the run to This Mac.
   const chosenUnreachable = !!chosen && machineUnreachable(machineStatusCheck(chosen.id, workspaceRoot));
+  const toastedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!chosen || !chosenUnreachable) return;
-    setStartStageMachine(null);
+    if (!chosen || !chosenUnreachable) {
+      toastedFor.current = null;
+      return;
+    }
     setFallbackFrom(chosen.id);
-    pushToast(`${machineLabel(chosen)} can't be reached — using This Mac until it's back`, {
+    if (toastedFor.current === chosen.id) return;
+    toastedFor.current = chosen.id;
+    pushToast(`${machineLabel(chosen)} can't be reached — the run stays on it unless you choose otherwise`, {
       tone: "warn",
       duration: 8000,
-      action: { label: "Set up machine", run: onOpenMachineSettingsRef.current },
+      action: {
+        label: "Run on This Mac anyway",
+        run: () => {
+          toastedFor.current = null;
+          setStartStageMachine(null, workspaceRoot);
+          onOpenMachineSettingsRef.current();
+        },
+      },
     });
-  }, [chosen, chosenUnreachable]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosen?.id, chosenUnreachable, workspaceRoot]);
 
   useEffect(() => {
     if (!fallbackFrom) return;
