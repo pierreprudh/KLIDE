@@ -328,6 +328,7 @@ Klide/
     │   ├── model_capabilities.rs The one answer to what a model can do — window, tools, vision, reasoning levels, price class, maker; one order, one memo
     │   ├── pricing.rs            Hand-curated per-model list prices (the price class is the Provider's call)
     │   ├── accounts.rs           Snapshot/list/restore delegate CLI login credentials
+    │   ├── machine_github.rs     GitHub as klide-bot on a Remote machine — App key behind the secret wall, 1-hour tokens for the Run checkout's repo in each Run child's env, `klide github-token` (token + git credential helper); never merges (the main ruleset + GitHub's no-self-approval)
     │   ├── secrets.rs            Klide's own secrets (provider keys, connector sign-ins) — Keychain in release, `~/.klide/dev-secrets.json` (0600) in debug so rebuilds stop prompting
     │   ├── git/                  mod.rs: git shell-outs · cmd.rs: the one git launcher (fixed settings; restricted folders: hooks off, paused on a non-plain repo config) · github.rs: gh seam, PRs, avatars, pinned identity
     │   ├── skills.rs             Filesystem-skill loader (4 dirs, provenance) + install/uninstall

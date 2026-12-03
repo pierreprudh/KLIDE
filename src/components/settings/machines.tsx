@@ -9,6 +9,8 @@ import { MachineSetup } from "./MachineSetup";
 import { AddMachineDialog } from "../AddMachineDialog";
 import { MachineSshFields } from "./MachineSshFields";
 import { canConnectSshAddress } from "./machineSshAddress";
+import { GithubBotKey, MachineGithubBot } from "./MachineGithubBot";
+import { githubBotLine } from "./githubBotLine";
 import "./machines.css";
 
 type ConnectionKind = "cloud" | "self-hosted" | "tailscale";
@@ -41,6 +43,8 @@ function MachineDetails({ machine, workspaceRoot, onEdit, onRemove, disabled, in
     return () => { live = false; };
   }, [machine.id, machine.sshHost, checkout, workspaceRoot, revision]);
   const caption = error || (checking ? "Checking…" : status?.ready ? "Ready" : status?.caption ?? "Not checked");
+  // From the check, not the form's copy: a toggle re-checks and this follows.
+  const githubLine = !checking ? githubBotLine(status?.setup.githubBot, status?.setup.githubBotRepo) : null;
   function check() { setRevision((r) => r + 1); refreshMachineStatus(machine.id, workspaceRoot, { force: true }); }
   async function install(chooseFile = false): Promise<boolean> {
     setInstalling(true); setInstallError("");
@@ -55,7 +59,7 @@ function MachineDetails({ machine, workspaceRoot, onEdit, onRemove, disabled, in
   return <article className="klide-machine-entry">
     <div className="klide-machine-row">
       <span className="klide-machine-glyph"><MachineIcon size={20} /></span>
-      <div className="klide-machine-name"><h3>{machineLabel(machine)}</h3><code>{machine.sshHost}</code></div>
+      <div className="klide-machine-name"><h3>{machineLabel(machine)}</h3><code>{machine.sshHost}</code>{githubLine && <span>{githubLine}</span>}</div>
       <span className="klide-machine-state" data-tone={error ? "bad" : checking ? "quiet" : status?.ready ? "ok" : "warn"} role="status">{caption}</span>
       <div className="klide-machine-row-actions">
         <GhostButton disabled={disabled || installing} onClick={() => setSetupOpen((open) => !open)}>{setupOpen ? "Hide setup" : status?.ready ? "Manage" : "Continue setup"}</GhostButton>
@@ -66,7 +70,7 @@ function MachineDetails({ machine, workspaceRoot, onEdit, onRemove, disabled, in
       Delete {machineLabel(machine)} from Klide? This removes the saved connection. Files and tasks on the remote machine are kept.
       <div className="klide-machine-actions"><GhostButton disabled={disabled || installing} onClick={() => { void onRemove(); }}>Delete machine</GhostButton><GhostButton disabled={disabled} onClick={() => setConfirmRemove(false)}>Cancel</GhostButton></div>
     </div>}
-    {setupOpen && <><MachineSetup machine={machine} status={status} checking={checking || installing} workspaceRoot={workspaceRoot} onCheck={check} onInstall={() => install()} onProject={onProject} onConnection={onConnection} onClose={() => setSetupOpen(false)} /><div className="klide-machine-management-actions"><GhostButton disabled={disabled || installing} onClick={onEdit}>Edit machine</GhostButton><button type="button" className="klide-button klide-button-ghost" aria-expanded={detailsOpen} aria-controls={detailsId} onClick={() => setDetailsOpen((open) => !open)}>{detailsOpen ? "Hide advanced details" : "Advanced details"}</button></div></>}
+    {setupOpen && <><MachineSetup machine={machine} status={status} checking={checking || installing} workspaceRoot={workspaceRoot} onCheck={check} onInstall={() => install()} onProject={onProject} onConnection={onConnection} onClose={() => setSetupOpen(false)} /><MachineGithubBot machine={machine} status={status} workspaceRoot={workspaceRoot} disabled={disabled || installing || checking} onCheck={check} /><div className="klide-machine-management-actions"><GhostButton disabled={disabled || installing} onClick={onEdit}>Edit machine</GhostButton><button type="button" className="klide-button klide-button-ghost" aria-expanded={detailsOpen} aria-controls={detailsId} onClick={() => setDetailsOpen((open) => !open)}>{detailsOpen ? "Hide advanced details" : "Advanced details"}</button></div></>}
     {installError && <p className="klide-machine-message" role="alert">{installError}</p>}
     <div id={detailsId} hidden={!detailsOpen} className="klide-machine-details">
       <div className="klide-machine-details-body">
@@ -175,6 +179,10 @@ export function MachinesSection({ workspaceRoot }: { workspaceRoot: string | nul
       </div>
       {error && <div className="klide-machine-confirm" role="alert">{error} <GhostButton disabled={busy || editing !== undefined} onClick={() => setReload((value) => value + 1)}>Reload</GhostButton></div>}
       <p className="klide-machine-footnote">Select a machine in “Where it runs” before starting a conversation. Claude Code, Codex, OpenCode and Vibe use their logins on that machine. Kit uses the API keys authorized there.</p>
+    </SettingBlock>
+
+    <SettingBlock title="GitHub">
+      <GithubBotKey onChange={() => setReload((value) => value + 1)} />
     </SettingBlock>
 
     <SettingBlock title="Connect a machine">

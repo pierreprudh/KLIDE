@@ -209,6 +209,15 @@ emit({'type':'result','subtype':'success','result':'controlled task completed','
             assert "controlled remote result" in changes["diff"], changes
             assert not (checkout / "native-result.txt").exists()
             print("PASS: isolated worktree, active-upgrade refusal, completed-task recovery")
+            # run_result is emitted before the loop releases its handle, and the
+            # conversation stays busy until it does (run_host::admit). A slow
+            # runner can reach the follow-up inside that window: wait it out.
+            for _ in range(200):
+                if request({"type": "chat_status", "run_id": run_id})["status"] is None:
+                    break
+                time.sleep(.05)
+            else:
+                raise AssertionError("The settled remote task never released its conversation")
             followup = request({"type": "remote_start", "request": spec, "checkout": str(checkout)})
             assert followup["type"] == "chat_started", followup
             assert followup["from_seq"] == len(replay["events"]), followup

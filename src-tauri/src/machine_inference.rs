@@ -175,6 +175,8 @@ fn apply_sync(home: &Path, keys: &BTreeMap<String, String>) -> Result<Manifest, 
     for entry in std::fs::read_dir(&root).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let name = entry.file_name().to_string_lossy().into_owned();
+        // GitHub access has its own switch (`machine_github.rs`).
+        if name == crate::machine_github::DIR { continue; }
         if !keys.contains_key(&name) { std::fs::remove_dir_all(entry.path()).map_err(|e| format!("Could not remove the {name} key: {e}"))?; }
     }
     Ok(keys.iter().map(|(provider, key)| (provider.clone(), fingerprint(key.trim()))).collect())
@@ -293,8 +295,10 @@ mod tests {
         assert_eq!(pending(&changed, &manifest), ["deepseek", "openrouter"]);
         assert!(apply_sync(&home, &[("ollama".to_string(), "x".to_string())].into()).is_err());
         assert!(home.join(".klide/remote-api/deepseek").exists(), "a refused bundle changes nothing");
+        std::fs::create_dir_all(home.join(".klide/remote-api/github-app")).unwrap();
         assert!(apply_sync(&home, &BTreeMap::new()).unwrap().is_empty());
-        assert_eq!(std::fs::read_dir(home.join(".klide/remote-api")).unwrap().count(), 0);
+        let left: Vec<_> = std::fs::read_dir(home.join(".klide/remote-api")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["github-app"], "key sync leaves GitHub access to its own switch");
         std::fs::remove_dir_all(home).unwrap();
     }
     #[test]

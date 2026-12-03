@@ -161,3 +161,7 @@
 @media (max-width: 520px) {
   .klide-machines .klide-machine-checklist { height: auto; }
 }
+
+/* GitHub as klide-bot: the App id field (MachineGithubBot.tsx). */
+.klide-machine-github-app-id { display: grid; gap: 6px; font-size: 12px; color: var(--fg-subtle); }
+.klide-machine-github-app-id input { width: 180px; font-family: var(--font-mono); }

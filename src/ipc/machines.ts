@@ -13,6 +13,22 @@ export function machineKeySync(id: string, enabled: boolean): Promise<{ synced: 
   return invoke("machine_key_sync", { id, enabled });
 }
 
+/** GitHub as klide-bot — Rust `machine_github.rs`. The App key lives in this
+ *  Mac's Keychain; the renderer only learns whether one is stored. */
+export type GithubBotSettings = { hasKey: boolean; appId: number; defaultAppId: number };
+export function githubBotSettings(): Promise<GithubBotSettings> { return invoke("klide_bot_app_settings"); }
+/** Rust opens the native file dialog; `false` when the person cancels it. */
+export function githubBotChooseKey(): Promise<boolean> { return invoke("klide_bot_app_choose_key"); }
+export function githubBotSetAppId(appId: number): Promise<void> { return invoke("klide_bot_app_set_id", { appId }); }
+export function githubBotRemoveKey(): Promise<void> { return invoke("klide_bot_app_remove_key"); }
+/** What a machine says about GitHub access (Rust `BotStatus`). */
+export type GithubBotAnswer = { state: "off" | "ready" | "notInstalled" | "unverified" | "error"; repo?: string; detail?: string };
+/** "Opens PRs as klide-bot": on sends this Mac's App key to the machine and
+ *  verifies it against the workspace's repository; off removes it. */
+export function machineGithubBot(id: string, enabled: boolean, workspaceRoot: string | null): Promise<GithubBotAnswer> {
+  return invoke("machine_github_bot", { id, enabled, workspaceRoot });
+}
+
 export type Machine = {
   id: string;
   label?: string;
@@ -20,7 +36,11 @@ export type Machine = {
   checkouts?: Record<string, string>;
   /** Keeps a copy of this Mac's API keys; only `machineKeySync` changes it. */
   syncKeys?: boolean;
+  /** Opens PRs as klide-bot; only `machineGithubBot` changes it. */
+  githubBot?: boolean;
 };
+
+export type GithubBotState = "off" | "ready" | "notInstalled" | "keyMissing" | "macKeyMissing" | "unverified" | "unavailable" | "error" | "unknown";
 
 export type MachineFact = { label: string; value: string; tone: MachineFactTone; fix?: string };
 
@@ -51,6 +71,10 @@ export type MachineStatus = {
     credentials?: "ready" | "needsLogin" | "unknown";
     github?: "ready" | "needsLogin" | "missing" | "unknown";
     githubScope?: "repository" | "account";
+    /** GitHub as klide-bot (Rust `machines::github_bot_state`). */
+    githubBot?: GithubBotState;
+    /** The repository that was tried, `owner/name`. */
+    githubBotRepo?: string;
     project: "ready" | "missing" | "unknown" | "notSelected";
   };
 };

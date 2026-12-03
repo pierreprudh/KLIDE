@@ -233,8 +233,14 @@ pub async fn run_subscription_chat(
     });
     let on_chunk = &channel;
     super::native_permissions::validate(adapter.id(), native_permission_mode.as_deref())?;
-    let configure = |command| super::native_permissions::configure(command, adapter.id(), native_permission_mode.as_deref());
     let cwd = workspace_root.unwrap_or_else(|| ".".to_string());
+    let configure = |command| {
+        let mut command = super::native_permissions::configure(command, adapter.id(), native_permission_mode.as_deref())?;
+        // On a Remote machine with GitHub access on: klide-bot, for this CLI only.
+        let github = crate::machine_github::run_env(std::path::Path::new(&cwd), &|key| crate::machine_github::command_var(command.as_std(), true, key));
+        command.envs(github);
+        Ok::<_, String>(command)
+    };
     // The "default" sentinel means "no model picked" — hand the adapter an
     // empty model so it omits its model flag and the CLI uses its own default.
     let model = model.trim();
