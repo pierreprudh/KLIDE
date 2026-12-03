@@ -129,7 +129,10 @@ export function useWhereItRuns({
 
   useEffect(() => {
     if (!fallbackFrom) return;
-    const timer = setInterval(() => refreshMachineStatus(fallbackFrom, workspaceRoot, { force: true }), RETRY_MS);
+    // No forced SSH probe while the tab is hidden — nobody is watching.
+    const timer = setInterval(() => {
+      if (!document.hidden) refreshMachineStatus(fallbackFrom, workspaceRoot, { force: true });
+    }, RETRY_MS);
     return () => clearInterval(timer);
   }, [fallbackFrom, workspaceRoot]);
 
