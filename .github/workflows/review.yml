@@ -45,7 +45,6 @@ jobs:
       PR: ${{ github.event.pull_request.number || github.event.issue.number }}
       EVENT: ${{ github.event_name }}
       ACTION: ${{ github.event.action }}
-      BEFORE: ${{ github.event.before }}
       COMMENT: ${{ github.event.comment.body }}
       DEFAULT_MODEL: ${{ vars.REVIEW_MODEL }}
       MARKER: "<!-- klide-review -->"
@@ -62,6 +61,8 @@ jobs:
 
       - name: Decide
         id: decide
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
           pr=$(gh pr view "$PR" --repo "$REPO" --json headRefOid,files,labels)
@@ -73,6 +74,16 @@ jobs:
               -f description="$2" -f target_url="$GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID" >/dev/null
           }
           skip() { status success "$1"; echo "review=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          # klide-bot's approval of exactly this commit — what `main`'s ruleset
+          # asks for. Only the App approves (never the workflow token), and
+          # GitHub never lets it approve a PR it opened itself, so a Remote
+          # machine's PR (opened as klide-bot) still waits for a person.
+          approve() {
+            [ -n "$APP_TOKEN" ] || return 0
+            GH_TOKEN="$APP_TOKEN" gh api "repos/$REPO/pulls/$PR/reviews" \
+              -f event=APPROVE -f commit_id="$sha" -f body="$1" >/dev/null 2>&1 \
+              || echo "::notice::no approval (klide-bot's own PR, or the head moved)"
+          }
 
           if jq -e '.labels | map(.name) | index("review-override")' <<<"$pr" >/dev/null; then
             skip "Overridden by the review-override label"
@@ -84,18 +95,11 @@ jobs:
             [ -n "$asked" ] && model="$asked"
           else
             if jq -e '.files | length > 0 and all(.path | test("\\.md$|^docs/"))' <<<"$pr" >/dev/null; then
+              approve "Docs only — nothing to run."
               skip "Docs only"
             fi
-            # A push after a pass keeps the pass; only a failed review re-runs.
-            # A pass leaves no comment, so the pass is read from the review
-            # status on the commit before this push.
-            if [ "$ACTION" = synchronize ] && [ -n "$BEFORE" ]; then
-              prev=$(gh api "repos/$REPO/commits/$BEFORE/statuses" \
-                --jq '[.[] | select(.context == "review")][0] // {} | select(.state == "success" and (.description // "" | startswith("Passed"))) | "pass"' 2>/dev/null || true)
-              if [ "$prev" = pass ]; then
-                skip "Passed on an earlier commit; comment /review to re-run"
-              fi
-            fi
+            # Every push is reviewed: `main` requires an approval given after
+            # the last push, and a pass is that approval (below).
           fi
 
           # Inert until configured: no model, no status, nothing to require.
@@ -126,6 +130,7 @@ jobs:
           MODEL: ${{ steps.decide.outputs.model }}
           SHA: ${{ steps.decide.outputs.sha }}
           BOT_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
           BOT_LOGIN: ${{ steps.app.outputs.app-slug && format('{0}[bot]', steps.app.outputs.app-slug) || 'github-actions[bot]' }}
         run: |
           set -euo pipefail
@@ -167,6 +172,13 @@ jobs:
             GH_TOKEN="$BOT_TOKEN" gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@.review/comment.md >/dev/null
           elif [ "$verdict" != pass ]; then
             GH_TOKEN="$BOT_TOKEN" gh api "repos/$REPO/issues/$PR/comments" -F body=@.review/comment.md >/dev/null
+          fi
+
+          # A pass is klide-bot's approval of this exact commit (see Decide).
+          if [ "$verdict" = pass ] && [ -n "$APP_TOKEN" ]; then
+            GH_TOKEN="$APP_TOKEN" gh api "repos/$REPO/pulls/$PR/reviews" \
+              -f event=APPROVE -f commit_id="$SHA" -f body="Passed review ($MODEL)." >/dev/null 2>&1 \
+              || echo "::notice::no approval (klide-bot's own PR, or the head moved)"
           fi
 
           gh api "repos/$REPO/statuses/$SHA" -f state="$state" -f context=review \
