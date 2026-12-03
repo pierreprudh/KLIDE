@@ -2310,7 +2310,10 @@ async fn loop_body(
 
     let mut emit = |event: AgentEvent| -> Result<(), String> {
         let mut seq = sequence.lock().map_err(|_| "Transcript sequence unavailable")?;
-        append_event(&runs_dir, &id, *seq, &event)?;
+        // The append fsyncs; run it off the worker (handing this worker's
+        // other tasks away) so one slow disk stalls this run's stream, never
+        // the other runs sharing the worker pool.
+        off_the_worker(|| append_event(&runs_dir, &id, *seq, &event))?;
         // Broadcast before advancing seq so the global reattach stream carries
         // the same index the transcript just wrote. append-then-broadcast means
         // any seq a listener sees is already durable on disk.
