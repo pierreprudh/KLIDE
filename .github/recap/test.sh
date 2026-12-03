@@ -105,7 +105,8 @@ cat >"$T/bin/gh" <<'EOF'
 set -euo pipefail
 q="" method=GET input="" path="" args=("$@")
 if [ "$1" = pr ] && [ "$2" = view ]; then
-  [ -f "$F/pr-$3.json" ] || { echo "no PR $3" >&2; exit 1; }
+  [ "${FLAKY_PR:-}" = "$3" ] && { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
+  [ -f "$F/pr-$3.json" ] || { echo "GraphQL: Could not resolve to a PullRequest with the number of $3." >&2; exit 1; }
   cat "$F/pr-$3.json"; exit 0
 fi
 shift # api
@@ -142,7 +143,7 @@ check "row: failed review carries its fix and the gate fields" \
 
 bash "$LIB/recap.sh" refresh 900 2>"$T/err"
 check "stub is filled with one edit" '[ "$(grep -c "^PATCH 900" "$F/writes.log")" = 1 ]'
-check "an unreadable PR is left out with a warning" 'grep -q "PR #404 could not be read" "$T/err"'
+check "a PR that doesn't exist is left out with a warning" 'grep -q "PR #404 doesn.t exist" "$T/err"'
 title=$(jq -r .title "$F/issue-900.json")
 check "filled title" '[ "$title" = "Recap: Overnight — 4 PRs · 1 passed · 2 need fixes" ]'
 blk=$(jq -r .body "$F/issue-900.json" | rq -c -R -s 'include "recap"; recap_block | [.prs[] | [.number, .verdict, .state]]')
@@ -156,6 +157,10 @@ bash "$LIB/recap.sh" refresh 900 2>/dev/null
 check "a refresh with nothing new writes nothing" '[ ! -s "$F/writes.log" ]'
 
 status s713 success
+before=$(jq -c . "$F/issue-900.json")
+FLAKY_PR=712 bash "$LIB/recap.sh" refresh 900 2>"$T/err"
+check "a transient read failure leaves the recap untouched" \
+  '[ ! -s "$F/writes.log" ] && [ "$(jq -c . "$F/issue-900.json")" = "$before" ] && grep -q "left unchanged" "$T/err"'
 bash "$LIB/recap.sh" refresh-open 713 2>/dev/null
 check "refresh-open edits the recap that holds the PR" '[ "$(grep -c "^PATCH 900" "$F/writes.log")" = 1 ]'
 check "refresh-open never touches a recap someone else opened" '! grep -q "^PATCH 901" "$F/writes.log"'

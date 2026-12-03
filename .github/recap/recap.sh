@@ -55,12 +55,26 @@ row() {
                 draft: .isDraft, author: .author.login, reviewState: $state}' <<<"$pr"
 }
 
+# The rows of the PRs that exist. A PR GitHub says doesn't exist is left out
+# (a typo in a stub); any other failed read is counted in $GONE's sibling
+# file so callers can refuse to write from a partial read.
+GONE=$(mktemp); FAILED=$(mktemp); trap 'rm -f "$GONE" "$FAILED"' EXIT
 rows() {
-  local n
+  local n err
+  : >"$GONE"; : >"$FAILED"
   for n in "$@"; do
-    row "$n" || echo "::warning::recap: PR #$n could not be read; left out" >&2
+    if ! row "$n" 2>"$GONE.err"; then
+      err=$(cat "$GONE.err")
+      if grep -q "Could not resolve to a PullRequest" <<<"$err"; then
+        echo "::warning::recap: PR #$n doesn't exist; left out" >&2; echo "$n" >>"$GONE"
+      else
+        echo "::warning::recap: PR #$n could not be read: ${err:0:200}" >&2; echo "$n" >>"$FAILED"
+      fi
+    fi
   done | jq -s -c .
+  rm -f "$GONE.err"
 }
+unread() { wc -l <"$FAILED" | tr -d ' '; }
 
 # {job, createdAt, prs} of an issue that is a recap by the bot, else exit 1.
 issue_json() { ghr api "repos/$REPO/issues/$1"; }
@@ -81,6 +95,13 @@ refresh() {
   t=$(targets_of <<<"$json") || { echo "::notice::#$issue is not a recap by $BOT_LOGIN" >&2; return 0; }
   # shellcheck disable=SC2046 # numbers only (recap.jq emits tonumber)
   prs=$(rows $(jq -r '.prs[]' <<<"$t"))
+  # The machine block is the recap's only record of its PR list: never
+  # rewrite it from a partial read, or a transient API failure would drop a
+  # PR for good. Leave the recap as it is; the next refresh tries again.
+  if [ "$(unread)" != 0 ]; then
+    echo "::warning::recap #$issue: some PRs could not be read; left unchanged" >&2
+    return 0
+  fi
   new=$(jq -c --argjson prs "$prs" '{job, createdAt, prs: $prs}' <<<"$t" | render)
   # An edit sends no email; skip it entirely when nothing moved.
   if [ "$(jq -c '{title, body}' <<<"$json")" != "$(jq -c '{title, body}' <<<"$new")" ]; then
@@ -97,6 +118,10 @@ create() {
   local job="$1"; shift
   local prs now new
   prs=$(rows "$@")
+  if [ "$(unread)" != 0 ]; then
+    echo "::error::recap: some PRs could not be read; not opening a recap that would leave them out" >&2
+    return 1
+  fi
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   new=$(jq -n -c --arg job "$job" --arg now "$now" --argjson prs "$prs" -L "$LIB" \
     'include "recap"; {job: ($job | job_name), createdAt: $now, prs: $prs}' | render)
