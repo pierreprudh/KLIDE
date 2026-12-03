@@ -158,10 +158,15 @@ async fn stream_provider<S: StreamingProvider>(
     }
     let mut guard = RepetitionGuard::default();
     let mut looped = false;
+    // Scan offset: a line spanning many chunks must not be re-scanned from
+    // byte 0 on every chunk (that made the read O(n²) in the buffer).
+    let mut scanned = 0usize;
     'read: while let Some(bytes) = stream.chunk().await.map_err(|e| stream_error(provider.name(), STREAM_IDLE, &e))? {
         buf.extend_from_slice(&bytes);
-        while let Some(nl) = buf.iter().position(|b| *b == b'\n') {
+        while let Some(rel) = buf[scanned..].iter().position(|b| *b == b'\n') {
+            let nl = scanned + rel;
             let line_bytes: Vec<u8> = buf.drain(..=nl).collect();
+            scanned = 0;
             let line = String::from_utf8_lossy(&line_bytes);
             provider.parse_line(&line, &mut content, &mut thinking, &mut tools, &send)?;
             if guard.looping(&content, &thinking) {
@@ -169,6 +174,7 @@ async fn stream_provider<S: StreamingProvider>(
                 break 'read;
             }
         }
+        scanned = buf.len();
     }
     if looped {
         // Dropping the response closes the connection, which is what makes a
@@ -226,7 +232,11 @@ fn repetition_cut(text: &str) -> Option<usize> {
     const MAX_PERIOD: usize = 400;
     const MIN_RUN: usize = 2000;
     const MIN_REPEATS: usize = 10;
-    let s = text.as_bytes();
+    // A loop lives at the tail; analyzing only the last window keeps a long
+    // looping reply from costing O(period × len) per check over the whole text.
+    const TAIL_WINDOW: usize = 64 * 1024;
+    let base = text.len().saturating_sub(TAIL_WINDOW);
+    let s = &text.as_bytes()[base..];
     let len = s.len();
     for period in 1..=MAX_PERIOD {
         let need = MIN_RUN.max(period * MIN_REPEATS);
@@ -252,10 +262,10 @@ fn repetition_cut(text: &str) -> Option<usize> {
                 cut += nl + 1;
             }
         }
-        while !text.is_char_boundary(cut) {
+        while !text.is_char_boundary(base + cut) {
             cut += 1;
         }
-        return Some(cut);
+        return Some(base + cut);
     }
     None
 }
