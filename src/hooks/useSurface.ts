@@ -35,7 +35,7 @@ import { useCallback, useEffect, useState } from "react";
 
 /** The full-window views that sit over the base surface. This is the old
  *  `view` enum minus "workbench" (which is the absence of an overlay). */
-export type OverlayView = "runs" | "scheduled" | "settings" | "git-review";
+export type OverlayView = "runs" | "scheduled" | "night-shift" | "settings" | "git-review";
 
 /** What the main canvas is when no overlay covers it. `panels` means the
  *  anchored/free workbench — which of the two is the panel-layout store's
@@ -183,7 +183,7 @@ export function showsStatusBar(surface: Surface): boolean {
   return (
     surface.kind !== "focus" &&
     surface.kind !== "welcome" &&
-    !(surface.kind === "overlay" && (surface.view === "settings" || surface.view === "git-review" || surface.view === "runs" || surface.view === "scheduled"))
+    !(surface.kind === "overlay" && (surface.view === "settings" || surface.view === "git-review" || surface.view === "runs" || surface.view === "scheduled" || surface.view === "night-shift"))
   );
 }
 

@@ -1,0 +1,55 @@
+/* Mission Control › Night shift. Rides on scheduled.css (same page, header,
+   panes and list rows); only the two-column body and the PR rows are new. */
+.scheduled-body.night-shift-body { grid-template-columns: 260px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.night-shift-body .scheduled-list-row-top time { font-size: 10px; color: var(--fg-subtle); flex-shrink: 0; }
+
+.night-shift-action {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: transparent;
+  color: var(--fg);
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+}
+.night-shift-action:hover:enabled { background: var(--bg-hover); border-color: var(--border-strong); }
+.night-shift-action[data-primary] { color: var(--fg-strong); font-weight: 500; border-color: var(--border-strong); }
+
+.night-shift-confirm { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-subtle); }
+.night-shift-confirm > span { margin-right: 4px; }
+
+.night-shift-note { margin-top: 12px; font-size: 12px; line-height: 1.6; color: var(--fg-subtle); overflow-wrap: anywhere; }
+
+.night-shift-prs { list-style: none; margin: 18px 0 0; padding: 0; }
+.night-shift-pr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 14px 4px;
+}
+.night-shift-pr + .night-shift-pr { border-top: 1px solid var(--border); }
+.night-shift-pr-text { min-width: 0; display: grid; gap: 5px; }
+.night-shift-pr-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.night-shift-pr-title strong { font-size: 13px; font-weight: 500; color: var(--fg-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.night-shift-pr-title span { font-size: 11px; color: var(--fg-subtle); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.night-shift-pr-status { font-size: 12px; line-height: 1.5; color: var(--fg-subtle); overflow-wrap: anywhere; }
+.night-shift-pr-status[data-outcome="pass"] { color: var(--fg); }
+.night-shift-pr-status[data-outcome="merged"] { color: var(--success); }
+.night-shift-pr-error { font-size: 11px; line-height: 1.5; color: var(--danger); overflow-wrap: anywhere; }
+.night-shift-pr-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.night-shift-confirm-text { font-size: 12px; color: var(--fg-subtle); margin-right: 4px; }
+.night-shift-done { font-size: 12px; color: var(--fg-subtle); padding: 0 4px; }
+
+@container (max-width: 1000px) {
+  .scheduled-body.night-shift-body { grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+}
+@container (max-width: 760px) {
+  .scheduled-body.night-shift-body { grid-template-columns: 160px minmax(0, 1fr); }
+  .night-shift-pr { grid-template-columns: minmax(0, 1fr); }
+  .night-shift-pr-actions { justify-content: flex-start; }
+}

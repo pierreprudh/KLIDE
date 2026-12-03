@@ -407,3 +407,61 @@ export function githubCommitAvatars(
 ): Promise<Record<string, string>> {
   return invoke<Record<string, string>>("github_commit_avatars", { workspaceRoot, queries });
 }
+
+// ── Night shift recaps (src-tauri/src/git/recaps.rs) ─────────────────────────
+
+/** What GitHub says about one recap PR right now. */
+export type RecapLivePr = {
+  state: "open" | "merged" | "closed";
+  /** The `review` status on the head commit; "none" = not reviewed yet,
+   *  "error" = the reviewer gave no verdict. */
+  review: "pass" | "fail" | "pending" | "error" | "none";
+  reviewDescription: string;
+  headOid: string;
+  isDraft: boolean;
+  author: string;
+};
+
+export type RecapPr = {
+  number: number;
+  title: string;
+  url: string;
+  /** What the recap says (it can lag — `live` wins when present). */
+  verdict: "pass" | "fail" | "pending";
+  fix: string;
+  state: "open" | "merged" | "closed";
+  live: RecapLivePr | null;
+};
+
+export type Recap = {
+  /** The recap issue's number. */
+  number: number;
+  title: string;
+  url: string;
+  issueState: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+  job: string;
+  prs: RecapPr[];
+  /** Why the machine block could not be read; `prs` is empty then. */
+  error: string | null;
+};
+
+export type RecapList = { repo: string; recaps: Recap[]; liveError: string | null };
+
+/** klide-bot's recap issues for the project's repository, newest first, each
+ *  PR joined with its live state. */
+export function githubRecaps(workspaceRoot: string): Promise<RecapList> {
+  return invoke<RecapList>("github_recaps", { workspaceRoot });
+}
+
+/** Approve (as the pinned account) then squash-merge a passed klide-bot PR —
+ *  exactly the head commit that passed. Rust refuses anything else. */
+export function githubRecapMerge(workspaceRoot: string, number: number): Promise<{ approved: boolean; message: string }> {
+  return invoke("github_recap_merge", { workspaceRoot, number });
+}
+
+/** Comment `@klide-bot fix #pr` on the recap issue. Returns the comment URL. */
+export function githubRecapRequestFix(workspaceRoot: string, issue: number, pr: number): Promise<string> {
+  return invoke<string>("github_recap_request_fix", { workspaceRoot, issue, pr });
+}
