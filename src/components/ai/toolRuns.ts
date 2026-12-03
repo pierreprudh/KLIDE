@@ -1,3 +1,4 @@
+import { parsePlanMissionReceipt } from "./missionReports";
 // Consecutive tool work, folded into one row you can open.
 //
 // A delegate CLI writes one message per tool call, so a stretch of work that
@@ -253,8 +254,38 @@ export type RunFoldOptions = {
  * and holds no result — a lone thought before an answer — is not a run; the
  * thought draws its own line.
  */
+/** Once a proposal succeeds, its earlier planning retries belong to the
+ * work disclosure. Failed proposals with no recovery keep their error visible. */
+export function missionPlanningRows(msgs: Msg[], pairing: ToolResultPairing) {
+  const recovered = new Set<number>();
+  const hideThinking = new Set<number>();
+  let proposed = false;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const msg = msgs[i];
+    if (msg.role === "user") {
+      proposed = false;
+      continue;
+    }
+    if (msg.role !== "assistant" || !msg.toolCalls?.some(call => call.name === PLAN_MISSION_TOOL)) continue;
+    const attached = pairing.byCall.get(i);
+    const results = [...(attached?.values() ?? [])].map(index => ({ index, msg: msgs[index] }));
+    const proposal = results.find(({ msg }) =>
+      msg.role === "tool" && msg.toolName === PLAN_MISSION_TOOL && parsePlanMissionReceipt(msg.content));
+    if (proposal) {
+      proposed = true;
+      hideThinking.add(i);
+      const next = msgs[proposal.index + 1];
+      if (next?.role === "assistant" && !next.toolCalls?.length) hideThinking.add(proposal.index + 1);
+    } else if (proposed && msg.toolCalls.every(call => call.name === PLAN_MISSION_TOOL)) {
+      recovered.add(i);
+    }
+  }
+  return { recovered, hideThinking };
+}
+
 export function groupToolRuns(msgs: Msg[], pairing: ToolResultPairing = pairToolResults(msgs), opts: RunFoldOptions = {}): ToolRun[] {
   const runs: ToolRun[] = [];
+  const { recovered } = missionPlanningRows(msgs, pairing);
   let start = -1;
   const flush = (end: number) => {
     if (start < 0) return;
@@ -313,8 +344,8 @@ export function groupToolRuns(msgs: Msg[], pairing: ToolResultPairing = pairTool
     // folding it would repeat the names already drawn above the fold.
     const owner = pairing.claimed.get(i);
     const work = owner !== undefined
-      ? isToolWork(msgs[owner])
-      : isToolWork(msgs[i]) || isCompactionMarker(msgs[i]) || stillArriving(msgs[i], i, opts, start);
+      ? recovered.has(owner) || isToolWork(msgs[owner])
+      : recovered.has(i) || isToolWork(msgs[i]) || isCompactionMarker(msgs[i]) || stillArriving(msgs[i], i, opts, start);
     if (work) {
       if (start < 0) start = i;
       continue;

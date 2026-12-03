@@ -810,7 +810,7 @@ pub fn find_latest_run(env: &dyn Env, provider: &str, workspace_root: &str) -> O
 /// is cheap; only the requested page (offset..offset+limit) is parsed, so big
 /// histories stay fast and the UI can lazily page in older runs.
 pub fn list_runs(env: &dyn Env, limit: usize, offset: usize) -> Vec<AgentRun> {
-    list_runs_matching(env, limit, offset, None, None)
+    list_runs_matching(env, limit, offset, &[], None)
 }
 
 /// One page of recent runs constrained to a workspace. Unlike frontend
@@ -822,7 +822,17 @@ pub fn list_runs_for_workspace(
     offset: usize,
     workspace_root: &str,
 ) -> Vec<AgentRun> {
-    list_runs_matching(env, limit, offset, Some(workspace_root), None)
+    list_runs_in_workspaces(env, limit, offset, &[workspace_root])
+}
+
+/// Page one scoped ledger across the main checkout and recorded worktrees.
+pub(crate) fn list_runs_in_workspaces(
+    env: &dyn Env,
+    limit: usize,
+    offset: usize,
+    workspace_roots: &[&str],
+) -> Vec<AgentRun> {
+    list_runs_matching(env, limit, offset, workspace_roots, None)
 }
 
 /// Filter before limiting, so unrelated recent sessions cannot hide a match.
@@ -832,7 +842,7 @@ pub fn list_runs_filtered(
     workspace_root: Option<&str>,
     matches: &dyn Fn(&AgentRun) -> bool,
 ) -> Vec<AgentRun> {
-    list_runs_matching(env, limit, 0, workspace_root, Some(matches))
+    list_runs_matching(env, limit, 0, workspace_root.as_slice(), Some(matches))
 }
 
 /// What a conversation following a session it did not start learns each
@@ -982,24 +992,34 @@ fn list_runs_matching(
     env: &dyn Env,
     limit: usize,
     offset: usize,
-    workspace_root: Option<&str>,
+    workspace_roots: &[&str],
     matches: Option<&dyn Fn(&AgentRun) -> bool>,
 ) -> Vec<AgentRun> {
+    let roots: std::collections::HashSet<_> = workspace_roots.iter().map(|root| normalize_path(root)).collect();
     let stamps: Vec<u64> = ALL.iter().map(|d| d.parse_inputs_stamp(env)).collect();
     let mut candidates: Vec<(usize, RunCandidate)> = Vec::new();
     for (i, delegate) in ALL.iter().enumerate() {
         if !delegate.supports_session_import() {
             continue;
         }
-        let found = match workspace_root {
-            Some(root) => delegate.discover_runs_for_workspace(env, root),
-            None => delegate.discover_runs(env),
-        };
-        for c in found {
-            candidates.push((i, c));
+        if roots.is_empty() {
+            candidates.extend(delegate.discover_runs(env).into_iter().map(|candidate| (i, candidate)));
+        } else {
+            let mut seen = std::collections::HashSet::new();
+            for root in &roots {
+                for candidate in delegate.discover_runs_for_workspace(env, root) {
+                    if seen.insert(candidate.key.clone()) {
+                        candidates.push((i, candidate));
+                    }
+                }
+            }
         }
     }
-    candidates.sort_by_key(|(_, c)| std::cmp::Reverse(c.mtime_ms));
+    candidates.sort_by(|(adapter_a, a), (adapter_b, b)| {
+        b.mtime_ms.cmp(&a.mtime_ms)
+            .then_with(|| adapter_a.cmp(adapter_b))
+            .then_with(|| a.key.cmp(&b.key))
+    });
 
     let mut parsers: Vec<Option<Box<dyn RunParser>>> = ALL.iter().map(|_| None).collect();
     let mut runs: Vec<AgentRun> = Vec::new();
@@ -1020,14 +1040,12 @@ fn list_runs_matching(
         if run.klide_hosted || hosted_id(&run.id) || run.parent_id.as_ref().is_some_and(hosted_id) {
             continue;
         }
-        if let Some(root) = workspace_root {
-            if !run_matches_workspace(&run, root) {
-                misses += 1;
-                if misses >= MAX_WORKSPACE_MISSES {
-                    break;
-                }
-                continue;
+        if !roots.is_empty() && !run.cwd.as_deref().map(normalize_path).is_some_and(|cwd| roots.contains(&cwd)) {
+            misses += 1;
+            if misses >= MAX_WORKSPACE_MISSES {
+                break;
             }
+            continue;
         }
         if matches.is_some_and(|predicate| !predicate(&run)) {
             continue;
@@ -1542,6 +1560,17 @@ mod tests {
         assert_eq!(scoped[0].id, "c-scoped");
         assert_eq!(scoped[0].source, "claude-code");
         assert_eq!(scoped[0].cwd.as_deref(), workspace.to_str());
+
+        let attempt = format!("{}-worktrees/mission-attempt", workspace.display());
+        conn.execute(
+            "INSERT INTO session VALUES ('mission-worker', 'Mission OpenCode worker', ?1, NULL, 4000, 3000, NULL)",
+            [&attempt],
+        ).unwrap();
+        let scopes = [workspace.to_str().unwrap(), attempt.as_str(), attempt.as_str()];
+        let mission_scope = list_runs_in_workspaces(&env, 20, 0, &scopes);
+        assert!(mission_scope.iter().any(|run| run.id == "c-scoped"));
+        assert_eq!(mission_scope.iter().filter(|run| run.id == "mission-worker").count(), 1);
+        assert_eq!(mission_scope.len(), 2);
 
         let _ = std::fs::remove_dir_all(&home);
         let _ = std::fs::remove_dir_all(&workspace);

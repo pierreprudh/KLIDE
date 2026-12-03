@@ -3483,6 +3483,7 @@ async fn loop_body(
                 // assistant message is already in `messages` (pushed above),
                 // so a retry reads as: the model said done, the user replied
                 // with the failing check.
+                let mut goal_check_evidence = None;
                 if let Some(spec) = request.goal.as_ref() {
                     let check = match (request.workspace_root.as_deref(), goal_work_done) {
                         (Some(root), true) => {
@@ -3496,6 +3497,10 @@ async fn loop_body(
                         }
                         _ => None,
                     };
+                    goal_check_evidence = check.as_ref().map(|check| serde_json::json!({
+                        "command": check.command,
+                        "ok": check.ok,
+                    }));
                     if cancel.is_cancelled() {
                         finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
                         return Ok(());
@@ -3520,7 +3525,7 @@ async fn loop_body(
                                 })?;
                                 emit(AgentEvent::RunResult {
                                     run_id: id.clone(),
-                                    result: serde_json::json!({ "status": "error", "message": message }),
+                                    result: serde_json::json!({ "status": "error", "message": message, "goalCheck": goal_check_evidence }),
                                     ts: now_ms(),
                                 })?;
                                 emit(AgentEvent::RunError {
@@ -3549,7 +3554,10 @@ async fn loop_body(
                 }
                 emit(AgentEvent::RunResult {
                     run_id: id.clone(),
-                    result: serde_json::json!({ "status": "done" }),
+                    result: match goal_check_evidence {
+                        Some(check) => serde_json::json!({ "status": "done", "goalCheck": check }),
+                        None => serde_json::json!({ "status": "done" }),
+                    },
                     ts: now_ms(),
                 })?;
                 settle_run(
@@ -7737,6 +7745,11 @@ mod run_loop_tests {
             ]
         );
         assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::RunResult { .. })).count(), 1);
+        let validation = transcripts::summarize_validation(&events);
+        assert_eq!(validation.status, "passed");
+        assert!(validation.checks.iter().any(|check|
+            check.id == "goal-check" && check.status == "passed"
+                && check.evidence.as_deref() == Some("test -f ok.txt")));
         // The third call saw the failing check as the newest user turn.
         let seen = caller.seen_messages.lock().unwrap();
         let third_last = seen[2].last().unwrap();
@@ -7763,6 +7776,11 @@ mod run_loop_tests {
         let events = read_events(&runs_dir, "goal-exhausted").unwrap();
         assert!(events.iter().any(|event| matches!(event, AgentEvent::RunResult { result, .. }
             if result["status"] == "error" && result["message"].as_str().unwrap_or("").contains("Goal not reached"))));
+        let validation = transcripts::summarize_validation(&events);
+        assert_eq!(validation.status, "failed");
+        assert!(validation.checks.iter().any(|check|
+            check.id == "goal-check" && check.status == "failed"
+                && check.evidence.as_deref() == Some("false")));
     }
 
     #[tokio::test]

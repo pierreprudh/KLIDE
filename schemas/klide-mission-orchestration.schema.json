@@ -15,7 +15,8 @@
       "enum": [
         "list",
         "dispatch",
-        "inspect"
+        "inspect",
+        "add_task"
       ]
     },
     "missions": {

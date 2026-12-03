@@ -52,6 +52,14 @@ uses the same tool through native Harness calls or MCP:
 {"action":"dispatch","missionId":"release","taskId":"tests"}
 ```
 
+When the operator asks Kit to extend a running Mission, a top-level Work run
+can call `mission_orchestrate` with `action: "add_task"`, the Mission ID, an
+existing `routeTaskId`, and the new task. Klide reuses that task's approved
+provider and model and enables command and edit review on the added task.
+The supervisor picks up a ready task alongside the workers already running.
+Dependencies and local provider concurrency limits still apply. Repeat the
+same task ID and spec to recover a lost response.
+
 Keep the returned `runId`. Use `agent_send` for a follow-up to that Run; the
 existing receiving-operator review and safe-delivery rules still apply. Then
 inspect that exact attempt, optionally waiting for up to 120 seconds:
@@ -179,8 +187,8 @@ yet. A rejected attempt's worktree stays until the operator discards it.
 
 This interface connects the durable workflow; it does not yet reproduce the
 full isolated-worker workflow documented by
-[Superset](https://docs.superset.sh/orchestration): no parallel attempts within
-one Mission, and no setup script in attempt worktrees.
+[Superset](https://docs.superset.sh/orchestration): attempt worktrees do not
+yet run setup scripts.
 
 Delegate messages remain pull-based through `agent_wait`. Automatic wakeups,
 recoverable delivery acknowledgements, and automatic integration are unchanged.

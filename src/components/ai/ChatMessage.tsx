@@ -23,7 +23,7 @@ import type { ProviderId } from "../../agent/types";
 import { conversationMark } from "../../modelIdentity";
 import { AgentMark } from "../fileMarks";
 import { formatElapsed, useElapsed } from "./WorkingRow";
-import { MissionCard, parsePlanMissionReceipt } from "./MissionCard";
+import { MissionCard, MissionReportCard, parsePlanMissionReceipt } from "./MissionCard";
 import { liftLetteredChoices } from "./QuestionCard";
 
 import { MIN_STACKED_CALLS, PLAN_MISSION_TOOL, USER_QUESTION_TOOL, isSpeakingCall, dropVerdictMark, gradeAnswer, questionArgs, toolCallKey, toolRunLabel, withoutAnswerKey, type QuestionVerdict } from "./toolRuns";
@@ -1587,6 +1587,9 @@ type MessageBodyProps = MessageBodyOptions & {
 };
 
 function MessageBodyImpl({ m, active = false, workspaceRoot, results, onOpenRun, hideThinking, thinkingOverride, inRun, nested, questionVerdict, dropVerdict, responseCost }: MessageBodyProps): ReactElement {
+  if (m.role === "assistant" && m.missionReportId && !nested) {
+    return <MissionReportCard workspaceRoot={workspaceRoot} missionId={m.missionReportId} fallback={m.content} />;
+  }
   if (m.role === "system" && m.observer) {
     return <div style={{ margin: "12px 0 5px", fontSize: 12, color: "var(--fg-dim)" }}>Background observer finished</div>;
   }

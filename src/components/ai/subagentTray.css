@@ -201,3 +201,85 @@
   opacity: 0.5;
   cursor: default;
 }
+
+.klide-mission-review-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.klide-mission-review-icon {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-subtle);
+  cursor: pointer;
+}
+
+.klide-mission-review-icon[data-accept] {
+  color: var(--accent);
+}
+
+.klide-mission-review-icon:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.klide-mission-review-icon:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.klide-mission-review-disclosure {
+  --review-disclosure-duration: 320ms;
+  --review-disclosure-ease: cubic-bezier(0.25, 0.8, 0.25, 1);
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--review-disclosure-duration) var(--review-disclosure-ease);
+  overflow-anchor: none;
+}
+
+.klide-mission-review-disclosure[data-open="true"] {
+  --review-disclosure-duration: 440ms;
+  grid-template-rows: 1fr;
+}
+
+.klide-mission-review-disclosure > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.klide-mission-review-content {
+  margin: 2px 12px 8px 58px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+  color: var(--fg-subtle);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  transition: opacity var(--review-disclosure-duration) var(--review-disclosure-ease);
+}
+
+.klide-mission-review-disclosure[data-open="true"] .klide-mission-review-content {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .klide-mission-review-disclosure,
+  .klide-mission-review-content,
+  .klide-mission-review-icon > svg {
+    transition: none !important;
+  }
+}
+
+.klide-mission-worker-transcript {
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 3px 4px 3px 0;
+}

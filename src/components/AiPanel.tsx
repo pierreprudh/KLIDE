@@ -158,7 +158,7 @@ import { CompletionCard } from "./ai/CompletionCard";
 import { VisualIsland } from "./ai/VisualIsland";
 import { visualBlocksOf } from "./markdown";
 import { completionDocuments, latestReviewCompletion, type RunCompletion } from "../agent/completion";
-import { groupToolRuns, pairToolResults, questionVerdicts, toolRunLabel, turnsAfterQuestions } from "./ai/toolRuns";
+import { groupToolRuns, missionPlanningRows, pairToolResults, questionVerdicts, toolRunLabel, turnsAfterQuestions } from "./ai/toolRuns";
 import { runFailurePresentation } from "./ai/runFailurePresentation";
 import { historyBefore, withCarriedHistory } from "./ai/carriedHistory";
 import { responseCosts } from "./ai/responseCost";
@@ -175,7 +175,7 @@ import {
   unavailableModelFallback,
 } from "./ai/modelSelection";
 import { modificationAcceptanceMode } from "./ai/panelHost";
-import { ModelPicker, modelLabel } from "./ai/ModelPicker";
+import { ModelPicker } from "./ai/ModelPicker";
 import { inboxSenders, coordinationPeersOf, parseDeliveryReason, peerName, useCoordinationInbox, usePeerIndex } from "./ai/coordinationPeers";
 import { AgentActivity } from "./ai/AgentActivity";
 import { reviewEnvelope } from "../agent/coordination";
@@ -244,7 +244,6 @@ import {
   canCompactConversation,
   computeContextBudget,
   contextTone as contextToneFor,
-  conversationCost,
   lastCompactionIndex,
   COMPACT_OFFER_RATIO,
   conversationTokens,
@@ -1573,6 +1572,7 @@ export function AiPanel({
     // A reply to an answered question keeps its thought out of view too: one
     // fold at the top of the turn, none between the question and the verdict.
     for (const i of turnsAfterQuestions(msgs, toolPairing)) answers.add(i);
+    for (const i of missionPlanningRows(msgs, toolPairing).hideThinking) answers.add(i);
     return { inRun, answers, verdicts: questionVerdicts(msgs, toolPairing) };
   }, [toolRuns, msgs, toolPairing]);
   const [openToolRuns, setOpenToolRuns] = useState<Set<number>>(() => new Set());
@@ -2418,7 +2418,6 @@ This user request requires workspace inspection. Before answering, you MUST call
   const contextRatio = budget.ratio;
   const contextTone = contextToneFor(contextRatio);
   const contextBreakdownRows = budget.breakdown;
-  const conversationCostUsd = useMemo(() => conversationCost(msgs), [msgs]);
   // Rows above the newest compaction marker draw dimmed. One scan per message
   // list, not two per row per render.
   const compactionMarkerIdx = useMemo(() => lastCompactionIndex(msgs), [msgs]);
@@ -4959,7 +4958,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                 // Same 22px box either way, so bodies stay column-aligned with
                 // the tool rows below them.
                 <div aria-hidden="true" data-observer-logo={i} style={{ flexShrink: 0, width: 22, height: 22, marginTop: 1, display: "grid", placeItems: "center" }}>
-                  {mark ? mark.node : <KlideMark size={20} />}
+                  {m.role === "assistant" && m.missionReportId ? null : mark ? mark.node : <KlideMark size={20} />}
                 </div>
               ) : (
                 <div aria-hidden="true" style={{ flexShrink: 0, width: 22 }} />
@@ -5396,7 +5395,7 @@ This user request requires workspace inspection. Before answering, you MUST call
             conversation: a fan-out of explorers is what the answer is waiting
             on, and as cards it pushed the answer off the screen. Keyed by
             them so a new turn's tray opens fresh. */}
-        {missionReceipt && <MissionWorkerTray key={missionReceipt.missionId} workspaceRoot={workspaceRoot} missionId={missionReceipt.missionId} onOpenRun={onOpenRunInMissionControl} />}
+        {missionReceipt && <MissionWorkerTray key={missionReceipt.missionId} workspaceRoot={workspaceRoot} missionId={missionReceipt.missionId} />}
         {turnSubagentRows.length > 0 && (
           <SubagentTray key={turnSubagentRows[0].id} subagents={turnSubagentRows} />
         )}
@@ -5609,14 +5608,6 @@ This user request requires workspace inspection. Before answering, you MUST call
               ) : null}
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: width < 360 ? 1 : 2, flex: "1 1 auto", minWidth: 0 }}>
-              {!isLocalProvider && conversationCostUsd > 0 && width >= 380 && (
-                <span
-                  title={`This conversation has cost about $${conversationCostUsd.toFixed(conversationCostUsd < 1 ? 4 : 2)} (${modelLabel(model)} list price)`}
-                  style={{ height: 20, display: "inline-flex", alignItems: "center", gap: 5, padding: "0 4px", color: "var(--fg-subtle)", fontSize: 10.5, fontFamily: "var(--font-mono)", fontWeight: 500, whiteSpace: "nowrap" }}
-                >
-                  {conversationCostUsd < 0.01 ? "<$0.01" : `$${conversationCostUsd.toFixed(conversationCostUsd < 1 ? 3 : 2)}`}
-                </span>
-              )}
               {/* Auto has nothing to pick: the model is Rust's to choose, and
                   the turn's meta line names it once the run starts. */}
               {!isAutoProvider(provider) && (

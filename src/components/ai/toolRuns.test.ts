@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Msg } from "./types";
-import { groupToolRuns, isObservedSubagent, pairToolResults, toolRunLabel, turnsAfterQuestions, questionVerdicts, dropVerdictMark, gradeAnswer, withoutAnswerKey, PLAN_MISSION_TOOL, USER_QUESTION_TOOL } from "./toolRuns";
+import { groupToolRuns, missionPlanningRows, isObservedSubagent, pairToolResults, toolRunLabel, turnsAfterQuestions, questionVerdicts, dropVerdictMark, gradeAnswer, withoutAnswerKey, PLAN_MISSION_TOOL, USER_QUESTION_TOOL } from "./toolRuns";
 
 const call = (name: string): Msg => ({
   role: "assistant",
@@ -139,6 +139,17 @@ describe("groupToolRuns", () => {
 
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ start: 1, end: 9, calls: 4 });
+  });
+
+  it("folds a recovered Mission retry while leaving the proposal card visible", () => {
+    const failed = { ...result(PLAN_MISSION_TOOL), content: "Duplicate Mission task ID" };
+    const planned = { ...result(PLAN_MISSION_TOOL), content: JSON.stringify({ action: "plan", missionId: "csv" }) };
+    const reply: Msg = { role: "assistant", content: "Ready for approval." };
+    const msgs = [asks("Plan CSV export"), call(PLAN_MISSION_TOOL), failed, call(PLAN_MISSION_TOOL), planned, reply];
+    const pairing = pairToolResults(msgs);
+    expect(groupToolRuns(msgs, pairing).map(({ start, end }) => [start, end])).toEqual([[1, 3]]);
+    expect([...missionPlanningRows(msgs, pairing).hideThinking]).toEqual([3, 5]);
+    expect(groupToolRuns(msgs.slice(0, 3))).toEqual([]);
   });
 
   it("ends a run at a question — asking the operator is not machinery", () => {
