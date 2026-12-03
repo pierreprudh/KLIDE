@@ -22,14 +22,29 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(total / 60)}m ${(total % 60).toFixed(1)}s`;
 }
 
-/** Ticks ten times a second while mounted; `since` defaults to mount time. */
+/** Ticks ten times a second while mounted and the page is visible; a hidden
+ *  page skips the re-renders and the label catches up on return. `since`
+ *  defaults to mount time. */
 export function useElapsed(since?: number): string {
   const [start] = useState(() => since ?? Date.now());
   const anchor = since ?? start;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(t);
+    // No re-render ticks while the tab is hidden. macOS WebKit can call a
+    // visible window hidden (main.tsx), so showing or focusing the window
+    // catches the label up at once instead of leaving it frozen.
+    const tick = () => setNow(Date.now());
+    const t = setInterval(() => {
+      if (!document.hidden) tick();
+    }, 100);
+    const onVisibility = () => { if (!document.hidden) tick(); };
+    window.addEventListener("focus", tick);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", tick);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
   return formatElapsed(now - anchor);
 }
