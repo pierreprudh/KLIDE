@@ -120,7 +120,7 @@ fn artifact(cache: &Path, target: crate::remote_platform::HostTarget) -> Result<
     let cache = cache.join(asset);
     let source = env!("KLIDE_HOST_SOURCE");
     if source.len() != 40 || !source.bytes().all(|c| c.is_ascii_hexdigit()) {
-        return Err("This development build has no published remote helper. Choose a matching downloaded binary in Advanced.".into());
+        return Err("This development build has no published remote helper. In Advanced details, choose the klide binary built for this revision (for example from its CI run).".into());
     }
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(180))
@@ -281,38 +281,100 @@ fn install_script(staged: &str, os: crate::remote_platform::HostOs) -> String {
     }
 }
 
+/// The person's own binary, from Advanced → "Choose downloaded host binary…".
+/// The path comes from a native file dialog opened here, never from the
+/// renderer, so the webview cannot name a file to send (`~/.ssh/id_*`). The
+/// bytes are read once, checked, and staged as a private copy, so scp sends
+/// exactly the bytes that were checked. A development build or a CI artifact
+/// has no published checksum, so what this verifies is identity: a native
+/// executable for the machine's OS that carries this revision's host source.
+/// The staged helper re-checks the full package/protocol/source identity
+/// (`ptyd install --expected`) before it replaces anything.
+fn stage_chosen_binary(cache: &Path, target: crate::remote_platform::HostTarget, chosen: &Path) -> Result<PathBuf, String> {
+    use std::io::{Read, Write};
+    const LIMIT: u64 = 128 * 1024 * 1024;
+    let file = std::fs::File::open(chosen).map_err(|e| format!("The chosen binary is not readable: {e}"))?;
+    if !file.metadata().map_err(|e| e.to_string())?.is_file() {
+        return Err("Choose the extracted native klide binary".into());
+    }
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > LIMIT {
+        return Err("The chosen file is larger than a Klide host binary".into());
+    }
+    check_chosen_binary(&bytes, target.os, env!("KLIDE_HOST_SOURCE"))?;
+    std::fs::create_dir_all(cache).map_err(|e| e.to_string())?;
+    let staged = cache.join(format!("chosen-{}-{}", std::process::id(), crate::pty_host::now_ms()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut copy = options.open(&staged).map_err(|e| e.to_string())?;
+    let written = copy.write_all(&bytes).and_then(|_| copy.sync_all());
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&staged);
+        return Err(e.to_string());
+    }
+    Ok(staged)
+}
+
+/// A native executable for `os` that embeds this revision's host source.
+fn check_chosen_binary(bytes: &[u8], os: crate::remote_platform::HostOs, source: &str) -> Result<(), String> {
+    use crate::remote_platform::HostOs;
+    let native = match os {
+        HostOs::Linux => bytes.starts_with(b"\x7fELF"),
+        HostOs::Windows => bytes.starts_with(b"MZ"),
+        HostOs::Macos => [b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"].iter().any(|magic| bytes.starts_with(*magic)),
+    };
+    if !native {
+        let name = match os { HostOs::Linux => "Linux", HostOs::Macos => "macOS", HostOs::Windows => "Windows" };
+        return Err(format!("The chosen file is not a native {name} executable. Choose the extracted klide binary for that machine."));
+    }
+    if source.is_empty() || !bytes.windows(source.len()).any(|window| window == source.as_bytes()) {
+        return Err(format!("The chosen binary was not built from this app revision (host source {}). Choose the helper built for this version of Klide.", &source[..source.len().min(7)]));
+    }
+    Ok(())
+}
+
+/// `choose_binary` opens the native file dialog here; `Ok(false)` means the
+/// person cancelled it. Otherwise this revision's published helper is used.
 #[tauri::command]
 pub async fn machine_install_host(
     app: tauri::AppHandle,
     id: String,
-    binary_path: Option<String>,
-) -> Result<(), String> {
+    choose_binary: bool,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
     let cache = cache_dir(&app)?;
     crate::blocking::run(move || {
         let machine = crate::machines::get(&id).ok_or("Machine is no longer configured")?;
         crate::machines::validate_machine(&machine)?;
+        let chosen = if choose_binary {
+            let Some(file) = app.dialog().file().set_title("Choose the matching native Klide host binary").blocking_pick_file() else { return Ok(false) };
+            Some(file.into_path().map_err(|e| e.to_string())?)
+        } else { None };
         let target = detect_target(&machine.ssh_host)?;
-        let binary = match binary_path {
-            Some(path) => PathBuf::from(path),
-            None => artifact(&cache, target)?,
+        let (binary, staged_copy) = match chosen {
+            Some(path) => { let staged = stage_chosen_binary(&cache, target, &path)?; (staged.clone(), Some(staged)) }
+            None => (artifact(&cache, target)?, None),
         };
-        let metadata = std::fs::metadata(&binary).map_err(|e| e.to_string())?;
-        if !metadata.is_file() {
-            return Err("Choose the extracted native klide binary".into());
-        }
-        let extension = if target.os == crate::remote_platform::HostOs::Windows { ".exe" } else { "" };
-        let relative = format!(".klide/bin/klide-stage-{}-{}{extension}", std::process::id(), crate::pty_host::now_ms());
-        let staged = format!("~/{relative}");
-        let mkdir = if target.os == crate::remote_platform::HostOs::Windows {
-            target.os.command("$ErrorActionPreference='Stop'; New-Item -ItemType Directory -Force -Path (Join-Path $HOME '.klide/bin') | Out-Null")
-        } else { "umask 077; mkdir -p \"$HOME/.klide/bin\"".into() };
-        ssh(&machine.ssh_host, &mkdir)?;
-        // SFTP copies bytes without a PowerShell text pipeline. Keep the
-        // destination relative to the OpenSSH user's home on every platform.
-        let host = scp_host(&machine.ssh_host);
-        run(Command::new("scp").args(crate::machines::SSH_OPTS).args(["-o", "StrictHostKeyChecking=yes", "--"]).arg(&binary).arg(format!("{host}:{relative}")))?;
-        ssh(&machine.ssh_host, &install_script(&staged, target.os))?;
-        Ok(())
+        let result = (|| {
+            let extension = if target.os == crate::remote_platform::HostOs::Windows { ".exe" } else { "" };
+            let relative = format!(".klide/bin/klide-stage-{}-{}{extension}", std::process::id(), crate::pty_host::now_ms());
+            let staged = format!("~/{relative}");
+            let mkdir = if target.os == crate::remote_platform::HostOs::Windows {
+                target.os.command("$ErrorActionPreference='Stop'; New-Item -ItemType Directory -Force -Path (Join-Path $HOME '.klide/bin') | Out-Null")
+            } else { "umask 077; mkdir -p \"$HOME/.klide/bin\"".into() };
+            ssh(&machine.ssh_host, &mkdir)?;
+            // SFTP copies bytes without a PowerShell text pipeline. Keep the
+            // destination relative to the OpenSSH user's home on every platform.
+            let host = scp_host(&machine.ssh_host);
+            run(Command::new("scp").args(crate::machines::SSH_OPTS).args(["-o", "StrictHostKeyChecking=yes", "--"]).arg(&binary).arg(format!("{host}:{relative}")))?;
+            ssh(&machine.ssh_host, &install_script(&staged, target.os))?;
+            Ok(true)
+        })();
+        if let Some(copy) = staged_copy { let _ = std::fs::remove_file(copy); }
+        result
     })
     .await
 }
@@ -403,6 +465,54 @@ pub fn install_main(destination: &Path, data_dir: &Path, expected: &str) -> i32 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chosen_binary_must_be_a_native_executable_of_this_host_source() {
+        use crate::remote_platform::HostOs;
+        let source = "0123456789abcdef0123456789abcdef01234567";
+        let helper = [b"\x7fELF".as_slice(), b"...", source.as_bytes(), b"..."].concat();
+        assert!(check_chosen_binary(&helper, HostOs::Linux, source).is_ok());
+        // A private key or any other readable file is not an executable.
+        let key = b"-----BEGIN OPENSSH PRIVATE KEY-----\n".to_vec();
+        assert!(check_chosen_binary(&key, HostOs::Linux, source).unwrap_err().contains("not a native Linux executable"));
+        // The right format for another OS is refused.
+        assert!(check_chosen_binary(&helper, HostOs::Windows, source).is_err());
+        // A Klide helper from another revision is refused.
+        let other = [b"\x7fELF".as_slice(), b"0000000000000000000000000000000000000000"].concat();
+        assert!(check_chosen_binary(&other, HostOs::Linux, source).unwrap_err().contains("not built from this app revision"));
+        let mac = [b"\xcf\xfa\xed\xfe".as_slice(), source.as_bytes()].concat();
+        assert!(check_chosen_binary(&mac, HostOs::Macos, source).is_ok());
+    }
+
+    /// A real executable built from this crate passes the check meant for it.
+    #[test]
+    fn this_build_passes_its_own_identity_check() {
+        use crate::remote_platform::HostOs;
+        let os = if cfg!(target_os = "macos") { HostOs::Macos } else if cfg!(windows) { HostOs::Windows } else { HostOs::Linux };
+        let bytes = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        check_chosen_binary(&bytes, os, env!("KLIDE_HOST_SOURCE")).unwrap();
+    }
+
+    #[test]
+    fn a_chosen_binary_is_staged_as_a_private_copy_of_the_checked_bytes() {
+        let root = std::env::temp_dir().join(format!("klide-chosen-{}-{}", std::process::id(), crate::pty_host::now_ms()));
+        std::fs::create_dir_all(&root).unwrap();
+        let target = crate::remote_platform::HostTarget {
+            os: crate::remote_platform::HostOs::Linux,
+            arch: crate::remote_platform::HostArch::X86_64,
+        };
+        let chosen = root.join("klide");
+        let bytes = [b"\x7fELF".as_slice(), env!("KLIDE_HOST_SOURCE").as_bytes()].concat();
+        std::fs::write(&chosen, &bytes).unwrap();
+        let cache = root.join("cache");
+        let staged = stage_chosen_binary(&cache, target, &chosen).unwrap();
+        assert!(staged.starts_with(&cache));
+        assert_eq!(std::fs::read(&staged).unwrap(), bytes);
+        std::fs::write(&chosen, b"not a binary").unwrap();
+        assert!(stage_chosen_binary(&cache, target, &chosen).is_err());
+        assert!(stage_chosen_binary(&cache, target, &root).is_err());
+        std::fs::remove_dir_all(&root).ok();
+    }
     #[cfg(unix)]
     #[test]
     fn local_mac_helper_requires_matching_platform_architecture_and_identity() {

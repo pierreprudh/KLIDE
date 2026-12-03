@@ -42,7 +42,9 @@ in `CONTEXT.md`.
    (`scripts/remote-host/source-paths`), so a frontend or docs change reuses
    the last published helper.
    No GitHub CLI is needed on the Mac for helper installation. Advanced setup accepts a matching
-   downloaded binary. The helper checks the exact package/protocol/source
+   downloaded binary, picked in a native file dialog that Rust opens (the
+   webview never supplies the path); Klide sends it only when it is a native
+   executable for that machine's OS carrying this revision's host source. The helper checks the exact package/protocol/source
    signature and refuses to replace a host with active work. Once installed,
    a helper is reused across desktop rebuilds with the same package version
    and wire protocol; a different source commit alone does not require an update.
@@ -485,7 +487,9 @@ its SHA-256 and installs it over SSH. The Mac needs no GitHub CLI or login.
 The Linux workflow publishes source-specific `host-<source>` prerelease assets
 only after the remote replay and installer smoke tests pass, and skips the
 build when that source already has all four helpers published. Development builds
-without published assets can choose an extracted matching binary under Details.
+without published assets can choose an extracted matching binary under Details
+(for example the helper from that revision's CI run); the file is picked in a
+native dialog and checked for this revision's host source before it is copied.
 “Prepare setup files on this Mac” downloads to the Mac cache without contacting
 the remote machine. It does not report the machine as ready.
 

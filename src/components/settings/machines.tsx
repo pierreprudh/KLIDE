@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { machineCheck, machineInstallHost, machineLabel, machineRemove, machineSave, machinesList, subscribeMachines, type Machine, type MachineStatus, type MachineConnectionMethod } from "../../ipc/machines";
-import { open } from "@tauri-apps/plugin-dialog";
 import { errMessage } from "../../errors";
 import { refreshMachineStatus } from "../../machineStatus";
 import { GhostButton, SettingBlock } from "./controls";
@@ -46,9 +45,7 @@ function MachineDetails({ machine, workspaceRoot, onEdit, onRemove, disabled, in
   async function install(chooseFile = false): Promise<boolean> {
     setInstalling(true); setInstallError("");
     try {
-      const selected = chooseFile ? await open({ title: "Choose the matching native Klide host binary", multiple: false, directory: false }) : undefined;
-      if (chooseFile && typeof selected !== "string") return false;
-      await machineInstallHost(machine.id, typeof selected === "string" ? selected : undefined);
+      if (!await machineInstallHost(machine.id, { chooseBinary: chooseFile })) return false;
       setRevision((r) => r + 1);
       refreshMachineStatus(machine.id, workspaceRoot, { force: true });
       return true;
