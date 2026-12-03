@@ -30,6 +30,7 @@ import {
 import type { LibrarySection } from "./components/LibraryModal";
 import { useMemoryReviewCount } from "./hooks/useMemoryReviewCount";
 import { useFailedScheduleCount } from "./hooks/useFailedScheduleCount";
+import { useNightShiftNotice } from "./hooks/useNightShiftNotice";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { EditorArea, type EditorEmptyAction } from "./components/lazySurfaces";
@@ -163,6 +164,7 @@ import "./styles/tokens.css";
 
 const MissionControl = lazy(() => import("./components/MissionControl").then((m) => ({ default: m.MissionControl })));
 const Scheduled = lazy(() => import("./components/Scheduled").then(m => ({ default: m.Scheduled })));
+const NightShift = lazy(() => import("./components/NightShift").then(m => ({ default: m.NightShift })));
 const FocusMode = lazy(() => import("./components/FocusMode").then((m) => ({ default: m.FocusMode })));
 const GitReview = lazy(() => import("./components/GitReview").then((m) => ({ default: m.GitReview })));
 const LibraryModal = lazy(() => import("./components/LibraryModal").then((m) => ({ default: m.LibraryModal })));
@@ -363,6 +365,9 @@ function App() {
   const memoryReviewCount = useMemoryReviewCount(workspaceRoot);
   const failedSchedules = useFailedScheduleCount();
   const scheduledNote = failedSchedules > 0 ? `${failedSchedules} failed` : undefined;
+  // klide-bot's night shift: one morning toast per recap, and its open work
+  // on the Night shift tab.
+  const nightShiftNote = useNightShiftNotice(workspaceRoot, () => openOverlay("night-shift"));
   const [worktreesVisible, setWorktreesVisible] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // Bumped when the AI panel writes a new memory entry, so the modal
@@ -1284,9 +1289,9 @@ function App() {
       id: "runs",
       label: "Mission Control",
       icon: <MissionIcon size={15} />,
-      // Scheduled is Mission Control's second view, so either keeps the row lit.
-      active: activityState.runs || overlay === "scheduled",
-      note: scheduledNote,
+      // Scheduled and Night shift are Mission Control's other views, so any keeps the row lit.
+      active: activityState.runs || overlay === "scheduled" || overlay === "night-shift",
+      note: scheduledNote ?? nightShiftNote,
       onClick: () => togglePanel("runs"),
     },
     {
@@ -1344,9 +1349,9 @@ function App() {
       id: "runs",
       label: "Mission Control",
       icon: <MissionIcon size={15} />,
-      // Scheduled is Mission Control's second view, so either keeps the row lit.
-      active: activityState.runs || overlay === "scheduled",
-      note: scheduledNote,
+      // Scheduled and Night shift are Mission Control's other views, so any keeps the row lit.
+      active: activityState.runs || overlay === "scheduled" || overlay === "night-shift",
+      note: scheduledNote ?? nightShiftNote,
       onClick: () => openOverlay("runs"),
     },
     {
@@ -3456,6 +3461,7 @@ function App() {
     { id: "terminal-focus", label: "Terminal: Open in Focus", action: () => { setFocusTerminalOpen(true); setTerminalVisible(false); enterFocusHome(); setPaletteOpen(false); } },
     { id: "runs", label: "View: Mission Control", action: () => { openOverlay("runs"); setPaletteOpen(false); } },
     { id: "scheduled", label: "View: Scheduled", action: () => { openOverlay("scheduled"); setPaletteOpen(false); } },
+    { id: "night-shift", label: "View: Night shift (klide-bot)", action: () => { openOverlay("night-shift"); setPaletteOpen(false); } },
     { id: "library", label: "View: Library", action: () => { setLibrarySection("memory"); setPaletteOpen(false); } },
     { id: "library-memory", label: "Library: Memory", action: () => { setLibrarySection("memory"); setPaletteOpen(false); } },
     { id: "library-skills", label: "Library: Skills", action: () => { setLibrarySection("skills"); setPaletteOpen(false); } },
@@ -3764,7 +3770,13 @@ function App() {
               <Suspense fallback={null}>
                 <Scheduled workspaceRoot={workspaceRoot} defaultProvider={focusShownProvider} defaultModel={focusShownModel} initialSelectedId={scheduledSelection?.id} selectionVersion={scheduledSelection?.version}
                   harnessSettings={harnessSettings} onOpenRun={runId => void resumeKlideRun(runId)}
-                  onShowRuns={() => openOverlay("runs")} scheduledNote={scheduledNote} />
+                  onShowRuns={() => openOverlay("runs")} scheduledNote={scheduledNote}
+                  onShowNightShift={() => openOverlay("night-shift")} nightShiftNote={nightShiftNote} />
+              </Suspense>
+            ) : overlay === "night-shift" ? (
+              <Suspense fallback={null}>
+                <NightShift workspaceRoot={workspaceRoot} onShowRuns={() => openOverlay("runs")} onShowScheduled={() => openOverlay("scheduled")}
+                  scheduledNote={scheduledNote} nightShiftNote={nightShiftNote} />
               </Suspense>
             ) : overlay === "runs" ? (
               <Suspense fallback={<MissionControlSkeleton />}>
@@ -3785,6 +3797,8 @@ function App() {
                   summarizingFromRunId={summarizingFromRun}
                   onShowScheduled={() => openOverlay("scheduled")}
                   scheduledNote={scheduledNote}
+                  onShowNightShift={() => openOverlay("night-shift")}
+                  nightShiftNote={nightShiftNote}
                 />
               </Suspense>
             ) : activeGrid ? (

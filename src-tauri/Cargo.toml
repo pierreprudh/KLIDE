@@ -35,6 +35,9 @@ shell-words = "1.1.1"
 base64 = "0.22"
 getrandom = "0.3"
 sha2 = "0.10"
+# RS256 for the klide-bot GitHub App's JWT (machine_github.rs). Already in the
+# tree under rustls-webpki, so promoting it adds no new crate or C toolchain.
+ring = "0.17"
 reqwest = { version = "0.13.3", features = ["json", "blocking"] }
 tauri-plugin-dialog = "2.7.1"
 # `klide://` links (deep_link.rs). Rust-only: no JS half, so no capability.

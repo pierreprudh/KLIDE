@@ -2424,6 +2424,7 @@ dependencies = [
  "pdf-extract",
  "portable-pty",
  "reqwest",
+ "ring",
  "rquickjs",
  "rusqlite",
  "serde",

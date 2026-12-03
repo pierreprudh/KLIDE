@@ -21,22 +21,37 @@ bring back to this Mac (#679, #681). Plan: `docs/MACHINE_SWAP.md`.
 - [ ] **GitHub access for the VPS that can open PRs but never merge.** Pierre
   wants an overnight run to push branches and open PRs by itself. Decided
   2026-12-03: as **klide-bot** (the App), the way hosted agents do it, not a
-  machine account. Done: the `main` ruleset (PR + 1 approval, no force-push or
-  deletion, admin bypass only) and `scripts/machine-github/` — the machine keeps
-  the App key (0600) and mints 1-hour tokens narrowed to this repo, contents +
-  pull requests write; git and gh use them; commits read as klide-bot[bot].
-  Left: run `setup.sh` on klide-vps with a VPS-only App key, prove push + PR
-  work and merge is refused. Later (scaling): more repos per installation,
-  a token broker instead of a key on each machine, then a Settings row in
-  Klide's machine setup instead of the script.
+  machine account. Plan and limits: `docs/REMOTE_MACHINES.md` › GitHub as
+  klide-bot.
+  - [x] The `main` ruleset (PR + 1 approval after the last push, no
+    force-push or deletion, admin bypass only); a passing review is
+    klide-bot's approval, which GitHub never gives a PR klide-bot opened.
+  - [x] Slice 1 — the host mints per Run, no global config
+    (`machine_github.rs`): `klide github-token` (token / git credential
+    helper), the key behind the secret wall, 1-hour tokens narrowed to the
+    Run's checkout repository, `GH_TOKEN` + helper + klide-bot identity in each
+    Run command's and Delegate CLI turn's own env, a host-refreshed token cache
+    and a `gh` shim for runs longer than a token. Replaces
+    `scripts/machine-github/` (removed).
+  - [x] Slice 2 — Settings → Machines: the App key from a native dialog into
+    the Keychain, editable App id, per-machine "Opens PRs as klide-bot" over
+    the key-sync path, one quiet line on the machine row from a real mint.
+  - [ ] Live proof on klide-vps: turn it on, a Run pushes a branch and opens a
+    PR, `gh pr merge` is refused. Clean the #707 script's global git helper and
+    `~/.local/bin/gh` wrapper there first.
+  - [ ] Slice 3 — one-click App creation via GitHub's manifest flow.
+  - [ ] Slice 4 — check, and offer, `main` protection on a repository before
+    the switch is turned on.
+  - [ ] Later: a token broker instead of a key on each machine; a `gh` that
+    survives a process holding `GH_TOKEN` past the hour.
 - [ ] **Night shift on GitHub** (docs/SOFTWARE_FACTORY.md › Night shift).
   Built 2026-12-03: the `night-shift` skill (one branch + PR per finding, a
   stub recap issue at the end), `recap.yml` filling and refreshing recaps from
   GitHub per the recap contract, `@klide-bot merge passed | merge #n… | fix #n`
-  for the owner. Left: create the `klide-recap` label and the
-  `KLIDE_MERGE_TOKEN` secret; give the machine token `issues: write` (PR #710);
-  then one real night — stub filled, a merge, a fix that re-reviews. Next: the
-  in-app recap panel reads the same contract.
+  for the owner, and the in-app Night shift tab (#711). The `klide-recap` label
+  exists and the machine token has `issues: write` (#710). Left: the
+  `KLIDE_MERGE_TOKEN` secret, then one real night — stub filled, a merge, a fix
+  that re-reviews.
 - [ ] Machine setup checks git's author identity on the host. klide-vps had
   none, so Vibe set a repo-local "Mistral Vibe" to commit.
 - [ ] Publish each host platform as soon as its own checks pass

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A Remote machine opens PRs as klide-bot.** Settings › Machines › GitHub keeps the klide-bot App key in the Keychain; a machine with **Opens PRs as klide-bot** on holds it behind its secret wall and gives each Run one-hour tokens for its checkout's repository only — git pushes, `gh pr create`, commits as klide-bot[bot]. It can't merge: `main` needs an approval, and GitHub never lets klide-bot approve its own pull request. `klide github-token` replaces the `scripts/machine-github/` reference.
+
 ## 0.7.2 (2026-11-25) — klide run, Connectors everywhere, native permissions
 
 - **`klide run` — Klide's own agent as a one-shot CLI.** `klide run --model openrouter/deepseek/deepseek-v4.1-flash "what does ci_watch.rs do?"` runs the Harness from any terminal, script or Remote machine with no window: Plan by default, `--work` to edit, `--allow-commands` before any command runs, text or JSON out, Ctrl-C stops, exit codes say what happened. Every approval card a person would answer is refused. Keys come from the Provider's environment variable or, on macOS, the Keychain.

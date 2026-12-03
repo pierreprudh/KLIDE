@@ -15,6 +15,15 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("run") {
         klide_lib::cli_run_main();
     }
+    // `klide github-token [get]` — a klide-bot installation token for this
+    // checkout's repository, or git's credential helper on a Remote machine
+    // with GitHub access on (machine_github.rs). No window, no runtime.
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.first().map(String::as_str) == Some("github-token") {
+            std::process::exit(klide_lib::machine_github::cli_main(&args[1..]));
+        }
+    }
     // `klide mcp coordination` serves the embedded MCP server over stdio for a
     // Delegate CLI Klide launched (mcp_server.rs). Same binary as the GUI and
     // the ptyd daemon below. Every platform: an MCP child has no PTY.
@@ -50,6 +59,12 @@ fn main() {
                 println!("{}", serde_json::to_string(&klide_lib::machine_inference::manifest()).unwrap_or_default());
                 return;
             }
+            if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("github-app") {
+                std::process::exit(klide_lib::machine_github::sync_main());
+            }
+            if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("github-status") {
+                std::process::exit(klide_lib::machine_github::status_main(&args[2..]));
+            }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("sync-keys") {
                 std::process::exit(klide_lib::machine_inference::sync_main());
             }
@@ -70,7 +85,7 @@ fn main() {
                 return;
             }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("capabilities") {
-                println!("{} {} {} {} {}", klide_lib::machine_inference::CAPABILITY, klide_lib::machine_inference::API_CAPABILITY, klide_lib::machine_inference::SYNC_CAPABILITY, klide_lib::machine_inference::VIBE_CAPABILITY, klide_lib::machine_credentials::CAPABILITY);
+                println!("{} {} {} {} {} {}", klide_lib::machine_inference::CAPABILITY, klide_lib::machine_inference::API_CAPABILITY, klide_lib::machine_inference::SYNC_CAPABILITY, klide_lib::machine_inference::VIBE_CAPABILITY, klide_lib::machine_credentials::CAPABILITY, klide_lib::machine_github::CAPABILITY);
                 return;
             }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("version") {

@@ -38,6 +38,7 @@ mod custom_cli;
 mod machines;
 pub mod machine_credentials;
 pub mod machine_inference;
+pub mod machine_github;
 pub mod secret_wall;
 mod custom_providers;
 mod self_hosted_probe;
@@ -1406,6 +1407,11 @@ pub fn run() {
             custom_cli_list,
             machines::machines_list,
             machine_inference::machine_key_sync,
+            machine_github::klide_bot_app_settings,
+            machine_github::klide_bot_app_choose_key,
+            machine_github::klide_bot_app_set_id,
+            machine_github::klide_bot_app_remove_key,
+            machine_github::machine_github_bot,
             machines::machine_save,
             machines::machine_remove,
             machines::machine_check,
@@ -1536,6 +1542,9 @@ pub fn run() {
             git::github::github_accounts,
             git::github::github_set_account,
             git::github::github_commit_avatars,
+            git::recaps::github_recaps,
+            git::recaps::github_recap_merge,
+            git::recaps::github_recap_request_fix,
             git::git_checkout_branch,
             git::git_fetch,
             git::git_pull,
@@ -1726,6 +1735,7 @@ mod blocking_door_tests {
         ("pty.rs", include_str!("pty.rs")),
         ("machine_setup.rs", include_str!("machine_setup.rs")),
         ("machine_inference.rs", include_str!("machine_inference.rs")),
+        ("machine_github.rs", include_str!("machine_github.rs")),
         ("machine_discovery.rs", include_str!("machine_discovery.rs")),
         ("machine_install.rs", include_str!("machine_install.rs")),
         ("local_servers.rs", include_str!("local_servers.rs")),

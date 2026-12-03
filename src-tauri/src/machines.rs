@@ -69,6 +69,10 @@ pub struct Machine {
     /// what the store says, so a stale form can never switch it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sync_keys: bool,
+    /// The machine holds the klide-bot App key and its Runs work on GitHub as
+    /// klide-bot (`machine_github.rs`). Only `machine_github_bot` changes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub github_bot: bool,
 }
 
 impl Machine {
@@ -159,8 +163,8 @@ pub async fn machine_save(machine: Machine, creating: bool) -> Result<Vec<Machin
             let mut machine = machine;
             match (existing, creating) {
                 (Some(_), true) => return Err("A machine with this ID already exists".into()),
-                (Some(index), false) => { machine.sync_keys = store.machines[index].sync_keys; store.machines[index] = machine }
-                (None, true) => { machine.sync_keys = false; store.machines.push(machine) }
+                (Some(index), false) => { machine.sync_keys = store.machines[index].sync_keys; machine.github_bot = store.machines[index].github_bot; store.machines[index] = machine }
+                (None, true) => { machine.sync_keys = false; machine.github_bot = false; store.machines.push(machine) }
                 (None, false) => return Err("Machine was removed; reload Settings before saving".into()),
             }
             Ok(())
@@ -178,6 +182,15 @@ pub(crate) fn set_sync_keys(id: &str, enabled: bool) -> Result<(), String> {
     }).map(|_| ())
 }
 
+/// Flip "Opens PRs as klide-bot" in the store — that field only.
+pub(crate) fn set_github_bot(id: &str, enabled: bool) -> Result<(), String> {
+    let path = store_path().ok_or("Home directory unavailable")?;
+    update_store(&path, |store| {
+        store.machines.iter_mut().find(|m| m.id == id).ok_or("Machine was removed")?.github_bot = enabled;
+        Ok(())
+    }).map(|_| ())
+}
+
 #[tauri::command]
 pub async fn machine_remove(id: String) -> Result<Vec<Machine>, String> {
     crate::blocking::run(move || {
@@ -186,6 +199,10 @@ pub async fn machine_remove(id: String) -> Result<Vec<Machine>, String> {
         if let Some(machine) = get(&id).filter(|m| m.sync_keys) {
             crate::machine_inference::revoke(&machine.ssh_host)
                 .map_err(|e| format!("Could not remove the API keys on {} ({e}). Connect to it and remove it again, or turn off key sync first.", machine.label()))?;
+        }
+        if let Some(machine) = get(&id).filter(|m| m.github_bot) {
+            crate::machine_github::revoke(&machine.ssh_host)
+                .map_err(|e| format!("Could not remove the klide-bot key on {} ({e}). Connect to it and remove it again, or turn off “Opens PRs as klide-bot” first.", machine.label()))?;
         }
         let path = store_path().ok_or("Home directory unavailable")?;
         update_store(&path, |store| {
@@ -315,6 +332,14 @@ pub struct SetupFacts {
     pub credentials: String,
     pub github: String,
     pub github_scope: String,
+    /// GitHub as klide-bot (`machine_github.rs`): `off`, `ready`,
+    /// `notInstalled`, `keyMissing` (switch on, no key there), `macKeyMissing`,
+    /// `unverified` (no GitHub project to try), `unavailable` (host too old or
+    /// not Linux), `error`, `unknown`.
+    pub github_bot: String,
+    /// The repository that was tried, `owner/name`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub github_bot_repo: Option<String>,
     pub project: String,
 }
 
@@ -384,6 +409,7 @@ fn parse_probe(out: &str) -> BTreeMap<String, String> {
 /// checkout to look at; without one, only the machine itself is checked.
 pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
     let checkout = workspace_root.map(|root| machine.remote_checkout(root));
+    let bot_repo = workspace_root.filter(|_| machine.github_bot).and_then(crate::machine_github::workspace_repo);
     let started = Instant::now();
 
     let mut status = MachineStatus {
@@ -395,7 +421,7 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         facts: Vec::new(),
         target: None,
         checkout: checkout.clone(),
-        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
+        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
     };
     // Re-validate at the point of use: the store is plain JSON, and a host
     // starting with `-` would be read as an ssh option (e.g. ProxyCommand).
@@ -411,6 +437,7 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
             windows_probe(checkout.as_deref()).trim_end_matches("; exit 0").to_string()
         } else { probe_script(checkout.as_deref()) };
         if let Some(root) = workspace_root { body.push_str(&crate::machine_repository::access_probe(root, target.os)); }
+        if machine.github_bot && target.os != crate::remote_platform::HostOs::Windows { body.push_str(&crate::machine_github::status_probe(bot_repo.as_ref())); }
         let script = if target.os == crate::remote_platform::HostOs::Windows { crate::remote_platform::powershell(&format!("{body}; exit 0")) } else { body };
         crate::machine_install::ssh(&machine.ssh_host, &script)
     });
@@ -521,6 +548,9 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         Some(account) => status.facts.push(fact("GitHub", format!("gh · {account}"), "ok", None)),
         None => status.facts.push(fact("GitHub", got("ghVersion").map(|version| format!("{version} · not signed in")).unwrap_or_else(|| "GitHub CLI not installed".into()), "quiet", Some(format!("ssh -t {} 'gh auth login && gh auth setup-git'", machine.ssh_host)))),
     } }
+    if machine.github_bot {
+        github_bot_fact(&mut status, machine, got("githubBot"), got("hostApi"), bot_repo.as_ref());
+    }
     if let Some(path) = checkout.as_deref() {
         if got("checkout") == Some("yes") {
             let branch = got("branch").unwrap_or("detached");
@@ -543,6 +573,52 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         capitalize(&problems.join(" · "))
     };
     status
+}
+
+/// "Opens PRs as klide-bot": read the machine's answer, push this Mac's key
+/// when the machine holds another (or none) — this check writes, as key sync's
+/// does — and say it in one quiet line.
+fn github_bot_fact(status: &mut MachineStatus, machine: &Machine, probe: Option<&str>, capabilities: Option<&str>, repo: Option<&crate::machine_github::Repo>) {
+    use crate::machine_github::BotStatus;
+    let capable = capabilities.is_some_and(|v| v.split_whitespace().any(|c| c == crate::machine_github::CAPABILITY));
+    let mac = crate::machine_github::mac_app();
+    let mut answer: Option<BotStatus> = probe.and_then(|v| serde_json::from_str(v).ok());
+    let stale = answer.as_ref().map(|a| a.fingerprint.clone()) != Some(mac.as_ref().map(|m| m.fingerprint()));
+    if capable && mac.is_some() && stale && status.setup.wall == "ready" {
+        match crate::machine_github::push_if_still_on(&machine.id, repo) {
+            Ok(Some(pushed)) => answer = Some(pushed),
+            Ok(None) => {}
+            Err(error) => status.facts.push(fact("GitHub as klide-bot", error, "warn", None)),
+        }
+    }
+    status.setup.github_bot_repo = answer.as_ref().and_then(|a| a.repo.clone()).or_else(|| repo.map(|r| r.slug()));
+    status.setup.github_bot = github_bot_state(capable, status.target.map(|t| t.os), mac.is_some(), answer.as_ref()).into();
+    let repo = status.setup.github_bot_repo.clone().unwrap_or_else(|| "this repository".into());
+    let (value, tone) = match status.setup.github_bot.as_str() {
+        "ready" => ("Opens PRs as klide-bot".to_string(), "ok"),
+        "unverified" => ("Opens PRs as klide-bot · open a GitHub project to verify".into(), "quiet"),
+        "notInstalled" => (format!("klide-bot isn't installed on {repo}"), "warn"),
+        "keyMissing" => ("Key missing on the machine".into(), "warn"),
+        "macKeyMissing" => ("Add the klide-bot key on this Mac".into(), "warn"),
+        "unavailable" => ("Update the Run host (Linux machines only)".into(), "warn"),
+        "error" => (answer.and_then(|a| a.detail).unwrap_or_else(|| "klide-bot couldn't sign in".into()), "warn"),
+        _ => ("Not checked".into(), "quiet"),
+    };
+    status.facts.push(fact("GitHub as klide-bot", value, tone, None));
+}
+
+/// The state word for "Opens PRs as klide-bot", from what the check learned.
+fn github_bot_state(capable: bool, os: Option<crate::remote_platform::HostOs>, mac_key: bool, answer: Option<&crate::machine_github::BotStatus>) -> &'static str {
+    if !capable || os.is_some_and(|os| os != crate::remote_platform::HostOs::Linux) { return "unavailable"; }
+    if !mac_key { return "macKeyMissing"; }
+    match answer.map(|a| a.state.as_str()) {
+        Some("ready") => "ready",
+        Some("notInstalled") => "notInstalled",
+        Some("unverified") => "unverified",
+        Some("off") => "keyMissing",
+        Some(_) => "error",
+        None => "unknown",
+    }
 }
 
 fn elapsed_ms(d: Duration) -> u128 {
@@ -637,7 +713,7 @@ mod tests {
             label: None,
             ssh_host: "klide-box".into(),
             checkouts: BTreeMap::from([("/Users/me/src/app".into(), "/srv/app".into())]),
-            inference: None, sync_keys: false,
+            inference: None, sync_keys: false, github_bot: false,
         }
     }
 
@@ -654,6 +730,22 @@ mod tests {
         }
         let script=windows_probe(Some("C:/user's/$env:SECRET; app"));
         assert!(script.contains("'C:/user''s/$env:SECRET; app'"));
+    }
+
+    #[test]
+    fn the_klide_bot_line_says_what_the_machine_proved() {
+        use crate::machine_github::BotStatus;
+        use crate::remote_platform::HostOs;
+        let said = |state: &str| BotStatus { state: state.into(), ..Default::default() };
+        let linux = Some(HostOs::Linux);
+        assert_eq!(github_bot_state(true, linux, true, Some(&said("ready"))), "ready");
+        assert_eq!(github_bot_state(true, linux, true, Some(&said("notInstalled"))), "notInstalled");
+        assert_eq!(github_bot_state(true, linux, true, Some(&said("off"))), "keyMissing");
+        assert_eq!(github_bot_state(true, linux, true, Some(&said("error"))), "error");
+        assert_eq!(github_bot_state(true, linux, true, None), "unknown");
+        assert_eq!(github_bot_state(true, linux, false, Some(&said("ready"))), "macKeyMissing");
+        assert_eq!(github_bot_state(false, linux, true, Some(&said("ready"))), "unavailable", "a host without the feature");
+        assert_eq!(github_bot_state(true, Some(HostOs::Macos), true, Some(&said("ready"))), "unavailable", "no wall off Linux");
     }
 
     #[test]
