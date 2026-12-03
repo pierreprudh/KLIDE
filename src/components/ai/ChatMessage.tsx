@@ -1503,11 +1503,21 @@ export function WorkingSince({ since }: { since?: number }) {
   const from = since ?? mountedAt;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    // Skip the re-render ticks while hidden; the clock catches up on refocus.
+    // Skip the re-render ticks while hidden. macOS WebKit can call a visible
+    // window hidden (main.tsx), so showing or focusing the window catches the
+    // clock up at once instead of leaving it frozen.
+    const tick = () => setNow(Date.now());
     const timer = window.setInterval(() => {
-      if (!document.hidden) setNow(Date.now());
+      if (!document.hidden) tick();
     }, 250);
-    return () => window.clearInterval(timer);
+    const onVisibility = () => { if (!document.hidden) tick(); };
+    window.addEventListener("focus", tick);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", tick);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
   const seconds = Math.max(0, Math.floor((now - from) / 1000));
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
