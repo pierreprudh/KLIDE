@@ -129,8 +129,22 @@ export function useWhereItRuns({
 
   useEffect(() => {
     if (!fallbackFrom) return;
-    const timer = setInterval(() => refreshMachineStatus(fallbackFrom, workspaceRoot, { force: true }), RETRY_MS);
-    return () => clearInterval(timer);
+    // No forced SSH probe while the tab is hidden — nobody is watching. macOS
+    // WebKit can call a visible window hidden (main.tsx), and a machine that
+    // came back while we skipped should switch back before the next send, so
+    // showing or focusing the window probes at once.
+    const probe = () => refreshMachineStatus(fallbackFrom, workspaceRoot, { force: true });
+    const timer = setInterval(() => {
+      if (!document.hidden) probe();
+    }, RETRY_MS);
+    const onVisibility = () => { if (!document.hidden) probe(); };
+    window.addEventListener("focus", probe);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", probe);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [fallbackFrom, workspaceRoot]);
 
   // Leaving a Remote agent, or the stage moving some other way, ends the wait.
