@@ -989,6 +989,8 @@ pub(crate) async fn project_clone(url: String, parent_dir: String) -> Result<Str
         if !parent.is_dir() {
             return Err("That location isn't a folder".into());
         }
+        // Absolute: the clone runs from `/` ([`cmd::git_unscoped`]).
+        let parent = std::path::absolute(parent).map_err(|e| e.to_string())?;
         let target = parent.join(repo_dir_name(url));
         if target.exists() {
             return Err(format!(
@@ -999,10 +1001,14 @@ pub(crate) async fn project_clone(url: String, parent_dir: String) -> Result<Str
                     .unwrap_or("repo")
             ));
         }
+        // Clone from a neutral cwd into an explicit target, never `git -C
+        // <parent>`: the parent may sit inside a repository nobody trusted,
+        // and its config must not reach the clone.
         let output = cmd::git_unscoped()
-            .arg("-C")
-            .arg(parent)
-            .args(["clone", "--", url])
+            .arg("clone")
+            .arg("--")
+            .arg(url)
+            .arg(&target)
             .output()
             .map_err(|e| format!("Failed to run git: {e}"))?;
         if !output.status.success() {
