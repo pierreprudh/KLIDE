@@ -2401,6 +2401,70 @@ textarea.klide-diff-comment-input:focus-visible {
   animation: ai-msg-in var(--motion-slower) var(--ease-soft);
 }
 
+/* InlineDiffReview — one rounded group on the content surface: a hairline,
+   no tint, no blur. Apply is the one filled control; the rest are text. */
+.klide-diff-card {
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+  min-width: 0;
+}
+.klide-diff-card-action {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--fg-subtle);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--ease-soft), background var(--motion-fast) var(--ease-soft);
+}
+.klide-diff-card-action:hover:not(:disabled) {
+  color: var(--fg-strong);
+  background: var(--bg-hover);
+}
+.klide-diff-card-action[data-tone="danger"]:hover:not(:disabled) {
+  color: var(--diff-remove);
+}
+.klide-diff-card-apply {
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--control-primary-bg);
+  color: var(--control-primary-fg);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity var(--motion-fast) var(--ease-soft);
+}
+.klide-diff-card-apply:hover {
+  opacity: 0.88;
+}
+.klide-diff-card-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--fg-strong);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color var(--motion-fast) var(--ease-soft);
+}
+.klide-diff-card-input:focus {
+  border-color: var(--border-strong);
+}
+
 /* The approval card in a narrow free-mode panel. While the card answers the
    keyboard, it keeps only the two keys — Esc and ↵ — on the command's line:
    the words and the scope options (run, project, pattern, Full auto) step

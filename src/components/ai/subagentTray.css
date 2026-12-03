@@ -65,6 +65,38 @@
 .klide-subagent-mark[data-state="ended"] .klide-subagent-mark-track {
   stroke-dasharray: 6 6.5;
 }
+.klide-subagent-mark[data-state="interrupted"] .klide-subagent-mark-track,
+.klide-subagent-mark[data-state="failed"] .klide-subagent-mark-track {
+  stroke: var(--danger);
+}
+.klide-subagent-mark-alert {
+  stroke: var(--danger);
+  stroke-width: 1.4;
+  animation: klide-subagent-mark-complete 240ms var(--ease-soft) both;
+}
+.klide-subagent-mark-alert-dot {
+  fill: var(--danger);
+  stroke: none;
+  animation: klide-subagent-mark-complete 240ms var(--ease-soft) 60ms both;
+}
+.klide-subagent-mark[data-state="queued"] .klide-subagent-mark-track {
+  stroke: color-mix(in srgb, var(--fg-dim) 28%, transparent);
+}
+.klide-subagent-mark[data-state="review"] .klide-subagent-mark-track {
+  stroke: var(--accent);
+}
+/* A Mission tray row opens its worker: the hover is the only affordance. */
+.klide-mission-tray-row {
+  border-radius: 8px;
+  transition: background var(--motion-fast, 120ms) var(--ease-soft);
+}
+.klide-mission-tray-row:not(:disabled):hover {
+  background: var(--bg-hover);
+}
+.klide-mission-tray-row:disabled {
+  opacity: 1;
+  color: inherit;
+}
 .klide-subagent-mark-arc {
   stroke: var(--accent);
   stroke-dasharray: 24 76;
@@ -134,11 +166,38 @@
   .klide-subagent-mark-arc {
     animation: none;
   }
-  .klide-subagent-mark-complete {
+  .klide-subagent-mark-complete,
+  .klide-subagent-mark-alert,
+  .klide-subagent-mark-alert-dot {
     animation: none;
   }
   .klide-subagent-mark-check {
     animation: none;
     stroke-dashoffset: 0;
   }
+}
+
+/* The Mission card's quiet controls — text with a subtle chevron, never a
+   framed button beside the one primary action. */
+.klide-mission-text-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--ease-soft), background var(--motion-fast) var(--ease-soft);
+}
+.klide-mission-text-action:hover:not(:disabled) {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+.klide-mission-text-action:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

@@ -40,3 +40,12 @@ it("preserves Claude Code identity with a Nous Portal model selection", () => {
   expect(text).toContain("anthropic/claude-sonnet-test");
   expect(text).not.toContain("harness-source:");
 });
+
+it("offers an approval-only Mission proposal in tool-capable workspace chat", () => {
+  const withTools = buildSystemPrompt("/workspace", false, [], "chat", true, "");
+  const withoutTools = buildSystemPrompt("/workspace", false, [], "chat", false, "");
+  expect(withTools).toContain("Use plan_mission once");
+  expect(withTools).toContain("The user approves before work begins");
+  expect(withTools).not.toContain("locate code with grep");
+  expect(withoutTools).not.toContain("plan_mission");
+});

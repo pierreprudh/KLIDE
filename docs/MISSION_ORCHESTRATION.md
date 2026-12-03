@@ -6,6 +6,11 @@ adapters call the existing Rust Mission supervisor. No renderer must stay mounte
 
 ## Planning from a conversation
 
+In a normal workspace chat with a tool-capable Kit model, Kit can propose a
+Mission for a build request that benefits from several workers. The proposal
+opens as a checklist with an optional dependency graph. Select a task to edit
+it. The Mission is a draft until the operator chooses **Approve and run**.
+
 `/mission <objective>` in a Work conversation asks Kit for a plan, not for the
 work. The Run calls the native Tool `plan_mission` once — title, intent, and
 3–8 tasks with ids, phases and `dependsOn` — and Rust writes the draft beside
@@ -93,7 +98,8 @@ evidence, not as a clean checkout. Review the actual branch/files before merging
 - Top-level Runs may coordinate the workspace's approved Missions. A worker
   assigned to a Mission is confined to it; an unassigned child cannot enumerate
   or dispatch other Missions. Unregistered Runs are refused.
-- Native orchestration is offered and enforced only in Goal mode. MCP serves
+- Native dispatch and inspection are offered and enforced only in Goal mode.
+  Native draft planning is available in Chat and Goal. MCP serves
   independently capable Delegate CLIs, as with the existing coordination tools.
 - The normal Mission gate still requires approved dispatch settings and accepted
   dependencies. Agent dispatch will not add another attempt while a different

@@ -1,3 +1,6 @@
+import { TaskMark } from "./SubagentTray";
+import { MissionTaskLine, MissionTray, whereItFailed, missionRouteHasSameBrand, type MissionTrayRow } from "./MissionTray";
+export { missionRouteHasSameBrand };
 import { MissionWorkflowIcon, ChevronIcon } from "../../icons";
 import { renderMarkdown } from "../markdown";
 // MissionCard — a Mission drawn in the conversation that planned it.
@@ -33,10 +36,14 @@ import type { GraphTask } from "../../agent/missionGraph";
 import { MissionFlow, type MissionFlowMeta } from "../MissionFlow";
 import { notify } from "../../toast";
 import { errMessage } from "../../errors";
-import { makerMark, modelIdentity } from "../../modelIdentity";
+import { makerMark } from "../../modelIdentity";
 import { useMissionGates, type MissionGate } from "./missionGates";
 import { InlineCommandReview, type CommandInterpreter } from "../InlineCommandReview";
 import { InlineDiffReview } from "../InlineDiffReview";
+import { listCheckpoints, revertCheckpoint } from "../../agent/client";
+import { deleteWorkspaceEntry, writeWorkspaceTextFile } from "../../workspaceFs";
+import { openGitChange } from "../../gitNavigation";
+import type { CheckpointEntry } from "../../agent/types";
 import { ProviderLogo } from "./icons";
 import { Tooltip } from "../Tooltip";
 import { MissionTaskEditor } from "./MissionTaskEditor";
@@ -106,6 +113,165 @@ function useMissionBundle(workspaceRoot: string | null | undefined, missionId: s
   return { bundle, missing, setBundle };
 }
 
+/** The approved Mission's tasks above the composer, while it can still move. */
+export function MissionWorkerTray({ workspaceRoot, missionId, onOpenRun }: { workspaceRoot?: string | null; missionId: string; onOpenRun?: (id: string) => void }) {
+  const { bundle } = useMissionBundle(workspaceRoot, missionId);
+  if (!bundle || terminalOutcome(bundle.events)) return null;
+  const state = compileDurableMissionBundle(bundle);
+  if (state.missions[missionId]?.approvedAtMs == null) return null;
+  const boardRows = presentMissionBoard({
+    state, missionId, liveCards: {}, missionLive: true,
+    plan: bundle.tasks.map((task) => ({ taskId: task.id, title: task.title, dependsOn: task.dependencies })),
+  });
+  const rows: MissionTrayRow[] = bundle.tasks.map((task) => {
+    const row = boardRows.find((r) => r.taskId === task.id);
+    const attempt = row?.lastAttempt;
+    return {
+      taskId: task.id,
+      title: task.title,
+      status: row?.status ?? "queued",
+      runId: attempt?.runId,
+      startedMs: attempt?.attachedMs,
+      settledMs: attempt?.settledMs,
+      failure: whereItFailed(attempt),
+      workerKind: task.dispatch?.workerKind,
+      provider: task.dispatch?.provider,
+      model: task.dispatch?.model,
+    };
+  });
+  if (rows.every((r) => r.status === "done")) return null;
+  return <MissionTray rows={rows} onOpenRun={onOpenRun} />;
+}
+
+const NO_ATTEMPTS: ReadonlyArray<{ taskId: string; runId: string }> = [];
+
+/** Harness attempts still running — the ones whose pauses (diff, command,
+ *  question) can wait on a person. */
+function runningAttempts(bundle: DurableMissionBundle | null): Array<{ taskId: string; runId: string }> {
+  if (!bundle) return [];
+  const out: Array<{ taskId: string; runId: string }> = [];
+  for (const task of bundle.tasks) {
+    if (task.dispatch?.workerKind === "delegate") continue;
+    const attached = bundle.events.filter((line) => line.event.type === "attempt_attached" && line.event.taskId === task.id);
+    const last = attached[attached.length - 1];
+    if (!last || last.event.type !== "attempt_attached") continue;
+    const runId = last.event.runId;
+    const settled = bundle.events.some((line) =>
+      (line.event.type === "attempt_validation_recorded" || line.event.type === "attempt_settled" || line.event.type === "attempt_dispatch_failed" || line.event.type === "attempt_interrupted")
+      && line.event.runId === runId);
+    if (!settled) out.push({ taskId: task.id, runId });
+  }
+  return out;
+}
+
+/** Harness attempts that finished and wait for the operator's review — their
+ *  edits are shown then, at the end, not while the worker writes them. */
+function openAttempts(bundle: DurableMissionBundle | null): string[] {
+  if (!bundle) return [];
+  const state = compileDurableMissionBundle(bundle);
+  const out: string[] = [];
+  for (const task of bundle.tasks) {
+    if (task.dispatch?.workerKind === "delegate") continue;
+    const attempts = state.tasks[task.id]?.attempts ?? [];
+    const last = attempts[attempts.length - 1];
+    if (last && last.status === "review") out.push(last.runId);
+  }
+  return out;
+}
+
+type AppliedEdit = CheckpointEntry & { runId: string };
+
+/** The edits the Mission's open attempts already applied, newest last, re-read
+ *  while the Mission moves. */
+function useAppliedEdits(runIds: string[], refreshKey: number) {
+  const [edits, setEdits] = useState<AppliedEdit[]>([]);
+  const key = runIds.join(",");
+  useEffect(() => {
+    let live = true;
+    let timer: number | null = null;
+    const read = async () => {
+      const found: AppliedEdit[] = [];
+      for (const runId of runIds) {
+        try { found.push(...(await listCheckpoints(runId)).map((entry) => ({ ...entry, runId }))); } catch { /* a run with no checkpoints yet */ }
+      }
+      found.sort((a, b) => a.ts - b.ts);
+      if (!live) return;
+      setEdits((prev) => prev.length === found.length && prev.every((e, i) => e.toolCallId === found[i].toolCallId && e.runId === found[i].runId) ? prev : found);
+      if (runIds.length > 0) timer = window.setTimeout(() => void read(), POLL_MS * 2);
+    };
+    void read();
+    return () => { live = false; if (timer !== null) window.clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, refreshKey]);
+  return { edits };
+}
+
+/** A Mission worker's work, drawn the way the conversation draws its own:
+ *  under the message, the classic card, the task's name above it. Edits are
+ *  applied by default and offer only Revert; a pause (a command, a question,
+ *  or a diff under the Review policy) waits for an answer. */
+export function MissionGateReviews({ workspaceRoot, missionId }: { workspaceRoot?: string | null; missionId: string }) {
+  const { bundle } = useMissionBundle(workspaceRoot, missionId);
+  const running = useMemo(() => runningAttempts(bundle), [bundle]);
+  const open = useMemo(() => openAttempts(bundle), [bundle]);
+  const { gates, answerPermission, answerDiff, answerQuestion } = useMissionGates(running);
+  const { edits: applied } = useAppliedEdits(open, bundle?.events.length ?? 0);
+  // Reverted edits stay on screen with Apply, which puts them back — the
+  // checkpoint is gone once used, so both directions after the first write
+  // the file from the edit's own two contents.
+  const [toggled, setToggled] = useState<Record<string, { edit: AppliedEdit; reverted: boolean }>>({});
+  const idOf = (edit: AppliedEdit) => `${edit.runId}:${edit.toolCallId}`;
+  const edits = [...applied.filter((edit) => !toggled[idOf(edit)]), ...Object.values(toggled).map((t) => t.edit)].sort((a, b) => a.ts - b.ts);
+  if (!bundle || (gates.length === 0 && edits.length === 0)) return null;
+  const taskOfRun = (runId: string) => {
+    const state = compileDurableMissionBundle(bundle);
+    return bundle.tasks.find((task) => state.tasks[task.id]?.attempts.some((attempt) => attempt.runId === runId));
+  };
+  const titleOf = (taskId: string) => bundle.tasks.find((task) => task.id === taskId)?.title ?? taskId;
+  const warn = (error: unknown) => notify(`Couldn't answer — ${errMessage(error)}`, { tone: "warn" });
+  const write = async (edit: AppliedEdit, content: "old" | "new") => {
+    const root = edit.workspaceRoot;
+    if (content === "old" && edit.isCreate) await deleteWorkspaceEntry(root, edit.path);
+    else await writeWorkspaceTextFile(root, edit.path, content === "old" ? edit.oldContent : edit.newContent);
+  };
+  const revert = async (edit: AppliedEdit) => {
+    try {
+      if (toggled[idOf(edit)]) await write(edit, "old");
+      else await revertCheckpoint(edit.runId, edit.toolCallId);
+      setToggled((prev) => ({ ...prev, [idOf(edit)]: { edit, reverted: true } }));
+    } catch (error) { notify(`Couldn't revert ${edit.path} — ${errMessage(error)}`, { tone: "warn" }); }
+  };
+  const reapply = async (edit: AppliedEdit) => {
+    try {
+      await write(edit, "new");
+      setToggled((prev) => ({ ...prev, [idOf(edit)]: { edit, reverted: false } }));
+    } catch (error) { notify(`Couldn't apply ${edit.path} — ${errMessage(error)}`, { tone: "warn" }); }
+  };
+  return <div style={{ display: "grid", gap: 6, margin: "2px 0 4px 32px" }}>
+    {edits.map((edit) => (
+      <div key={idOf(edit)} style={{ display: "grid", gap: 4 }}>
+        <span style={{ fontSize: 11.5, color: "var(--fg-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{taskOfRun(edit.runId)?.title ?? "Mission worker"}</span>
+        <InlineDiffReview
+          edit={{ path: edit.path, oldContent: edit.oldContent, newContent: edit.newContent, isCreate: edit.isCreate }}
+          onOpenInGit={() => openGitChange(edit.workspaceRoot, edit.path)}
+          onRevert={() => void revert(edit)}
+          onReapply={toggled[idOf(edit)]?.reverted ? () => void reapply(edit) : undefined}
+        />
+      </div>
+    ))}
+    {gates.map((gate) => (
+      <GateRow
+        key={gate.kind === "permission" ? gate.request.id : gate.kind === "diff" ? gate.proposal.id : gate.question.requestId}
+        gate={gate}
+        title={titleOf(gate.taskId)}
+        onPermission={(allow, scope) => { if (gate.kind === "permission") void answerPermission(gate, allow, scope).catch(warn); }}
+        onQuestion={(answer) => { if (gate.kind === "question") void answerQuestion(gate, answer).catch(warn); }}
+        onDiff={(apply) => { if (gate.kind === "diff") void answerDiff(gate, apply).catch(warn); }}
+      />
+    ))}
+  </div>;
+}
+
 type MissionCardProps = { variant?: "conversation" | "sidebar"; receipt: PlanMissionReceipt; workspaceRoot?: string | null; onOpenRun?: (runId: string) => void };
 
 export function MissionCard(props: MissionCardProps) {
@@ -115,31 +281,25 @@ export function MissionCard(props: MissionCardProps) {
 function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "conversation" }: MissionCardProps) {
   const { bundle, missing, setBundle } = useMissionBundle(workspaceRoot, receipt.missionId);
   const [expanded, setExpanded] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  // The report folds to one line; the plan above it is the summary.
+  const [reportOpen, setReportOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [policy, setPolicy] = useState<GoalPolicy>("review");
+  // Applied by default: a worker edits its own worktree, the Mission's review
+  // of the attempt is the real gate, and every edit can be reverted under the
+  // message. Commands still ask.
+  const [policy, setPolicy] = useState<GoalPolicy>("auto");
   const [dirty, setDirty] = useState(false);
   const [routes, setRoutes] = useState<Record<string, DurableMissionTaskDispatch>>({});
 
   // The running attempts, so their gates reach this card. A Delegate attempt
   // has no Harness transcript to follow; its verdict comes after exit.
-  const running = useMemo(() => {
-    if (!bundle) return [];
-    const out: Array<{ taskId: string; runId: string }> = [];
-    for (const task of bundle.tasks) {
-      if (task.dispatch?.workerKind === "delegate") continue;
-      const attached = bundle.events.filter((line) => line.event.type === "attempt_attached" && line.event.taskId === task.id);
-      const last = attached[attached.length - 1];
-      if (!last || last.event.type !== "attempt_attached") continue;
-      const runId = last.event.runId;
-      const settled = bundle.events.some((line) =>
-        (line.event.type === "attempt_validation_recorded" || line.event.type === "attempt_settled" || line.event.type === "attempt_dispatch_failed" || line.event.type === "attempt_interrupted")
-        && line.event.runId === runId);
-      if (!settled) out.push({ taskId: task.id, runId });
-    }
-    return out;
-  }, [bundle]);
-  const { gates, answerPermission, answerDiff, answerQuestion } = useMissionGates(running);
+  const running = useMemo(() => runningAttempts(bundle), [bundle]);
+  // In a conversation the reviews render under the message (MissionGateReviews,
+  // mounted by the panel where its own diff review sits); the card would only
+  // attach to the same Runs a second time.
+  const { gates, answerPermission, answerDiff, answerQuestion } = useMissionGates(variant === "conversation" ? NO_ATTEMPTS : running);
 
   const view = useMemo(() => {
     if (!bundle) return null;
@@ -243,9 +403,54 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
     </div>
   </Frame>;
 
-  return (
-    <Frame title={bundle.mission.title} variant={variant} action={detailsToggle}>
-      <MissionFlow tasks={view.tasks} meta={view.meta} selected={selected} onSelect={(id) => { if (dirty) notify("Save the task before selecting another", { tone: "warn" }); else setSelected(id); }} />
+  function selectTask(id: string | null) {
+    if (dirty) notify("Save the task before selecting another", { tone: "warn" });
+    else setSelected(id);
+  }
+
+  const gateRows = gates.map((gate) => (
+    <GateRow
+      key={gate.kind === "permission" ? gate.request.id : gate.kind === "diff" ? gate.proposal.id : gate.question.requestId}
+      gate={gate}
+      title={view.meta[gate.taskId]?.title ?? gate.taskId}
+      inset
+      onPermission={(allow, scope) => { if (gate.kind === "permission") void answerPermission(gate, allow, scope).catch((error) => notify(`Couldn't answer — ${errMessage(error)}`, { tone: "warn" })); }}
+      onQuestion={(answer) => { if (gate.kind === "question") void answerQuestion(gate, answer).catch((error) => notify(`Couldn't answer — ${errMessage(error)}`, { tone: "warn" })); }}
+      onDiff={(apply) => { if (gate.kind === "diff") void answerDiff(gate, apply).catch((error) => notify(`Couldn't answer — ${errMessage(error)}`, { tone: "warn" })); }}
+    />
+  ));
+
+  if (dismissed && !view.approved) return <button type="button" className="klide-mission-text-action" style={{ margin: "6px 0" }} onClick={() => setDismissed(false)}>Show proposed Mission <ChevronIcon size={11} /></button>;
+
+  return (<>
+    <Frame title={bundle.mission.title} variant={variant} action={detailsToggle} draft={!view.approved}>
+      {variant === "conversation" && (
+        <ol aria-label="Mission tasks" style={{ listStyle: "none", padding: "6px 0", margin: 0 }}>
+          {bundle.tasks.map((task) => {
+            const row = view.rowById.get(task.id);
+            const attempt = view.approved ? row?.lastAttempt : null;
+            const waiting = gates.some((gate) => gate.taskId === task.id);
+            return <li key={task.id}>
+              <MissionTaskLine
+                inset={14}
+                fontSize={13}
+                expanded={selected === task.id}
+                onClick={() => selectTask(selected === task.id ? null : task.id)}
+                row={{
+                  taskId: task.id,
+                  title: task.title,
+                  status: !view.approved ? "queued" : waiting ? "review" : row?.status ?? "queued",
+                  runId: attempt?.runId,
+                  startedMs: attempt?.attachedMs,
+                  settledMs: attempt?.settledMs,
+                  failure: whereItFailed(attempt),
+                }}
+              />
+            </li>;
+          })}
+        </ol>
+      )}
+      {variant !== "conversation" && <MissionFlow tasks={view.tasks} meta={view.meta} selected={selected} onSelect={selectTask} />}
 
       {selectedTask && !view.approved && (
         <MissionTaskEditor key={`${selectedTask.id}:${selectedTask.updatedMs}`} task={selectedTask} tasks={bundle.tasks} route={routes[selectedTask.id] ?? receipt.route} busy={busy} onDirty={setDirty} onRoute={(route) => setRoutes((current) => ({ ...current, [selectedTask.id]: route }))} onSave={async (input) => {
@@ -294,16 +499,7 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
         </div>
       )}
 
-      {gates.map((gate) => (
-        <GateRow
-          key={gate.kind === "permission" ? gate.request.id : gate.kind === "diff" ? gate.proposal.id : gate.question.requestId}
-          gate={gate}
-          title={view.meta[gate.taskId]?.title ?? gate.taskId}
-          onPermission={(allow, scope) => { if (gate.kind === "permission") void answerPermission(gate, allow, scope).catch((error) => notify(`Couldn't answer — ${errMessage(error)}`, { tone: "warn" })); }}
-          onQuestion={(answer) => { if (gate.kind === "question") void answerQuestion(gate, answer).catch((error) => notify(`Couldn't answer — ${errMessage(error)}`, { tone: "warn" })); }}
-          onDiff={(apply) => { if (gate.kind === "diff") void answerDiff(gate, apply).catch((error) => notify(`Couldn't answer — ${errMessage(error)}`, { tone: "warn" })); }}
-        />
-      ))}
+      {gateRows}
 
       <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 14px 12px", minHeight: 40 }}>
         {!view.approved ? (
@@ -311,6 +507,7 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
             <button className="klide-button klide-button-primary" disabled={busy || dirty || !receipt.route || !workspaceRoot || Object.values(routes).some((route) => !route.model)} onClick={() => void approveAndRun()}>
               {busy ? "Starting…" : `Approve and run (${total})`}
             </button>
+            {variant === "conversation" && <button type="button" className="klide-mission-text-action" disabled={busy || dirty} onClick={() => setDismissed(true)}>Dismiss</button>}
             {receipt.route ? (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                 {/* Room here for the pair — the runner with the maker tucked in. */}
@@ -322,11 +519,29 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
             )}
           </>
         ) : view.terminal?.event.type === "mission_parked" ? (
-          <Line tone="var(--warning)">Parked · {view.terminal.event.reason}</Line>
+          (() => {
+            // One word for why it stopped, and the one thing to do about it.
+            // The supervisor's sentence stays on hover.
+            const stuck = view.rows.find((row) => (row.status === "interrupted" || row.status === "failed") && row.ready);
+            const reason = view.terminal.event.reason;
+            return <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+              <span title={reason} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                {stuck && <TaskMark state={stuck.status === "failed" ? "failed" : "interrupted"} size={12} />}
+                <Line tone={stuck ? "var(--danger)" : "var(--fg-subtle)"}>{stuck ? "Stopped" : "Paused"}</Line>
+              </span>
+              {stuck && <button type="button" className="klide-mission-text-action" disabled={busy} onClick={async () => {
+                if (!workspaceRoot || busy) return;
+                setBusy(true);
+                try { setBundle(await requestDurableMissionTask(workspaceRoot, bundle.mission.id, stuck.taskId)); }
+                catch (error) { notify(`Couldn't retry — ${errMessage(error)}`, { tone: "warn" }); }
+                finally { setBusy(false); }
+              }}>Retry</button>}
+            </span>;
+          })()
         ) : view.terminal ? (
-          <Line>Done · {view.done} of {total}</Line>
+          <span style={{ display: "inline-flex", gap: 10 }}><Line>Done</Line><Line dim>{view.done} of {total}</Line></span>
         ) : (
-          <Line dim>{view.done} of {total} done · running</Line>
+          <Line dim>{view.done} of {total} done</Line>
         )}
         <button
           type="button"
@@ -346,25 +561,32 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
           <span key={currentPolicy} className="klide-ai-mode-note-label">{policyChoice.label}</span>
         </button>
       </div>
-      {bundle.report && <section aria-label="Mission report" style={{ padding: "4px 14px 16px", fontSize: 13, lineHeight: 1.6, overflowWrap: "anywhere" }}>{renderMarkdown(bundle.report.markdown)}</section>}
+      {bundle.report && <section aria-label="Mission report" style={{ borderTop: "1px solid var(--border)", padding: "6px 8px" }}>
+        <button type="button" className="klide-mission-text-action" aria-expanded={reportOpen} onClick={() => setReportOpen((open) => !open)}>
+          Report <ChevronIcon open={reportOpen} size={11} />
+        </button>
+        {reportOpen && <div className="ai-msg-in" style={{ padding: "4px 6px 10px", fontSize: 13, lineHeight: 1.6, overflowWrap: "anywhere" }}>{renderMarkdown(bundle.report.markdown)}</div>}
+      </section>}
       {workspaceRoot && missionBranch && <MissionBranchActions workspaceRoot={workspaceRoot} branch={missionBranch} refreshKey={bundle.events.length} />}
     </Frame>
-  );
+  </>);
 }
 
 /** A worker's pause, drawn as the panel draws its own: the task it belongs
  *  to on a line above, then the command or the diff with its answers. */
-function GateRow({ gate, title, onPermission, onDiff, onQuestion }: {
+function GateRow({ gate, title, inset, onPermission, onDiff, onQuestion }: {
   gate: MissionGate;
   title: string;
+  /** Inside a card (the sidebar): a hairline above. Under it: nothing. */
+  inset?: boolean;
   onPermission: (allow: boolean, scope: "once" | "run" | "project") => void;
   onDiff: (apply: boolean) => void;
   onQuestion: (answer: string) => void;
 }) {
   const [answer, setAnswer] = useState("");
   return (
-    <div style={{ padding: "6px 14px 2px", borderTop: "1px solid var(--border)", display: "grid", gap: 4 }}>
-      <span style={{ fontSize: 11.5, color: "var(--fg-dim)" }}>{title} is waiting on you</span>
+    <div style={{ padding: inset ? "6px 14px 2px" : "2px 0 0", borderTop: inset ? "1px solid var(--border)" : undefined, display: "grid", gap: 4 }}>
+      <span style={{ fontSize: 11.5, color: "var(--fg-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</span>
       {gate.kind === "question" ? (
         <QuestionCard question={gate.question.question} choices={gate.question.choices} onChoose={onQuestion} answer={answer} onAnswerChange={setAnswer} onSubmit={() => onQuestion(answer)} onSkip={() => onQuestion("")} />
       ) : gate.kind === "permission" ? (
@@ -395,11 +617,6 @@ function GateRow({ gate, title, onPermission, onDiff, onQuestion }: {
   );
 }
 
-export function missionRouteHasSameBrand(provider: ProviderId, model: string | null): boolean {
-  const maker = modelIdentity(model)?.name;
-  const normalize = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/ai$/, "");
-  return !!maker && normalize(maker) === normalize(providerName(provider));
-}
 
 /** One quiet worker mark; identity lives in the shared hover/focus tooltip. */
 function RouteMark({ route, size = 16, onOpen }: { route: DurableMissionTaskDispatch | undefined; size?: number; onOpen?: () => void }) {
@@ -420,7 +637,7 @@ function RouteMark({ route, size = 16, onOpen }: { route: DurableMissionTaskDisp
     </Tooltip>
   );
   return <span style={{ display: "inline-flex", alignItems: "center", gap: 2, padding: modelLogo ? "1px 2px" : 0, border: modelLogo ? "1px solid var(--border)" : undefined, borderRadius: 999, background: modelLogo ? "var(--bg-elevated)" : "transparent" }}>
-    {mark(sameBrand ? `${providerName(provider)} · ${model}` : providerName(provider), <ProviderLogo id={provider} size={size} />)}
+    {mark(sameBrand ? `${providerName(provider)}  ${model}` : providerName(provider), <ProviderLogo id={provider} size={size} />)}
     {modelLogo && <>
       <span aria-hidden="true" style={{ width: 12, height: 1, background: "var(--border-strong)", flexShrink: 0 }} />
       {mark(model ?? "CLI default model", modelLogo)}
@@ -428,15 +645,17 @@ function RouteMark({ route, size = 16, onOpen }: { route: DurableMissionTaskDisp
   </span>;
 }
 
-function Frame({ title, children, action, variant = "conversation" }: { title: string; children: React.ReactNode; action?: React.ReactNode; variant?: "conversation" | "sidebar" }) {
+function Frame({ title, children, action, variant = "conversation", draft = false }: { draft?: boolean; title: string; children: React.ReactNode; action?: React.ReactNode; variant?: "conversation" | "sidebar" }) {
+  const sidebar = variant === "sidebar";
   return (
     <section
-      aria-label="Mission"
-      style={{ margin: variant === "sidebar" ? 0 : "10px 0 6px", border: variant === "sidebar" ? "1px solid var(--composer-border)" : "1px solid var(--border)", borderRadius: variant === "sidebar" ? 15 : "var(--radius-lg)", background: variant === "sidebar" ? "var(--composer-glass)" : "var(--bg-elevated)", backdropFilter: variant === "sidebar" ? "var(--composer-blur)" : undefined, WebkitBackdropFilter: variant === "sidebar" ? "var(--composer-blur)" : undefined, overflow: "hidden", minWidth: 0 }}
+      aria-label={draft ? "Proposed Mission" : "Mission"}
+      style={{ margin: sidebar ? 0 : "10px 0 6px", border: sidebar ? "1px solid var(--composer-border)" : "1px solid var(--border)", borderRadius: sidebar ? 15 : 20, background: sidebar ? "var(--composer-glass)" : "var(--bg-elevated)", backdropFilter: sidebar ? "var(--composer-blur)" : undefined, WebkitBackdropFilter: sidebar ? "var(--composer-blur)" : undefined, overflow: "hidden", minWidth: 0 }}
     >
-      <div style={{ display: "flex", alignItems: variant === "sidebar" ? "center" : "baseline", gap: 10, padding: variant === "sidebar" ? "10px 14px" : "10px 14px 8px", borderBottom: variant === "sidebar" ? undefined : "1px solid var(--border)" }}>
-        {variant === "sidebar" ? <MissionWorkflowIcon size={18} /> : <span style={{ fontSize: 11, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--fg-dim)" }}>Mission</span>}
-        <span style={{ fontSize: 13, fontWeight: 600, color: "var(--fg-strong)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{title}</span>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: sidebar ? "10px 14px" : "14px 14px 8px", minWidth: 0 }}>
+        {sidebar && <MissionWorkflowIcon size={18} />}
+        <span style={{ fontSize: sidebar ? 13 : 14, fontWeight: 600, color: "var(--fg-strong)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{title}</span>
+        {!sidebar && draft && <span style={{ marginLeft: "auto", flexShrink: 0, fontSize: 12, color: "var(--fg-dim)" }}>Proposed</span>}
         {action}
       </div>
       {children}

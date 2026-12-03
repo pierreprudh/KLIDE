@@ -1806,7 +1806,7 @@ export function GitReview({ initialPr, workspaceRoot, gitStatus, onRefreshGitSta
   const visiblePrs = useMemo(() => deriveVisiblePrs(prList, prFilter), [prFilter, prList]);
 
   useEffect(() => {
-    if (initialPr && expandedPr === initialPr.pr && selectedPr) {
+    if (initialPr?.pr != null && expandedPr === initialPr.pr && selectedPr) {
       rootRef.current?.querySelector(`[data-pr-number="${initialPr.pr}"]`)?.scrollIntoView({ block: "nearest" });
     }
   }, [initialPr, expandedPr, selectedPr, prs]);
@@ -1927,13 +1927,18 @@ export function GitReview({ initialPr, workspaceRoot, gitStatus, onRefreshGitSta
       setPrDetailLoading(false);
     }
   }
+  // A conversation card asked for one file's change: open its diff.
   useEffect(() => {
-    if (!initialPr || !workspaceRoot) return;
+    if (initialPr?.file) setOpen({ path: initialPr.file, staged: false });
+  }, [initialPr]);
+  useEffect(() => {
+    if (!initialPr || initialPr.pr == null || !workspaceRoot) return;
+    const pr = initialPr.pr;
     let alive = true;
-    setExpandedPr(initialPr.pr);
+    setExpandedPr(pr);
     setSelectedPr(null);
     setPrDetailLoading(true);
-    void gitPrView(workspaceRoot, initialPr.pr).then(detail => {
+    void gitPrView(workspaceRoot, pr).then(detail => {
       if (!alive) return;
       setSelectedPr(detail);
       setPrFilter(detail.state === "OPEN" ? "open" : "closed");

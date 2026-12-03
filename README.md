@@ -1,3 +1,4 @@
+<!-- Klide README: project pitch and status. -->
 <p align="center">
   <img src=".github/assets/klide-banner.jpg" alt="Klide — a workspace for coding agents" width="100%" />
 </p>
