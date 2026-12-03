@@ -174,7 +174,7 @@ expectations. `docs/HARNESS_CONTRACT.md` is the source of truth for this contrac
 _Avoid_: implementation notes, rough docs
 
 **Mode**:
-The capability tier of a run — `chat` (no tools), `plan` (read-only tools), `goal` (full tools). Decided when the run starts. The picker offers two: **Plan**, and `goal` under its working name **Work**, the default. `chat` is not picked; it is what Work collapses to when the model cannot call tools.
+The capability tier of a run — `chat` (no file, shell or memory tools), `plan` (read-only tools), `goal` (full tools). Decided when the run starts. The picker offers two: **Plan**, and `goal` under its working name **Work**, the default. `chat` is not picked; it is what Work collapses to when the model cannot call tools. A `chat` run still carries the coordination tools and, with a Workspace and a tool-capable model, `plan_mission` — it can propose a Mission, never start one.
 _Avoid_: agent type, permission level, "Goal mode" (Goal is the `/goal` command now)
 
 **Goal**:
