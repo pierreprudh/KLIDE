@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePlanMissionReceipt, missionRouteHasSameBrand } from "./MissionCard";
+import { parsePlanMissionReceipt, missionRouteHasSameBrand, editChain } from "./MissionCard";
 
 describe("parsePlanMissionReceipt", () => {
   it("reads a plan receipt and its route", () => {
@@ -28,5 +28,28 @@ describe("Mission worker marks", () => {
     expect(missionRouteHasSameBrand("openai", "gpt-5")).toBe(true);
     expect(missionRouteHasSameBrand("openrouter", "anthropic/claude-sonnet-5")).toBe(false);
     expect(missionRouteHasSameBrand("anthropic", "unknown-model")).toBe(false);
+  });
+});
+
+describe("editChain", () => {
+  const e = (id: string, path = "a.ts", workspaceRoot = "/w") => ({ id, path, workspaceRoot });
+  const [a1, b1, a2, a3] = [e("a1"), e("b1", "b.ts"), e("a2"), e("a3")];
+  const other = e("a-other", "a.ts", "/other-worktree");
+  const edits = [a1, b1, other, a2, a3];
+  const none = () => false;
+
+  it("reverting an earlier edit first reverts the later ones to the same file, newest first", () => {
+    expect(editChain(edits, a1, none, "revert").map((x) => x.id)).toEqual(["a3", "a2", "a1"]);
+  });
+  it("skips edits already reverted and files in another worktree", () => {
+    const reverted = (x: { id: string }) => x.id === "a3";
+    expect(editChain(edits, a2, reverted, "revert").map((x) => x.id)).toEqual(["a2"]);
+  });
+  it("applying a later edit first applies the earlier reverted ones, oldest first", () => {
+    const reverted = (x: { id: string }) => ["a1", "a2", "a3"].includes(x.id);
+    expect(editChain(edits, a2, reverted, "apply").map((x) => x.id)).toEqual(["a1", "a2"]);
+  });
+  it("an edit not in the list moves nothing", () => {
+    expect(editChain(edits, e("ghost"), none, "revert")).toEqual([]);
   });
 });

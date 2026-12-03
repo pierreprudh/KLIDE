@@ -181,29 +181,48 @@ function openAttempts(bundle: DurableMissionBundle | null): string[] {
 
 type AppliedEdit = CheckpointEntry & { runId: string };
 
-/** The edits the Mission's open attempts already applied, newest last, re-read
- *  while the Mission moves. */
+/** The edits the Mission's open attempts already applied, newest last. An open
+ *  attempt has settled, so its checkpoints only change when the Mission does —
+ *  read again on `refreshKey`, never on a timer. */
 function useAppliedEdits(runIds: string[], refreshKey: number) {
   const [edits, setEdits] = useState<AppliedEdit[]>([]);
   const key = runIds.join(",");
   useEffect(() => {
     let live = true;
-    let timer: number | null = null;
-    const read = async () => {
+    void (async () => {
       const found: AppliedEdit[] = [];
       for (const runId of runIds) {
-        try { found.push(...(await listCheckpoints(runId)).map((entry) => ({ ...entry, runId }))); } catch { /* a run with no checkpoints yet */ }
+        // A run with no checkpoints answers an empty list; a throw is a real failure.
+        try { found.push(...(await listCheckpoints(runId)).map((entry) => ({ ...entry, runId }))); }
+        catch (error) { if (live) notify(`Couldn't read a worker's edits — ${errMessage(error)}`, { tone: "warn" }); }
       }
       found.sort((a, b) => a.ts - b.ts);
       if (!live) return;
       setEdits((prev) => prev.length === found.length && prev.every((e, i) => e.toolCallId === found[i].toolCallId && e.runId === found[i].runId) ? prev : found);
-      if (runIds.length > 0) timer = window.setTimeout(() => void read(), POLL_MS * 2);
-    };
-    void read();
-    return () => { live = false; if (timer !== null) window.clearTimeout(timer); };
+    })();
+    return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, refreshKey]);
   return { edits };
+}
+
+/** The edits a Revert or an Apply of `target` has to move with it so the file
+ *  stays a prefix of its history: reverting an edit first reverts every later
+ *  applied edit to the same file (newest first); applying one first applies
+ *  every earlier reverted edit (oldest first). `edits` is in time order. */
+export function editChain<E extends { workspaceRoot: string; path: string }>(
+  edits: E[],
+  target: E,
+  reverted: (edit: E) => boolean,
+  direction: "revert" | "apply",
+): E[] {
+  const at = edits.indexOf(target);
+  if (at < 0) return [];
+  const sameFile = (edit: E) => edit.workspaceRoot === target.workspaceRoot && edit.path === target.path;
+  if (direction === "revert") {
+    return edits.filter((edit, i) => i >= at && sameFile(edit) && !reverted(edit)).reverse();
+  }
+  return edits.filter((edit, i) => i <= at && sameFile(edit) && reverted(edit));
 }
 
 /** A Mission worker's work, drawn the way the conversation draws its own:
@@ -234,18 +253,25 @@ export function MissionGateReviews({ workspaceRoot, missionId }: { workspaceRoot
     if (content === "old" && edit.isCreate) await deleteWorkspaceEntry(root, edit.path);
     else await writeWorkspaceTextFile(root, edit.path, content === "old" ? edit.oldContent : edit.newContent);
   };
+  const isReverted = (edit: AppliedEdit) => toggled[idOf(edit)]?.reverted === true;
+  // Each step is recorded as it lands, so a failure part-way leaves the cards
+  // saying what the file actually holds.
   const revert = async (edit: AppliedEdit) => {
-    try {
-      if (toggled[idOf(edit)]) await write(edit, "old");
-      else await revertCheckpoint(edit.runId, edit.toolCallId);
-      setToggled((prev) => ({ ...prev, [idOf(edit)]: { edit, reverted: true } }));
-    } catch (error) { notify(`Couldn't revert ${edit.path} — ${errMessage(error)}`, { tone: "warn" }); }
+    for (const step of editChain(edits, edit, isReverted, "revert")) {
+      try {
+        if (toggled[idOf(step)]) await write(step, "old");
+        else await revertCheckpoint(step.runId, step.toolCallId);
+        setToggled((prev) => ({ ...prev, [idOf(step)]: { edit: step, reverted: true } }));
+      } catch (error) { notify(`Couldn't revert ${step.path} — ${errMessage(error)}`, { tone: "warn" }); return; }
+    }
   };
   const reapply = async (edit: AppliedEdit) => {
-    try {
-      await write(edit, "new");
-      setToggled((prev) => ({ ...prev, [idOf(edit)]: { edit, reverted: false } }));
-    } catch (error) { notify(`Couldn't apply ${edit.path} — ${errMessage(error)}`, { tone: "warn" }); }
+    for (const step of editChain(edits, edit, isReverted, "apply")) {
+      try {
+        await write(step, "new");
+        setToggled((prev) => ({ ...prev, [idOf(step)]: { edit: step, reverted: false } }));
+      } catch (error) { notify(`Couldn't apply ${step.path} — ${errMessage(error)}`, { tone: "warn" }); return; }
+    }
   };
   return <div style={{ display: "grid", gap: 6, margin: "2px 0 4px 32px" }}>
     {edits.map((edit) => (
