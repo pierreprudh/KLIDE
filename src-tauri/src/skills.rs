@@ -310,23 +310,70 @@ fn first_of_each_name(skills: Vec<FileSystemSkill>) -> Vec<FileSystemSkill> {
         .collect()
 }
 
-/// Install a skill from a GitHub-style package spec (e.g. `anthropics/skills`,
-/// `anthropics/skills/frontend-design`) into `~/.claude/skills/` via the
-/// `npx skills add` CLI. Returns the captured output so the UI can surface it.
-#[tauri::command]
-pub(crate) async fn install_skill(package: String) -> Result<SkillCommandResult, String> {
-    let trimmed = package.trim().to_string();
+/// argv for `npx skills add`. The package is one argv entry (no shell), and
+/// `--ignore-scripts` keeps npm from running any lifecycle script while it
+/// fetches the `skills` CLI and its dependencies. `skills add` itself clones
+/// the skill's repository and copies its files — it never `npm install`s it —
+/// so the install runs no code from the skill.
+fn skill_install_args(package: &str) -> Vec<String> {
+    vec![
+        "--yes".into(),
+        "--ignore-scripts".into(),
+        "skills".into(),
+        "add".into(),
+        package.into(),
+        "-g".into(), // global: ~/.claude/skills
+        "-y".into(), // non-interactive
+    ]
+}
+
+/// A package spec the renderer may hand to `skills add`: non-empty, one line,
+/// and not something the CLI would read as a flag.
+fn validate_skill_package(package: &str) -> Result<&str, String> {
+    let trimmed = package.trim();
     if trimmed.is_empty() {
         return Err("Package is required.".into());
     }
-    // No shell — we pass the package as a single argv entry.
+    if trimmed.starts_with('-') || trimmed.len() > 300 || trimmed.chars().any(char::is_control) {
+        return Err("Not a skill package.".into());
+    }
+    Ok(trimmed)
+}
+
+/// Install a skill from a GitHub-style package spec (e.g. `anthropics/skills`,
+/// `anthropics/skills/skills/frontend-design`) into the global skills folders
+/// via the `npx skills add` CLI. Returns the captured output so the UI can
+/// surface it.
+///
+/// The spec comes from the webview, and installing puts instructions in front
+/// of every agent, so a person confirms each install in a native dialog opened
+/// here — the renderer has no way to answer it.
+#[tauri::command]
+pub(crate) async fn install_skill(app: tauri::AppHandle, package: String) -> Result<SkillCommandResult, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+    let trimmed = validate_skill_package(&package)?.to_string();
+    let prompt = format!(
+        "Install the skill\n\n{trimmed}\n\ninto your global skills folder? Every agent will be able to read its instructions."
+    );
+    let dialog_app = app.clone();
+    let approved = crate::blocking::run(move || {
+        Ok(dialog_app
+            .dialog()
+            .message(prompt)
+            .title("Install Skill")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("Install".into(), "Cancel".into()))
+            .blocking_show())
+    })
+    .await?;
+    if !approved {
+        return Err("The skill install was not approved.".into());
+    }
     let output = TokioCommand::new("npx")
-        .arg("--yes")
-        .arg("skills")
-        .arg("add")
-        .arg(&trimmed)
-        .arg("-g") // global: ~/.claude/skills
-        .arg("-y") // non-interactive
+        .args(skill_install_args(&trimmed))
+        // Belt and braces with `--ignore-scripts`: npm reads either.
+        .env("npm_config_ignore_scripts", "true")
         .output()
         .await
         .map_err(|e| format!("Failed to run `npx skills add`: {e}"))?;
@@ -388,6 +435,25 @@ pub(crate) async fn uninstall_skill(name: String) -> Result<SkillCommandResult, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The package is one argv entry, and npm runs no lifecycle script.
+    #[test]
+    fn skill_install_runs_npm_without_lifecycle_scripts() {
+        let args = skill_install_args("anthropics/skills; rm -rf ~");
+        assert!(args.iter().any(|a| a == "--ignore-scripts"));
+        let package_at = args.iter().position(|a| a == "add").unwrap() + 1;
+        assert_eq!(args[package_at], "anthropics/skills; rm -rf ~");
+        // npx flags come before the package name, so npx reads them itself.
+        assert!(args.iter().position(|a| a == "--ignore-scripts").unwrap() < args.iter().position(|a| a == "skills").unwrap());
+    }
+
+    #[test]
+    fn a_skill_package_cannot_be_a_flag_or_span_lines() {
+        assert_eq!(validate_skill_package("  anthropics/skills  ").unwrap(), "anthropics/skills");
+        assert!(validate_skill_package("").is_err());
+        assert!(validate_skill_package("--global-agent=x").is_err());
+        assert!(validate_skill_package("a/b\nc").is_err());
+    }
 
     const FM: &str = "---\nname: My Skill\ndescription: does a thing\n---\nThe body.\nMore body.";
 
