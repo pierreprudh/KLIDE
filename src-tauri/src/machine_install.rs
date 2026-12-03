@@ -108,16 +108,10 @@ pub(crate) fn detect_target(host: &str) -> Result<crate::remote_platform::HostTa
     crate::remote_platform::parse_system(&String::from_utf8_lossy(&out.stdout))
 }
 
-fn artifact(cache: &Path, target: crate::remote_platform::HostTarget) -> Result<PathBuf, String> {
-    use sha2::{Digest, Sha256};
-    use std::io::{Read, Write};
-    static DOWNLOAD: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = DOWNLOAD.lock().map_err(|_| "Download lock unavailable")?;
-    if let Some(binary) = current_app_artifact(target) {
-        return Ok(binary);
-    }
-    let asset = target.asset()?;
-    let cache = cache.join(asset);
+/// The published sha256 for a host asset of this exact build, fetched from
+/// the matching host release.
+fn published_checksum(asset: &str) -> Result<String, String> {
+    use std::io::Read;
     let source = env!("KLIDE_HOST_SOURCE");
     if source.len() != 40 || !source.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err("This development build has no published remote helper. Choose a matching downloaded binary in Advanced.".into());
@@ -148,12 +142,73 @@ fn artifact(cache: &Path, target: crate::remote_platform::HostTarget) -> Result<
     if checksum.len() != 64 || !checksum.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err("Invalid remote helper checksum manifest".into());
     }
+    Ok(checksum.to_string())
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut digest = Sha256::new();
+    std::io::copy(&mut file, &mut digest).map_err(|e| e.to_string())?;
+    Ok(format!("{:x}", digest.finalize()))
+}
+
+/// A renderer-supplied binary may only be installed when it lives inside the
+/// app cache dir (where Klide itself stages downloads) and its sha256 matches
+/// the published checksum — otherwise the webview could scp any readable
+/// file (e.g. ~/.ssh/id_*) to the remote or push a hostile binary there.
+fn verify_helper_binary(cache: &Path, target: crate::remote_platform::HostTarget, binary: &Path) -> Result<PathBuf, String> {
+    let canonical = binary
+        .canonicalize()
+        .map_err(|e| format!("The helper binary is not readable: {e}"))?;
+    if !canonical.is_file() {
+        return Err("Choose the extracted native klide binary".into());
+    }
+    let cache_root = cache
+        .canonicalize()
+        .map_err(|_| "App cache directory unavailable".to_string())?;
+    if !canonical.starts_with(&cache_root) {
+        return Err("Only a remote helper downloaded by Klide into its app cache can be installed — not an arbitrary file".into());
+    }
+    let checksum = published_checksum(target.asset()?)?;
+    let actual = sha256_file(&canonical)?;
+    if !actual.eq_ignore_ascii_case(&checksum) {
+        return Err("Remote helper checksum did not match the published release; refusing to install unverified bytes".into());
+    }
+    Ok(canonical)
+}
+
+fn artifact(cache: &Path, target: crate::remote_platform::HostTarget) -> Result<PathBuf, String> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    static DOWNLOAD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = DOWNLOAD.lock().map_err(|_| "Download lock unavailable")?;
+    if let Some(binary) = current_app_artifact(target) {
+        return Ok(binary);
+    }
+    let asset = target.asset()?;
+    let cache = cache.join(asset);
+    let checksum = published_checksum(&asset)?;
+    let source = env!("KLIDE_HOST_SOURCE");
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(180))
+        .user_agent("Klide-machine-setup")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let base = format!("https://github.com/pierreprudh/KLIDE/releases/download/host-{source}");
+    let download_error = |e: reqwest::Error| {
+        if e.status() == Some(reqwest::StatusCode::NOT_FOUND) {
+            format!("The matching {} helper for host source {} has not been published yet. Retry when its build is available. This is not a connection problem.", asset, &source[..7])
+        } else {
+            format!("Could not download the matching remote helper. Check this computer’s connection and retry. {e}")
+        }
+    };
     std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     let binary = cache.join("klide");
     if let Ok(mut file) = std::fs::File::open(&binary) {
         let mut digest = Sha256::new();
         std::io::copy(&mut file, &mut digest).map_err(|e| e.to_string())?;
-        if format!("{:x}", digest.finalize()).eq_ignore_ascii_case(checksum) {
+        if format!("{:x}", digest.finalize()).eq_ignore_ascii_case(&checksum) {
             return Ok(binary);
         }
     }
@@ -181,7 +236,7 @@ fn artifact(cache: &Path, target: crate::remote_platform::HostTarget) -> Result<
             file.write_all(&buffer[..count])
                 .map_err(|e| e.to_string())?;
         }
-        if !format!("{:x}", digest.finalize()).eq_ignore_ascii_case(checksum) {
+        if !format!("{:x}", digest.finalize()).eq_ignore_ascii_case(&checksum) {
             return Err("Remote helper checksum did not match. Retry the download.".into());
         }
         file.sync_all().map_err(|e| e.to_string())?;
@@ -288,18 +343,15 @@ pub async fn machine_install_host(
     binary_path: Option<String>,
 ) -> Result<(), String> {
     let cache = cache_dir(&app)?;
+    std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     crate::blocking::run(move || {
         let machine = crate::machines::get(&id).ok_or("Machine is no longer configured")?;
         crate::machines::validate_machine(&machine)?;
         let target = detect_target(&machine.ssh_host)?;
         let binary = match binary_path {
-            Some(path) => PathBuf::from(path),
+            Some(path) => verify_helper_binary(&cache, target, &PathBuf::from(path))?,
             None => artifact(&cache, target)?,
         };
-        let metadata = std::fs::metadata(&binary).map_err(|e| e.to_string())?;
-        if !metadata.is_file() {
-            return Err("Choose the extracted native klide binary".into());
-        }
         let extension = if target.os == crate::remote_platform::HostOs::Windows { ".exe" } else { "" };
         let relative = format!(".klide/bin/klide-stage-{}-{}{extension}", std::process::id(), crate::pty_host::now_ms());
         let staged = format!("~/{relative}");
@@ -403,6 +455,25 @@ pub fn install_main(destination: &Path, data_dir: &Path, expected: &str) -> i32 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_supplied_helper_outside_the_app_cache_is_refused() {
+        let cache = std::env::temp_dir().join(format!("klide-cache-{}", std::process::id()));
+        std::fs::create_dir_all(&cache).unwrap();
+        let outside = std::env::temp_dir().join(format!("klide-outside-{}", std::process::id()));
+        std::fs::write(&outside, b"binary").unwrap();
+        let target = crate::remote_platform::HostTarget {
+            os: crate::remote_platform::HostOs::Linux,
+            arch: crate::remote_platform::HostArch::X86_64,
+        };
+        let err = verify_helper_binary(&cache, target, &outside).unwrap_err();
+        assert!(err.contains("app cache"), "{err}");
+        let missing = cache.join("nope");
+        assert!(verify_helper_binary(&cache, target, &missing).is_err());
+        std::fs::remove_dir_all(&cache).ok();
+        std::fs::remove_file(&outside).ok();
+    }
+
     #[cfg(unix)]
     #[test]
     fn local_mac_helper_requires_matching_platform_architecture_and_identity() {
