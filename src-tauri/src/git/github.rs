@@ -443,7 +443,7 @@ fn resolve_current_user() -> Result<GitHubUser, String> {
 }
 
 /// ISO-8601 value → unix millis, 0 when absent/unparsable.
-fn ms_from_rfc3339(v: Option<&serde_json::Value>) -> i64 {
+pub(crate) fn ms_from_rfc3339(v: Option<&serde_json::Value>) -> i64 {
     v.and_then(|x| x.as_str())
         .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
         .map(|d| d.timestamp_millis())

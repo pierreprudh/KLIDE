@@ -33,6 +33,8 @@ type Props = {
   onShowRuns?: () => void;
   /** Something wrong with a schedule, in words ("1 failed"). */
   scheduledNote?: string;
+  onShowNightShift?: () => void;
+  nightShiftNote?: string;
   onOpenRun: (id: string) => void;
 };
 
@@ -133,7 +135,7 @@ export function Scheduled(props: Props) {
     <header className="scheduled-header">
       {props.onShowRuns ? <>
         <h1 className="scheduled-mission-title">Mission Control</h1>
-        <MissionViewTabs value="scheduled" scheduledNote={props.scheduledNote} onChange={(view) => { if (view === "runs") props.onShowRuns?.(); }} />
+        <MissionViewTabs value="scheduled" scheduledNote={props.scheduledNote} nightShiftNote={props.nightShiftNote} onChange={(view) => { if (view === "runs") props.onShowRuns?.(); else if (view === "night-shift") props.onShowNightShift?.(); }} />
         <span style={{ flex: 1 }} />
       </> : <h1>Scheduled</h1>}
       <button type="button" className="scheduled-new" onClick={e => { editorOpener.current = e.currentTarget; setCreating(true); setEditing(false); setMenu(null); setError(null); }}>

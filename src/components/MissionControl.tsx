@@ -4001,6 +4001,8 @@ export function MissionControl({
   initialSelectedRunId,
   onShowScheduled,
   scheduledNote,
+  onShowNightShift,
+  nightShiftNote,
 }: {
   workspaceRoot: string | null;
   theme: ThemeId;
@@ -4009,6 +4011,9 @@ export function MissionControl({
   onShowScheduled?: () => void;
   /** Something wrong with a schedule, in words — rides on the Scheduled tab. */
   scheduledNote?: string;
+  /** Switch to the Night shift view (klide-bot's recaps). */
+  onShowNightShift?: () => void;
+  nightShiftNote?: string;
   onResumeKlideRun?: (runId: string) => void;
   /** The Run the detail pane is showing, as it changes — null when none, and
    *  again when this surface unmounts. The host lights the matching row in
@@ -4583,7 +4588,7 @@ export function MissionControl({
             Mission Control
           </h1>
           {onShowScheduled ? (
-            <MissionViewTabs value="runs" scheduledNote={scheduledNote} onChange={(view) => { if (view === "scheduled") onShowScheduled(); }} />
+            <MissionViewTabs value="runs" scheduledNote={scheduledNote} nightShiftNote={nightShiftNote} onChange={(view) => { if (view === "scheduled") onShowScheduled(); else if (view === "night-shift") onShowNightShift?.(); }} />
           ) : null}
           {projectOptions.length > 0 && (
             <ProjectSwitcher value={projectFilter} options={projectOptions} onChange={setProjectFilter} />
