@@ -329,6 +329,17 @@ fn read_live(workspace_root: &str, repo: &str, numbers: &[u32]) -> Result<std::c
     parse_live(&json)
 }
 
+/// How many PRs one live-state query reads.
+const LIVE_CAP: usize = 100;
+
+/// PR numbers in recap order (newest night first), each once, the first
+/// `cap` kept — so when there are too many, it's the oldest nights that fall
+/// back to their recap's own words, never tonight's.
+fn newest_numbers(numbers: impl IntoIterator<Item = u32>, cap: usize) -> Vec<u32> {
+    let mut seen = std::collections::HashSet::new();
+    numbers.into_iter().filter(|n| seen.insert(*n)).take(cap).collect()
+}
+
 /// Recent night shift recaps for the open project's repository, newest first,
 /// each PR joined with its live state.
 #[tauri::command]
@@ -337,11 +348,8 @@ pub(crate) async fn github_recaps(workspace_root: String) -> Result<RecapList, S
         let repo = repo_slug(&workspace_root)?;
         let json = gh_output(&workspace_root, &["api", &recaps_endpoint(&repo)])?;
         let mut recaps = parse_recap_issues(&json)?;
-        let mut numbers: Vec<u32> = recaps.iter().flat_map(|r| r.prs.iter().map(|p| p.number)).collect();
-        numbers.sort_unstable();
-        numbers.dedup();
         // Cap the one query; older nights fall back to what their recap says.
-        numbers.truncate(100);
+        let numbers = newest_numbers(recaps.iter().flat_map(|r| r.prs.iter().map(|p| p.number)), LIVE_CAP);
         let live_error = match read_live(&workspace_root, &repo, &numbers) {
             Ok(live) => {
                 for pr in recaps.iter_mut().flat_map(|r| r.prs.iter_mut()) {
@@ -440,6 +448,14 @@ mod tests {
         assert!(parse_recap_block("<!-- klide-recap [1] -->").unwrap_err().contains("not an object"));
         assert!(parse_recap_block("<!-- klide-recap {\"version\":1} -->").unwrap_err().contains("no pull requests"));
         assert!(parse_recap_block("<!-- klide-recap {\"prs\":[]} -->").unwrap_err().contains("no version"));
+    }
+
+    #[test]
+    fn the_live_cap_keeps_the_newest_nights() {
+        // Newest recap first: 300, 299, … then an older night's 5, 4.
+        let numbers = [300, 299, 5, 300, 4];
+        assert_eq!(newest_numbers(numbers, 3), vec![300, 299, 5]);
+        assert_eq!(newest_numbers(numbers, 10), vec![300, 299, 5, 4]);
     }
 
     #[test]
