@@ -319,13 +319,21 @@ export function useEditorTabs(opts: {
           });
       }
     };
+    // Skipped while hidden. macOS WebKit can call a visible window hidden
+    // (main.tsx), so showing or focusing the window checks the disk at once —
+    // an agent's edit is never left unreloaded behind a skipped tick.
     const interval = window.setInterval(() => {
       if (!document.hidden) poll();
     }, 2_000);
+    const onVisibility = () => { if (!document.hidden) poll(); };
+    window.addEventListener("focus", poll);
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       cancelled = true;
       window.clearInterval(interval);
+      window.removeEventListener("focus", poll);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceRoot, tabs.map((t) => t.path).join("\n")]);

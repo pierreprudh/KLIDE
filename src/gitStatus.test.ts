@@ -27,6 +27,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetGitStatusStoreForTests();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -123,5 +124,42 @@ describe("the store", () => {
     expect(getGitStatus("/a")?.files).toHaveLength(1);
     expect(getGitStatus("/b")?.files).toHaveLength(0);
     expect(getGitStatus(null)).toBeNull();
+  });
+
+  it("skips ticks while the page is hidden and reads at once when it comes back", async () => {
+    const listeners = new Map<string, () => void>();
+    const page = {
+      hidden: true,
+      addEventListener: (type: string, fn: () => void) => listeners.set(type, fn),
+      removeEventListener: (type: string) => listeners.delete(type),
+    };
+    const win = {
+      addEventListener: (type: string, fn: () => void) => listeners.set(`window:${type}`, fn),
+      removeEventListener: (type: string) => listeners.delete(`window:${type}`),
+    };
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("window", win);
+    invokeMock.mockImplementation(async () => clean());
+
+    const off = subscribeGitStatus("/ws", vi.fn());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(invokeMock).toHaveBeenCalledTimes(1); // the first read is unconditional
+
+    await vi.advanceTimersByTimeAsync(GIT_STATUS_POLL_MS * 3);
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+
+    page.hidden = false;
+    listeners.get("visibilitychange")?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(invokeMock).toHaveBeenCalledTimes(2);
+
+    // A focus reads even if WebKit still claims hidden.
+    page.hidden = true;
+    listeners.get("window:focus")?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(invokeMock).toHaveBeenCalledTimes(3);
+
+    off();
+    expect(listeners.size).toBe(0);
   });
 });
