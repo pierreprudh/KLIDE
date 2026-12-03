@@ -558,10 +558,15 @@ fn capitalize(s: &str) -> String {
 }
 
 /// The copyable "clone this repo on the machine" fix command. The origin URL
-/// comes from the repository's own config, so it is shell-quoted like any
-/// untrusted string before it lands in a copy-pasted shell line.
+/// comes from the repository's own config, so it is untrusted. Two shells read
+/// this line — the local one, then the remote one sshd starts — and single
+/// quotes don't nest, so the remote command is built first with every word
+/// quoted, then quoted once more as a whole for the local `ssh` line (the same
+/// shape as `remote_spawn_command`). `--` keeps a `-`-prefixed URL from being
+/// read as a git option, or a host as an ssh option.
 fn clone_fix_command(ssh_host: &str, repo: &str, path: &str) -> String {
-    format!("ssh {} 'git clone {} {}'", shell_quote(ssh_host), shell_quote(repo), shell_quote(path))
+    let remote = format!("git clone -- {} {}", shell_quote(repo), remote_path_word(path));
+    format!("ssh -- {} {}", shell_quote(ssh_host), shell_quote(&remote))
 }
 
 /// The workspace's `origin` URL, so a missing Remote checkout can say how to
@@ -721,16 +726,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
-    fn the_clone_fix_command_quotes_a_hostile_origin_url() {
-        let hostile = "https://x/'$(rm -rf ~)'";
-        let cmd = clone_fix_command("vps", hostile, "~/code/app");
-        let expected = format!("ssh {} 'git clone {} {}'", shell_quote("vps"), shell_quote(hostile), shell_quote("~/code/app"));
-        assert_eq!(cmd, expected);
-        // The quote inside the URL was escaped, not left as a breakout.
-        assert!(cmd.contains("'\\''"), "{cmd}");
-    }
-
     fn tmux_names_drop_the_provider_and_anything_tmux_refuses() {
         assert_eq!(tmux_session_name("convo-1a2b:claude-code"), "klide-convo-1a2b");
         assert_eq!(tmux_session_name("a.b c"), "klide-a-b-c");
@@ -759,6 +754,46 @@ mod tests {
             String::from_utf8(argv.stdout).unwrap(),
             "[new-session][-A][-s][klide-c1][-c][/srv/app][env 'A=b c' claude 'it'\\''s \"done\"; rm -rf nope']"
         );
+    }
+
+    /// A hostile origin URL survives both shells as one literal argument: the
+    /// local shell hands `ssh` exactly `--`, the host and one remote command,
+    /// and the remote shell hands `git` the URL byte for byte — nothing is
+    /// expanded or split on either side.
+    #[cfg(unix)]
+    #[test]
+    fn the_clone_fix_command_keeps_a_hostile_origin_url_one_literal_argument() {
+        for hostile in [
+            "https://example.com/o/$(echo PWNED).git",
+            "https://x/'$(echo PWNED)'",
+            "https://x/a.git; echo PWNED",
+            "https://x/`echo PWNED`\"'\\'; echo PWNED #",
+            "-uhttps://x/a.git",
+        ] {
+            let cmd = clone_fix_command("vps", hostile, "~/code/app");
+            assert!(cmd.starts_with("ssh -- "), "{cmd}");
+            // The local shell: stub `ssh` to print its argv, one bracket per word.
+            let local = Command::new("sh")
+                .arg("-c")
+                .arg(format!("ssh() {{ for a; do printf '[%s]' \"$a\"; done; }}; {cmd}"))
+                .output()
+                .unwrap();
+            let local = String::from_utf8(local.stdout).unwrap();
+            // Exactly three words reach ssh; the third is the whole remote command.
+            let remote = format!("git clone -- {} \"$HOME\"/'code/app'", shell_quote(hostile));
+            assert_eq!(local, format!("[--][vps][{remote}]"), "{cmd}");
+            // The remote shell: stub `git` the same way, with a known $HOME.
+            let argv = Command::new("sh")
+                .arg("-c")
+                .arg(format!("HOME=/home/k; git() {{ for a; do printf '[%s]' \"$a\"; done; }}; {remote}"))
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8(argv.stdout).unwrap(),
+                format!("[clone][--][{hostile}][/home/k/code/app]"),
+                "{cmd}"
+            );
+        }
     }
 
     /// Live: `KLIDE_LIVE_MACHINE=klide-box cargo test --lib live_machine -- --ignored --nocapture`.

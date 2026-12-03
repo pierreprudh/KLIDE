@@ -181,7 +181,7 @@ pub fn start_hook_server(statuses: StatusMap, on_change: OnChange) -> Result<Hoo
             // A body still on the socket is read on a counted thread, never
             // here, so a stalled caller cannot hold up the next hook
             // (loopback_server).
-            let known = request.url().split('?').next().unwrap_or("").trim_matches('/').split('/').nth(1) == Some(thread_token.as_str());
+            let known = url_carries_token(request.url(), &thread_token);
             if request.body_length().is_some_and(|len| len > 64 * 1024) {
                 crate::loopback_server::abandon(request, tiny_http::Response::empty(413));
                 continue;
@@ -218,23 +218,23 @@ pub fn start_hook_server(statuses: StatusMap, on_change: OnChange) -> Result<Hoo
     Ok(HookServer { port, token })
 }
 
+/// Whether a hook URL (`/hook/<token>/…`) carries this server's token — the
+/// gate that decides 403 before a byte of the body is read. Constant-time
+/// (`same_token` hashes both sides), so a caller cannot learn the token a byte
+/// at a time from how long a rejection took.
+fn url_carries_token(url: &str, token: &str) -> bool {
+    url.split('?')
+        .next()
+        .unwrap_or("")
+        .trim_matches('/')
+        .split('/')
+        .nth(1)
+        .is_some_and(|segment| crate::coordination_bridge::same_token(segment, token))
+}
+
 /// Pull the CLI's own session id out of a hook body. Key names vary per CLI
 /// (Claude: `session_id`, Codex: `thread-id`); accept the common spellings,
 /// top-level only.
-/// Constant-time string equality: the hook token is a bearer secret, so the
-/// comparison must not leak how many leading bytes matched through timing.
-fn token_eq(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
 fn extract_external_session_id(body: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(body).ok()?;
     for key in [
@@ -279,7 +279,7 @@ fn handle_hook_request(
     if segments.len() < 4 || segments[0] != "hook" {
         return 404;
     }
-    if !token_eq(segments[1], token) {
+    if !crate::coordination_bridge::same_token(segments[1], token) {
         return 403;
     }
     let state = *segments.last().unwrap();
@@ -602,12 +602,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn token_compare_is_exact_and_constant_time_in_shape() {
-        assert!(token_eq("s3cret-token", "s3cret-token"));
-        assert!(!token_eq("s3cret-token", "s3cret-tokem"));
-        assert!(!token_eq("s3cret-token", "s3cret-token-longer"));
-        assert!(!token_eq("", "x"));
-        assert!(token_eq("", ""));
+    fn the_hook_gate_admits_only_this_servers_token() {
+        let token = "s3cret-token";
+        assert!(url_carries_token("/hook/s3cret-token/sess/working", token));
+        assert!(url_carries_token("/hook/s3cret-token/sess/idle?x=1", token));
+        assert!(!url_carries_token("/hook/s3cret-tokem/sess/working", token));
+        assert!(!url_carries_token("/hook/s3cret-token-longer/sess/working", token));
+        assert!(!url_carries_token("/hook/s3cret/sess/working", token));
+        assert!(!url_carries_token("/hook//sess/working", token));
+        assert!(!url_carries_token("/hook", token));
+        assert!(!url_carries_token("", token));
     }
 
     fn collecting() -> (Arc<Mutex<Vec<(String, String, Option<String>)>>>, OnChange) {

@@ -107,7 +107,7 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Both sides hashed first, so the comparison is fixed-length whatever was sent.
-fn same_token(presented: &str, expected: &str) -> bool {
+pub(crate) fn same_token(presented: &str, expected: &str) -> bool {
     use sha2::{Digest, Sha256};
     same_bytes(&Sha256::digest(presented), &Sha256::digest(expected))
 }
