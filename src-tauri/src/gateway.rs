@@ -129,6 +129,18 @@ fn exposure_warning() -> String {
     )
 }
 
+/// Even a loopback-only bind is a shared credential endpoint: the proxy has no
+/// authentication, so any local process can spend the keys, and any website
+/// can send a cross-origin POST (CORS never blocks sending) or rebind DNS to
+/// read the answers.
+fn loopback_exposure_warning() -> String {
+    format!(
+        "The gateway answers on 127.0.0.1:{GATEWAY_PORT} with no authentication — any local \
+         process, and any website via a cross-origin POST, can spend the provider credentials \
+         the proxy holds. Run it only while this machine and its browser tabs are trusted."
+    )
+}
+
 /// Whether the gateway port is reachable from beyond this machine.
 ///
 /// Klide does not control how `ocx` binds, so the boundary is verified rather
@@ -222,10 +234,12 @@ async fn build_status(managed: bool, warning: Option<String>) -> GatewayStatus {
     // boundary and carry the exposure as a warning rather than silently
     // routing the user's keys through a port the whole network can reach.
     let mut warning = warning;
-    if running && gateway_reachable_off_loopback().await == Some(true) {
+    if running {
+        let off_loopback = gateway_reachable_off_loopback().await == Some(true);
+        let note = if off_loopback { exposure_warning() } else { loopback_exposure_warning() };
         warning = Some(match warning {
-            Some(existing) => format!("{existing}\n{}", exposure_warning()),
-            None => exposure_warning(),
+            Some(existing) => format!("{existing}\n{note}"),
+            None => note,
         });
     }
     GatewayStatus {
@@ -447,6 +461,14 @@ mod tests {
         // The fixed port, so the user can check it themselves.
         assert!(warning.contains("10100"));
         // What is actually at risk, not just "check your firewall".
+        assert!(warning.contains("credentials"));
+    }
+
+    #[test]
+    fn loopback_exposure_is_also_a_warning() {
+        let warning = loopback_exposure_warning();
+        assert!(warning.contains("127.0.0.1:10100"));
+        assert!(warning.contains("no authentication"));
         assert!(warning.contains("credentials"));
     }
 }
