@@ -19,14 +19,31 @@ history, live tool rows (#678), a 4½-minute turn that tested and committed,
 bring back to this Mac (#679, #681). Plan: `docs/MACHINE_SWAP.md`.
 
 - [ ] **GitHub access for the VPS that can open PRs but never merge.** Pierre
-  wants an overnight run to push branches, open one PR per finding and mention
-  klide-bot by itself. Enforced by GitHub, not the prompt: a separate machine
-  account with **Write** (not Admin) logged in on the VPS (`gh auth login` +
-  `gh auth setup-git`), and a ruleset on `main` — PR required, 1 approval, no
-  force-push or deletion, Repository admin may bypass. The VPS cannot approve
-  its own PR, so it cannot merge; Pierre and the reviewer merge as before.
-  `main` has no protection today. Then surface it in Settings → Machines
-  (the "GitHub: Connect access for this repository only" row).
+  wants an overnight run to push branches and open PRs by itself. Decided
+  2026-12-03: as **klide-bot** (the App), the way hosted agents do it, not a
+  machine account. Plan and limits: `docs/REMOTE_MACHINES.md` › GitHub as
+  klide-bot.
+  - [x] The `main` ruleset (PR + 1 approval after the last push, no
+    force-push or deletion, admin bypass only); a passing review is
+    klide-bot's approval, which GitHub never gives a PR klide-bot opened.
+  - [x] Slice 1 — the host mints per Run, no global config
+    (`machine_github.rs`): `klide github-token` (token / git credential
+    helper), the key behind the secret wall, 1-hour tokens narrowed to the
+    Run's checkout repository, `GH_TOKEN` + helper + klide-bot identity in each
+    Run command's and Delegate CLI turn's own env, a host-refreshed token cache
+    and a `gh` shim for runs longer than a token. Replaces
+    `scripts/machine-github/` (removed).
+  - [x] Slice 2 — Settings → Machines: the App key from a native dialog into
+    the Keychain, editable App id, per-machine "Opens PRs as klide-bot" over
+    the key-sync path, one quiet line on the machine row from a real mint.
+  - [ ] Live proof on klide-vps: turn it on, a Run pushes a branch and opens a
+    PR, `gh pr merge` is refused. Clean the #707 script's global git helper and
+    `~/.local/bin/gh` wrapper there first.
+  - [ ] Slice 3 — one-click App creation via GitHub's manifest flow.
+  - [ ] Slice 4 — check, and offer, `main` protection on a repository before
+    the switch is turned on.
+  - [ ] Later: a token broker instead of a key on each machine; a `gh` that
+    survives a process holding `GH_TOKEN` past the hour.
 - [ ] Machine setup checks git's author identity on the host. klide-vps had
   none, so Vibe set a repo-local "Mistral Vibe" to commit.
 - [ ] Publish each host platform as soon as its own checks pass

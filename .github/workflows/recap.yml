@@ -1,0 +1,74 @@
+name: Recap
+
+# One recap per batch of work, posted as klide-bot so it reaches the owner as
+# one email (an issue you open yourself notifies nobody). Started by whoever ran
+# the batch: `gh workflow run recap.yml -f title=… -f body=…`, or with
+# `-f issue=<n>` to rewrite an existing recap. A rewrite is an edit — silent —
+# unless `notify` is true, which adds one short comment that does email.
+
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: Recap title (new recap, or a new title for `issue`)
+        required: false
+      body:
+        description: Recap body, Markdown
+        required: true
+      issue:
+        description: Existing recap issue to rewrite (empty = open a new one)
+        required: false
+      notify:
+        description: Email the owner about this update
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  recap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Identity
+        id: app
+        if: vars.KLIDE_BOT_APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.KLIDE_BOT_APP_ID }}
+          private-key: ${{ secrets.KLIDE_BOT_PRIVATE_KEY }}
+
+      - name: Post
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          TITLE: ${{ inputs.title }}
+          BODY: ${{ inputs.body }}
+          ISSUE: ${{ inputs.issue }}
+          NOTIFY: ${{ inputs.notify }}
+        run: |
+          set -euo pipefail
+          # Inputs are data: they reach gh through files and env, never the shell.
+          printf '%s\n' "$BODY" > body.md
+          if [ -z "$ISSUE" ]; then
+            [ -n "$TITLE" ] || { echo "::error::a new recap needs a title"; exit 1; }
+            if [ "$NOTIFY" = true ]; then printf '\ncc @%s\n' "$OWNER" >> body.md; fi
+            jq -n --rawfile body body.md --arg title "$TITLE" '{title: $title, body: $body}' > req.json
+            url=$(gh api "repos/$REPO/issues" --input req.json --jq .html_url)
+          else
+            [[ "$ISSUE" =~ ^[0-9]+$ ]] || { echo "::error::issue must be a number"; exit 1; }
+            if [ -n "$TITLE" ]; then
+              jq -n --rawfile body body.md --arg title "$TITLE" '{title: $title, body: $body}' > req.json
+            else
+              jq -n --rawfile body body.md '{body: $body}' > req.json
+            fi
+            url=$(gh api -X PATCH "repos/$REPO/issues/$ISSUE" --input req.json --jq .html_url)
+            if [ "$NOTIFY" = true ]; then
+              jq -n --arg b "Recap updated — @$OWNER" '{body: $b}' > note.json
+              gh api "repos/$REPO/issues/$ISSUE/comments" --input note.json >/dev/null
+            fi
+          fi
+          echo "Recap: $url" >> "$GITHUB_STEP_SUMMARY"

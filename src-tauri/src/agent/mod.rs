@@ -2,7 +2,7 @@
 pub(crate) mod design_pilot;
 #[cfg(debug_assertions)]
 pub(crate) mod design_feedback;
-mod approval_store;
+pub(crate) mod approval_store;
 pub(crate) mod skill_resources;
 pub(crate) mod daemon;
 pub(crate) mod cli_run;
