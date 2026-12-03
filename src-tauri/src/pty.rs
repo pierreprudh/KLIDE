@@ -297,7 +297,10 @@ pub fn delegate_daemon_set_enabled(app: tauri::AppHandle, enabled: bool) -> Resu
 
 /// One native shell.
 pub struct Shell {
-    writer: Box<dyn Write + Send>,
+    /// Bounded queue to the thread that owns the PTY master writer. `pty_write`
+    /// sends into it from an async command, so a child that stops draining the
+    /// PTY back-pressures the sender instead of blocking the main thread.
+    writer: tokio::sync::mpsc::Sender<Vec<u8>>,
     /// Kept so the shell can be told the real viewport size. Without it the
     /// PTY stays at its spawn-time geometry forever and every wrap — pagers,
     /// `git log`, any TUI — happens at the wrong column. Delegate sessions
@@ -864,10 +867,53 @@ fn watch_shell_title(app: tauri::AppHandle, id: String, shell_pid: Option<u32>) 
     });
 }
 
+/// Hand the PTY master writer to a dedicated thread fed by a bounded channel.
+/// Writes then never run on the caller's thread — the window stays responsive
+/// even when the child stops reading and the kernel buffer fills.
+fn spawn_writer_thread(mut writer: Box<dyn Write + Send>) -> tokio::sync::mpsc::Sender<Vec<u8>> {
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(256);
+    std::thread::spawn(move || {
+        while let Some(bytes) = rx.blocking_recv() {
+            if writer.write_all(&bytes).is_err() {
+                break;
+            }
+        }
+    });
+    tx
+}
+
 /// Start the shell for terminal `id`, or adopt the one already running under
 /// that id. Idempotent on purpose: a pane remounts (panel switch, layout
 /// change, Focus ↔ workbench) far more often than a shell should restart, so a
 /// second call only corrects the cwd.
+/// Confine a renderer-supplied terminal cwd to the open workspace. The
+/// webview can name any directory on disk; a compromised renderer must not
+/// get a shell started in (say) the home directory. When no folder is open
+/// there is no boundary to enforce, so the request passes through.
+fn confine_terminal_cwd(requested: Option<String>) -> Result<Option<String>, String> {
+    let Some(path) = requested.filter(|p| !p.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let dir = std::path::Path::new(&path);
+    if !dir.is_dir() {
+        return Err(format!("Terminal cwd is not a directory: {path}"));
+    }
+    if let Some(root) = crate::providers::active_workspace() {
+        let inside = std::path::Path::new(&path)
+            .canonicalize()
+            .ok()
+            .and_then(|p| root.canonicalize().ok().map(|r| (p, r)))
+            .map(|(p, r)| p == r || p.starts_with(&r))
+            .unwrap_or(false);
+        if !inside {
+            return Err(format!(
+                "Terminal cwd must stay inside the open workspace: {path}"
+            ));
+        }
+    }
+    Ok(Some(path))
+}
+
 #[tauri::command]
 pub fn pty_spawn(
     app: tauri::AppHandle,
@@ -896,7 +942,7 @@ pub fn pty_spawn(
                 let command = format!("cd {}\n", shell_quote(cwd.as_deref().unwrap()));
                 shell
                     .writer
-                    .write_all(command.as_bytes())
+                    .try_send(command.into_bytes())
                     .map_err(|e| e.to_string())?;
                 shell.cwd = cwd;
             }
@@ -930,7 +976,7 @@ pub fn pty_spawn(
     let shell_pid = child.process_id();
 
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    let writer = spawn_writer_thread(pair.master.take_writer().map_err(|e| e.to_string())?);
     state.shells.lock().unwrap().insert(
         id.clone(),
         Shell {
@@ -1058,12 +1104,16 @@ pub fn pty_resize(state: State<PtyState>, id: String, rows: u16, cols: u16) -> R
 }
 
 #[tauri::command]
-pub fn pty_write(state: State<PtyState>, id: String, data: String) -> Result<(), String> {
-    if let Some(shell) = state.shells.lock().unwrap().get_mut(&id) {
-        shell
-            .writer
-            .write_all(data.as_bytes())
-            .map_err(|e| e.to_string())?;
+pub async fn pty_write(state: State<'_, PtyState>, id: String, data: String) -> Result<(), String> {
+    // Clone the sender out of the lock, then await with the lock released: the
+    // write itself happens on the shell's writer thread, so a stuck child can
+    // never block the window's main thread.
+    let writer = state.shells.lock().unwrap().get(&id).map(|shell| shell.writer.clone());
+    if let Some(writer) = writer {
+        writer
+            .send(data.into_bytes())
+            .await
+            .map_err(|_| "Terminal is closing".to_string())?;
     }
     Ok(())
 }
@@ -1082,6 +1132,7 @@ pub(crate) fn spawn_machine_setup(
     let mut child = pair.slave.spawn_command(command).map_err(|e| e.to_string())?;
     crate::machine_setup::track(&id, child.clone_killer());
     drop(pair.slave);
+    let writer = spawn_writer_thread(writer);
     shells.insert(id.clone(), Shell { writer, master: pair.master, cwd: None });
     drop(shells);
     std::thread::spawn(move || {

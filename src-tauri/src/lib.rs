@@ -1701,7 +1701,8 @@ mod blocking_door_tests {
         "delegate_daemon_set_enabled",
         "pty_spawn",
         "pty_resize",
-        "pty_write",
+        // pty_write is async: it queues onto a per-shell writer thread, so a
+        // stuck child back-pressures instead of blocking the main thread.
         "pty_close",
         "delegate_pty_spawn",
         "delegate_pty_write",
