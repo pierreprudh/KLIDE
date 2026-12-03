@@ -2,9 +2,10 @@
 //!
 //! A folder nobody has trusted opens *restricted*: Klide still reads and
 //! edits it, but the repository gets no say in which programs Klide's own
-//! `git` starts (see `git/cmd.rs`). Trusting a folder is one click on the
-//! notification, and covers everything inside it — including a worktree whose
-//! repository is trusted, wherever the worktree lives.
+//! `git` starts (see `git/cmd.rs`). Trusting a folder is the notification's
+//! click plus a native confirmation, and covers everything inside it —
+//! including a worktree whose repository is trusted, wherever the worktree
+//! lives.
 //!
 //! The list lives in `~/.klide/trusted-folders.json`, never in the folder
 //! itself, so a repository cannot vouch for itself. Settings › Trusted
@@ -36,20 +37,46 @@ fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// Strict canonicalization for trust decisions: a path that does not resolve
+/// to something real on disk is never treated as its own literal — a `.git`
+/// pointer file naming a nonexistent gitdir must not manufacture trust.
+fn canonical_strict(path: &Path) -> Option<PathBuf> {
+    path.canonicalize().ok()
+}
+
 /// Whether `dir` is a trusted folder, inside one, or a worktree of a
 /// repository that is.
 fn is_trusted_by(folders: &[PathBuf], dir: &Path) -> bool {
-    let dir = canonical(dir);
     let covered = |path: &Path| folders.iter().any(|folder| path.starts_with(folder));
+    let Some(dir) = canonical_strict(dir) else {
+        return false;
+    };
     if covered(&dir) {
         return true;
     }
     // A worktree's `.git` file points into its repository's git directory;
-    // that repository's checkout is the folder that was trusted.
+    // that repository's checkout is the folder that was trusted. Only a
+    // pointer that resolves to a real `<repo>/.git/worktrees/<name>` counts,
+    // and only when that admin dir's own `gitdir` file points back at this
+    // folder's `.git` — git's back-reference, so a stranger's `.git` file
+    // naming someone else's worktree borrows nothing. A folder inside that
+    // worktree finds the same `.git` file and shares its trust. Anything else
+    // (including a nonexistent path) trusts nothing.
     crate::agent::sandbox::git_dirs(&dir)
-        .first()
-        .and_then(|common| canonical(common).parent().map(Path::to_path_buf))
-        .is_some_and(|repo| covered(&repo))
+        .iter()
+        .filter_map(|gitdir| canonical_strict(gitdir))
+        .filter_map(|gitdir| {
+            let worktrees = gitdir.parent()?; // <repo>/.git/worktrees
+            let dot_git = worktrees.parent()?; // <repo>/.git
+            let repo = dot_git.parent()?; // <repo>
+            if worktrees.file_name()? != "worktrees" || dot_git.file_name()? != ".git" {
+                return None;
+            }
+            let back = std::fs::read_to_string(gitdir.join("gitdir")).ok()?;
+            let back = canonical_strict(Path::new(back.trim()))?; // <worktree>/.git
+            dir.starts_with(back.parent()?).then(|| repo.to_path_buf())
+        })
+        .any(|repo| covered(&repo))
 }
 
 /// Whether `dir` is trusted, by the list on disk.
@@ -113,10 +140,76 @@ pub async fn workspace_trust_status(root: String) -> Result<TrustStatus, String>
     .await
 }
 
-/// Trust each folder in `roots`. Called by the notification's one click, and once
-/// on upgrade with the folders already in recents.
+/// The one-time upgrade: trust the folders the person already worked in
+/// (recents + the older consent's list) without asking. It only acts while
+/// no trusted list exists on disk yet, and always leaves one behind, so it
+/// runs once per machine — a later call (or a compromised renderer) grants
+/// nothing. Folders that no longer exist are skipped, never stored as literals.
+fn migrate_in(path: &Path, roots: &[String]) -> Result<(), String> {
+    if path.exists() {
+        return Ok(());
+    }
+    let existing: Vec<String> = roots
+        .iter()
+        .filter(|root| Path::new(root).is_absolute())
+        .filter_map(|root| canonical_strict(Path::new(root)))
+        .filter(|root| root.is_dir())
+        .map(|root| root.to_string_lossy().into_owned())
+        .collect();
+    grant_in(path, &existing)
+}
+
+/// Klide's own upgrade step, called once at launch with the folders already in
+/// recents. No confirmation: it is not a person's request, and `migrate_in`
+/// makes it a one-shot that cannot be replayed.
 #[tauri::command]
-pub async fn workspace_trust_grant(roots: Vec<String>) -> Result<(), String> {
+pub async fn workspace_trust_migrate(roots: Vec<String>) -> Result<(), String> {
+    crate::blocking::run(move || {
+        let path = store_path().ok_or("No home folder to keep the trusted list in")?;
+        migrate_in(&path, &roots)
+    })
+    .await
+}
+
+/// Trust each folder in `roots`, after a native confirmation. Called by the
+/// notification's "Trust folder".
+#[tauri::command]
+pub async fn workspace_trust_grant(app: tauri::AppHandle, roots: Vec<String>) -> Result<(), String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+    if roots.is_empty() {
+        return Ok(());
+    }
+    for root in &roots {
+        if !Path::new(root).is_absolute() {
+            return Err(format!("\"{root}\" is not an absolute folder"));
+        }
+    }
+    // The roots come from the webview; a compromised renderer must not be able
+    // to trust an arbitrary folder (which would un-pause its Git config)
+    // without a native confirmation.
+    let prompt = format!(
+        "Trust {}?\n\n{}\n\nA trusted folder's repository can name programs Klide's own git runs.",
+        if roots.len() == 1 { "this folder" } else { "these folders" },
+        roots.join("\n")
+    );
+    let dialog_app = app.clone();
+    let approved = crate::blocking::run(move || {
+        Ok(dialog_app
+            .dialog()
+            .message(prompt)
+            .title("Trust Folder")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Trust".into(),
+                "Cancel".into(),
+            ))
+            .blocking_show())
+    })
+    .await?;
+    if !approved {
+        return Err("Trust was not approved".into());
+    }
     crate::blocking::run(move || {
         let path = store_path().ok_or("No home folder to keep the trusted list in")?;
         grant_in(&path, &roots)
@@ -182,8 +275,79 @@ mod tests {
         std::fs::create_dir_all(&tree).unwrap();
         std::fs::write(tree.join(".git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
         std::fs::write(git_dir.join("commondir"), "../..\n").unwrap();
+        std::fs::write(git_dir.join("gitdir"), format!("{}\n", tree.join(".git").display())).unwrap();
         assert!(!is_trusted_by(&[], &tree));
         assert!(is_trusted_by(std::slice::from_ref(&repo), &tree));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_pointer_to_another_folders_worktree_borrows_nothing() {
+        let base = scratch("backref");
+        let repo = base.join("repo");
+        let (real, stranger) = (base.join("real"), base.join("stranger"));
+        let git_dir = repo.join(".git/worktrees/real");
+        std::fs::create_dir_all(&git_dir).unwrap();
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::create_dir_all(&stranger).unwrap();
+        std::fs::write(git_dir.join("commondir"), "../..\n").unwrap();
+        // The admin dir's back-reference names `real`, not `stranger`.
+        std::fs::write(git_dir.join("gitdir"), format!("{}\n", real.join(".git").display())).unwrap();
+        for tree in [&real, &stranger] {
+            std::fs::write(tree.join(".git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
+        }
+        let folders = vec![repo.clone()];
+        assert!(is_trusted_by(&folders, &real));
+        assert!(!is_trusted_by(&folders, &stranger), "only the worktree git points back at is trusted");
+        // A folder inside that worktree finds the same `.git` and stays trusted.
+        let inner = real.join("src/deep");
+        std::fs::create_dir_all(&inner).unwrap();
+        assert!(is_trusted_by(&folders, &inner), "the worktree's subfolders keep its trust");
+        let stranger_inner = stranger.join("src");
+        std::fs::create_dir_all(&stranger_inner).unwrap();
+        assert!(!is_trusted_by(&folders, &stranger_inner));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_migration_runs_once_and_skips_missing_folders() {
+        let base = scratch("migrate");
+        let (a, b) = (base.join("a"), base.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let store = base.join("store.json");
+        let gone = base.join("gone").to_string_lossy().into_owned();
+        migrate_in(&store, &[a.to_string_lossy().into_owned(), gone, "relative".into()]).unwrap();
+        assert_eq!(read_from(&store), vec![a.clone()]);
+        // A second call — the next launch, or anyone else — grants nothing.
+        migrate_in(&store, &[b.to_string_lossy().into_owned()]).unwrap();
+        assert_eq!(read_from(&store), vec![a.clone()]);
+        // Even with nothing to trust, the first call closes the door.
+        let empty = base.join("empty.json");
+        migrate_in(&empty, &[]).unwrap();
+        migrate_in(&empty, &[b.to_string_lossy().into_owned()]).unwrap();
+        assert!(read_from(&empty).is_empty());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_git_pointer_to_a_nonexistent_or_misshapen_gitdir_trusts_nothing() {
+        let base = scratch("pointer");
+        let trusted = base.join("trusted-repo");
+        std::fs::create_dir_all(trusted.join(".git")).unwrap();
+        let (fake, other) = (base.join("fake"), base.join("other"));
+        std::fs::create_dir_all(&fake).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        // gitdir points under the trusted folder but does not exist there.
+        std::fs::write(fake.join(".git"), format!("gitdir: {}\n", trusted.join(".git/anything").display())).unwrap();
+        // gitdir exists but is not shaped like <repo>/.git/worktrees/<name>.
+        let odd = base.join("odd/.git/thing");
+        std::fs::create_dir_all(&odd).unwrap();
+        std::fs::write(other.join(".git"), format!("gitdir: {}\n", odd.display())).unwrap();
+        let folders = vec![trusted.clone()];
+        assert!(!is_trusted_by(&folders, &fake), "an unresolved gitdir literal must not borrow trust");
+        assert!(!is_trusted_by(&folders, &other), "a real but misshapen gitdir must not borrow trust");
+        assert!(!is_trusted_by(&folders, &base.join("missing")), "a nonexistent dir is not trusted");
         let _ = std::fs::remove_dir_all(&base);
     }
 

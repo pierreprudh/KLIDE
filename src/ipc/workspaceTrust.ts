@@ -15,8 +15,19 @@ export function workspaceTrustStatus(root: string): Promise<WorkspaceTrust> {
   return invoke<WorkspaceTrust>("workspace_trust_status", { root });
 }
 
+/** Trust folders a person asked to trust; Rust confirms natively first and
+ *  rejects with `TRUST_DECLINED` when they cancel. */
 export function trustWorkspaces(roots: string[]): Promise<void> {
   return invoke("workspace_trust_grant", { roots });
+}
+
+/** What `workspace_trust_grant` rejects with when the person cancels. */
+export const TRUST_DECLINED = "Trust was not approved";
+
+/** Klide's one-time upgrade: the folders already in recents are trusted
+ *  without a prompt. Rust only acts while no trusted list exists yet. */
+export function migrateWorkspaceTrust(roots: string[]): Promise<void> {
+  return invoke("workspace_trust_migrate", { roots });
 }
 
 /** The trusted folders, in the order they were trusted. */
