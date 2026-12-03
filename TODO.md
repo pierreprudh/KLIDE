@@ -12,6 +12,34 @@ them.
   withdrew GHSA-fc5q-39xc-vjpf on 2026-11-18. The audit now blocks every
   high/critical advisory with no exceptions. See `docs/DEPENDENCY_AUDIT.md`.
 
+## Machine swap — follow-ups from the first night shift, 2026-12-03
+
+Live round trip passed 2026-12-02/03 on klide-vps with Vibe: move with
+history, live tool rows (#678), a 4½-minute turn that tested and committed,
+bring back to this Mac (#679, #681). Plan: `docs/MACHINE_SWAP.md`.
+
+- [ ] **GitHub access for the VPS that can open PRs but never merge.** Pierre
+  wants an overnight run to push branches, open one PR per finding and mention
+  klide-bot by itself. Enforced by GitHub, not the prompt: a separate machine
+  account with **Write** (not Admin) logged in on the VPS (`gh auth login` +
+  `gh auth setup-git`), and a ruleset on `main` — PR required, 1 approval, no
+  force-push or deletion, Repository admin may bypass. The VPS cannot approve
+  its own PR, so it cannot merge; Pierre and the reviewer merge as before.
+  `main` has no protection today. Then surface it in Settings → Machines
+  (the "GitHub: Connect access for this repository only" row).
+- [ ] Machine setup checks git's author identity on the host. klide-vps had
+  none, so Vibe set a repo-local "Mistral Vibe" to commit.
+- [ ] Publish each host platform as soon as its own checks pass
+  (`linux-host.yml`). Today `publish` waits for all four: the Linux helper was
+  ready 18 min after the #678 merge but published only after macOS Intel ran
+  50 min and was cancelled.
+- [ ] A branch dev build fetches the host its PR's CI built for the same
+  source id (via the pinned `gh` account, checksum-verified) instead of
+  "Choose downloaded host binary…".
+- [ ] Overnight runs need a permission mode that can run commands: a headless
+  Vibe turn on its default agent denies every `bash` call. Say so where the
+  move happens, or suggest Auto / Smart approve for a moved conversation.
+
 ## Remote machines — native hosts and deployment, 2026-11-19
 
 - [x] Host helper identity by Rust source, not commit (2026-11-24; done
