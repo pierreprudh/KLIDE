@@ -1270,6 +1270,10 @@ export function stripPlanJson(raw: string): StrippedPlan {
  *  render — and the same text in two rows. Bounded; oldest entry goes first. */
 const PARSE_CACHE = new Map<string, MdNode[]>();
 const PARSE_CACHE_MAX = 400;
+/** The cache is also capped by bytes: 400 long messages would otherwise pin
+ *  tens of megabytes of parsed nodes. */
+const PARSE_CACHE_MAX_BYTES = 4 * 1024 * 1024;
+let parseCacheBytes = 0;
 
 export function renderMarkdown(text: string, options?: MarkdownOptions): MdNode[] {
   // A streaming tail changes on every tick and would only churn the cache; a
@@ -1279,15 +1283,27 @@ export function renderMarkdown(text: string, options?: MarkdownOptions): MdNode[
   const key = options?.visuals ? `visuals\0${text}` : text;
   if (cacheable) {
     const hit = PARSE_CACHE.get(key);
-    if (hit) return hit;
+    if (hit) {
+      // Refresh recency: re-insert at the newest end.
+      PARSE_CACHE.delete(key);
+      PARSE_CACHE.set(key, hit);
+      return hit;
+    }
   }
   const out = parseMarkdown(text, options);
   if (cacheable) {
-    if (PARSE_CACHE.size >= PARSE_CACHE_MAX) {
-      const oldest = PARSE_CACHE.keys().next().value;
-      if (oldest !== undefined) PARSE_CACHE.delete(oldest);
+    if (PARSE_CACHE.has(key)) {
+      parseCacheBytes -= key.length;
+      PARSE_CACHE.delete(key);
     }
     PARSE_CACHE.set(key, out);
+    parseCacheBytes += key.length;
+    while ((PARSE_CACHE.size >= PARSE_CACHE_MAX || parseCacheBytes > PARSE_CACHE_MAX_BYTES) && PARSE_CACHE.size > 0) {
+      const oldest = PARSE_CACHE.keys().next().value;
+      if (oldest === undefined) break;
+      parseCacheBytes -= oldest.length;
+      PARSE_CACHE.delete(oldest);
+    }
   }
   return out;
 }
