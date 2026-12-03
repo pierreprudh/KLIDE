@@ -32,6 +32,9 @@ const SETTINGS: &[&str] = &[
     // `ext::<command>` remotes run that command on fetch or push; a
     // repository's own config can allow them.
     "protocol.ext.allow=never",
+    // `core.sshCommand` runs through a shell on ssh URLs; an empty value
+    // outranks anything a surrounding repository's config says.
+    "core.sshCommand=",
 ];
 
 /// Added in a restricted folder: hooks are found nowhere.
@@ -43,6 +46,9 @@ const ENV: &[(&str, &str)] = &[
     ("GIT_EDITOR", ":"),
     ("GIT_SEQUENCE_EDITOR", ":"),
     ("GIT_TERMINAL_PROMPT", "0"),
+    // Belt to the `-c core.sshCommand=` above: the environment outranks any
+    // config file, so a surrounding repo cannot name an ssh program.
+    ("GIT_SSH_COMMAND", ""),
 ];
 
 /// What a git call in a paused folder answers.
@@ -446,6 +452,16 @@ mod tests {
 
     /// Source scan: outside test modules, git is started here and nowhere
     /// else, so a setting added above reaches every call.
+    #[test]
+    fn every_git_carries_the_ssh_command_pin() {
+        assert!(SETTINGS.contains(&"core.sshCommand="));
+        assert!(ENV.contains(&("GIT_SSH_COMMAND", "")));
+        let mut cmd = git_unscoped();
+        cmd.arg("status");
+        let debug = format!("{cmd:?}");
+        assert!(debug.contains("core.sshCommand="), "{debug}");
+    }
+
     #[test]
     fn git_in_klide_is_only_started_here() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

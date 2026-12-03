@@ -999,10 +999,14 @@ pub(crate) async fn project_clone(url: String, parent_dir: String) -> Result<Str
                     .unwrap_or("repo")
             ));
         }
+        // Clone from the process's own cwd with an explicit target: running
+        // `git -C <parent>` would read a surrounding repository's config, and
+        // its core.sshCommand would run through a shell on ssh URLs.
         let output = cmd::git_unscoped()
-            .arg("-C")
-            .arg(parent)
-            .args(["clone", "--", url])
+            .arg("clone")
+            .arg("--")
+            .arg(url)
+            .arg(&target)
             .output()
             .map_err(|e| format!("Failed to run git: {e}"))?;
         if !output.status.success() {
