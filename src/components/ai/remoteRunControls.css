@@ -1,4 +1,6 @@
 .klide-remote-controls { display: flex; align-items: center; gap: 14px; min-width: 0; margin-left: auto; order: 99; font-size: 11px; color: var(--fg-subtle); }
+.klide-remote-controls + .klide-remote-controls { margin-left: 0; }
+.klide-remote-controls:empty { display: none; }
 .klide-remote-controls-machine { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .klide-remote-controls-machine > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
 .klide-remote-controls-machine > svg { flex-shrink: 0; }
