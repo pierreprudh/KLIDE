@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build && node scripts/check-bundle-split.mjs",
+    "build": "tsc && node --max-old-space-size=4096 node_modules/vite/bin/vite.js build && node scripts/check-bundle-split.mjs",
     "preview": "vite preview",
     "preview:memory-animation": "vite --port 1424 --strictPort --open /preview/memory-animation.html",
     "tauri": "node scripts/tauri.mjs",
