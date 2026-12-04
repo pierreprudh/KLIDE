@@ -313,7 +313,8 @@ jobs:
           } | reply
 
           # The recap follows (a merge also refreshes it through recap.yml).
-          if [ "$is_recap" = true ]; then bash "$recap" refresh "$NUMBER"; else bash "$recap" refresh-open "$NUMBER"; fi
+          # Best effort: the merges already happened and were reported.
+          if [ "$is_recap" = true ]; then bash "$recap" refresh "$NUMBER" || true; else bash "$recap" refresh-open "$NUMBER" || true; fi
 
       - name: Report a broken run
         if: failure()
@@ -463,8 +464,10 @@ jobs:
           # Work mode without commands: edits apply, nothing runs. Bounded in
           # tool turns and in wall time.
           printf '%s' "$prompt" | timeout 20m klide run --work --model "$MODEL" --format json --max-turns 40 - > "$RUNNER_TEMP/events.jsonl" || true
-          jq -rs '[.[] | select(.type == "assistant_message") | [.content[] | select(.type == "text") | .text] | join("")] | map(select(length > 0)) | last // ""' \
-            "$RUNNER_TEMP/events.jsonl" > "$RUNNER_TEMP/summary.full"
+          # A timeout can cut the last event mid-line: read each line on its own
+          # and skip one that doesn't parse, so a productive run still commits.
+          jq -R 'fromjson? // empty' "$RUNNER_TEMP/events.jsonl" | jq -rs '[.[] | select(.type == "assistant_message") | [.content[] | select(.type == "text") | .text] | join("")] | map(select(length > 0)) | last // ""' \
+            > "$RUNNER_TEMP/summary.full"
           head -c 4000 "$RUNNER_TEMP/summary.full" > "$RUNNER_TEMP/summary.md"
 
           # What changed, minus workflow files and run scratch.
