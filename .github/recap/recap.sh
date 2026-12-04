@@ -39,20 +39,23 @@ review_comment() {
 
 # One PR, live: contract row plus what the merge/fix commands gate on.
 row() {
-  local n="$1" pr sha state comment
+  local n="$1" pr sha state status comment
   [[ "$n" =~ ^[0-9]+$ ]] || { echo "not a PR number: $n" >&2; return 1; }
   pr=$(ghr pr view "$n" --repo "$REPO" \
-    --json number,title,url,state,isDraft,headRefOid,headRefName,isCrossRepository,author) || return 1
+    --json number,title,url,state,isDraft,headRefOid,headRefName,isCrossRepository,author,labels) || return 1
   sha=$(jq -r .headRefOid <<<"$pr")
   # The combined status holds the newest status per context.
-  state=$(ghr api "repos/$REPO/commits/$sha/status" \
-    --jq '[.statuses[] | select(.context == "review") | .state] | first // ""')
+  status=$(ghr api "repos/$REPO/commits/$sha/status" \
+    --jq '[.statuses[] | select(.context == "review")] | first // {} | {state: (.state // ""), description: (.description // "")}')
+  state=$(jq -r .state <<<"$status")
   comment=""
   if [ "$state" = failure ]; then comment=$(review_comment "$n"); fi
-  rq -c --arg state "$state" --argjson comment "${comment:-null}" 'include "recap";
+  rq -c --arg state "$state" --argjson status "$status" --argjson comment "${comment:-null}" 'include "recap";
     . + {reviewState: $state, reviewComment: $comment}
     | pr_row + {head: .headRefOid, headRef: .headRefName, crossRepo: .isCrossRepository,
-                draft: .isDraft, author: .author.login, reviewState: $state}' <<<"$pr"
+                draft: .isDraft, author: .author.login, reviewState: $state,
+                reviewDesc: $status.description,
+                overridden: any(.labels[]?; .name == "review-override")}' <<<"$pr"
 }
 
 # The rows of the PRs that exist. A PR GitHub says doesn't exist is left out

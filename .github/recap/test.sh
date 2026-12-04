@@ -87,7 +87,7 @@ pr() { # number state sha title
     url: "https://github.com/o/r/pull/\($n)", state: $s, isDraft: false, headRefOid: $sha,
     headRefName: "klide/night/x\($n)", isCrossRepository: false, author: {login: "app/klide-bot"}}' >"$F/pr-$1.json"
 }
-status() { jq -n --arg s "$2" '{statuses: (if $s == "" then [] else [{context: "ci", state: "success"}, {context: "review", state: $s}] end)}' >"$F/status-$1.json"; }
+status() { jq -n --arg s "$2" --arg d "${3:-Passed (m)}" '{statuses: (if $s == "" then [] else [{context: "ci", state: "success"}, {context: "review", state: $s, description: $d}] end)}' >"$F/status-$1.json"; }
 pr 711 OPEN s711 "Pass me"; status s711 success
 pr 712 OPEN s712 "Fail me"; status s712 failure
 pr 713 OPEN s713 "Still reviewing"; status s713 ""
@@ -140,6 +140,13 @@ gate=$(jq -c '{verdict, state, head, crossRepo, reviewState}' <<<"$row")
 fixok=$(jq -r '.fix | startswith("`src/a.ts:12`")' <<<"$row")
 check "row: failed review carries its fix and the gate fields" \
   '[ "$gate" = "{\"verdict\":\"fail\",\"state\":\"open\",\"head\":\"s712\",\"crossRepo\":false,\"reviewState\":\"failure\"}" ] && [ "$fixok" = true ]'
+
+row=$(bash "$LIB/recap.sh" row 711)
+check "row: a model pass carries its description, no override" '[ "$(jq -r .reviewDesc <<<"$row")" = "Passed (m)" ] && [ "$(jq -r .overridden <<<"$row")" = false ]'
+cp "$F/pr-711.json" "$F/pr-711.bak"; jq '. + {labels: [{name: "review-override"}]}' "$F/pr-711.bak" >"$F/pr-711.json"
+row=$(bash "$LIB/recap.sh" row 711)
+check "row: a review-override label reaches the merge gate" '[ "$(jq -r .overridden <<<"$row")" = true ]'
+mv "$F/pr-711.bak" "$F/pr-711.json"
 
 bash "$LIB/recap.sh" refresh 900 2>"$T/err"
 check "stub is filled with one edit" '[ "$(grep -c "^PATCH 900" "$F/writes.log")" = 1 ]'

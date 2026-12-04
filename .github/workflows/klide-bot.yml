@@ -236,7 +236,7 @@ jobs:
           shopt -s nocasematch
           usage="Usage: \`@klide-bot merge passed\` or \`@klide-bot merge #711 #712\` on a recap, \`@klide-bot merge\` on a pull request."
           [[ "$line" =~ ^@klide-bot\ merge(\ .*)?$ ]] || { echo "$usage" | reply; exit 0; }
-          rest="${BASH_REMATCH[1]# }"
+          rest="${BASH_REMATCH[1]-}"; rest="${rest# }"
           asked=()
           if [ -z "$rest" ] || [[ "$rest" == passed ]]; then mode=passed
           elif [[ "$rest" =~ ^[#0-9\ ,]+$ ]]; then mode=list; read -r -a asked <<<"$(grep -oE '[0-9]+' <<<"$rest" | tr '\n' ' ')"
@@ -276,6 +276,13 @@ jobs:
             fi
             if [ "$(jq -r .crossRepo <<<"$row")" = true ]; then skipped+=("#$n — from a fork; merge it by hand"); continue; fi
             if [ "$(jq -r .draft <<<"$row")" = true ]; then skipped+=("#$n — still a draft"); continue; fi
+            # Only a pass a model gave counts: a `review-override` label or a
+            # docs-only skip sets the status green without a review, and the
+            # night run can label its own PR.
+            if [ "$(jq -r .overridden <<<"$row")" = true ]; then skipped+=("#$n — labelled \`review-override\`; merge it by hand"); continue; fi
+            if [ "$review" = success ] && [[ "$(jq -r .reviewDesc <<<"$row")" != "Passed ("* ]]; then
+              skipped+=("#$n — green without a model review ($(jq -r .reviewDesc <<<"$row")); merge it by hand"); continue
+            fi
             case "$review" in
               success) ;;
               failure) skipped+=("#$n — the review found blocking issues; \`@klide-bot fix #$n\`"); continue ;;
@@ -393,7 +400,7 @@ jobs:
           shopt -s nocasematch
           [[ "$line" =~ ^@klide-bot\ fix(\ #?([0-9]+))?$ ]] || stop "$usage"
           shopt -u nocasematch
-          n="${BASH_REMATCH[2]}"
+          n="${BASH_REMATCH[2]-}"
           if [ "$IS_PR" = true ]; then
             [ -z "$n" ] || [ "$n" = "$NUMBER" ] || stop "On a pull request \`@klide-bot fix\` fixes that PR. Name other PRs on their recap."
             n="$NUMBER"
