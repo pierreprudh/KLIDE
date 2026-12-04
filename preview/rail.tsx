@@ -90,6 +90,7 @@ function Page() {
         onOpenFolder={() => {}}
         onCloneRepo={async () => { throw new Error("Couldn't reach github.com"); }}
         onOpenConversation={(c) => setSelected([c.id])}
+        onNewConversation={(provider) => console.info(`new conversation on ${provider}`)}
         onOpenSettings={() => {}}
         onOpenProfile={() => {}}
         footActions={foot}

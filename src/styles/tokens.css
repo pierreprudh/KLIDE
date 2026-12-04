@@ -5671,6 +5671,14 @@ input.klide-rail-search:focus-visible {
   margin-top: 10px;
 }
 
+/* The heading's line: the disclosure, and — at its end — the one action a
+   group offers. A wrapper, because a button may not hold a button. */
+.klide-rail-section-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
 .klide-rail-section-head {
   width: 100%;
   height: 24px;
@@ -5721,6 +5729,15 @@ input.klide-rail-search:focus-visible {
   flex-shrink: 0;
 }
 
+/* A long agent name gives way at the end of the line instead of running under
+   the "+" that shares it. The icon, count and caret keep their own width. */
+.klide-rail-section-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .klide-rail-section-count {
   color: var(--fg-subtle);
   font-variant-numeric: tabular-nums;
@@ -5736,6 +5753,49 @@ input.klide-rail-search:focus-visible {
 
 .klide-rail-section-caret[data-open] {
   transform: none;
+}
+
+/* An agent heading's "+": a new conversation that begins on that agent. It
+   lives at the end of the heading's line, past the caret, and arrives the way
+   a row's ⋯ does — hidden until the line is hovered or holds focus, drifting in
+   from the right. Quiet ink until you reach it, then the full text colour. No
+   box of its own: the heading is already a row, and a second shape inside a
+   rail row is exactly the chrome this rail refuses. */
+.klide-rail-section-new {
+  position: absolute;
+  top: 50%;
+  right: var(--rail-row-pad);
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 0;
+  color: var(--fg-strong);
+  background: none;
+  opacity: 0;
+  transform: translate(4px, -50%);
+  pointer-events: none;
+  transition:
+    opacity var(--motion-slow) var(--ease-soft),
+    transform var(--motion-slow) var(--ease-soft);
+}
+
+.klide-rail-section-row:hover .klide-rail-section-new,
+.klide-rail-section-row:focus-within .klide-rail-section-new {
+  opacity: 0.55;
+  transform: translate(0, -50%);
+  pointer-events: auto;
+}
+
+.klide-rail-section-new:hover,
+.klide-rail-section-new:focus-visible {
+  opacity: 1;
+  background: none;
+}
+
+.klide-rail-section-new:active {
+  transform: translate(0, -50%) scale(0.92);
+  transition-duration: 80ms;
 }
 
 .klide-rail-list {
@@ -9106,6 +9166,7 @@ input.klide-rail-search:focus-visible {
   .klide-focus-nav-row,
   .klide-focus-convo-time,
   .klide-focus-convo-more,
+  .klide-rail-section-new,
   .klide-focus-more-conversations,
   .klide-focus-nav-chevron,
   .klide-focus-nav-row:hover .klide-focus-nav-chevron,
