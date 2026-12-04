@@ -18,7 +18,10 @@ export type LinkAction =
   | { kind: "project"; path: string }
   /** A Delegate CLI's own session, continued in an AI panel (`--resume`);
    *  `project` is the folder it ran in, read from its transcript when known. */
-  | { kind: "resume"; provider: DelegateId; session: string; project: string | null };
+  | { kind: "resume"; provider: DelegateId; session: string; project: string | null }
+  /** Mission Control › Night shift, with that recap issue selected when given
+   *  — the recap email's "Open in Klide". */
+  | { kind: "nightShift"; recap: number | null };
 
 export const DEEP_LINK_EVENT = "deep-link";
 export const DEEP_LINK_ERROR_EVENT = "deep-link:error";

@@ -74,8 +74,9 @@ def pr_row:
       state: (.state | ascii_downcase)
     };
 
-# {job, createdAt, prs: [row]} → {title, body}. Owner gets the cc line.
-def render($owner):
+# {job, createdAt, prs: [row]} → {title, body}. Nobody is mentioned: the one
+# email is email.jq's, sent by recap.sh.
+def render:
   . as $r
   | [$r.prs[] | {number, title, url, verdict, fix, state}] as $prs
   | ($prs | length) as $n
@@ -101,8 +102,7 @@ def render($owner):
           "",
           ({version: 1, job: $r.job, createdAt: $r.createdAt, prs: $prs}
             | tojson | gsub("<"; "\\u003c") | gsub(">"; "\\u003e")
-            | "<!-- klide-recap \(.) -->"),
-          (if ($owner // "") != "" then "\ncc @\($owner)" else empty end)
+            | "<!-- klide-recap \(.) -->")
         ] | join("\n"))
     };
 

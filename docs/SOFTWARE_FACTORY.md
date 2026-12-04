@@ -96,16 +96,29 @@ email in the morning says what is ready. Built 2026-12-03.
    approval, but GitHub never lets klide-bot approve a PR it opened, so every
    night PR still needs Pierre.
 3. **End of the run** — it opens one stub issue as klide-bot: label
-   `klide-recap`, body `Job: <name>` and `PRs: #711 #712`. That creation is
-   the only email.
+   `klide-recap`, body `Job: <name>` and `PRs: #711 #712`. It mentions
+   nobody, so GitHub sends no email of its own.
 4. **Recap** — `recap.yml` fills the stub from GitHub, never from the run's
    prose: each PR's state, its `review` status, and for a failure the first
    Blocking bullet of the sticky review comment as "how to fix". It refreshes
    every open recap when a Review run completes or a PR closes, and only by
    editing (silent). A recap closes itself once every PR in it is merged or
    closed. `gh workflow run recap.yml -f job=… -f prs="711 712"` opens one by
-   hand; `-f issue=<n>` refreshes one.
-5. **Morning** — Pierre replies on the recap (or on a PR):
+   hand (`-f notify=false` for one that never emails); `-f issue=<n>`
+   refreshes one.
+5. **The email** — one per recap, Klide-styled (`.github/recap/email.html`,
+   rendered from the machine block by `email.jq`: headline "N pull requests,
+   M ready to merge", each PR with "Passed review" / "Needs a fix" and the
+   fix, or "Merged" / "Closed"; "Open in Klide" is
+   `klide://night-shift?recap=<n>`, which opens Mission Control › Night shift
+   on that recap). The Recap workflow sends it through Resend the first time
+   every PR has a final verdict (or is merged or closed), and before a recap
+   closes itself — never on a later refresh. The label `klide-recap-emailed`
+   records that it went, added only after Resend answered 2xx; a failed send
+   fails the workflow run and leaves the label off, so the next refresh tries
+   again (and the recap stays open until then). Refreshes from klide-bot.yml
+   never send; they leave it to the Recap workflow.
+6. **Morning** — Pierre replies on the recap (or on a PR):
    - `@klide-bot merge passed` — every open PR in the recap whose review passed
      on its current head; `@klide-bot merge #711 #712` — those, if in the
      recap; `@klide-bot merge` on a PR — that PR. Squash merges. Each merge is
@@ -151,7 +164,16 @@ that head. Without it the job says how to add it.
 
 ### Setup (once, by hand)
 
-- Create the label `klide-recap`.
+- Create the label `klide-recap` (`klide-recap-emailed` creates itself).
+- For the email: secrets `RESEND_API_KEY` (a Resend API key, sending access
+  is enough) and `KLIDE_RECAP_EMAIL` (where it goes — a secret because this
+  repository is public). Optional variable `KLIDE_RECAP_FROM` (default
+  `klide-bot <onboarding@resend.dev>`, which Resend only delivers to the
+  account's own address; use a sender on a domain verified in Resend
+  otherwise). Without either secret the workflow posts one comment,
+  `@<owner> the recap for <job> is ready.`, so GitHub still sends one plain
+  email — then labels the recap the same way. Neither the key nor the address
+  is ever printed.
 - Add the secret `KLIDE_MERGE_TOKEN` (above).
 - The machine's klide-bot token needs `issues: write` to open the stub, beside
   contents and pull requests (PR #710 asks for those two only).
@@ -160,8 +182,11 @@ that head. Without it the job says how to add it.
 
 ### Known limits
 
-- The stub's creation is the email, so the email shows the stub; the table is
-  on the issue a few seconds later.
+- Many mail clients (Gmail on the web among them) drop links whose scheme
+  isn't http(s), so "Open in Klide" can be inert there; it works in Apple
+  Mail. "Recap on GitHub" always does.
+- The email is the recap at the moment every verdict landed; a fix pushed
+  later shows on the issue and in Klide, not in a second email.
 - A recap closing itself sends GitHub's usual "closed" notification.
 - `fix` runs no commands, so it can't run the tests; the Review is the check.
   It reads the PR's own `AGENTS.md`/`CLAUDE.md` — acceptable for this

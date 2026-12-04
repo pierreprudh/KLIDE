@@ -1,7 +1,7 @@
 //! `klide://` links — how Raycast, a Shortcut, a terminal or the Services menu
 //! reach Klide.
 //!
-//! Four actions, all addressed by the URL's host:
+//! Five actions, all addressed by the URL's host:
 //!
 //! * `klide://new?prompt=…&project=/abs/dir` — start a conversation with the
 //!   composer **pre-filled**. Never sent: any web page can fire a `klide://`
@@ -17,6 +17,9 @@
 //!   shell its own id. This is how "follow up this conversation in Klide",
 //!   said to a CLI in a terminal, reaches Klide: the `/klide` skill
 //!   (klide_skill.rs) opens this link.
+//! * `klide://night-shift?recap=731` — Mission Control on its Night shift view,
+//!   with that recap selected when given. The night-shift recap email's
+//!   "Open in Klide" button (.github/recap/email.html) is this link.
 //!
 //! Rust owns the rules: the URL is parsed and every path checked here, so the
 //! webview only ever receives an action that already made sense. macOS
@@ -55,6 +58,9 @@ pub enum LinkAction {
     /// Delegate id (`claude-code`, `codex`, …), `session` the id that CLI
     /// resumes by, `project` the folder it ran in when known.
     Resume { provider: String, session: String, project: Option<String> },
+    /// Mission Control › Night shift, with recap issue `recap` selected when
+    /// given.
+    NightShift { recap: Option<u64> },
 }
 
 /// A session id longer than this came from something other than a CLI.
@@ -157,8 +163,23 @@ pub fn parse_with(raw: &str, sessions: Sessions<'_>) -> Result<LinkAction, Strin
             };
             Ok(LinkAction::Resume { provider, session, project })
         }
+        "night-shift" => {
+            let recap = match query("recap") {
+                Some(raw) => Some(recap_number(&raw).ok_or_else(|| format!("Not a recap number: {raw}"))?),
+                None => None,
+            };
+            Ok(LinkAction::NightShift { recap })
+        }
         other => Err(format!("Klide doesn't know the link action `{other}`")),
     }
+}
+
+/// An issue number: digits only (no sign, no space), positive, sane size.
+fn recap_number(raw: &str) -> Option<u64> {
+    if raw.is_empty() || raw.len() > 12 || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<u64>().ok().filter(|n| *n > 0)
 }
 
 enum Kind {
@@ -429,6 +450,29 @@ mod tests {
         assert!(parse_with(flag, sessions(&none, &none)).unwrap_err().contains("session id"), "an id is never an option");
         let long = format!("klide://resume?provider=claude-code&session={}", "a".repeat(MAX_SESSION_CHARS + 1));
         assert!(parse_with(&long, sessions(&none, &none)).is_err());
+    }
+
+    #[test]
+    fn night_shift_opens_the_view_and_maybe_a_recap() {
+        assert_eq!(parse("klide://night-shift").unwrap(), LinkAction::NightShift { recap: None });
+        assert_eq!(parse("klide://night-shift?recap=731").unwrap(), LinkAction::NightShift { recap: Some(731) });
+        // An empty value is no value, like every other query here.
+        assert_eq!(parse("klide://night-shift?recap=").unwrap(), LinkAction::NightShift { recap: None });
+        assert_eq!(parse("klide://night-shift/?recap=7").unwrap(), LinkAction::NightShift { recap: Some(7) });
+    }
+
+    #[test]
+    fn night_shift_refuses_what_is_not_an_issue_number() {
+        for bad in ["0", "-3", "+3", "3.5", "abc", "7%20", "%207", "1e3", "9999999999999"] {
+            let err = parse(&format!("klide://night-shift?recap={bad}")).unwrap_err();
+            assert!(err.contains("Not a recap number"), "{bad}: {err}");
+        }
+    }
+
+    #[test]
+    fn night_shift_serializes_for_the_webview() {
+        let json = serde_json::to_value(LinkAction::NightShift { recap: Some(12) }).unwrap();
+        assert_eq!(json, serde_json::json!({ "kind": "nightShift", "recap": 12 }));
     }
 
     #[test]

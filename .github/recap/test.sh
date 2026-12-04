@@ -51,7 +51,7 @@ cat >"$T/recap.json" <<'EOF'
  {"number":712,"title":"Second","url":"https://github.com/o/r/pull/712","verdict":"fail","fix":"a.ts:1 — b — c","state":"open"},
  {"number":713,"title":"Third","url":"https://github.com/o/r/pull/713","verdict":"pending","fix":"","state":"merged"}]}
 EOF
-rq -c --arg owner pierre 'include "recap"; render($owner)' "$T/recap.json" >"$T/rendered.json"
+rq -c 'include "recap"; render' "$T/recap.json" >"$T/rendered.json"
 title=$(jq -r .title "$T/rendered.json")
 check "title follows the contract" '[ "$title" = "Recap: Night 12-03 — 3 PRs · 1 passed · 1 need fixes" ]'
 jq -r .body "$T/rendered.json" >"$T/body.md"
@@ -62,6 +62,7 @@ check "table rows carry verdict, state and fix" \
    grep -qF "| #712 | [Second](https://github.com/o/r/pull/712) | ❌ findings | a.ts:1 — b — c |" "$T/body.md" &&
    grep -qF "| #713 | [Third](https://github.com/o/r/pull/713) | ⏳ reviewing · merged |  |" "$T/body.md"'
 check "reply hint line is present" 'grep -qF "Reply \`@klide-bot merge passed\`" "$T/body.md"'
+check "the body mentions nobody (the email is the notification)" '! grep -q "@pierre\|^cc @" "$T/body.md"'
 block=$(rq -c 'include "recap"; recap_block' -R -s "$T/body.md")
 want=$(jq -c '{version: 1, job, createdAt, prs: [.prs[] | {number, title, url, verdict, fix, state}]}' "$T/recap.json")
 check "machine block parses back to exactly the contract fields" '[ "$block" = "$want" ]'
@@ -70,6 +71,7 @@ check "targets of a filled recap come from its block" \
   '[ "$tg" = "{\"job\":\"Night 12-03\",\"createdAt\":\"2026-12-03T06:00:00Z\",\"prs\":[711,712,713]}" ]'
 
 # --- the stub an overnight run opens ---------------------------------------
+# An older stub still ends with a cc line; it is ignored like any text.
 tg=$(jq -n -c '{body: "Job: Refactor sweep\nPRs: #5 #7, #5\n\nSee #99 for context\ncc @pierre"}' \
   | rq -c 'include "recap"; recap_targets("Recap: x"; "2026-12-03T05:00:00Z")')
 check "stub: job + PRs line, deduped, other #n ignored" \
@@ -79,6 +81,58 @@ check "stub without lines: job from title, PRs from anywhere" \
   '[ "$tg" = "{\"job\":\"Late run\",\"createdAt\":\"c\",\"prs\":[3,4]}" ]'
 tg=$(jq -n -c '{body: "**Job:** Docs pass\n**PRs:** none"}' | rq -c 'include "recap"; recap_targets("t"; "c")')
 check "stub with bold labels and no PRs" '[ "$tg" = "{\"job\":\"Docs pass\",\"createdAt\":\"c\",\"prs\":[]}" ]'
+
+# --- the email (email.jq) ----------------------------------------------------
+em() { rq -c --rawfile template "$LIB/email.html" 'include "email"; email_message($template)' "$@"; }
+cat >"$T/email.json" <<'EOF'
+{"number":950,"url":"https://github.com/o/r/issues/950","recap":{"job":"Night <b>&</b> \"q\"","createdAt":"2026-12-04T05:12:00Z","prs":[
+ {"number":722,"title":"Fix <script>alert('x')</script> & co {{rows}}","url":"https://github.com/o/r/pull/722","verdict":"pass","fix":"","state":"open"},
+ {"number":727,"title":"Surface unreadable Missions","url":"https://github.com/o/r/pull/727","verdict":"fail","fix":"`src/a.ts:12` — drops <the> worktree — return it","state":"open"},
+ {"number":728,"title":"Already in","url":"javascript:alert(1)","verdict":"pass","fix":"","state":"merged"},
+ {"number":729,"title":"Gave up","url":"https://github.com/o/r/pull/729","verdict":"fail","fix":"never shown","state":"closed"}]}}
+EOF
+em "$T/email.json" >"$T/email.out"
+jq -r .html "$T/email.out" >"$T/email.html"
+jq -r .text "$T/email.out" >"$T/email.txt"
+check "email: subject is the headline, ready = passed and open" \
+  '[ "$(jq -r .subject "$T/email.out")" = "Night shift: 4 pull requests, 1 ready to merge" ]'
+check "email: every slot is filled" '! grep -q "{{" "$T/email.html"'
+check "email: titles, job and fix are HTML-escaped" \
+  '! grep -q "<script>\|<b>\|<the>" "$T/email.html" &&
+   grep -qF "Fix &lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; co &#123;&#123;rows&#125;&#125;" "$T/email.html" &&
+   grep -qF "Friday 4 December · Night &lt;b&gt;&amp;&lt;/b&gt; &quot;q&quot;" "$T/email.html"'
+check "email: a needs-fix row carries its fix, code spans as code" \
+  'grep -qF ">Needs a fix</div>" "$T/email.html" &&
+   grep -qF "<code style=\"font-size:12px\">src/a.ts:12</code> — drops &lt;the&gt; worktree — return it" "$T/email.html"'
+check "email: merged and closed rows get one quiet word, no fix" \
+  'grep -qF "color:#5f5f5d;margin-top:4px\">Merged</div>" "$T/email.html" &&
+   grep -qF ">Closed</div>" "$T/email.html" && ! grep -q "never shown" "$T/email.html"'
+check "email: verdict colours" 'grep -qF "color:#58794A;margin-top:4px\">Passed review" "$T/email.html" && grep -qF "color:#A8514A;margin-top:4px\">Needs a fix" "$T/email.html"'
+check "email: PR titles link to the PR, never to a non-https URL" \
+  'grep -qF "href=\"https://github.com/o/r/pull/727\"" "$T/email.html" && ! grep -q "javascript:" "$T/email.html"'
+check "email: buttons open Klide and the recap" \
+  'grep -qF "href=\"klide://night-shift?recap=950\"" "$T/email.html" && grep -qF "href=\"https://github.com/o/r/issues/950\"" "$T/email.html"'
+check "email: reply hint names merge passed and the first fix" \
+  'grep -qF "@klide-bot merge passed</span> · <span class=\"strong\" style=\"color:#1c1c1c\">@klide-bot fix #727</span>" "$T/email.html"'
+check "email: plain text says the same" \
+  'grep -qF "4 pull requests, 1 ready to merge" "$T/email.txt" && grep -qF "  Needs a fix — \`src/a.ts:12\` — drops <the> worktree — return it" "$T/email.txt" &&
+   grep -qF "Open in Klide: klide://night-shift?recap=950" "$T/email.txt" && grep -qF "  Merged" "$T/email.txt"'
+jq '.recap.prs = [.recap.prs[0]]' "$T/email.json" | em >"$T/email1.out"
+check "email: singular forms" '[ "$(jq -r .subject "$T/email1.out")" = "Night shift: 1 pull request, 1 ready to merge" ]'
+jq '.recap.prs = []' "$T/email.json" | em >"$T/email0.out"
+check "email: no PRs" '[ "$(jq -r .subject "$T/email0.out")" = "Night shift: No pull requests" ] && ! jq -r .html "$T/email0.out" | grep -q "Or reply"'
+# KEEP_EMAIL=path writes the rendered email for a look in a browser.
+if [ -n "${KEEP_EMAIL:-}" ]; then jq -r .html "$T/email.out" >"$KEEP_EMAIL"; fi
+
+due() { rq -c 'include "email"; email_due("klide-recap-emailed")' <<<"$1"; }
+got=$(due '{"labels":["klide-recap"],"prs":[{"verdict":"pass","state":"open"},{"verdict":"fail","state":"open"}]}')
+check "send: every verdict final → due" '[ "$got" = true ]'
+got=$(due '{"labels":[],"prs":[{"verdict":"pass","state":"open"},{"verdict":"pending","state":"open"}]}')
+check "send: one still reviewing → not yet" '[ "$got" = false ]'
+got=$(due '{"labels":[],"prs":[{"verdict":"pending","state":"merged"}]}')
+check "send: a merged PR that was never reviewed is final" '[ "$got" = true ]'
+got=$(due '{"labels":["klide-recap","klide-recap-emailed"],"prs":[{"verdict":"pass","state":"open"}]}')
+check "send: already emailed → never again" '[ "$got" = false ]'
 
 # --- recap.sh end to end against a fake gh ----------------------------------
 F="$T/fx"; mkdir -p "$F" "$T/bin"
@@ -128,11 +182,36 @@ case "$method $path" in
   "PATCH repos/o/r/issues/"*) n=${path#repos/o/r/issues/}; body=$(cat)
     printf 'PATCH %s %s\n' "$n" "$body" >>"$F/writes.log"
     jq --argjson p "$body" '. + $p' "$F/issue-$n.json" >"$F/tmp" && mv "$F/tmp" "$F/issue-$n.json" ;;
-  "GET repos/o/r/issues") body=$(cat); printf 'POST %s\n' "$body" >>"$F/writes.log"; echo '{"number": 950}' | out ;;
+  "POST repos/o/r/issues") body=$(cat); printf 'POST %s\n' "$body" >>"$F/writes.log"
+    jq -c '{number: 950, html_url: "https://github.com/o/r/issues/950", state: "open", labels: [.labels[] | {name: .}]}' <<<"$body" | out ;;
+  "POST repos/o/r/labels") cat >/dev/null; printf 'LABEL\n' >>"$F/writes.log"; [ ! -f "$F/label-exists" ] || { echo "HTTP 422" >&2; exit 1; }; touch "$F/label-exists" ;;
+  "POST repos/o/r/issues/"*"/labels") n=${path#repos/o/r/issues/}; n=${n%/labels}; body=$(cat)
+    printf 'ADDLABEL %s %s\n' "$n" "$body" >>"$F/writes.log"
+    jq --argjson p "$body" '.labels += [$p.labels[] | {name: .}]' "$F/issue-$n.json" >"$F/tmp" && mv "$F/tmp" "$F/issue-$n.json" ;;
+  "POST repos/o/r/issues/"*"/comments") n=${path#repos/o/r/issues/}; n=${n%/comments}; printf 'COMMENT %s %s\n' "$n" "$(cat)" >>"$F/writes.log" ;;
   *) echo "fake gh: unhandled $method $path (${args[*]})" >&2; exit 1 ;;
 esac
 EOF
 chmod +x "$T/bin/gh"
+cat >"$T/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+# Fake curl for Resend: keeps the request, answers $FAKE_RESEND (default 200).
+set -euo pipefail
+out=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -H) case "$2" in @*) cp "${2#@}" "$F/resend-auth" ;; esac; shift 2 ;;
+    --data-binary) cp "${2#@}" "$F/resend-payload.json"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+printf 'RESEND\n' >>"$F/writes.log"
+code="${FAKE_RESEND:-200}"
+if [ "$code" = 200 ]; then echo '{"id":"e1"}' >"$out"; else echo '{"name":"validation_error","message":"bad to: me@example.com"}' >"$out"; fi
+printf '%s' "$code"
+EOF
+chmod +x "$T/bin/curl"
 export F PATH="$T/bin:$PATH" REPO=o/r BOT_LOGIN='klide-bot[bot]' OWNER=pierre
 
 row=$(bash "$LIB/recap.sh" row 712)
@@ -168,12 +247,43 @@ before=$(jq -c . "$F/issue-900.json")
 FLAKY_PR=712 bash "$LIB/recap.sh" refresh 900 2>"$T/err"
 check "a transient read failure leaves the recap untouched" \
   '[ ! -s "$F/writes.log" ] && [ "$(jq -c . "$F/issue-900.json")" = "$before" ] && grep -q "left unchanged" "$T/err"'
-bash "$LIB/recap.sh" refresh-open 713 2>/dev/null
+bash "$LIB/recap.sh" refresh-open 713 2>"$T/err"
 check "refresh-open edits the recap that holds the PR" '[ "$(grep -c "^PATCH 900" "$F/writes.log")" = 1 ]'
 check "refresh-open never touches a recap someone else opened" '! grep -q "^PATCH 901" "$F/writes.log"'
+check "send: outside the Recap workflow a due email waits" '! grep -q "^RESEND\|^ADDLABEL\|^COMMENT" "$F/writes.log" && grep -q "email is due" "$T/err"'
 : >"$F/writes.log"
 bash "$LIB/recap.sh" refresh-open 999 2>/dev/null
 check "refresh-open skips recaps without the PR" '[ ! -s "$F/writes.log" ]'
+
+# The email: secrets in env only, never in what the run prints.
+export RECAP_EMAIL=me@example.com RESEND_API_KEY=re_secret_key
+rc=0; RECAP_SEND=1 FAKE_RESEND=500 bash "$LIB/recap.sh" refresh-open 2>"$T/err" || rc=$?
+check "send: a failed send fails the run and leaves no label" \
+  '[ "$rc" != 0 ] && grep -q "^RESEND" "$F/writes.log" && ! grep -q "^ADDLABEL" "$F/writes.log" && grep -q "::error::recap #900: the email didn.t send (Resend answered 500 validation_error)" "$T/err"'
+check "send: the log never shows the key or the address" '! grep -q "re_secret_key\|me@example.com" "$T/err"'
+: >"$F/writes.log"
+RECAP_SEND=1 RECAP_FROM="Klide <bot@example.org>" bash "$LIB/recap.sh" refresh 900 2>"$T/err"
+check "send: every verdict final → one email to the secret's address" \
+  'jq -e ".to == [\"me@example.com\"] and .from == \"Klide <bot@example.org>\" and .subject == \"Night shift: 4 pull requests, 2 ready to merge\" and (.html | contains(\"klide://night-shift?recap=900\")) and (.text | length > 0)" "$F/resend-payload.json" >/dev/null &&
+   [ "$(cat "$F/resend-auth")" = "Authorization: Bearer re_secret_key" ]'
+check "send: then labelled, the label created first" \
+  '[ "$(grep -c "^RESEND" "$F/writes.log")" = 1 ] && grep -q "^ADDLABEL 900 {\"labels\":\[\"klide-recap-emailed\"\]}" "$F/writes.log" &&
+   [ "$(grep -n "^LABEL" "$F/writes.log" | cut -d: -f1)" -lt "$(grep -n "^ADDLABEL" "$F/writes.log" | cut -d: -f1)" ]'
+check "send: the log never shows the key or the address" '! grep -q "re_secret_key\|me@example.com" "$T/err"'
+: >"$F/writes.log"
+RECAP_SEND=1 bash "$LIB/recap.sh" refresh 900 2>/dev/null
+check "send: label present → never again" '[ ! -s "$F/writes.log" ]'
+
+# Without Resend's secrets: one comment that mentions the owner, then the label.
+jq -n '{number: 902, title: "Recap: Small", state: "open", created_at: "2026-12-04T04:00:00Z", user: {login: "klide-bot[bot]"},
+  labels: [{name: "klide-recap"}], body: "Job: Small\nPRs: #711\n"}' >"$F/issue-902.json"
+: >"$F/writes.log"
+RECAP_SEND=1 RESEND_API_KEY='' bash "$LIB/recap.sh" refresh 902 2>/dev/null
+check "fallback: one comment mentions the owner, then the label" \
+  'grep -q "^COMMENT 902 {\"body\":\"@pierre the recap for Small is ready.\"}" "$F/writes.log" && grep -q "^ADDLABEL 902" "$F/writes.log" && ! grep -q "^RESEND" "$F/writes.log"'
+: >"$F/writes.log"
+RECAP_SEND=1 RESEND_API_KEY='' bash "$LIB/recap.sh" refresh 902 2>/dev/null
+check "fallback: only once" '! grep -q "^COMMENT" "$F/writes.log"'
 
 for n in 711 712 713; do jq '.state = "MERGED"' "$F/pr-$n.json" >"$F/tmp" && mv "$F/tmp" "$F/pr-$n.json"; done
 jq '.state = "CLOSED"' "$F/pr-712.json" >"$F/tmp" && mv "$F/tmp" "$F/pr-712.json"
@@ -181,12 +291,28 @@ bash "$LIB/recap.sh" refresh 900 2>/dev/null
 check "closes itself once every PR is merged or closed" \
   'grep -q "^PATCH 900 {\"state\":\"closed\",\"state_reason\":\"completed\"}" "$F/writes.log"'
 
+# A recap that settles before its email: closing waits for the email.
+jq -n '{number: 903, title: "Recap: Quick", state: "open", created_at: "2026-12-04T04:00:00Z", user: {login: "klide-bot[bot]"},
+  labels: [{name: "klide-recap"}], body: "Job: Quick\nPRs: #713\n"}' >"$F/issue-903.json"
+: >"$F/writes.log"
+bash "$LIB/recap.sh" refresh 903 2>/dev/null
+check "settled but not emailed: stays open outside the Recap workflow" '! grep -q "^PATCH 903 {\"state\"" "$F/writes.log" && ! grep -q "^RESEND" "$F/writes.log"'
+: >"$F/writes.log"
+RECAP_SEND=1 bash "$LIB/recap.sh" refresh 903 2>/dev/null
+check "self-closing sends the email first" \
+  '[ "$(grep -n "^RESEND" "$F/writes.log" | cut -d: -f1)" -lt "$(grep -n "^PATCH 903 {\"state\":\"closed\"" "$F/writes.log" | cut -d: -f1)" ]'
+unset RECAP_EMAIL RESEND_API_KEY
+
 bash "$LIB/recap.sh" refresh 901 2>"$T/err"
 check "refuses to rewrite an issue that isn't the bot's" 'grep -q "not a recap" "$T/err"'
 
 num=$(bash "$LIB/recap.sh" create "Manual batch" 711 2>/dev/null)
-check "create posts a labelled recap and prints its number" \
-  '[ "$num" = 950 ] && grep "^POST" "$F/writes.log" | sed "s/^POST //" | jq -e ".labels == [\"klide-recap\"] and (.title | startswith(\"Recap: Manual batch — 1 PRs\")) and (.body | endswith(\"cc @pierre\"))" >/dev/null'
+check "create posts a labelled recap that mentions nobody and prints its number" \
+  '[ "$num" = 950 ] && grep "^POST" "$F/writes.log" | sed "s/^POST //" | jq -e ".labels == [\"klide-recap\"] and (.title | startswith(\"Recap: Manual batch — 1 PRs\")) and (.body | contains(\"@pierre\") | not)" >/dev/null'
+: >"$F/writes.log"
+num=$(NO_EMAIL=1 bash "$LIB/recap.sh" create "Quiet batch" 711 2>/dev/null)
+check "create with NO_EMAIL is born emailed" \
+  'grep "^POST" "$F/writes.log" | sed "s/^POST //" | jq -e ".labels == [\"klide-recap\", \"klide-recap-emailed\"]" >/dev/null'
 
 if [ "$fail" != 0 ]; then echo "recap tests failed"; exit 1; fi
 echo "all recap tests passed"
