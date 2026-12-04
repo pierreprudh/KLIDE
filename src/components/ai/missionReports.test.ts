@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendMissionReports, missionReportSummary } from "./missionReports";
+import { appendMissionReports, missionReportSummary, missionWorkerEvidence } from "./missionReports";
 import type { DurableMissionBundle } from "../../agent/durableMissions";
 
 const completed: DurableMissionBundle = {
@@ -34,4 +34,20 @@ describe("Mission report delivery", () => {
     const parked = { ...completed, events: [...completed.events, { ...completed.events[0], seq: 1, event: { type: "mission_parked" as const, reason: "Retry" } }] };
     expect(appendMissionReports([], [parked], "planner")).toEqual([]);
   });
+});
+
+
+it("opens the evidence for the accepted run when two tasks have the same title", () => {
+  const markdown = [
+    "## Mission completed: Checks",
+    "### Verify", "First result", "Worker: `run-1`", "Verification: passed",
+    "### Verify", "Second result", "### Notes", "Extra context",
+    "Worker: `run-2` · codex / default", "Verification: passed",
+  ].join("\n\n");
+  expect(missionWorkerEvidence(markdown, "Verify", "run-1")).toContain("First result");
+  const second = missionWorkerEvidence(markdown, "Verify", "run-2");
+  expect(second).toContain("### Notes");
+  expect(second).toContain("Second result");
+  expect(second).not.toContain("First result");
+  expect(missionWorkerEvidence(markdown, "Verify", "missing")).toBeNull();
 });

@@ -4,19 +4,24 @@
 // Each attempt of a Mission in a Git project works in its own worktree, and an
 // accepted one fast-forwards the Mission branch (Rust `missions/isolation.rs`).
 // The checkout is never written to on its own: this row is where the operator
-// merges. What is left to merge is read from Git each time, so the row is gone
-// once the branch is merged — here, in Git Review, or in a terminal.
+// merges. The comparison against the current branch controls which merge and
+// diff actions are available.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { gitBranchDiff, gitWorktreeMerge, type GitBranchDiff } from "../../ipc/git";
 import { refreshGitStatus } from "../../gitStatus";
 import { pushToast } from "../../toast";
 import { errMessage } from "../../errors";
+import { openGitRepository } from "../../gitNavigation";
+import { DiffView, parseDiffBlocks } from "../diffView";
+import "./missionReportCard.css";
 
 export function MissionBranchActions({ workspaceRoot, branch, refreshKey }: { workspaceRoot: string; branch: string; refreshKey: number }) {
   const [diff, setDiff] = useState<GitBranchDiff | null>(null);
   const [busy, setBusy] = useState(false);
   const [merged, setMerged] = useState(0);
+  const [showDiff, setShowDiff] = useState(false);
+  const blocks = useMemo(() => showDiff && diff ? parseDiffBlocks(diff.diff.split("\n")) : [], [showDiff, diff]);
 
   useEffect(() => {
     let live = true;
@@ -26,14 +31,13 @@ export function MissionBranchActions({ workspaceRoot, branch, refreshKey }: { wo
     return () => { live = false; };
   }, [workspaceRoot, branch, refreshKey, merged]);
 
-  if (!diff) return null;
-
   const merge = async () => {
-    if (!confirm(`Merge ${branch} into ${diff.baseBranch}?`)) return;
+    if (!diff || !confirm(`Merge ${branch} into ${diff.baseBranch}?`)) return;
     setBusy(true);
     try {
       pushToast(await gitWorktreeMerge(workspaceRoot, branch), { tone: "success" });
       await refreshGitStatus(workspaceRoot);
+      setShowDiff(false);
       setMerged((n) => n + 1);
     } catch (e) {
       pushToast(errMessage(e), { tone: "error" });
@@ -42,21 +46,23 @@ export function MissionBranchActions({ workspaceRoot, branch, refreshKey }: { wo
     }
   };
 
-  const files = diff.files.length === 1 ? "1 file" : `${diff.files.length} files`;
   return (
-    <div style={{ display: "flex", alignItems: "baseline", gap: 14, padding: "0 14px 14px", fontSize: 12, color: "var(--fg-dim)" }}>
-      <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-        Accepted work is on <code style={{ fontFamily: "var(--font-mono)" }}>{branch}</code> · {files}, +{diff.additions} −{diff.deletions}
-      </span>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => void merge()}
-        title={`Merge ${branch} into ${diff.baseBranch}`}
-        style={{ marginLeft: "auto", flexShrink: 0, background: "none", border: "none", padding: 0, fontSize: 12, color: "var(--accent)", cursor: busy ? "default" : "pointer", opacity: busy ? 0.5 : 1 }}
-      >
-        Merge into {diff.baseBranch}
-      </button>
+    <div className="klide-mission-branch">
+      <div className="klide-mission-branch-actions">
+        <code title={branch}>{branch}</code>
+        <div>
+          {diff && <button type="button" className="klide-mission-text-action" disabled={busy} onClick={() => void merge()}>
+            Merge into {diff.baseBranch}
+          </button>}
+          <button type="button" className="klide-mission-text-action" onClick={() => openGitRepository(workspaceRoot)}>Open GitHub panel</button>
+          {diff && <button type="button" className="klide-mission-text-action" aria-expanded={showDiff} onClick={() => setShowDiff(!showDiff)}>
+            {showDiff ? "Hide diff" : "View diff"}
+          </button>}
+        </div>
+      </div>
+      {showDiff && diff && <div className="klide-mission-branch-diff" aria-label="Mission branch diff">
+        {blocks.length ? <DiffView blocks={blocks} limit={500} compact /> : <p>No text diff available.</p>}
+      </div>}
     </div>
   );
 }

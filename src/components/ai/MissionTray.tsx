@@ -5,15 +5,19 @@
 // arc on the one at work, a check on what was accepted, a faint ring on what
 // waits. A task with a Run behind it opens that Run.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { foldAgentEvents, foldedToMsgs } from "../../agent/foldEvents";
+import { renderMessageBody } from "./ChatMessage";
 import type { MissionTaskAttempt, MissionTaskStatus } from "../../agent/missionHarness";
-import type { ProviderId } from "../../agent/types";
-import { ChevronIcon } from "../../icons";
+import { pendingGatesFromEvents } from "../../agent/pendingGates";
+import type { AgentEvent, ProviderId } from "../../agent/types";
+import { CheckIcon, ChevronIcon, CloseIcon } from "../../icons";
 import { providerName } from "../../agent/providers";
 import { makerMark, modelIdentity } from "../../modelIdentity";
 import { KlideMark, ProviderLogo } from "./icons";
 import { formatSpan } from "../../time";
 import { TaskMark, type TaskMarkState } from "./SubagentTray";
+import { childTranscriptRows, subagentActivity, watchSubagentRun } from "./subagentWatch";
 import "./subagentTray.css";
 
 export type MissionTrayRow = {
@@ -23,6 +27,9 @@ export type MissionTrayRow = {
   /** Where its last attempt stopped, in a few words — for a failed or
    *  interrupted task. */
   failure?: string;
+  waitingFor?: string[];
+  branch?: string;
+  acceptanceCriteria?: string[];
   /** The latest attempt's Run, when one started. */
   runId?: string;
   /** `harness` is Klide's own agent on an API/local model; `delegate` a CLI. */
@@ -82,7 +89,7 @@ export function missionRouteHasSameBrand(provider: ProviderId, model: string | n
 }
 
 /** The workers, each once, in the order the plan first reaches them. */
-function groupByAgent(rows: MissionTrayRow[]): AgentGroup[] {
+export function groupByAgent(rows: MissionTrayRow[]): AgentGroup[] {
   const groups = new Map<string, AgentGroup>();
   for (const row of rows) {
     const model = row.model && row.model !== "default" ? row.model : null;
@@ -96,7 +103,7 @@ function groupByAgent(rows: MissionTrayRow[]): AgentGroup[] {
 
 /** "deepseek/deepseek-v4.1-flash" → "deepseek-v4.1-flash"; the CLI default
  *  reads as the provider itself. */
-function agentName(group: AgentGroup): string {
+export function agentName(group: AgentGroup): string {
   if (group.model) return group.model.split("/").pop() ?? group.model;
   return group.provider ? providerName(group.provider as ProviderId) : "Agent";
 }
@@ -104,7 +111,7 @@ function agentName(group: AgentGroup): string {
 /** One agent's heading: who runs it (Klide's own harness, or the CLI), the
  *  model's maker and its name, and — at the far end of the line — where an
  *  API worker's model is served. */
-function AgentHeading({ group }: { group: AgentGroup }) {
+export function AgentHeading({ group }: { group: AgentGroup }) {
   const provider = group.provider as ProviderId | undefined;
   const delegate = group.workerKind === "delegate";
   const maker = provider ? makerMark(group.model, provider, 14) : null;
@@ -123,7 +130,11 @@ function AgentHeading({ group }: { group: AgentGroup }) {
   );
 }
 
-export function MissionTray({ rows, onOpenRun }: { rows: MissionTrayRow[]; onOpenRun?: (runId: string) => void }) {
+export function MissionTray({ rows, reviewing, onReview }: {
+  rows: MissionTrayRow[];
+  reviewing?: string | null;
+  onReview?: (row: MissionTrayRow, accepted: boolean) => void;
+}) {
   const working = rows.filter((r) => missionTaskMark(r.status) === "running");
   const waitingOnYou = rows.some((r) => missionTaskMark(r.status) === "review");
   const done = rows.filter((r) => r.status === "done").length;
@@ -163,7 +174,7 @@ export function MissionTray({ rows, onOpenRun }: { rows: MissionTrayRow[]; onOpe
                 <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
                   {agent.rows.map((row) => (
                     <li key={row.taskId}>
-                      <MissionTaskLine row={row} label={row.runId && onOpenRun ? `Open worker: ${row.title}` : undefined} onClick={row.runId && onOpenRun ? () => onOpenRun(row.runId!) : undefined} />
+                      <MissionWorkerLine key={row.runId} row={row} reviewing={reviewing} onReview={onReview} />
                     </li>
                   ))}
                 </ol>
@@ -176,14 +187,115 @@ export function MissionTray({ rows, onOpenRun }: { rows: MissionTrayRow[]; onOpe
   );
 }
 
+function MissionWorkerLine({ row, reviewing, onReview }: {
+  row: MissionTrayRow;
+  reviewing?: string | null;
+  onReview?: (row: MissionTrayRow, accepted: boolean) => void;
+}) {
+  const [events, setEvents] = useState<AgentEvent[]>([]);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const { runId } = row;
+  const running = row.status === "running";
+
+  useEffect(() => {
+    if (runId && (running || detailsOpen)) return watchSubagentRun(runId, setEvents);
+  }, [runId, running, detailsOpen]);
+
+  let detail: string | undefined;
+  if (running) {
+    const gates = pendingGatesFromEvents(events);
+    const step = subagentActivity(events).current;
+    if (gates.permission) detail = "Waiting for command approval";
+    else if (gates.diff) detail = "Waiting for edit review";
+    else if (gates.question) detail = "Waiting for your answer";
+    else if (step) detail = [step.name, step.detail].filter(Boolean).join(" · ");
+    else if (events.length === 0) detail = "No worker activity reported yet";
+  } else if (row.status === "review") {
+    detail = "Waiting for your review";
+  } else if ((row.status === "queued" || row.status === "blocked") && row.waitingFor?.length) {
+    detail = `Waiting for acceptance: ${row.waitingFor.join(", ")}`;
+  }
+
+  if (row.status === "review" && runId && onReview) {
+    return <>
+      <div style={{ display: "flex", alignItems: "center", paddingRight: 12, minWidth: 0 }}>
+        <div style={{ flex: "1 1 0", minWidth: 0 }}>
+          <MissionTaskLine row={row} expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)} />
+        </div>
+        <div className="klide-mission-review-actions">
+          <button type="button" className="klide-mission-review-icon" data-accept title="Accept changes" aria-label={`Accept ${row.title}`} aria-busy={reviewing === runId} disabled={!!reviewing} onClick={() => onReview(row, true)}>
+            <CheckIcon size={14} />
+          </button>
+          <button type="button" className="klide-mission-review-icon" title="Reject changes" aria-label={`Reject ${row.title}`} disabled={!!reviewing} onClick={() => onReview(row, false)}><CloseIcon size={13} /></button>
+          <button type="button" className="klide-mission-review-icon" title="Details" aria-label={`Details for ${row.title}`} aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}><ChevronIcon open={detailsOpen} size={13} /></button>
+        </div>
+      </div>
+      <MissionDisclosure open={detailsOpen}>
+        <div className="klide-mission-review-content">
+          <div>Accept adds this worker’s changes to the Mission branch.</div>
+          {row.branch && <code>{row.branch}</code>}
+          {!!row.acceptanceCriteria?.length && <ul style={{ margin: "4px 0", paddingLeft: 16 }}>
+            {row.acceptanceCriteria.map((criterion, index) => <li key={index}>{criterion}</li>)}
+          </ul>}
+          <WorkerTranscriptRows events={events} task={row.title} />
+        </div>
+      </MissionDisclosure>
+    </>;
+  }
+
+  return <>
+    <MissionTaskLine row={row} detail={detail} expanded={runId ? detailsOpen : undefined}
+      onClick={runId ? () => setDetailsOpen(!detailsOpen) : undefined} />
+    {runId && <MissionDisclosure open={detailsOpen}>
+      <div className="klide-mission-review-content"><WorkerTranscriptRows events={events} task={row.title} /></div>
+    </MissionDisclosure>}
+  </>;
+}
+
+export function MissionDisclosure({ open, children }: { open: boolean; children: ReactNode }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = panel.current;
+    if (!element || !open) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reveal = () => element.scrollIntoView({ block: "nearest", behavior: reduced ? "instant" : "smooth" });
+    if (reduced) {
+      const frame = requestAnimationFrame(reveal);
+      return () => cancelAnimationFrame(frame);
+    }
+    const afterResize = (event: TransitionEvent) => {
+      if (event.target === element && event.propertyName === "grid-template-rows") reveal();
+    };
+    element.addEventListener("transitionend", afterResize);
+    return () => element.removeEventListener("transitionend", afterResize);
+  }, [open]);
+  return <div ref={panel} className="klide-mission-review-disclosure" data-open={open} aria-hidden={!open} inert={!open}>
+    <div>{children}</div>
+  </div>;
+}
+
+function WorkerTranscriptRows({ events, task }: { events: AgentEvent[]; task: string }) {
+  const rows = useMemo(() => childTranscriptRows(foldedToMsgs(foldAgentEvents(events)), task), [events, task]);
+  return <div className="klide-mission-worker-transcript" aria-label="Worker transcript">
+    {rows.length ? rows.map((row, i) => <div key={i}>{renderMessageBody(row, false, { nested: true })}</div>) : <span>No worker steps available yet.</span>}
+  </div>;
+}
+
+export function MissionWorkerTranscript({ runId, task }: { runId: string; task: string }) {
+  const [events, setEvents] = useState<AgentEvent[]>([]);
+  useEffect(() => watchSubagentRun(runId, setEvents), [runId]);
+  return <WorkerTranscriptRows events={events} task={task} />;
+}
+
 /** One task as a line — the tray's row and the card's. `detail` is a dim
  *  second line (the card's "After …"); `inset` lines the mark up with what
  *  sits above it. */
-export function MissionTaskLine({ row, onClick, label, detail, expanded, inset = 34, fontSize = 12.5 }: {
+export function MissionTaskLine({ row, onClick, label, detail, leading, expanded, inset = 34, fontSize = 12.5 }: {
   row: MissionTrayRow;
   onClick?: () => void;
   label?: string;
   detail?: string;
+  leading?: React.ReactNode;
   expanded?: boolean;
   inset?: number;
   fontSize?: number;
@@ -204,15 +316,18 @@ export function MissionTaskLine({ row, onClick, label, detail, expanded, inset =
       style={{ display: "grid", gridTemplateColumns: "14px minmax(0, 1fr) auto", alignItems: "center", columnGap: 10, rowGap: 1, width: "100%", padding: `${detail ? 5 : 3}px 12px ${detail ? 5 : 3}px ${inset}px`, border: "none", background: expanded ? "var(--bg-hover)" : "transparent", font: "inherit", textAlign: "left", cursor: onClick ? "pointer" : "default", minWidth: 0 }}
     >
       <TaskMark state={state} />
-      <span
-        className={working ? "ai-working-label" : state === "done" ? "klide-subagent-brief" : undefined}
-        data-done={state === "done"}
-        style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize, ...(working ? {} : { color: quiet ? "var(--fg-subtle)" : "var(--fg-dim)" }) }}
-      >
-        {row.title}
+      <span style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+        {leading}
+        <span
+          className={working ? "ai-working-label" : state === "done" ? "klide-subagent-brief" : undefined}
+          data-done={state === "done"}
+          style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize, ...(working ? {} : { color: quiet ? "var(--fg-subtle)" : "var(--fg-dim)" }) }}
+        >
+          {row.title}
+        </span>
       </span>
       <RowTime row={row} state={state} />
-      {detail && <span style={{ gridColumn: "2 / 4", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11.5, color: "var(--fg-dim)" }}>{detail}</span>}
+      {detail && <span title={detail} style={{ gridColumn: "2 / 4", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11.5, color: "var(--fg-dim)" }}>{detail}</span>}
     </button>
   );
 }

@@ -817,10 +817,31 @@ async fn list_agent_runs(
     // too, so they ride the same blocking closure rather than running after
     // the await on the runtime thread.
     let scan_app = app.clone();
-    let (mut runs, (by_delegate, by_external), hosted_statuses) = blocking::run(move || {
+    let (mut runs, (by_delegate, by_external), hosted_statuses, mission_parents) = blocking::run(move || {
         let env = delegate::ProcessEnv;
+        let mut mission_parents = std::collections::HashMap::new();
         let runs = match scope {
-            Some(root) => delegate::list_runs_for_workspace(&env, limit, offset, &root),
+            Some(root) => {
+                let mut roots = vec![delegate::normalize_path(&root)];
+                // Use the journal even after acceptance removes an attempt's checkout.
+                for bundle in missions::list_missions(&root).unwrap_or_default() {
+                    for line in bundle.events {
+                        if let missions::MissionEvent::AttemptCheckoutPrepared { path, .. } = line.event {
+                            let path = delegate::normalize_path(&path);
+                            if let Some(parent) = &bundle.mission.coordinator_run_id {
+                                mission_parents.insert(path.clone(), parent.clone());
+                            }
+                            roots.push(path);
+                        }
+                    }
+                }
+                if roots.len() == 1 {
+                    delegate::list_runs_for_workspace(&env, limit, offset, &roots[0])
+                } else {
+                    let roots = roots.iter().map(String::as_str).collect::<Vec<_>>();
+                    delegate::list_runs_in_workspaces(&env, limit, offset, &roots)
+                }
+            }
             None => delegate::list_runs(&env, limit, offset),
         };
         // Inject parent ids from the spawn mappings recorded at dispatch time.
@@ -831,6 +852,7 @@ async fn list_agent_runs(
             runs,
             crate::pty::read_delegate_sessions_by_id(&scan_app),
             crate::pty::historical_delegate_statuses(&scan_app),
+            mission_parents,
         ))
     })
     .await?;
@@ -850,6 +872,11 @@ async fn list_agent_runs(
                 .or_else(|| by_external.get(&run.id))
             {
                 run.parent_id = Some(mapping.parent_id.clone());
+            } else if let Some(parent) = run.cwd.as_deref()
+                .map(delegate::normalize_path)
+                .and_then(|path| mission_parents.get(&path))
+            {
+                run.parent_id = Some(parent.clone());
             }
         }
     }

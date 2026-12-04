@@ -1,5 +1,5 @@
 import { TaskMark } from "./SubagentTray";
-import { MissionTaskLine, MissionTray, whereItFailed, missionRouteHasSameBrand, type MissionTrayRow } from "./MissionTray";
+import { AgentHeading, agentName, groupByAgent, MissionDisclosure, MissionTaskLine, MissionTray, MissionWorkerTranscript, whereItFailed, missionRouteHasSameBrand, type MissionTrayRow } from "./MissionTray";
 export { missionRouteHasSameBrand };
 import { MissionWorkflowIcon, ChevronIcon } from "../../icons";
 import { renderMarkdown } from "../markdown";
@@ -44,7 +44,10 @@ import { listCheckpoints, revertCheckpoint } from "../../agent/client";
 import { deleteWorkspaceEntry, writeWorkspaceTextFile } from "../../workspaceFs";
 import { openGitChange } from "../../gitNavigation";
 import type { CheckpointEntry } from "../../agent/types";
-import { ProviderLogo } from "./icons";
+import { KlideMark, ProviderLogo } from "./icons";
+import { missionWorkerEvidence, type PlanMissionReceipt } from "./missionReports";
+export { parsePlanMissionReceipt } from "./missionReports";
+import "./missionReportCard.css";
 import { Tooltip } from "../Tooltip";
 import { MissionTaskEditor } from "./MissionTaskEditor";
 import { GOAL_POLICIES, nextGoalPolicy, type GoalPolicy } from "./autonomyLadder";
@@ -53,32 +56,10 @@ import { MissionBranchActions } from "./MissionBranchActions";
 import { providerName } from "../../agent/providers";
 import type { ProviderId } from "../../agent/types";
 
-/** What `plan_mission` hands back, as the handler shaped it. */
-export type PlanMissionReceipt = {
-  missionId: string;
-  title: string;
-  route?: DurableMissionTaskDispatch;
-};
-
-export function parsePlanMissionReceipt(content: string): PlanMissionReceipt | null {
-  try {
-    const value = JSON.parse(content) as Record<string, unknown>;
-    if (value?.action !== "plan" || typeof value.missionId !== "string") return null;
-    const route = value.route as DurableMissionTaskDispatch | undefined;
-    return {
-      missionId: value.missionId,
-      title: typeof value.title === "string" ? value.title : value.missionId,
-      route: route && typeof route.provider === "string" && typeof route.model === "string" ? route : undefined,
-    };
-  } catch {
-    return null;
-  }
-}
-
 const POLL_MS = 1200;
 
 /** The bundle for one Mission, re-read while it can still change. */
-function useMissionBundle(workspaceRoot: string | null | undefined, missionId: string) {
+function useMissionBundle(workspaceRoot: string | null | undefined, missionId: string, follow = true) {
   const [bundle, setBundle] = useState<DurableMissionBundle | null>(null);
   const [missing, setMissing] = useState(false);
   const settled = bundle ? terminalOutcome(bundle.events)?.event.type === "mission_completed" : false;
@@ -101,21 +82,97 @@ function useMissionBundle(workspaceRoot: string | null | undefined, missionId: s
       } catch {
         if (live) setMissing(true);
       }
-      if (live && !settled) timer = window.setTimeout(() => void read(), POLL_MS);
+      if (live && follow && !settled) timer = window.setTimeout(() => void read(), POLL_MS);
     };
     void read();
     return () => {
       live = false;
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [workspaceRoot, missionId, settled]);
+  }, [workspaceRoot, missionId, follow, settled]);
 
   return { bundle, missing, setBundle };
 }
 
+export function MissionReportCard({ workspaceRoot, missionId, fallback }: {
+  workspaceRoot?: string | null;
+  missionId: string;
+  fallback: string;
+}) {
+  const { bundle } = useMissionBundle(workspaceRoot, missionId, false);
+  const [missionDetailsOpen, setMissionDetailsOpen] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [shownTranscript, setShownTranscript] = useState<string | null>(null);
+  const [loadedTranscript, setLoadedTranscript] = useState<string | null>(null);
+  const report = bundle?.report;
+  if (!bundle || !report || terminalOutcome(bundle.events)?.event.type !== "mission_completed") {
+    return <div>{renderMarkdown(fallback)}</div>;
+  }
+
+  const state = compileDurableMissionBundle(bundle);
+  const rows: MissionTrayRow[] = bundle.tasks.map((task) => {
+    const recorded = state.tasks[task.id];
+    const accepted = recorded?.attempts.find((attempt) => attempt.runId === recorded.acceptedRunId);
+    return {
+      taskId: task.id, title: task.title, status: recorded?.status ?? "queued",
+      runId: accepted?.runId, startedMs: accepted?.attachedMs, settledMs: accepted?.settledMs,
+      workerKind: task.dispatch?.workerKind, provider: task.dispatch?.provider, model: task.dispatch?.model,
+    };
+  });
+  const done = rows.filter((row) => row.status === "done").length;
+  const branch = missionBranchOf(bundle.events);
+  const readOnly = rows.length > 0 && bundle.tasks.every((task) => {
+    const recorded = state.tasks[task.id];
+    const accepted = recorded?.attempts.find((attempt) => attempt.runId === recorded.acceptedRunId);
+    return !task.writesFiles && accepted?.validation?.filesChanged === 0;
+  });
+  return (
+    <section className="klide-mission-report-card" aria-label="Mission report">
+      <header className="klide-mission-report-header">
+        <KlideMark size={18} />
+        <div>
+          <strong>{bundle.mission.title}</strong>
+          <div className="klide-mission-report-status">Completed{readOnly && " · No file changes reported"}</div>
+        </div>
+        <span className="klide-mission-report-count">{done} of {rows.length} done</span>
+      </header>
+      <div className="klide-mission-report-workers">
+        {groupByAgent(rows).map((agent) => (
+          <section key={agent.key} aria-label={agentName(agent)} className="klide-mission-report-group">
+            <AgentHeading group={agent} />
+            {agent.rows.map((row) => {
+              const open = selected === row.taskId;
+              const runId = row.runId;
+              const evidence = runId ? missionWorkerEvidence(report.markdown, row.title, runId) : null;
+              return <div key={row.taskId}>
+                <MissionTaskLine row={row} expanded={open} onClick={() => { setSelected(open ? null : row.taskId); setShownTranscript(null); }} />
+                <MissionDisclosure open={open}><div className="klide-mission-report-evidence klide-mission-review-content">
+                  {evidence ? renderMarkdown(evidence) : <p>Worker evidence is available in Mission details.</p>}
+                  {runId && <button type="button" className="klide-mission-text-action" aria-expanded={shownTranscript === runId} onClick={() => { setLoadedTranscript(runId); setShownTranscript(shownTranscript === runId ? null : runId); }}>Worker transcript</button>}
+                  {runId && <MissionDisclosure open={shownTranscript === runId}><div className="klide-mission-review-content klide-mission-report-transcript">{loadedTranscript === runId && <MissionWorkerTranscript runId={runId} task={row.title} />}</div></MissionDisclosure>}
+                </div></MissionDisclosure>
+              </div>;
+            })}
+          </section>
+        ))}
+      </div>
+      <div className="klide-mission-report-details">
+        <button type="button" className="klide-mission-report-details-toggle" aria-expanded={missionDetailsOpen} onClick={() => setMissionDetailsOpen(!missionDetailsOpen)}>
+          Mission details <ChevronIcon open={missionDetailsOpen} size={11} />
+        </button>
+        <MissionDisclosure open={missionDetailsOpen}>
+          <div className="klide-mission-report-evidence klide-mission-review-content klide-mission-report-full-evidence">{renderMarkdown(report.markdown)}</div>
+        </MissionDisclosure>
+      </div>
+      {workspaceRoot && branch && <MissionBranchActions workspaceRoot={workspaceRoot} branch={branch} refreshKey={bundle.events.length} />}
+    </section>
+  );
+}
+
 /** The approved Mission's tasks above the composer, while it can still move. */
-export function MissionWorkerTray({ workspaceRoot, missionId, onOpenRun }: { workspaceRoot?: string | null; missionId: string; onOpenRun?: (id: string) => void }) {
-  const { bundle } = useMissionBundle(workspaceRoot, missionId);
+export function MissionWorkerTray({ workspaceRoot, missionId }: { workspaceRoot?: string | null; missionId: string }) {
+  const { bundle, setBundle } = useMissionBundle(workspaceRoot, missionId);
+  const [reviewing, setReviewing] = useState<string | null>(null);
   if (!bundle || terminalOutcome(bundle.events)) return null;
   const state = compileDurableMissionBundle(bundle);
   if (state.missions[missionId]?.approvedAtMs == null) return null;
@@ -123,14 +180,20 @@ export function MissionWorkerTray({ workspaceRoot, missionId, onOpenRun }: { wor
     state, missionId, liveCards: {}, missionLive: true,
     plan: bundle.tasks.map((task) => ({ taskId: task.id, title: task.title, dependsOn: task.dependencies })),
   });
+  const byId = new Map(boardRows.map((row) => [row.taskId, row]));
+  const titles = new Map(bundle.tasks.map((task) => [task.id, task.title]));
   const rows: MissionTrayRow[] = bundle.tasks.map((task) => {
-    const row = boardRows.find((r) => r.taskId === task.id);
+    const row = byId.get(task.id);
     const attempt = row?.lastAttempt;
+    const waitingFor = task.dependencies.filter((id) => byId.get(id)?.status !== "done");
     return {
       taskId: task.id,
       title: task.title,
       status: row?.status ?? "queued",
       runId: attempt?.runId,
+      waitingFor: waitingFor.map((id) => titles.get(id) ?? id),
+      branch: attempt ? attemptCheckoutOf(bundle.events, attempt.runId)?.branch : undefined,
+      acceptanceCriteria: task.acceptanceCriteria,
       startedMs: attempt?.attachedMs,
       settledMs: attempt?.settledMs,
       failure: whereItFailed(attempt),
@@ -140,7 +203,19 @@ export function MissionWorkerTray({ workspaceRoot, missionId, onOpenRun }: { wor
     };
   });
   if (rows.every((r) => r.status === "done")) return null;
-  return <MissionTray rows={rows} onOpenRun={onOpenRun} />;
+  return <MissionTray rows={rows} reviewing={reviewing} onReview={async (row, accepted) => {
+    if (!workspaceRoot || !row.runId || reviewing) return;
+    setReviewing(row.runId);
+    try {
+      setBundle(await reviewDurableMissionAttempt(workspaceRoot, missionId, {
+        taskId: row.taskId, runId: row.runId, accepted,
+      }));
+    } catch (error) {
+      notify(`Couldn't record the review — ${errMessage(error)}`, { tone: "warn" });
+    } finally {
+      setReviewing(null);
+    }
+  }} />;
 }
 
 const NO_ATTEMPTS: ReadonlyArray<{ taskId: string; runId: string }> = [];
@@ -350,7 +425,7 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
         phase: task.phase,
         caption: row?.block?.reason,
         worker: <RouteMark
-          route={approved ? task.dispatch : routes[task.id] ?? receipt.route}
+          route={approved ? task.dispatch : routes[task.id] ?? receipt.taskRoutes?.[task.id] ?? receipt.route}
           size={20}
           onOpen={row?.lastAttempt && onOpenRun ? () => onOpenRun(row.lastAttempt!.runId) : undefined}
         />,
@@ -359,14 +434,14 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
     }
     const done = rows.filter((row) => row.status === "done").length;
     return { approved, terminal, rows, rowById, tasks, meta, done };
-  }, [bundle, gates, routes, receipt.route, onOpenRun]);
+  }, [bundle, gates, routes, receipt.taskRoutes, receipt.route, onOpenRun]);
 
   async function approveAndRun() {
     if (!workspaceRoot || !bundle || !receipt.route || busy || dirty) return;
     setBusy(true);
     try {
       setBundle(await approveDurableMission(workspaceRoot, bundle.mission.id, {
-        tasks: bundle.tasks.map((task) => ({ taskId: task.id, ...(routes[task.id] ?? receipt.route!), ...(policy === "full" ? { requireDiffReview: false, autoApproveCommands: true } : policy === "auto" ? { requireDiffReview: false, autoApproveCommands: false } : { autoApproveCommands: false }) })),
+        tasks: bundle.tasks.map((task) => ({ taskId: task.id, ...(routes[task.id] ?? receipt.taskRoutes?.[task.id] ?? receipt.route!), ...(policy === "full" ? { requireDiffReview: false, autoApproveCommands: true } : policy === "auto" ? { requireDiffReview: false, autoApproveCommands: false } : { autoApproveCommands: false }) })),
         autoStart: true,
       }));
     } catch (error) {
@@ -460,6 +535,7 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
               <MissionTaskLine
                 inset={14}
                 fontSize={13}
+                leading={<RouteMark route={view.approved ? task.dispatch : routes[task.id] ?? receipt.taskRoutes?.[task.id] ?? receipt.route} size={13} inline />}
                 expanded={selected === task.id}
                 onClick={() => selectTask(selected === task.id ? null : task.id)}
                 row={{
@@ -479,7 +555,7 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
       {variant !== "conversation" && <MissionFlow tasks={view.tasks} meta={view.meta} selected={selected} onSelect={selectTask} />}
 
       {selectedTask && !view.approved && (
-        <MissionTaskEditor key={`${selectedTask.id}:${selectedTask.updatedMs}`} task={selectedTask} tasks={bundle.tasks} route={routes[selectedTask.id] ?? receipt.route} busy={busy} onDirty={setDirty} onRoute={(route) => setRoutes((current) => ({ ...current, [selectedTask.id]: route }))} onSave={async (input) => {
+        <MissionTaskEditor key={`${selectedTask.id}:${selectedTask.updatedMs}`} task={selectedTask} tasks={bundle.tasks} route={routes[selectedTask.id] ?? receipt.taskRoutes?.[selectedTask.id] ?? receipt.route} busy={busy} onDirty={setDirty} onRoute={(route) => setRoutes((current) => ({ ...current, [selectedTask.id]: route }))} onSave={async (input) => {
           if (!workspaceRoot || busy) return;
           setBusy(true);
           try { setBundle(await saveDurableMissionTask(workspaceRoot, bundle.mission.id, input)); }
@@ -534,15 +610,7 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
               {busy ? "Starting…" : `Approve and run (${total})`}
             </button>
             {variant === "conversation" && <button type="button" className="klide-mission-text-action" disabled={busy || dirty} onClick={() => setDismissed(true)}>Dismiss</button>}
-            {receipt.route ? (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                {/* Room here for the pair — the runner with the maker tucked in. */}
-                {Object.keys(routes).length ? <Line dim>Workers shown on each task</Line> : <RouteMark route={receipt.route} size={22} />}
-
-              </span>
-            ) : (
-              <Line dim>No route for this Run</Line>
-            )}
+            {!receipt.route && <Line dim>No route for this Run</Line>}
           </>
         ) : view.terminal?.event.type === "mission_parked" ? (
           (() => {
@@ -645,12 +713,21 @@ function GateRow({ gate, title, inset, onPermission, onDiff, onQuestion }: {
 
 
 /** One quiet worker mark; identity lives in the shared hover/focus tooltip. */
-function RouteMark({ route, size = 16, onOpen }: { route: DurableMissionTaskDispatch | undefined; size?: number; onOpen?: () => void }) {
+function RouteMark({ route, size = 16, onOpen, inline = false }: { route: DurableMissionTaskDispatch | undefined; size?: number; onOpen?: () => void; inline?: boolean }) {
   if (!route) return null;
   const provider = route.provider as ProviderId;
   const model = route.model === "default" ? null : route.model;
-  const sameBrand = missionRouteHasSameBrand(provider, model);
-  const modelLogo = sameBrand ? null : makerMark(model, provider, size);
+  const kit = route.workerKind === "harness";
+  const harnessName = kit ? "Kit" : providerName(provider);
+  const harnessLogo = kit ? <KlideMark size={size} /> : <ProviderLogo id={provider} size={size} />;
+  const modelLogo = model && (kit || !missionRouteHasSameBrand(provider, model)) ? makerMark(model, provider, size) : null;
+  const routeName = [harnessName, model].filter(Boolean).join(" · ");
+  if (inline) {
+    return <span role="img" aria-label={routeName} title={routeName} style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+      {harnessLogo}
+      {modelLogo}
+    </span>;
+  }
   const mark = (name: string, logo: React.ReactNode) => (
     <Tooltip label={name} description={onOpen ? "Open worker" : undefined} placement="bottom">
       <button
@@ -663,7 +740,7 @@ function RouteMark({ route, size = 16, onOpen }: { route: DurableMissionTaskDisp
     </Tooltip>
   );
   return <span style={{ display: "inline-flex", alignItems: "center", gap: 2, padding: modelLogo ? "1px 2px" : 0, border: modelLogo ? "1px solid var(--border)" : undefined, borderRadius: 999, background: modelLogo ? "var(--bg-elevated)" : "transparent" }}>
-    {mark(sameBrand ? `${providerName(provider)}  ${model}` : providerName(provider), <ProviderLogo id={provider} size={size} />)}
+    {mark(modelLogo ? harnessName : routeName, harnessLogo)}
     {modelLogo && <>
       <span aria-hidden="true" style={{ width: 12, height: 1, background: "var(--border-strong)", flexShrink: 0 }} />
       {mark(model ?? "CLI default model", modelLogo)}

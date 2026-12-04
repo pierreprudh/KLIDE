@@ -1,5 +1,37 @@
-import { terminalOutcome, type DurableMissionBundle } from "../../agent/durableMissions";
+import { terminalOutcome, type DurableMissionBundle, type DurableMissionTaskDispatch } from "../../agent/durableMissions";
 import type { Msg } from "./types";
+
+/** What `plan_mission` hands back, as the handler shaped it. */
+export type PlanMissionReceipt = {
+  missionId: string;
+  title: string;
+  route?: DurableMissionTaskDispatch;
+  taskRoutes?: Record<string, DurableMissionTaskDispatch>;
+};
+
+export function parsePlanMissionReceipt(content: string): PlanMissionReceipt | null {
+  try {
+    const value = JSON.parse(content) as Record<string, unknown>;
+    if (value?.action !== "plan" || typeof value.missionId !== "string") return null;
+    const route = value.route as DurableMissionTaskDispatch | undefined;
+    const proposals = value.taskRoutes;
+    const taskRoutes = proposals && typeof proposals === "object" && !Array.isArray(proposals)
+      ? Object.fromEntries(Object.entries(proposals).filter(([, proposal]) =>
+        proposal && (proposal.workerKind === "delegate" || proposal.workerKind === "harness")
+        && typeof proposal.provider === "string" && proposal.provider.trim()
+        && typeof proposal.model === "string" && proposal.model.trim()
+        && typeof proposal.requireDiffReview === "boolean"))
+      : undefined;
+    return {
+      missionId: value.missionId,
+      title: typeof value.title === "string" ? value.title : value.missionId,
+      route: route && typeof route.provider === "string" && typeof route.model === "string" ? route : undefined,
+      ...(taskRoutes ? { taskRoutes } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
 
 /** Keep the completion message brief; evidence stays in the Mission panel. */
 export function missionReportSummary(markdown: string): string {
@@ -12,6 +44,18 @@ export function missionReportSummary(markdown: string): string {
     return `**${heading.trim()}**\n${excerpt}`;
   });
   return results.length ? `${title}\n\n${results.join("\n\n")}\n\nFull report and workers are in the Mission side panel.` : markdown;
+}
+
+/** Match persisted evidence to the accepted attempt, even if task titles repeat. */
+export function missionWorkerEvidence(markdown: string, title: string, runId: string): string | null {
+  const heading = `\n### ${title}\n`;
+  const worker = `\nWorker: \`${runId}\``;
+  const receipt = markdown.indexOf(worker);
+  if (receipt < 0) return null;
+  const start = markdown.lastIndexOf(heading, receipt);
+  if (start < 0) return null;
+  const end = markdown.indexOf("\n### ", receipt);
+  return markdown.slice(start + heading.length, end < 0 ? undefined : end).trim();
 }
 
 /** Deliver only settled reports owned by this chat; durable text also dedups

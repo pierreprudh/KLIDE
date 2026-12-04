@@ -16,6 +16,11 @@ pub enum Request {
         mission_id: String,
         task_id: String,
     },
+    AddTask {
+        mission_id: String,
+        route_task_id: String,
+        task: PlanTaskInput,
+    },
     Inspect {
         mission_id: String,
         task_id: String,
@@ -53,6 +58,36 @@ pub struct PlanTaskInput {
     pub depends_on: Vec<String>,
     #[serde(default)]
     pub acceptance_criteria: Vec<String>,
+    #[serde(default)]
+    pub route: Option<PlanTaskRoute>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PlanTaskRoute {
+    pub provider: String,
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+impl PlanTaskRoute {
+    fn resolve(&self) -> Result<MissionTaskDispatch, String> {
+        let provider = self.provider.trim();
+        let delegate = crate::delegate::lookup(provider).is_some();
+        if provider == "auto" || (!delegate && crate::providers::lookup(provider).is_none()) {
+            return Err(format!("Unknown Mission worker provider `{provider}`."));
+        }
+        let model = self.model.as_deref().map(str::trim).filter(|model| !model.is_empty())
+            .or_else(|| delegate.then_some("default"))
+            .ok_or_else(|| format!("Choose an exact model ID for `{provider}`."))?;
+        Ok(MissionTaskDispatch {
+            worker_kind: if delegate { MissionWorkerKind::Delegate } else { MissionWorkerKind::Harness },
+            provider: provider.to_string(),
+            model: model.to_string(),
+            require_diff_review: true,
+            auto_approve_commands: false,
+        })
+    }
 }
 
 /// The most tasks one plan may carry. A Mission is a bounded outcome, not a
@@ -90,9 +125,20 @@ impl PlanTaskInput {
 /// from `mission_orchestrate` so a conversation can draw the plan it returns
 /// by name, and so coordinating approved work keeps its own, smaller schema.
 pub fn plan_tool() -> Value {
+    let mut task = task_schema();
+    task["properties"]["route"] = json!({
+        "type":"object",
+        "description":"Proposed worker route. Use claude-code or codex for those CLI harnesses. For Kit, use the model provider ID (e.g. openrouter) and exact model ID (e.g. deepseek/deepseek-v4.1-flash-1017). Omit the route to inherit the current Kit run's route.",
+        "properties":{
+            "provider":{"type":"string","minLength":1},
+            "model":{"type":"string","minLength":1,"description":"Exact model ID. Omit for a CLI's default."}
+        },
+        "required":["provider"],
+        "additionalProperties":false
+    });
     json!({
         "name": "plan_mission",
-        "description": "Turn the operator's objective into a durable Mission: 3 to 8 concrete tasks with dependencies, written to the workspace for the operator to approve in the conversation. Call it once per objective and never before you have inspected enough to name real files and checks. It never dispatches work: after the operator approves, mission_orchestrate list/dispatch/inspect coordinate the tasks. Task ids are short slugs you choose; dependsOn names them. A task should be one bounded change a single worker can finish and verify. Every task whose dependencies are accepted starts at once, each worker in its own worktree, so depend only on what a task truly needs: work that touches different files (a module and its docs, tests for an existing API) should not wait on each other.",
+        "description": "Turn the operator's objective into a durable Mission: 3 to 8 concrete tasks with dependencies, written to the workspace for the operator to approve in the conversation. Call it once per objective and never before you have inspected enough to name real files and checks. It never dispatches work: after the operator approves, mission_orchestrate list/dispatch/inspect coordinate the tasks. Set route on each task whose worker the operator names. When no route is named, choose a distinct configured worker when it helps, for example an independent reviewer or a specialist, and omit route when the current worker is suitable. Never encode a route only in a title. Task ids are short slugs you choose; dependsOn names them. A task should be one bounded change a single worker can finish and verify. Every task whose dependencies are accepted starts at once, each worker in its own worktree, so depend only on what a task truly needs: work that touches different files (a module and its docs, tests for an existing API) should not wait on each other.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -100,21 +146,7 @@ pub fn plan_tool() -> Value {
                 "intent": {"type":"string", "minLength":1, "description":"The operator's objective, as they stated it."},
                 "tasks": {
                     "type":"array", "minItems":1, "maxItems": MAX_PLAN_TASKS,
-                    "items": {
-                        "type":"object",
-                        "properties": {
-                            "id": {"type":"string", "minLength":1, "maxLength":40, "description":"A short slug, unique in this plan (e.g. scaffold-tool)."},
-                            "title": {"type":"string", "minLength":1, "maxLength":120},
-                            "description": {"type":"string", "description":"What to do and where — the files, functions and commands involved."},
-                            "phase": {"type":"string", "enum":["Understand","Build","Verify"]},
-                            "risk": {"type":"string", "enum":["low","medium","high"]},
-                            "writesFiles": {"type":"boolean"},
-                            "dependsOn": {"type":"array", "items":{"type":"string"}, "description":"Ids of tasks whose result this one needs before it can start. Leave out what it does not need, so it runs beside them."},
-                            "acceptanceCriteria": {"type":"array", "items":{"type":"string"}, "description":"How a reviewer knows it is done."}
-                        },
-                        "required":["id","title","phase"],
-                        "additionalProperties":false
-                    }
+                    "items": task
                 }
             },
             "required":["title","intent","tasks"],
@@ -123,10 +155,28 @@ pub fn plan_tool() -> Value {
     })
 }
 
+fn task_schema() -> Value {
+    json!({
+        "type":"object",
+        "properties": {
+            "id": {"type":"string", "minLength":1, "maxLength":40, "description":"A short slug, unique in this plan (e.g. scaffold-tool)."},
+            "title": {"type":"string", "minLength":1, "maxLength":120},
+            "description": {"type":"string", "description":"What to do and where — the files, functions and commands involved."},
+            "phase": {"type":"string", "enum":["Understand","Build","Verify"]},
+            "risk": {"type":"string", "enum":["low","medium","high"]},
+            "writesFiles": {"type":"boolean"},
+            "dependsOn": {"type":"array", "items":{"type":"string"}, "description":"Ids of tasks whose result this one needs before it can start. Leave out what it does not need, so it runs beside them."},
+            "acceptanceCriteria": {"type":"array", "items":{"type":"string"}, "description":"How a reviewer knows it is done."}
+        },
+        "required":["id","title","phase"],
+        "additionalProperties":false
+    })
+}
+
 pub fn tool() -> Value {
     json!({
         "name": "mission_orchestrate",
-        "description": "Coordinate approved Mission tasks. list discovers tasks and exact attempt Run ids. dispatch starts an unattempted ready task using its approved provider/model; repeating dispatch returns the existing attempt, never retries failed work. inspect reads or waits up to 120 seconds for that exact attempt's settlement and validation. Use agent_send for reviewed follow-ups. Only the operator can approve a plan, retry a task, accept Delegate work or merge the Mission branch. In a Git project each attempt works in its own worktree and an accepted attempt fast-forwards the Mission branch klide/mission-<id>; older Missions and non-Git folders share the checkout, whose evidence is not proof of exclusive ownership.",
+        "description": "Coordinate approved Mission tasks. When the operator asks you to extend a running Mission, add_task adds one task using an existing task’s approved route, with command and edit review enabled. Use a new task id and include only real dependencies so independent work can start alongside existing workers. list discovers tasks and exact attempt Run ids. dispatch starts an unattempted ready task using its approved provider/model; repeating dispatch returns the existing attempt, never retries failed work. inspect reads or waits up to 120 seconds for that exact attempt's settlement and validation. Use agent_send for reviewed follow-ups. Only the operator can approve a plan, retry a task, accept Delegate work or merge the Mission branch. In a Git project each attempt works in its own worktree and an accepted attempt fast-forwards the Mission branch klide/mission-<id>; older Missions and non-Git folders share the checkout, whose evidence is not proof of exclusive ownership.",
         "outputSchema": serde_json::from_str::<Value>(include_str!("../../../schemas/klide-mission-orchestration.schema.json")).expect("valid Mission receipt schema"),
         // No `oneOf` at the top level: Anthropic's API refuses a tool whose
         // input schema unions there, and one refused tool fails the whole
@@ -136,7 +186,9 @@ pub fn tool() -> Value {
         "inputSchema": {
             "type": "object",
             "properties": {
-                "action": {"type":"string", "enum":["list", "dispatch", "inspect"], "description":"list takes nothing else; dispatch needs missionId and taskId; inspect needs missionId, taskId and runId."},
+                "action": {"type":"string", "enum":["list", "dispatch", "inspect", "add_task"], "description":"list takes nothing else; dispatch needs missionId and taskId; inspect needs missionId, taskId and runId; add_task needs missionId, routeTaskId and task."},
+                "routeTaskId": {"type":"string", "description":"add_task only: existing task whose approved worker route to reuse."},
+                "task": task_schema(),
                 "missionId": {"type":"string", "minLength":1, "description":"Required for dispatch and inspect."},
                 "taskId": {"type":"string", "minLength":1, "description":"Required for dispatch and inspect."},
                 "runId": {"type":"string", "minLength":1, "description":"Required for inspect: the exact attempt to read."},
@@ -146,6 +198,69 @@ pub fn tool() -> Value {
             "additionalProperties":false
         }
     })
+}
+
+fn append_running_task(
+    root: &str,
+    mission_id: &str,
+    route_task_id: &str,
+    task: PlanTaskInput,
+) -> Result<String, String> {
+    if task.route.is_some() {
+        return Err("An added task must reuse its approved worker route through routeTaskId.".into());
+    }
+    let dir = mission_dir(root, mission_id, true)?;
+    let bundle = load_bundle_from_dir(&dir)?;
+    let runtime = fold_runtime(&bundle);
+    let id = task.id.clone();
+    validate_id(&id, "task")?;
+    let task = task.into_create();
+    let mut route = bundle.tasks.iter().find(|spec| spec.id == route_task_id)
+        .and_then(|spec| spec.dispatch.clone()).ok_or("Choose a task with an approved worker route.")?;
+    route.require_diff_review = true;
+    route.auto_approve_commands = false;
+    let now = now_ms();
+    let new_task = MissionTaskSpec {
+        schema_version: MISSION_SCHEMA_VERSION,
+        id: id.clone(), mission_id: mission_id.to_string(),
+        title: clean_title(&task.title, "Task")?, body_markdown: task.body_markdown,
+        phase: task.phase, mode: task.mode, risk: task.risk, writes_files: task.writes_files,
+        dependencies: task.dependencies, acceptance_criteria: task.acceptance_criteria,
+        needs_repo_wide_context: false, needs_strong_reasoning: false,
+        needs_delegate_cli: false, needs_visual_review: false,
+        dispatch: Some(route), created_ms: now, updated_ms: now,
+    };
+    if let Some(existing) = bundle.tasks.iter().find(|spec| spec.id == id) {
+        let mut retry = new_task;
+        retry.created_ms = existing.created_ms;
+        retry.updated_ms = existing.updated_ms;
+        if render_task_markdown(existing)? == render_task_markdown(&retry)? {
+            return Ok(id);
+        }
+        return Err(format!("Task `{id}` already exists with different settings."));
+    }
+    if !mission_should_resume(&bundle) || !mission_in_flight(&runtime) {
+        return Err("Only an approved Mission with work in flight can be extended.".into());
+    }
+    if bundle.tasks.len() >= MAX_PLAN_TASKS {
+        return Err(format!("A Mission can carry at most {MAX_PLAN_TASKS} tasks."));
+    }
+    for dependency in &new_task.dependencies {
+        if !bundle.mission.task_ids.contains(dependency) {
+            return Err(format!("Unknown dependency `{dependency}`."));
+        }
+    }
+
+    // Write the complete task before publishing its ID in the Mission index.
+    crate::durable::write_atomic(&task_path(&dir, &id)?, render_task_markdown(&new_task)?.as_bytes())
+        .map_err(|e| format!("Unable to write the new Mission task: {e}"))?;
+    let mut mission = bundle.mission;
+    mission.task_ids.push(id.clone());
+    mission.updated_ms = now;
+    crate::durable::write_atomic(&dir.join("mission.md"), render_mission_markdown(&mission)?.as_bytes())
+        .map_err(|e| format!("Unable to extend the Mission plan: {e}"))?;
+    append_event(&dir, mission_id, MissionEvent::TaskCreated { task_id: id.clone() })?;
+    Ok(id)
 }
 
 fn scope<'a>(
@@ -293,7 +408,7 @@ pub async fn execute(
     };
     let mission_id = match &request {
         Request::List {} | Request::Plan { .. } => None,
-        Request::Dispatch { mission_id, .. } | Request::Inspect { mission_id, .. } => {
+        Request::Dispatch { mission_id, .. } | Request::Inspect { mission_id, .. } | Request::AddTask { mission_id, .. } => {
             Some(mission_id)
         }
     };
@@ -320,6 +435,9 @@ pub async fn execute(
                     "A Mission carries at most {MAX_PLAN_TASKS} tasks — plan the first slice and keep the rest for a later Mission."
                 ));
             }
+            let task_routes = tasks.iter()
+                .filter_map(|task| task.route.as_ref().map(|route| route.resolve().map(|resolved| (task.id.clone(), resolved))))
+                .collect::<Result<std::collections::BTreeMap<_, _>, _>>()?;
             let input = CreateMissionInput {
                 id: None,
                 title,
@@ -340,10 +458,25 @@ pub async fn execute(
                 do_create_for_run(&plan_root, input, Some(actor.clone()))?
             };
             Ok(json!({"schemaVersion":1,"action":"plan","missionId":bundle.mission.id,
-                "title":bundle.mission.title,"approved":false,
+                "title":bundle.mission.title,"approved":false,"taskRoutes":task_routes,
                 "tasks":bundle.tasks.iter().map(|t| json!({"taskId":t.id,"title":t.title,
                     "phase":t.phase,"dependencies":t.dependencies})).collect::<Vec<_>>(),
                 "next":"The operator approves this plan on the conversation's card; until then nothing runs. Tell them what the plan covers in two or three lines and stop."}))
+        }
+        Request::AddTask { mission_id, route_task_id, task } => {
+            if registration.parent_run_id.is_some() || registration.mission_id.is_some() {
+                return Err("Only a top-level Run may extend a Mission.".into());
+            }
+            let app_handle = app.clone();
+            let workspace = root.clone();
+            let id = mission_id.clone();
+            let task_id = crate::blocking::run(move || {
+                let state = app_handle.state::<MissionStoreState>();
+                let _guard = state.write_gate.lock().map_err(|_| "Mission store is unavailable.")?;
+                append_running_task(&workspace, &id, &route_task_id, task)
+            }).await?;
+            drive_mission(app, root, mission_id.clone()).await?;
+            Ok(json!({"schemaVersion":1,"action":"add_task","missionId":mission_id,"taskId":task_id}))
         }
         Request::List {} => {
             let missions = list_missions(&root)?.into_iter()
@@ -513,6 +646,83 @@ mod tests {
         }
     }
     #[test]
+    fn resolves_mixed_worker_proposals_without_dispatching_the_draft() {
+        let request: Request = serde_json::from_value(json!({
+            "action":"plan", "title":"CSV export", "intent":"Build, document, verify",
+            "tasks":[
+                {"id":"build","title":"Build","phase":"Build","route":{"provider":"claude-code"}},
+                {"id":"docs","title":"Document","phase":"Build","route":{"provider":"openrouter","model":"deepseek/deepseek-v4.1-flash-1017"}},
+                {"id":"verify","title":"Verify","phase":"Verify","route":{"provider":"codex"}}
+            ]
+        })).unwrap();
+        let Request::Plan { title, intent, tasks } = request else { unreachable!() };
+        let proposals = tasks.iter().map(|task| task.route.as_ref().unwrap().resolve().unwrap()).collect::<Vec<_>>();
+        assert_eq!(proposals[0].worker_kind, MissionWorkerKind::Delegate);
+        assert_eq!(proposals[0].provider, "claude-code");
+        assert_eq!(proposals[0].model, "default");
+        assert_eq!(proposals[1].worker_kind, MissionWorkerKind::Harness);
+        assert_eq!(proposals[1].provider, "openrouter");
+        assert_eq!(proposals[1].model, "deepseek/deepseek-v4.1-flash-1017");
+        assert_eq!(proposals[2].worker_kind, MissionWorkerKind::Delegate);
+        assert_eq!(proposals[2].provider, "codex");
+        let path = std::env::temp_dir().join(format!("klide-mixed-draft-{}", crate::agent::transcripts::run_id()));
+        std::fs::create_dir_all(&path).unwrap();
+        let draft = do_create_for_run(path.to_str().unwrap(), CreateMissionInput {
+            id: Some("csv".into()), title, intent, mode: MissionMode::Goal,
+            tasks: tasks.into_iter().map(PlanTaskInput::into_create).collect(),
+        }, None).unwrap();
+        assert!(draft.tasks.iter().all(|task| task.dispatch.is_none()));
+        assert!(!fold_runtime(&draft).approved);
+        assert!(PlanTaskRoute { provider: "openrouter".into(), model: None }.resolve().is_err());
+        assert!(PlanTaskRoute { provider: "invented".into(), model: Some("model".into()) }.resolve().is_err());
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn fifth_task_is_scheduled_while_four_attempts_are_active() {
+        let path = std::env::temp_dir().join(format!(
+            "klide-live-extension-{}", crate::agent::transcripts::run_id()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        let root = path.to_str().unwrap();
+        let input: Request = serde_json::from_value(json!({
+            "action":"plan", "title":"Checks", "intent":"Run independent checks",
+            "tasks": (1..=4).map(|i| json!({"id":format!("check-{i}"),"title":format!("Check {i}"),"phase":"Verify"})).collect::<Vec<_>>(),
+        })).unwrap();
+        let Request::Plan { title, intent, tasks } = input else { unreachable!() };
+        let bundle = do_create_for_run(root, CreateMissionInput {
+            id: Some("parallel".into()), title, intent, mode: MissionMode::Goal,
+            tasks: tasks.into_iter().map(PlanTaskInput::into_create).collect(),
+        }, Some("coordinator".into())).unwrap();
+        let dir = mission_dir(root, "parallel", true).unwrap();
+        for mut task in bundle.tasks {
+            task.dispatch = Some(serde_json::from_value(json!({
+                "workerKind":"harness", "provider":"openrouter", "model":"fixture",
+                "requireDiffReview":false, "autoApproveCommands":true
+            })).unwrap());
+            crate::durable::write_atomic(&task_path(&dir, &task.id).unwrap(), render_task_markdown(&task).unwrap().as_bytes()).unwrap();
+            append_event(&dir, "parallel", MissionEvent::AttemptAttached {
+                run_id: format!("run-{}", task.id), task_id: task.id,
+            }).unwrap();
+        }
+        let fifth: PlanTaskInput = serde_json::from_value(json!({
+            "id":"check-5","title":"Check 5","phase":"Verify"
+        })).unwrap();
+        assert!(append_running_task(root, "parallel", "check-1", fifth.clone()).is_err());
+        append_event(&dir, "parallel", MissionEvent::PlanApproved).unwrap();
+        assert_eq!(append_running_task(root, "parallel", "check-1", fifth.clone()).unwrap(), "check-5");
+        assert_eq!(append_running_task(root, "parallel", "check-1", fifth).unwrap(), "check-5");
+        let updated = load_bundle(root, "parallel").unwrap();
+        assert_eq!(updated.tasks.len(), 5);
+        let runtime = fold_runtime(&updated);
+        assert_eq!(runtime.tasks.values().map(|task| task.active.len()).sum::<usize>(), 4);
+        assert_eq!(supervisor_decision(&updated, &runtime, None).unwrap(), SupervisorDecision::Dispatch(vec!["check-5".into()]));
+        let route = updated.tasks[4].dispatch.as_ref().unwrap();
+        assert!(route.require_diff_review && !route.auto_approve_commands);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn plan_request_is_the_plan_action_with_draft_defaults() {
         let request: Request = serde_json::from_value(json!({
             "action":"plan","title":"Ship /mission","intent":"let Kit plan from chat",
@@ -537,6 +747,16 @@ mod tests {
         // The model cannot smuggle a route or an actor through a task.
         assert!(serde_json::from_value::<Request>(json!({"action":"plan","title":"t","intent":"i",
             "tasks":[{"id":"a","title":"a","phase":"Build","dispatch":{"provider":"x"}}]})).is_err());
+    }
+
+    #[test]
+    fn every_action_has_a_receipt_shape() {
+        let tool = tool();
+        let receipts = tool["outputSchema"]["oneOf"].as_array().unwrap();
+        for action in tool["inputSchema"]["properties"]["action"]["enum"].as_array().unwrap() {
+            assert!(receipts.iter().any(|r| r["properties"]["action"]["const"] == *action), "no receipt shape for {action}");
+        }
+        assert_eq!(tool["outputSchema"]["properties"]["action"]["enum"], tool["inputSchema"]["properties"]["action"]["enum"]);
     }
 
     #[test]

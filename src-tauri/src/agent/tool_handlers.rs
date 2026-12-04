@@ -1211,6 +1211,100 @@ async fn journal_moved(changes: &mut Option<tokio::sync::watch::Receiver<u64>>) 
     std::future::pending::<()>().await
 }
 
+/// A planning call can be retried after failure. After a successful proposal,
+/// a fresh user turn is required before creating another draft.
+fn has_mission_proposal_for_turn(events: &[AgentEvent]) -> bool {
+    let events = events.rsplit(|event| matches!(event,
+        AgentEvent::RunStarted { .. } | AgentEvent::UserMessage { .. }
+    )).next().unwrap_or_default();
+    events.iter().any(|event| {
+        let AgentEvent::ToolCallFinished { tool_call_id, result, .. } = event else { return false };
+        result.ok && events.iter().any(|started| matches!(started,
+            AgentEvent::ToolCallStarted { tool_call_id: id, name, .. }
+                if id == tool_call_id && name == tools::PLAN_MISSION_TOOL
+        ))
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn mission_proposal_is_limited_to_one_success_per_user_turn() {
+    let start = AgentEvent::ToolCallStarted {
+        run_id: "run".into(), tool_call_id: "plan".into(), name: tools::PLAN_MISSION_TOOL.into(),
+        input: serde_json::json!({}), summary: String::new(), capability: None, ts: 1,
+    };
+    let finished = |ok| AgentEvent::ToolCallFinished {
+        run_id: "run".into(), tool_call_id: "plan".into(), ts: 2,
+        result: ToolResult { ok, content: String::new(), metadata: None },
+    };
+    assert!(!has_mission_proposal_for_turn(&[start.clone(), finished(false)]));
+    assert!(has_mission_proposal_for_turn(&[start.clone(), finished(true)]));
+    let next = AgentEvent::UserMessage {
+        run_id: "run".into(), message_id: "next".into(), text: "Plan something else".into(),
+        attachments: vec![], ts: 3,
+    };
+    assert!(!has_mission_proposal_for_turn(&[start, finished(true), next]));
+}
+
+/// Check explicit model IDs in instructions such as `with model "…"` where
+/// the ID is backtick-delimited and its prefix names a registered CLI.
+fn missing_requested_mission_route(
+    text: &str,
+    tasks: &[crate::missions::orchestration::PlanTaskInput],
+    current_provider: &str,
+    current_model: &str,
+) -> Option<String> {
+    let parts: Vec<_> = text.split('`').collect();
+    for pair in parts.chunks_exact(2) {
+        let [context, model] = pair else { continue };
+        let context = context.trim_end().trim_end_matches(':').trim_end();
+        if !context.split_whitespace().last().is_some_and(|word| word.eq_ignore_ascii_case("model")) {
+            continue;
+        }
+        let Some((provider, model_name)) = model.split_once('/') else { continue };
+        if model_name.is_empty() || model.chars().any(char::is_whitespace)
+            || crate::delegate::lookup(provider).is_none()
+        {
+            continue;
+        }
+        let assigned = tasks.iter().any(|task| {
+            task.route.as_ref().map_or_else(
+                || current_provider == provider && current_model == *model,
+                |route| route.provider.trim() == provider
+                    && route.model.as_deref().map(str::trim) == Some(*model),
+            )
+        });
+        if !assigned {
+            return Some(format!(
+                "The request explicitly asks for model `{model}`. Set route.provider to `{provider}` and route.model to `{model}` on the intended task, then call plan_mission again. No draft was created."
+            ));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+#[test]
+fn explicit_opencode_model_must_be_assigned_before_planning() {
+    use crate::missions::orchestration::{PlanTaskInput, PlanTaskRoute};
+    let text = "/mission Use the OpenCode harness with model `opencode/deepseek-v4.1-flash-free`.";
+    let mut task: PlanTaskInput = serde_json::from_value(serde_json::json!({
+        "id":"smoke", "title":"OpenCode smoke test", "phase":"Build"
+    })).unwrap();
+    let check = |task: &PlanTaskInput| missing_requested_mission_route(
+        text, std::slice::from_ref(task), "openrouter", "deepseek/current",
+    );
+    assert!(check(&task).unwrap().contains("No draft was created"));
+    task.route = Some(PlanTaskRoute { provider: "opencode".into(), model: None });
+    assert!(check(&task).is_some());
+    task.route.as_mut().unwrap().model = Some("opencode/deepseek-v4.1-flash-free".into());
+    assert!(check(&task).is_none());
+    assert!(missing_requested_mission_route(
+        "Compare model descriptions in `opencode/README.md`.",
+        &[task], "openrouter", "deepseek/current"
+    ).is_none());
+}
+
 /// Native coordination Tools — the Harness door onto `coordination::ops`.
 /// This door does two things: it binds the actor to the current Run id (no
 /// Tool argument can impersonate another Run) and wraps the core's reply as
@@ -1243,6 +1337,13 @@ where
         {
             return Ok(coordination_tool_error("This Mission action requires Goal mode."));
         }
+        if planning && transcripts::read_events(ctx.runs_dir, ctx.id)
+            .is_ok_and(|events| has_mission_proposal_for_turn(&events))
+        {
+            return Ok(coordination_tool_error(
+                "A Mission proposal already exists for this request. Use the existing approval card.",
+            ));
+        }
         // `plan_mission` is the `plan` action under its own name: the schema
         // the model saw has no `action`, so it is set here, never by the model.
         let mut input = call.input.clone();
@@ -1255,6 +1356,13 @@ where
             Ok(request) => request,
             Err(error) => return Ok(coordination_tool_error(format!("Invalid Mission request: {error}"))),
         };
+        if let crate::missions::orchestration::Request::Plan { tasks, .. } = &request {
+            if let Some(message) = missing_requested_mission_route(
+                &ctx.request.initial_text, tasks, &ctx.request.provider, &ctx.request.model,
+            ) {
+                return Ok(coordination_tool_error(message));
+            }
+        }
         let receiver = ctx.sup.orchestrate(workspace_root.to_string(), ctx.id.to_string(), request);
         let response = tokio::select! {
             _ = ctx.cancel.cancelled() => return Ok(ToolOutcome::Cancelled),

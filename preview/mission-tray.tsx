@@ -47,7 +47,7 @@ createRoot(document.getElementById('root')!).render(
           onRevert={() => {}} onOpenInGit={() => {}}
         />
       </div>
-      <MissionTray rows={rows} onOpenRun={() => {}} />
+      <MissionTray rows={rows} />
       <div className="klide-composer-surface" style={{ padding: '14px 16px 44px', color: 'var(--fg-dim)', fontSize: 14, border: '1px solid var(--composer-border)', borderRadius: 16 }}>Ask anything…</div>
     </div>
   </main>,

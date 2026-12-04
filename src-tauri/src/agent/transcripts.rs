@@ -197,6 +197,7 @@ pub(crate) fn summarize_validation(events: &[AgentEvent]) -> AgentValidationSumm
     let mut rejected_diffs = 0u32;
     let mut permissions_approved = 0u32;
     let mut permissions_denied = 0u32;
+    let mut goal_check = None;
 
     for event in events {
         match event {
@@ -263,11 +264,17 @@ pub(crate) fn summarize_validation(events: &[AgentEvent]) -> AgentValidationSumm
                     files.insert(trimmed.to_string());
                 }
             }
+            AgentEvent::RunResult { result, .. } => {
+                goal_check = result.get("goalCheck").and_then(|check| {
+                    Some((check.get("command")?.as_str()?, check.get("ok")?.as_bool()?))
+                });
+            }
             _ => {}
         }
     }
 
     let files_changed = files.len() as u32;
+    let goal_passed = goal_check.is_some_and(|(_, ok)| ok);
     let mut checks = Vec::new();
     let mut warnings = Vec::new();
 
@@ -306,14 +313,14 @@ pub(crate) fn summarize_validation(events: &[AgentEvent]) -> AgentValidationSumm
                 "failed"
             }
             .to_string(),
-            required: files_changed > 0,
+            required: files_changed > 0 && !goal_passed,
             evidence: Some(format!(
                 "{} passed, {} failed",
                 commands_run.saturating_sub(commands_failed),
                 commands_failed
             )),
         });
-    } else {
+    } else if goal_check.is_none() {
         checks.push(AgentValidationCheckSummary {
             id: "command-validation".to_string(),
             label: if files_changed > 0 {
@@ -330,21 +337,36 @@ pub(crate) fn summarize_validation(events: &[AgentEvent]) -> AgentValidationSumm
         }
     }
 
+    if let Some((command, ok)) = goal_check {
+        let label = if ok && commands_failed > 0 {
+            "Goal acceptance check passed after earlier command failures"
+        } else {
+            "Goal acceptance check"
+        };
+        checks.push(AgentValidationCheckSummary {
+            id: "goal-check".to_string(),
+            label: label.to_string(),
+            status: if ok { "passed" } else { "failed" }.to_string(),
+            required: true,
+            evidence: Some(command.to_string()),
+        });
+    }
+
     if permissions_denied > 0 {
         warnings.push(format!(
             "{permissions_denied} permission request(s) denied."
         ));
     }
 
-    let status = if commands_failed > 0
+    let status = if (commands_failed > 0 && !goal_passed)
         || checks
             .iter()
             .any(|check| check.required && check.status == "failed")
     {
         "failed"
-    } else if files_changed > 0 && commands_run == 0 {
+    } else if files_changed > 0 && commands_run == 0 && goal_check.is_none() {
         "unverified"
-    } else if files_changed == 0 && commands_run == 0 {
+    } else if files_changed == 0 && commands_run == 0 && goal_check.is_none() {
         "skipped"
     } else {
         "passed"
@@ -802,6 +824,33 @@ mod tests {
         assert_eq!(summary.status, "failed");
         assert_eq!(summary.commands_run, 1);
         assert_eq!(summary.commands_failed, 1);
+    }
+
+    #[test]
+    fn summarize_validation_shows_recovery_after_a_passing_goal_check() {
+        let id = "test-run";
+        let call_id = "tool-1";
+        for (ok, expected_status) in [(true, "passed"), (false, "failed")] {
+            let summary = summarize_validation(&[
+                diff_resolved(id, "apply"),
+                file_changed(id, "src/main.rs"),
+                tool_started(id, call_id, "run_command"),
+                tool_finished(id, call_id, false),
+                AgentEvent::RunResult {
+                    run_id: id.into(),
+                    result: serde_json::json!({"goalCheck": {"command": "cargo test", "ok": ok}}),
+                    ts: 0,
+                },
+            ]);
+            assert_eq!(summary.status, expected_status);
+            assert_eq!(summary.commands_failed, 1);
+            let command = summary.checks.iter().find(|check| check.id == "command-validation").unwrap();
+            assert_eq!(command.status, "failed");
+            assert_eq!(command.required, !ok);
+            let goal = summary.checks.iter().find(|check| check.id == "goal-check").unwrap();
+            assert_eq!(goal.status, expected_status);
+            assert_eq!(goal.label.contains("earlier command failures"), ok);
+        }
     }
 
     #[test]

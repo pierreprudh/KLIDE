@@ -1,0 +1,108 @@
+.klide-mission-report-card {
+  min-width: 0;
+  border: 1px solid var(--composer-border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.klide-mission-report-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 12px;
+}
+
+.klide-mission-report-header strong {
+  overflow-wrap: anywhere;
+}
+
+.klide-mission-report-status,
+.klide-mission-report-count {
+  color: var(--fg-subtle);
+  font-size: 12px;
+}
+
+.klide-mission-report-count {
+  font: 11px var(--font-mono);
+  white-space: nowrap;
+  padding-top: 4px;
+}
+
+.klide-mission-report-workers,
+.klide-mission-report-details {
+  border-top: 1px solid var(--border);
+  padding: 4px 0;
+}
+
+.klide-mission-report-group + .klide-mission-report-group::before {
+  content: "";
+  display: block;
+  width: 52%;
+  height: 1px;
+  margin: 8px auto;
+  background: var(--border);
+}
+
+.klide-mission-report-evidence {
+  margin: 4px 12px 8px 48px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.klide-mission-report-details-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-subtle);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.klide-mission-report-full-evidence {
+  margin-left: 12px;
+}
+
+.klide-mission-branch {
+  min-width: 0;
+  padding: 8px 12px 12px;
+}
+
+.klide-mission-branch-actions {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.klide-mission-branch-actions > code {
+  flex: 1 1 210px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 11px var(--font-mono);
+  color: var(--fg-subtle);
+}
+
+.klide-mission-branch-actions > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.klide-mission-branch-diff {
+  max-height: 360px;
+  overflow: auto;
+  margin-top: 8px;
+}
+
+.klide-mission-report-transcript {
+  margin: 4px 0 0;
+}
