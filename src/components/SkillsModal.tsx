@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSlidingHighlight } from "../hooks/useSlidingHighlight";
 import { useModalFocus } from "../hooks/useModalFocus";
 import { Z } from "../zLayers";
@@ -27,6 +27,7 @@ import {
   type AvailableTool,
   getAvailableTools,
   installSkill,
+  normalizeSkillPackage,
   uninstallSkill,
   enabledFirst,
 } from "../skills";
@@ -90,11 +91,6 @@ function editedDate(ts?: number): string {
   return new Date(ts).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-// Mono in the text's own line — no box: the menu draws nothing around a word.
-const codeInline: CSSProperties = {
-  fontFamily: "var(--font-mono)", fontSize: "0.92em", color: "var(--fg-strong)", whiteSpace: "nowrap",
-};
-
 /* ============================================================ the modal ===*/
 
 export function SkillsModal({ open, skills, onChange, onReloadFilesystemSkills, onClose, embedded = false }: Props) {
@@ -107,7 +103,8 @@ export function SkillsModal({ open, skills, onChange, onReloadFilesystemSkills, 
   const [installPkg, setInstallPkg] = useState("");
   const [installBusy, setInstallBusy] = useState(false);
   const [installError, setInstallError] = useState<string | null>(null);
-  const [installOk, setInstallOk] = useState<string | null>(null);
+  const [installOk, setInstallOk] = useState(false);
+  const [uninstallBusy, setUninstallBusy] = useState(false);
   const [tools, setTools] = useState<ToolEntry[]>(SKILL_TOOLS);
   const [connectors, setConnectors] = useState<Connector[]>([]);
 
@@ -174,8 +171,6 @@ export function SkillsModal({ open, skills, onChange, onReloadFilesystemSkills, 
     if (open) searchRef.current?.focus();
   }, [open]);
 
-  const filesystemCount = skills.filter((s) => !!s.fromFile).length;
-
   if (!open) return null;
 
   function startCreate() {
@@ -199,8 +194,25 @@ export function SkillsModal({ open, skills, onChange, onReloadFilesystemSkills, 
   function toggleEnabled(id: string) {
     onChange(skills.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s)));
   }
-  function deleteSkill(s: Skill) {
-    if (s.builtin) return;
+  async function deleteSkill(s: Skill) {
+    if (s.builtin || uninstallBusy) return;
+    if (s.fromFile) {
+      const folder = globalSkillFolder(s);
+      if (!folder || installBusy || !window.confirm(`Uninstall "${s.name}" from your global Claude Code skills?`)) return;
+      setUninstallBusy(true);
+      try {
+        const result = await uninstallSkill(folder);
+        if (!result.ok) throw new Error(result.stderr || result.stdout || "Uninstall failed.");
+        await onReloadFilesystemSkills();
+        setSelectedId((id) => id === s.id ? null : id);
+        notify(`Uninstalled ${s.name}`, { tone: "success" });
+      } catch (error) {
+        notify(`Couldn't uninstall ${s.name}: ${String(error)}`, { tone: "error" });
+      } finally {
+        setUninstallBusy(false);
+      }
+      return;
+    }
     if (!window.confirm(`Delete the "${s.name}" skill?`)) return;
     onChange(skills.filter((x) => x.id !== s.id));
     if (draft?.id === s.id) setDraft(null);
@@ -208,7 +220,7 @@ export function SkillsModal({ open, skills, onChange, onReloadFilesystemSkills, 
 
   const navItems: { id: Tab; label: string; icon: ReactNode; count: number | null }[] = [
     { id: "skills", label: "Skills", icon: <NavSkillsIcon />, count: skills.length },
-    { id: "install", label: "Install", icon: <NavInstallIcon />, count: filesystemCount },
+    { id: "install", label: "Install", icon: <NavInstallIcon />, count: null },
     { id: "tools", label: "Tools & MCP", icon: <NavToolsIcon />, count: tools.length },
   ];
 
@@ -237,28 +249,30 @@ export function SkillsModal({ open, skills, onChange, onReloadFilesystemSkills, 
         aria-modal={embedded ? undefined : true}
         aria-label="Skills"
       >
-          <div className="klide-cmd-header">
-            <SearchIcon />
-            <input
-              ref={searchRef}
-              className="klide-cmd-input"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                if (tab === "install") setTab("skills");
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
-                else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
-              }}
-              placeholder={tab === "tools" ? "Search tools…" : "Search skills…"}
-              spellCheck={false}
-              autoComplete="off"
-              aria-label={tab === "tools" ? "Search tools" : "Search skills"}
-            />
-            {/* Inside the Library its window carries the one close button. */}
-            {embedded ? null : <button className="klide-cmd-esc" onClick={onClose} aria-label="Close">Esc</button>}
-          </div>
+          {(tab !== "install" || !embedded) && (
+            <div className="klide-cmd-header">
+              {tab === "install" ? <span style={{ flex: 1 }} /> : (
+                <>
+                  <SearchIcon />
+                  <input
+                    ref={searchRef}
+                    className="klide-cmd-input"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
+                      else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
+                    }}
+                    placeholder={tab === "tools" ? "Search tools…" : "Search skills…"}
+                    spellCheck={false}
+                    autoComplete="off"
+                    aria-label={tab === "tools" ? "Search tools" : "Search skills"}
+                  />
+                </>
+              )}
+              {!embedded && <button className="klide-cmd-esc" onClick={onClose} aria-label="Close">Esc</button>}
+            </div>
+          )}
 
           {/* Body — sections, the list, the page */}
           <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
@@ -294,63 +308,39 @@ export function SkillsModal({ open, skills, onChange, onReloadFilesystemSkills, 
                 />
               ) : tab === "install" ? (
                 <InstallView
-                  skills={skills}
                   pkg={installPkg}
-                  setPkg={setInstallPkg}
-                  busy={installBusy}
+                  setPkg={(value) => {
+                    setInstallPkg(value);
+                    setInstallError(null);
+                    setInstallOk(false);
+                  }}
+                  busy={installBusy || uninstallBusy}
                   error={installError}
                   ok={installOk}
+                  onViewSkills={() => {
+                    setQuery("");
+                    setSelectedId(null);
+                    setTab("skills");
+                  }}
                   onInstall={async () => {
-                    const trimmed = installPkg.trim();
-                    if (!trimmed || installBusy) return;
-                    // Pre-validate the format so a typo fails instantly with a
-                    // clear message instead of a cryptic shell error 20s later.
-                    const formatError = validateSkillPackage(trimmed);
-                    if (formatError) {
-                      setInstallError(formatError);
+                    if (!installPkg.trim() || installBusy || uninstallBusy) return;
+                    const source = normalizeSkillPackage(installPkg);
+                    if (!source) {
+                      setInstallError("Enter a GitHub repository, skill folder, or SKILL.md link, or use owner/repo.");
                       return;
                     }
                     setInstallBusy(true);
                     setInstallError(null);
-                    setInstallOk(null);
+                    setInstallOk(false);
                     try {
-                      const r = await installSkill(trimmed);
-                      if (!r.ok) {
-                        const msg = interpretInstallError(r.stderr || r.stdout || `Exit ${r.exitCode ?? "?"}`);
-                        setInstallError(msg);
-                        notify(`Couldn't install ${trimmed}: ${msg}`, { tone: "error" });
-                      } else {
-                        setInstallOk(r.stdout.trim() || "Installed.");
-                        setInstallPkg("");
-                        // The reload announces each skill it finds new.
-                        await onReloadFilesystemSkills();
-                      }
-                    } catch (e) {
-                      const msg = interpretInstallError(String(e));
-                      setInstallError(msg);
-                      notify(`Couldn't install ${trimmed}: ${msg}`, { tone: "error" });
-                    } finally {
-                      setInstallBusy(false);
-                    }
-                  }}
-                  onUninstall={async (name: string) => {
-                    if (!window.confirm(`Uninstall "${name}"? This removes ~/.claude/skills/${name}.`)) return;
-                    setInstallBusy(true);
-                    setInstallError(null);
-                    setInstallOk(null);
-                    try {
-                      const r = await uninstallSkill(name);
-                      if (!r.ok) {
-                        const msg = interpretInstallError(r.stderr || r.stdout || "Uninstall failed.");
-                        setInstallError(msg);
-                        notify(`Couldn't uninstall ${name}: ${msg}`, { tone: "error" });
-                      } else {
-                        setInstallOk(r.stdout.trim() || "Uninstalled.");
-                        await onReloadFilesystemSkills();
-                        notify(`Uninstalled ${name}`, { tone: "success" });
-                      }
-                    } catch (e) {
-                      setInstallError(String(e));
+                      const result = await installSkill(source);
+                      if (result === null) return;
+                      if (!result.ok) throw new Error(result.stderr || result.stdout || `Exit ${result.exitCode ?? "?"}`);
+                      await onReloadFilesystemSkills();
+                      setInstallPkg("");
+                      setInstallOk(true);
+                    } catch (error) {
+                      setInstallError(interpretInstallError(error instanceof Error ? error.message : String(error)));
                     } finally {
                       setInstallBusy(false);
                     }
@@ -469,6 +459,11 @@ function SkillsPane({
   );
 }
 
+function globalSkillFolder(skill: Skill): string | null {
+  const folder = skill.fromFile?.split(/[\\/]/).slice(-2, -1)[0];
+  return folder && skill.id === `file-home-claude-${folder}` ? folder : null;
+}
+
 function groupBadge(s: Skill): string {
   if (s.group) return s.group;
   return s.fromFile ? "Local" : "Custom";
@@ -487,6 +482,7 @@ function SkillDetail({
   onDelete: () => void;
   tools: ToolEntry[];
 }) {
+  const deleteLabel = skill.fromFile ? "Uninstall skill" : "Delete skill";
   const instr = skill.instructions.trim();
   const lineCount = instr ? instr.split("\n").length : 0;
   const charCount = instr.length;
@@ -504,8 +500,8 @@ function SkillDetail({
           onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-subtle)"; e.currentTarget.style.background = "transparent"; }}>
           <PencilIcon />
         </button>
-        {!skill.builtin && (
-          <button onClick={onDelete} aria-label="Delete skill" title="Delete skill" className="klide-button klide-button-subtle" style={{ minHeight: 30, padding: "0 8px", color: "var(--fg-subtle)" }}
+        {!skill.builtin && (!skill.fromFile || globalSkillFolder(skill)) && (
+          <button onClick={onDelete} aria-label={deleteLabel} title={deleteLabel} className="klide-button klide-button-subtle" style={{ minHeight: 30, padding: "0 8px", color: "var(--fg-subtle)" }}
             onMouseEnter={(e) => { e.currentTarget.style.color = "var(--danger)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
             onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-subtle)"; e.currentTarget.style.background = "transparent"; }}>
             <TrashIcon />
@@ -1009,48 +1005,6 @@ function MetaCell({ label, children }: { label: string; children: ReactNode }) {
 
 /* --------------------------------------------------------------- Install ---*/
 
-const GROUP_ORDER = [
-  "Workspace (auto-generated)",
-  "Workspace",
-  "Personal",
-  "Anthropic",
-  "Matt Pocock",
-  "Vercel",
-];
-function sortGroupIndex(label: string): number {
-  const i = GROUP_ORDER.indexOf(label);
-  if (i >= 0) return i;
-  return GROUP_ORDER.length;
-}
-function groupedInstalled(skills: Skill[]): { group: string; items: Skill[] }[] {
-  const buckets = new Map<string, Skill[]>();
-  for (const s of skills) {
-    const g = s.group ?? "Other";
-    const arr = buckets.get(g);
-    if (arr) arr.push(s);
-    else buckets.set(g, [s]);
-  }
-  const entries = Array.from(buckets.entries()).map(([group, items]) => ({ group, items }));
-  entries.sort((a, b) => {
-    const da = sortGroupIndex(a.group);
-    const db = sortGroupIndex(b.group);
-    if (da !== db) return da - db;
-    if (da === GROUP_ORDER.length) return a.group.localeCompare(b.group);
-    return 0;
-  });
-  for (const e of entries) e.items.sort((a, b) => a.name.localeCompare(b.name));
-  return entries;
-}
-
-// Accept `owner/repo` or `owner/repo/nested/skill-path`. Returns an error
-// string when malformed so we never fire a doomed `npx` shell call.
-function validateSkillPackage(pkg: string): string | null {
-  if (!/^[\w.-]+\/[\w.-]+(\/[\w.-]+)*$/.test(pkg)) {
-    return "Use the form owner/repo or owner/repo/skill-name (letters, numbers, dots and dashes only).";
-  }
-  return null;
-}
-
 // Turn raw npx/git stderr into one human sentence. Falls back to the raw text
 // (trimmed) so we never hide detail we couldn't classify.
 function interpretInstallError(raw: string): string {
@@ -1062,7 +1016,7 @@ function interpretInstallError(raw: string): string {
     return "git isn't available — install git, then try again.";
   }
   if (/(404|not found|could not resolve|repository not found|does not exist)/.test(m)) {
-    return "Couldn't find that package — check the owner/repo is spelled correctly and the repo is public.";
+    return "Couldn't find that package — check the GitHub link and your access to the repository.";
   }
   if (/(etimedout|enotfound|getaddrinfo|network|econnrefused|socket hang up)/.test(m)) {
     return "Network error — check your connection and try again.";
@@ -1072,110 +1026,55 @@ function interpretInstallError(raw: string): string {
 }
 
 function InstallView({
-  skills, pkg, setPkg, busy, error, ok, onInstall, onUninstall,
+  pkg, setPkg, busy, error, ok, onInstall, onViewSkills,
 }: {
-  skills: Skill[];
   pkg: string;
-  setPkg: (s: string) => void;
+  setPkg: (value: string) => void;
   busy: boolean;
   error: string | null;
-  ok: string | null;
+  ok: boolean;
   onInstall: () => void;
-  onUninstall: (name: string) => void;
+  onViewSkills: () => void;
 }) {
-  const installedFromFile = skills.filter((s) => s.fromFile);
-  const trimmed = pkg.trim();
-  const groups = groupedInstalled(installedFromFile);
-  // Nothing here is selected — the highlight is the pointer's alone.
-  const hl = useSlidingHighlight(null, installedFromFile.map((s) => s.id).join("|"));
-  return (
-    <div style={{ flex: 1, minWidth: 0, overflow: "auto" }} className="skills-tab-in">
-      <div style={{ padding: "32px 36px", maxWidth: 720 }}>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600, color: "var(--fg-strong)", letterSpacing: "-0.018em" }}>
-          Install a skill
-        </h1>
-        <p style={{ margin: "8px 0 0", fontSize: 13, lineHeight: 1.6, color: "var(--fg-subtle)" }}>
-          A GitHub package — <code style={codeInline}>anthropics/skills</code> or <code style={codeInline}>vercel-labs/agent-skills/web-design</code>.
-          Klide runs <code style={codeInline}>npx skills add</code> and the skill lands in <code style={codeInline}>~/.claude/skills/</code>, ready to enable.
-        </p>
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { inputRef.current?.focus(); }, []);
 
-        {/* The command menu's field: an icon, the text, one key to act. */}
-        <div className="klide-install-field" data-busy={busy || undefined}>
-          <NavInstallIcon />
+  return (
+    <div className="klide-install-pane">
+      <form className="klide-install-form" onSubmit={(event) => {
+        event.preventDefault();
+        onInstall();
+      }}>
+        <h1>Install a skill</h1>
+        <p id="skill-source-help">Paste a GitHub link or enter a package like <code>owner/repo</code>.</p>
+        <label htmlFor="skill-source">GitHub link or package</label>
+        <div className="klide-install-field">
           <input
+            ref={inputRef}
+            id="skill-source"
             className="klide-cmd-input"
             value={pkg}
-            onChange={(e) => setPkg(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onInstall(); } }}
-            placeholder="owner/repo  or  owner/repo/skill-name"
-            disabled={busy}
+            onChange={(event) => setPkg(event.target.value)}
+            placeholder="https://github.com/owner/repo"
+            readOnly={busy}
             spellCheck={false}
             autoComplete="off"
-            aria-label="Skill package"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "skill-source-help skill-source-error" : "skill-source-help"}
           />
-          <button
-            className="klide-cmd-esc klide-install-go"
-            onClick={onInstall}
-            disabled={busy || !trimmed}
-            data-ready={(!busy && !!trimmed) || undefined}
-          >
-            {busy ? "Installing…" : "Install ↵"}
+          <button className="klide-button klide-button-primary" type="submit" disabled={busy || !pkg.trim()}>
+            Install
           </button>
         </div>
-
-        {busy && (
+        {busy && <p className="klide-install-status" role="status">Install request in progress…</p>}
+        {error && <p id="skill-source-error" className="klide-install-status" data-tone="error" role="alert">{error}</p>}
+        {ok && (
           <div className="klide-install-status">
-            <span className="ai-assistant-placeholder-loader" aria-hidden><span /><span /><span /></span>
-            Fetching from GitHub and installing — this can take up to a minute.
+            <span role="status">Installation complete.</span>
+            <button type="button" className="klide-button klide-button-secondary" onClick={onViewSkills}>View skills</button>
           </div>
         )}
-        {error && <pre className="klide-install-status" data-tone="error">{error}</pre>}
-        {ok && <pre className="klide-install-status">{ok}</pre>}
-
-        {/* Loaded from disk — the menu's rows, grouped by where they came from */}
-        <section style={{ marginTop: 32 }}>
-          <div style={{ display: "flex", alignItems: "baseline", padding: "0 10px" }}>
-            <SectionLabel>Loaded from disk</SectionLabel>
-            <span style={{ flex: 1 }} />
-            <span style={{ fontSize: 11, color: "var(--fg-dim)" }}>
-              {installedFromFile.length} {installedFromFile.length === 1 ? "skill" : "skills"}
-            </span>
-          </div>
-          {installedFromFile.length === 0 ? (
-            <div style={{ marginTop: 8, padding: "0 10px", color: "var(--fg-subtle)", fontSize: 12.5, lineHeight: 1.6 }}>
-              None yet. Install one above, or drop a <code style={codeInline}>SKILL.md</code> into <code style={codeInline}>~/.claude/skills/</code> (or <code style={codeInline}>&lt;workspace&gt;/.agents/skills/</code>).
-            </div>
-          ) : (
-            <div className="klide-install-list" {...hl.list}>
-              <Highlight at={hl.indicator} />
-              {groups.map(({ group, items }) => (
-                <Fragment key={group}>
-                  <div className="klide-cmd-heading">{group}</div>
-                  {items.map((s) => {
-                    const folder = s.fromFile?.split("/").slice(-2, -1)[0] ?? s.id;
-                    return (
-                      <div key={s.id} {...hl.row(s.id)} className="klide-cmd-option klide-skill-option klide-install-row">
-                        <div className="klide-skill-text">
-                          <span>{s.name}</span>
-                          <small>{s.fromFile ? shortenPath(s.fromFile) : folder}</small>
-                        </div>
-                        <button
-                          onClick={() => onUninstall(folder)}
-                          disabled={busy}
-                          className="klide-install-remove"
-                          aria-label={`Uninstall ${s.name}`}
-                        >
-                          Uninstall
-                        </button>
-                      </div>
-                    );
-                  })}
-                </Fragment>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
+      </form>
     </div>
   );
 }
