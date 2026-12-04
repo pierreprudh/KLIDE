@@ -68,6 +68,14 @@ The editor-first layout: explorer, tabs, Monaco, terminal, and AI panels. Anchor
 
 <img src=".github/assets/free-mode.png" alt="Klide workbench in free mode: an OpenRouter conversation beside four delegate panels running Claude Code, two OpenCode sessions and Hermes as live terminals" width="900" />
 
+### Integrated terminal protocols
+
+Klide's integrated terminal receives [OSC 7501 program status](https://www.superlogical.com/rex/docs/build/program-status). Compatible interactive CLIs report when they are working, waiting for approval or input, done, or failed. Klide shows that status on the originating terminal tab and in Mission Control, including for background tabs.
+
+On macOS and Linux, Klide also receives [OSC 7577 program resume](https://www.superlogical.com/rex/docs/build/program-resume) from Vibe 3.2.1 or later. Run Vibe in the integrated terminal, then use **Restore Vibe session** to reopen its exact session in the saved working directory after restarting Klide. Choose **Restore automatically when terminal opens** to opt in. Klide recreates the saved tabs when the terminal opens, starts the most recent session immediately, and starts the others when you select their tabs. Closing a tab deliberately discards its saved restore record.
+
+Klide authenticates resume reports with a per-terminal token and launches the locally installed Vibe with the validated session ID.
+
 ## Why Klide
 
 Coding agents work well in terminals, but their sessions, diffs, and evidence spread across separate tools. Klide keeps the real terminal experience and adds a shared operations layer around it.

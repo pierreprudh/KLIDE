@@ -11,6 +11,7 @@
 
 use crate::delegate::{self, shell_quote};
 use crate::pty_client;
+use crate::terminal_resume::{self, ResumeRecord};
 // From `pty_wire`, not `pty_daemon`: the daemon module is `#![cfg(unix)]`, and
 // an inner cfg *empties* a module rather than removing it — so on a non-unix
 // target these three names silently stopped resolving and took the whole
@@ -305,6 +306,8 @@ pub struct Shell {
     /// which only became visible once the terminal could fill a whole view.
     master: Box<dyn portable_pty::MasterPty + Send>,
     cwd: Option<String>,
+    resume_token: Option<String>,
+    resume_owner: Option<(u32, u64)>,
 }
 
 /// The native shells, keyed by the terminal tab that owns each one. The
@@ -864,6 +867,70 @@ fn watch_shell_title(app: tauri::AppHandle, id: String, shell_pid: Option<u32>) 
     });
 }
 
+fn resume_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app_data_dir(app).ok_or("App data directory unavailable")?.join("terminal-resume"))
+}
+
+#[tauri::command]
+pub async fn pty_resume_list(app: tauri::AppHandle) -> Result<Option<Vec<ResumeRecord>>, String> {
+    if !terminal_resume::enabled() {
+        return Ok(None);
+    }
+    crate::blocking::run(move || {
+        let state = app.state::<PtyState>();
+        let shells = state.shells.lock().unwrap();
+        let records = terminal_resume::list(&resume_dir(&app)?);
+        Ok(Some(records.into_iter()
+            .filter(|record| !shells.contains_key(&record.id))
+            .collect()))
+    }).await
+}
+
+/// Only authenticated reports from a live local shell can change its record.
+#[tauri::command]
+pub async fn pty_resume_report(app: tauri::AppHandle, id: String, body: String) -> Result<(), String> {
+    crate::blocking::run(move || apply_resume_report(&app, id, &body)).await
+}
+
+fn apply_resume_report(app: &tauri::AppHandle, id: String, body: &str) -> Result<(), String> {
+    let state = app.state::<PtyState>();
+    let mut shells = state.shells.lock().unwrap();
+    let Some(shell) = shells.get_mut(&id) else { return Ok(()) };
+    let Some(token) = shell.resume_token.as_deref() else { return Ok(()) };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|err| err.to_string())?.as_secs();
+    let Some(report) = terminal_resume::parse(body, token, now) else { return Ok(()) };
+    let same_owner = shell.resume_owner.filter(|(pid, _)| *pid == report.pid);
+    if same_owner.is_some_and(|(_, time)| time > report.time) {
+        return Ok(());
+    }
+
+    let dir = resume_dir(app)?;
+    if let Some((session_id, cwd)) = report.session {
+        #[cfg(unix)]
+        {
+            // A foreground-group member can report even when its launcher
+            // (for example uv) is the group leader.
+            let Ok(pid) = i32::try_from(report.pid) else { return Ok(()) };
+            let pgid = unsafe { libc::getpgid(pid) };
+            // The program may have exited between emitting and processing the
+            // report. A known owner can still update or clear its record.
+            if same_owner.is_none() && (pgid <= 0 || Some(pgid) != shell.master.process_group_leader()) {
+                return Ok(());
+            }
+        }
+        let cwd = cwd.or_else(|| shell.cwd.as_deref().map(PathBuf::from))
+            .or_else(|| std::env::current_dir().ok()).ok_or("Terminal directory unavailable")?;
+        terminal_resume::write(&dir, &ResumeRecord { id, session_id, cwd, reported_at: report.time })?;
+    } else if same_owner.is_some() {
+        terminal_resume::remove(&dir, &id)?;
+    } else {
+        return Ok(());
+    }
+    shell.resume_owner = Some((report.pid, report.time));
+    Ok(())
+}
+
 /// Start the shell for terminal `id`, or adopt the one already running under
 /// that id. Idempotent on purpose: a pane remounts (panel switch, layout
 /// change, Focus ↔ workbench) far more often than a shell should restart, so a
@@ -876,7 +943,9 @@ pub fn pty_spawn(
     workspace_root: Option<String>,
     rows: Option<u16>,
     cols: Option<u16>,
+    restore: Option<bool>,
 ) -> Result<(), String> {
+    let restore = restore.unwrap_or(false);
     let cwd = workspace_root
         .filter(|path| !path.trim().is_empty())
         .map(|path| {
@@ -889,20 +958,29 @@ pub fn pty_spawn(
         })
         .transpose()?;
 
-    {
-        let mut shells = state.shells.lock().unwrap();
-        if let Some(shell) = shells.get_mut(&id) {
-            if cwd.is_some() && shell.cwd != cwd {
-                let command = format!("cd {}\n", shell_quote(cwd.as_deref().unwrap()));
-                shell
-                    .writer
-                    .write_all(command.as_bytes())
-                    .map_err(|e| e.to_string())?;
-                shell.cwd = cwd;
-            }
-            return Ok(());
+    let mut shells = state.shells.lock().unwrap();
+    if let Some(shell) = shells.get_mut(&id) {
+        if !restore && cwd.is_some() && shell.cwd != cwd {
+            let command = format!("cd {}\n", shell_quote(cwd.as_deref().unwrap()));
+            shell.writer.write_all(command.as_bytes()).map_err(|e| e.to_string())?;
+            shell.cwd = cwd;
         }
+        return Ok(());
     }
+
+    let resume = if restore {
+        if !terminal_resume::enabled() {
+            return Err("Terminal resume is unavailable for this account".into());
+        }
+        let dir = resume_dir(&app)?;
+        let record = terminal_resume::read(&dir, &id).ok_or("The saved terminal session is no longer available")?;
+        if !record.cwd.is_dir() {
+            return Err("The saved working directory no longer exists".into());
+        }
+        Some((dir, record))
+    } else {
+        None
+    };
 
     let pty_system = native_pty_system();
     let pair = pty_system
@@ -918,29 +996,55 @@ pub fn pty_spawn(
         })
         .map_err(|e| e.to_string())?;
 
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    let mut cmd = CommandBuilder::new(shell);
-    if let Some(path) = cwd.as_deref() {
-        cmd.cwd(path);
+    let mut cmd = if let Some((_, record)) = &resume {
+        let mut command = CommandBuilder::new(crate::cli::resolve_command("vibe")?);
+        command.arg("--resume");
+        command.arg(&record.session_id);
+        command.cwd(&record.cwd);
+        command
+    } else {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        let mut command = CommandBuilder::new(shell);
+        if let Some(path) = cwd.as_deref() {
+            command.cwd(path);
+        }
+        command
+    };
+    cmd.env_remove(terminal_resume::TOKEN_ENV);
+    let resume_token = terminal_resume::new_token();
+    if let Some(token) = resume_token.as_deref() {
+        cmd.env(terminal_resume::TOKEN_ENV, token);
     }
-    let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
-    drop(pair.slave);
-    // Captured before `child` moves into the reader thread — the watcher needs
-    // it to tell "the shell is idle" from "the shell launched something".
-    let shell_pid = child.process_id();
 
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
-    state.shells.lock().unwrap().insert(
-        id.clone(),
-        Shell {
-            writer,
-            master: pair.master,
-            cwd,
-        },
-    );
+    if let Some((dir, record)) = &resume {
+        terminal_resume::remove(dir, &record.id)?;
+    }
+    let mut child = match pair.slave.spawn_command(cmd) {
+        Ok(child) => child,
+        Err(err) => {
+            if let Some((dir, record)) = &resume {
+                terminal_resume::write(dir, record)?;
+            }
+            return Err(err.to_string());
+        }
+    };
+    drop(pair.slave);
+    let shell_pid = child.process_id();
 
-    watch_shell_title(app.clone(), id.clone(), shell_pid);
+    shells.insert(id.clone(), Shell {
+        writer,
+        master: pair.master,
+        cwd: resume.as_ref().and_then(|(_, record)| record.cwd.to_str().map(str::to_owned)).or(cwd),
+        resume_token,
+        resume_owner: None,
+    });
+    drop(shells);
+
+    if !restore {
+        watch_shell_title(app.clone(), id.clone(), shell_pid);
+    }
 
     std::thread::spawn(move || {
         // Rate-limit output events: dense output (`cat big.log`, a compiler
@@ -975,12 +1079,17 @@ pub fn pty_spawn(
         // Every byte reaches the UI before the exit event does.
         drop(tx);
         let _ = emitter.join();
-        let _ = child.wait();
+        let normal_exit = child.wait().is_ok_and(|status| status.signal().is_none());
         // The shell is gone (`exit`, or the user killed it). Drop it so the id
         // is free to spawn again, and tell the UI so the tab can close itself
         // instead of sitting there dead.
         if let Some(state) = app.try_state::<PtyState>() {
-            state.shells.lock().unwrap().remove(&id);
+            let mut shells = state.shells.lock().unwrap();
+            if shells.remove(&id).is_some() && normal_exit {
+                if let Ok(dir) = resume_dir(&app) {
+                    let _ = terminal_resume::remove(&dir, &id);
+                }
+            }
         }
         let _ = app.emit("pty:exit", id);
     });
@@ -1082,7 +1191,7 @@ pub(crate) fn spawn_machine_setup(
     let mut child = pair.slave.spawn_command(command).map_err(|e| e.to_string())?;
     crate::machine_setup::track(&id, child.clone_killer());
     drop(pair.slave);
-    shells.insert(id.clone(), Shell { writer, master: pair.master, cwd: None });
+    shells.insert(id.clone(), Shell { writer, master: pair.master, cwd: None, resume_token: None, resume_owner: None });
     drop(shells);
     std::thread::spawn(move || {
         // Same coalescing as the user-shell reader above.
@@ -1117,9 +1226,10 @@ pub(crate) fn spawn_machine_setup(
 /// Close a terminal tab: drop the shell so its PTY hangs up and the child sees
 /// EOF. The reader thread then emits `pty:exit` on its way out.
 #[tauri::command]
-pub fn pty_close(state: State<PtyState>, id: String) -> Result<(), String> {
-    state.shells.lock().unwrap().remove(&id);
-    Ok(())
+pub fn pty_close(app: tauri::AppHandle, state: State<PtyState>, id: String) -> Result<(), String> {
+    let mut shells = state.shells.lock().unwrap();
+    shells.remove(&id);
+    terminal_resume::remove(&resume_dir(&app)?, &id)
 }
 
 #[tauri::command]

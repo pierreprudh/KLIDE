@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Live terminal status and Vibe restore.** OSC 7501 brings status from compatible terminal programs to Klide's tabs and Mission Control. OSC 7577 lets Klide reopen an exact Vibe session after a restart on macOS and Linux, with optional automatic restore. [Integrated terminal protocols](README.md#integrated-terminal-protocols)
+
 - **A Remote machine opens PRs as klide-bot.** Settings › Machines › GitHub keeps the klide-bot App key in the Keychain; a machine with **Opens PRs as klide-bot** on holds it behind its secret wall and gives each Run one-hour tokens for its checkout's repository only — git pushes, `gh pr create`, commits as klide-bot[bot]. It can't merge: `main` needs an approval, and GitHub never lets klide-bot approve its own pull request. `klide github-token` replaces the `scripts/machine-github/` reference.
 
 ## 0.7.2 (2026-11-25) — klide run, Connectors everywhere, native permissions
