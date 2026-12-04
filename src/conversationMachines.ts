@@ -6,6 +6,8 @@
 // on the stored Conversation, for the reason `pinnedConversations.ts` gives —
 // the panel persists a conversation whole on every snapshot.
 
+import { useSyncExternalStore } from "react";
+
 const KEY = "klide.conversationMachines";
 type Placement = string | { machineId: string; transport: "native" };
 
@@ -56,6 +58,14 @@ export function setConversationMachine(conversationId: string, machineId: string
 export function subscribeConversationMachines(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+export function useConversationMachine(conversationId: string): string | null {
+  return useSyncExternalStore(
+    subscribeConversationMachines,
+    () => conversationMachine(conversationId),
+    () => null,
+  );
 }
 
 // ── The start stage's choice ────────────────────────────────────────────────

@@ -43,6 +43,7 @@ import {
 import {
   ChevronIcon,
   CloseIcon,
+  CloudIcon,
   MoreIcon,
   NeedsYouIcon,
   PinIcon,
@@ -70,6 +71,7 @@ import {
   type ConversationChangedDetail,
 } from "./ai/storedConversations";
 import { deleteKlideConvo, renameKlideConvo } from "../klideConvos";
+import { useConversationMachine } from "../conversationMachines";
 import { InlineNameInput } from "./InlineNameInput";
 import { relativeTime, isSubsequence } from "./ai/utils";
 import type { Conversation } from "./ai/types";
@@ -654,6 +656,7 @@ function ConvoRow({
   // A background worker it dispatched counts: the conversation is still
   // getting work done, and may be waiting on you (src/workerStatus.ts).
   const hasLiveWorker = useHasLiveWorker(convo.id);
+  const machineId = useConversationMachine(convo.id);
   const [entranceDelay] = useState(revealDelay);
   const running = useIsConversationRunning(convo.id) || hasLiveWorker;
   // Waiting on you outranks working: it is the one row state you act on.
@@ -703,6 +706,12 @@ function ConvoRow({
     </span>
   );
 
+  const machine = machineId ? (
+    <span className="klide-rail-convo-machine" title={`Runs on ${machineId}`} aria-hidden="true">
+      <CloudIcon size={13} />
+    </span>
+  ) : null;
+
   return (
     /* The row is a plain box around two buttons, because a button cannot hold
        another: the open action is the whole row, the ⋯ is a small target at
@@ -733,6 +742,7 @@ function ConvoRow({
     >
       {renaming ? (
         <div className="klide-focus-convo-open" data-renaming="true">
+          {machine}
           {lead}
           <InlineNameInput
             defaultValue={convo.title}
@@ -780,6 +790,7 @@ function ConvoRow({
           }
           aria-current={selected ? "page" : undefined}
         >
+          {machine}
           {lead}
           <span className="klide-rail-convo-text">
             <span className="klide-rail-convo-line">
