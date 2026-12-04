@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type PointerEvent } from "react";
+import { Key } from "@phosphor-icons/react";
 import { machineKeySync, REMOTE_AGENTS, type Machine, type MachineSetupAction, type MachineStatus } from "../../ipc/machines";
 import { delegateLabel, type DelegateId } from "../../delegates";
-import { providerLabel } from "../../agent/providerCatalog";
+import { isBuiltinProviderId, providerLabel } from "../../agent/providerCatalog";
 import { errMessage } from "../../errors";
 import { GhostButton } from "./controls";
 import { ProviderLogo } from "../ai/icons";
@@ -12,6 +13,20 @@ const AGENT_ACTIONS: Partial<Record<DelegateId, { install: MachineSetupAction | 
   opencode: { install: "installOpencode", signIn: "signInOpencode" },
   vibe: { install: "installVibe", signIn: "signInVibe" },
 };
+
+function magnifyKeyLogos(event: PointerEvent<HTMLUListElement>) {
+  if (event.pointerType === "touch") return;
+  for (const badge of event.currentTarget.children) {
+    if (!(badge instanceof HTMLElement)) continue;
+    const bounds = badge.getBoundingClientRect();
+    const offsetX = bounds.left + bounds.width / 2 - event.clientX;
+    const offsetY = bounds.top + bounds.height / 2 - event.clientY;
+    const proximity = Math.max(0, 1 - Math.hypot(offsetX, offsetY) / 55);
+    badge.style.setProperty("--key-logo-scale", String(1 + 0.35 * proximity));
+    badge.style.setProperty("--key-logo-lift", `${-5 * proximity}px`);
+    badge.style.setProperty("--key-logo-spread", `${offsetX * proximity * 0.2}px`);
+  }
+}
 
 export function MachineCredentials({ machine, status, disabled, onAction, onCheck }: {
   machine: Machine; status: MachineStatus | null; disabled: boolean;
@@ -95,7 +110,15 @@ export function KeySync({ machine, status, disabled, onProtect, onCheck }: {
             </label></div>
             <p id={syncDescriptionId}>Tasks on {name} can keep running while your Mac is off. Turning sync off removes the copied keys.</p>
           </>}
-        {keys.length > 0 && <div className="klide-machine-key-inventory"><span>Available on this machine</span><ul>{keys.map((key) => <li key={key.id}>{key.label}</li>)}</ul></div>}
+        {keys.length > 0 && <div className="klide-machine-key-inventory">
+          <span>Available on this machine</span>
+          <ul role="list" onPointerMove={magnifyKeyLogos}>{keys.map(({ id, label }) => <li key={id} title={label}>
+            <span className="klide-machine-key-logo" aria-hidden="true">
+              {isBuiltinProviderId(id) ? <ProviderLogo id={id} size={19} /> : <Key size={19} />}
+            </span>
+            <span className="visual-sr-only">{label}</span>
+          </li>)}</ul>
+        </div>}
         {syncing && !protectedKeys && setup?.wall === "needsSetup" && <><p role="alert">Protect key storage to let Klide use these keys.</p><GhostButton disabled={busy} onClick={onProtect}>Protect keys on {name}</GhostButton></>}
       </div>
     </section>

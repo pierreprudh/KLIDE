@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { type Machine, type MachineStatus, type MachineSetupAction, type HostTarget, machineRepositoryConfigure, machineRepositoryContext } from "../../ipc/machines";
 import { errMessage } from "../../errors";
+import { useFadeWhileMoreBelow } from "../useFadeWhileMoreBelow";
 import { canVisitMachineSetupStep, machineAgentInstalled, machineSetupStep, type SetupStep } from "./machineSetupSteps";
 import { MachineSetupWaiting } from "./MachineSetupWaiting";
 import { machineSetupFailure } from "./machineSetupFailure";
@@ -33,6 +34,7 @@ export function MachineSetup({ machine, status, checking, workspaceRoot, onCheck
   const [actionStep, setActionStep] = useState<SetupStep | null>(null);
   const step = running && actionStep ? actionStep : selectedStep && canVisitMachineSetupStep(selectedStep, status, !!workspaceRoot) ? selectedStep : automaticStep;
   const contentRef = useRef<HTMLDivElement>(null);
+  useFadeWhileMoreBelow(contentRef);
   useEffect(() => { contentRef.current?.scrollTo({ top: 0 }); }, [step]);
   const checkRef = useRef(onCheck); checkRef.current = onCheck;
   const [progress, setProgress] = useState("");
@@ -151,13 +153,20 @@ export function MachineSetup({ machine, status, checking, workspaceRoot, onCheck
       {step === "signIn" && <Suspense fallback={<MachineSetupWaiting>Loading credential choices</MachineSetupWaiting>}><Credentials machine={machine} status={status} disabled={busy} onAction={start} onCheck={onCheck} /></Suspense>}
       {step === "github" && <><h3>{status?.setup.githubScope === "repository" ? "Repository access" : "Connect GitHub"}</h3>{status?.setup.githubScope === "repository" && workspaceRoot ? <Suspense fallback={<MachineSetupWaiting>Checking repository access</MachineSetupWaiting>}><RepositoryAccess machineId={machine.id} workspaceRoot={workspaceRoot} ready={githubState === "ready"} onChange={onCheck} /></Suspense> : status?.setup.githubScope === "repository" ? <p>Open a project to connect access for that repository only. Personal GitHub login is not stored on this machine.</p> : status?.setup.githubScope == null ? <p>Restart Klide to load repository-only setup. Personal GitHub sign-in is unavailable in this older running app.</p> : <><p>{githubState === "missing" ? "GitHub CLI is not installed. It is optional for running Claude Code." : githubState === "unknown" ? "Check GitHub availability on this machine." : githubState === "ready" ? "GitHub is signed in on this machine. You can reconnect your account here." : "GitHub CLI is already installed. Sign in to use private repositories."}</p><div className="klide-machine-actions" hidden={running}>{githubState === "missing" ? <GhostButton disabled={busy || !canVisitMachineSetupStep("software", status, !!workspaceRoot)} onClick={() => { void changeStep("software"); }}>Installation options</GhostButton> : githubState === "unknown" ? <GhostButton disabled={busy} onClick={onCheck}>Check GitHub</GhostButton> : <GhostButton disabled={busy} onClick={() => start("gitHub")}>Sign in to GitHub</GhostButton>}</div></>}</>}
       {step === "project" && <><h3>Choose the remote project</h3>{browsing ? <Suspense fallback={<MachineSetupWaiting>Opening remote folders</MachineSetupWaiting>}><FolderExplorer machineId={machine.id} onChoose={(folder) => { setPath(folder); setBrowsing(false); }} onCancel={() => setBrowsing(false)} /></Suspense> : <><p>Choose where to create the project folder, or select an existing checkout.</p><label className="klide-machine-project">Remote folder<input className="klide-field" value={path} onChange={(e) => setPath(e.target.value)} disabled={busy} placeholder="~/code" /></label><GhostButton disabled={busy} onClick={() => { if (status?.setup.githubScope == null) setNote("Restart Klide to load remote folder browsing."); else setBrowsing(true); }}>Browse folders</GhostButton><div className="klide-machine-actions" hidden={running}><GhostButton disabled={busy || !path.trim()} onClick={() => { void saveProject(); }}>Use this folder</GhostButton><GhostButton disabled={busy || loadingProjectName || !path.trim()} onClick={() => { void cloneProject(); }}>Clone project here</GhostButton>{status?.setup.githubScope !== "account" ? <GhostButton disabled={busy} onClick={() => { void changeStep("github"); }}>Repository access</GhostButton> : <GhostButton disabled={busy} onClick={() => start("gitHub")}>Sign in to GitHub</GhostButton>}</div>{!running && !loadingProjectName && path.trim() && <p>Clone destination: <strong>{clonePath}</strong></p>}<p>{status?.setup.githubScope === "repository" ? "Git author identity and repository access are saved to this checkout only." : "Private repositories use the remote machine’s Git credentials."}</p></>}</>}
-      {step === "ready" && <><h3>{workspaceRoot ? "Ready for remote tasks" : "Machine ready"}</h3><p>{workspaceRoot ? "Select this machine in “Where it runs”, then pick Claude Code or Kit on one of its API keys. Reopen the conversation later to replay its output and stream live progress." : "Open a local project, then return here to choose its remote folder."} The remote machine must stay on.</p>{workspaceRoot && <Suspense fallback={null}><KeySync machine={machine} status={status} disabled={busy} onProtect={() => start("protectKeys")} onCheck={onCheck} /></Suspense>}<GhostButton disabled={busy} onClick={onClose}>Done</GhostButton></>}
+      {step === "ready" && <><h3>{workspaceRoot ? "Ready for remote tasks" : "Machine ready"}</h3><p>{workspaceRoot ? "Select this machine in “Where it runs”, then pick Claude Code or Kit on one of its API keys. Reopen the conversation later to replay its output and stream live progress." : "Open a local project, then return here to choose its remote folder."} The remote machine must stay on.</p>{workspaceRoot && <Suspense fallback={null}><KeySync machine={machine} status={status} disabled={busy} onProtect={() => start("protectKeys")} onCheck={onCheck} /></Suspense>}</>}
       {(working || checking) && <MachineSetupWaiting>{working ? progress : "Checking the machine"}</MachineSetupWaiting>}
       {note && <p role="status">{note}</p>}
     </div>
     {action && <Suspense fallback={<MachineSetupWaiting>Starting setup</MachineSetupWaiting>}><SetupSession key={attempt} machineId={machine.id} workspaceRoot={workspaceRoot} action={action} target={action === "authorize" ? selectedTarget : undefined} onDone={(success, output) => { void complete(success, output); }} /></Suspense>}
     </div>
-    <div className="klide-machine-actions klide-machine-setup-footer">{running ? <GhostButton onClick={() => { setAction(null); setRunning(false); setNote("Setup cancelled. Your saved connection is kept."); }}>Cancel setup</GhostButton> : <GhostButton disabled={busy} onClick={onCheck}>{checking ? "Checking…" : "Check again"}</GhostButton>}{step !== "ready" && <GhostButton disabled={running || working} onClick={() => { void saveAndClose(); }}>Save for later</GhostButton>}</div>
+    <div className="klide-machine-actions klide-machine-setup-footer">
+      {running
+        ? <GhostButton onClick={() => { setAction(null); setRunning(false); setNote("Setup cancelled. Your saved connection is kept."); }}>Cancel setup</GhostButton>
+        : <GhostButton disabled={busy} onClick={onCheck}>{checking ? "Checking…" : "Check again"}</GhostButton>}
+      {step === "ready"
+        ? <button type="button" className="klide-button klide-button-primary" disabled={busy} onClick={onClose}>Done</button>
+        : <GhostButton disabled={running || working} onClick={() => { void saveAndClose(); }}>Save for later</GhostButton>}
+    </div>
     </div>
   </section>;
 }

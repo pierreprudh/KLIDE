@@ -105,8 +105,16 @@
 .klide-machine-key-consent input:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
 .klide-machine-key-consent:has(input:disabled) { opacity: .5; cursor: default; }
 .klide-machine-key-inventory { display: grid; gap: 8px; width: 100%; box-sizing: border-box; padding-top: 12px; margin-top: 2px; border-top: 1px solid var(--border); font-size: 11px; color: var(--fg-subtle); }
-.klide-machine-key-inventory ul { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
-.klide-machine-key-inventory li { padding: 3px 9px; border: 1px solid var(--border); border-radius: 6px; color: var(--fg); overflow-wrap: anywhere; }
+.klide-machine-key-inventory ul { display: flex; flex-wrap: wrap; justify-self: start; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.klide-machine-key-inventory li { display: flex; align-items: center; position: relative; color: var(--fg); }
+.klide-machine-key-logo { display: flex; pointer-events: none; }
+@media (any-hover: hover) and (prefers-reduced-motion: no-preference) {
+  .klide-machine-key-logo { transition: transform 180ms ease-out; }
+  .klide-machine-key-inventory ul:hover .klide-machine-key-logo {
+    transform: translate(var(--key-logo-spread, 0px), var(--key-logo-lift, 0px)) scale(var(--key-logo-scale, 1));
+    transition-duration: 90ms;
+  }
+}
 .klide-machine-credentials .klide-machine-credential-note { font-size: 11px; }
 @container (max-width: 440px) {
   .klide-machine-agent-row { grid-template-columns: 24px minmax(0, 1fr) auto; }
@@ -149,7 +157,10 @@
   .klide-machines .klide-machine-checklist-nav { padding: 0 0 10px; }
   .klide-machine-key-inventory { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }
-@media (prefers-reduced-motion: reduce) { .klide-machine-key-toggle-row input, .klide-machine-key-toggle-row input::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .klide-machine-key-toggle-row input,
+  .klide-machine-key-toggle-row input::before { transition: none; }
+}
 
 /* Only the right-hand content scrolls; navigation and footer stay in place. */
 .klide-machines .klide-machine-setup { height: clamp(420px, 55dvh, 480px); margin-left: 26px; }
