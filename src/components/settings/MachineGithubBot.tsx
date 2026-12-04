@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { LinkMark } from "../linkMark";
-import { githubBotChooseKey, githubBotRemoveKey, githubBotSetAppId, githubBotSettings, machineGithubBot, type GithubBotSettings, type Machine, type MachineStatus } from "../../ipc/machines";
+import { githubBotChooseKey, githubBotRemoveKey, githubBotSetAppId, githubBotSettings, machineGithubBot, type GithubBotSettings, type GithubBotState, type Machine, type MachineStatus } from "../../ipc/machines";
 import { errMessage } from "../../errors";
 import { GhostButton } from "./controls";
 import { githubBotLine, parseAppId } from "./githubBotLine";
@@ -27,18 +27,18 @@ export function GithubBotKey({ onChange }: { onChange?: () => void }) {
   }
   const parsed = parseAppId(appId);
   const appIdChanged = settings != null && parsed != null && parsed !== settings.appId;
-  return <section className="klide-machine-credential-card" aria-label="GitHub as klide-bot">
+  return <div className="klide-machine-credentials"><section className="klide-machine-credential-card" aria-label="GitHub as klide-bot">
     <div className="klide-machine-credential-heading">
       <h4 className="klide-machine-credential-title"><LinkMark site="github" size={16} />klide-bot App key</h4>
       <span className="klide-machine-credential-status" data-tone={settings?.hasKey ? "ok" : "quiet"}>{settings == null ? "" : settings.hasKey ? "Key stored" : "No key"}</span>
     </div>
     <div className="klide-machine-key-body">
-      <p>A machine with this on pushes branches and opens pull requests as klide-bot, with one-hour tokens for its project’s repository. It can’t merge: GitHub never lets klide-bot approve its own pull request.</p>
+      <p>Lets a machine open pull requests as klide-bot, never merge them.</p>
       <div className="klide-machine-actions">
         <GhostButton disabled={working || settings == null} onClick={() => { void act(githubBotChooseKey); }}>{settings?.hasKey ? "Replace key…" : "Choose App key…"}</GhostButton>
         {settings?.hasKey && <GhostButton disabled={working} onClick={() => { void act(githubBotRemoveKey); }}>Remove key</GhostButton>}
       </div>
-      <p className="klide-machine-credential-note">The .pem you downloaded from the App’s settings on GitHub. It stays in this Mac’s Keychain.</p>
+      <p className="klide-machine-credential-note">The .pem from the App’s settings on GitHub. It stays in this Mac’s Keychain.</p>
       <label className="klide-machine-github-app-id">App id
         <input className="klide-field" inputMode="numeric" value={appId} disabled={working || settings == null} aria-describedby={appIdHint} aria-invalid={parsed == null} onChange={(event) => setAppId(event.target.value)} />
       </label>
@@ -47,7 +47,7 @@ export function GithubBotKey({ onChange }: { onChange?: () => void }) {
       {working && <p role="status">Working…</p>}
       {error && <p role="alert">{error}</p>}
     </div>
-  </section>;
+  </section></div>;
 }
 
 /** One machine's switch: "Opens PRs as klide-bot". */
@@ -69,7 +69,7 @@ export function MachineGithubBot({ machine, status, workspaceRoot, disabled, onC
     catch (reason) { setError(errMessage(reason)); }
     finally { setWorking(false); }
   }
-  const line = on ? githubBotLine(state, status?.setup.githubBotRepo) : null;
+  const line = on ? cardLine(state, status?.setup.githubBotRepo) : null;
   return <div className="klide-machine-credentials"><section className="klide-machine-credential-card" aria-label="GitHub as klide-bot on this machine">
     <div className="klide-machine-credential-heading">
       <h4 className="klide-machine-credential-title"><LinkMark site="github" size={16} />GitHub</h4>
@@ -88,4 +88,12 @@ export function MachineGithubBot({ machine, status, workspaceRoot, disabled, onC
   {working && <p role="status">{on ? "Removing the key…" : "Sending the key…"}</p>}
   {error && <p role="alert">{error}</p>}
   </div>;
+}
+
+/** The card's own status: its heading already says GitHub and its switch says
+ *  what it does, so the line only says how it stands. */
+function cardLine(state: GithubBotState | undefined, repo?: string): string | null {
+  if (state === "ready") return repo ? `Ready · ${repo}` : "Ready";
+  if (state === "unverified") return "Open a GitHub project to verify";
+  return githubBotLine(state, repo)?.replace(/^GitHub: /, "") ?? null;
 }
