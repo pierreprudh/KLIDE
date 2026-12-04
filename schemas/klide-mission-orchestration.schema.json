@@ -232,6 +232,7 @@
   },
   "oneOf": [
     {
+      "description": "Receipt of add_task (output, not the call): the Mission and the id of the task it added.",
       "properties": {
         "action": {
           "const": "add_task"
