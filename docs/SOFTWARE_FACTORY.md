@@ -82,6 +82,94 @@ Each waits until the brake before it has earned trust: a **rework task**
 then a **ratchet task** for the open review findings, then a **retro task**
 that turns repeated misses into new `REVIEW.md` lines.
 
+## Night shift
+
+An overnight run on a Remote machine opens PRs; the review reads them; one
+email in the morning says what is ready. Built 2026-12-03.
+
+1. **Evening** — Pierre starts a job on a Remote machine (the VPS) and tells
+   it to follow the `night-shift` skill (`.agents/skills/night-shift/SKILL.md`).
+   The run works on GitHub as the klide-bot App (machine GitHub access,
+   PR #710): one branch `klide/<job>/<slug>` and one PR per finding, nothing
+   merged.
+2. **Night** — the Review workflow reviews each PR. A pass is klide-bot's
+   approval, but GitHub never lets klide-bot approve a PR it opened, so every
+   night PR still needs Pierre.
+3. **End of the run** — it opens one stub issue as klide-bot: label
+   `klide-recap`, body `Job: <name>` and `PRs: #711 #712`. That creation is
+   the only email.
+4. **Recap** — `recap.yml` fills the stub from GitHub, never from the run's
+   prose: each PR's state, its `review` status, and for a failure the first
+   Blocking bullet of the sticky review comment as "how to fix". It refreshes
+   every open recap when a Review run completes or a PR closes, and only by
+   editing (silent). A recap closes itself once every PR in it is merged or
+   closed. `gh workflow run recap.yml -f job=… -f prs="711 712"` opens one by
+   hand; `-f issue=<n>` refreshes one.
+5. **Morning** — Pierre replies on the recap (or on a PR):
+   - `@klide-bot merge passed` — every open PR in the recap whose review passed
+     on its current head; `@klide-bot merge #711 #712` — those, if in the
+     recap; `@klide-bot merge` on a PR — that PR. Squash merges. Each merge is
+     pinned to the reviewed commit (`sha`), so a later push is refused. One
+     reply says what merged and why the rest didn't (failed review, no verdict
+     yet, fork, draft, conflicts, branch moved).
+   - `@klide-bot fix #713` (or `fix` on the PR) — one `klide run --work` on the
+     PR's branch with its review findings as the task: no shell commands, 40
+     tool turns, 20 minutes, nothing under `.github/`. Committed as klide-bot
+     and pushed (not forced) with the App token, so the Review runs again and
+     the recap follows. Same-repository branches only, never `main`.
+   - or merge by hand.
+
+Commands are the owner's only (`author_association` `OWNER`); other members
+get a one-line refusal, everyone else silence. The comment is matched against
+a fixed grammar and never reaches a shell. A comment that starts with
+`@klide-bot merge` or `@klide-bot fix` but doesn't match gets the usage line,
+not an answer.
+
+### The recap contract
+
+The in-app recap panel reads this; `.github/recap/recap.jq` is its one
+implementation and `.github/recap/test.sh` (run in CI) its fixtures.
+
+- An issue by `klide-bot[bot]` with label `klide-recap`.
+- Title: `Recap: <job name> — N PRs · P passed · F need fixes`.
+- Body: a table (PR, title, ✅ passed / ❌ findings / ⏳ reviewing with
+  `· merged` / `· closed`, how to fix), a reply hint line, and on its own line
+  `<!-- klide-recap {"version":1,"job":"…","createdAt":"ISO","prs":[{"number":711,"title":"…","url":"…","verdict":"pass|fail|pending","fix":"…","state":"open|merged|closed"}]} -->`.
+  `<` and `>` inside it are written `<` / `>`, so a title can't
+  close the comment.
+- Verdict: `review` status `success` → pass, `failure` or `error` → fail
+  (`error` says to comment `/review`), none or `pending` → pending.
+
+### Merging as the owner
+
+klide-bot can't approve its own PRs and `main` wants an approval, so a merge
+goes out as Pierre: secret `KLIDE_MERGE_TOKEN`, a fine-grained PAT limited to
+this repository with Pull requests + Contents read/write. It exists only in
+Actions secrets — never on a machine — and the merge job uses it for exactly
+two calls, approve and squash-merge, after it checked the review passed on
+that head. Without it the job says how to add it.
+
+### Setup (once, by hand)
+
+- Create the label `klide-recap`.
+- Add the secret `KLIDE_MERGE_TOKEN` (above).
+- The machine's klide-bot token needs `issues: write` to open the stub, beside
+  contents and pull requests (PR #710 asks for those two only).
+- The klide-bot App needs Issues read/write and Contents read/write (fix
+  pushes) on this repository.
+
+### Known limits
+
+- The stub's creation is the email, so the email shows the stub; the table is
+  on the issue a few seconds later.
+- A recap closing itself sends GitHub's usual "closed" notification.
+- `fix` runs no commands, so it can't run the tests; the Review is the check.
+  It reads the PR's own `AGENTS.md`/`CLAUDE.md` — acceptable for this
+  repository's own branches, which is all it touches.
+- The PAT is the repository admin's, and `main`'s ruleset lets an admin
+  bypass it, so the review-passed check in the merge job is the real brake —
+  the approval it posts is the record, not the gate.
+
 ## Phase 2 — Klide as the control panel
 
 Not built. Factory runs stay remote; Klide shows them and hands them back.

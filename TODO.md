@@ -44,6 +44,14 @@ bring back to this Mac (#679, #681). Plan: `docs/MACHINE_SWAP.md`.
     the switch is turned on.
   - [ ] Later: a token broker instead of a key on each machine; a `gh` that
     survives a process holding `GH_TOKEN` past the hour.
+- [ ] **Night shift on GitHub** (docs/SOFTWARE_FACTORY.md › Night shift).
+  Built 2026-12-03: the `night-shift` skill (one branch + PR per finding, a
+  stub recap issue at the end), `recap.yml` filling and refreshing recaps from
+  GitHub per the recap contract, `@klide-bot merge passed | merge #n… | fix #n`
+  for the owner, and the in-app Night shift tab (#711). The `klide-recap` label
+  exists and the machine token has `issues: write` (#710). Left: the
+  `KLIDE_MERGE_TOKEN` secret, then one real night — stub filled, a merge, a fix
+  that re-reviews.
 - [ ] Machine setup checks git's author identity on the host. klide-vps had
   none, so Vibe set a repo-local "Mistral Vibe" to commit.
 - [ ] Publish each host platform as soon as its own checks pass

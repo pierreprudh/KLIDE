@@ -1,37 +1,86 @@
 name: Recap
 
 # One recap per batch of work, posted as klide-bot so it reaches the owner as
-# one email (an issue you open yourself notifies nobody). Started by whoever ran
-# the batch: `gh workflow run recap.yml -f title=… -f body=…`, or with
-# `-f issue=<n>` to rewrite an existing recap. A rewrite is an edit — silent —
-# unless `notify` is true, which adds one short comment that does email.
+# one email (an issue you open yourself notifies nobody). Night shift:
+# docs/SOFTWARE_FACTORY.md › Night shift; the contract is .github/recap/recap.jq.
+#
+# A night-shift recap is written from GitHub, never from the run's own prose:
+# each PR's state, `review` status and sticky review comment.
+#   - The overnight run opens a stub issue as klide-bot, label `klide-recap`,
+#     body "Job: <name>" + "PRs: #1 #2" (skill .agents/skills/night-shift).
+#     Opening it is the one email; this workflow fills it in by editing.
+#   - `gh workflow run recap.yml -f job=<name> -f prs="711 712"` opens one
+#     from here; `-f issue=<n>` refreshes an existing recap.
+#   - Every Review run that completes and every PR that closes refreshes the
+#     open recaps (edits — silent). A recap closes itself once every PR in it
+#     is merged or closed.
+#
+# Free-form recaps still work: `-f title=… -f body=…`, or `-f issue=<n>
+# -f body=…` to rewrite one. A rewrite is an edit — silent — unless `notify`
+# is true, which adds one short comment that does email.
 
 on:
   workflow_dispatch:
     inputs:
+      job:
+        description: Night-shift job name (with `prs`, opens a recap generated from GitHub)
+        required: false
+      prs:
+        description: PR numbers for that recap, space- or comma-separated
+        required: false
+      issue:
+        description: Existing recap to refresh (or, with `body`, rewrite)
+        required: false
       title:
-        description: Recap title (new recap, or a new title for `issue`)
+        description: Free-form recap title (new recap, or a new title for `issue`)
         required: false
       body:
-        description: Recap body, Markdown
-        required: true
-      issue:
-        description: Existing recap issue to rewrite (empty = open a new one)
+        description: Free-form recap body, Markdown
         required: false
       notify:
-        description: Email the owner about this update
+        description: Email the owner (cc on a new recap; a comment on a free-form rewrite)
         type: boolean
         default: true
+  issues:
+    types: [opened, labeled]
+  workflow_run:
+    workflows: [Review]
+    types: [completed]
+  pull_request_target:
+    types: [closed]
 
 permissions:
   contents: read
   issues: write
+  pull-requests: read
+  statuses: read
+
+# Event refreshes rewrite every open recap from scratch, so a queued one can
+# safely replace another; a dispatch runs on its own.
+concurrency:
+  group: recap-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'refresh' }}
+  cancel-in-progress: false
 
 jobs:
   recap:
+    # A stub is an issue klide-bot opened with the label and no machine block
+    # yet; this workflow's own recaps already have one and are left alone.
+    if: >-
+      github.event_name != 'issues' ||
+      (github.event.issue.user.login == 'klide-bot[bot]' &&
+        contains(github.event.issue.labels.*.name, 'klide-recap') &&
+        (github.event.action == 'opened' || github.event.label.name == 'klide-recap') &&
+        !contains(github.event.issue.body, '<!-- klide-recap {'))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
+      # The recap code always comes from the default branch, never a PR.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/recap
+          persist-credentials: false
+
       - name: Identity
         id: app
         if: vars.KLIDE_BOT_APP_ID != ''
@@ -43,8 +92,13 @@ jobs:
       - name: Post
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          READ_TOKEN: ${{ github.token }}
+          BOT_LOGIN: ${{ steps.app.outputs.app-slug && format('{0}[bot]', steps.app.outputs.app-slug) || 'github-actions[bot]' }}
           REPO: ${{ github.repository }}
-          OWNER: ${{ github.repository_owner }}
+          EVENT: ${{ github.event_name }}
+          OWNER_LOGIN: ${{ github.repository_owner }}
+          JOB: ${{ inputs.job }}
+          PRS: ${{ inputs.prs }}
           TITLE: ${{ inputs.title }}
           BODY: ${{ inputs.body }}
           ISSUE: ${{ inputs.issue }}
@@ -52,14 +106,40 @@ jobs:
         run: |
           set -euo pipefail
           # Inputs are data: they reach gh through files and env, never the shell.
+          recap=.github/recap/recap.sh
+
+          if [ "$EVENT" != workflow_dispatch ]; then
+            bash "$recap" refresh-open
+            exit 0
+          fi
+
+          if [ -n "$ISSUE" ]; then
+            [[ "$ISSUE" =~ ^[0-9]+$ ]] || { echo "::error::issue must be a number"; exit 1; }
+          fi
+
+          if [ -z "$BODY" ]; then
+            if [ -n "$ISSUE" ]; then
+              bash "$recap" refresh "$ISSUE"
+              echo "Recap: #$ISSUE refreshed" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            [ -n "$JOB" ] || { echo "::error::give job + prs, an issue to refresh, or title + body"; exit 1; }
+            read -r -a numbers <<<"$(grep -oE '[0-9]+' <<<"$PRS" | tr '\n' ' ' || true)"
+            [ "${#numbers[@]}" -gt 0 ] || { echo "::error::prs lists no PR numbers"; exit 1; }
+            OWNER=""; [ "$NOTIFY" = true ] && OWNER="$OWNER_LOGIN"
+            n=$(OWNER="$OWNER" bash "$recap" create "$JOB" "${numbers[@]}")
+            echo "Recap: $GITHUB_SERVER_URL/$REPO/issues/$n" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Free-form recap.
           printf '%s\n' "$BODY" > body.md
           if [ -z "$ISSUE" ]; then
             [ -n "$TITLE" ] || { echo "::error::a new recap needs a title"; exit 1; }
-            if [ "$NOTIFY" = true ]; then printf '\ncc @%s\n' "$OWNER" >> body.md; fi
+            if [ "$NOTIFY" = true ]; then printf '\ncc @%s\n' "$OWNER_LOGIN" >> body.md; fi
             jq -n --rawfile body body.md --arg title "$TITLE" '{title: $title, body: $body}' > req.json
             url=$(gh api "repos/$REPO/issues" --input req.json --jq .html_url)
           else
-            [[ "$ISSUE" =~ ^[0-9]+$ ]] || { echo "::error::issue must be a number"; exit 1; }
             if [ -n "$TITLE" ]; then
               jq -n --rawfile body body.md --arg title "$TITLE" '{title: $title, body: $body}' > req.json
             else
@@ -67,7 +147,7 @@ jobs:
             fi
             url=$(gh api -X PATCH "repos/$REPO/issues/$ISSUE" --input req.json --jq .html_url)
             if [ "$NOTIFY" = true ]; then
-              jq -n --arg b "Recap updated — @$OWNER" '{body: $b}' > note.json
+              jq -n --arg b "Recap updated — @$OWNER_LOGIN" '{body: $b}' > note.json
               gh api "repos/$REPO/issues/$ISSUE/comments" --input note.json >/dev/null
             fi
           fi
