@@ -170,9 +170,9 @@ that head. Without it the job says how to add it.
   repository is public). Optional variable `KLIDE_RECAP_FROM` (default
   `klide-bot <onboarding@resend.dev>`, which Resend only delivers to the
   account's own address; use a sender on a domain verified in Resend
-  otherwise). Without either secret the workflow posts one comment,
-  `@<owner> the recap for <job> is ready.`, so GitHub still sends one plain
-  email — then labels the recap the same way. Neither the key nor the address
+  otherwise). Without either secret nothing is sent — no email, no comment —
+  and the recap is only in Klide (Mission Control › Night shift + the morning
+  toast); it is labelled the same way so it still closes when settled. Neither the key nor the address
   is ever printed.
 - Add the secret `KLIDE_MERGE_TOKEN` (above).
 - The machine's klide-bot token needs `issues: write` to open the stub, beside
