@@ -24,8 +24,8 @@ For each finding, in turn:
 1. `git switch -c klide/<job>/<slug> origin/main` — `<slug>` names this finding
    (`fix-stale-cache-key`).
 2. Make the smallest change that fixes it. Run the checks that cover it
-   (`npx tsc --noEmit`, `npx vitest run <file>`, `cargo test <name>` in
-   `src-tauri/`). Don't mix findings in one branch.
+   (`npx tsc --noEmit`, `npx vitest run <file>`, `cargo test --lib <name>` in
+   `src-tauri/`). Don't mix findings in one branch. See **Long checks** below.
 3. Commit (the machine's git identity is already klide-bot), then
    `git push -u origin HEAD`.
 4. `gh pr create --base main --title "<type>(<area>): <what changes>" --body-file <file>`
@@ -36,6 +36,20 @@ For each finding, in turn:
 
 If a finding turns out to be wrong or too big for one PR, skip it and say so in
 your final message — don't open a PR to describe it.
+
+## Long checks
+
+A foreground command is stopped after a few minutes, and a Rust build on a
+small machine takes longer than that. Start `cargo` and `tsc` in the
+background (`run_command` with `background: true`), then read its output
+(`read_command_output`) until it exits. Waiting is fine; nobody is watching
+the clock tonight. Test the narrowest thing that covers the change
+(`cargo test --lib <test name>`, not the whole suite).
+
+A check that still can't finish is not a reason to stop. Commit, push and open
+the PR anyway, and say under **what was not checked** which check didn't
+finish and why. The review and CI run the full suite. A finding is only
+skipped when it's wrong or too big, never because a check was slow.
 
 ## Never
 
