@@ -234,6 +234,17 @@
     {
       "properties": {
         "action": {
+          "const": "add_task"
+        }
+      },
+      "required": [
+        "missionId",
+        "taskId"
+      ]
+    },
+    {
+      "properties": {
+        "action": {
           "const": "list"
         }
       },

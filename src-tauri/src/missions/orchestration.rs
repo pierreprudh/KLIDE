@@ -750,6 +750,16 @@ mod tests {
     }
 
     #[test]
+    fn every_action_has_a_receipt_shape() {
+        let tool = tool();
+        let receipts = tool["outputSchema"]["oneOf"].as_array().unwrap();
+        for action in tool["inputSchema"]["properties"]["action"]["enum"].as_array().unwrap() {
+            assert!(receipts.iter().any(|r| r["properties"]["action"]["const"] == *action), "no receipt shape for {action}");
+        }
+        assert_eq!(tool["outputSchema"]["properties"]["action"]["enum"], tool["inputSchema"]["properties"]["action"]["enum"]);
+    }
+
+    #[test]
     fn plan_tool_schema_has_no_action_and_no_union() {
         let tool = plan_tool();
         assert_eq!(tool["name"], "plan_mission");
