@@ -75,6 +75,7 @@ import { WarningCircle } from "@phosphor-icons/react/dist/csr/WarningCircle";
 import { X } from "@phosphor-icons/react/dist/csr/X";
 import { Cursor } from "@phosphor-icons/react/dist/csr/Cursor";
 import { HandPointing } from "@phosphor-icons/react/dist/csr/HandPointing";
+import { Cloud } from "@phosphor-icons/react/dist/csr/Cloud";
 import { Desktop } from "@phosphor-icons/react/dist/csr/Desktop";
 import { Laptop } from "@phosphor-icons/react/dist/csr/Laptop";
 
@@ -124,6 +125,10 @@ export function MachineIcon(p: GlyphProps) {
 /** This Mac, as a place a conversation runs. */
 export function ThisMacIcon(p: GlyphProps) {
   return <Icon as={Laptop} {...p} />;
+}
+
+export function CloudIcon(p: GlyphProps) {
+  return <Icon as={Cloud} {...p} />;
 }
 
 /* ------------------------------------------------------- rail destinations */

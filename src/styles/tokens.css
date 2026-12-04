@@ -5962,6 +5962,14 @@ input.klide-rail-search:focus-visible {
   color: var(--warning);
 }
 
+.klide-rail-convo-machine {
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--fg-subtle);
+}
+
 .klide-rail-convo-text {
   flex: 1;
   min-width: 0;
