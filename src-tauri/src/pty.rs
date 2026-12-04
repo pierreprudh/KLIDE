@@ -877,9 +877,9 @@ pub async fn pty_resume_list(app: tauri::AppHandle) -> Result<Option<Vec<ResumeR
         return Ok(None);
     }
     crate::blocking::run(move || {
+        let records = terminal_resume::list(&resume_dir(&app)?);
         let state = app.state::<PtyState>();
         let shells = state.shells.lock().unwrap();
-        let records = terminal_resume::list(&resume_dir(&app)?);
         Ok(Some(records.into_iter()
             .filter(|record| !shells.contains_key(&record.id))
             .collect()))
@@ -931,21 +931,52 @@ fn apply_resume_report(app: &tauri::AppHandle, id: String, body: &str) -> Result
     Ok(())
 }
 
-/// Start the shell for terminal `id`, or adopt the one already running under
-/// that id. Idempotent on purpose: a pane remounts (panel switch, layout
-/// change, Focus ↔ workbench) far more often than a shell should restart, so a
-/// second call only corrects the cwd.
+/// Start or reattach an ordinary shell.
 #[tauri::command]
 pub fn pty_spawn(
     app: tauri::AppHandle,
-    state: State<PtyState>,
     id: String,
     workspace_root: Option<String>,
     rows: Option<u16>,
     cols: Option<u16>,
-    restore: Option<bool>,
 ) -> Result<(), String> {
-    let restore = restore.unwrap_or(false);
+    spawn_terminal(app, id, workspace_root, rows, cols, None)
+}
+
+/// Resume may have to resolve Vibe through the user's login shell. Do that
+/// off the UI thread and before taking the shared PTY lock.
+#[tauri::command]
+pub async fn pty_restore(
+    app: tauri::AppHandle,
+    id: String,
+    rows: Option<u16>,
+    cols: Option<u16>,
+) -> Result<(), String> {
+    crate::blocking::run(move || {
+        if !terminal_resume::enabled() {
+            return Err("Terminal resume is unavailable for this account".into());
+        }
+        let state = app.state::<PtyState>();
+        if state.shells.lock().unwrap().contains_key(&id) {
+            return Ok(());
+        }
+        let executable = crate::cli::resolve_command("vibe")?;
+        spawn_terminal(app, id, None, rows, cols, Some(executable))
+    }).await
+}
+
+/// A pane remount attaches to the existing PTY. The ordinary shell can
+/// follow the workspace while a restored program keeps its saved directory.
+fn spawn_terminal(
+    app: tauri::AppHandle,
+    id: String,
+    workspace_root: Option<String>,
+    rows: Option<u16>,
+    cols: Option<u16>,
+    restore_binary: Option<String>,
+) -> Result<(), String> {
+    let restore = restore_binary.is_some();
+    let state = app.state::<PtyState>();
     let cwd = workspace_root
         .filter(|path| !path.trim().is_empty())
         .map(|path| {
@@ -969,9 +1000,6 @@ pub fn pty_spawn(
     }
 
     let resume = if restore {
-        if !terminal_resume::enabled() {
-            return Err("Terminal resume is unavailable for this account".into());
-        }
         let dir = resume_dir(&app)?;
         let record = terminal_resume::read(&dir, &id).ok_or("The saved terminal session is no longer available")?;
         if !record.cwd.is_dir() {
@@ -996,8 +1024,8 @@ pub fn pty_spawn(
         })
         .map_err(|e| e.to_string())?;
 
-    let mut cmd = if let Some((_, record)) = &resume {
-        let mut command = CommandBuilder::new(crate::cli::resolve_command("vibe")?);
+    let mut cmd = if let (Some(executable), Some((_, record))) = (restore_binary, &resume) {
+        let mut command = CommandBuilder::new(executable);
         command.arg("--resume");
         command.arg(&record.session_id);
         command.cwd(&record.cwd);
@@ -1226,10 +1254,15 @@ pub(crate) fn spawn_machine_setup(
 /// Close a terminal tab: drop the shell so its PTY hangs up and the child sees
 /// EOF. The reader thread then emits `pty:exit` on its way out.
 #[tauri::command]
-pub fn pty_close(app: tauri::AppHandle, state: State<PtyState>, id: String) -> Result<(), String> {
-    let mut shells = state.shells.lock().unwrap();
-    shells.remove(&id);
-    terminal_resume::remove(&resume_dir(&app)?, &id)
+pub async fn pty_close(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    // Serialize the close and record removal with restore so a concurrent
+    // restore cannot consume a record for a terminal just closed.
+    crate::blocking::run(move || {
+        let state = app.state::<PtyState>();
+        let mut shells = state.shells.lock().unwrap();
+        shells.remove(&id);
+        terminal_resume::remove(&resume_dir(&app)?, &id)
+    }).await
 }
 
 #[tauri::command]

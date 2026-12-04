@@ -326,13 +326,12 @@ function TerminalPane({
         await statusReady;
         await unlistenData;
         if (disposed) return;
-        await invoke("pty_spawn", {
-          id: sessionId,
-          workspaceRoot: restore ? null : workspaceRoot,
-          restore,
-          rows: term.rows,
-          cols: term.cols,
-        });
+        const dimensions = { id: sessionId, rows: term.rows, cols: term.cols };
+        if (restore) {
+          await invoke("pty_restore", dimensions);
+        } else {
+          await invoke("pty_spawn", { ...dimensions, workspaceRoot });
+        }
       } catch (e) {
         if (disposed) return;
         const msg = e instanceof Error ? e.message : String(e);
