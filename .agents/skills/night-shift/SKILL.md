@@ -67,9 +67,9 @@ body only lists the job and the PR numbers, exactly in this shape:
 ```sh
 gh issue create --label klide-recap \
   --title "Recap: <job name>" \
-  --body "$(printf 'Job: %s\nPRs: %s\n\ncc @%s\n' "<job name>" "#711 #712 #713" "<repository owner>")"
+  --body "$(printf 'Job: %s\nPRs: %s\n' "<job name>" "#711 #712 #713")"
 ```
 
-Get the owner with `gh repo view --json owner --jq .owner.login`. Open it once:
-creating it is the owner's one email, and every later change is a silent edit.
+Mention nobody. Open it once: the Recap workflow sends the owner one email
+when every PR has its verdict, and every change to the issue is a silent edit.
 With no PRs, write `PRs: none`.

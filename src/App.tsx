@@ -774,7 +774,7 @@ function App() {
   deepLinkRef.current = (action) => {
     // A link may not switch to a folder nobody trusted without a yes; it
     // then opens restricted. Declining opens nothing and queues nothing.
-    const targetRoot = action.kind === "project" ? action.path : action.project;
+    const targetRoot = action.kind === "project" ? action.path : action.kind === "nightShift" ? null : action.project;
     if (targetRoot && targetRoot !== workspaceRoot) {
       void confirmLinkedFolder(targetRoot).then((ok) => ok && applyDeepLink(action));
       return;
@@ -782,6 +782,11 @@ function App() {
     applyDeepLink(action);
   };
   const applyDeepLink = (action: LinkAction) => {
+    if (action.kind === "nightShift") {
+      setNightShiftSelection(current => ({ recap: action.recap, version: (current?.version ?? 0) + 1 }));
+      openOverlay("night-shift");
+      return;
+    }
     if (action.kind === "project") {
       back();
       changeRoot(action.path);
@@ -1261,6 +1266,10 @@ function App() {
   }, []);
 
   const [scheduledSelection, setScheduledSelection] = useState<{ id: string; version: number } | null>(null);
+  /** The recap a `klide://night-shift?recap=` link asked for. */
+  const [nightShiftSelection, setNightShiftSelection] = useState<{ recap: number | null; version: number } | null>(null);
+  // Only the visit a link opened shows its recap; the next one starts fresh.
+  useEffect(() => { if (overlay !== "night-shift") setNightShiftSelection(null); }, [overlay]);
   useEffect(() => {
     registerScheduleOpener(id => { setScheduledSelection(current => ({ id, version: (current?.version ?? 0) + 1 })); openOverlay("scheduled"); });
     return () => registerScheduleOpener(null);
@@ -3776,7 +3785,8 @@ function App() {
             ) : overlay === "night-shift" ? (
               <Suspense fallback={null}>
                 <NightShift workspaceRoot={workspaceRoot} onShowRuns={() => openOverlay("runs")} onShowScheduled={() => openOverlay("scheduled")}
-                  scheduledNote={scheduledNote} nightShiftNote={nightShiftNote} />
+                  scheduledNote={scheduledNote} nightShiftNote={nightShiftNote}
+                  initialRecap={nightShiftSelection?.recap ?? null} selectionVersion={nightShiftSelection?.version} />
               </Suspense>
             ) : overlay === "runs" ? (
               <Suspense fallback={<MissionControlSkeleton />}>

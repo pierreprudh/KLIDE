@@ -1,19 +1,23 @@
 name: Recap
 
-# One recap per batch of work, posted as klide-bot so it reaches the owner as
-# one email (an issue you open yourself notifies nobody). Night shift:
+# One recap per batch of work, posted as klide-bot, and one Klide-styled email
+# about it (.github/recap/email.html, sent through Resend). Night shift:
 # docs/SOFTWARE_FACTORY.md › Night shift; the contract is .github/recap/recap.jq.
 #
 # A night-shift recap is written from GitHub, never from the run's own prose:
 # each PR's state, `review` status and sticky review comment.
 #   - The overnight run opens a stub issue as klide-bot, label `klide-recap`,
 #     body "Job: <name>" + "PRs: #1 #2" (skill .agents/skills/night-shift).
-#     Opening it is the one email; this workflow fills it in by editing.
+#     It mentions nobody; this workflow fills it in by editing.
 #   - `gh workflow run recap.yml -f job=<name> -f prs="711 712"` opens one
 #     from here; `-f issue=<n>` refreshes an existing recap.
 #   - Every Review run that completes and every PR that closes refreshes the
 #     open recaps (edits — silent). A recap closes itself once every PR in it
 #     is merged or closed.
+#   - The email: once, when every PR has a final verdict (or is merged or
+#     closed), via Resend — secrets RESEND_API_KEY + KLIDE_RECAP_EMAIL, sender
+#     variable KLIDE_RECAP_FROM. Label `klide-recap-emailed` marks it sent;
+#     without the secrets one comment mentions the owner instead.
 #
 # Free-form recaps still work: `-f title=… -f body=…`, or `-f issue=<n>
 # -f body=…` to rewrite one. A rewrite is an edit — silent — unless `notify`
@@ -38,7 +42,7 @@ on:
         description: Free-form recap body, Markdown
         required: false
       notify:
-        description: Email the owner (cc on a new recap; a comment on a free-form rewrite)
+        description: Email the owner (the recap email for a job recap; cc on a free-form recap, a comment on a rewrite)
         type: boolean
         default: true
   issues:
@@ -97,6 +101,13 @@ jobs:
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           OWNER_LOGIN: ${{ github.repository_owner }}
+          OWNER: ${{ github.repository_owner }}
+          # The recap email (recap.sh send_email). Secrets reach curl through
+          # files; neither is ever printed.
+          RECAP_SEND: "1"
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RECAP_EMAIL: ${{ secrets.KLIDE_RECAP_EMAIL }}
+          RECAP_FROM: ${{ vars.KLIDE_RECAP_FROM || 'klide-bot <onboarding@resend.dev>' }}
           JOB: ${{ inputs.job }}
           PRS: ${{ inputs.prs }}
           TITLE: ${{ inputs.title }}
@@ -126,8 +137,8 @@ jobs:
             [ -n "$JOB" ] || { echo "::error::give job + prs, an issue to refresh, or title + body"; exit 1; }
             read -r -a numbers <<<"$(grep -oE '[0-9]+' <<<"$PRS" | tr '\n' ' ' || true)"
             [ "${#numbers[@]}" -gt 0 ] || { echo "::error::prs lists no PR numbers"; exit 1; }
-            OWNER=""; [ "$NOTIFY" = true ] && OWNER="$OWNER_LOGIN"
-            n=$(OWNER="$OWNER" bash "$recap" create "$JOB" "${numbers[@]}")
+            NO_EMAIL=1; [ "$NOTIFY" = true ] && NO_EMAIL=""
+            n=$(NO_EMAIL="$NO_EMAIL" bash "$recap" create "$JOB" "${numbers[@]}")
             echo "Recap: $GITHUB_SERVER_URL/$REPO/issues/$n" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi

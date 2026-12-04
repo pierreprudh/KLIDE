@@ -6,7 +6,7 @@
 // commit that passed), ask klide-bot to fix a failed one, or open it.
 // Reads and writes go through src/ipc/git.ts → src-tauri/src/git/recaps.rs.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { githubRecapMerge, githubRecapRequestFix, githubRecaps, type Recap, type RecapList, type RecapPr } from "../ipc/git";
 import { fixesRequested, mergeablePrs, prOutcome, prStatusText, recapSummaryText, rememberFixRequested } from "../nightShift";
 import { MissionViewTabs } from "./missionControl/MissionViewTabs";
@@ -31,6 +31,10 @@ export type NightShiftProps = {
   onShowScheduled: () => void;
   scheduledNote?: string;
   nightShiftNote?: string;
+  /** A recap to select (a `klide://night-shift?recap=` link), once the list
+   *  holds it; a new `selectionVersion` asks again. */
+  initialRecap?: number | null;
+  selectionVersion?: number;
 };
 
 export function NightShift(props: NightShiftProps) {
@@ -42,6 +46,8 @@ export function NightShift(props: NightShiftProps) {
   const [rows, setRows] = useState<Record<number, RowState>>({});
   const [mergeAll, setMergeAll] = useState<"idle" | "confirm" | "running">("idle");
   const [fixVersion, setFixVersion] = useState(0);
+  // The recap a link asked for, until a loaded list has had a chance to hold it.
+  const wantedRef = useRef<number | null>(props.initialRecap ?? null);
 
   const load = useCallback(async () => {
     if (!workspaceRoot) return;
@@ -49,7 +55,10 @@ export function NightShift(props: NightShiftProps) {
     try {
       const next = await githubRecaps(workspaceRoot);
       setList(next);
-      setSelected(current => current !== null && next.recaps.some(r => r.number === current) ? current : next.recaps[0]?.number ?? null);
+      const wanted = wantedRef.current;
+      wantedRef.current = null;
+      setSelected(current => wanted !== null && next.recaps.some(r => r.number === wanted) ? wanted
+        : current !== null && next.recaps.some(r => r.number === current) ? current : next.recaps[0]?.number ?? null);
     } catch (e) { setError(errMessage(e)); }
     finally { setLoading(false); }
   }, [workspaceRoot]);
@@ -58,6 +67,16 @@ export function NightShift(props: NightShiftProps) {
     setList(null); setRows({}); setSelected(null); setMergeAll("idle");
     void load();
   }, [load]);
+
+  // A link while the view is open: select it now if the list holds it, else
+  // reload (it may be a recap opened since).
+  useEffect(() => {
+    const wanted = props.initialRecap ?? null;
+    if (wanted === null || props.selectionVersion === undefined) return;
+    if (list?.recaps.some(r => r.number === wanted)) { setSelected(wanted); setMergeAll("idle"); return; }
+    if (list) { wantedRef.current = wanted; void load(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.initialRecap, props.selectionVersion]);
 
   const recap = list?.recaps.find(r => r.number === selected) ?? null;
   // Read on each render (a few bytes); `fixVersion` re-renders after a request.
