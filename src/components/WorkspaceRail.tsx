@@ -45,6 +45,7 @@ import {
   CloseIcon,
   MoreIcon,
   NeedsYouIcon,
+  NewTaskIcon,
   PinIcon,
   SearchIcon,
   SidebarIcon,
@@ -138,6 +139,10 @@ type Props = {
    *  rail cannot see — Focus goes back to its start stage when the thread it
    *  was showing is the one that went. */
   onConversationDeleted?: (convo: Conversation) => void;
+  /** An agent heading's "+": open a new conversation that begins on that
+   *  agent. Only the By agent view has provider headings, so that is the only
+   *  place the action appears. Absent, the headings carry no action. */
+  onNewConversation?: (provider: ProviderId) => void;
   /** Fired before any rail navigation, so a host can drop transient canvas
    *  state (Focus clears its "conversation unavailable" screen). */
   onNavigateAway?: () => void;
@@ -1009,7 +1014,12 @@ function useRowSlide(
 
 /* ─────────────────────────────────────────────────────────── sections ── */
 
-/** A folding heading over a list: a few dim words, a count, a caret. */
+/** A folding heading over a list: a few dim words, a count, a caret.
+ *
+ *  `action` is a control at the end of the heading's own line — the agent
+ *  groups' "+". It sits beside the heading rather than inside it because a
+ *  button may not hold another button; the wrapper is what lets the two share
+ *  one line and one hover. */
 function RailSection({
   label,
   icon,
@@ -1018,6 +1028,7 @@ function RailSection({
   onToggle,
   tone,
   current,
+  action,
   children,
 }: {
   label: string;
@@ -1030,25 +1041,30 @@ function RailSection({
   /** By agent: the group holding the conversation you're in reads at full
    *  strength, the others quiet — `undefined` when no group is current. */
   current?: boolean;
+  /** A control at the trailing edge of the heading, revealed with the line. */
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="klide-rail-section">
-      <button
-        type="button"
-        className="klide-rail-section-head"
-        aria-expanded={open}
-        data-tone={tone}
-        data-current={current === undefined ? undefined : String(current)}
-        onClick={onToggle}
-      >
-        {icon ? <span className="klide-rail-section-icon" aria-hidden="true">{icon}</span> : null}
-        <span>{label}</span>
-        {count !== undefined ? <span className="klide-rail-section-count">{count}</span> : null}
-        <span className="klide-rail-section-caret" data-open={open || undefined} aria-hidden="true">
-          <ChevronIcon size={9} />
-        </span>
-      </button>
+      <div className="klide-rail-section-row">
+        <button
+          type="button"
+          className="klide-rail-section-head"
+          aria-expanded={open}
+          data-tone={tone}
+          data-current={current === undefined ? undefined : String(current)}
+          onClick={onToggle}
+        >
+          {icon ? <span className="klide-rail-section-icon" aria-hidden="true">{icon}</span> : null}
+          <span className="klide-rail-section-label">{label}</span>
+          {count !== undefined ? <span className="klide-rail-section-count">{count}</span> : null}
+          <span className="klide-rail-section-caret" data-open={open || undefined} aria-hidden="true">
+            <ChevronIcon size={9} />
+          </span>
+        </button>
+        {action}
+      </div>
       {open ? children : null}
     </section>
   );
@@ -1196,6 +1212,7 @@ export function WorkspaceRail({
   onConversationUnavailable,
   onConversationDeleted,
   onOpenConversationInMissionControl,
+  onNewConversation,
   onNavigateAway,
   onOpenSettings,
   onOpenProfile,
@@ -1453,20 +1470,42 @@ export function WorkspaceRail({
             ? undefined
             : group.provider === currentAgentProvider;
           const ordered = orderPinnedFirst(group.conversations, pinnedIds);
+          const agentName = providerName(group.provider);
           return (
             <RailSection
               key={key}
-              label={providerName(group.provider)}
+              label={agentName}
               icon={<ProviderLogo id={group.provider} size={13} />}
               current={current}
               open={!folded.has(key)}
               onToggle={() => toggleFolded(key)}
+              /* The end of the provider's own line: a new conversation that
+                 begins on this agent. It arrives with the line, the way a
+                 row's ⋯ does, so the heading stays a heading until you reach
+                 for it. */
+              action={
+                onNewConversation ? (
+                  <button
+                    type="button"
+                    className="klide-rail-section-new"
+                    data-sound="tap"
+                    title={`New conversation on ${agentName}`}
+                    aria-label={`New conversation on ${agentName}`}
+                    onClick={() => {
+                      onNavigateAway?.();
+                      onNewConversation(group.provider);
+                    }}
+                  >
+                    <NewTaskIcon size={13} />
+                  </button>
+                ) : null
+              }
             >
               <RowList
                 rows={ordered}
                 limit={CONVERSATION_ROW_LIMIT}
                 keepIds={new Set([...openIds, ...pinnedIds])}
-                label={`${providerName(group.provider)} conversations`}
+                label={`${agentName} conversations`}
                 render={(c, delay) => row(c, { markBy: "model", showPin: true, delay })}
               />
             </RailSection>

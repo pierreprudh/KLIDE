@@ -1095,6 +1095,38 @@ function App() {
     setFocusChatActive(false);
   }
 
+  /** A provider heading's "+" in the rail: the same blank task "New task"
+   *  starts, already on that agent. Focus lands on its start stage with the
+   *  pair chosen — the hero composer reads the panel, so what it shows is what
+   *  the first turn runs on. The workbench reuses a panel holding no
+   *  conversation, or opens one of its own rather than displacing a thread that
+   *  may still be running. */
+  function startTaskOnProvider(provider: ProviderId) {
+    const model = switchModelForProvider(provider);
+    if (focusBase) {
+      back();
+      endFocusRaceWatch();
+      setAiPanelCwd(aiPanels[0]?.id ?? "ai-main", undefined);
+      setAiPanelProvider(primaryPanelId, provider);
+      updateAiPanelModel(primaryPanelId, model);
+      setFocusChatActive(false);
+      return;
+    }
+    setWorkbenchPickedConvoId(null);
+    if (!openConversations.some((c) => c.panelId === primaryPanelId)) {
+      revealAiPanel(primaryPanelId);
+      setAiPanelProvider(primaryPanelId, provider);
+      updateAiPanelModel(primaryPanelId, model);
+      return;
+    }
+    back();
+    setAiVisible(true);
+    const panelId = appendAiPanel({ provider, model });
+    // Persisted as well as seeded: a panel that remounts restores its provider
+    // from storage, and a brand-new panel must not come back on the last one's.
+    setAiPanelProvider(panelId, provider);
+  }
+
   /** Switch into Focus from the workbench. It lands on the start stage:
    *  `focusChatActive` survives a trip to free mode, and an AI panel that went
    *  to a fresh chat out there came back as an empty conversation under Focus
@@ -3669,6 +3701,7 @@ function App() {
                 openConversationInAiPanel(convo);
               }}
               onOpenConversationInMissionControl={openConversationInMissionControl}
+              onNewConversation={startTaskOnProvider}
               onConversationDeleted={(convo) => {
                 // The panel showing it has already dropped to a fresh chat.
                 // What the rail cannot see is Focus's canvas: if the thread
