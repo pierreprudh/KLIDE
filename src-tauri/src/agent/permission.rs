@@ -220,11 +220,12 @@ pub struct TrustMemory {
     /// never remembered across proposals — only a rejection sticks, so one
     /// "Reject" stops the byte-identical re-proposal.
     rejected_edits: std::sync::Mutex<std::collections::HashSet<String>>,
-    /// "Validate all" from the diff card: every later edit this run applies
-    /// without pausing — the mid-run counterpart of starting the run with
-    /// `require_diff_review: false`. One-way for the run's life; the surface
-    /// flips its rung alongside so later turns arrive already auto-accepting.
-    edits_auto_apply: std::sync::atomic::AtomicBool,
+    /// The edit half of the Goal policy, changed while this run is live.
+    /// `None` keeps what the run request said (`require_diff_review`);
+    /// `Some(true)` applies every later edit without pausing — "Validate all"
+    /// on the diff card, or the foot bar stepping up to auto-accept or full
+    /// auto; `Some(false)` is the foot bar stepping back down to review.
+    edits_policy: std::sync::Mutex<Option<bool>>,
     /// The command half of the Goal policy, changed while this run is live.
     /// `None` keeps what the run request said; `Some(true)` is the full-auto
     /// rung chosen mid-run, `Some(false)` is stepping back down from it. The
@@ -313,14 +314,17 @@ impl TrustMemory {
             .insert(edit_key.to_string());
     }
 
-    pub fn edits_auto_applied(&self) -> bool {
-        self.edits_auto_apply
-            .load(std::sync::atomic::Ordering::Relaxed)
+    /// The live override of the run request's diff review, if any.
+    pub fn edits_policy(&self) -> Option<bool> {
+        *self.edits_policy.lock().unwrap()
+    }
+
+    pub fn set_edits_policy(&self, auto_apply: bool) {
+        *self.edits_policy.lock().unwrap() = Some(auto_apply);
     }
 
     pub fn remember_edits_auto_apply(&self) {
-        self.edits_auto_apply
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.set_edits_policy(true);
     }
 }
 
@@ -341,7 +345,8 @@ pub fn remember_write_rejection(ctx: &ToolCtx<'_>, edit_key: &str) {
 /// without pausing, exactly as if the run had started with review off.
 pub fn edits_auto_applied(ctx: &ToolCtx<'_>) -> bool {
     with_run_handle(ctx.sup, ctx.id, |h| h.trust.mission_policy().map(|(review, _)| !review)
-        .unwrap_or(ctx.request.require_diff_review == Some(false) || h.trust.edits_auto_applied()))
+        .or_else(|| h.trust.edits_policy())
+        .unwrap_or(ctx.request.require_diff_review == Some(false)))
         .unwrap_or(ctx.request.require_diff_review == Some(false))
 }
 
@@ -382,6 +387,31 @@ pub fn apply_command_policy(
         }
         None => false,
     })
+}
+
+/// The decision a pending diff card receives when the edit rung answers it,
+/// so the transcript says policy applied it (`via: "auto"`, as an edit that
+/// never paused), not the user.
+pub const AUTO_APPLY_DECISION: &str = "{\"behavior\":\"apply\",\"via\":\"auto\"}";
+
+/// The edit half of a rung flip, applied to a live run: remember whether
+/// edits apply without review, and when they now do and a diff card is up,
+/// apply it. Returns whether a card was answered. Stepping back down makes the
+/// next edit pause again — the same both-ways semantics as the command half.
+/// Refused for a Mission attempt, whose review policy approval froze.
+pub fn apply_edit_policy(
+    handle: &super::AgentRunHandle,
+    auto_apply: bool,
+) -> Result<bool, String> {
+    if handle.subject.lineage == RunLineage::MissionAttempt {
+        return Err("The edit policy of a Mission attempt was fixed at approval; this Run is one.".to_string());
+    }
+    handle.trust.set_edits_policy(auto_apply);
+    if !auto_apply {
+        return Ok(false);
+    }
+    let sender = handle.pending_diff.lock().unwrap().take();
+    Ok(sender.is_some_and(|tx| tx.send(AUTO_APPLY_DECISION.to_string()).is_ok()))
 }
 
 /// How long an approved command lives. A background shell outlasts the turn

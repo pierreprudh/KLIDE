@@ -1,4 +1,5 @@
-//! When a Run needs a person — a permission card or a question — and when it
+//! When a Run needs a person — a permission card, a question or an edit to
+//! review — and when it
 //! no longer does. The run's own `agent-run:{id}` stream already carries this,
 //! but only a mounted conversation listens there; the rail and the toast need
 //! to know about a conversation you walked away from. `broadcast` (mod.rs)
@@ -13,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "state")]
 pub enum Attention {
-    /// Waiting on a person: `kind` is "permission" or "question".
+    /// Waiting on a person: `kind` is "permission", "question" or "diff".
     Asking { kind: &'static str, request_id: String, summary: String, #[serde(skip_serializing_if = "Vec::is_empty")] external_paths: Vec<String> },
     /// Answered, or the Run ended: nothing is waiting any more.
     Clear,
@@ -33,8 +34,17 @@ pub fn attention_for(event: &AgentEvent) -> Option<Attention> {
             summary: question.clone(),
             external_paths: Vec::new(),
         }),
+        // Only a diff that pauses asks. One applied by policy is proposed and
+        // resolved back to back; raising it would flash a toast for nothing.
+        AgentEvent::DiffProposed { proposal, auto_applied: false, .. } => Some(Attention::Asking {
+            kind: "diff",
+            request_id: proposal.id.clone(),
+            summary: format!("{} {}", if proposal.is_create { "Create" } else { "Edit" }, proposal.path),
+            external_paths: Vec::new(),
+        }),
         AgentEvent::PermissionResolved { .. }
         | AgentEvent::UserQuestionResolved { .. }
+        | AgentEvent::DiffResolved { .. }
         | AgentEvent::RunResult { .. }
         | AgentEvent::RunError { .. } => Some(Attention::Clear),
         _ => None,
@@ -111,6 +121,29 @@ mod tests {
         let end = AgentEvent::RunResult { run_id: "remote-run".into(), result: serde_json::json!({}), ts: 1 };
         assert_eq!(notifications_for("remote-run", 4, &end).unwrap().1,
             serde_json::json!({"runId":"remote-run", "state":"clear"}));
+
+        // An edit waiting for review asks the same way, and its answer clears.
+        let proposal = |auto_applied| AgentEvent::DiffProposed {
+            run_id: "remote-run".into(),
+            proposal: crate::agent::types::DiffProposal {
+                id: "diff-1".into(), run_id: "remote-run".into(), tool_call_id: "t".into(),
+                path: "src/session.ts".into(), old_content: String::new(), new_content: "x".into(),
+                old_hash: "a".into(), new_hash: "b".into(), unified_diff: String::new(),
+                is_create: false, reason: None, binary: None,
+            },
+            auto_applied,
+            ts: 2,
+        };
+        let (name, payload) = notifications_for("remote-run", 5, &proposal(false)).unwrap();
+        assert_eq!(name, "run:attention");
+        assert_eq!(payload, serde_json::json!({"runId":"remote-run", "state":"asking", "kind":"diff",
+            "requestId":"diff-1", "summary":"Edit src/session.ts"}));
+        let resolved = AgentEvent::DiffResolved { run_id: "remote-run".into(), proposal_id: "diff-1".into(),
+            decision: serde_json::json!({"behavior":"apply"}), ts: 3 };
+        assert_eq!(notifications_for("remote-run", 6, &resolved).unwrap().1,
+            serde_json::json!({"runId":"remote-run", "state":"clear"}));
+        // An edit the policy applies never paused, so it never asks.
+        assert!(notifications_for("remote-run", 7, &proposal(true)).is_none());
     }
 
     #[test]

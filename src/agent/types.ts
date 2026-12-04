@@ -345,7 +345,7 @@ export type AgentEvent =
   | { type: "conversation_titled"; runId: string; title: string; ts: number }
   | { type: "permission_requested"; runId: string; request: PermissionRequest; ts: number }
   | { type: "permission_resolved"; runId: string; requestId: string; decision: PermissionDecision; ts: number }
-  | { type: "diff_proposed"; runId: string; proposal: DiffProposal; ts: number }
+  | { type: "diff_proposed"; runId: string; proposal: DiffProposal; /** Applied by policy without pausing; absent on a card that waits. */ autoApplied?: boolean; ts: number }
   | { type: "diff_resolved"; runId: string; proposalId: string; decision: DiffDecision; ts: number }
   | { type: "file_changed"; runId: string; path: string; oldHash: string; newHash: string; ts: number }
   /** A file an approved `run_command` left behind — a deck, a PDF, a generated

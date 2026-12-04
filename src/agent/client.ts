@@ -148,6 +148,24 @@ export async function setRunCommandPolicy(input: {
   return invoke<boolean>("agent_set_command_policy", input);
 }
 
+/** The edit half of the Goal policy, told to a Run that is already working.
+ *  Auto-accept and full auto apply a diff card it has up and every later edit;
+ *  stepping back down to review makes the next edit wait again. Resolves to
+ *  whether a card was answered; rejects when no such Run is live (or its host
+ *  predates this control). */
+export async function setRunEditPolicy(input: {
+  runId: string;
+  autoApplyEdits: boolean;
+}): Promise<boolean> {
+  return invoke<boolean>("agent_set_edit_policy", input);
+}
+
+/** Post one macOS notification as Klide — for a Run that needs you while the
+ *  window is behind another app. A no-op off macOS. */
+export async function notifyMac(input: { title: string; body: string }): Promise<void> {
+  await invoke("agent_notify_mac", input);
+}
+
 export async function resolveDiff(input: {
   runId: string;
   proposalId: string;

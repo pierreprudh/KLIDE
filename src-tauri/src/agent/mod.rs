@@ -4077,6 +4077,39 @@ pub async fn agent_set_command_policy(
     .await
 }
 
+/// The edit half of the Goal policy, applied to a live Run — the companion of
+/// `agent_set_command_policy`. Stepping up to auto-accept or full auto makes
+/// later edits apply without pausing and applies a diff card that is up right
+/// now; stepping back down to review makes the next edit pause again. Returns
+/// whether a card was answered. Errors when no such Run is live, for a Mission
+/// attempt (approval froze its review policy), and from a host older than
+/// this control — the next Run carries the rung on its request either way.
+#[tauri::command]
+pub async fn agent_set_edit_policy(
+    app: tauri::AppHandle,
+    run_id: String,
+    auto_apply_edits: bool,
+) -> Result<bool, String> {
+    run_host::control(
+        &app,
+        &run_id,
+        crate::pty_wire::ChatControl::EditPolicy { auto_apply: auto_apply_edits },
+    )
+    .await
+}
+
+/// One macOS notification as Klide, for a Run that needs a person while the
+/// window is not in front (runAttention.ts decides that and dedupes per ask).
+/// Through the same helper the CI watch posts with; a refusal is logged there.
+#[tauri::command]
+pub async fn agent_notify_mac(title: String, body: String) -> Result<(), String> {
+    crate::blocking::run(move || {
+        ci_watch::notify_mac(&title, "", &body);
+        Ok(())
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn agent_resolve_diff(
     app: tauri::AppHandle,
@@ -8563,7 +8596,7 @@ mod run_loop_tests {
         sup.runs
             .lock()
             .unwrap()
-            .insert(goal_id.to_string(), test_support::make_handle());
+            .insert(goal_id.to_string(), make_handle());
         let caller = ScriptedProviderCaller::new(vec![scripted_turn("Done anyway.", vec![])]);
         drive_loop(
             sup.clone(),
@@ -10240,6 +10273,7 @@ mod diff_gate_tests {
     //! apply decision in either wire shape still applies.
     use super::test_support::*;
     use super::*;
+    use std::time::Duration;
 
     fn temp_workspace(name: &str) -> String {
         let dir = std::env::temp_dir().join(format!(
@@ -10506,6 +10540,143 @@ mod diff_gate_tests {
         assert_eq!(decisions[1]["via"], "auto", "{}", decisions[1]);
         let _ = std::fs::remove_dir_all(root);
         let _ = std::fs::remove_dir_all(runs_dir);
+    }
+
+    /// The foot bar steps up to auto-accept (or full auto) while the Run
+    /// works and no diff is up: the next edit applies without pausing, and
+    /// stepping back down to review makes the one after it wait again.
+    #[tokio::test]
+    async fn auto_accept_chosen_mid_run_applies_the_next_edit_without_a_pause() {
+        let root = temp_workspace("edit-policy-live");
+        let sup = FakeSupervisor::with_run("edit-policy-run");
+        let cancel = CancellationToken::new();
+        let request = reviewed_request(&root);
+        let runs_dir = std::env::temp_dir().join(format!(
+            "klide-edit-policy-live-runs-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        std::fs::create_dir_all(&runs_dir).unwrap();
+        let ctx = ToolCtx { sup: &sup, id: "edit-policy-run", request: &request, cancel: &cancel, runs_dir: runs_dir.as_path() };
+        sup.with_handle("edit-policy-run", &mut |h| {
+            assert_eq!(permission::apply_edit_policy(h, true), Ok(false), "no card is up to answer");
+        });
+        let mut proposed: Vec<bool> = Vec::new();
+        let mut emit = |event: AgentEvent| -> Result<(), String> {
+            if let AgentEvent::DiffProposed { auto_applied, .. } = event {
+                proposed.push(auto_applied);
+            }
+            Ok(())
+        };
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(10),
+            process_write_tool(&ctx, &create_call("c1", "a.md", "live\n"), &mut emit),
+        )
+        .await
+        .expect("the live policy must skip the pause");
+        assert!(matches!(outcome, Ok(ToolOutcome::Produced(ref r)) if r.ok));
+        assert_eq!(std::fs::read_to_string(std::path::Path::new(&root).join("a.md")).unwrap(), "live\n");
+
+        // Back to review: the next edit pauses for a card nobody answers.
+        sup.with_handle("edit-policy-run", &mut |h| {
+            assert_eq!(permission::apply_edit_policy(h, false), Ok(false));
+        });
+        let gate = tokio::time::timeout(
+            Duration::from_millis(300),
+            process_write_tool(&ctx, &create_call("c2", "b.md", "asks\n"), &mut emit),
+        )
+        .await;
+        assert!(gate.is_err(), "back on review the edit must pause for its card");
+        assert_eq!(proposed, vec![true, false], "only the paused proposal is one that asks");
+        let _ = std::fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(runs_dir);
+    }
+
+    /// A diff card is up when the person steps up to auto-accept: the flip
+    /// applies it, and the transcript says policy did, not the person.
+    #[tokio::test]
+    async fn a_pending_diff_card_is_applied_when_the_run_goes_auto_accept() {
+        let root = temp_workspace("edit-policy-answers");
+        let sup = FakeSupervisor::with_run("edit-policy-answers-run");
+        let cancel = CancellationToken::new();
+        let request = reviewed_request(&root);
+        let runs_dir = std::env::temp_dir().join(format!(
+            "klide-edit-policy-answers-runs-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        std::fs::create_dir_all(&runs_dir).unwrap();
+        let ctx = ToolCtx { sup: &sup, id: "edit-policy-answers-run", request: &request, cancel: &cancel, runs_dir: runs_dir.as_path() };
+        let mut decisions: Vec<serde_json::Value> = Vec::new();
+        let mut emit = |event: AgentEvent| -> Result<(), String> {
+            if let AgentEvent::DiffResolved { decision, .. } = event {
+                decisions.push(decision);
+            }
+            Ok(())
+        };
+        let flip = async {
+            loop {
+                let mut answered = None;
+                sup.with_handle("edit-policy-answers-run", &mut |h| {
+                    if h.pending_diff.lock().unwrap().is_some() {
+                        answered = Some(permission::apply_edit_policy(h, true).unwrap());
+                    }
+                });
+                if let Some(answered) = answered {
+                    return answered;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let first = create_call("c1", "a.md", "flipped\n");
+        let (outcome, answered) = tokio::join!(
+            tokio::time::timeout(Duration::from_secs(10), process_write_tool(&ctx, &first, &mut emit)),
+            flip
+        );
+        assert!(answered, "the flip should have answered the diff card");
+        assert!(matches!(outcome.expect("the answered gate must not hang"), Ok(ToolOutcome::Produced(ref r)) if r.ok));
+        assert_eq!(std::fs::read_to_string(std::path::Path::new(&root).join("a.md")).unwrap(), "flipped\n");
+
+        // And the next edit applies without a card.
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(10),
+            process_write_tool(&ctx, &create_call("c2", "b.md", "next\n"), &mut emit),
+        )
+        .await
+        .expect("the flipped policy must skip the next pause");
+        assert!(matches!(outcome, Ok(ToolOutcome::Produced(ref r)) if r.ok));
+        assert_eq!(decisions.len(), 2);
+        assert_eq!(decisions[0]["behavior"], "apply");
+        assert_eq!(decisions[0]["via"], "auto", "the transcript names the policy: {}", decisions[0]);
+        assert_eq!(decisions[1]["via"], "auto");
+        let _ = std::fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(runs_dir);
+    }
+
+    /// A Mission attempt keeps the review policy approval froze.
+    #[test]
+    fn the_edit_rung_cannot_be_flipped_on_a_mission_attempt() {
+        let mut handle = make_handle();
+        handle.subject.lineage = permission::RunLineage::MissionAttempt;
+        let (tx, mut rx) = tokio::sync::oneshot::channel::<String>();
+        *handle.pending_diff.lock().unwrap() = Some(tx);
+        assert!(permission::apply_edit_policy(&handle, true).is_err());
+        assert_eq!(handle.trust.edits_policy(), None, "policy untouched");
+        assert!(rx.try_recv().is_err(), "its card stays up");
+    }
+
+    /// The edit control travels to a ptyd host like the command one does.
+    #[test]
+    fn the_edit_policy_reaches_a_live_handle_through_the_run_host_door() {
+        let handle = make_handle();
+        let (tx, mut rx) = tokio::sync::oneshot::channel::<String>();
+        *handle.pending_diff.lock().unwrap() = Some(tx);
+        let wire = serde_json::to_string(&crate::pty_wire::ChatControl::EditPolicy { auto_apply: true }).unwrap();
+        assert_eq!(wire, r#"{"type":"edit_policy","auto_apply":true}"#);
+        let control: crate::pty_wire::ChatControl = serde_json::from_str(&wire).unwrap();
+        assert_eq!(run_host::answer(&handle, control), Ok(true));
+        assert!(rx.try_recv().unwrap().contains("\"via\":\"auto\""));
+        assert_eq!(handle.trust.edits_policy(), Some(true));
     }
 }
 

@@ -81,7 +81,7 @@ import {
   type ProjectContextMode,
   type ProjectContextSnapshot,
 } from "../contextTray";
-import { acceptRunCheckpoints, listCheckpoints, readAgentRunEvents, startAgentRun, stopAgentRun, resolveDiff, resolveUserQuestion, resolvePermission, revertRunCheckpoints, setRunCommandPolicy, getAgentRunState, reattachAgentRun } from "../agent/client";
+import { acceptRunCheckpoints, listCheckpoints, readAgentRunEvents, startAgentRun, stopAgentRun, resolveDiff, resolveUserQuestion, resolvePermission, revertRunCheckpoints, setRunCommandPolicy, setRunEditPolicy, getAgentRunState, reattachAgentRun } from "../agent/client";
 import { createRunController, type GateDecision, type RunClient, type RunControllerDeps, type CliSessionRef } from "./ai/runController";
 import { parseSubagentDirective, resolveSubagent, buildSubagentSystemPrompt, matchSubagents, extractInlineSubagentCalls, type Subagent } from "../agent/subagents";
 import { resolveAdvisor } from "../agent/advisor";
@@ -2517,6 +2517,16 @@ This user request requires workspace inspection. Before answering, you MUST call
     if (!runId) return;
     void setRunCommandPolicy({ runId, autoApproveCommands }).catch(() => {});
   }, [autoApproveCommands, controller]);
+  // The edit half, the same way: auto-accept and full auto apply a diff card
+  // that is up and every later edit; back to review, the next edit waits.
+  const editsPolicyToldRef = useRef(requireDiffReview);
+  useEffect(() => {
+    if (editsPolicyToldRef.current === requireDiffReview) return;
+    editsPolicyToldRef.current = requireDiffReview;
+    const runId = controller.getState().activeRunId;
+    if (!runId) return;
+    void setRunEditPolicy({ runId, autoApplyEdits: !requireDiffReview }).catch(() => {});
+  }, [requireDiffReview, controller]);
   // MLX's port can be up while the model is still cold (false readiness), which
   // makes the first message stream-error. We warm the model on the first send
   // for a given model and remember it here so later sends skip the round-trip;

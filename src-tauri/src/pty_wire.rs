@@ -177,6 +177,9 @@ pub enum ChatControl {
     Diff { decision: serde_json::Value },
     Question { answer: String },
     CommandPolicy { auto_approve: bool },
+    /// The edit half of the Goal policy. A host older than this variant
+    /// answers "bad request"; the client treats that as nothing applied.
+    EditPolicy { auto_apply: bool },
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]

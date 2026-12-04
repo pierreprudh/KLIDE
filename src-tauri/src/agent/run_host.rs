@@ -273,6 +273,9 @@ pub(super) fn answer(handle: &AgentRunHandle, control: ChatControl) -> Result<bo
         ChatControl::CommandPolicy { auto_approve } => {
             return permission::apply_command_policy(handle, auto_approve)
         }
+        ChatControl::EditPolicy { auto_apply } => {
+            return permission::apply_edit_policy(handle, auto_apply)
+        }
         // The full decision JSON travels; the run loop parses it back to read
         // the behavior (allow/deny), the scope, and a diff review's `note`.
         ChatControl::Permission { decision } => (

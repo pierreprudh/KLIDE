@@ -435,6 +435,7 @@ mod tests {
                     is_create: false,
                     reason: None,
                 },
+                auto_applied: false,
                 ts: 4_000,
             },
             AgentEvent::DiffResolved {
