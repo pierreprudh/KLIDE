@@ -88,6 +88,7 @@
 .klide-machine-credentials p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
 .klide-machine-credential-card { min-width: 0; border: 1px solid var(--border); border-radius: var(--settings-panel-radius, 20px); overflow: hidden; }
 .klide-machine-credential-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.klide-machine-credential-title { display: flex; align-items: center; gap: 8px; }
 .klide-machine-credential-heading h4 { margin: 0; font-size: 12px; font-weight: 500; color: var(--fg-strong); }
 .klide-machine-agent-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 76px; gap: 8px 12px; align-items: center; padding: 13px 16px; min-height: 64px; box-sizing: border-box; }
 .klide-machine-agent-logo { display: grid; place-items: center; }
@@ -165,3 +166,5 @@
 /* GitHub as klide-bot: the App id field (MachineGithubBot.tsx). */
 .klide-machine-github-app-id { display: grid; gap: 6px; font-size: 12px; color: var(--fg-subtle); }
 .klide-machine-github-app-id input { width: 180px; font-family: var(--font-mono); }
+.klide-machine-key-consent-copy { display: grid; gap: 3px; min-width: 0; }
+.klide-machine-key-consent-copy small { font-size: 12px; font-weight: 400; line-height: 1.5; color: var(--fg-subtle); }

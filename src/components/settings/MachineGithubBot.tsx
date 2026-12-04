@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { LinkMark } from "../linkMark";
 import { githubBotChooseKey, githubBotRemoveKey, githubBotSetAppId, githubBotSettings, machineGithubBot, type GithubBotSettings, type Machine, type MachineStatus } from "../../ipc/machines";
 import { errMessage } from "../../errors";
 import { GhostButton } from "./controls";
@@ -28,7 +29,7 @@ export function GithubBotKey({ onChange }: { onChange?: () => void }) {
   const appIdChanged = settings != null && parsed != null && parsed !== settings.appId;
   return <section className="klide-machine-credential-card" aria-label="GitHub as klide-bot">
     <div className="klide-machine-credential-heading">
-      <h4>klide-bot App key</h4>
+      <h4 className="klide-machine-credential-title"><LinkMark site="github" size={16} />klide-bot App key</h4>
       <span className="klide-machine-credential-status" data-tone={settings?.hasKey ? "ok" : "quiet"}>{settings == null ? "" : settings.hasKey ? "Key stored" : "No key"}</span>
     </div>
     <div className="klide-machine-key-body">
@@ -71,16 +72,16 @@ export function MachineGithubBot({ machine, status, workspaceRoot, disabled, onC
   const line = on ? githubBotLine(state, status?.setup.githubBotRepo) : null;
   return <div className="klide-machine-credentials"><section className="klide-machine-credential-card" aria-label="GitHub as klide-bot on this machine">
     <div className="klide-machine-credential-heading">
-      <h4>GitHub</h4>
+      <h4 className="klide-machine-credential-title"><LinkMark site="github" size={16} />GitHub</h4>
       <span className="klide-machine-credential-status" data-tone={on && state === "ready" ? "ok" : "quiet"}>{on ? line ?? "On" : "Off"}</span>
     </div>
     <div className="klide-machine-key-body">
       {!linux ? <p>GitHub as klide-bot is available on Linux machines.</p> : <>
         <div className="klide-machine-key-toggle-row"><label className="klide-machine-key-consent">
           <input type="checkbox" checked={on} disabled={disabled || working} aria-describedby={describedBy} onChange={(event) => { void toggle(event.target.checked); }} />
-          <span>Opens PRs as klide-bot</span>
+          <span className="klide-machine-key-consent-copy"><span>Opens PRs as klide-bot</span>
+            <small id={describedBy}>Tasks here push branches and open pull requests as klide-bot. Turning this off removes the key from the machine.</small></span>
         </label></div>
-        <p id={describedBy}>Tasks here push branches and open pull requests as klide-bot. Turning this off removes the key from the machine.</p>
       </>}
     </div>
   </section>
