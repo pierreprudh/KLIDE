@@ -108,7 +108,7 @@ refresh() {
     gh api -X PATCH "repos/$REPO/issues/$issue" --input - <<<"$new" >/dev/null
     echo "recap #$issue refreshed" >&2
   fi
-  if jq -e --argjson prs "$prs" '.state == "open" and ({prs: $prs} | (.prs | length) > 0 and all(.prs[]; .state != "open"))' <<<"$json" >/dev/null; then
+  if [ "$(jq -r .state <<<"$json")" = open ] && jq -n -e -L "$LIB" --argjson prs "$prs" 'include "recap"; {prs: $prs} | all_settled' >/dev/null; then
     jq -n -c '{state: "closed", state_reason: "completed"}' | gh api -X PATCH "repos/$REPO/issues/$issue" --input - >/dev/null
     echo "recap #$issue closed: every PR is merged or closed" >&2
   fi

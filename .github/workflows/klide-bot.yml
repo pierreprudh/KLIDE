@@ -467,7 +467,7 @@ jobs:
           git add -A -- . ':(exclude).github' ':(exclude).klide' ':(exclude).agents/todos'
           dropped=$(git status --porcelain -- .github | wc -l | tr -d ' ')
           footer="<sub>klide-bot · \`$MODEL\` · work mode, no commands · [run]($GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID)</sub>"
-          summary() { if [ -s "$RUNNER_TEMP/summary.md" ]; then printf '\n<details><summary>What the agent says</summary>\n\n%s\n\n</details>\n' "$(cat "$RUNNER_TEMP/summary.md")"; fi; }
+          summary() { if grep -q '[^[:space:]]' "$RUNNER_TEMP/summary.md" 2>/dev/null; then printf '\n<details><summary>What the agent says</summary>\n\n%s\n\n</details>\n' "$(cat "$RUNNER_TEMP/summary.md")"; fi; }
           note=""; [ "$dropped" = 0 ] || note=" Left out its $dropped change(s) under \`.github/\`."
 
           if git diff --cached --quiet; then
@@ -476,7 +476,8 @@ jobs:
           fi
           files=$(git diff --cached --name-only | wc -l | tr -d ' ')
           bot_id=$(gh api "users/$BOT_LOGIN" --jq .id)
-          git -c user.name="$BOT_LOGIN" -c user.email="$bot_id+$BOT_LOGIN@users.noreply.github.com" \
+          # Hooks off: the agent could write .git/hooks, and this commit runs with tokens in reach.
+          git -c core.hooksPath=/dev/null -c user.name="$BOT_LOGIN" -c user.email="$bot_id+$BOT_LOGIN@users.noreply.github.com" \
             commit -q -m "fix: address the review findings on #$PR" -m "Requested by @$AUTHOR: $COMMENT_URL"
           sha=$(git rev-parse HEAD)
 
@@ -484,7 +485,7 @@ jobs:
           auth=$(printf 'x-access-token:%s' "$APP_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
           # Not forced: if someone pushed meanwhile, GitHub refuses this.
-          if git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $auth" \
+          if git -c core.hooksPath=/dev/null -c http.https://github.com/.extraheader="AUTHORIZATION: basic $auth" \
               push -q "https://github.com/$REPO.git" "HEAD:refs/heads/$HEAD_REF" 2>"$RUNNER_TEMP/push.err"; then
             { echo "**#$PR** — pushed [\`${sha:0:7}\`]($GITHUB_SERVER_URL/$REPO/commit/$sha) to \`$HEAD_REF\` ($files file(s)). The review runs again on it and the recap follows.$note"; summary; echo; echo "$footer"; } | reply
           else

@@ -107,4 +107,4 @@ def render($owner):
     };
 
 # Every PR is merged or closed: the recap closes itself.
-def all_settled: (.prs | length) > 0 and all(.prs[]; .state != "open");
+def all_settled: all(.prs[]; .state != "open");  # no PRs = nothing left to wait for
