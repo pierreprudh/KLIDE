@@ -232,7 +232,7 @@ or bypass Workspace-scoped authorization.
 
 `agent_send` returns the same typed receipt in MCP `structuredContent` and
 native `ToolResult.metadata`. The MCP tool advertises the self-contained
-[JSON Schema](schemas/klide-coordination-send-receipt.schema.json) as its
+[JSON Schema](../schemas/klide-coordination-send-receipt.schema.json) as its
 `outputSchema`, following the [MCP structured result contract](https://modelcontextprotocol.io/specification/2025-06-18/server/tools#output-schema).
 
 ```json
