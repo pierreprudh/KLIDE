@@ -151,7 +151,7 @@ refresh_open() {
 cmd="${1:-}"; shift || true
 case "$cmd" in
   row) row "$1" ;;
-  findings) c=$(review_comment "$1"); [ -n "$c" ] && jq -r . <<<"$c" ;;
+  findings) c=$(review_comment "$1"); if [ -n "$c" ]; then jq -r . <<<"$c"; fi ;;
   targets) issue_json "$1" | targets_of ;;
   create) [ $# -ge 1 ] || { echo "usage: recap.sh create <job> <pr>..." >&2; exit 2; }; create "$@" ;;
   refresh) refresh "$1" ;;
