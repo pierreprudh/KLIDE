@@ -7,15 +7,20 @@ import "@xterm/xterm/css/xterm.css";
 import type { ThemeId } from "../theme";
 import { terminalLook } from "../terminalTheme";
 import { notify } from "../toast";
+import { terminalStatusLabel } from "../terminalProgramStatus";
+import { bindVisibleStatusQueries, observeTerminalStatus } from "../terminalStatusObserver";
 import {
   addTerminal,
+  autoRestoreVibeEnabled,
   closeTerminal,
   ensureTerminal,
   getTerminals,
   renameTerminal,
+  restoreInitialTerminals,
+  restoreTerminal,
+  setAutoRestoreVibe,
   selectTerminal,
   subscribeTerminals,
-  terminalExited,
   toggleSplitTerminal,
 } from "../terminals";
 
@@ -151,11 +156,13 @@ function HeaderButton({
  */
 function TerminalTabButton({
   label,
+  status,
   active,
   onSelect,
   onClose,
 }: {
   label: string;
+  status?: string;
   active: boolean;
   /** Absent for the split pane's own tab: it already sits over the pane it
    *  names, so there is nothing for a click to select. It renders as a plain
@@ -203,6 +210,12 @@ function TerminalTabButton({
           {label}
         </span>
       )}
+      {status && (
+        <span title={status} style={{
+          maxWidth: 190, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+          fontSize: 10, paddingInline: 4, color: "var(--terminal-fg)",
+        }}>· {status}</span>
+      )}
       <button
         type="button"
         onClick={onClose}
@@ -240,12 +253,14 @@ function TerminalPane({
   sessionId,
   theme,
   workspaceRoot,
+  restore,
   dimmed,
   onFocusPane,
 }: {
   sessionId: string;
   theme: ThemeId;
   workspaceRoot: string | null;
+  restore?: true;
   dimmed: boolean;
   onFocusPane: () => void;
 }) {
@@ -306,13 +321,18 @@ function TerminalPane({
     claimSize.current = scheduleSync;
     syncSize();
 
-    const spawn = () => {
-      invoke("pty_spawn", {
-        id: sessionId,
-        workspaceRoot,
-        rows: term.rows,
-        cols: term.cols,
-      }).catch((e) => {
+    const spawn = async () => {
+      try {
+        await statusReady;
+        await unlistenData;
+        if (disposed) return;
+        const dimensions = { id: sessionId, rows: term.rows, cols: term.cols };
+        if (restore) {
+          await invoke("pty_restore", dimensions);
+        } else {
+          await invoke("pty_spawn", { ...dimensions, workspaceRoot });
+        }
+      } catch (e) {
         if (disposed) return;
         const msg = e instanceof Error ? e.message : String(e);
         // Surface inline in the panel itself (red), not just a toast — a blank
@@ -322,10 +342,11 @@ function TerminalPane({
           tone: "error",
           action: { label: "Retry", run: spawn },
         });
-      });
+      }
     };
-    spawn();
 
+    const unbindStatusQueries = bindVisibleStatusQueries(sessionId, term);
+    const statusReady = observeTerminalStatus(sessionId);
     const unlistenData = listen<{ id: string; chunk: string }>("pty:data", (e) => {
       // Unlistening is async, so a chunk can still arrive after this pane is
       // gone — writing to a disposed Terminal throws, which took the whole view
@@ -333,10 +354,7 @@ function TerminalPane({
       if (disposed || e.payload.id !== sessionId) return;
       term.write(e.payload.chunk);
     });
-    const unlistenExit = listen<string>("pty:exit", (e) => {
-      if (e.payload !== sessionId) return;
-      terminalExited(sessionId);
-    });
+    void spawn();
     term.onData((data) => {
       if (disposed) return;
       void invoke("pty_write", { id: sessionId, data }).catch(() => {});
@@ -349,12 +367,12 @@ function TerminalPane({
       disposed = true;
       if (frame) cancelAnimationFrame(frame);
       claimSize.current = () => {};
-      unlistenData.then((u) => u());
-      unlistenExit.then((u) => u());
+      void unlistenData.then((u) => u()).catch(() => {});
       resize.disconnect();
+      unbindStatusQueries();
       term.dispose();
     };
-  }, [sessionId, theme, workspaceRoot]);
+  }, [sessionId, theme, workspaceRoot, restore]);
 
   return (
     <div
@@ -382,6 +400,12 @@ function TerminalPane({
   );
 }
 
+type SavedTerminal = {
+  id: string;
+  sessionId: string;
+  cwd: string;
+};
+
 export function TerminalPanel({
   visible,
   onToggle,
@@ -394,13 +418,28 @@ export function TerminalPanel({
 }: Props) {
   const [focused, setFocused] = useState(false);
   const terminals = useSyncExternalStore(subscribeTerminals, getTerminals);
+  const [savedTerminals, setSavedTerminals] = useState<SavedTerminal[]>([]);
+  const [autoRestore, setAutoRestore] = useState(autoRestoreVibeEnabled);
+  const [resumeAvailable, setResumeAvailable] = useState(false);
+  useEffect(() => {
+    if (!visible) return;
+    let disposed = false;
+    void invoke<SavedTerminal[] | null>("pty_resume_list").then((records) => {
+      if (disposed) return;
+      setResumeAvailable(Array.isArray(records));
+      setAutoRestore(autoRestoreVibeEnabled());
+      const saved = records ?? [];
+      if (autoRestoreVibeEnabled()) restoreInitialTerminals(saved.map((record) => record.id));
+      setSavedTerminals(saved);
+    }).catch(() => {}).finally(() => {
+      if (!disposed) ensureTerminal();
+    });
+    return () => { disposed = true; };
+  }, [visible]);
+
+  const availableRestores = savedTerminals.filter(({ id }) => !terminals.tabs.some((tab) => tab.id === id));
   // Which pane the keyboard is in — only meaningful while split.
   const [focusedPane, setFocusedPane] = useState<"primary" | "split">("primary");
-
-  // Opening the terminal shouldn't need a separate "create a shell" step.
-  useEffect(() => {
-    if (visible) ensureTerminal();
-  }, [visible]);
 
   // Tab titles follow whatever each shell is running. One listener for the
   // panel, not one per pane: a background tab's title has to keep up too, and
@@ -529,11 +568,39 @@ export function TerminalPanel({
             <TerminalTabButton
               key={tab.id}
               label={tab.title}
+              status={terminalStatusLabel(tab.programStatuses ?? [])}
               active={tab.id === activeId}
               onSelect={() => selectTerminal(tab.id)}
               onClose={() => closeTerminal(tab.id)}
             />
           ))}
+          {resumeAvailable && (
+            <select
+              aria-label="Restore Vibe session"
+              value=""
+              onChange={(event) => {
+                const id = event.currentTarget.value;
+                if (id === "auto") {
+                  setAutoRestoreVibe(!autoRestore);
+                  setAutoRestore(!autoRestore);
+                  return;
+                }
+                if (!id) return;
+                setSavedTerminals((records) => records.filter((record) => record.id !== id));
+                restoreTerminal(id);
+              }}
+              style={{
+                maxWidth: 150, flexShrink: 0, fontSize: 11,
+                color: "var(--terminal-fg)", background: "transparent", border: 0,
+              }}
+            >
+              <option value="" disabled>Restore Vibe session</option>
+              <option value="auto">{autoRestore ? "Disable automatic restore" : "Restore automatically when terminal opens"}</option>
+              {availableRestores.map(({ id, sessionId, cwd }) => (
+                <option key={id} value={id}>{cwd.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")} · {sessionId.slice(-8)}</option>
+              ))}
+            </select>
+          )}
           <HeaderButton onClick={() => addTerminal()} label="New terminal" title="New terminal">
             <PlusIcon />
           </HeaderButton>
@@ -565,6 +632,7 @@ export function TerminalPanel({
             >
               <TerminalTabButton
                 label={splitTab.title}
+                status={terminalStatusLabel(splitTab.programStatuses ?? [])}
                 active
                 onClose={() => closeTerminal(splitTab.id)}
               />
@@ -632,6 +700,7 @@ export function TerminalPanel({
             <TerminalPane
               key={activeId}
               sessionId={activeId}
+              restore={terminals.tabs.find((tab) => tab.id === activeId)?.restore}
               theme={theme}
               workspaceRoot={workspaceRoot}
               dimmed={split && focusedPane !== "primary"}
@@ -656,6 +725,7 @@ export function TerminalPanel({
               <TerminalPane
                 key={splitId}
                 sessionId={splitId}
+                restore={splitTab?.restore}
                 theme={theme}
                 workspaceRoot={workspaceRoot}
                 dimmed={focusedPane !== "split"}

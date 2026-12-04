@@ -6,9 +6,10 @@
 // workbench drawer and Focus's dock are never mounted at the same time, so
 // component state would lose the tab list on every trip between them.
 //
-// Not persisted. A shell's identity is its live process; remembering tab titles
-// across a restart would promise sessions that no longer exist.
+// Live tabs are in memory. An authenticated resume record can recreate a tab
+// with its original ID and saved program session.
 
+import type { ProgramStatus } from "./terminalProgramStatus";
 import { invoke } from "@tauri-apps/api/core";
 
 /** What an idle tab calls itself. Tabs aren't numbered: a number is a label
@@ -20,6 +21,8 @@ export type TerminalTab = {
   id: string;
   /** `IDLE_TERMINAL_TITLE`, or the foreground process Rust last reported. */
   title: string;
+  programStatuses?: readonly ProgramStatus[];
+  restore?: true;
 };
 
 export type TerminalsState = {
@@ -81,6 +84,21 @@ export function renameTerminal(id: string, title: string) {
   });
 }
 
+export function updateTerminalProgramStatuses(
+  id: string,
+  update: (records: readonly ProgramStatus[]) => readonly ProgramStatus[],
+) {
+  const tab = state.tabs.find((item) => item.id === id);
+  if (!tab) return;
+  const previous = tab.programStatuses ?? [];
+  const programStatuses = update(previous);
+  if (programStatuses === previous) return;
+  set({
+    ...state,
+    tabs: state.tabs.map((item) => item === tab ? { ...tab, programStatuses } : item),
+  });
+}
+
 /** The first tab, minted on demand — opening the terminal shouldn't need a
  *  separate "create one" step. Returns the id the primary pane should show. */
 export function ensureTerminal(): string {
@@ -102,6 +120,34 @@ export function addTerminal(): string {
   const tab = mint();
   set({ ...state, tabs: [...state.tabs, tab], activeId: tab.id });
   return tab.id;
+}
+
+const AUTO_RESTORE_KEY = "klide.terminal.autoRestoreVibe";
+
+export function autoRestoreVibeEnabled(): boolean {
+  return localStorage.getItem(AUTO_RESTORE_KEY) === "true";
+}
+
+export function setAutoRestoreVibe(enabled: boolean) {
+  localStorage.setItem(AUTO_RESTORE_KEY, String(enabled));
+}
+
+export function restoreInitialTerminals(ids: readonly string[]) {
+  if (state.tabs.length || !ids.length) return;
+  set({
+    tabs: ids.map((id) => ({ id, title: "Vibe", restore: true })),
+    activeId: ids[0],
+    splitId: null,
+  });
+}
+
+export function restoreTerminal(id: string) {
+  if (state.tabs.some((tab) => tab.id === id)) {
+    selectTerminal(id);
+    return;
+  }
+  const tab: TerminalTab = { id, title: "Vibe", restore: true };
+  set({ ...state, tabs: [...state.tabs, tab], activeId: id });
 }
 
 export function selectTerminal(id: string) {

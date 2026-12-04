@@ -21,6 +21,8 @@ const {
   IDLE_TERMINAL_TITLE,
   renameTerminal,
   resetTerminalsForTest,
+  restoreInitialTerminals,
+  restoreTerminal,
   selectTerminal,
   terminalExited,
   toggleSplitTerminal,
@@ -52,6 +54,21 @@ describe("terminal tabs", () => {
     expect(getTerminals().tabs.map((t) => t.id)).toEqual([first]);
     expect(getTerminals().activeId).toBe(first);
     expect(invoked).toEqual([{ cmd: "pty_close", args: { id: second } }]);
+  });
+});
+
+describe("terminal restore", () => {
+  it("recreates saved tab IDs and selects the most recent session", () => {
+    restoreInitialTerminals(["term-recent", "term-earlier"]);
+    expect(ensureTerminal()).toBe("term-recent");
+    expect(getTerminals().tabs).toEqual([
+      { id: "term-recent", title: "Vibe", restore: true },
+      { id: "term-earlier", title: "Vibe", restore: true },
+    ]);
+    restoreInitialTerminals(["term-new"]);
+    restoreTerminal("term-earlier");
+    expect(getTerminals().activeId).toBe("term-earlier");
+    expect(getTerminals().tabs).toHaveLength(2);
   });
 });
 

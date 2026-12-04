@@ -81,6 +81,7 @@ mod pty_wire;
 pub mod pty_daemon;
 mod pty_host;
 mod pty_spawn;
+mod terminal_resume;
 mod search;
 mod secrets;
 mod klide_skill;
@@ -1318,6 +1319,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             visual_export::save_visual_png,
             pty_spawn,
+            pty::pty_restore,
+            pty::pty_resume_list,
+            pty::pty_resume_report,
             pty_resize,
             pty_write,
             pty_close,
@@ -1741,7 +1745,6 @@ mod blocking_door_tests {
         "pty_spawn",
         "pty_resize",
         "pty_write",
-        "pty_close",
         "delegate_pty_spawn",
         "delegate_pty_write",
         "delegate_pty_live_sessions",
