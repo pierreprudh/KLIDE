@@ -106,3 +106,17 @@ const CommandPaletteImpl = lazy(() => import("./CommandPalette").then((m) => ({ 
 export function CommandPalette(props: ComponentProps<typeof CommandPaletteImpl>) {
   return <Suspense fallback={null}><CommandPaletteImpl {...props} /></Suspense>;
 }
+
+// The chat surface. `AiPanel.tsx` is the largest single module in the entry
+// chunk (110 kB minified) and it carries the whole `ai/` subtree with it —
+// the message renderer, the markdown renderer, the model pickers, the run
+// controller, the Kit system prompt — about 290 kB that every launch
+// downloaded and parsed before the Welcome screen painted, on a screen that
+// has no conversation on it. Deferring it puts the shell (rail, Welcome,
+// layout) on the first-paint path and fetches the panel when a surface first
+// renders one. `App.tsx` renders it exactly as before, props untouched.
+const AiPanelImpl = lazy(() => import("./AiPanel").then((m) => ({ default: m.AiPanel })));
+
+export function AiPanel(props: ComponentProps<typeof AiPanelImpl>) {
+  return <Suspense fallback={null}><AiPanelImpl {...props} /></Suspense>;
+}
