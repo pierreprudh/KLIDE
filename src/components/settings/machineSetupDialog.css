@@ -49,7 +49,7 @@
   color: var(--fg-subtle);
 }
 .klide-machine-setup-footer { flex-shrink: 0; align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--border); }
-.klide-machine-setup-footer > .klide-button { flex-shrink: 0; }
+.klide-machine-setup-footer > .klide-button { flex-shrink: 0; height: 32px; }
 .klide-add-machine-dialog .klide-machine-steps { flex-shrink: 0; margin: 0; }
 .klide-add-machine-dialog .klide-machine-setup-copy { display: grid; flex-shrink: 0; gap: 10px; }
 .klide-add-machine-dialog .klide-machine-setup :is(h3, p) { margin: 0; overflow-wrap: anywhere; }

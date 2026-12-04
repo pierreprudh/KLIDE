@@ -5134,17 +5134,24 @@ button:focus-visible .menu-leadout {
   overflow-y: auto;
   /* Scroll under the section eyebrow without clipping a row's fill. */
   padding-bottom: 4px;
-  /* The list dissolves into the foot rather than being cut by it — only while
-     there is more below (WorkspaceRail sets the attribute), so the end of the
-     list still reads whole. */
+}
+
+.klide-focus-rail-body,
+.klide-machine-setup-scroll {
+  /* Fade the bottom edge while more content remains below it. */
   --rail-fade: 0px;
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--rail-fade)), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - var(--rail-fade)), transparent);
   transition: --rail-fade var(--motion-med) var(--ease-out);
 }
 
-.klide-focus-rail-body[data-more-below] {
+.klide-focus-rail-body[data-more-below],
+.klide-machine-setup-scroll[data-more-below] {
   --rail-fade: 40px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .klide-machine-setup-scroll { transition: none; }
 }
 
 /* The app-wide bar is 10px with a fairly dark thumb that appears on any hover
