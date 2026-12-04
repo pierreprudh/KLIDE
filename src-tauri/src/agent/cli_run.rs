@@ -250,7 +250,7 @@ fn refusal(event: &AgentEvent) -> Option<crate::pty_wire::ChatControl> {
         AgentEvent::PermissionRequested { .. } => Some(ChatControl::Permission {
             decision: serde_json::json!({ "behavior": "deny", "note": "Refused: klide run has nobody to approve this." }),
         }),
-        AgentEvent::DiffProposed { .. } => Some(ChatControl::Diff {
+        AgentEvent::DiffProposed { auto_applied: false, .. } => Some(ChatControl::Diff {
             decision: serde_json::json!({ "behavior": "deny", "note": "Refused: klide run is read-only without --work." }),
         }),
         AgentEvent::AdvisorRequested { .. } => Some(ChatControl::Question {

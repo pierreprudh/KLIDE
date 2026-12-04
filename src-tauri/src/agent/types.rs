@@ -870,6 +870,11 @@ pub enum AgentEvent {
     DiffProposed {
         run_id: String,
         proposal: DiffProposal,
+        /// The edit applies by policy without pausing; the `DiffResolved`
+        /// follows at once. Absent (false) on a card that waits for a person,
+        /// which is the only kind that asks for attention.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        auto_applied: bool,
         ts: i64,
     },
     DiffResolved {

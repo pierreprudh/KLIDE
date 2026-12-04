@@ -2435,6 +2435,12 @@ pub(super) fn parse_diff_decision(raw: &str) -> (String, Option<String>, bool) {
     (raw.to_string(), None, false)
 }
 
+/// Who answered a diff card, when the decision says (`via`).
+fn diff_decision_via(raw: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(raw).ok()?
+        .get("via")?.as_str().map(str::to_string)
+}
+
 pub(super) async fn process_write_tool<E>(
     ctx: &ToolCtx<'_>,
     call: &NormalizedToolCall,
@@ -2483,6 +2489,7 @@ Do not propose it again — take a different approach or ask the user what they'
             emit(AgentEvent::DiffProposed {
                 run_id: ctx.id.to_string(),
                 proposal: proposal.clone(),
+                auto_applied: true,
                 ts: now_ms(),
             })?;
             "apply".to_string()
@@ -2494,6 +2501,7 @@ Do not propose it again — take a different approach or ask the user what they'
                 AgentEvent::DiffProposed {
                     run_id: ctx.id.to_string(),
                     proposal: proposal.clone(),
+                    auto_applied: false,
                     ts: now_ms(),
                 },
                 "reject",
@@ -2526,7 +2534,8 @@ Do not propose it again — take a different approach or ask the user what they'
     }
     // Nobody looked at an auto-applied edit; say so, so a reader (the result
     // card) can tell what the operator already reviewed from what it hasn't.
-    if auto_applied {
+    // A card the rung answered mid-pause (`apply_edit_policy`) says so too.
+    if auto_applied || diff_decision_via(&decision).as_deref() == Some("auto") {
         decision_obj["via"] = serde_json::json!("auto");
     }
     emit(AgentEvent::DiffResolved {

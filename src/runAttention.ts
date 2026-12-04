@@ -16,7 +16,7 @@ import { useSyncExternalStore } from "react";
 import { listen } from "./tauriEvents";
 import { dismissToast, notify, type ToastAction } from "./toast";
 import { canOpenConversation, openConversation } from "./conversationNavigation";
-import { getAgentRunStatus, readAgentRunEvents, resolvePermission } from "./agent/client";
+import { getAgentRunStatus, notifyMac, readAgentRunEvents, resolvePermission } from "./agent/client";
 import { pendingGatesFromEvents } from "./agent/pendingGates";
 import type { AgentEvent } from "./agent/types";
 import { getRunningConversationIds, subscribeRunningConversations, subscribeRunOutcomes } from "./runningConversations";
@@ -25,7 +25,7 @@ import { errMessage } from "./errors";
 import { playSound } from "./sound";
 
 export type RunAttention =
-  | { runId: string; parentId?: string; state: "asking"; kind: "permission" | "question"; requestId: string; summary: string; externalPaths?: string[] }
+  | { runId: string; parentId?: string; state: "asking"; kind: "permission" | "question" | "diff"; requestId: string; summary: string; externalPaths?: string[] }
   | { runId: string; parentId?: string; state: "clear" };
 
 /** conversation id → the things it waits on (its own run, or a worker's). */
@@ -39,6 +39,9 @@ const listeners = new Set<() => void>();
 const onScreen = new Map<string, number>();
 /** run id → the toast still up for its question. */
 const toastFor = new Map<string, number>();
+/** run id → the request a macOS notification already went out for. One per
+ *  asking edge: a replayed or repeated event for the same request is quiet. */
+const notifiedFor = new Map<string, string>();
 /** Conversations whose run ended while nobody was looking — until opened. */
 let finishedUnseen: ReadonlySet<string> = new Set();
 
@@ -143,15 +146,21 @@ export function applyRunAttention(attention: RunAttention): void {
     const id = toastFor.get(runId);
     if (id !== undefined) dismissToast(id);
     toastFor.delete(runId);
+    notifiedFor.delete(runId);
     return;
   }
   const summary = attention.summary?.replace(/\s+/g, " ").trim();
   if (summary) askedFor.set(conversationId, attention.kind === "question" ? `Asks: ${summary}` : summary);
   markNeedsYou(conversationId, runId, true);
-  if (isOnScreen(conversationId) || toastFor.has(runId)) return;
-  playSound("attention");
   const convo = getKlideConvos().find((c) => c.id === conversationId);
   const title = convo?.title?.trim() || "A conversation";
+  // Klide is not the window you are in: say so where you are, once per ask.
+  if (!windowFocused() && notifiedFor.get(runId) !== attention.requestId) {
+    notifiedFor.set(runId, attention.requestId);
+    void notifyMac({ title: `${title} needs you`, body: macReason(attention.kind, summary) }).catch(() => {});
+  }
+  if (isOnScreen(conversationId) || toastFor.has(runId)) return;
+  playSound("attention");
   const open: ToastAction | undefined = canOpenConversation()
     ? { label: "Open", run: () => openConversation(conversationId) }
     : undefined;
@@ -166,13 +175,16 @@ export function applyRunAttention(attention: RunAttention): void {
       ? `Outside its working folder: ${title} needs approval — Open to review ${attention.externalPaths!.join(", ")}`
       : attention.kind === "permission"
       ? `${title} needs your approval — ${attention.summary}`
+      : attention.kind === "diff"
+      ? `${title} has an edit to review — ${attention.summary}`
       : `${title} asks — ${attention.summary}`,
     {
       tone: "warn",
       provider: convo?.provider ?? undefined,
       duration: 0,
-      // A question is answered in its card (it may want words); a
-      // permission is a yes or a no, so it can be given from here.
+      // A question is answered in its card (it may want words), an edit is
+      // reviewed in its diff; a permission is a yes or a no, so it can be
+      // given from here.
       actions: attention.kind === "permission" && !outside
         ? [
             { label: "Deny", run: () => answer({ behavior: "deny" }) },
@@ -184,16 +196,30 @@ export function applyRunAttention(attention: RunAttention): void {
   ));
 }
 
-/** What a transcript says its run is asking right now, if anything. Diffs are
- *  left out on purpose: Rust's `run:attention` doesn't carry them either. */
+/** Is the Klide window the one in front? Without a document (tests, SSR) it
+ *  counts as focused, so nothing is posted. */
+function windowFocused(): boolean {
+  return typeof document === "undefined" || (document.hasFocus() && document.visibilityState !== "hidden");
+}
+
+/** The notification's second line: what it waits on, short. */
+function macReason(kind: "permission" | "question" | "diff", summary: string | undefined): string {
+  const lead = kind === "permission" ? "Approval" : kind === "question" ? "A question" : "An edit to review";
+  const text = summary && summary.length > 120 ? `${summary.slice(0, 119)}…` : summary;
+  return text ? `${lead}: ${text}` : lead;
+}
+
+/** What a transcript says its run is asking right now, if anything — a
+ *  permission card, a question, or an edit waiting for review. */
 export function attentionFromEvents(runId: string, events: readonly AgentEvent[]): RunAttention | null {
-  const { permission, question } = pendingGatesFromEvents(events);
+  const { permission, question, diff } = pendingGatesFromEvents(events);
   if (permission) {
     const paths = (permission.input as { externalPaths?: unknown } | null)?.externalPaths;
     const externalPaths = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === "string") : [];
     return { runId, state: "asking", kind: "permission", requestId: permission.id, summary: permission.summary, externalPaths };
   }
   if (question) return { runId, state: "asking", kind: "question", requestId: question.requestId, summary: question.question };
+  if (diff) return { runId, state: "asking", kind: "diff", requestId: diff.id, summary: `${diff.isCreate ? "Create" : "Edit"} ${diff.path}` };
   return null;
 }
 
@@ -201,7 +227,10 @@ export function attentionFromEvents(runId: string, events: readonly AgentEvent[]
  *  reopened, the page reloaded) sent its `run:attention` to nobody. Ask Rust
  *  whether it is parked, and if so read what on from its transcript. */
 async function recoverRunAttention(runId: string): Promise<void> {
-  const parked = async () => (await getAgentRunStatus(runId).catch(() => null)) === "waiting_for_permission";
+  const parked = async () => {
+    const status = await getAgentRunStatus(runId).catch(() => null);
+    return status === "waiting_for_permission" || status === "waiting_for_diff";
+  };
   if (!(await parked())) return;
   const events = await readAgentRunEvents(runId).catch(() => null);
   const attention = events && attentionFromEvents(runId, events);
@@ -262,6 +291,7 @@ export function resetRunAttention(): void {
   waiting.clear();
   onScreen.clear();
   toastFor.clear();
+  notifiedFor.clear();
   finishedUnseen = new Set();
   publish();
 }

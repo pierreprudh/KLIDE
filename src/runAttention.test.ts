@@ -4,6 +4,7 @@ import type { ToastOptions } from "./toast";
 const toasts: Array<{ id: number; message: string } & ToastOptions> = [];
 const dismissed: number[] = [];
 const answers: unknown[] = [];
+const macNotes: Array<{ title: string; body: string }> = [];
 vi.mock("./toast", () => ({
   notify: (message: string, opts: ToastOptions = {}) => { toasts.push({ id: toasts.length + 1, message, ...opts }); return toasts.length; },
   dismissToast: (id: number) => { dismissed.push(id); },
@@ -12,6 +13,7 @@ vi.mock("./conversationNavigation", () => ({ canOpenConversation: () => true, op
 const rust: { status: string | null; events: unknown[] } = { status: null, events: [] };
 vi.mock("./agent/client", () => ({
   resolvePermission: async (input: unknown) => { answers.push(input); },
+  notifyMac: async (input: { title: string; body: string }) => { macNotes.push(input); },
   getAgentRunStatus: async () => rust.status,
   readAgentRunEvents: async () => rust.events,
 }));
@@ -34,7 +36,7 @@ const ask = { runId: "convo-1", state: "asking" as const, kind: "permission" as 
 
 afterEach(() => {
   vi.mocked(playSound).mockClear();
-  resetRunAttention(); toasts.length = 0; dismissed.length = 0; answers.length = 0;
+  resetRunAttention(); toasts.length = 0; dismissed.length = 0; answers.length = 0; macNotes.length = 0;
   live.clear(); rust.status = null; rust.events = [];
 });
 
@@ -205,4 +207,45 @@ it("keeps a watched conversation quiet, including completion and failure", () =>
   for (const fn of outcomeListeners) fn("convo-1", "failure");
   expect(playSound).toHaveBeenCalledExactlyOnceWith("failure");
   stop();
+});
+
+const diffAsk = { runId: "convo-1", state: "asking" as const, kind: "diff" as const, requestId: "diff_1", summary: "Edit src/session.ts" };
+
+it("an edit waiting for review toasts with Open only, never Allow or Deny", () => {
+  applyRunAttention(diffAsk);
+  expect(needsYouNow("convo-1")).toBe(true);
+  expect(toasts[0].message).toBe("Fix the login has an edit to review — Edit src/session.ts");
+  expect(toasts[0].actions).toBeUndefined();
+  expect(toasts[0].action?.label).toBe("Open");
+  applyRunAttention({ runId: "convo-1", state: "clear" });
+  expect(needsYouNow("convo-1")).toBe(false);
+});
+
+it("a run parked on a diff when the window opened is recovered", async () => {
+  live.add("convo-1");
+  rust.status = "waiting_for_diff";
+  rust.events = [{ type: "diff_proposed", runId: "convo-1", proposal: { id: "diff_9", path: "src/a.ts", isCreate: true }, ts: 1 }];
+  const stop = watchRunAttention();
+  try {
+    await vi.waitFor(() => expect(needsYouNow("convo-1")).toBe(true));
+    expect(toasts[0].message).toBe("Fix the login has an edit to review — Create src/a.ts");
+  } finally { stop(); }
+});
+
+it("posts one macOS notification per ask while Klide is not in front, none while it is", () => {
+  vi.stubGlobal("document", { hasFocus: () => false, visibilityState: "visible" });
+  try {
+    applyRunAttention(diffAsk);
+    applyRunAttention(diffAsk);
+    expect(macNotes).toEqual([{ title: "Fix the login needs you", body: "An edit to review: Edit src/session.ts" }]);
+    applyRunAttention({ runId: "convo-1", state: "clear" });
+    applyRunAttention(ask);
+    expect(macNotes[1]).toEqual({ title: "Fix the login needs you", body: "Approval: Run npm test" });
+  } finally { vi.unstubAllGlobals(); }
+  vi.stubGlobal("document", { hasFocus: () => true, visibilityState: "visible" });
+  try {
+    applyRunAttention({ runId: "convo-1", state: "clear" });
+    applyRunAttention({ ...ask, requestId: "perm_2" });
+    expect(macNotes).toHaveLength(2);
+  } finally { vi.unstubAllGlobals(); }
 });
