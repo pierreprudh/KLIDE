@@ -322,7 +322,10 @@ fn skill_install_args(package: &str) -> Vec<String> {
         "skills".into(),
         "add".into(),
         package.into(),
-        "-g".into(), // global: ~/.claude/skills
+        "-g".into(),
+        "--agent".into(),
+        "claude-code".into(),
+        "--copy".into(), // filesystem discovery expects directories
         "-y".into(), // non-interactive
     ]
 }
@@ -341,20 +344,22 @@ fn validate_skill_package(package: &str) -> Result<&str, String> {
 }
 
 /// Install a skill from a GitHub-style package spec (e.g. `anthropics/skills`,
-/// `anthropics/skills/skills/frontend-design`) into the global skills folders
+/// `anthropics/skills/skills/frontend-design`) into the global Claude Code skills folder
 /// via the `npx skills add` CLI. Returns the captured output so the UI can
 /// surface it.
 ///
-/// The spec comes from the webview, and installing puts instructions in front
-/// of every agent, so a person confirms each install in a native dialog opened
-/// here — the renderer has no way to answer it.
+/// The spec comes from the webview. A person confirms each global install in
+/// a native dialog, and cancellation returns no command result.
 #[tauri::command]
-pub(crate) async fn install_skill(app: tauri::AppHandle, package: String) -> Result<SkillCommandResult, String> {
+pub(crate) async fn install_skill(
+    app: tauri::AppHandle,
+    package: String,
+) -> Result<Option<SkillCommandResult>, String> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
     let trimmed = validate_skill_package(&package)?.to_string();
     let prompt = format!(
-        "Install the skill\n\n{trimmed}\n\ninto your global skills folder? Every agent will be able to read its instructions."
+        "Install the skill\n\n{trimmed}\n\ninto your global Claude Code skills folder?"
     );
     let dialog_app = app.clone();
     let approved = crate::blocking::run(move || {
@@ -368,7 +373,7 @@ pub(crate) async fn install_skill(app: tauri::AppHandle, package: String) -> Res
     })
     .await?;
     if !approved {
-        return Err("The skill install was not approved.".into());
+        return Ok(None);
     }
     let output = TokioCommand::new("npx")
         .args(skill_install_args(&trimmed))
@@ -377,12 +382,12 @@ pub(crate) async fn install_skill(app: tauri::AppHandle, package: String) -> Res
         .output()
         .await
         .map_err(|e| format!("Failed to run `npx skills add`: {e}"))?;
-    Ok(SkillCommandResult {
+    Ok(Some(SkillCommandResult {
         ok: output.status.success(),
         exit_code: output.status.code(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-    })
+    }))
 }
 
 /// A skill folder name must be a single plain path component — no separators,

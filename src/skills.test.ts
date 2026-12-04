@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { enabledFirst, enabledRunSkills, enabledSkillsPrompt, enabledSkillsPromptParts, mergeFilesystemSkills, skillFolderOf } from "./skills";
+import { enabledFirst, enabledRunSkills, enabledSkillsPrompt, enabledSkillsPromptParts, mergeFilesystemSkills, normalizeSkillPackage, skillFolderOf } from "./skills";
 
 describe("enabledFirst", () => {
   it("moves the enabled skills ahead and keeps each side's own order", () => {
@@ -96,5 +96,27 @@ describe("mergeFilesystemSkills", () => {
     const on = { ...fs("deploy", true), optInKey: "/p/.klide/skills/deploy/SKILL.md#aaa" };
     const edited = { ...fs("deploy", false), optInKey: "/p/.klide/skills/deploy/SKILL.md#bbb" };
     expect(mergeFilesystemSkills([on], [edited])[0].enabled).toBe(false);
+  });
+});
+
+describe("normalizeSkillPackage", () => {
+  it.each([
+    ["  owner/repo  ", "owner/repo"],
+    ["owner/repo/skills/my_skill", "owner/repo/skills/my_skill"],
+    ["https://github.com/owner/repo/", "https://github.com/owner/repo"],
+    ["https://github.com/owner/repo/tree/v2/skills/example/", "https://github.com/owner/repo/tree/v2/skills/example"],
+    ["https://github.com/owner/repo/blob/v2/skills/example/SKILL.md?plain=1#L3", "https://github.com/owner/repo/tree/v2/skills/example"],
+    ["https://github.com/owner/repo/blob/v2/SKILL.md", "https://github.com/owner/repo/tree/v2"],
+  ])("converts %s to a CLI source", (input, expected) => {
+    expect(normalizeSkillPackage(input)).toBe(expected);
+  });
+
+  it.each([
+    "../repo", "./repo", "--owner/repo", "owner/repo\nother",
+    "https://github.com.example.com/owner/repo",
+    "https://github.com/owner/repo/blob/main/README.md",
+    "https://github.com/owner/repo/issues/1",
+  ])("rejects %s", (input) => {
+    expect(normalizeSkillPackage(input)).toBeNull();
   });
 });
