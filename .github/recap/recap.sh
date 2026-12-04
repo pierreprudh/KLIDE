@@ -18,7 +18,7 @@
 # with RECAP_SEND=1 sends it (recap.yml); any other caller refreshing a recap
 # leaves the email — and the closing that waits for it — to that workflow.
 # RESEND_API_KEY + RECAP_EMAIL send it through Resend, from RECAP_FROM; with
-# either missing, one comment mentions OWNER instead. NO_EMAIL=1 on create
+# either missing nothing is sent — the recap lives in Klide's Night shift tab. NO_EMAIL=1 on create
 # opens a recap that never emails. Neither the key nor the address is printed.
 #
 # Everything from GitHub
@@ -115,8 +115,9 @@ mark_emailed() {
 }
 
 # Send the one email for a recap (issue JSON + {job, createdAt, prs}), then
-# label it. Without Resend's secrets, one comment that mentions the owner
-# stands in for it. Returns 1, unlabelled, when nothing went out.
+# label it. Without Resend's secrets nothing is sent (the recap shows in
+# Klide only) and it is labelled all the same. Returns 1, unlabelled, when a
+# send was attempted and failed.
 send_email() {
   local issue="$1" recap="$2" n msg dir code
   n=$(jq -r .number <<<"$issue")
@@ -138,10 +139,7 @@ send_email() {
     fi
     echo "recap #$n emailed" >&2
   else
-    [ -n "$OWNER" ] || { echo "::error::recap #$n: no Resend secrets and no OWNER to mention" >&2; rm -rf "$dir"; return 1; }
-    jq -n -c --arg owner "$OWNER" --argjson recap "$recap" '{body: "@\($owner) the recap for \($recap.job) is ready."}' \
-      | gh api -X POST "repos/$REPO/issues/$n/comments" --input - >/dev/null || { rm -rf "$dir"; return 1; }
-    echo "recap #$n: no Resend secrets; mentioned @$OWNER instead" >&2
+    echo "recap #$n: no Resend secrets; no email, the recap is in Klide" >&2
   fi
   rm -rf "$dir"
   mark_emailed "$n"

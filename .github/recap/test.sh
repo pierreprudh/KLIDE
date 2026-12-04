@@ -274,16 +274,16 @@ check "send: the log never shows the key or the address" '! grep -q "re_secret_k
 RECAP_SEND=1 bash "$LIB/recap.sh" refresh 900 2>/dev/null
 check "send: label present → never again" '[ ! -s "$F/writes.log" ]'
 
-# Without Resend's secrets: one comment that mentions the owner, then the label.
+# Without Resend's secrets: no email and no comment (Klide only), but the label.
 jq -n '{number: 902, title: "Recap: Small", state: "open", created_at: "2026-12-04T04:00:00Z", user: {login: "klide-bot[bot]"},
   labels: [{name: "klide-recap"}], body: "Job: Small\nPRs: #711\n"}' >"$F/issue-902.json"
 : >"$F/writes.log"
 RECAP_SEND=1 RESEND_API_KEY='' bash "$LIB/recap.sh" refresh 902 2>/dev/null
-check "fallback: one comment mentions the owner, then the label" \
-  'grep -q "^COMMENT 902 {\"body\":\"@pierre the recap for Small is ready.\"}" "$F/writes.log" && grep -q "^ADDLABEL 902" "$F/writes.log" && ! grep -q "^RESEND" "$F/writes.log"'
+check "no secrets: nothing sent, no comment, still labelled" \
+  '! grep -q "^COMMENT" "$F/writes.log" && grep -q "^ADDLABEL 902" "$F/writes.log" && ! grep -q "^RESEND" "$F/writes.log"'
 : >"$F/writes.log"
 RECAP_SEND=1 RESEND_API_KEY='' bash "$LIB/recap.sh" refresh 902 2>/dev/null
-check "fallback: only once" '! grep -q "^COMMENT" "$F/writes.log"'
+check "no secrets: nothing on a later refresh" '! grep -q "^COMMENT\|^ADDLABEL" "$F/writes.log"'
 
 for n in 711 712 713; do jq '.state = "MERGED"' "$F/pr-$n.json" >"$F/tmp" && mv "$F/tmp" "$F/pr-$n.json"; done
 jq '.state = "CLOSED"' "$F/pr-712.json" >"$F/tmp" && mv "$F/tmp" "$F/pr-712.json"
