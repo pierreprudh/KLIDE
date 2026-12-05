@@ -125,7 +125,7 @@ impl Delegate for ClaudeCode {
         format!(" --model {}", shell_quote(&crate::harness_source::model_value(model).unwrap_or_else(|_| model.into())))
     }
 
-    fn effort_arg(&self, level: &str) -> Option<String> {
+    fn effort_arg(&self, level: &str, _resuming: bool) -> Option<String> {
         supported_effort(level).map(|level| format!(" --effort {}", shell_quote(level)))
     }
 

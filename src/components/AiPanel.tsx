@@ -62,6 +62,7 @@ import { eyesSettingOf, photoGate as photoGateOf, type Eyes } from "./ai/sight";
 import {
   reflectionBarLevel,
   reflectionCaption,
+  vibeThinkingLabel,
   reflectionLevelWithin,
   sortReflectionLevels,
   storedReflectionLevel,
@@ -148,7 +149,7 @@ import { ConnectorsMenu } from "./lazySurfaces";
 import { formatClock, formatDayStamp } from "../time";
 import { stampBefore } from "./ai/turnStamps";
 import { WorkingRow } from "./ai/WorkingRow";
-import { AttachIcon, CloseIcon, CompactIcon, CopyIcon, ExpandIcon, MemoryIcon, MissionWorkflowIcon, SparkleIcon } from "../icons";
+import { AttachIcon, CloseIcon, CompactIcon, CopyIcon, ExpandIcon, MemoryIcon, MissionWorkflowIcon, SparkleIcon, VibeThinkingIcon } from "../icons";
 import { FileTypeIcon } from "./fileMarks";
 import { DelegateLoginModal, DelegateTerminalSurface, DesignMode, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
 import { promoteDesignOpener, registerDesignOpener } from "../designNavigation";
@@ -694,6 +695,7 @@ type ModelInspection = {
    *  own manifest for a Codex run, so the sets differ per model. Empty means
    *  no dial, which is what `supportsReflection` now says. */
   reflectionLevels: string[];
+  defaultReasoningLevel?: string;
   supportsReflection: boolean;
   supportsVision: boolean;
   /** The trained window, or `null` when nobody published one — the gauge
@@ -721,6 +723,7 @@ async function inspectModelForRun(
     return {
       supportsTools: caps.supportsTools,
       reflectionLevels,
+      defaultReasoningLevel: caps.defaultReasoningLevel,
       supportsReflection: reflectionLevels.length > 0,
       supportsVision: caps.supportsVision,
       contextLimit: caps.contextWindow !== null && caps.contextWindow > 0 ? caps.contextWindow : null,
@@ -1285,6 +1288,7 @@ export function AiPanel({
   // else: a Codex model publishes its own set (no `minimal`, sometimes a `max`
   // and an `ultra`), and a level outside it is one the CLI rejects.
   const [modelReflectionLevels, setModelReflectionLevels] = useState<string[]>([]);
+  const [modelDefaultReasoningLevel, setModelDefaultReasoningLevel] = useState<string>();
   const [modelSupportsVision, setModelSupportsVision] = useState(false);
   // A saved transcript is view-only until the user sends again. In particular,
   // don't let Ollama's reflection probe or historical token-count pass load a
@@ -2288,16 +2292,24 @@ export function AiPanel({
   const reflectionLevel = modelSupportsReflection
     ? reflectionLevelWithin(panelReflectionLevel, modelReflectionLevels)
     : undefined;
+  const vibeThinking = provider === "vibe";
+  const defaultReflection: ReflectionOption = {
+    value: undefined,
+    label: vibeThinking ? vibeThinkingLabel(undefined) : "Provider default",
+    level: 0,
+    desc: "Let the provider use its default effort",
+  };
   const reflectionOptions: ReflectionOption[] = [
-    { value: undefined, label: "Provider default", level: 0, desc: "Let the provider use its default effort" },
+    ...(vibeThinking ? [] : [defaultReflection]),
     ...modelReflectionLevels.map((level) => ({
       value: level,
-      label: level,
+      label: vibeThinking ? vibeThinkingLabel(level) : level,
       level: reflectionBarLevel(level, modelReflectionLevels),
       desc: reflectionCaption(level),
     })),
   ];
-  const activeReflection = reflectionOptions.find((o) => o.value === reflectionLevel) ?? reflectionOptions[0];
+  const displayedReflectionLevel = reflectionLevel ?? (vibeThinking ? modelDefaultReasoningLevel : undefined);
+  const activeReflection = reflectionOptions.find((o) => o.value === displayedReflectionLevel) ?? defaultReflection;
   function selectReflectionLevel(level: string | undefined) {
     if (!modelSupportsReflection) return;
     setPanelReflectionLevel(level);
@@ -3395,6 +3407,7 @@ This user request requires workspace inspection. Before answering, you MUST call
     setModelSupportsTools(inspection.supportsTools);
     setModelSupportsReflection(inspection.supportsReflection);
     setModelReflectionLevels(inspection.reflectionLevels);
+    setModelDefaultReasoningLevel(inspection.defaultReasoningLevel);
     setModelSupportsVision(inspection.supportsVision);
     setContextLimit(inspection.contextLimit);
     setMaxOutputTokens(inspection.maxOutputTokens ?? null);
@@ -3954,7 +3967,7 @@ This user request requires workspace inspection. Before answering, you MUST call
     // Staged photos/documents ride ahead of @-mention file attachments.
     const attachments = [...stagedFiles, ...collected];
     const activeProjectContext = lensItemsForPrompt(projectContext, effectiveText, contextMode);
-    controller.send({ clientId: genId(), text: effectiveText, mode, provider, model: subagentModel ?? model, modelSupportsTools: supportsToolsForTurn, modelSupportsReflection: supportsReflectionForTurn, reflectionLevel: supportsReflectionForTurn ? panelReflectionLevel : undefined, attachments, subagent: directive?.subagent.id, goal: goal && !directive ? { objective: goal.objective } : undefined, projectContext: activeProjectContext.length > 0 ? { mode: contextMode, items: activeProjectContext } : undefined });
+    controller.send({ clientId: genId(), text: effectiveText, mode, provider, model: subagentModel ?? model, modelSupportsTools: supportsToolsForTurn, modelSupportsReflection: supportsReflectionForTurn, reflectionLevel: subagentModel ? undefined : reflectionLevelWithin(panelReflectionLevel, modelInspection.reflectionLevels), attachments, subagent: directive?.subagent.id, goal: goal && !directive ? { objective: goal.objective } : undefined, projectContext: activeProjectContext.length > 0 ? { mode: contextMode, items: activeProjectContext } : undefined });
     // A subagent named *inside* a larger message (not a leading directive) runs
     // in the background, concurrent with the main answer above.
     if (!directive && !sideQuestionParent) {
@@ -4080,7 +4093,7 @@ This user request requires workspace inspection. Before answering, you MUST call
       model,
       modelSupportsTools: modelInspection.supportsTools,
       modelSupportsReflection: modelInspection.supportsReflection,
-      reflectionLevel: modelInspection.supportsReflection ? panelReflectionLevel : undefined,
+      reflectionLevel: reflectionLevelWithin(panelReflectionLevel, modelInspection.reflectionLevels),
       attachments: [],
     });
   }
@@ -4103,7 +4116,7 @@ This user request requires workspace inspection. Before answering, you MUST call
       model,
       modelSupportsTools: modelInspection.supportsTools,
       modelSupportsReflection: modelInspection.supportsReflection,
-      reflectionLevel: modelInspection.supportsReflection ? panelReflectionLevel : undefined,
+      reflectionLevel: reflectionLevelWithin(panelReflectionLevel, modelInspection.reflectionLevels),
       attachments: [],
     });
   }
@@ -5645,7 +5658,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                   onChange={changeModel}
                 />
               )}
-              {(
+              {(!vibeThinking || modelReflectionLevels.length > 1) && (
                 <div style={{ position: "relative", flexShrink: 0 }}>
                   <button
                     ref={reflectionTriggerRef}
@@ -5658,15 +5671,17 @@ This user request requires workspace inspection. Before answering, you MUST call
                     }}
                     aria-haspopup="menu"
                     aria-expanded={reflectionOpen}
-                    aria-label={`Reflection: ${activeReflection.label}`}
-                    title={modelSupportsReflection ? "Choose reflection level for this model" : "This model doesn't support reasoning effort"}
+                    aria-label={`${vibeThinking ? "Thinking" : "Reflection"}: ${activeReflection.label}`}
+                    title={vibeThinking ? `Thinking: ${activeReflection.label}` : modelSupportsReflection ? "Choose reflection level for this model" : "This model doesn't support reasoning effort"}
                     style={{
 	                      display: "flex",
 	                      alignItems: "center",
 	                      justifyContent: "center",
 	                      height: 24,
-	                      width: width < 360 ? 28 : 32,
-	                      padding: 0,
+	                      width: vibeThinking ? "auto" : width < 360 ? 28 : 32,
+	                      padding: vibeThinking ? "0 6px" : 0,
+                      gap: vibeThinking ? 4 : 0,
+                      whiteSpace: "nowrap",
 	                      borderRadius: 999,
 	                      border: "1px solid transparent",
 	                      background: reflectionOpen ? "var(--bg-hover)" : "transparent",
@@ -5681,12 +5696,20 @@ This user request requires workspace inspection. Before answering, you MUST call
                     onMouseEnter={(e) => { if (!streaming && modelSupportsReflection) e.currentTarget.style.color = "var(--fg-strong)"; }}
                     onMouseLeave={(e) => { e.currentTarget.style.color = !modelSupportsReflection ? "var(--fg-dim)" : reflectionOpen ? "var(--fg-strong)" : "var(--fg-subtle)"; }}
                   >
-	                    <span style={{ opacity: modelSupportsReflection ? 1 : 0.4, display: "inline-flex" }}><ReflectionBars level={activeReflection.level} /></span>
+	                    <span style={{ opacity: modelSupportsReflection ? 1 : 0.4, display: "inline-flex" }}>{vibeThinking ? <VibeThinkingIcon size={16} /> : <ReflectionBars level={activeReflection.level} />}</span>
+                    {vibeThinking && (
+                      <>
+                        <span>{activeReflection.label}</span>
+                        <svg width="8" height="8" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="m4 6 4 4 4-4" />
+                        </svg>
+                      </>
+                    )}
 	                  </button>
                   {reflectionOpen && reflectionMenuPos && createPortal(
-	                    <div ref={reflectionMenuRef} role="menu" aria-label="Reflection level" className="popover-enter" style={{ position: "fixed", left: reflectionMenuPos.left, bottom: reflectionMenuPos.bottom, width: 166, padding: 4, borderRadius: "var(--radius-md)", border: "1px solid var(--border-strong)", background: "var(--bg-elevated)", boxShadow: "0 10px 26px rgba(38, 38, 32, 0.14)", zIndex: Z.popover + 5 }}>
+	                    <div ref={reflectionMenuRef} role="menu" aria-label={vibeThinking ? "Thinking" : "Reflection level"} className={vibeThinking ? "popover-enter klide-vibe-thinking-menu" : "popover-enter"} style={{ position: "fixed", left: reflectionMenuPos.left, bottom: reflectionMenuPos.bottom, width: 166, padding: 4, borderRadius: "var(--radius-md)", border: "1px solid var(--border-strong)", background: "var(--bg-elevated)", boxShadow: "0 10px 26px rgba(38, 38, 32, 0.14)", zIndex: Z.popover + 5 }}>
                       {reflectionOptions.map((option) => {
-                        const active = option.value === reflectionLevel;
+                        const active = option.value === displayedReflectionLevel;
                         return (
                           <button
                             key={option.value ?? "auto"}
@@ -5697,15 +5720,15 @@ This user request requires workspace inspection. Before answering, you MUST call
 		                            style={{ width: "100%", minHeight: 30, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "4px 7px", border: "none", borderRadius: "var(--radius-sm)", background: active ? "var(--bg-hover)" : "transparent", color: active ? "var(--fg-strong)" : "var(--fg-subtle)", font: "inherit", textAlign: "left", cursor: "pointer" }}
 		                          >
 		                            <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-	                              <ReflectionBars level={option.level} size="menu" />
+	                              {!vibeThinking && <ReflectionBars level={option.level} size="menu" />}
 	                              <span style={{ display: "grid", gap: 1, minWidth: 0 }}>
-	                              <span style={{ fontSize: 12, fontWeight: 500 }}>{option.label}</span>
+	                              <span style={{ fontSize: 12, fontWeight: vibeThinking && active ? 600 : 500 }}>{option.label}</span>
 	                              {option.value === undefined && (
 	                                <span style={{ fontSize: 10.5, color: "var(--fg-dim)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{option.desc}</span>
 	                              )}
 	                              </span>
 	                            </span>
-                            {active && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}><path d="M20 6 9 17l-5-5" /></svg>}
+                            {vibeThinking ? <span className="klide-vibe-thinking-radio" aria-hidden="true" /> : active && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}><path d="M20 6 9 17l-5-5" /></svg>}
                           </button>
                         );
                       })}

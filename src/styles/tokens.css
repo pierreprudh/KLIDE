@@ -10809,6 +10809,26 @@ input.klide-rail-search:focus-visible {
   }
 }
 
+.klide-vibe-thinking-menu {
+  --inline-menu-active-weight: 600;
+}
+
+.klide-vibe-thinking-radio,
+.klide-vibe-thinking-menu [role="option"] > div:first-child::after {
+  content: "";
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+}
+
+.klide-vibe-thinking-menu [aria-checked="true"] .klide-vibe-thinking-radio,
+.klide-vibe-thinking-menu [aria-selected="true"] > div:first-child::after {
+  border: 4px solid var(--accent);
+}
+
 /* "Where it runs" — Focus's InlineMenu over the composer's top-left corner
    (components/WhereItRuns.tsx). No container: the trigger alone, at the
    branch tab's 15px corner inset. */

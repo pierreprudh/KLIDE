@@ -74,6 +74,7 @@ export type ModelCapabilities = {
   supportsTools: boolean;
   supportsVision: boolean;
   reasoningLevels: string[];
+  defaultReasoningLevel?: string;
   priceClass: ModelPriceClass;
   maker: ModelMaker | null;
 };

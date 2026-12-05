@@ -90,6 +90,9 @@ pub struct ModelCapabilities {
     pub supports_vision: bool,
     /// The reasoning efforts the pair accepts, weakest first. Empty = no dial.
     pub reasoning_levels: Vec<String>,
+    /// The catalog's initial thinking level when the CLI exposes one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_reasoning_level: Option<String>,
     pub price_class: PriceClass,
     pub maker: Option<Maker>,
 }
@@ -746,6 +749,7 @@ async fn resolve_uncached(
                 supports_chat: true,
                 supports_vision: false,
                 reasoning_levels: Vec::new(),
+                default_reasoning_level: None,
                 price_class,
                 maker: None,
             },
@@ -776,6 +780,8 @@ async fn resolve_uncached(
         .or(names.window);
         let reasoning_levels = if provider == "codex" {
             crate::models::codex_reasoning_levels(model).unwrap_or_default()
+        } else if provider == "vibe" {
+            crate::models::vibe_reasoning_levels(model).unwrap_or_default()
         } else if provider == "claude-code" {
             crate::delegate::CLAUDE_EFFORT_LEVELS
                 .iter()
@@ -786,6 +792,11 @@ async fn resolve_uncached(
         } else {
             Vec::new()
         };
+        let default_reasoning_level = if provider == "vibe" {
+            crate::models::vibe_default_reasoning_level(&reasoning_levels).map(str::to_owned)
+        } else {
+            None
+        };
         return Ok((
             ModelCapabilities {
                 max_output_tokens: opencode.as_ref().and_then(|facts| facts.max_output_tokens),
@@ -794,6 +805,7 @@ async fn resolve_uncached(
                 supports_chat: true,
                 supports_vision: provider == "opencode" && opencode.as_ref().and_then(|facts| facts.supports_vision).unwrap_or(names.vision),
                 reasoning_levels,
+                default_reasoning_level,
                 price_class,
                 maker: names.maker,
             },
@@ -834,6 +846,7 @@ async fn resolve_uncached(
                 supports_chat: show.chat,
                 supports_vision: show.vision,
                 reasoning_levels: wire_levels_if(reasons),
+                default_reasoning_level: None,
                 price_class,
                 maker: names.maker,
             },
@@ -896,6 +909,7 @@ async fn resolve_uncached(
             supports_chat: listing.as_ref().is_none_or(|m| m.chats()),
             supports_vision,
             reasoning_levels: api_reasoning_levels.unwrap_or_else(|| wire_levels_if(reasons)),
+            default_reasoning_level: None,
             price_class,
             maker: names.maker,
         },
@@ -1448,6 +1462,7 @@ mod tests {
             supports_chat: true,
             supports_vision: false,
             reasoning_levels: Vec::new(),
+            default_reasoning_level: None,
             price_class: PriceClass::Unknown,
             maker: None,
         };
