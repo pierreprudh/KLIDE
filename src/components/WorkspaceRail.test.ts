@@ -2,6 +2,7 @@
 // the rail was Focus's alone; both shells render it now, so a regression here
 // breaks navigation everywhere rather than in one layout.
 
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { conversationIsRestorable } from "./ai/storedConversations";
@@ -9,6 +10,7 @@ import { conversationIsRestorable } from "./ai/storedConversations";
 import {
   RAIL_MAX_WIDTH,
   RAIL_MIN_WIDTH,
+  railConversationMark,
   railDragWidth,
   railFromEdge,
   railConversationSections,
@@ -261,5 +263,31 @@ describe("rail list window", () => {
     const visible = visibleProviderConversations(conversations, false, new Set(["c12"]), 10);
     expect(visible).toHaveLength(10);
     expect(visible[visible.length - 1]?.id).toBe("c12");
+  });
+});
+
+describe("rail conversation mark", () => {
+  const OPENCODE_MARK = "opencode-logo-light.svg";
+  const drawn = (model: string | null | undefined, markBy: "agent" | "model"): string => {
+    const mark = railConversationMark({ model, provider: "opencode" }, markBy);
+    if (!mark) throw new Error("no mark");
+    return renderToStaticMarkup(mark.node);
+  };
+
+  it("keeps the agent's own mark for a thread that names no model, under its heading", () => {
+    expect(drawn("default", "model")).toContain(OPENCODE_MARK);
+    expect(drawn(undefined, "model")).toContain(OPENCODE_MARK);
+    expect(railConversationMark({ model: "default", provider: "opencode" }, "model")?.label).toBe("OpenCode");
+  });
+
+  it("still lets the maker lead under the heading when the model names one", () => {
+    const kimi = drawn("opencode-go/kimi-k3", "model");
+    expect(kimi).toContain("kimi-logo-light.svg");
+    expect(kimi).not.toContain(OPENCODE_MARK);
+    expect(railConversationMark({ model: "opencode-go/kimi-k3", provider: "opencode" }, "model")?.label).toBe("Kimi");
+  });
+
+  it("draws the same mark in both views for a thread that names no model", () => {
+    expect(drawn("default", "model")).toBe(drawn("default", "agent"));
   });
 });
