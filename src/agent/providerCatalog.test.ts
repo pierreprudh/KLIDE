@@ -35,8 +35,8 @@ describe("Provider catalog — the one TS door onto the Rust registry", () => {
   it("answers for a builtin id from its row", () => {
     expect(providerLabel("mlx")).toBe("MLX (Apple Silicon)");
     expect(providerGroup("mlx")).toBe("local");
-    expect(providerDefaultModel("ollama")).toBe("llama3.1:8b");
-    expect(providerPresets("ollama")).toEqual(["pierreprudh/klide-8b"]);
+    expect(providerDefaultModel("ollama")).toBeNull();
+    expect(providerPresets("ollama")).toEqual([]);
     expect(providerPresets("mlx")[0]).toBe(providerDefaultModel("mlx"));
     expect(providerKeyEnv("xai")).toBe("XAI_API_KEY");
     expect(providerBrand("claude-code")).toBe("claude-code");

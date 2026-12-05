@@ -3337,6 +3337,7 @@ This user request requires workspace inspection. Before answering, you MUST call
           favourites: favModelsFor(provider),
         });
         if (retired) retireModel(retired);
+        else if (provider === "ollama" && next.length === 0 && model) retireModel("");
         if (forgetsRememberedModel({ listed: names, remembered: rememberedModelForProvider(provider), delegate: isDelegateId(provider) })) {
           forgetModelForProvider(provider);
         }
@@ -3349,6 +3350,10 @@ This user request requires workspace inspection. Before answering, you MUST call
         // model pick — and the remembered value can belong to another Provider
         // (an Ollama tag under a self-hosted endpoint), which is how a Qwen
         // conversation ended up saved as an LFM one.
+        if (provider === "ollama") {
+          onAvailableModelsChange([]);
+          return;
+        }
         const fallback = offlineModelFallback(model, storedModelForProvider(provider));
         onAvailableModelsChange([fallback]);
         if (model !== fallback) retireModel(fallback);
@@ -3876,7 +3881,7 @@ This user request requires workspace inspection. Before answering, you MUST call
     const text = rawText.trim() || stagedFiles.length
       ? artifactPrompt(rawText, selectedOutput, skills)
       : rawText;
-    if (serverStarting) return;
+    if (serverStarting || (provider === "ollama" && !model)) return;
     // An attachment-only turn (no text) is valid; a bare empty turn is not.
     if (!text.trim() && stagedFiles.length === 0) return;
     // A skill lede on its own is not a turn either — the skill still needs
@@ -4224,7 +4229,7 @@ This user request requires workspace inspection. Before answering, you MUST call
   const sidePanelWorking = btwActivity?.parentId === currentId && btwActivity.active;
   const sidePanelHasHistory = (btwActivity?.parentId === currentId && btwActivity.hasContent) || conversations.some(conversation => conversation.sideQuestionOf === currentId && conversation.msgs.length > 0);
   const sideQuestionDraft = !sideQuestionParent && sideQuestionDirective(input) !== null;
-  const canSend = sideQuestionDraft || ((!!(skillToken ? draftBody.trim() : input.trim()) || (canAttachFiles && pendingAttachments.length > 0)) && !serverStarting && !compacting && terminalTurn !== "running");
+  const canSend = sideQuestionDraft || ((!!(skillToken ? draftBody.trim() : input.trim()) || (canAttachFiles && pendingAttachments.length > 0)) && (provider !== "ollama" || !!model) && !serverStarting && !compacting && terminalTurn !== "running");
   // Hover-revealed "Send to both" over the send button (race panels only).
   const [raceSendHover, setRaceSendHover] = useState(false);
   const acceptanceMode = modificationAcceptanceMode(

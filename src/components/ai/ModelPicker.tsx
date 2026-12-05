@@ -79,19 +79,10 @@ export function modelOptionsFor(
   availableModels: string[]
 ): string[] {
   const options = [...availableModels];
+  if (provider === "ollama") return options;
   if (model && !options.includes(model)) options.unshift(model);
-  // The registry row's presets are offered even before they're installed or
-  // listed (MLX's curated list; Klide's own Ollama fine-tune, shown as
-  // not-installed until `ollama pull`). Ollama reports installed models with
-  // an explicit tag ("name:latest") while a preset is bare, so compare
-  // tag-insensitively — otherwise a pulled preset shows twice, once installed
-  // and once as a phantom "Stored" row. (Rust's `routing::ollama_tag_matches`
-  // is the same rule.)
-  const bareTag = (m: string) =>
-    m.endsWith(":latest") ? m.slice(0, -":latest".length) : m;
-  const present = new Set(options.map(bareTag));
   for (const preset of providerPresets(provider)) {
-    if (!present.has(bareTag(preset))) options.push(preset);
+    if (!options.includes(preset)) options.push(preset);
   }
   return options;
 }

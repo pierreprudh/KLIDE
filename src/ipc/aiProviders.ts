@@ -235,12 +235,16 @@ export function readLocalSetupProgress(provider: string): Promise<LocalSetupProg
   return invoke("ai_local_setup_progress", { provider });
 }
 
-export function startLocalProvider({
+export async function startLocalProvider({
   provider,
   model,
   concurrency,
 }: StartLocalProviderInput): Promise<boolean> {
-  return invoke<boolean>("ai_local_server_start", { provider, model, concurrency });
+  const started = await invoke<boolean>("ai_local_server_start", { provider, model, concurrency });
+  if (started && provider === "ollama") {
+    window.dispatchEvent(new CustomEvent(LOCAL_MODEL_CHANGED_EVENT, { detail: { provider } }));
+  }
+  return started;
 }
 
 export async function stopLocalProvider(provider: string): Promise<void> {

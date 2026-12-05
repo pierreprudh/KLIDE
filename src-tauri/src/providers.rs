@@ -360,8 +360,8 @@ pub const PROVIDERS: &[ProviderEntry] = &[
         key: KeySource::Local,
         models: ModelsHandler::OllamaTags,
         subscription: None,
-        default_model: Some(OLLAMA_DEFAULT_MODEL),
-        presets: OLLAMA_MODEL_PRESETS,
+        default_model: None,
+        presets: NO_PRESETS,
         auto: NO_LADDER,
         brand: "ollama",
         credits: CreditsSource::None,
@@ -2473,10 +2473,6 @@ pub fn delete_keychain_secret(account: &str) -> Result<(), String> {
 // root stays thin Tauri glue and the routing is a testable plan.
 
 pub(crate) const OLLAMA_URL: &str = "http://localhost:11434";
-/// The Ollama model Klide reaches for first — the `ollama` row's
-/// `default_model`, so the renderer reads it from the catalog. Auto routing
-/// leads the local tier with it.
-pub(crate) const OLLAMA_DEFAULT_MODEL: &str = "llama3.1:8b";
 pub(crate) const MLX_DEFAULT_MODEL: &str = "mlx-community/Llama-3.1-8B-Instruct-4bit";
 pub(crate) const MLX_MODEL_PRESETS: &[&str] = &[
     MLX_DEFAULT_MODEL,
@@ -2485,12 +2481,6 @@ pub(crate) const MLX_MODEL_PRESETS: &[&str] = &[
     "mlx-community/gemma-4-E4B-it-qat-4bit",
     "mlx-community/gemma-4-12B-it-qat-4bit",
 ];
-/// Curated Ollama models offered in the picker even before they're pulled.
-/// `pierreprudh/klide-8b` is Klide's own LoRA fine-tune (trained on agent
-/// traces to run this harness's tool/edit contract). Pull it with
-/// `ollama pull pierreprudh/klide-8b` — https://ollama.com/pierreprudh/klide-8b
-pub(crate) const OLLAMA_MODEL_PRESETS: &[&str] = &["pierreprudh/klide-8b"];
-
 // Real token accounting reported by the provider (Ollama eval counts,
 // OpenAI/Anthropic usage blocks). All fields optional — adapters fill what
 // their wire format exposes; the UI falls back to estimates when absent.
@@ -3072,11 +3062,6 @@ Regenerate it with:\n  KLIDE_WRITE_MIRROR=1 cargo test provider_catalog_mirror_i
                         "{}: local row with a key",
                         entry.id
                     );
-                    assert!(
-                        entry.default_model.is_some(),
-                        "{}: local row without a default model",
-                        entry.id
-                    );
                     assert!(entry.subscription.is_none(), "{}", entry.id);
                     assert_eq!(entry.credits, CreditsSource::None, "{}", entry.id);
                 }
@@ -3115,8 +3100,8 @@ Regenerate it with:\n  KLIDE_WRITE_MIRROR=1 cargo test provider_catalog_mirror_i
         assert_eq!(xai.wire, WireName::OpenAi);
         let ollama = rows.iter().find(|r| r.id == "ollama").unwrap();
         assert_eq!(ollama.key_env, None);
-        assert_eq!(ollama.default_model, Some(OLLAMA_DEFAULT_MODEL));
-        assert_eq!(ollama.presets, OLLAMA_MODEL_PRESETS);
+        assert_eq!(ollama.default_model, None);
+        assert!(ollama.presets.is_empty());
         assert!(ollama.has_num_ctx && ollama.is_local_server);
         let cc = rows.iter().find(|r| r.id == "claude-code").unwrap();
         assert_eq!(
