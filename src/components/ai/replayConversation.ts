@@ -14,29 +14,13 @@ import { foldAgentEvents, foldedToMsgs, foldedRowToMsgs, settlesTurn } from "../
 import type { RunMessage } from "../../runs";
 import type { Conversation, Msg } from "./types";
 
-/**
- * A user-initiated Stop is not a failure, so it gets no error line — the
- * partial output is the answer.
- *
- * Exported because the live path in AiPanel makes the same judgement, and the
- * two must agree: if replay surfaced an abort that the live view swallowed, the
- * same run would read as failed after a reload and fine before it.
- */
+/** A user-initiated Stop ends the run without a failure notice. */
 export const SILENT_RUN_ERROR_CODE = "aborted";
 
 export function isSilentRunError(code: string): boolean {
   return code === SILENT_RUN_ERROR_CODE;
 }
 
-/**
- * The trailing "Run failed" line a replayed view needs to explain itself.
- *
- * A run that died (provider 500, proxy timeout, crash-loop quarantine) folds
- * to nothing — `foldEvents` renders work, and a failure produced none — so a
- * replay would end mid-thought and read as hung. This helper handles only
- * the tail; withHistoricalRunErrors keeps earlier errors at their own turn
- * boundaries instead of reporting a recovered conversation as failed.
- */
 /**
  * True when the transcript's last turn was never answered: a `user_message`
  * with no answer, `run_result` or `run_error` after it (`settlesTurn`). The
@@ -55,16 +39,19 @@ export function hasOpenTurn(events: AgentEvent[]): boolean {
   return false;
 }
 
-export function runErrorLine(events: AgentEvent[]): Msg | null {
+function runEndLine(events: AgentEvent[]): Msg | null {
   const last = events[events.length - 1];
-  if (last?.type !== "run_error" || isSilentRunError(last.error.code)) return null;
-  return runFailedMsg(last.error.message, last.error.retryable);
+  return last?.type === "run_error" ? runEndMsg(last) : null;
 }
 
-/** The Run-failed row, live or replayed. `retryable` is the harness's word
- *  that the same request may succeed again (a provider 5xx, a timeout). */
-export function runFailedMsg(message: string, retryable: boolean): Msg {
-  return { role: "system", content: `Run failed: ${message}`, runError: { message, retryable } };
+export function runEndMsg(event: Extract<AgentEvent, { type: "run_error" }>): Msg {
+  if (isSilentRunError(event.error.code)) return runStoppedMsg(event.ts);
+  const { message, retryable } = event.error;
+  return { role: "system", content: `Run failed: ${message}`, runError: { message, retryable }, ts: event.ts };
+}
+
+export function runStoppedMsg(ts: number): Msg {
+  return { role: "system", content: "Stopped", runStopped: true, ts };
 }
 
 type RunMeta = {
@@ -84,19 +71,17 @@ function extractRunMeta(events: AgentEvent[]): RunMeta | null {
 
 /** Convert a full Klide agent transcript into AiPanel-compatible messages. */
 export function eventsToMsgs(events: AgentEvent[]): Msg[] {
-  return withHistoricalRunErrors(events, foldedToMsgs(foldAgentEvents(events)));
+  return withHistoricalRunEnds(events, foldedToMsgs(foldAgentEvents(events)));
 }
 
 /** Keep earlier attempts' errors at their own boundary. The tail error is
- * still supplied by runErrorLine; it describes the current attempt. */
-function withHistoricalRunErrors(events: AgentEvent[], msgs: Msg[]): Msg[] {
+ * still supplied by runEndLine; it describes the current attempt. */
+function withHistoricalRunEnds(events: AgentEvent[], msgs: Msg[]): Msg[] {
   const before = new Map<number, Msg[]>();
   let pending: Msg[] = [];
   let cursor = 0;
   for (const event of events) {
-    if (event.type === "run_error" && !isSilentRunError(event.error.code)) {
-      pending.push(runFailedMsg(event.error.message, event.error.retryable));
-    }
+    if (event.type === "run_error") pending.push(runEndMsg(event));
     if (event.type !== "user_message" && event.type !== "observer_completed" &&
         !(event.type === "subagent_resolved" && event.background)) continue;
     const index = msgs.findIndex((m, i) => i >= cursor && (
@@ -168,7 +153,7 @@ export function replayForAdoption(
   // line an adopted replay ends mid-work and reads as a hang or a crash —
   // which is exactly what a reattached panel showed when the provider timed
   // out while nobody was on the live channel.
-  const errorLine = runErrorLine(events);
+  const endLine = runEndLine(events);
   const tail = events[events.length - 1]?.type;
   const active = live && tail !== "run_result" && tail !== "run_error";
   const rows = foldAgentEvents(events);
@@ -187,8 +172,8 @@ export function replayForAdoption(
       model: started?.model, delegateHeadless: live.delegateHeadless });
   }
   const replayed = [
-    ...withHistoricalRunErrors(events, messages),
-    ...(errorLine ? [errorLine] : []),
+    ...withHistoricalRunEnds(events, messages),
+    ...(endLine ? [endLine] : []),
     ...queuedLocal,
   ];
   if (conversationWeight(replayed) >= conversationWeight(current)) return replayed;
@@ -200,8 +185,8 @@ export function replayForAdoption(
   const kept = current.filter((m) => !(m.role === "user" && m.queueState === "queued"));
   const last = kept[kept.length - 1];
   const placeholder = last?.role === "assistant" && !last.content && !last.thinking && !last.toolCalls?.length;
-  if (errorLine && !kept.some((m) => m.role === "system" && m.runError)) {
-    return [...(placeholder ? kept.slice(0, -1) : kept), errorLine, ...queuedLocal];
+  if (endLine && !(last?.role === "system" && (last.runError || last.runStopped))) {
+    return [...(placeholder ? kept.slice(0, -1) : kept), endLine, ...queuedLocal];
   }
   if (active && !placeholder && last?.role !== "user") {
     const started = [...events].reverse().find((event) => event.type === "run_started");
@@ -266,10 +251,8 @@ export function eventsToConversation(
   // assistant turn to fold, so a resumed panel would otherwise show the user
   // message and nothing else — reading as an empty or hung run. Surface the
   // error as a trailing system line so the resumed view explains itself.
-  // A user-initiated Stop is intentionally silent — same rule as the live run
-  // path in AiPanel, shared as `isSilentRunError` so they cannot diverge.
-  const errorLine = runErrorLine(events);
-  if (errorLine) msgs.push(errorLine);
+  const endLine = runEndLine(events);
+  if (endLine) msgs.push(endLine);
 
   // A transcript knows exactly when it started and when it last moved — take
   // both from the events rather than stamping "now" on a run that may have

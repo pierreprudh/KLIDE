@@ -9,7 +9,7 @@ export function runFailurePresentation(msgs: Msg[], runs: ToolRun[]) {
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i];
     if ((m.role === "user" && m.queueState !== "queued") ||
-        (m.role === "system" && (m.observer || m.workerReport || m.completion || m.runInterrupted))) {
+        (m.role === "system" && (m.observer || m.workerReport || m.completion || m.runInterrupted || m.runStopped))) {
       start = i + 1;
       hasOutput = false;
     }

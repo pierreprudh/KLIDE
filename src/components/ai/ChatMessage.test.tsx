@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Msg } from "./types";
-import { delegationThinking, extractThinking, normalizeThinking, renderMessageBody, RunFailedRow, type AttachedResult } from "./ChatMessage";
-import { responseCosts } from "./responseCost";
+import { delegationThinking, extractThinking, normalizeThinking, renderMessageBody, MessageMeta, RunFailedRow, type AttachedResult } from "./ChatMessage";
+import { responseCosts, responseStats } from "./responseCost";
 import { foldAgentEvents, foldedToMsgs } from "../../agent/foldEvents";
 
 function occurrences(text: string, needle: string): number {
@@ -21,6 +21,36 @@ describe("inline run failure", () => {
 });
 
 describe("response cost footer", () => {
+  it.each([{ runError: { message: "Quota exhausted" } }, { runStopped: true as const }])(
+    "keeps recorded tool-step stats at the end of an unfinished response (%o)",
+    (status) => {
+      const msgs: Msg[] = [
+        { role: "user", content: "Inspect this", ts: 0 },
+        { role: "assistant", content: "", toolCalls: [{ name: "read_file", args: {} }], meta: { promptTokens: 700, tokens: 42, exact: true, costUsd: 0.02 } },
+        { role: "assistant", content: "Partial response" },
+        { role: "system", content: "", ...status, ts: 5000 },
+        { role: "user", content: "Next", queueState: "queued" },
+      ];
+      const stats = responseStats(msgs);
+      expect(stats.has(2)).toBe(false);
+      const html = renderToStaticMarkup(<MessageMeta {...stats.get(3)} />);
+      expect(html).toContain("in 700");
+      expect(html).toContain("out 42");
+      expect(html).toContain("$0.02");
+    },
+  );
+
+  it("shows elapsed time when the provider failure includes no usage", () => {
+    const stats = responseStats([
+      { role: "user", content: "Inspect this", ts: 1000 },
+      { role: "system", content: "", runError: { message: "Quota exhausted" }, ts: 4000 },
+    ]);
+    const html = renderToStaticMarkup(<MessageMeta {...stats.get(1)} />);
+    expect(html).toContain("elapsed");
+    expect(html).not.toContain("<span>out ");
+    expect(html).not.toContain("$");
+  });
+
   it("keeps exact cache counts through replay even when the percentage rounds to 100", () => {
     const msgs = foldedToMsgs(foldAgentEvents([
       { type: "assistant_message", runId: "r", messageId: "a", content: [{ type: "text", text: "Done" }], usage: { promptTokens: 1000, completionTokens: 42, cacheReadTokens: 999 }, ts: 1 },

@@ -15,7 +15,7 @@ import "./askCard.css";
 import { SIGHT_TOOL } from "../../agent/foldEvents";
 import { eyesName } from "./sight";
 import { formatCost } from "../../runs";
-import type { ResponseCost } from "./responseCost";
+import type { ResponseCost, ResponseStats } from "./responseCost";
 import { ConnectorMark } from "../linkMark";
 import { renderMarkdown, splitThinking, stripPlanJson } from "../markdown";
 import { providerName } from "../../agent/providers";
@@ -1104,7 +1104,7 @@ function formatDuration(ms: number): string {
 
 // Quiet per-message stats — centered under the answer, barely-there by
 // default, full strength on hover (see .klide-msg-meta in tokens.css).
-function MessageMeta({ meta, responseCost }: { meta: { ms?: number; modelMs?: number; tokens?: number; promptTokens?: number; cachedPct?: number; cacheReadTokens?: number; ttftMs?: number; tps?: number; exact?: boolean; costUsd?: number }; responseCost?: ResponseCost }) {
+export function MessageMeta({ meta = {}, responseCost }: ResponseStats) {
   const parts: string[] = [];
   const details: string[] = [];
   const tokenCount = (n: number) => n.toLocaleString("en", { notation: "compact", maximumSignificantDigits: 3 });
@@ -1701,7 +1701,7 @@ function MessageBodyImpl({ m, active = false, workspaceRoot, results, onOpenRun,
             </InlineToolRun>
           );
         })()}
-        {m.meta && !active && !nested && visibleContent !== "" && !m.toolCalls?.length && (
+        {(m.meta || responseCost) && !active && !nested && visibleContent !== "" && !m.toolCalls?.length && (
           <MessageMeta meta={m.meta} responseCost={responseCost} />
         )}
       </>

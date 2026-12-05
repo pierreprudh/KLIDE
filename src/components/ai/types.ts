@@ -125,6 +125,7 @@ export type Msg =
        *  the app was closed while it ran. Drawn as a quiet centered line with a
        *  Retry; not a failure, so not the Run-failed red. */
       runInterrupted?: true;
+      runStopped?: true;
     }
   | {
       role: "tool";

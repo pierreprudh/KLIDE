@@ -153,7 +153,7 @@ import { FileTypeIcon } from "./fileMarks";
 import { DelegateLoginModal, DelegateTerminalSurface, DesignMode, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
 import { promoteDesignOpener, registerDesignOpener } from "../designNavigation";
 import { designDockWidth, isInterfaceConversation } from "./design/designReview";
-import { PendingInboxRow, delegationThinking, renderMessageBody, CompactionRow, ToolRunRow, ThinkingBlock, extractThinking, RunInterruptedRow, RunFailedRow, WorkingSince } from "./ai/ChatMessage";
+import { PendingInboxRow, delegationThinking, renderMessageBody, CompactionRow, ToolRunRow, ThinkingBlock, extractThinking, RunInterruptedRow, RunFailedRow, MessageMeta, WorkingSince } from "./ai/ChatMessage";
 import { CompletionCard } from "./ai/CompletionCard";
 import { VisualIsland } from "./ai/VisualIsland";
 import { visualBlocksOf } from "./markdown";
@@ -161,7 +161,7 @@ import { completionDocuments, latestReviewCompletion, type RunCompletion } from 
 import { groupToolRuns, missionPlanningRows, pairToolResults, questionVerdicts, toolRunLabel, turnsAfterQuestions } from "./ai/toolRuns";
 import { runFailurePresentation } from "./ai/runFailurePresentation";
 import { historyBefore, withCarriedHistory } from "./ai/carriedHistory";
-import { responseCosts } from "./ai/responseCost";
+import { responseStats } from "./ai/responseCost";
 import { LiveWork } from "./ai/LiveWork";
 import type { AttachedResult } from "./ai/ChatMessage";
 import { MessageActions } from "./ai/MessageActions";
@@ -1535,7 +1535,7 @@ export function AiPanel({
   // them.
   const delegationThoughts = useMemo(() => delegationThinking(msgs), [msgs]);
   const toolPairing = useMemo(() => pairToolResults(msgs), [msgs]);
-  const responseCostTotals = useMemo(() => responseCosts(msgs), [msgs]);
+  const responseStatsByRow = useMemo(() => responseStats(msgs), [msgs]);
   // The row still arriving, while the run is live: the fold keeps it at the
   // foot of the work it follows rather than reading it as the answer.
   const arrivingRow = streaming && msgs[msgs.length - 1]?.role === "assistant" ? msgs.length - 1 : undefined;
@@ -4649,7 +4649,7 @@ This user request requires workspace inspection. Before answering, you MUST call
           // running tool row from reading as running, and move the revert slot
           // off the run that owns it — all while the run is still going.
           const following = msgs[i + 1];
-          const isLast = i === lastExchangeIndex || (i + 1 === lastExchangeIndex && following?.role === "system" && !!following.completion);
+          const isLast = i === lastExchangeIndex || (i + 1 === lastExchangeIndex && following?.role === "system" && (!!following.completion || !!following.runStopped));
           // A background subagent's report bubble is empty while its child
           // works, but it is its own surface (an @role header + watcher), never
           // the main answer's "not yet started" dots.
@@ -4887,6 +4887,16 @@ This user request requires workspace inspection. Before answering, you MUST call
             return (
               <div key={i} className="ai-msg-in" style={{ margin: "6px 0 10px 32px" }}>
                 <RunFailedRow message={m.runError.message} hasOutput={runFailures.get(i)?.hasOutput} onTryAgain={canTryAgain ? () => void continueAfterFailure() : undefined} disabled={streaming} />
+                <MessageMeta {...responseStatsByRow.get(i)} />
+              </div>
+            );
+          }
+
+          if (m.role === "system" && m.runStopped) {
+            return (
+              <div key={i} className="ai-msg-in" style={{ margin: "6px 0 10px 32px", color: "var(--fg-subtle)", fontSize: 12 }}>
+                <div role="status">Stopped</div>
+                <MessageMeta {...responseStatsByRow.get(i)} />
               </div>
             );
           }
@@ -4896,8 +4906,9 @@ This user request requires workspace inspection. Before answering, you MUST call
           // `renderMessageBody` because Retry is this panel's resend.
           if (m.role === "system" && m.runInterrupted) {
             return (
-              <div key={i} className="ai-msg-in" style={{ display: "flex", justifyContent: "center", margin: "16px 0 10px" }}>
-                <RunInterruptedRow onRetry={() => retryFromMessage(i)} disabled={streaming} />
+              <div key={i} className="ai-msg-in" style={{ margin: "16px 0 10px" }}>
+                <div style={{ display: "flex", justifyContent: "center" }}><RunInterruptedRow onRetry={() => retryFromMessage(i)} disabled={streaming} /></div>
+                <MessageMeta {...responseStatsByRow.get(i)} />
               </div>
             );
           }
@@ -4949,7 +4960,7 @@ This user request requires workspace inspection. Before answering, you MUST call
           // own stats line; only the actions are one per response.
           const afterCompletion = nextMsg?.role === "system" && nextMsg.completion ? msgs[i + 2] : nextMsg;
           const observerFollows = afterCompletion?.role === "system" && (!!afterCompletion.observer || !!afterCompletion.workerReport);
-          const isResponseEnd = !observerFollows && (!nextMsg || (nextMsg.role === "system" && !!nextMsg.completion) || (nextMsg.role === "user" && nextMsg.queueState !== "queued"));
+          const isResponseEnd = !observerFollows && (!nextMsg || (nextMsg.role === "system" && (!!nextMsg.completion || !!nextMsg.runStopped)) || (nextMsg.role === "user" && nextMsg.queueState !== "queued"));
           const mark = isResponseStart && m.role === "assistant" ? responseMark(m) : null;
           // This turn's results, handed to its call rows. A result is live
           // while it is the exchange's tail and still says "Running".
@@ -4988,7 +4999,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                     // Claude Code's `/config` usage is a menu in its terminal
                     // app; headless it is a list, so draw the menu here.
                     ? <CliConfigCard options={parseConfigUsage(m.content)!} workspaceRoot={workspaceRoot} disabled={streaming} onApply={(text) => void send({ text })} />
-                    : <>{renderMessageBody(m, isStreamingActive || isThinkingActive, { results: attachedResults, responseCost: responseCostTotals.get(i), workspaceRoot, onOpenRun: onOpenRunInMissionControl, thinkingOverride: messageReveal.reasoningIndex === i ? extractThinking(m) : delegationThoughts.get(i), hideThinking: foldedTurns.answers.has(i) && !(messageReveal.reasoningIndex === i && !toolRuns.some(run => run.answer === i)), inRun: foldedTurns.inRun.has(i), questionVerdict: foldedTurns.verdicts.byQuestion.get(i), dropVerdict: foldedTurns.verdicts.replies.has(i) })}</>}
+                    : <>{renderMessageBody(m, isStreamingActive || isThinkingActive, { results: attachedResults, responseCost: responseStatsByRow.get(i)?.responseCost, workspaceRoot, onOpenRun: onOpenRunInMissionControl, thinkingOverride: messageReveal.reasoningIndex === i ? extractThinking(m) : delegationThoughts.get(i), hideThinking: foldedTurns.answers.has(i) && !(messageReveal.reasoningIndex === i && !toolRuns.some(run => run.answer === i)), inRun: foldedTurns.inRun.has(i), questionVerdict: foldedTurns.verdicts.byQuestion.get(i), dropVerdict: foldedTurns.verdicts.replies.has(i) })}</>}
                 {!isStreamingActive && !isAssistantPlaceholder && isResponseEnd && m.content?.trim() && (
                   <>
                     <MessageActions

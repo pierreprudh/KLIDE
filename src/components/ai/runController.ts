@@ -54,7 +54,8 @@ import {
   hasOpenTurn,
   isSilentRunError,
   replayForAdoption,
-  runFailedMsg,
+  runEndMsg,
+  runStoppedMsg,
   shouldHealFromTranscript,
   type ViewBehindReason,
 } from "./replayConversation";
@@ -504,7 +505,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
     // The Run's own terminal failure, as the harness reported it — drawn as
     // the Run-failed row (with Try again when it is retryable), not as prose.
     // A holder, like `viewBehind`: set from the event handler's closure.
-    const runFailure: { failed: { message: string; retryable: boolean } | null } = { failed: null };
+    const runFailure: { failed: Extract<AgentEvent, { type: "run_error" }> | null } = { failed: null };
     // A user-initiated Stop is delivered as a RunError with code "aborted".
     // Not a harness failure, and not a run worth summarizing.
     let abortedByUser = false;
@@ -654,9 +655,20 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
         case "run_error": {
           if (!isSilentRunError(event.error.code)) {
             harnessError = new Error(event.error.message);
-            runFailure.failed = { message: event.error.message, retryable: event.error.retryable };
+            runFailure.failed = event;
+          } else {
+            abortedByUser = true;
+            const next = [...transcript.read()];
+            const user = next[userIndex];
+            if (user?.role === "user") {
+              next[userIndex] = { ...user, queueState: undefined, queueId: undefined };
+              const queued = next.findIndex((message, index) =>
+                index > userIndex && message.role === "user" && message.queueState === "queued",
+              );
+              next.splice(queued === -1 ? next.length : queued, 0, runEndMsg(event));
+              commit(next);
+            }
           }
-          else abortedByUser = true;
           deps().session.runSettled();
           break;
         }
@@ -728,7 +740,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
         // replayed transcript ends on.
         const open = next[located.index];
         if (open?.role === "assistant" && !open.content && !open.thinking && !open.toolCalls?.length) next.splice(located.index, 1);
-        next.push(runFailedMsg(failed.message, failed.retryable));
+        next.push(runEndMsg(failed));
       } else {
         next[located.index] = { role: "assistant", content: `⚠ ${deps().failureText(error, turn)}` };
       }
@@ -978,6 +990,20 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       // The harness is being aborted; the run loop emits a paused-state exit
       // on its own. Every card comes down — a question whose answer can never
       // arrive, and equally a diff whose apply can never land.
+      if (activeRunId) {
+        const { transcript } = deps();
+        const messages = transcript.read();
+        let end = messages.length;
+        while (end > 0) {
+          const message = messages[end - 1];
+          if (message.role !== "user" || message.queueState !== "queued") break;
+          end--;
+        }
+        const tail = messages[end - 1];
+        if (!(tail?.role === "system" && (tail.runError || tail.runStopped))) {
+          transcript.commit([...messages.slice(0, end), runStoppedMsg(now()), ...messages.slice(end)]);
+        }
+      }
       retire({ abort: true, clearQueue: false });
     },
     // The reason is for the caller's clarity and the tests' — new chat,

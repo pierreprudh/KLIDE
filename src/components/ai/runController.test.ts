@@ -395,7 +395,7 @@ describe("createRunController — busy retry", () => {
     await flush();
     const msgs = h.msgs();
     expect(msgs.some((m) => m.role === "assistant" && m.content === "checked the status")).toBe(true);
-    expect(msgs[msgs.length - 1]).toEqual({ role: "system", content: "Run failed: Upstream error from CoreWeave", runError: { message: "Upstream error from CoreWeave", retryable: true } });
+    expect(msgs[msgs.length - 1]).toEqual({ role: "system", content: "Run failed: Upstream error from CoreWeave", ts, runError: { message: "Upstream error from CoreWeave", retryable: true } });
     expect(msgs.some((m) => m.role === "assistant" && m.content.startsWith("⚠"))).toBe(false);
     expect(h.hooks.onTurnSettled).toHaveBeenCalledWith(expect.objectContaining({ clientId: "a" }), "failed");
   });
@@ -576,6 +576,7 @@ describe("createRunController — leaving", () => {
   it("stop aborts the Run, clears every card — the diff included — and keeps the queue for the next send", async () => {
     const { h, run } = await parkedRun();
     h.controller.stop();
+    expect(h.msgs().slice(-2)).toMatchObject([{ runStopped: true }, { queueState: "queued" }]);
     expect(h.backend.client.stopAgentRun).toHaveBeenCalledWith(CONVO);
     expect(h.controller.getState()).toMatchObject({
       activeRunId: null, processing: false, queued: 1,

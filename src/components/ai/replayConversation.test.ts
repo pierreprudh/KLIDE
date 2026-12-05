@@ -95,6 +95,7 @@ describe("eventsToConversation", () => {
     expect(last).toEqual({
       role: "system",
       content: "Run failed: 502 from upstream",
+      ts: 3,
       runError: { message: "502 from upstream", retryable: false },
     });
   });
@@ -109,15 +110,15 @@ describe("eventsToConversation", () => {
     expect(last.role === "system" && last.runError).toEqual({ message: "Upstream error from CoreWeave: Internal server error", retryable: true });
   });
 
-  it("stays silent about a run the user stopped", () => {
-    // A Stop is not a failure; the partial output is the answer. This must match
-    // the live path in AiPanel, which is why the rule is shared.
+  it("keeps partial output and records a user stop", () => {
     const convo = eventsToConversation(
       [runStarted(1), userMessage("hi", 2), assistantMessage("partial", 3), runError("aborted", "Aborted", 4)],
       "r1",
       "t"
     );
     expect(convo.msgs.some((m) => m.content.startsWith("Run failed:"))).toBe(false);
+    expect(convo.msgs[convo.msgs.length - 2]?.content).toBe("partial");
+    expect(convo.msgs[convo.msgs.length - 1]).toMatchObject({ runStopped: true, ts: 4 });
     expect(isSilentRunError("aborted")).toBe(true);
     expect(isSilentRunError("provider_unavailable")).toBe(false);
   });
@@ -317,6 +318,7 @@ describe("replayForAdoption", () => {
     expect(healed?.[healed.length - 1]).toEqual({
       role: "system",
       content: "Run failed: timed out waiting for the model (HTTP 524)",
+      ts: 3,
       runError: { message: "timed out waiting for the model (HTTP 524)", retryable: false },
     });
   });
@@ -557,6 +559,6 @@ describe("reopening a live background conversation", () => {
     expect(streamed[streamed.length - 1]?.content).toBe("Hello world");
     const finished = replayForAdoption([...next, assistantMessage("Hello world", 5)], streamed, live)!;
     expect(finished.filter(m => m.role === "assistant").map(m => m.content)).toEqual(["Hello world"]);
-    expect(replayForAdoption([...events, runError("aborted", "Aborted", 6)], [], live)).toHaveLength(1);
+    expect(replayForAdoption([...events, runError("aborted", "Aborted", 6)], [], live)?.slice(-1)[0]).toMatchObject({ runStopped: true, ts: 6 });
   });
 });
