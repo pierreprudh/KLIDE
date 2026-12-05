@@ -563,11 +563,7 @@ async fn run_cli_streaming(
                 stderr_text.push('\n');
             }
             let stderr_text = stderr_text.trim().to_string();
-            return Err(if stderr_text.is_empty() {
-                format!("{label} exited with {status}")
-            } else {
-                format!("{label} exited with {status}: {stderr_text}")
-            });
+            return Err(delegate_exit_error(label, status, &stderr_text));
         }
         emitter.finish()
     })
@@ -972,10 +968,21 @@ async fn run_cli_with_stdin(
 
     if status.success() {
         Ok(if stdout.is_empty() { stderr } else { stdout })
-    } else if stderr.is_empty() {
-        Err(format!("{label} exited with {status}"))
     } else {
-        Err(format!("{label} exited with {status}: {stderr}"))
+        Err(delegate_exit_error(label, status, &stderr))
+    }
+}
+
+fn delegate_exit_error(label: &str, status: std::process::ExitStatus, stderr: &str) -> String {
+    if label == "Vibe" && stderr.lines().any(|line| {
+        line.trim() == "Error: Missing MISTRAL_API_KEY environment variable for mistral provider"
+    }) {
+        return "Vibe couldn't find a Mistral credential. Sign in to the Vibe CLI or configure MISTRAL_API_KEY on the machine running this task, then retry.".to_string();
+    }
+    if stderr.is_empty() {
+        format!("{label} exited with {status}")
+    } else {
+        format!("{label} exited with {status}: {stderr}")
     }
 }
 
@@ -1363,6 +1370,18 @@ mod tests {
         let error = result.expect_err("a silent turn must not succeed");
         assert!(error.starts_with("Vibe stopped: nothing heard from it for"), "{error}");
         assert!(started.elapsed() < Duration::from_secs(5), "the quiet limit, not the ceiling, ended it");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn vibe_missing_credential_error_explains_how_to_retry() {
+        use std::os::unix::process::ExitStatusExt;
+
+        let stderr = "Reading API keys from the macOS Keychain\nError: Missing MISTRAL_API_KEY environment variable for mistral provider";
+        let status = std::process::ExitStatus::from_raw(1 << 8);
+        let message = delegate_exit_error("Vibe", status, stderr);
+        assert!(message.contains("Sign in to the Vibe CLI"));
+        assert!(message.contains("MISTRAL_API_KEY"));
     }
 
     #[test]

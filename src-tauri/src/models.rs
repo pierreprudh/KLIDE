@@ -1219,15 +1219,7 @@ pub(crate) fn vibe_cached_models() -> Option<Vec<String>> {
 /// id — the first entry's `payload.models` is the list the CLI's own picker
 /// shows, in the CLI's order (recommended models first).
 fn vibe_cached_models_in(cache: &std::path::Path) -> Option<Vec<String>> {
-    let bytes = std::fs::read(cache).ok()?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    let models = value
-        .as_object()?
-        .values()
-        .next()?
-        .get("payload")?
-        .get("models")?
-        .as_array()?;
+    let models = vibe_catalog_models(cache)?;
     let mut out: Vec<String> = models
         .iter()
         .filter_map(|m| {
@@ -1249,26 +1241,61 @@ pub(crate) fn vibe_model_context_window(model: &str) -> Option<usize> {
 /// (`mistral-large-4` for `mistral-large-4-0`), so `id` and every `aliases`
 /// entry match.
 fn vibe_model_context_window_in(cache: &std::path::Path, model: &str) -> Option<usize> {
+    vibe_catalog_entry(cache, model)?
+        .get("max_context_length")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as usize)
+}
+
+pub(crate) fn vibe_reasoning_levels(model: &str) -> Option<Vec<String>> {
+    vibe_reasoning_levels_in(&crate::delegate::Vibe.models_cache(&crate::delegate::ProcessEnv)?, model)
+}
+
+/// Vibe's catalog prefers high, then the last level in the original catalog order.
+pub(crate) fn vibe_default_reasoning_level(levels: &[String]) -> Option<&str> {
+    levels.iter().find(|level| level.as_str() == "high")
+        .or_else(|| levels.last())
+        .map(String::as_str)
+}
+
+fn vibe_reasoning_levels_in(cache: &std::path::Path, model: &str) -> Option<Vec<String>> {
+    let entry = vibe_catalog_entry(cache, model)?;
+    let levels = entry.get("parameters")?.get("reasoning")?.as_array()?;
+    let mut choices = Vec::new();
+    for level in levels.iter().filter_map(|value| value.as_str()) {
+        let level = match level.trim() {
+            "" => continue,
+            "none" => "off",
+            level => level,
+        };
+        if !choices.iter().any(|choice| choice == level) {
+            choices.push(level.to_string());
+        }
+    }
+    Some(choices)
+}
+
+fn vibe_catalog_models(cache: &std::path::Path) -> Option<Vec<serde_json::Value>> {
     let bytes = std::fs::read(cache).ok()?;
     let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    let models = value
+    value
         .as_object()?
         .values()
         .next()?
         .get("payload")?
         .get("models")?
-        .as_array()?;
-    let entry = models.iter().find(|m| {
+        .as_array()
+        .cloned()
+}
+
+fn vibe_catalog_entry(cache: &std::path::Path, model: &str) -> Option<serde_json::Value> {
+    vibe_catalog_models(cache)?.into_iter().find(|m| {
         m.get("id").and_then(|v| v.as_str()) == Some(model)
             || m
                 .get("aliases")
                 .and_then(|v| v.as_array())
                 .is_some_and(|aliases| aliases.iter().any(|a| a.as_str() == Some(model)))
-    })?;
-    entry
-        .get("max_context_length")
-        .and_then(|v| v.as_u64())
-        .map(|v| v as usize)
+    })
 }
 
 fn codex_context_window_in(home: &std::path::Path, model: &str) -> Option<usize> {
@@ -1961,6 +1988,7 @@ mod tests {
               "id": "mistral-medium-latest",
               "aliases": ["mistral-medium", "mistral-medium-3.5"],
               "max_context_length": 262144,
+              "parameters": { "reasoning": ["none", "high", "high", ""] },
               "capabilities": { "completion_chat": true, "function_calling": true, "vision": true }
             }
           ]
@@ -1977,6 +2005,23 @@ mod tests {
         assert_eq!(vibe_model_context_window_in(&cache, "mistral-medium-latest"), Some(262_144));
         // A model the catalogue doesn't list is unknown, not zero.
         assert_eq!(vibe_model_context_window_in(&cache, "gpt-9-imaginary"), None);
+    }
+
+    #[test]
+    fn vibe_catalog_reads_advertised_thinking_levels_by_alias() {
+        let cache = vibe_cache_fixture("vibe-thinking", VIBE_CATALOG);
+        assert_eq!(
+            vibe_reasoning_levels_in(&cache, "mistral-medium"),
+            Some(vec!["off".into(), "high".into()])
+        );
+        assert_eq!(vibe_reasoning_levels_in(&cache, "mistral-large-4"), None);
+    }
+
+    #[test]
+    fn vibe_default_thinking_prefers_high_then_catalog_order() {
+        assert_eq!(vibe_default_reasoning_level(&["low".into(), "high".into(), "max".into()]), Some("high"));
+        assert_eq!(vibe_default_reasoning_level(&["custom".into(), "medium".into()]), Some("medium"));
+        assert_eq!(vibe_default_reasoning_level(&[]), None);
     }
 
     #[test]

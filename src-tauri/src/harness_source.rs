@@ -71,6 +71,9 @@ pub(crate) fn gateway_efforts(row: &serde_json::Value) -> Option<Vec<String>> {
 /// A per-launch selection: the saved model identity remains independent of effort.
 pub fn with_effort(model: &str, effort: Option<&str>) -> Result<String, String> {
     let Some(mut source) = selection(model)? else { return Ok(model.into()); };
+    if source.provider == "vibe" {
+        return Ok(model.into());
+    }
     source.effort = effort.map(str::trim).filter(|s| !s.is_empty() && *s != "auto").map(str::to_string);
     let encoded = format!("{PREFIX}{}", serde_json::to_string(&source).map_err(|e| e.to_string())?);
     selection(&encoded)?;

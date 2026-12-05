@@ -11,10 +11,11 @@
  */
 
 /** Weakest to strongest, across every set Klide can be handed. */
-const ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "thinking"] as const;
+const ORDER = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "thinking"] as const;
 
 const CAPTIONS: Record<string, string> = {
   none: "Disable reasoning",
+  off: "Disable reasoning",
   thinking: "Enable reasoning",
   minimal: "Smallest reasoning effort",
   low: "Fast, lighter reasoning",
@@ -39,7 +40,7 @@ export function reflectionBarLevel(
   level: string | undefined,
   available: readonly string[],
 ): number {
-  if (!level || level === "none") return 0;
+  if (!level || level === "none" || level === "off") return 0;
   const idx = available.indexOf(level);
   if (idx < 0) return 0;
   return Math.max(1, Math.round(((idx + 1) / available.length) * 5));
@@ -78,4 +79,10 @@ export function sortReflectionLevels(levels: readonly string[]): string[] {
     return i < 0 ? ORDER.length : i;
   };
   return [...levels].sort((a, b) => rank(a) - rank(b));
+}
+
+export function vibeThinkingLabel(level: string | undefined): string {
+  if (!level) return "Default";
+  if (level === "xhigh") return "Extra high";
+  return level.charAt(0).toUpperCase() + level.slice(1);
 }

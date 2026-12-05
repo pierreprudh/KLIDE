@@ -33,6 +33,7 @@ import {
   LOCAL_MODEL_CHANGED_EVENT,
   listProviderModels,
   modelReflectionLevels as queryModelReflectionLevels,
+  readModelCapabilities,
   modelSupportsTools as queryModelSupportsTools,
   modelSupportsVision as queryModelSupportsVision,
   resolveEyes,
@@ -49,13 +50,16 @@ import {
 import {
   reflectionBarLevel,
   reflectionCaption,
+  reflectionLevelWithin,
   sortReflectionLevels,
+  vibeThinkingLabel,
 } from "../reflectionLevels";
 import { Z } from "../zLayers";
 import {
   AttachIcon,
   GitIcon,
   SendIcon,
+  VibeThinkingIcon,
 } from "../icons";
 // The rail itself is the host's now (App.tsx renders the app's one instance);
 // these two are pure helpers Focus's hero shares with it.
@@ -572,7 +576,10 @@ const KEYED_PROVIDERS = PROVIDER_GROUPS.flatMap((group) => group.items).filter(
 /** The effort menu for one model's own set of levels. The set is a backend
  *  fact (see `src/reflectionLevels.ts`) — Codex publishes a different one per
  *  model — so the rows are built per pair, never from a fixed table. */
-function effortOptionsFor(levels: readonly string[]): MenuOption[] {
+function effortOptionsFor(levels: readonly string[], vibeThinking: boolean): MenuOption[] {
+  if (vibeThinking) {
+    return levels.map((level) => ({ label: vibeThinkingLabel(level), value: level }));
+  }
   return [
     {
       label: "Provider default",
@@ -1119,6 +1126,9 @@ export function FocusComposer({
   // has no such dial, and the control stays off the composer entirely rather
   // than offering a knob nothing reads.
   const [effortLevels, setEffortLevels] = useState<string[]>([]);
+  const vibeThinking = provider === "vibe";
+  const [defaultThinking, setDefaultThinking] = useState<string>();
+  const selectedThinking = reflectionLevelWithin(effort, effortLevels) ?? defaultThinking;
   // The window this model is trained to. For Ollama it bounds the cap picker;
   // for everyone else it is the whole story, shown and not picked — a hosted
   // API has no request field for a smaller window, and a self-hosted server
@@ -1242,10 +1252,18 @@ export function FocusComposer({
   useEffect(() => {
     let cancelled = false;
     setEffortLevels([]);
-    queryModelReflectionLevels(provider, model)
-      .then((levels) => {
+    setDefaultThinking(undefined);
+    const reasoning = provider === "vibe"
+      ? readModelCapabilities(provider, model, false)
+      : queryModelReflectionLevels(provider, model).then((reasoningLevels) => ({
+          reasoningLevels,
+          defaultReasoningLevel: undefined,
+        }));
+    reasoning
+      .then(({ reasoningLevels, defaultReasoningLevel }) => {
         if (cancelled) return;
-        const sorted = sortReflectionLevels(levels);
+        const sorted = sortReflectionLevels(reasoningLevels);
+        setDefaultThinking(defaultReasoningLevel);
         setEffortLevels(sorted);
         // A level saved for another model can be one this one never offers
         // (`minimal` on a Codex model, say). Drop it rather than send a level
@@ -1744,19 +1762,20 @@ export function FocusComposer({
                 onModelChange(nextModel);
               }}
             />
-            {effortLevels.length > 0 && (
+            {effortLevels.length > (vibeThinking ? 1 : 0) && (
               <InlineMenu
-                label="Reasoning effort"
-                display={effort ?? "default"}
-                leading={<EffortBars level={reflectionBarLevel(effort, effortLevels)} size={13} />}
-                header={{
+                label={vibeThinking ? `Thinking: ${vibeThinkingLabel(selectedThinking)}` : "Reasoning effort"}
+                display={vibeThinking ? vibeThinkingLabel(selectedThinking) : effort ?? "default"}
+                leading={vibeThinking ? <VibeThinkingIcon size={15} /> : <EffortBars level={reflectionBarLevel(effort, effortLevels)} size={13} />}
+                header={vibeThinking ? undefined : {
                   icon: <EffortBars level={reflectionBarLevel(effort, effortLevels)} />,
                   title: "Reasoning effort",
                   caption: "The levels this model accepts",
                 }}
-                width={216}
-                options={effortOptionsFor(effortLevels)}
-                selected={effort}
+                width={vibeThinking ? 140 : 216}
+                options={effortOptionsFor(effortLevels, vibeThinking)}
+                menuClassName={vibeThinking ? "klide-vibe-thinking-menu" : undefined}
+                selected={vibeThinking ? selectedThinking : effort}
                 onSelect={(v) => onEffortChange(v === undefined ? undefined : String(v))}
               />
             )}

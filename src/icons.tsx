@@ -395,6 +395,9 @@ export function DownloadIcon(p: GlyphProps) { return <Icon as={DownloadSimple} {
 export function CodeIcon(p: GlyphProps) { return <Icon as={Code} {...p} />; }
 export function OpenInEditorIcon(p: GlyphProps) { return <Icon as={ArrowSquareOut} {...p} />; }
 export function CopyIcon(p: GlyphProps) { return <Icon as={Copy} {...p} />; }
+export function VibeThinkingIcon({ size = 17, ...props }: GlyphProps) {
+  return <img src="/vibe-thinking.svg" width={size} height={size} alt="" draggable={false} {...props} />;
+}
 /** "Save as skill" — the AI panel names a reusable pattern it noticed. */
 export function SparkleIcon(p: GlyphProps) { return <Icon as={Sparkle} {...p} />; }
 export function CheckIcon(p: GlyphProps) { return <Icon as={Check} {...p} />; }

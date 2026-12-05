@@ -94,10 +94,38 @@ impl Delegate for Vibe {
         format!(" --resume {}", shell_quote(session_id))
     }
 
-    /// Vibe has no per-run effort flag (thinking level is a config/`/thinking`
-    /// setting), so Klide never invents one.
-    fn effort_arg(&self, _level: &str) -> Option<String> {
-        None
+    fn effort_arg(&self, level: &str) -> Option<String> {
+        thinking_level(Some(level)).map(|level| format!(" --thinking {}", shell_quote(level)))
+    }
+
+    fn spawn_command(
+        &self,
+        task: Option<&str>,
+        model: Option<&str>,
+        resume: Option<&str>,
+        effort: Option<&str>,
+    ) -> String {
+        let resume = resume.map(str::trim).filter(|id| !id.is_empty());
+        let task = task.map(str::trim).filter(|task| !task.is_empty());
+        let mut command = String::from("vibe");
+        if let Some(id) = resume {
+            command.push_str(&self.resume_arg(id));
+        }
+        if let Some(model) = model.map(str::trim).filter(|model| {
+            !model.is_empty() && !model.eq_ignore_ascii_case(super::CLI_DEFAULT_MODEL)
+        }) {
+            command.push_str(&self.model_arg(model));
+        }
+        if resume.is_none() {
+            if let Some(arg) = effort.and_then(|level| self.effort_arg(level)) {
+                command.push_str(&arg);
+            }
+        }
+        if let Some(task) = task {
+            command.push(' ');
+            command.push_str(&shell_quote(task));
+        }
+        command
     }
 
     /// One-shot Mission dispatch: `vibe -p <task>` exits after the turn.
@@ -120,7 +148,7 @@ impl Delegate for Vibe {
     /// from stdin, which is how the runner sends it — no argv size limit, and
     /// the text never passes through a shell.
     fn chat_args(&self, _cwd: &str, model: &str) -> Result<Vec<String>, String> {
-        headless_args("text", model)
+        headless_args("text", model, None)
     }
 
     fn chat_invocation(&self, cwd: &str, model: &str) -> Result<tokio::process::Command, String> {
@@ -132,7 +160,7 @@ impl Delegate for Vibe {
     /// shows its work while it runs instead of nothing until it ends. Without
     /// it a long turn is indistinguishable from a stuck one.
     fn chat_stream_args(&self, _cwd: &str, spec: &super::ChatSpec) -> Option<Vec<String>> {
-        headless_args("streaming", spec.model).ok()
+        headless_args("streaming", spec.model, spec.effort).ok()
     }
 
     /// Overridden for the same Python scrub as [`Delegate::chat_invocation`];
@@ -142,7 +170,10 @@ impl Delegate for Vibe {
         cwd: &str,
         spec: &super::ChatSpec,
     ) -> Option<Result<tokio::process::Command, String>> {
-        Some(headless_args("streaming", spec.model).and_then(|args| self.headless_command(cwd, spec.model, args)))
+        Some(
+            headless_args("streaming", spec.model, spec.effort)
+                .and_then(|args| self.headless_command(cwd, spec.model, args)),
+        )
     }
 
     fn parse_stream_line(&self, line: &str) -> Vec<super::chat_stream::StreamItem> {
@@ -334,13 +365,23 @@ impl Vibe {
 }
 
 /// `vibe -p --trust --output <output> [--model M]`.
-fn headless_args(output: &str, model: &str) -> Result<Vec<String>, String> {
+fn headless_args(output: &str, model: &str, effort: Option<&str>) -> Result<Vec<String>, String> {
     let mut args: Vec<String> = vec!["-p".into(), "--trust".into(), "--output".into(), output.into()];
     let model = crate::harness_source::cli_model("vibe", model)?;
     if !model.trim().is_empty() && !model.eq_ignore_ascii_case(super::CLI_DEFAULT_MODEL) {
         args.extend(["--model".into(), model]);
     }
+    if let Some(level) = thinking_level(effort) {
+        args.extend(["--thinking".into(), level.into()]);
+    }
     Ok(args)
+}
+
+fn thinking_level(effort: Option<&str>) -> Option<&str> {
+    effort.map(str::trim).filter(|level| {
+        !level.is_empty() && *level != "auto" && !level.starts_with('-')
+            && !level.chars().any(char::is_whitespace)
+    })
 }
 
 /// One line of `vibe -p --output streaming`: a whole session entry, printed
@@ -1214,6 +1255,22 @@ mod tests {
             Vibe.chat_stream_args("/tmp", &spec).unwrap(),
             ["-p", "--trust", "--output", "streaming", "--model", "mistral-large-4-0"]
         );
+    }
+
+    #[test]
+    fn thinking_is_passed_to_new_sessions_only() {
+        let spec = super::super::ChatSpec {
+            model: "zai-glm-5-3",
+            effort: Some("high"),
+            resume: None,
+            mcp: None,
+            allowed_commands: &[],
+        };
+        let args = Vibe.chat_stream_args("/tmp", &spec).unwrap();
+        assert_eq!(&args[args.len() - 2..], ["--thinking", "high"]);
+        assert_eq!(Vibe.spawn_command(None, None, None, Some("off")), "vibe --thinking 'off'");
+        assert_eq!(Vibe.spawn_command(None, None, Some("sid"), Some("high")), "vibe --resume 'sid'");
+        assert_eq!(Vibe.spawn_command(None, None, None, Some("auto")), "vibe");
     }
 
     #[test]

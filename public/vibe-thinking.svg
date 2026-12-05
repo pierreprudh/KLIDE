@@ -1,0 +1,72 @@
+<!-- ThinkingPixelIcon from Vibe Desktop’s model selector. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 17 17" fill="none">
+  <defs>
+    <clipPath id="thinking-clip">
+      <rect width="17" height="17" fill="white" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#thinking-clip)">
+    <rect x="2.97461" y="7.22498" width="11.05" height="5.95" fill="#044298" />
+    <rect x="4.6748" y="13.175" width="7.65" height="0.85" fill="#044298" />
+    <rect x="5.9502" y="14.025" width="5.1" height="0.85" fill="#044298" />
+    <rect x="7.22461" y="2.97498" width="1.7" height="0.85" fill="#0082E6" />
+    <rect x="7.22461" y="8.92499" width="1.7" height="0.85" fill="#0082E6" />
+    <rect width="1.7" height="0.85" transform="matrix(1 0 0 -1 7.22461 8.92499)" fill="#0082E6" />
+    <rect x="5.52539" y="3.82501" width="5.1" height="0.85" fill="#0082E6" />
+    <rect width="8.5" height="0.85" transform="matrix(1 0 0 -1 5.52539 8.07501)" fill="#0082E6" />
+    <rect width="1.7" height="0.85" transform="matrix(1 0 0 -1 5.52539 8.92499)" fill="#0082E6" />
+    <rect x="10.625" y="8.92499" width="1.7" height="0.85" transform="rotate(180 10.625 8.92499)" fill="#0082E6" />
+    <rect width="2.55" height="0.85" transform="matrix(1 0 0 -1 2.97461 8.07501)" fill="#0082E6" />
+    <rect width="1.7" height="0.85" transform="matrix(-1 0 0 1 11.4746 3.82501)" fill="#044298" />
+    <rect x="14.0254" y="8.07501" width="1.7" height="0.85" transform="rotate(180 14.0254 8.07501)" fill="#0082E6" />
+    <rect x="12.3252" y="8.92499" width="1.7" height="0.85" transform="rotate(180 12.3252 8.92499)" fill="#0082E6" />
+    <rect x="10.625" y="9.77502" width="1.7" height="0.85" transform="rotate(180 10.625 9.77502)" fill="#0082E6" />
+    <rect x="8.9248" y="10.625" width="1.7" height="0.85" transform="rotate(180 8.9248 10.625)" fill="#0082E6" />
+    <rect x="7.22461" y="9.77502" width="1.7" height="0.85" transform="rotate(180 7.22461 9.77502)" fill="#0082E6" />
+    <rect x="5.52539" y="8.92499" width="1.7" height="0.85" transform="rotate(180 5.52539 8.92499)" fill="#0082E6" />
+    <rect x="3.8252" y="4.67499" width="1.7" height="0.85" fill="#0082E6" />
+    <rect width="1.7" height="0.85" transform="matrix(1 0 0 -1 3.8252 7.22498)" fill="#0082E6" />
+    <rect width="6.8" height="0.85" transform="matrix(-1 0 0 1 12.3252 4.67499)" fill="#0082E6" />
+    <rect x="15.7246" y="7.22498" width="10.2" height="0.85" transform="rotate(180 15.7246 7.22498)" fill="#0082E6" />
+    <rect x="15.7246" y="7.22498" width="1.7" height="0.85" transform="rotate(180 15.7246 7.22498)" fill="#0082E6" />
+    <rect x="2.125" y="5.52502" width="1.7" height="0.85" fill="#0082E6" />
+    <rect x="2.125" y="6.375" width="1.7" height="0.85" fill="#55B3FB" />
+    <rect x="2.125" y="7.22498" width="1.7" height="0.85" fill="#044298" />
+    <rect x="3.8252" y="8.07501" width="1.7" height="0.85" fill="#044298" />
+    <rect x="5.52539" y="8.92499" width="1.7" height="0.85" fill="#044298" />
+    <rect x="7.22461" y="9.77502" width="1.7" height="0.85" fill="#044298" />
+    <rect x="8.9248" y="9.77502" width="1.7" height="0.85" fill="#044298" />
+    <rect x="9.77539" y="8.92499" width="1.7" height="0.85" fill="#044298" />
+    <rect x="11.4746" y="8.07501" width="1.7" height="0.85" fill="#044298" />
+    <rect x="13.1748" y="7.22498" width="1.7" height="0.85" fill="#044298" />
+    <rect width="1.7" height="0.85" transform="matrix(-1 0 0 1 16.5752 6.375)" fill="#044298" />
+    <rect width="2.55" height="0.85" transform="matrix(-1 0 0 1 14.0254 5.52502)" fill="#0082E6" />
+    <rect x="14.0254" y="6.375" width="1.7" height="0.85" transform="rotate(180 14.0254 6.375)" fill="#0082E6" />
+    <rect x="12.3252" y="5.52502" width="1.7" height="0.85" transform="rotate(180 12.3252 5.52502)" fill="#0082E6" />
+    <rect width="1.7" height="0.85" transform="matrix(-1 0 0 1 13.1748 4.67499)" fill="#044298" />
+    <rect x="9.77539" y="3.82501" width="2.55" height="0.85" transform="rotate(180 9.77539 3.82501)" fill="#044298" />
+    <rect x="7.22461" y="4.67499" width="1.7" height="0.85" transform="rotate(180 7.22461 4.67499)" fill="#044298" />
+    <rect x="5.52539" y="5.52502" width="1.7" height="0.85" transform="rotate(180 5.52539 5.52502)" fill="#044298" />
+    <rect x="3.8252" y="6.375" width="1.7" height="0.85" transform="rotate(180 3.8252 6.375)" fill="#044298" />
+    <rect x="2.125" y="7.22498" width="1.7" height="0.85" transform="rotate(180 2.125 7.22498)" fill="#044298" />
+    <rect width="1.7" height="0.85" transform="matrix(-1 0 0 1 14.875 5.52502)" fill="#044298" />
+    <rect x="3.8252" y="5.52502" width="5.95" height="0.85" fill="#0082E6" />
+    <rect x="3.8252" y="5.52502" width="1.7" height="0.85" fill="#55B3FB" />
+    <rect x="5.52539" y="4.67499" width="1.7" height="0.85" fill="#55B3FB" />
+    <rect x="7.22461" y="3.82501" width="2.55" height="0.85" fill="#55B3FB" />
+    <rect width="1.7" height="0.85" transform="matrix(-1 0 0 1 11.4746 5.52502)" fill="#0082E6" />
+    <rect x="5.52539" y="6.375" width="1.7" height="0.85" fill="#FA500F" />
+    <rect x="7.22461" y="5.52502" width="1.7" height="0.85" fill="#FA500F" />
+    <rect x="3.8252" y="7.22498" width="1.7" height="0.85" fill="#FA500F" />
+    <rect x="2.97461" y="8.07501" width="0.85" height="0.85" fill="#FA500F" />
+    <rect x="2.125" y="8.07501" width="1.7" height="0.85" fill="#FA500F" />
+    <rect x="1.27539" y="8.92499" width="0.85" height="2.55" fill="#FA500F" />
+    <rect x="1.27539" y="11.475" width="0.85" height="0.85" fill="#FEC63A" />
+    <rect x="0.424805" y="12.325" width="2.55" height="2.55" fill="#E61300" />
+    <rect x="1.27539" y="13.175" width="0.85" height="1.7" fill="#FA500F" />
+    <rect x="4.6748" y="8.92499" width="0.85" height="4.25" fill="#0082E6" />
+    <rect x="3.8252" y="8.92499" width="0.85" height="3.4" fill="#0082E6" />
+    <rect x="5.52539" y="9.77502" width="0.85" height="3.4" fill="#0082E6" />
+    <rect x="6.375" y="10.625" width="0.85" height="3.50625" fill="#0082E6" />
+  </g>
+</svg>
