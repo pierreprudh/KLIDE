@@ -739,6 +739,7 @@ struct OpenAiAdapter {
     tools: Option<Vec<serde_json::Value>>,
     key: Option<String>,
     reasoning_effort: Option<String>,
+    max_output_tokens: Option<usize>,
     cache: OpenAiCache,
     usage: AiUsage,
     /// The `model` the stream named — OpenRouter's router puts its choice
@@ -838,6 +839,14 @@ impl StreamingProvider for OpenAiAdapter {
         }
         if let Some(effort) = &self.reasoning_effort {
             body["reasoning_effort"] = serde_json::Value::String(effort.clone());
+        }
+        if let Some(limit) = self.max_output_tokens {
+            // OpenAI reasoning models use the replacement field; custom and
+            // other compatible endpoints keep the ordinary max_tokens wire.
+            let field = if self.provider == "openai" || self.provider == "azure" {
+                "max_completion_tokens"
+            } else { "max_tokens" };
+            body[field] = serde_json::json!(limit.max(1));
         }
         if let Some(key) = &self.cache.key {
             body["prompt_cache_key"] = serde_json::Value::String(key.clone());
@@ -1107,6 +1116,7 @@ pub(crate) async fn openai_compatible_chat(
     auth_header: Option<&'static str>,
     key: Option<String>,
     reasoning_effort: Option<String>,
+    max_output_tokens: Option<usize>,
     cache: OpenAiCache,
     model: String,
     allowed_models: Vec<String>,
@@ -1128,6 +1138,7 @@ pub(crate) async fn openai_compatible_chat(
         tools,
         key,
         reasoning_effort,
+        max_output_tokens,
         cache,
         usage: AiUsage::default(),
         allowed_models,
@@ -2532,6 +2543,7 @@ mod tests {
             tools: None,
             key: Some("sk-test".to_string()),
             reasoning_effort: None,
+            max_output_tokens: None,
             usage: AiUsage::default(),cache: Default::default(),
         };
         let mut content = String::new();
@@ -2634,6 +2646,7 @@ mod tests {
             tools: None,
             key: Some("sk-test".to_string()),
             reasoning_effort: Some("high".to_string()),
+            max_output_tokens: Some(1024),
             usage: AiUsage::default(),cache: Default::default(),
         };
         let request = adapter
@@ -2644,6 +2657,14 @@ mod tests {
         let body = request.body().and_then(|b| b.as_bytes()).unwrap();
         let value: serde_json::Value = serde_json::from_slice(body).unwrap();
         assert_eq!(value["reasoning_effort"], "high");
+        assert_eq!(value["max_completion_tokens"], 1024);
+        assert!(value.get("max_tokens").is_none());
+        let mut adapter = adapter;
+        adapter.provider = "azure".into();
+        let request = adapter.build_request(&reqwest::Client::new()).unwrap().build().unwrap();
+        let azure: serde_json::Value = serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+        assert_eq!(azure["max_completion_tokens"], 1024, "Azure's registered provider id uses the same completion-budget field");
+        assert!(azure.get("max_tokens").is_none());
     }
 
     #[test]
@@ -2664,6 +2685,7 @@ mod tests {
             tools: None,
             key: Some("sk-test".to_string()),
             reasoning_effort: None,
+            max_output_tokens: None,
             usage: AiUsage::default(),
             cache: Default::default(),
         };
@@ -2703,6 +2725,7 @@ mod tests {
             tools: None,
             key: None,
             reasoning_effort: None,
+            max_output_tokens: None,
             usage: AiUsage::default(),
             cache: Default::default(),
         };
@@ -2736,6 +2759,7 @@ mod tests {
             tools: None,
             key: Some("sk-test".to_string()),
             reasoning_effort: None,
+            max_output_tokens: None,
             usage: AiUsage::default(),cache: Default::default(),
         };
         adapter
@@ -2799,6 +2823,7 @@ mod tests {
                 tools: None,
                 key: Some("cf-token".to_string()),
                 reasoning_effort: None,
+                max_output_tokens: None,
                 usage: AiUsage::default(),
                 cache: Default::default(),
             };
@@ -2939,6 +2964,7 @@ mod tests {
             tools: None,
             key: Some("k".to_string()),
             reasoning_effort: None,
+            max_output_tokens: None,
             usage: AiUsage::default(),cache: Default::default(),
         };
         let mut content = String::new();
@@ -3530,6 +3556,7 @@ mod tests {
                 tools: None,
                 key: None,
                 reasoning_effort: None,
+                max_output_tokens: None,
                 cache: OpenAiCache::default(),
                 usage: AiUsage::default(),
             };

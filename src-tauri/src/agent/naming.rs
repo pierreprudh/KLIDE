@@ -278,12 +278,16 @@ mod tests {
     }
 
     #[test]
-    fn a_delegate_names_through_its_sources_vendor_the_cheapest_key_or_the_local_default() {
+    fn a_delegate_names_through_its_sources_vendor_or_the_cheapest_key() {
         let routed = r#"harness-source:{"provider":"openrouter","model":"deepseek/deepseek-v4.1-flash"}"#;
         assert_eq!(pick_with(None, "opencode", routed, &keyed(&["openrouter", "anthropic"])), Some(pair("openrouter", "deepseek/deepseek-v4.1-flash")));
         assert_eq!(pick_with(None, "claude-code", "claude-fable-5-1", &keyed(&["anthropic", "openai"])), Some(pair("openai", "gpt-5-nano")));
-        let local_default = providers::lookup("ollama").unwrap().default_model.unwrap();
-        assert_eq!(pick_with(None, "claude-code", "claude-fable-5-1", &keyed(&[])), Some(pair("ollama", local_default)));
+        // A Delegate has no naming fallback when no vendor is keyed and
+        // Ollama has no default model.
+        assert_eq!(
+            pick_with(None, "claude-code", "claude-fable-5-1", &keyed(&[])),
+            None
+        );
     }
 
     #[test]

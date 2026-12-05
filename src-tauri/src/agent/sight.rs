@@ -617,6 +617,7 @@ mod tests {
             command_timeout_secs: None,
             test_after_edit_command: None,
             goal: None,
+        require_completion_verification: None,
             delegate_session: None,
             command_allowlist: Vec::new(),
             require_diff_review: None,
