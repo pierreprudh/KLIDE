@@ -123,7 +123,7 @@ impl Delegate for Codex {
     /// `~/.codex/config.toml`, and `-c key=value` overrides one config key for
     /// this launch only. Klide passes the level the user picked that way, so
     /// the choice reaches the CLI without editing the user's config file.
-    fn effort_arg(&self, level: &str) -> Option<String> {
+    fn effort_arg(&self, level: &str, _resuming: bool) -> Option<String> {
         Some(format!(
             " -c model_reasoning_effort={}",
             shell_quote(level)

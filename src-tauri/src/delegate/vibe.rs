@@ -94,38 +94,12 @@ impl Delegate for Vibe {
         format!(" --resume {}", shell_quote(session_id))
     }
 
-    fn effort_arg(&self, level: &str) -> Option<String> {
+    fn effort_arg(&self, level: &str, resuming: bool) -> Option<String> {
+        // Vibe accepts --thinking only when starting a session.
+        if resuming {
+            return None;
+        }
         thinking_level(Some(level)).map(|level| format!(" --thinking {}", shell_quote(level)))
-    }
-
-    fn spawn_command(
-        &self,
-        task: Option<&str>,
-        model: Option<&str>,
-        resume: Option<&str>,
-        effort: Option<&str>,
-    ) -> String {
-        let resume = resume.map(str::trim).filter(|id| !id.is_empty());
-        let task = task.map(str::trim).filter(|task| !task.is_empty());
-        let mut command = String::from("vibe");
-        if let Some(id) = resume {
-            command.push_str(&self.resume_arg(id));
-        }
-        if let Some(model) = model.map(str::trim).filter(|model| {
-            !model.is_empty() && !model.eq_ignore_ascii_case(super::CLI_DEFAULT_MODEL)
-        }) {
-            command.push_str(&self.model_arg(model));
-        }
-        if resume.is_none() {
-            if let Some(arg) = effort.and_then(|level| self.effort_arg(level)) {
-                command.push_str(&arg);
-            }
-        }
-        if let Some(task) = task {
-            command.push(' ');
-            command.push_str(&shell_quote(task));
-        }
-        command
     }
 
     /// One-shot Mission dispatch: `vibe -p <task>` exits after the turn.

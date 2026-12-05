@@ -1265,6 +1265,9 @@ fn vibe_reasoning_levels_in(cache: &std::path::Path, model: &str) -> Option<Vec<
     for level in levels.iter().filter_map(|value| value.as_str()) {
         let level = match level.trim() {
             "" => continue,
+            // The catalog uses the API spelling. Vibe's own catalog layer
+            // (_thinking_levels in core/config/layers/model_catalog.py)
+            // converts it to the CLI spelling documented by --thinking.
             "none" => "off",
             level => level,
         };

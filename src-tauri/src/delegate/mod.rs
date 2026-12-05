@@ -281,9 +281,9 @@ pub trait Delegate: Sync {
     /// The fragment selecting a reasoning effort, with a leading space, for a
     /// CLI that has such a switch. The default is `None`: most CLIs don't take
     /// one from Klide, and inventing a flag would just make the launch fail.
-    /// `level` arrives trimmed, non-empty, and — because the picker is fed by
-    /// `models::resolve_reflection_levels` — already one the CLI supports.
-    fn effort_arg(&self, _level: &str) -> Option<String> {
+    /// `level` arrives trimmed and non-empty. Adapters whose effort flag
+    /// applies only to new sessions can omit it when resuming.
+    fn effort_arg(&self, _level: &str, _resuming: bool) -> Option<String> {
         None
     }
 
@@ -318,7 +318,7 @@ pub trait Delegate: Sync {
         let resume_arg = resume.map(|id| self.resume_arg(id)).unwrap_or_default();
         let model_arg = model.map(|m| self.model_arg(m)).unwrap_or_default();
         let effort_arg = effort
-            .and_then(|level| self.effort_arg(level))
+            .and_then(|level| self.effort_arg(level, resume.is_some()))
             .unwrap_or_default();
         match task {
             Some(t) => format!(
