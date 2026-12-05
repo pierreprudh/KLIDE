@@ -50,6 +50,8 @@ import { MISSIONS_UNREADABLE_EVENT, type UnreadableMission } from "./agent/durab
 import { onDelegateExit } from "./ipc/delegatePty";
 import {
   gitWorktreeAdd,
+  gitWorktreeList,
+  type WorktreeInfo,
   gitWorktreeMerge,
   gitWorktreeRemove,
   createPr,
@@ -132,6 +134,7 @@ import { raceForRun, removeRace, type RaceGroup } from "./races";
 import { useIsConversationRunning } from "./runningConversations";
 import {
   worktreeSetupSummary,
+  findLinkedWorktree,
   worktreeName,
   type WorktreeSetupDone,
 } from "./worktrees";
@@ -156,6 +159,7 @@ import {
   canonicalWorkspaceRoot,
   legacyAutoRunWorkspace,
   linkedProjectForPath,
+  normalizeProjectPath,
   parentDirectory,
 } from "./projectPaths";
 import { promoteWorkedFolder, rememberOpenedFolder } from "./recentFolders";
@@ -943,20 +947,52 @@ function App() {
     return () => registerGitOpener(null);
   }, [openOverlay]);
   useEffect(() => { if (overlay !== "git-review") setGitDestination(null); }, [overlay]);
-  // Git Review opens on the conversation in front of you. When that
-  // conversation runs in its own worktree, the review is that worktree's —
-  // its branch, its changes — not the main checkout's. "In front of you" is
-  // the panel last engaged: a workbench panel, a Focus split pane or race
-  // column; Focus's home has no conversation. A PR destination names its own
-  // root and wins.
-  const conversationWorkspace = (() => {
-    if (focusBase && !focusChatActive) return null;
-    const panel = aiPanels.find((p) => p.id === focusedPanel) ?? aiPanels[0];
-    return panelWorkspace(panel, workspaceRoot, true);
+  // The focused panel can outlive a surface switch. Use only a panel
+  // the current surface actually displays.
+  const reviewPanel = (() => {
+    if (focusBase) {
+      if (!focusChatActive) return undefined;
+      if (raceWatchTabs.length > 0) {
+        const panelId = focusActiveTabId ?? raceWatchTabs[0].panelId;
+        return aiPanels.find((panel) => panel.id === panelId);
+      }
+      if (focusSplitShown && focusedPanel === focusSplitPanelId) {
+        return aiPanels.find((panel) => panel.id === focusedPanel) ?? aiPanels[0];
+      }
+      return aiPanels[0];
+    }
+    if (activeGrid || panelLayout.anchored) return aiPanels[0];
+    return aiPanels.find((panel) => panel.id === focusedPanel) ?? aiPanels[0];
   })();
-  const gitReviewWorktree = gitDestination ? undefined : conversationWorkspace?.worktreeName;
-  const effectiveGitReviewRoot =
-    gitDestination?.root ?? (gitReviewWorktree ? conversationWorkspace!.root : workspaceRoot);
+  const reviewCwd = normalizeProjectPath(reviewPanel?.cwd);
+  const reviewCandidate =
+    overlay === "git-review" && !gitDestination && workspaceRoot &&
+    reviewCwd !== normalizeProjectPath(workspaceRoot) ? reviewCwd : null;
+  const [reviewLookup, setReviewLookup] = useState<{
+    workspaceRoot: string;
+    candidate: string;
+    match?: WorktreeInfo;
+  } | null>(null);
+  useEffect(() => {
+    if (!workspaceRoot || !reviewCandidate) {
+      setReviewLookup(null);
+      return;
+    }
+    let current = true;
+    const finish = (match?: WorktreeInfo) => {
+      if (current) setReviewLookup({ workspaceRoot, candidate: reviewCandidate, match });
+    };
+    void gitWorktreeList(workspaceRoot).then(
+      (worktrees) => finish(findLinkedWorktree(worktrees, reviewCandidate)),
+      () => finish(),
+    );
+    return () => { current = false; };
+  }, [workspaceRoot, reviewCandidate]);
+  const currentReviewLookup =
+    reviewLookup?.workspaceRoot === workspaceRoot && reviewLookup?.candidate === reviewCandidate
+      ? reviewLookup : null;
+  const gitReviewWorktree = currentReviewLookup?.match;
+  const effectiveGitReviewRoot = gitDestination?.root ?? gitReviewWorktree?.path ?? workspaceRoot;
   const activityState: Record<ActivityPanel, boolean> = {
     home: overlay === null,
     explorer: overlay === null && (explorerVisible || sidebarSlot2 === "explorer"),
@@ -3805,12 +3841,15 @@ function App() {
                 fill the rest of the column and remain their own event targets,
                 so only the empty band drags. */}
             <div className="klide-shell-col" data-tauri-drag-region>
-            {overlay === "git-review" ? (
+            {overlay === "git-review" && reviewCandidate && !currentReviewLookup ? (
+              <div role="status">Checking conversation worktree…</div>
+            ) : overlay === "git-review" ? (
               <Suspense fallback={null}>
                 <GitReview
+                  key={effectiveGitReviewRoot}
                   initialPr={gitDestination}
                   workspaceRoot={effectiveGitReviewRoot}
-                  worktreeName={gitReviewWorktree}
+                  worktreeName={gitReviewWorktree ? worktreeName(gitReviewWorktree) : undefined}
                   gitStatus={effectiveGitReviewRoot === workspaceRoot ? gitStatus : null}
                   onRefreshGitStatus={() =>
                     effectiveGitReviewRoot && effectiveGitReviewRoot === workspaceRoot
