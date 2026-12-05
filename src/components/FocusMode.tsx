@@ -1884,10 +1884,10 @@ function FocusHome({
 }) {
   return (
     <div className="klide-focus-home">
+      <div className="klide-focus-rise klide-focus-hero-mark" aria-hidden="true">
+        <KlideImprint />
+      </div>
       <section className="klide-focus-stage" aria-labelledby="klide-focus-title">
-        <div className="klide-focus-rise klide-focus-hero-mark" aria-hidden="true">
-          <KlideImprint />
-        </div>
         <h1 id="klide-focus-title" className="klide-focus-rise">
           {projectName ? `What should we build in ${projectName}?` : "What should we build?"}
         </h1>

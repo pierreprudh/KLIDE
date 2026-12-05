@@ -8231,6 +8231,7 @@ input.klide-rail-search:focus-visible {
 }
 
 .klide-focus-home {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -8252,9 +8253,10 @@ input.klide-rail-search:focus-visible {
 }
 
 .klide-focus-hero-mark {
-  /* A zero-height row just above the title: the mark hangs behind it like a
-     painting on the wall, faint and out of the way of every click. */
-  position: relative;
+  /* Anchor to the home canvas so the composer can grow independently. */
+  position: absolute;
+  inset-inline: 0;
+  top: 38%;
   z-index: 0;
   height: 0;
   display: grid;
@@ -8269,7 +8271,7 @@ input.klide-rail-search:focus-visible {
   width: 280px;
   height: 280px;
   flex-shrink: 0;
-  transform: translateY(-64px);
+  transform: translateY(-50%);
   fill: color-mix(in srgb, var(--fg-strong) 2.5%, var(--editor-bg));
 }
 
@@ -8284,13 +8286,13 @@ input.klide-rail-search:focus-visible {
 }
 
 .klide-focus-stage h1,
-.klide-focus-stage .klide-focus-card-area {
+.klide-focus-stage .klide-focus-card-area,
+.klide-focus-home > .klide-focus-composer-dock {
   position: relative;
   z-index: 1;
 }
 
 .klide-focus-stage h1 {
-  /* Sits at the imprint's centre, nearer the cards it introduces. */
   margin: 64px 0 0;
   color: var(--fg-strong);
   font-size: clamp(24px, 2.3vw, 30px);
