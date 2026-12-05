@@ -2,6 +2,8 @@
 // seam (Rust: src-tauri/src/worktree_setup.rs, recipe in
 // <workspace>/.klide/worktree.json).
 
+import { normalizeProjectPath } from "./projectPaths";
+
 /** Mirror of Rust's `WorktreeInfo` (git_worktree_add / git_worktree_list). */
 export type WorktreeInfo = {
   path: string;
@@ -40,4 +42,12 @@ export function worktreeSetupSummary(wt: WorktreeInfo): string {
 /** Short display name for a worktree checkout path. */
 export function worktreeName(pathOrBranch: { path: string; branch: string }): string {
   return pathOrBranch.path.split("/").filter(Boolean).pop() ?? pathOrBranch.branch;
+}
+
+
+/** Resolve a conversation folder against Git's linked worktrees for this repo. */
+export function findLinkedWorktree(worktrees: WorktreeInfo[], candidate: string): WorktreeInfo | undefined {
+  const path = normalizeProjectPath(candidate);
+  // Git lists the primary checkout first, then its linked worktrees.
+  return worktrees.slice(1).find((worktree) => normalizeProjectPath(worktree.path) === path);
 }
