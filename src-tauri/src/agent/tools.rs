@@ -153,6 +153,8 @@ pub enum ToolKind {
     // Mutates only Klide's app-owned planning metadata. It is intentionally
     // available in Plan mode, but is not a workspace read.
     PlanState,
+    // Frozen acceptance metadata for Work, separate from editable Plan todos.
+    Completion,
     // Reads from the network. Goal-only and routed through the network
     // permission/profile gate in the Harness loop.
     Network,
@@ -211,7 +213,7 @@ impl ToolKind {
             ToolKind::ConversationHistory | ToolKind::ConversationRetrieval => ToolCapability::ReadConversationHistory,
             ToolKind::ProjectMemory => ToolCapability::ReadProjectMemory,
             ToolKind::MemoryProposal => ToolCapability::ProposeProjectMemory,
-            ToolKind::PlanState => ToolCapability::UpdatePlanState,
+            ToolKind::PlanState | ToolKind::Completion => ToolCapability::UpdatePlanState,
             ToolKind::Network => ToolCapability::Network,
             ToolKind::Write => ToolCapability::WriteWorkspace,
             ToolKind::Command => ToolCapability::RunCommand,
@@ -817,6 +819,27 @@ fn function_schema(tool: &serde_json::Value) -> serde_json::Value {
 
 fn registry() -> Vec<ToolEntry> {
     vec![
+        ToolEntry {
+            kind: ToolKind::Completion,
+            schema: schema(super::completion::TOOL,
+                "Register the required artifacts and acceptance criteria before editing or running commands. Copy paths from the user's request exactly. Artifacts are workspace-rooted; use an approved command criterion for outputs outside the workspace. The contract is frozen; do not weaken checks to make them pass. The Harness rechecks every artifact and criterion before success. Commands need ordinary shell permission and must assert/exit nonzero on failure. Prefer file_contains/file_unchanged when shell commands are unavailable. Empty artifacts are allowed for tasks with no file deliverables, but at least one executable criterion is required.",
+                serde_json::json!({
+                    "required_artifacts":{"type":"array","maxItems":16,"items":{"type":"object","properties":{
+                        "path":{"type":"string"},"kind":{"type":"string","enum":["file","directory","missing"]},"min_bytes":{"type":"integer","minimum":0}
+                    },"required":["path"],"additionalProperties":false}},
+                    "acceptance_criteria":{"type":"array","minItems":1,"maxItems":8,"items":{"type":"object","properties":{
+                        "id":{"type":"string"},"description":{"type":"string"},"source_quote":{"type":"string","description":"Exact quote from the user's request that this criterion checks."},
+                        "check":{"oneOf":[
+                            {"type":"object","properties":{"type":{"const":"command"},"command":{"type":"string"}},"required":["type","command"],"additionalProperties":false},
+                            {"type":"object","properties":{"type":{"const":"file_contains"},"path":{"type":"string"},"text":{"type":"string"}},"required":["type","path","text"],"additionalProperties":false},
+                            {"type":"object","properties":{"type":{"const":"file_unchanged"},"path":{"type":"string"}},"required":["type","path"],"additionalProperties":false}
+                        ]}
+                    },"required":["id","description","source_quote","check"],"additionalProperties":false}}
+                }), &["required_artifacts","acceptance_criteria"]),
+            run_read: Some(|ws, input, _, _| super::completion::propose(ws, input)),
+            run_write_preview: None,
+            summary: default_summary,
+        },
         ToolEntry {
             kind: ToolKind::ReadOnly,
             schema: schema("inspect_spreadsheet", "Read and recalculate an Excel workbook. Returns cells, formulas, results, errors and a hash required for updates. No file changes.",

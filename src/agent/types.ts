@@ -234,6 +234,7 @@ export type AgentError = {
     | "max_turns"
     | "goal_check_failed"
     | "output_limit"
+    | "completion_check_failed"
     | "provider_unavailable"
     | "context_window_exceeded"
     | "steering_gave_up"
@@ -512,6 +513,8 @@ export type StartAgentRunInput = {
    *  checked against `testAfterEditCommand` before the run may end, and a
    *  failing check buys another round (Rust `agent::goal`, default 3). */
   goal?: { objective: string; maxRounds?: number; checkWithoutWork?: boolean };
+  /** Native Work verifies a frozen completion contract unless explicitly false. */
+  requireCompletionVerification?: boolean;
   /** When this run is a spawned sub-agent, the parent run's id. */
   parentId?: string;
   sideQuestionOf?: string;

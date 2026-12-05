@@ -104,11 +104,15 @@ fn respond_api(mut stream: TcpStream, ask_permission: bool, calls: &AtomicUsize)
     }
     let call = calls.fetch_add(1, Ordering::SeqCst);
     let delta = if ask_permission && call == 0 {
+        json!({"tool_calls":[{"index":0,"id":"completion-plan","type":"function","function":{"name":"set_completion_contract","arguments":json!({"required_artifacts":[],"acceptance_criteria":[{"id":"marker","description":"Preserve the fixture marker","source_quote":"preserve fixture-marker.txt","check":{"type":"file_contains","path":"fixture-marker.txt","text":"keep"}}]}).to_string()}}]})
+    } else if ask_permission && call == 1 {
+        json!({"content":json!({"approved":true,"requirements":[{"source_quote":"preserve fixture-marker.txt","criterion_ids":["marker"],"adequate":true,"reason":"The fixture marker is read by a native content assertion."}],"omissions":[]}).to_string()})
+    } else if ask_permission && call == 2 {
         json!({"tool_calls":[{"index":0,"id":"approval-command","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"printf scheduled-approval\"}"}}]})
     } else {
         json!({"content":"Completed while Klide was closed."})
     };
-    let finish = if ask_permission && call == 0 {
+    let finish = if ask_permission && (call == 0 || call == 2) {
         "tool_calls"
     } else {
         "stop"
@@ -136,6 +140,7 @@ impl Service {
         let home = data.join("home");
         std::fs::create_dir_all(home.join(".klide")).unwrap();
         std::fs::create_dir_all(data.join("workspace")).unwrap();
+        std::fs::write(data.join("workspace/fixture-marker.txt"), "keep").unwrap();
         std::fs::write(home.join(".klide/custom_providers.json"), json!([{
             "id":"custom:scheduled-fixture","label":"Fixture","baseUrl":api.address,"defaultModel":"fixture"
         }]).to_string()).unwrap();
@@ -151,7 +156,7 @@ impl Service {
     fn seed(&self, id: &str, due_at: i64, mode: &str) {
         let body = json!({"id":id,"name":"Fixture schedule","request":{
             "workspaceRoot":self.data.join("workspace"),"provider":"custom:scheduled-fixture","model":"fixture", "mode":mode,
-            "initialText":"Run the fixture work", "attachments":[], "requireDiffReview":true
+            "initialText":"Run the fixture work and preserve fixture-marker.txt", "attachments":[], "requireDiffReview":true
         },"dueAt":due_at,"intervalMs":null,"status":"pending","fromSeq":0,"error":null,
         "target":{"kind":"local"},"history":[]});
         Connection::open(self.data.join("schedules.sqlite3"))
@@ -358,7 +363,7 @@ fn a_native_scheduled_run_waits_for_approval_until_a_client_reconnects() {
     assert_eq!(status["status"], "waiting_for_permission");
     assert_eq!(
         api.calls.load(Ordering::SeqCst),
-        1,
+        3,
         "no approval may be synthesized while the desktop is absent"
     );
     assert_eq!(service.row("approval")["status"], "running");

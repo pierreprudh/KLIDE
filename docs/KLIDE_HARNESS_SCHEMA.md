@@ -48,7 +48,7 @@ Tools are filtered by **kind** per mode (`tools.rs:list_tools`):
 |---|---|
 | **Chat** | none — converse from visible context only |
 | **Plan** | Workspace reads (9) + Conversation history (1) + Project Memory (3) + Plan state (1), plus the advisor exception — inspect local context and keep the plan, never edit, execute shell-backed dynamic tools, or use network |
-| **Goal** | all built-in Tools (22) + dynamic command tools — inspect + approval-gated network reads + diff-reviewed edits + approval-gated commands + pause |
+| **Goal** | all enabled built-in Tools + dynamic command tools — inspect + acceptance-contract tracking + approval-gated network reads + diff-reviewed edits + approval-gated commands + pause |
 
 *Dynamic tools* (`load_dynamic_tools`) are shell-backed command tools loaded at
 runtime from `.agents/tools.json`. They are Goal-only and pass through the same
@@ -60,6 +60,49 @@ diff-review count, command count, failed commands, permission decisions, and
 warnings for unverified implementation work.
 
 ## Tool registry (`src-tauri/src/agent/tools.rs`)
+
+`set_completion_contract` is a Work-only planning tool with the existing
+`update_plan_state` capability. It freezes `required_artifacts` and
+`acceptance_criteria` before execution. Criteria support `file_contains`,
+`file_unchanged` (hashed at registration), or `command`; every criterion quotes
+its source requirement. Absolute paths retain their literal meaning, and
+artifact locations are checked against explicit paths in the request. Work
+completion independently checks the actual artifacts and executes every
+command under the Run's normal permission and hook policy. Failed evidence
+returns to the model for bounded repair; missing or failed contracts cannot
+produce successful native Work completion. The Transcript records the contract,
+verification tool exchanges, repair feedback and final evidence.
+
+Before a model-authored contract is frozen, a separate, tool-free request to the
+same Provider and model reviews the public task and the actual checker code.
+It enumerates obligations and rejects missing correctness/exhaustiveness or
+preservation checks, formatting-only substitutes, and assertions that silently
+skip. Approval must be valid structured JSON grounded in real task quotes and
+known criterion ids. A failed, capped, malformed or timed-out review cannot
+unlock execution. Blocking omissions and advisory notes have separate fields;
+benign extra metadata does not invalidate an otherwise complete review.
+Malformed or contradictory review output gets one internal repair for the
+unchanged contract. Format repairs do not consume the substantive-review
+allowance: each invocation has at most three valid decisions and six total
+review calls. Each proposal and its format repair share a 120-second deadline.
+All review inputs, responses and usage are recorded in tool-result metadata;
+the approved obligation map survives transcript replay and appears
+in final evidence. Explicit operator-supplied check commands retain their
+existing authority. This is a second model judgment, not a proof of complete
+coverage; independent task verification remains authoritative.
+
+Output-limit recovery forwards the reduced reply budget to OpenAI-compatible
+Providers (`max_tokens`, or `max_completion_tokens` for OpenAI/Azure OpenAI).
+Unset initial limits preserve endpoint defaults. Usable progress restores the
+original limit; the existing run-wide retry bound remains. Reasoning effort is
+unchanged, incomplete tool-call JSON is never executed, and exhausted recovery
+still settles as an error.
+
+The benchmark relay preserves pre-stream upstream HTTP status and `Retry-After`
+headers. This lets the native adapter's existing bounded 429/503 retries run,
+instead of disguising throttling as a 502 transport error. Persistent throttling
+fails after the adapter's initial attempt and three retries. Unknown charges
+retain conservative reservations under the existing hard campaign cap.
 
 ### Read-only workspace tools (Plan + Goal) — 9
 

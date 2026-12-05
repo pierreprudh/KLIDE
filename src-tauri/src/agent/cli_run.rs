@@ -203,6 +203,7 @@ pub(crate) fn request(args: &Args, root: &Path, run_id: &str) -> Result<StartRun
     }))
     .map_err(|e| e.to_string())?;
     request.max_turns = args.max_turns;
+    request.require_completion_verification = Some(args.work);
     if let Some(command) = &args.check_command {
         request.goal = Some(goal::GoalSpec {
             objective: args.task.clone(), max_rounds: None, check_without_work: true,
