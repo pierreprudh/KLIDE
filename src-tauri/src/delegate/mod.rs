@@ -30,7 +30,7 @@ pub mod home;
 mod hosted_sessions;
 pub(crate) mod run_sessions;
 mod omp;
-mod opencode;
+pub(crate) mod opencode;
 mod opencode_images;
 mod runs;
 pub mod status;

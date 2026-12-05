@@ -16,10 +16,8 @@ export const PROVIDER_ROWS = [
     "keyEnv": null,
     "keyEnvLegacy": null,
     "keyPlaceholder": null,
-    "defaultModel": "llama3.1:8b",
-    "presets": [
-      "pierreprudh/klide-8b"
-    ],
+    "defaultModel": null,
+    "presets": [],
     "brand": "ollama",
     "hasCredits": false,
     "isLocalServer": true,

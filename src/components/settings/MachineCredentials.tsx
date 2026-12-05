@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type PointerEvent } from "react";
 import { Key } from "@phosphor-icons/react";
-import { machineKeySync, REMOTE_AGENTS, type Machine, type MachineSetupAction, type MachineStatus } from "../../ipc/machines";
+import { machineCopyOpenCodeGo, machineKeySync, REMOTE_AGENTS, type Machine, type MachineSetupAction, type MachineStatus } from "../../ipc/machines";
 import { delegateLabel, type DelegateId } from "../../delegates";
 import { isBuiltinProviderId, providerLabel } from "../../agent/providerCatalog";
 import { errMessage } from "../../errors";
@@ -33,12 +33,28 @@ export function MachineCredentials({ machine, status, disabled, onAction, onChec
   onAction: (action: MachineSetupAction) => void; onCheck: () => void;
 }) {
   const unix = status?.target?.os !== "windows";
+  const [copying, setCopying] = useState(false);
+  const [copyResult, setCopyResult] = useState<{ message: string; error?: boolean } | null>(null);
+  const busy = disabled || copying;
   const agents = REMOTE_AGENTS.map((id) => {
     const found = status?.setup.agents?.find((agent) => agent.id === id);
     const state = found?.state ?? (found ? !found.version ? "missing" : found.signedIn ? "ready" : "needsLogin"
       : id === "claude-code" ? status?.setup.claude ?? "unknown" : "unknown");
     return { id, state, version: found?.version };
   });
+  async function copyOpenCodeGo() {
+    setCopyResult(null);
+    setCopying(true);
+    try {
+      await machineCopyOpenCodeGo(machine.id);
+      setCopyResult({ message: "OpenCode Go credential copied from this Mac." });
+      onCheck();
+    } catch (reason) {
+      setCopyResult({ message: errMessage(reason), error: true });
+    } finally {
+      setCopying(false);
+    }
+  }
   return <div className="klide-machine-credentials" data-session={disabled}>
     <header className="klide-machine-credentials-heading">
       <h3>Model credentials</h3>
@@ -55,14 +71,20 @@ export function MachineCredentials({ machine, status, disabled, onAction, onChec
         <span className="klide-machine-credential-status" data-tone={agent.state === "ready" ? "ok" : "quiet"}>
           {agent.state === "ready" ? "Signed in" : agent.state === "missing" ? "Not installed" : agent.state === "needsLogin" ? "Not signed in" : "Not checked"}
         </span>
-        {agent.state === "missing" && (agent.id === "claude-code" || unix) && AGENT_ACTIONS[agent.id]?.install && <button type="button" className="klide-button klide-button-ghost" disabled={disabled}
+        {agent.state === "missing" && (agent.id === "claude-code" || unix) && AGENT_ACTIONS[agent.id]?.install && <button type="button" className="klide-button klide-button-ghost" disabled={busy}
           aria-label={`Install ${delegateLabel(agent.id)}`} onClick={() => onAction(AGENT_ACTIONS[agent.id]!.install!)}>Install</button>}
-        {(agent.id === "claude-code" || unix) && agent.state !== "ready" && agent.state !== "missing" && <button type="button" className="klide-button klide-button-ghost" disabled={disabled}
+        {(agent.id === "claude-code" || unix) && agent.state !== "ready" && agent.state !== "missing" && <button type="button" className="klide-button klide-button-ghost" disabled={busy}
           aria-label={`Sign in to ${delegateLabel(agent.id)}`}
           onClick={() => onAction(AGENT_ACTIONS[agent.id]!.signIn)}>Sign in</button>}
+        {agent.id === "opencode" && unix && agent.version?.startsWith("1.") && <div className="klide-machine-opencode-copy">
+          <GhostButton disabled={busy} onClick={() => void copyOpenCodeGo()}>
+            {copying ? "Copying…" : "Copy OpenCode Go key from this Mac"}
+          </GhostButton>
+          {copyResult && <p role={copyResult.error ? "alert" : "status"}>{copyResult.message}</p>}
+        </div>}
       </div>)}
     </section>
-    {!disabled && <KeySync machine={machine} status={status} disabled={disabled} onProtect={() => onAction("protectKeys")} onCheck={onCheck} />}
+    {!disabled && <KeySync machine={machine} status={status} disabled={busy} onProtect={() => onAction("protectKeys")} onCheck={onCheck} />}
   </div>;
 }
 

@@ -1,5 +1,5 @@
-//! Fixed, interactive setup actions. SSH owns trust and authentication; no
-//! credentials cross the IPC boundary or get copied from this Mac.
+//! Fixed machine setup actions. SSH owns trust and authentication; the
+//! OpenCode credential copy sends the selected key over SSH stdin.
 use portable_pty::CommandBuilder;
 use serde::Deserialize;
 mod ssh_key;
@@ -43,6 +43,39 @@ pub async fn machine_setup_close(app: tauri::AppHandle, id: String) -> Result<()
         Ok(())
     })
     .await
+}
+
+#[tauri::command]
+pub async fn machine_copy_opencode_go(id: String) -> Result<(), String> {
+    crate::blocking::run(move || {
+        let machine = crate::machines::get(&id).ok_or("Machine is no longer configured")?;
+        crate::machines::validate_machine(&machine)?;
+        let key = crate::delegate::opencode::saved_go_key()?;
+        let target = crate::machine_install::detect_target(&machine.ssh_host)?;
+        if target.os == crate::remote_platform::HostOs::Windows {
+            return Err("Copying an OpenCode Go credential requires a Linux or macOS machine.".into());
+        }
+
+        let script = format!(
+            "export PATH=\"$HOME/.local/bin:$HOME/.opencode/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\n\
+             if ! command -v python3 >/dev/null 2>&1; then echo PYTHON_MISSING; exit 0; fi\n\
+             case $(opencode --version </dev/null 2>/dev/null) in\n\
+               1.*) exec python3 -I -c {} ;;\n\
+               *) echo UNSUPPORTED_OPENCODE ;;\n\
+             esac",
+            crate::delegate::shell_quote(include_str!("../../scripts/remote-host/copy-opencode-go.py"))
+        );
+        let output = crate::machine_install::ssh_input(&machine.ssh_host, &script, key.into_bytes())
+            .map_err(|_| "Could not copy the OpenCode Go key. Check SSH connectivity and retry.")?;
+        match String::from_utf8_lossy(&output.stdout).lines().last() {
+            Some("COPIED") => Ok(()),
+            Some("PYTHON_MISSING") =>
+                Err("Install Python 3 on the remote machine or use OpenCode Sign in.".into()),
+            Some("UNSUPPORTED_OPENCODE") =>
+                Err("Copying requires OpenCode 1 on the remote machine. Use Sign in for other versions.".into()),
+            _ => Err("Could not save the key in OpenCode's remote credential store. Check its permissions or use Sign in.".into()),
+        }
+    }).await
 }
 
 #[derive(Deserialize)]

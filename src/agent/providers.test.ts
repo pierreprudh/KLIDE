@@ -153,7 +153,7 @@ describe("the catalog is derived from the Rust registry", () => {
         expect(p.runtime).toBe("delegate");
         expect(p.defaultModel).toBe(CLI_DEFAULT_MODEL);
       } else {
-        expect(p.defaultModel).toBe(row!.defaultModel);
+        expect(p.defaultModel).toBe(row!.defaultModel ?? "");
         expect(p.runtime).toBe(
           row!.group === "hosted" ? "hosted" : row!.isLocalServer ? "managed-local" : "external-local",
         );

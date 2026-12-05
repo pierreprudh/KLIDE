@@ -429,9 +429,31 @@ export type SkillCommandResult = {
   stderr: string;
 };
 
-/** `npx skills add <owner/repo>`. `ok: false` carries the CLI's own output. */
-export function installSkill(pkg: string): Promise<SkillCommandResult> {
-  return invoke<SkillCommandResult>("install_skill", { package: pkg });
+/** Convert GitHub file links into the CLI's repository or tree source format. */
+export function normalizeSkillPackage(input: string): string | null {
+  const value = input.trim();
+  if (!value || value.length > 300 || /[\x00-\x1f\x7f]/.test(value)) return null;
+
+  const github = value.match(/^https:\/\/github\.com\/([^?#]+)(?:[?#].*)?$/i);
+  const parts = (github ? github[1].replace(/\/$/, "") : value).split("/");
+  if (parts.length < 2 || parts.some((part) => !/^[\w.-]+$/.test(part) || part === "." || part === "..")) {
+    return null;
+  }
+  if (!github) return value.startsWith("-") ? null : value;
+
+  const [owner, repo, kind, ref, ...path] = parts;
+  const repository = `https://github.com/${owner}/${repo}`;
+  if (parts.length === 2) return repository;
+  if (!ref || (kind !== "tree" && kind !== "blob")) return null;
+  const isManifest = path[path.length - 1] === "SKILL.md";
+  if (kind === "blob" && !isManifest) return null;
+  if (isManifest) path.pop();
+  return [repository, "tree", ref, ...path].join("/");
+}
+
+/** A null result means the native confirmation was cancelled. */
+export function installSkill(pkg: string): Promise<SkillCommandResult | null> {
+  return invoke<SkillCommandResult | null>("install_skill", { package: pkg });
 }
 
 export function uninstallSkill(name: string): Promise<SkillCommandResult> {

@@ -81,6 +81,7 @@ mod pty_wire;
 pub mod pty_daemon;
 mod pty_host;
 mod pty_spawn;
+mod terminal_resume;
 mod search;
 mod secrets;
 mod klide_skill;
@@ -1291,6 +1292,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             visual_export::save_visual_png,
             pty_spawn,
+            pty::pty_resume_list,
+            pty::pty_resume_report,
             pty_resize,
             pty_write,
             pty_close,
@@ -1420,6 +1423,7 @@ pub fn run() {
             machine_install::machine_prepare_host,
             machine_setup::machine_setup_spawn,
             machine_setup::machine_setup_close,
+            machine_setup::machine_copy_opencode_go,
             machine_files::machine_remote_directories,
             machine_files::machine_remote_create_directory,
             machine_repository::machine_repository_context,

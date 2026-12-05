@@ -95,6 +95,8 @@
 .klide-machine-agent-copy strong { color: var(--fg-strong); font-size: 13px; font-weight: 500; }
 .klide-machine-agent-copy > span { color: var(--fg-subtle); font-size: 12px; line-height: 1.5; }
 .klide-machine-agent-row > .klide-button { grid-column: 4; justify-self: end; }
+.klide-machine-opencode-copy { grid-column: 2 / -1; display: grid; justify-items: start; gap: 6px; }
+.klide-machine-opencode-copy > p { margin: 0; font-size: 12px; }
 .klide-machine-agent-row + .klide-machine-agent-row { border-top: 1px solid var(--border); }
 .klide-machine-credentials .klide-machine-agent-notice { padding: 0 16px 14px; font-size: 11px; color: var(--fg-subtle); }
 .klide-machine-credential-status { font-size: 11px; line-height: 1.5; color: var(--fg-subtle); }

@@ -621,7 +621,7 @@ async fn inspect(candidate: Candidate) -> Result<Facts, Rejection> {
 pub async fn resolve(request: &StartRunRequest) -> Result<Resolved, String> {
     let needs = needs_for(request);
     let pool = gather_candidates(&request.preferred_models).await;
-    let ranked = rank(pool, providers::OLLAMA_DEFAULT_MODEL, needs.rung);
+    let ranked = rank(pool, "", needs.rung);
     if has_key("openrouter") {
         if let Some(routed) = router_among(&ranked, needs, |c| inspect(c.clone())).await {
             return Ok(routed);

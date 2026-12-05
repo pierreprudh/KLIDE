@@ -1156,8 +1156,7 @@ export function FocusComposer({
   // Counter the + menu watches to open straight onto the file list.
   const [openFilesRequest, setOpenFilesRequest] = useState(0);
   // The model list for the chosen provider — the same discovery command the
-  // AI panel and Settings use. Falls back to the provider's default so the
-  // menu is never empty while a server is down.
+  // AI panel and Settings use. Ollama's choices come from its installed models.
   const [models, setModels] = useState<string[]>([]);
   // Hosted providers with no key Rust can resolve. Probed once per mount —
   // opening Settings unmounts Focus, so coming back re-probes and a provider
@@ -1189,16 +1188,21 @@ export function FocusComposer({
     // store, so an endpoint's pinned default is offered even if /models is
     // unreachable.
     const fallback = [model, defaultModelForProvider(provider)].filter(Boolean) as string[];
-    setModels(Array.from(new Set(fallback)));
+    setModels(provider === "ollama" ? [] : Array.from(new Set(fallback)));
     listProviderModels(provider)
       .then((list) => {
-        if (!cancelled && Array.isArray(list) && list.length > 0) {
+        if (cancelled) return;
+        if (provider === "ollama") {
+          setModels(list);
+          const next = list.includes(model) ? model : list[0] ?? "";
+          if (next !== model) onModelChange(next);
+        } else if (list.length > 0) {
           setModels(list);
           if (provider === "llamacpp" && !list.includes(model)) onModelChange(list[0]);
         }
       })
       .catch(() => {
-        /* server down / no key — keep the fallback */
+        /* Keep the initial choices when discovery fails. */
       });
     return () => {
       cancelled = true;
@@ -1331,6 +1335,7 @@ export function FocusComposer({
   }, [taEl, draftBody]);
 
   function submit() {
+    if (provider === "ollama" && !model) return;
     const text = draft.trim();
     // An attachment-only first turn is valid: a dropped screenshot is a task.
     if (!text && attachments.length === 0) return;
@@ -1528,7 +1533,8 @@ export function FocusComposer({
     onAddMachine: () => setAddMachineOpen(true),
     onOpenMachineSettings: () => onOpenSettingsSection("machines"),
   });
-  const canSend = (skillToken ? draftBody.trim().length > 0 : draft.trim().length > 0) || attachments.length > 0;
+  const canSend = (provider !== "ollama" || !!model) &&
+    ((skillToken ? draftBody.trim().length > 0 : draft.trim().length > 0) || attachments.length > 0);
   const remoteMachine = whereItRuns.remote;
   const remoteApiKeys = whereItRuns.apiKeys;
   const remoteAgents = whereItRuns.agents;

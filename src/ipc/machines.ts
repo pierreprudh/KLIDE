@@ -13,6 +13,10 @@ export function machineKeySync(id: string, enabled: boolean): Promise<{ synced: 
   return invoke("machine_key_sync", { id, enabled });
 }
 
+export function machineCopyOpenCodeGo(id: string): Promise<void> {
+  return invoke("machine_copy_opencode_go", { id });
+}
+
 /** GitHub as klide-bot — Rust `machine_github.rs`. The App key lives in this
  *  Mac's Keychain; the renderer only learns whether one is stored. */
 export type GithubBotSettings = { hasKey: boolean; appId: number; defaultAppId: number };

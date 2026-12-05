@@ -44,6 +44,8 @@ import {
 import { listMemory, subscribeMemoryChanged } from "../memory";
 import type { ThemeId } from "../theme";
 import { terminalLook } from "../terminalTheme";
+import { getTerminals, subscribeTerminals } from "../terminals";
+import { terminalStatusLabel } from "../terminalProgramStatus";
 import {
   BOARD_SECTION_HINT,
   BOARD_SECTION_LABEL,
@@ -3984,6 +3986,29 @@ function LiveSessionsStrip({
   );
 }
 
+function TerminalProgramActivity() {
+  const { tabs } = useSyncExternalStore(subscribeTerminals, getTerminals);
+  const reportingTabs = tabs.flatMap((tab, index) => {
+    const status = terminalStatusLabel(tab.programStatuses ?? []);
+    return status ? [{ ...tab, number: index + 1, status }] : [];
+  });
+  if (!reportingTabs.length) return null;
+
+  return (
+    <section aria-label="Terminal program status" style={{
+      display: "flex", gap: 8, overflowX: "auto", padding: "0 20px 8px", flexShrink: 0,
+    }}>
+      {reportingTabs.map(({ id, number, title, status }) => (
+        <span key={id} className="mc-chip" style={{ flexShrink: 0, maxWidth: 360 }} title={status}>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            Terminal {number} ({title}) · {status}
+          </span>
+        </span>
+      ))}
+    </section>
+  );
+}
+
 export function MissionControl({
   workspaceRoot,
   theme,
@@ -4639,6 +4664,7 @@ export function MissionControl({
           </Tooltip>
         </div>
       </header>
+      <TerminalProgramActivity />
 
       {/* Body — the board and the detail as two cards on the page, the same
           recipe and gutter as Git Review's panes (tokens.css). */}

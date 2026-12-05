@@ -67,6 +67,29 @@ fn model_variant(model: &str, effort: Option<&str>) -> String {
 ///   the DB directly, SQLITE_OPEN_READ_ONLY — never write to it.
 pub struct OpenCode;
 
+pub(crate) fn saved_go_key() -> Result<String, String> {
+    if installed_v2() {
+        return Err("Copying a saved key requires OpenCode 1 on this Mac. Use Sign in on the remote machine for OpenCode 2.".into());
+    }
+    let path = OpenCode.data_home(&super::ProcessEnv)
+        .ok_or("Could not locate OpenCode's credentials on this Mac.")?
+        .join("auth.json");
+    let bytes = std::fs::read(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            "Sign in to OpenCode Go on this Mac before copying its key."
+        } else {
+            "Could not read OpenCode's credentials on this Mac."
+        }
+    })?;
+    let credentials: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "Could not read OpenCode's credential format on this Mac.")?;
+    let entry = &credentials["opencode-go"];
+    entry["key"].as_str()
+        .filter(|key| entry["type"] == "api" && !key.trim().is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| "Sign in to OpenCode Go on this Mac with an API key before copying it.".into())
+}
+
 impl Delegate for OpenCode {
     fn id(&self) -> &'static str {
         "opencode"
