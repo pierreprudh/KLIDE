@@ -76,6 +76,7 @@ import { getNextThemeId } from "./theme";
 import { SETTINGS, getSetting, setSetting, useSetting } from "./settingsStore";
 import { morph } from "./morph";
 import { WorkspaceStrip } from "./components/workspace/WorkspaceStrip";
+import { ViewModeSwitch, type ViewMode, type ViewModeOption } from "./components/ViewModeSwitch";
 import { loadSkills, saveSkills, loadFilesystemSkills, mergeFilesystemSkills, type Skill } from "./skills";
 import {
   loadCustomPresets,
@@ -198,6 +199,13 @@ const BEST_PICTURES_KEPT = 48;
 function onFolderTrusted(root: string) {
   void refreshGitStatus(root);
 }
+
+/** The views the rail's foot switches between, in menu order. */
+const VIEW_MODES: readonly ViewModeOption[] = [
+  { id: "classic", label: "Focus", icon: <FocusLayoutIcon size={14} /> },
+  { id: "workspace", label: "Workspace", icon: <WorkspaceStyleIcon size={14} /> },
+  { id: "free", label: "Free layout", icon: <FreeLayoutIcon size={14} /> },
+];
 
 function App() {
   const [workspaceRoot, setWorkspaceRoot] = useState<string | null>(null);
@@ -3625,10 +3633,19 @@ function App() {
   /** Workspace is a presentation of Focus, not a surface of its own. */
   const workspaceStyle = focusBase && focusStyle === "workspace";
 
-  /** Classic ⇄ Workspace, as one morph: the sidebar gives up its project card,
-   *  the strip drops in across the top and the canvas becomes a card. */
-  function toggleFocusStyle() {
-    morph(() => setFocusStyle((s) => (s === "workspace" ? "classic" : "workspace")));
+  /** The foot's one view switch — Focus, Workspace or Free — as one morph:
+   *  the sidebar gives up its project card, the strip drops in across the top
+   *  and the canvas becomes a card, or the other way round. */
+  function switchViewMode(mode: ViewMode) {
+    morph(() => {
+      if (mode === "free") {
+        clearFocusConvoNavigation();
+        enterWorkbench("free");
+        return;
+      }
+      setFocusStyle(mode);
+      if (!focusBase) enterFocusHome();
+    });
   }
 
   const focusPrimaryConvoId = focusChatActive
@@ -3848,9 +3865,9 @@ function App() {
               reloadKey={focusBase ? focusChatActive : undefined}
               onOpenSettings={() => togglePanel("settings")}
               onOpenProfile={() => togglePanel("profile")}
-              /* The same two controls in both shells, so the foot never gains
-                 or loses a button on a mode change — only the view switch's
-                 icon morphs. They sit apart from the destinations above because
+              /* The same two controls in every shell, so the foot never gains
+                 or loses a button on a mode change — the terminal, and one
+                 view switch (hold to pick Focus / Workspace / Free). They sit apart from the destinations above because
                  they change the shell rather than opening a surface. */
               footActions={
                 <>
@@ -3878,43 +3895,11 @@ function App() {
                   >
                     <TerminalIcon size={14} />
                   </button>
-                  {(
-                    <button
-                      type="button"
-                      className="klide-rail-view-switch"
-                      data-sound="tap"
-                      data-active={workspaceStyle || undefined}
-                      aria-pressed={workspaceStyle}
-                      aria-label={workspaceStyle ? "Classic view" : "Workspace view — every project on top"}
-                      title={workspaceStyle ? "Classic view" : "Workspace view"}
-                      onClick={() => {
-                        if (focusBase) return toggleFocusStyle();
-                        // From the workbench it is a way into Focus, already
-                        // in Workspace style.
-                        setFocusStyle("workspace");
-                        enterFocusHome();
-                      }}
-                    >
-                      <WorkspaceStyleIcon size={14} />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="klide-rail-view-switch"
-                    data-sound="tap"
-                    aria-label={focusBase ? "Leave Focus — Free layout" : "Focus layout"}
-                    title={focusBase ? "Leave Focus — Free layout" : "Focus layout"}
-                    onClick={() => {
-                      if (focusBase) {
-                        clearFocusConvoNavigation();
-                        enterWorkbench("free");
-                        return;
-                      }
-                      enterFocusHome();
-                    }}
-                  >
-                    {focusBase ? <FreeLayoutIcon size={14} /> : <FocusLayoutIcon size={14} />}
-                  </button>
+                  <ViewModeSwitch
+                    value={focusBase ? focusStyle : "free"}
+                    options={VIEW_MODES}
+                    onChange={switchViewMode}
+                  />
                 </>
               }
             />
