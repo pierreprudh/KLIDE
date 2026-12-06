@@ -8,12 +8,11 @@
 //! - **Claude Code** — the same endpoint `/usage` reads,
 //!   `GET https://api.anthropic.com/api/oauth/usage`, with the OAuth token
 //!   Claude Code keeps in the macOS Keychain (`Claude Code-credentials`), or in
-//!   `~/.claude/.credentials.json` where there is no Keychain. The only network
-//!   call here, and it goes to Anthropic with the user's own credentials.
+//!   `~/.claude/.credentials.json` where there is no Keychain.
 //! - **Codex** — the `rate_limits` object Codex writes into its session logs
 //!   (`~/.codex/sessions/**/*.jsonl`) on every API turn, as of the last run.
-//! - **OpenCode** — pay-as-you-go, so no cap to be a percentage of: this
-//!   week's spend and tokens, summed from its SQLite database.
+//! - **OpenCode** — Go allowance from OpenCode's usage API, plus this week's
+//!   spend and tokens from the local SQLite database.
 //! - **Vibe** — the plan from the non-secret `whoami_cache.json`, and this
 //!   week's tokens summed from the per-call usage records in the session
 //!   journals (`~/.vibe/logs/session/unified/*/journal/*.jsonl`). Vibe runs on
@@ -45,7 +44,7 @@ pub struct ToolUsage {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageWindow {
-    /// "Session" (5 h), "Weekly", "Reserve".
+    /// "Session" (5 h), "Weekly", "Monthly", "Reserve".
     pub label: String,
     /// 0–100.
     pub percent: f64,
@@ -65,12 +64,25 @@ pub struct Spend {
 }
 
 pub async fn snapshot() -> Vec<ToolUsage> {
-    let (claude, rest) = tokio::join!(
+    let (claude, go, mut rest) = tokio::join!(
         claude(),
+        opencode_go(),
         crate::blocking::run_infallible(|| {
             local_usage(&ProcessEnv, chrono::Utc::now().timestamp_millis())
         })
     );
+    if let Some(result) = go {
+        if let Some(tool) = rest.iter_mut().find(|tool| tool.provider == "opencode") {
+            match result {
+                Ok(windows) => {
+                    tool.plan = Some("Go".into());
+                    tool.windows = windows;
+                    tool.error = None;
+                }
+                Err(error) => tool.error = Some(error.into()),
+            }
+        }
+    }
     let mut out = vec![claude];
     out.extend(rest);
     out
@@ -314,6 +326,89 @@ fn codex_window(reading: &CodexReading, slot: &str, now_ms: i64) -> Option<Usage
 
 // ── OpenCode ─────────────────────────────────────────────────────────────
 
+async fn opencode_go() -> Option<Result<Vec<UsageWindow>, &'static str>> {
+    let key = crate::blocking::run_infallible(|| opencode_go_key(&ProcessEnv)).await?;
+    Some(fetch_opencode_go(&key).await)
+}
+
+fn opencode_go_key(env: &dyn Env) -> Option<String> {
+    env.var("OPENCODE_API_KEY")
+        .and_then(nonempty_key)
+        .or_else(|| {
+            // V2 keeps active provider credentials in SQLite.
+            let db = OpenCode.data_home(env)?.join("opencode.db");
+            let conn = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+            let value: String = conn.query_row(
+                "SELECT value FROM credential WHERE integration_id = 'opencode-go' AND active = 1 ORDER BY time_updated DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            ).ok()?;
+            api_key(&serde_json::from_str(&value).ok()?)
+        })
+        .or_else(|| {
+            // V1 writes the provider key in auth.json.
+            OpenCode.secret_files(env).iter().find_map(|file| {
+                let json: serde_json::Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+                api_key(json.get("opencode-go")?)
+            })
+        })
+}
+
+fn api_key(credential: &serde_json::Value) -> Option<String> {
+    if credential.get("type")?.as_str()? != "api" {
+        return None;
+    }
+    nonempty_key(credential.get("key")?.as_str()?.to_owned())
+}
+
+fn nonempty_key(key: String) -> Option<String> {
+    let trimmed = key.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+async fn fetch_opencode_go(key: &str) -> Result<Vec<UsageWindow>, &'static str> {
+    let response = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "OpenCode Go usage unavailable.")?
+        .get("https://opencode.ai/inference/go/v1/usage")
+        .bearer_auth(key)
+        .timeout(Duration::from_secs(8))
+        .send()
+        .await
+        .map_err(|_| "OpenCode Go usage unavailable.")?;
+    match response.status().as_u16() {
+        200 => {}
+        401 => return Err("OpenCode Go API key was rejected."),
+        403 => return Err("OpenCode denied access to Go usage."),
+        429 => return Err("OpenCode Go usage is rate limited."),
+        _ => return Err("OpenCode Go usage unavailable."),
+    }
+    let json = response.json().await.map_err(|_| "Unreadable OpenCode Go usage.")?;
+    let windows = opencode_go_windows(&json);
+    if windows.is_empty() {
+        return Err("No OpenCode Go usage data.");
+    }
+    Ok(windows)
+}
+
+fn opencode_go_windows(json: &serde_json::Value) -> Vec<UsageWindow> {
+    let Some(usage) = json.get("usage") else { return Vec::new() };
+    [("rolling", "Session"), ("weekly", "Weekly"), ("monthly", "Monthly")]
+        .into_iter()
+        .filter_map(|(key, label)| {
+            let meter = usage.get(key)?;
+            let percent = meter.get("percent")?.as_f64()?;
+            Some(UsageWindow {
+                label: label.into(),
+                percent: percent.clamp(0.0, 100.0),
+                resets_at_ms: meter.get("resetsAt").and_then(|v| v.as_str()).and_then(parse_iso_ms),
+                seen_at_ms: None,
+            })
+        })
+        .collect()
+}
+
 fn opencode(db: &Path, now_ms: i64) -> ToolUsage {
     let mut tool = ToolUsage { provider: "opencode", ..Default::default() };
     if !db.exists() {
@@ -481,6 +576,21 @@ mod tests {
     const PLAN: &str = r#"{"timestamp":"2026-09-30T10:00:00Z","type":"event_msg","payload":{"rate_limits":{"limit_id":"codex","primary":{"used_percent":44.0,"window_minutes":300,"resets_at":1790796767},"secondary":{"used_percent":57.0,"window_minutes":10080,"resets_at":1791143762},"plan_type":"plus"}}}"#;
 
     #[test]
+    fn opencode_go_reads_three_live_windows() {
+        let json = serde_json::json!({"usage": {
+            "rolling": {"status": "ok", "percent": 30, "resetsAt": "2026-11-21T15:00:00.000Z"},
+            "weekly": {"status": "rate-limited", "percent": 100, "resetsAt": "2026-11-23T00:00:00.000Z"},
+            "monthly": {"status": "ok", "percent": 50, "resetsAt": "2026-12-01T00:00:00.000Z"}
+        }});
+        let windows = opencode_go_windows(&json);
+        assert_eq!(
+            windows.iter().map(|w| (w.label.as_str(), w.percent)).collect::<Vec<_>>(),
+            vec![("Session", 30.0), ("Weekly", 100.0), ("Monthly", 50.0)],
+        );
+        assert!(windows.iter().all(|w| w.resets_at_ms.is_some() && w.seen_at_ms.is_none()));
+    }
+
+    #[test]
     fn usage_reads_the_overridden_cli_data_directories() {
         use crate::delegate::home::MapEnv;
         let root = std::env::temp_dir().join(format!("klide-usage-overrides-{}", std::process::id()));
@@ -488,13 +598,26 @@ mod tests {
         let data_home = root.join("moved-data");
         std::fs::create_dir_all(codex_home.join("sessions")).unwrap();
         std::fs::create_dir_all(data_home.join("opencode")).unwrap();
+        std::fs::write(
+            data_home.join("opencode/auth.json"),
+            r#"{"opencode-go":{"type":"api","key":"test-go-key"}}"#,
+        ).unwrap();
         let turn = r#"{"type":"turn_context","payload":{"model":"gpt-5.5"}}"#;
         std::fs::write(codex_home.join("sessions/run.jsonl"), format!("{turn}\n{PLAN}\n")).unwrap();
         let db = rusqlite::Connection::open(data_home.join("opencode/opencode.db")).unwrap();
-        db.execute_batch("CREATE TABLE message (data TEXT, time_created INTEGER);").unwrap();
+        db.execute_batch(
+            r#"CREATE TABLE message (data TEXT, time_created INTEGER);
+             CREATE TABLE credential (value TEXT, integration_id TEXT, active INTEGER, time_updated INTEGER);
+             INSERT INTO credential VALUES ('{"type":"api","key":"inactive-key"}', 'opencode-go', 0, 1);"#,
+        ).unwrap();
         db.execute("INSERT INTO message VALUES (?1, ?2)", rusqlite::params![r#"{"cost":2.5,"tokens":{"input":100}}"#, 1790790000000_i64]).unwrap();
         drop(db);
         let env = MapEnv::with_home(&root).set("CODEX_HOME", &codex_home).set("XDG_DATA_HOME", &data_home);
+        assert_eq!(opencode_go_key(&env).as_deref(), Some("test-go-key"));
+        let db = rusqlite::Connection::open(data_home.join("opencode/opencode.db")).unwrap();
+        db.execute("INSERT INTO credential VALUES (?1, 'opencode-go', 1, 2)", [r#"{"type":"api","key":"active-key"}"#]).unwrap();
+        assert_eq!(opencode_go_key(&env).as_deref(), Some("active-key"));
+        drop(db);
         let readings = local_usage(&env, 1790790000000);
         assert_eq!(readings[0].windows[0].percent, 44.0);
         assert_eq!(readings[1].spend.as_ref().unwrap().cost_usd, Some(2.5));
