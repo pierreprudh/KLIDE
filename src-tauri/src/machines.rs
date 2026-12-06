@@ -69,6 +69,12 @@ pub struct Machine {
     /// what the store says, so a stale form can never switch it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sync_keys: bool,
+    /// sha256 of the helper Klide installed at `~/.klide/bin/klide`, recorded
+    /// by `machine_install_host`. A bundle holding keys is sent only to a
+    /// helper that still matches it (`machine_inference::push`). Security
+    /// state like `sync_keys`: a Settings save never sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub helper_sha256: Option<String>,
     /// The machine holds the klide-bot App key and its Runs work on GitHub as
     /// klide-bot (`machine_github.rs`). Only `machine_github_bot` changes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -163,8 +169,8 @@ pub async fn machine_save(machine: Machine, creating: bool) -> Result<Vec<Machin
             let mut machine = machine;
             match (existing, creating) {
                 (Some(_), true) => return Err("A machine with this ID already exists".into()),
-                (Some(index), false) => { machine.sync_keys = store.machines[index].sync_keys; machine.github_bot = store.machines[index].github_bot; store.machines[index] = machine }
-                (None, true) => { machine.sync_keys = false; machine.github_bot = false; store.machines.push(machine) }
+                (Some(index), false) => { machine.sync_keys = store.machines[index].sync_keys; machine.github_bot = store.machines[index].github_bot; machine.helper_sha256 = store.machines[index].helper_sha256.clone(); store.machines[index] = machine }
+                (None, true) => { machine.sync_keys = false; machine.github_bot = false; machine.helper_sha256 = None; store.machines.push(machine) }
                 (None, false) => return Err("Machine was removed; reload Settings before saving".into()),
             }
             Ok(())
@@ -174,6 +180,16 @@ pub async fn machine_save(machine: Machine, creating: bool) -> Result<Vec<Machin
 
 /// Flip key sync's switch in the store — that field only, read and written
 /// under the lock, so a Settings edit made meanwhile is kept.
+/// Pin the helper just installed on a machine — that field only, under the
+/// store lock, so a Settings edit made meanwhile is kept.
+pub(crate) fn set_helper_sha256(id: &str, sha256: &str) -> Result<(), String> {
+    let path = store_path().ok_or("Home directory unavailable")?;
+    update_store(&path, |store| {
+        store.machines.iter_mut().find(|m| m.id == id).ok_or("Machine was removed")?.helper_sha256 = Some(sha256.to_string());
+        Ok(())
+    }).map(|_| ())
+}
+
 pub(crate) fn set_sync_keys(id: &str, enabled: bool) -> Result<(), String> {
     let path = store_path().ok_or("Home directory unavailable")?;
     update_store(&path, |store| {
@@ -465,22 +481,18 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
     status.setup.api_keys = got("apiKeys").map(|v| v.split_whitespace().filter(|p| crate::machine_inference::remote_api_provider(p)).map(String::from).collect()).unwrap_or_default();
     status.setup.wall = match got("wall") { Some("ready") => "ready", Some("unsupported") => "unsupported", Some(_) => "needsSetup", None => "unknown" }.into();
     if machine.sync_keys {
-        // This check also *writes*: with key sync on, a key changed on this Mac
-        // is pushed here, so it reaches the machine before the next remote
-        // conversation (the picker checks first). Keep it on this path.
+        // A check only reads. A key changed on this Mac shows as "pending"
+        // until the person sends it (`machine_key_sync`, behind its own
+        // confirmation): a status read must never move keys anywhere.
         let can_sync = got("hostApi").is_some_and(|v| v.split_whitespace().any(|c| c == crate::machine_inference::SYNC_CAPABILITY));
         let remote: crate::machine_inference::Manifest = got("apiManifest").and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
         let local = crate::machine_inference::local_keys();
         let differs = local.as_ref().map_or(true, |keys| !crate::machine_inference::pending(keys, &remote).is_empty());
         status.setup.key_sync = if !can_sync { "unavailable".into() }
             else if !differs { "inSync".into() }
-            else if status.setup.wall != "ready" { "pending".into() }
             else {
-                match local.and_then(|_| crate::machine_inference::push_if_still_on(&machine.id)) {
-                    Ok(Some(manifest)) => { status.setup.api_keys = manifest.into_keys().collect(); "inSync".into() }
-                    Ok(None) => "off".into(),
-                    Err(error) => { status.facts.push(fact("Key sync", error, "warn", None)); "pending".into() }
-                }
+                if let Err(error) = &local { status.facts.push(fact("Key sync", error.clone(), "warn", None)); }
+                "pending".into()
             };
     }
     // A host older than `remote-api` runs only Claude Code on its login, so
@@ -713,7 +725,7 @@ mod tests {
             label: None,
             ssh_host: "klide-box".into(),
             checkouts: BTreeMap::from([("/Users/me/src/app".into(), "/srv/app".into())]),
-            inference: None, sync_keys: false, github_bot: false,
+            inference: None, sync_keys: false, github_bot: false, helper_sha256: None,
         }
     }
 

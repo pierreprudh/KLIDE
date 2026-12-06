@@ -554,9 +554,16 @@ which validates everything first, then writes `~/.klide/remote-api/<provider>/
 api-key` (dir 700, file 600) and deletes any provider the bundle no longer
 has. It answers with a manifest of provider → fingerprint (8 bytes of
 SHA-256), never a value; `ptyd api-manifest` prints the same. Every machine
-check compares that manifest with this Mac's keys and pushes again when they
-differ, so a key changed on the Mac reaches the machine before the next remote
-conversation starts (the picker checks first). Turning sync off, or removing a
+check compares that manifest with this Mac's keys and reports `pending` when
+they differ; a check never writes. "Sync now" (the same `machine_key_sync`)
+sends the new set. Keys leave the Mac only after a native confirmation drawn
+in Rust that names the destination and each key's fingerprint, and only to a
+helper whose sha256 matches the one `machine_install_host` recorded on the
+Machine (`helperSha256`): the remote command fingerprints
+`~/.klide/bin/klide` and `exec`s that same file in one SSH session, and
+refuses on a mismatch. A host installed before pinning must be reinstalled
+once before keys are sent. This catches a swapped binary, not an account that
+also rewrites its shell startup — the secret wall is what guards the keys. Turning sync off, or removing a
 machine with sync on, pushes an empty bundle — the keys are erased there; such
 a removal that can't reach the machine is refused rather than leaving a copy
 behind. Keys added earlier one at a time (before key sync) are not erased by

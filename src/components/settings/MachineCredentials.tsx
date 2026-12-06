@@ -109,6 +109,10 @@ export function KeySync({ machine, status, disabled, onProtect, onCheck }: {
               <span>Sync this Mac’s API keys</span>
             </label></div>
             <p id={syncDescriptionId}>Tasks on {name} can keep running while your Mac is off. Turning sync off removes the copied keys.</p>
+            {syncing && setup?.keySync === "pending" && <>
+              <p>A key on this Mac changed since the last sync. Send the new set to {name} when you’re ready.</p>
+              <GhostButton disabled={busy} onClick={() => { void toggle(true); }}>Sync now</GhostButton>
+            </>}
           </>}
         {keys.length > 0 && <div className="klide-machine-key-inventory">
           <span>Available on this machine</span>

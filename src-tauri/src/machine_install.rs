@@ -371,12 +371,22 @@ pub async fn machine_install_host(
             let host = scp_host(&machine.ssh_host);
             run(Command::new("scp").args(crate::machines::SSH_OPTS).args(["-o", "StrictHostKeyChecking=yes", "--"]).arg(&binary).arg(format!("{host}:{relative}")))?;
             ssh(&machine.ssh_host, &install_script(&staged, target.os))?;
+            // `ptyd install` copies itself byte for byte, so these are the
+            // bytes now at ~/.klide/bin/klide. Key sync sends keys only to a
+            // helper that still matches this pin.
+            crate::machines::set_helper_sha256(&machine.id, &sha256_file(&binary)?)?;
             Ok(true)
         })();
         if let Some(copy) = staged_copy { let _ = std::fs::remove_file(copy); }
         result
     })
     .await
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(path).map_err(|e| format!("Could not read the host binary to pin it: {e}"))?;
+    Ok(Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn scp_host(host: &str) -> String {
