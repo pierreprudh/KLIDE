@@ -66,14 +66,15 @@ jobs:
           workspaces: src-tauri
       - run: cargo install cargo-audit --version 0.22.2 --locked
       - run: cargo audit --file src-tauri/Cargo.lock
-      # TEMPORARY: why does a restored cache still rebuild every dependency?
-      - name: Fingerprint diagnosis
-        env:
-          CARGO_LOG: cargo::core::compiler::fingerprint=info
+      # TEMPORARY: what does the restored cache actually hold?
+      - name: Inspect restored cache
         run: |
-          cargo test --manifest-path src-tauri/Cargo.toml --no-run 2> fp.log >/dev/null || true
-          grep -E "stale|dirty|fingerprint" fp.log | head -60
-          ls -la src-tauri/target/debug | head; du -sh src-tauri/target/debug/deps 2>/dev/null; ls src-tauri/target/debug/.fingerprint | wc -l
+          cd src-tauri/target 2>/dev/null || { echo "no target dir restored"; exit 1; }
+          du -sh . */ 2>/dev/null
+          ls -A debug
+          for d in deps .fingerprint build; do echo "$d: $(ls debug/$d 2>/dev/null | wc -l) entries"; done
+          ls debug/.fingerprint 2>/dev/null | head -5
+          exit 1
       - run: cargo test --manifest-path src-tauri/Cargo.toml
 
   # Windows and Linux are not shipped yet; this keeps them compiling and
