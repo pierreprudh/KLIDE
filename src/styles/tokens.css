@@ -11593,3 +11593,52 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-focus-shell[data-style="workspace"] .klide-focus-git-preview {
   top: 14px;
 }
+
+/* A strip folder's drawer (WorkspaceStrip.tsx). A grid track eases between
+   0fr and 1fr, so the drawer's width follows its content without measuring
+   it, the grey grows around the conversations and the groups beside it glide
+   in the live layout. The conversations fade in one after another as the
+   drawer reaches them, and out together a beat ahead of it closing. */
+.klide-ws-drawer {
+  display: grid;
+  grid-template-columns: 0fr;
+  align-self: stretch;
+  transition: grid-template-columns 440ms var(--ease-soft);
+}
+.klide-ws-drawer[data-open] {
+  grid-template-columns: 1fr;
+}
+.klide-ws-drawer-inner {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+/* Clip only while folded or sliding: once open and settled, the current
+   conversation's tab has to reach down into the card past the drawer. */
+.klide-ws-drawer:not([data-open]) > .klide-ws-drawer-inner,
+.klide-ws-drawer[data-sliding] > .klide-ws-drawer-inner {
+  overflow: hidden;
+}
+.klide-ws-drawer-inner > * {
+  opacity: 0;
+  transform: translateX(-6px);
+  transition:
+    opacity 160ms var(--ease-out),
+    transform 160ms var(--ease-out),
+    background var(--motion-fast) var(--ease-out);
+}
+.klide-ws-drawer[data-open] > .klide-ws-drawer-inner > * {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 260ms var(--ease-out) calc(80ms + var(--i, 0) * 40ms),
+    transform 360ms var(--ease-soft) calc(60ms + var(--i, 0) * 40ms),
+    background var(--motion-fast) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .klide-ws-drawer,
+  .klide-ws-drawer-inner > * {
+    transition: none !important;
+  }
+}

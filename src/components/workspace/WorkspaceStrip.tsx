@@ -117,6 +117,9 @@ export function WorkspaceStrip({
   const needsYou = useNeedsYouIds();
   const running = useRunningIds();
   const [pinnedFold, setPinnedFold] = useState<Record<string, boolean>>({});
+  /** Groups mid-fold: their drawer clips while it slides, then lets the
+   *  current tab's flares out again once it has settled. */
+  const [sliding, setSliding] = useState<Record<string, boolean>>({});
 
   const byProject = useMemo(() => {
     const map = new Map<string, Conversation[]>();
@@ -156,7 +159,13 @@ export function WorkspaceStrip({
               className="klide-ws-folder"
               aria-expanded={!folded}
               title={folded ? `Show ${name}'s conversations` : `Fold ${name}`}
-              onClick={() => morph(() => setPinnedFold((p) => ({ ...p, [root]: !folded })))}
+              onClick={() => {
+                // Not a view transition: the drawer below slides open in the
+                // live layout, so the neighbours glide with it frame by frame
+                // instead of cross-fading two snapshots.
+                setSliding((s) => ({ ...s, [root]: true }));
+                setPinnedFold((p) => ({ ...p, [root]: !folded }));
+              }}
             >
               {folded ? <FolderIcon size={16} /> : <FolderOpenIcon size={16} />}
               <span className="klide-ws-folder-name">{name}</span>
@@ -171,39 +180,53 @@ export function WorkspaceStrip({
               )}
             </button>
 
-            {!folded && visible.map((c) => {
-              const current = c.id === primaryId;
-              const title = c.title || "Untitled conversation";
-              const label = conversationMark(c.model, c.provider)?.label;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={shownIds.has(c.id)}
-                  className={current ? "klide-ws-run klide-ws-current" : "klide-ws-run"}
-                  data-raised={(!current && shownIds.has(c.id)) || undefined}
-                  title={label ? `${title} — ${label}${needsYou.has(c.id) ? " · needs you" : ""}` : title}
-                  style={vt(current ? "ws-current" : transitionName("ws-run", c.id))}
-                  onClick={(e) => morph(() => onOpenConversation(c, e.metaKey))}
-                >
-                  <Mark convo={c} />
-                  <span className="klide-ws-run-title">{title}</span>
-                </button>
-              );
-            })}
+            {/* The drawer: always rendered, its width eased between 0 and its
+                content by a grid track, so opening reads as one slide. */}
+            <div
+              className="klide-ws-drawer"
+              data-open={!folded || undefined}
+              data-sliding={sliding[root] || undefined}
+              inert={folded}
+              onTransitionEnd={(e) => {
+                if (e.target === e.currentTarget && e.propertyName === "grid-template-columns")
+                  setSliding((s) => ({ ...s, [root]: false }));
+              }}
+            >
+              <div className="klide-ws-drawer-inner">
+                {visible.map((c, i) => {
+                  const current = c.id === primaryId;
+                  const title = c.title || "Untitled conversation";
+                  const label = conversationMark(c.model, c.provider)?.label;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={shownIds.has(c.id)}
+                      className={current ? "klide-ws-run klide-ws-current" : "klide-ws-run"}
+                      data-raised={(!current && shownIds.has(c.id)) || undefined}
+                      title={label ? `${title} — ${label}${needsYou.has(c.id) ? " · needs you" : ""}` : title}
+                      style={{ ...vt(current ? "ws-current" : transitionName("ws-run", c.id)), "--i": i } as CSSProperties}
+                      onClick={(e) => morph(() => onOpenConversation(c, e.metaKey))}
+                    >
+                      <Mark convo={c} />
+                      <span className="klide-ws-run-title">{title}</span>
+                    </button>
+                  );
+                })}
 
-            {!folded && (
-              <button
-                type="button"
-                className="klide-ws-icon"
-                aria-label={`New task in ${name}`}
-                title={`New task in ${name}`}
-                onClick={() => morph(() => onNewTask(rawRoot))}
-              >
-                <NewTaskIcon size={14} />
-              </button>
-            )}
+                <button
+                  type="button"
+                  className="klide-ws-icon"
+                  style={{ "--i": visible.length } as CSSProperties}
+                  aria-label={`New task in ${name}`}
+                  title={`New task in ${name}`}
+                  onClick={() => morph(() => onNewTask(rawRoot))}
+                >
+                  <NewTaskIcon size={14} />
+                </button>
+              </div>
+            </div>
 
             <button
               type="button"
