@@ -11584,14 +11584,12 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   }
 }
 
-/* In the Workspace card there is no title-bar band to clear: the strip
-   above already took it, so the Git island sits at the card's own inset. */
-.klide-focus-shell[data-style="workspace"] .klide-focus-git-island {
-  top: 14px;
-  right: 14px;
-}
-.klide-focus-shell[data-style="workspace"] .klide-focus-git-preview {
-  top: 14px;
+/* In the Workspace card there is no title-bar band to clear — the strip
+   above already took it. Zeroing the band inside the card moves everything
+   anchored to it together (the Git island, its window buttons, its preview);
+   overriding the island alone left its buttons behind, over the commit list. */
+.klide-focus-shell[data-style="workspace"] > .klide-focus-main {
+  --titlebar-h: 0px;
 }
 
 /* A strip folder's drawer (WorkspaceStrip.tsx). A grid track eases between
