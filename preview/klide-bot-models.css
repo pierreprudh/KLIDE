@@ -1,0 +1,33 @@
+.bot-model-preview {
+  min-height: 100%;
+  width: min(100%, 680px);
+  margin-inline: auto;
+  padding: 0 16px 16px;
+}
+
+.bot-model-preview-header {
+  flex-wrap: wrap;
+  padding-inline: 8px;
+  padding-block: 8px;
+}
+
+.bot-model-preview-header :is(span, label) {
+  color: var(--fg-subtle);
+  font-size: var(--fs-xs);
+}
+
+.bot-model-preview-header label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.bot-model-preview-header select {
+  padding: 4px 8px;
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--fg-strong);
+}
