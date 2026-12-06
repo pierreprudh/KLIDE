@@ -298,7 +298,10 @@ pub fn delegate_daemon_set_enabled(app: tauri::AppHandle, enabled: bool) -> Resu
 
 /// One native shell.
 pub struct Shell {
-    writer: Box<dyn Write + Send>,
+    /// Queue to the thread that owns the PTY master's writer. `pty_write`
+    /// sends into it from an async command, so a child that stops reading
+    /// back-pressures the sender instead of blocking the window's main thread.
+    writer: ShellWriter,
     /// Kept so the shell can be told the real viewport size. Without it the
     /// PTY stays at its spawn-time geometry forever and every wrap — pagers,
     /// `git log`, any TUI — happens at the wrong column. Delegate sessions
@@ -993,8 +996,12 @@ fn spawn_terminal(
     if let Some(shell) = shells.get_mut(&id) {
         if !restore && cwd.is_some() && shell.cwd != cwd {
             let command = format!("cd {}\n", shell_quote(cwd.as_deref().unwrap()));
-            shell.writer.write_all(command.as_bytes()).map_err(|e| e.to_string())?;
-            shell.cwd = cwd;
+            // A full queue or a dead writer only means the cd didn't go out:
+            // the shell itself is running, so this is never a start failure.
+            match shell.writer.try_queue(command.into_bytes()) {
+                Ok(()) => shell.cwd = cwd,
+                Err(error) => eprintln!("[pty] {id}: couldn't change the terminal's directory: {error}"),
+            }
         }
         return Ok(());
     }
@@ -1045,7 +1052,7 @@ fn spawn_terminal(
     }
 
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    let writer = ShellWriter::spawn(pair.master.take_writer().map_err(|e| e.to_string())?);
     if let Some((dir, record)) = &resume {
         terminal_resume::remove(dir, &record.id)?;
     }
@@ -1194,15 +1201,73 @@ pub fn pty_resize(state: State<PtyState>, id: String, rows: u16, cols: u16) -> R
     Ok(())
 }
 
-#[tauri::command]
-pub fn pty_write(state: State<PtyState>, id: String, data: String) -> Result<(), String> {
-    if let Some(shell) = state.shells.lock().unwrap().get_mut(&id) {
-        shell
-            .writer
-            .write_all(data.as_bytes())
-            .map_err(|e| e.to_string())?;
+/// The sending half of a shell's writer thread. Writes land in order (one
+/// FIFO queue per shell); the first write that fails is kept and returned by
+/// the next `send`, so a broken PTY still answers with an error rather than
+/// reading as delivered forever.
+#[derive(Clone)]
+struct ShellWriter {
+    queue: tokio::sync::mpsc::Sender<Vec<u8>>,
+    failed: Arc<Mutex<Option<String>>>,
+}
+
+impl ShellWriter {
+    /// Room for a burst of keystrokes or one big paste split by the renderer.
+    const QUEUE: usize = 256;
+
+    fn spawn(mut writer: Box<dyn Write + Send>) -> Self {
+        let (queue, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(Self::QUEUE);
+        let failed = Arc::new(Mutex::new(None));
+        let record = failed.clone();
+        std::thread::spawn(move || {
+            while let Some(bytes) = rx.blocking_recv() {
+                if let Err(error) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
+                    *record.lock().unwrap() = Some(error.to_string());
+                    break;
+                }
+            }
+        });
+        Self { queue, failed }
     }
-    Ok(())
+
+    fn failure(&self) -> Option<String> {
+        self.failed.lock().unwrap().clone()
+    }
+
+    fn closed(&self) -> String {
+        self.failure().unwrap_or_else(|| "Terminal is closing".into())
+    }
+
+    /// Queue `bytes`, waiting while the queue is full.
+    async fn send(&self, bytes: Vec<u8>) -> Result<(), String> {
+        if let Some(error) = self.failure() {
+            return Err(error);
+        }
+        self.queue.send(bytes).await.map_err(|_| self.closed())
+    }
+
+    /// Queue `bytes` without waiting; refused when the queue is full.
+    fn try_queue(&self, bytes: Vec<u8>) -> Result<(), String> {
+        if let Some(error) = self.failure() {
+            return Err(error);
+        }
+        self.queue.try_send(bytes).map_err(|error| match error {
+            tokio::sync::mpsc::error::TrySendError::Full(_) => "Terminal input is backed up".into(),
+            tokio::sync::mpsc::error::TrySendError::Closed(_) => self.closed(),
+        })
+    }
+}
+
+/// Async so a child that stops reading its input can never hold the main
+/// thread: the sender is cloned out of the lock and the write itself happens
+/// on the shell's writer thread.
+#[tauri::command]
+pub async fn pty_write(state: State<'_, PtyState>, id: String, data: String) -> Result<(), String> {
+    let writer = state.shells.lock().unwrap().get(&id).map(|shell| shell.writer.clone());
+    match writer {
+        Some(writer) => writer.send(data.into_bytes()).await,
+        None => Ok(()),
+    }
 }
 
 /// Interactive SSH setup uses the native PTY registry, so passwords and host
@@ -1215,7 +1280,7 @@ pub(crate) fn spawn_machine_setup(
     if shells.contains_key(&id) { return Ok(()); }
     let pair = native_pty_system().openpty(PtySize { rows: rows.max(1), cols: cols.max(1), pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string())?;
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    let writer = ShellWriter::spawn(pair.master.take_writer().map_err(|e| e.to_string())?);
     let mut child = pair.slave.spawn_command(command).map_err(|e| e.to_string())?;
     crate::machine_setup::track(&id, child.clone_killer());
     drop(pair.slave);
@@ -2025,6 +2090,44 @@ mod tests {
     //! bugs were: the account-switch guard asked only the in-process host, and
     //! stop/resize skipped the daemon whenever the persistence toggle was off.
     use super::*;
+
+    /// A `Write` that hands each write to the test, or fails on demand.
+    struct Probe { seen: std::sync::mpsc::Sender<Vec<u8>>, fail: bool }
+    impl Write for Probe {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if self.fail { return Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "pty gone")); }
+            self.seen.send(bytes.to_vec()).unwrap();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
+
+    /// Keystrokes reach the PTY in the order they were typed, even past the
+    /// queue's capacity: a full queue waits, it never drops or reorders.
+    #[tokio::test]
+    async fn shell_writes_land_in_order_past_the_queue_size() {
+        let (seen, landed) = std::sync::mpsc::channel();
+        let writer = ShellWriter::spawn(Box::new(Probe { seen, fail: false }));
+        let count = ShellWriter::QUEUE * 3;
+        for n in 0..count { writer.send(n.to_string().into_bytes()).await.unwrap(); }
+        let got: Vec<String> = (0..count)
+            .map(|_| String::from_utf8(landed.recv_timeout(std::time::Duration::from_secs(5)).unwrap()).unwrap())
+            .collect();
+        assert_eq!(got, (0..count).map(|n| n.to_string()).collect::<Vec<_>>());
+    }
+
+    /// A write that fails on the writer thread is reported by the next send,
+    /// rather than every later write reading as delivered.
+    #[tokio::test]
+    async fn a_failed_write_is_returned_by_the_next_send() {
+        let (seen, _landed) = std::sync::mpsc::channel();
+        let writer = ShellWriter::spawn(Box::new(Probe { seen, fail: true }));
+        writer.send(b"ls\n".to_vec()).await.unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while writer.failure().is_none() && std::time::Instant::now() < deadline { tokio::task::yield_now().await; }
+        assert!(writer.send(b"pwd\n".to_vec()).await.unwrap_err().contains("pty gone"));
+        assert!(writer.try_queue(b"cd /\n".to_vec()).unwrap_err().contains("pty gone"));
+    }
 
     /// The reader is never slowed: a flood is gathered into a few emits, and
     /// dropping the sender flushes the tail before the thread ends.

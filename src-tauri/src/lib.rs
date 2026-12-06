@@ -1744,7 +1744,6 @@ mod blocking_door_tests {
         "delegate_daemon_set_enabled",
         "pty_spawn",
         "pty_resize",
-        "pty_write",
         "delegate_pty_spawn",
         "delegate_pty_write",
         "delegate_pty_live_sessions",
