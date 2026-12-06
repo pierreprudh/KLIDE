@@ -218,31 +218,56 @@ pub fn pending(local: &BTreeMap<String, String>, remote: &Manifest) -> Vec<Strin
     ids
 }
 
-/// Held while deciding what a machine should hold and pushing it, by the
-/// switch and by a check alike: without it a check that read "sync on" could
-/// push the Mac's keys right after the switch erased them.
+/// Held while a push decides what a machine should hold and sends it — the
+/// switch and a removal alike — so a removal can't erase the keys while a
+/// sync turned on a moment earlier is still sending them. A machine check
+/// never pushes: it only reports `pending`.
 static SYNC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// What a machine check pushes when sync is on and the manifests differ:
-/// re-read the switch under the lock, so a sync turned off meanwhile wins.
-pub(crate) fn push_if_still_on(id: &str) -> Result<Option<Manifest>, String> {
-    let _held = SYNC_LOCK.lock().map_err(|_| "Key sync lock unavailable")?;
-    match crate::machines::get(id).filter(|m| m.sync_keys) {
-        Some(machine) => push(&machine.ssh_host, local_keys()?).map(Some),
-        None => Ok(None),
-    }
-}
-
-/// Erase every key Klide put on a machine being removed, under the lock.
+/// Erase every key Klide put on a machine being removed, under the lock. An
+/// empty bundle carries nothing to harvest, so it needs no pinned helper — a
+/// machine installed before pinning can still be cleaned up and removed.
 pub(crate) fn revoke(ssh_host: &str) -> Result<(), String> {
     let _held = SYNC_LOCK.lock().map_err(|_| "Key sync lock unavailable")?;
-    push(ssh_host, BTreeMap::new()).map(|_| ())
+    push(ssh_host, BTreeMap::new(), None).map(|_| ())
 }
 
-/// Push `keys` (the whole set; empty revokes all) to `ssh_host`.
-pub(crate) fn push(ssh_host: &str, keys: BTreeMap<String, String>) -> Result<Manifest, String> {
+/// Exit code and marker the remote side uses when the helper it was about to
+/// hand the keys to is not the binary Klide installed.
+const HELPER_MISMATCH: &str = "klide-helper-mismatch";
+
+/// The remote command that receives a bundle holding keys: fingerprint
+/// `~/.klide/bin/klide`, refuse unless it is the binary Klide installed, then
+/// `exec` that same file in the same SSH session — no second connection, so
+/// no window to swap it between the check and the run. This catches a
+/// replaced binary; it can't defeat an account that also rewrites its shell
+/// startup, which is why the secret wall, not the binary, guards the keys.
+fn verified_sync_command(expected_sha256: &str) -> Result<String, String> {
+    if expected_sha256.len() != 64 || !expected_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("The pinned helper fingerprint is malformed — reinstall the host on this machine".into());
+    }
+    let expected = expected_sha256.to_ascii_lowercase();
+    Ok(format!(
+        r#"bin="$HOME/.klide/bin/klide"; sum=$(sha256sum "$bin" 2>/dev/null || shasum -a 256 "$bin" 2>/dev/null); [ "${{sum%% *}}" = "{expected}" ] || {{ echo {HELPER_MISMATCH} >&2; exit 97; }}; exec "$bin" ptyd sync-keys"#
+    ))
+}
+
+/// Push `keys` (the whole set; empty revokes all) to `ssh_host`. A bundle
+/// that holds any key goes only to a helper matching `helper_sha256`, the
+/// fingerprint recorded when Klide installed it; without one it isn't sent.
+pub(crate) fn push(ssh_host: &str, keys: BTreeMap<String, String>, helper_sha256: Option<&str>) -> Result<Manifest, String> {
+    let command = if keys.is_empty() {
+        r#""$HOME/.klide/bin/klide" ptyd sync-keys"#.to_string()
+    } else {
+        let pinned = helper_sha256.ok_or("This machine's helper isn't pinned yet — reinstall the host on it (Settings → Machines), then sync again")?;
+        verified_sync_command(pinned)?
+    };
     let bundle = serde_json::to_vec(&Bundle { version: BUNDLE_VERSION, keys }).map_err(|e| e.to_string())?;
-    let out = crate::machine_install::ssh_input(ssh_host, r#""$HOME/.klide/bin/klide" ptyd sync-keys"#, bundle)?;
+    let out = crate::machine_install::ssh_input(ssh_host, &command, bundle).map_err(|error| {
+        if error.contains(HELPER_MISMATCH) {
+            "The helper on this machine (~/.klide/bin/klide) isn't the one Klide installed — no keys were sent. Reinstall the host, then sync again".to_string()
+        } else { error }
+    })?;
     // The manifest is the last line: a login banner may come first.
     let stdout = String::from_utf8_lossy(&out.stdout);
     let last = stdout.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
@@ -253,19 +278,56 @@ pub(crate) fn push(ssh_host: &str, keys: BTreeMap<String, String>) -> Result<Man
 #[serde(rename_all = "camelCase")]
 pub struct SyncResult { synced: Vec<String> }
 
-/// Turn key sync on (push this Mac's keys now) or off (remove every key Klide
-/// put on the machine). Either way the switch is saved on the Machine.
+/// The confirmation shown before keys leave this Mac: the destination and
+/// one fingerprint per key, never a key.
+fn key_sync_prompt(ssh_host: &str, keys: &BTreeMap<String, String>) -> String {
+    let lines: Vec<String> = keys.iter().map(|(id, key)| format!("  {id}  {}", fingerprint(key.trim()))).collect();
+    format!(
+        "Send this Mac's provider API keys to\n\n  {ssh_host}\n\n{}\n\nOnly fingerprints are shown; the keys travel over your SSH connection.",
+        if lines.is_empty() { "  (no keys set on this Mac)".to_string() } else { lines.join("\n") }
+    )
+}
+
+/// Turn key sync on (push this Mac's keys now, or again when they changed)
+/// or off (remove every key Klide put on the machine). Either way the switch
+/// is saved on the Machine. Sending keys asks first in a native dialog drawn
+/// here, so no renderer can send them unseen; turning sync off just erases.
 #[tauri::command]
-pub async fn machine_key_sync(id: String, enabled: bool) -> Result<SyncResult, String> {
-    crate::blocking::run(move || {
-        let machine = crate::machines::get(&id).ok_or("Machine is no longer configured")?;
+pub async fn machine_key_sync(app: tauri::AppHandle, id: String, enabled: bool) -> Result<SyncResult, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    let lookup = id.clone();
+    let (confirmed, keys) = crate::blocking::run(move || {
+        let machine = crate::machines::get(&lookup).ok_or("Machine is no longer configured")?;
         crate::machines::validate_machine(&machine)?;
         // The secret wall that guards synced keys exists on Linux only.
         if crate::machine_install::detect_target(&machine.ssh_host)?.os != crate::remote_platform::HostOs::Linux {
             return Err("Key sync is available on Linux machines for now.".into());
         }
+        let keys = if enabled { local_keys()? } else { BTreeMap::new() };
+        if !keys.is_empty() && machine.helper_sha256.is_none() {
+            return Err("This machine's helper isn't pinned yet — reinstall the host on it (Settings → Machines), then sync again".into());
+        }
+        Ok((machine, keys))
+    }).await?;
+    if enabled {
+        let prompt = key_sync_prompt(&confirmed.ssh_host, &keys);
+        let dialog = app.clone();
+        let approved = crate::blocking::run(move || Ok(dialog.dialog().message(prompt)
+            .title("Send API Keys")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("Send Keys".into(), "Cancel".into()))
+            .blocking_show())).await?;
+        if !approved { return Err("Key sync was cancelled; nothing was sent".into()); }
+    }
+    crate::blocking::run(move || {
         let _held = SYNC_LOCK.lock().map_err(|_| "Key sync lock unavailable")?;
-        let manifest = push(&machine.ssh_host, if enabled { local_keys()? } else { BTreeMap::new() })?;
+        // Re-read under the lock: the machine may have been removed or edited
+        // while the dialog was open, and keys go only where the person agreed.
+        let machine = crate::machines::get(&id).ok_or("Machine was removed; nothing was sent")?;
+        if machine.ssh_host != confirmed.ssh_host || machine.helper_sha256 != confirmed.helper_sha256 {
+            return Err("This machine changed while you were confirming; nothing was sent. Try again".into());
+        }
+        let manifest = push(&machine.ssh_host, keys, machine.helper_sha256.as_deref())?;
         crate::machines::set_sync_keys(&machine.id, enabled)?;
         Ok(SyncResult { synced: manifest.into_keys().collect() })
     }).await
@@ -274,6 +336,28 @@ pub async fn machine_key_sync(id: String, enabled: bool) -> Result<SyncResult, S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_key_sync_prompt_names_the_destination_and_fingerprints_only() {
+        let keys: BTreeMap<String, String> = [("mistral".to_string(), "sk-live-secret".to_string())].into();
+        let prompt = key_sync_prompt("user@vps.example", &keys);
+        assert!(prompt.contains("user@vps.example") && prompt.contains("mistral"));
+        assert!(prompt.contains(&fingerprint("sk-live-secret")));
+        assert!(!prompt.contains("sk-live-secret"));
+    }
+    #[test]
+    fn keys_go_only_to_a_pinned_helper_and_an_empty_bundle_needs_none() {
+        let keys: BTreeMap<String, String> = [("openrouter".to_string(), "sk-or".to_string())].into();
+        // Refused before any SSH: the host name below is never dialled.
+        assert!(push("nobody@invalid.example", keys, None).unwrap_err().contains("pinned"));
+        let sum = "AB".repeat(32);
+        let command = verified_sync_command(&sum).unwrap();
+        assert!(command.contains(&"ab".repeat(32)), "compared lowercase, as sha256sum prints");
+        assert!(command.contains("exec \"$bin\" ptyd sync-keys"), "the checked file is the one run");
+        assert!(command.find("exit 97").unwrap() < command.find("exec").unwrap());
+        for bad in ["", "abc", &"g".repeat(64), &format!("{}\"; rm -rf ~; \"", "a".repeat(50))] {
+            assert!(verified_sync_command(bad).is_err(), "{bad:?}");
+        }
+    }
     #[test]
     fn a_machine_is_ready_on_a_claude_login_or_any_authorized_key() {
         assert!(credential_ready(true, true, &[]));
