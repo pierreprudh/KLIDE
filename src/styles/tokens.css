@@ -11363,7 +11363,10 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 /* The grey is the folder: folded it is just the name, opened it wraps every
    conversation inside — lighter, so the open project reads as the near one. */
 .klide-ws-group {
-  flex: none;
+  /* Groups give up width before the strip overflows the window: titles
+     truncate, then conversations narrow to their mark. */
+  flex: 0 1 auto;
+  min-width: 0;
   position: relative;
   display: flex;
   align-items: center;
@@ -11394,7 +11397,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 
 .klide-ws-folder {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 34px;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -11423,15 +11428,17 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 
 .klide-ws-run {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 34px;
   display: flex;
   align-items: center;
   gap: 7px;
   height: 28px;
-  max-width: 220px;
-  padding: 0 12px 0 10px;
+  max-width: 180px;
+  padding: 0 10px 0 9px;
   border-radius: 10px;
-  font-size: 13px;
+  overflow: hidden;
+  font-size: 12.5px;
   color: var(--fg);
   white-space: nowrap;
 }
@@ -11495,6 +11502,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 
 .klide-ws-icon {
   flex: none;
+  flex-shrink: 0;
   display: grid;
   place-items: center;
   width: 28px;
@@ -11599,12 +11607,16 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
    drawer reaches them, and out together a beat ahead of it closing. */
 .klide-ws-drawer {
   display: grid;
-  grid-template-columns: 0fr;
+  /* minmax(0, …) on both ends: the open track may shrink below its content
+     when the strip runs out of room, and the two values still interpolate. */
+  grid-template-columns: minmax(0, 0fr);
+  min-width: 0;
+  flex: 0 1 auto;
   align-self: stretch;
   transition: grid-template-columns 620ms var(--ease-soft);
 }
 .klide-ws-drawer[data-open] {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 .klide-ws-drawer-inner {
   min-width: 0;
@@ -11639,4 +11651,28 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   .klide-ws-drawer-inner > * {
     transition: none !important;
   }
+}
+
+/* Fitting the strip to the window: words go first, marks stay. */
+.klide-ws-run-title,
+.klide-ws-folder-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.klide-ws-run > svg,
+.klide-ws-run > span:first-child,
+.klide-ws-folder > svg,
+.klide-ws-waiting {
+  flex-shrink: 0;
+}
+/* The conversation on screen keeps the most of its title. */
+.klide-ws-run.klide-ws-current {
+  flex-shrink: 0.25;
+  min-width: 96px;
+}
+/* A project's name holds out longer than its conversations' titles. */
+.klide-ws-folder {
+  flex-shrink: 0.5;
 }
