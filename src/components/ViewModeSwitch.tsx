@@ -7,9 +7,9 @@ import { CheckIcon } from "../icons";
  * One button for the app's views — Focus, Workspace, Free — instead of one
  * button per view. It behaves like a macOS pop-up button:
  *
- * - **Click** opens the menu; a second click picks.
- * - **Press and hold**, slide onto a view, release: picked in one gesture.
- *   Releasing anywhere else after a hold closes the menu without a change.
+ * - **Click** switches straight to the next view.
+ * - **Press and hold** opens the menu; slide onto a view and release to pick
+ *   it in one gesture. Releasing anywhere else closes it without a change.
  *
  * The button wears the current view's mark, so the foot never shows three
  * icons for one choice. The host performs the switch (it owns the morph).
@@ -24,7 +24,7 @@ type Props = {
   onChange: (mode: ViewMode) => void;
 };
 
-/** Below this, a press is a click: the menu stays open for a second click. */
+/** Below this, a press is a click (next view); held longer, the menu opens. */
 const HOLD_MS = 260;
 
 export function ViewModeSwitch({ value, options, onChange }: Props) {
@@ -35,6 +35,7 @@ export function ViewModeSwitch({ value, options, onChange }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
   /** When the current press began; null once it has been released. */
   const pressAt = useRef<number | null>(null);
+  const holdTimer = useRef<number | null>(null);
   const current = options.find((o) => o.id === value) ?? options[0];
 
   function show() {
@@ -49,6 +50,11 @@ export function ViewModeSwitch({ value, options, onChange }: Props) {
     setOpen(false);
     setHot(null);
     pressAt.current = null;
+  }
+
+  function next() {
+    const i = options.findIndex((o) => o.id === value);
+    onChange(options[(i + 1) % options.length].id);
   }
 
   function pick(mode: ViewMode) {
@@ -73,12 +79,10 @@ export function ViewModeSwitch({ value, options, onChange }: Props) {
     };
     const up = (e: PointerEvent) => {
       if (pressAt.current === null) return;
-      const held = performance.now() - pressAt.current;
       pressAt.current = null;
       const at = optionAt(e.clientX, e.clientY);
       if (at) return pick(at);
-      if (held >= HOLD_MS) close();
-      // A quick press: leave the menu open for a click.
+      close();
     };
     const outside = (e: PointerEvent) => {
       const t = e.target as Node;
@@ -126,17 +130,33 @@ export function ViewModeSwitch({ value, options, onChange }: Props) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`View: ${current.label}`}
-        title={open ? undefined : `${current.label} — hold to switch`}
+        title={open ? undefined : `${current.label} — click for the next view, hold to choose`}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
-          // Keep the release from turning into a click on whatever is below.
           e.currentTarget.releasePointerCapture?.(e.pointerId);
           if (open) return close();
           pressAt.current = performance.now();
-          show();
+          holdTimer.current = window.setTimeout(() => {
+            holdTimer.current = null;
+            if (pressAt.current !== null) show();
+          }, HOLD_MS);
+          // A release before the hold timer fires is a click: next view.
+          const release = () => {
+            document.removeEventListener("pointerup", release);
+            if (holdTimer.current === null) return;
+            window.clearTimeout(holdTimer.current);
+            holdTimer.current = null;
+            pressAt.current = null;
+            next();
+          };
+          document.addEventListener("pointerup", release);
         }}
         onKeyDown={(e) => {
-          if (!open && (e.key === "Enter" || e.key === " " || e.key === "ArrowUp")) {
+          if (open) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            next();
+          } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
             show();
           }
