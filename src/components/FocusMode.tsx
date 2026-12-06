@@ -189,6 +189,11 @@ type Props = {
   onRequireDiffReviewChange: (required: boolean) => void;
   autoApproveCommands: boolean;
   onAutoApproveCommandsChange: (enabled: boolean) => void;
+  /** Focus's Workspace style: the open projects' strip, drawn across the top.
+   *  With it the canvas becomes a raised card the current conversation's tab
+   *  joins, and the Git island steps aside (the strip already says where you
+   *  are). Absent, Focus is the classic canvas. */
+  workspaceStrip?: ReactNode;
 };
 
 function basename(path: string): string {
@@ -243,6 +248,7 @@ export function FocusMode({
   onRequireDiffReviewChange,
   autoApproveCommands,
   onAutoApproveCommandsChange,
+  workspaceStrip,
 }: Props) {
   // Conversation groups + the hero footer name self-hosted endpoints through
   // providerName(); subscribing keeps those labels live across a rename.
@@ -352,7 +358,8 @@ export function FocusMode({
   // both, so the rail does not rearrange itself when you switch layouts.
 
   return (
-    <div className="klide-focus-shell">
+    <div className="klide-focus-shell" data-style={workspaceStrip ? "workspace" : undefined}>
+      {workspaceStrip}
       {/* No rail here. The host renders the app's one sidebar for every
           surface (App.tsx) — Focus drawing its own copy meant a mode change
           unmounted one rail and mounted another, which replayed its entrance
@@ -364,7 +371,7 @@ export function FocusMode({
       {/* Its top inset is the title-bar band, so that strip drags the window
           too — the canvas below it keeps its own clicks. */}
       <main className="klide-focus-main" data-tauri-drag-region>
-        {workspaceRoot && !chatActive && !conversationOpenError ? (
+        {workspaceRoot && !chatActive && !conversationOpenError && !workspaceStrip ? (
           <FocusGitIsland
             workspaceRoot={workspaceRoot}
             branch={branch}

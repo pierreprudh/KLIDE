@@ -11267,3 +11267,261 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
     transition: none;
   }
 }
+
+/* ── Focus · Workspace style ────────────────────────────────────────────
+   The same Focus surface, presented with every open project across the top
+   (WorkspaceStrip.tsx). The sidebar loses its project card and its hairline
+   and takes the window's own colour; the canvas becomes a card the current
+   conversation's tab grows out of. Switching styles is one view transition
+   (src/morph.ts) — the timing below is the one curve every morph shares. */
+
+::view-transition-group(*) {
+  animation-duration: 380ms;
+  animation-timing-function: var(--ease-soft);
+}
+::view-transition-old(*),
+::view-transition-new(*) {
+  height: 100%;
+  width: 100%;
+  object-fit: none;
+  overflow: clip;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+}
+::view-transition-group(ws-current) {
+  z-index: 5;
+}
+::view-transition-image-pair(*.klide-ws-group) {
+  border-radius: 12px;
+  overflow: hidden;
+}
+::view-transition-image-pair(klide-canvas) {
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+/* The canvas and the rail's list carry names in both styles, so a switch
+   moves them rather than cross-fading two unrelated pictures. */
+.klide-focus-main {
+  view-transition-name: klide-canvas;
+}
+.klide-focus-rail-body {
+  view-transition-name: klide-rail-body;
+}
+
+/* The rail, integrated: no band button, no hairline, the window's surface. */
+.klide-focus-rail[data-variant="workspace"],
+.klide-focus-rail[data-variant="workspace"] .klide-rail-inner {
+  background: transparent !important;
+}
+.klide-focus-rail[data-variant="workspace"]::after,
+.klide-focus-rail[data-variant="workspace"] .klide-rail-reveal {
+  display: none;
+}
+
+.klide-focus-shell[data-style="workspace"] {
+  flex-direction: column;
+  padding: 0 8px 8px 0;
+}
+.klide-focus-shell[data-style="workspace"] > .klide-focus-main {
+  padding-top: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  box-shadow: var(--panel-shadow), 0 0 0 0.5px var(--panel-border);
+}
+
+/* The strip lives in the title-bar band, level with the traffic lights. */
+.klide-ws-strip {
+  flex: none;
+  position: relative;
+  z-index: 2;
+  height: 44px;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 0 2px;
+  margin-bottom: -1px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.klide-ws-strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* The grey is the folder: folded it is just the name, opened it wraps every
+   conversation inside — lighter, so the open project reads as the near one. */
+.klide-ws-group {
+  flex: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  margin-bottom: 4px;
+  padding: 0 3px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--fg-subtle) 5%, transparent);
+  transition: background var(--motion-med) var(--ease-out);
+}
+.klide-ws-group[data-folded] {
+  background: color-mix(in srgb, var(--fg-subtle) 10%, transparent);
+}
+
+.klide-ws-folder,
+.klide-ws-run,
+.klide-ws-icon,
+.klide-ws-close {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  font: inherit;
+  cursor: default;
+  user-select: none;
+  background: transparent;
+  transition: var(--rail-fill-motion, background var(--motion-fast) var(--ease-out));
+}
+
+.klide-ws-folder {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg-strong);
+  white-space: nowrap;
+}
+.klide-ws-folder > svg {
+  color: var(--fg-dim);
+}
+.klide-ws-waiting {
+  display: inline-flex;
+  gap: 4px;
+}
+.klide-ws-waiting-mark {
+  display: inline-flex;
+  animation: klide-ws-spawn 360ms var(--ease-out) both;
+}
+@keyframes klide-ws-spawn {
+  from { opacity: 0; transform: scale(0.6); }
+  to { opacity: 1; transform: none; }
+}
+
+.klide-ws-run {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  max-width: 220px;
+  padding: 0 12px 0 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--fg);
+  white-space: nowrap;
+}
+.klide-ws-run-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.klide-ws-folder:hover,
+.klide-ws-run:hover,
+.klide-ws-icon:hover,
+.klide-ws-folder:focus-visible,
+.klide-ws-run:focus-visible,
+.klide-ws-icon:focus-visible {
+  background: var(--bg-hover);
+}
+/* The split half's conversation: raised, not merged. */
+.klide-ws-run[data-raised] {
+  font-weight: 500;
+  color: var(--fg-strong);
+  background: var(--bg-elevated);
+  box-shadow: var(--panel-shadow), 0 0 0 0.5px var(--panel-border);
+}
+
+/* The conversation on screen is the top of the card, grown into the strip:
+   same white, square at the foot, two inverted corners flowing into it. */
+.klide-ws-run.klide-ws-current {
+  position: relative;
+  z-index: 3;
+  align-self: stretch;
+  height: auto;
+  /* Down through the group's foot margin to the strip's bottom edge, which
+     overlaps the card by its hairline. */
+  margin: 3px 0 -4px;
+  padding-bottom: 4px;
+  border-radius: 10px 10px 0 0;
+  font-weight: 500;
+  color: var(--fg-strong);
+  background: var(--bg-elevated);
+  overflow: visible;
+}
+.klide-ws-run.klide-ws-current:hover {
+  background: var(--bg-elevated);
+}
+.klide-ws-run.klide-ws-current::before,
+.klide-ws-run.klide-ws-current::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  pointer-events: none;
+}
+.klide-ws-run.klide-ws-current::before {
+  left: -11px;
+  background: radial-gradient(circle at 0 0, transparent 10.5px, var(--bg-elevated) 11px);
+}
+.klide-ws-run.klide-ws-current::after {
+  right: -11px;
+  background: radial-gradient(circle at 100% 0, transparent 10.5px, var(--bg-elevated) 11px);
+}
+
+.klide-ws-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  color: var(--fg-dim);
+}
+.klide-ws-add {
+  margin-bottom: 7px;
+  color: var(--fg-subtle);
+  view-transition-name: klide-ws-add;
+}
+
+.klide-ws-close {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--fg-subtle);
+  background: var(--bg-elevated);
+  box-shadow: var(--panel-shadow), 0 0 0 0.5px var(--panel-border);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+.klide-ws-group:hover .klide-ws-close,
+.klide-ws-close:focus-visible {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .klide-ws-waiting-mark {
+    animation: none;
+  }
+}

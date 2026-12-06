@@ -1,0 +1,231 @@
+import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
+import type { Conversation } from "../ai/types";
+import {
+  CONVERSATIONS_CHANGED_EVENT,
+  loadConversations,
+} from "../ai/storedConversations";
+import { KlideMark } from "../ai/icons";
+import { conversationMark } from "../../modelIdentity";
+import { linkedProjectForPath, normalizeProjectPath } from "../../projectPaths";
+import { useNeedsYouIds } from "../../runAttention";
+import { getRunningConversationIds, subscribeRunningConversations } from "../../runningConversations";
+import { morph } from "../../morph";
+import { CloseIcon, FolderIcon, FolderOpenIcon, NewTaskIcon } from "../../icons";
+
+/**
+ * The Workspace strip — Focus's Workspace style puts every open project
+ * across the top of the window, each as a grey folder holding its
+ * conversations.
+ *
+ * - A project shows open while it is on screen (it is the Workspace, or the
+ *   split half's conversation belongs to it) and folded otherwise; clicking
+ *   its name pins your choice until the strip remounts.
+ * - Folded, it is just the folder and its name — plus the mark of any of its
+ *   conversations that needs you, so a question elsewhere is never hidden.
+ * - The conversation on screen is not a pill: the canvas card grows up into
+ *   the strip to meet it (`.klide-ws-current`), and picking another one slides
+ *   that tab across. Every change here goes through `morph`.
+ *
+ * The strip owns no conversation state. It reads the stored index, the
+ * attention and running stores, and hands clicks to the host, which opens
+ * them through the same `openFocusConversation` the rail uses.
+ */
+export type WorkspaceStripProps = {
+  /** Open projects, in strip order. */
+  projects: readonly string[];
+  /** The app's Workspace — the project the main half belongs to. */
+  activeRoot: string | null;
+  /** The conversation in the main half, when a chat is up. It joins the card. */
+  primaryId: string | null;
+  /** The conversation in the split half, if any. It shows raised. */
+  splitId: string | null;
+  /** Open a conversation; `split` when ⌘ was held. */
+  onOpenConversation: (convo: Conversation, split: boolean) => void;
+  /** "+" at the end of a group: the new-task screen, in that project. */
+  onNewTask: (root: string) => void;
+  /** The trailing "+": open another project. */
+  onOpenProject: () => void;
+  /** Remove a project from the strip (history and recents untouched). */
+  onCloseProject: (root: string) => void;
+};
+
+/** How many conversations an open group shows. Conversations that need you,
+ *  are running, or are on screen always keep their place. */
+const GROUP_LIMIT = 4;
+
+function basename(path: string): string {
+  return path.split("/").filter(Boolean).pop() ?? path;
+}
+
+/** A `view-transition-name` must be an identifier, and unique on the page. */
+function transitionName(prefix: string, raw: string): string {
+  return `${prefix}-${raw.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+}
+
+function vt(name: string): CSSProperties {
+  return { viewTransitionName: name } as CSSProperties;
+}
+
+function useStoredConversations(): Conversation[] {
+  const [convos, setConvos] = useState<Conversation[]>(() => loadConversations<Conversation>());
+  useEffect(() => {
+    const reload = () => setConvos(loadConversations<Conversation>());
+    window.addEventListener(CONVERSATIONS_CHANGED_EVENT, reload);
+    window.addEventListener("storage", reload);
+    return () => {
+      window.removeEventListener(CONVERSATIONS_CHANGED_EVENT, reload);
+      window.removeEventListener("storage", reload);
+    };
+  }, []);
+  return convos;
+}
+
+function useRunningIds(): ReadonlySet<string> {
+  return useSyncExternalStore(subscribeRunningConversations, getRunningConversationIds);
+}
+
+function Mark({ convo, size = 15 }: { convo: Conversation; size?: number }) {
+  return conversationMark(convo.model, convo.provider, size)?.node ?? <KlideMark size={size} />;
+}
+
+/** The conversations an open group shows: newest first, capped, with the ones
+ *  that must stay visible claiming their slots before the newest fill in. */
+export function groupConversations(
+  all: readonly Conversation[],
+  keep: (id: string) => boolean,
+  limit = GROUP_LIMIT,
+): Conversation[] {
+  const newest = [...all].sort((a, b) => b.updatedAt - a.updatedAt);
+  if (newest.length <= limit) return newest;
+  const kept = newest.filter((c) => keep(c.id)).slice(0, limit);
+  const fill = newest.filter((c) => !keep(c.id)).slice(0, limit - kept.length);
+  const ids = new Set([...kept, ...fill].map((c) => c.id));
+  return newest.filter((c) => ids.has(c.id));
+}
+
+export function WorkspaceStrip({
+  projects,
+  activeRoot,
+  primaryId,
+  splitId,
+  onOpenConversation,
+  onNewTask,
+  onOpenProject,
+  onCloseProject,
+}: WorkspaceStripProps) {
+  const convos = useStoredConversations();
+  const needsYou = useNeedsYouIds();
+  const running = useRunningIds();
+  const [pinnedFold, setPinnedFold] = useState<Record<string, boolean>>({});
+
+  const byProject = useMemo(() => {
+    const map = new Map<string, Conversation[]>();
+    for (const root of projects) map.set(normalizeProjectPath(root) ?? root, []);
+    for (const convo of convos) {
+      const owner = linkedProjectForPath(convo.cwd, projects);
+      if (owner) map.get(owner)?.push(convo);
+    }
+    return map;
+  }, [convos, projects]);
+
+  const shownIds = new Set([primaryId, splitId].filter(Boolean) as string[]);
+  const active = normalizeProjectPath(activeRoot);
+
+  return (
+    <div className="klide-ws-strip" role="tablist" aria-label="Open projects" data-tauri-drag-region>
+      {projects.map((rawRoot) => {
+        const root = normalizeProjectPath(rawRoot) ?? rawRoot;
+        const list = byProject.get(root) ?? [];
+        const onScreen = root === active || list.some((c) => shownIds.has(c.id));
+        const folded = pinnedFold[root] ?? !onScreen;
+        const waiting = list.filter((c) => needsYou.has(c.id));
+        const visible = groupConversations(
+          list,
+          (id) => shownIds.has(id) || needsYou.has(id) || running.has(id),
+        );
+        const name = basename(root);
+        return (
+          <div
+            key={root}
+            className="klide-ws-group"
+            data-folded={folded || undefined}
+            style={{ ...vt(transitionName("ws-group", root)), viewTransitionClass: "klide-ws-group" } as CSSProperties}
+          >
+            <button
+              type="button"
+              className="klide-ws-folder"
+              aria-expanded={!folded}
+              title={folded ? `Show ${name}'s conversations` : `Fold ${name}`}
+              onClick={() => morph(() => setPinnedFold((p) => ({ ...p, [root]: !folded })))}
+            >
+              {folded ? <FolderIcon size={16} /> : <FolderOpenIcon size={16} />}
+              <span className="klide-ws-folder-name">{name}</span>
+              {folded && waiting.length > 0 && (
+                <span className="klide-ws-waiting" aria-label={`${waiting.length} waiting on you`}>
+                  {waiting.map((c) => (
+                    <span key={c.id} className="klide-ws-waiting-mark" title={`${c.title || "A conversation"} needs you`}>
+                      <Mark convo={c} size={14} />
+                    </span>
+                  ))}
+                </span>
+              )}
+            </button>
+
+            {!folded && visible.map((c) => {
+              const current = c.id === primaryId;
+              const title = c.title || "Untitled conversation";
+              const label = conversationMark(c.model, c.provider)?.label;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={shownIds.has(c.id)}
+                  className={current ? "klide-ws-run klide-ws-current" : "klide-ws-run"}
+                  data-raised={(!current && shownIds.has(c.id)) || undefined}
+                  title={label ? `${title} — ${label}${needsYou.has(c.id) ? " · needs you" : ""}` : title}
+                  style={vt(current ? "ws-current" : transitionName("ws-run", c.id))}
+                  onClick={(e) => morph(() => onOpenConversation(c, e.metaKey))}
+                >
+                  <Mark convo={c} />
+                  <span className="klide-ws-run-title">{title}</span>
+                </button>
+              );
+            })}
+
+            {!folded && (
+              <button
+                type="button"
+                className="klide-ws-icon"
+                aria-label={`New task in ${name}`}
+                title={`New task in ${name}`}
+                onClick={() => morph(() => onNewTask(rawRoot))}
+              >
+                <NewTaskIcon size={14} />
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="klide-ws-close"
+              aria-label={`Close ${name}`}
+              title={`Close ${name}`}
+              onClick={() => morph(() => onCloseProject(rawRoot))}
+            >
+              <CloseIcon size={9} />
+            </button>
+          </div>
+        );
+      })}
+      <button
+        type="button"
+        className="klide-ws-icon klide-ws-add"
+        aria-label="Open a project"
+        title="Open a project"
+        onClick={onOpenProject}
+      >
+        <NewTaskIcon size={15} />
+      </button>
+    </div>
+  );
+}

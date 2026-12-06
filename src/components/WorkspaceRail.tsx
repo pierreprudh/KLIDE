@@ -156,6 +156,11 @@ type Props = {
    *  (Focus leaving its live chat). The changed-conversations event covers
    *  the rest. */
   reloadKey?: string | number | boolean;
+  /** `workspace`: Focus's Workspace style, where projects live in the strip
+   *  across the top. The rail drops its folder card and its inner hairline and
+   *  shares the window's background, so rail and strip read as one surface.
+   *  The rest — actions, conversations, foot — is the same rail. */
+  variant?: "classic" | "workspace";
 };
 
 function basename(path: string): string {
@@ -1234,6 +1239,7 @@ export function WorkspaceRail({
   onOpenProfile,
   footActions,
   reloadKey,
+  variant = "classic",
 }: Props) {
   const activeProjectRoot = canonicalWorkspaceRoot(workspaceRoot);
   // One Set each for the render. A host that only ever has one conversation
@@ -1594,6 +1600,7 @@ export function WorkspaceRail({
          the contents, and the width between the two states is what animates. */
       data-collapsed={collapsed || undefined}
       data-dragging={dragWidth !== null || undefined}
+      data-variant={variant === "workspace" ? "workspace" : undefined}
       /* Above the docks and above the free layout's floating panels — that band
          climbs by one with every focus event, so the rail cannot hold a small
          local z the way it could when only Focus rendered it. */
@@ -1636,7 +1643,7 @@ export function WorkspaceRail({
         {/* The drag region rides down here with the content: Tauri only moves
             the window for the element the pointer actually hits. */}
         <div className="klide-rail-inner" style={{ width: railWidth }} data-tauri-drag-region>
-          <FolderCard
+          {variant !== "workspace" && <FolderCard
             root={activeProjectRoot}
             folders={railProjects}
             onSwitch={(root) => {
@@ -1645,7 +1652,7 @@ export function WorkspaceRail({
             }}
             onOpenFolder={onOpenFolder}
             onCloneRepo={onCloneRepo}
-          />
+          />}
 
           {/* New task and search share a line. Opening search morphs the
               search button into the field: the field opens out of the
