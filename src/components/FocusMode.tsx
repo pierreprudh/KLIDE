@@ -371,7 +371,7 @@ export function FocusMode({
       {/* Its top inset is the title-bar band, so that strip drags the window
           too — the canvas below it keeps its own clicks. */}
       <main className="klide-focus-main" data-tauri-drag-region>
-        {workspaceRoot && !chatActive && !conversationOpenError && !workspaceStrip ? (
+        {workspaceRoot && !chatActive && !conversationOpenError ? (
           <FocusGitIsland
             workspaceRoot={workspaceRoot}
             branch={branch}
