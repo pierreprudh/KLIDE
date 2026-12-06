@@ -11363,10 +11363,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 /* The grey is the folder: folded it is just the name, opened it wraps every
    conversation inside — lighter, so the open project reads as the near one. */
 .klide-ws-group {
-  /* Groups give up width before the strip overflows the window: titles
-     truncate, then conversations narrow to their mark. */
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
   position: relative;
   display: flex;
   align-items: center;
@@ -11397,9 +11394,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 
 .klide-ws-folder {
-  flex: 0 1 auto;
-  min-width: 34px;
-  overflow: hidden;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -11428,14 +11423,19 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 
 .klide-ws-run {
-  flex: 0 1 auto;
+  /* Every conversation shares one cap, `--ws-run-max`, which WorkspaceStrip
+     lowers just enough for the strip to fit the window — titles truncate
+     evenly, and at worst each conversation is its logo (34px). */
+  flex: none;
   min-width: 34px;
   display: flex;
   align-items: center;
   gap: 7px;
   height: 28px;
-  max-width: 180px;
-  padding: 0 10px 0 9px;
+  max-width: max(34px, min(180px, var(--ws-run-max, 180px)));
+  /* Symmetric, so at its narrowest (min-width = padding + mark) a
+     conversation is its logo, centred, and the gap and title are clipped. */
+  padding: 0 9.5px;
   border-radius: 10px;
   overflow: hidden;
   font-size: 12.5px;
@@ -11610,8 +11610,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   /* minmax(0, …) on both ends: the open track may shrink below its content
      when the strip runs out of room, and the two values still interpolate. */
   grid-template-columns: minmax(0, 0fr);
-  min-width: 0;
-  flex: 0 1 auto;
+  flex: none;
   align-self: stretch;
   transition: grid-template-columns 620ms var(--ease-soft);
 }
@@ -11667,12 +11666,12 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-waiting {
   flex-shrink: 0;
 }
-/* The conversation on screen keeps the most of its title. */
+/* The conversation on screen keeps a little more of its title. */
 .klide-ws-run.klide-ws-current {
-  flex-shrink: 0.25;
-  min-width: 96px;
+  max-width: max(34px, min(180px, calc(var(--ws-run-max, 180px) + 40px)));
 }
-/* A project's name holds out longer than its conversations' titles. */
-.klide-ws-folder {
-  flex-shrink: 0.5;
+/* A project's name is always shown whole; only conversations give way. */
+.klide-ws-folder-name {
+  overflow: visible;
+  text-overflow: clip;
 }

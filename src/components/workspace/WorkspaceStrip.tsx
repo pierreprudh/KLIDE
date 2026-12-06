@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import type { Conversation } from "../ai/types";
 import {
   CONVERSATIONS_CHANGED_EVENT,
@@ -84,6 +84,48 @@ function useRunningIds(): ReadonlySet<string> {
   return useSyncExternalStore(subscribeRunningConversations, getRunningConversationIds);
 }
 
+/** The widest a conversation may be, and the narrowest (its logo). */
+const RUN_MAX = 180;
+const RUN_MIN = 34;
+/** Below this cap a title would show a letter or two, so snap to the logo. */
+const RUN_SNAP = 76;
+
+/**
+ * Fit the strip to the window by lowering one shared cap on conversation
+ * width (`--ws-run-max`): the largest cap at which nothing overflows, found by
+ * bisection. Project names never shrink; at worst every conversation is its
+ * logo and the strip scrolls. Re-fits on every render (content changed) and
+ * whenever the strip is resized.
+ */
+function useFitStrip(ref: React.RefObject<HTMLDivElement | null>) {
+  const fit = () => {
+    const el = ref.current;
+    if (!el) return;
+    const set = (v: number) => el.style.setProperty("--ws-run-max", `${v}px`);
+    set(RUN_MAX);
+    if (el.scrollWidth <= el.clientWidth) return;
+    let lo = RUN_MIN, hi = RUN_MAX;
+    while (hi - lo > 2) {
+      const mid = Math.floor((lo + hi) / 2);
+      set(mid);
+      if (el.scrollWidth <= el.clientWidth) lo = mid;
+      else hi = mid;
+    }
+    // A title cut to a letter or two ("V…") is noise: below this, the
+    // conversations are their logo alone.
+    set(lo < RUN_SNAP ? RUN_MIN : lo);
+  };
+  useLayoutEffect(fit);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => fit());
+    ro.observe(el);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
+
 function Mark({ convo, size = 15 }: { convo: Conversation; size?: number }) {
   return conversationMark(convo.model, convo.provider, size)?.node ?? <KlideMark size={size} />;
 }
@@ -116,6 +158,8 @@ export function WorkspaceStrip({
   const convos = useStoredConversations();
   const needsYou = useNeedsYouIds();
   const running = useRunningIds();
+  const stripRef = useRef<HTMLDivElement>(null);
+  useFitStrip(stripRef);
   const [pinnedFold, setPinnedFold] = useState<Record<string, boolean>>({});
   /** Groups mid-fold: their drawer clips while it slides, then lets the
    *  current tab's flares out again once it has settled. */
@@ -135,7 +179,7 @@ export function WorkspaceStrip({
   const active = normalizeProjectPath(activeRoot);
 
   return (
-    <div className="klide-ws-strip" role="tablist" aria-label="Open projects" data-tauri-drag-region>
+    <div ref={stripRef} className="klide-ws-strip" role="tablist" aria-label="Open projects" data-tauri-drag-region>
       {projects.map((rawRoot) => {
         const root = normalizeProjectPath(rawRoot) ?? rawRoot;
         const list = byProject.get(root) ?? [];
