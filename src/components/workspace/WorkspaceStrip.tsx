@@ -102,18 +102,29 @@ function useFitStrip(ref: React.RefObject<HTMLDivElement | null>) {
     const el = ref.current;
     if (!el) return;
     const set = (v: number) => el.style.setProperty("--ws-run-max", `${v}px`);
+    const before = el.style.getPropertyValue("--ws-run-max") || `${RUN_MAX}px`;
+    // Measure with the width transition off — mid-transition widths would
+    // lie to the bisection — then hand the result back to it so the tabs
+    // ease to their new width instead of jumping.
+    el.dataset.fitting = "";
     set(RUN_MAX);
-    if (el.scrollWidth <= el.clientWidth) return;
-    let lo = RUN_MIN, hi = RUN_MAX;
-    while (hi - lo > 2) {
-      const mid = Math.floor((lo + hi) / 2);
-      set(mid);
-      if (el.scrollWidth <= el.clientWidth) lo = mid;
-      else hi = mid;
+    let next = RUN_MAX;
+    if (el.scrollWidth > el.clientWidth) {
+      let lo = RUN_MIN, hi = RUN_MAX;
+      while (hi - lo > 2) {
+        const mid = Math.floor((lo + hi) / 2);
+        set(mid);
+        if (el.scrollWidth <= el.clientWidth) lo = mid;
+        else hi = mid;
+      }
+      // A title cut to a letter or two ("V…") is noise: below this, the
+      // conversations are their logo alone.
+      next = lo < RUN_SNAP ? RUN_MIN : lo;
     }
-    // A title cut to a letter or two ("V…") is noise: below this, the
-    // conversations are their logo alone.
-    set(lo < RUN_SNAP ? RUN_MIN : lo);
+    el.style.setProperty("--ws-run-max", before);
+    void el.offsetWidth;
+    delete el.dataset.fitting;
+    set(next);
   };
   useLayoutEffect(fit);
   useEffect(() => {

@@ -11635,7 +11635,8 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   transition:
     opacity 220ms var(--ease-out),
     transform 220ms var(--ease-out),
-    background var(--motion-fast) var(--ease-out);
+    background var(--motion-fast) var(--ease-out),
+    max-width 520ms var(--ease-soft);
 }
 .klide-ws-drawer[data-open] > .klide-ws-drawer-inner > * {
   opacity: 1;
@@ -11643,7 +11644,8 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   transition:
     opacity 360ms var(--ease-out) calc(120ms + var(--i, 0) * 55ms),
     transform 500ms var(--ease-soft) calc(90ms + var(--i, 0) * 55ms),
-    background var(--motion-fast) var(--ease-out);
+    background var(--motion-fast) var(--ease-out),
+    max-width 520ms var(--ease-soft);
 }
 @media (prefers-reduced-motion: reduce) {
   .klide-ws-drawer,
@@ -11674,4 +11676,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-folder-name {
   overflow: visible;
   text-overflow: clip;
+}
+
+/* While WorkspaceStrip measures the fit, widths change without easing. */
+.klide-ws-strip[data-fitting] .klide-ws-run {
+  transition: none !important;
 }
