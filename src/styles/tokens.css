@@ -11312,9 +11312,14 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 
 /* The rail, integrated: no band button, no hairline, the window's surface. */
-.klide-focus-rail[data-variant="workspace"],
+/* The rail paints the shell's own surface rather than going transparent:
+   what shows through a transparent rail is the page behind it, which is not
+   the same grey as the strip and the gutters around the card. */
+.klide-focus-rail[data-variant="workspace"] {
+  background: var(--bg) !important;
+}
 .klide-focus-rail[data-variant="workspace"] .klide-rail-inner {
-  background: transparent !important;
+  background: transparent;
 }
 .klide-focus-rail[data-variant="workspace"]::after,
 .klide-focus-rail[data-variant="workspace"] .klide-rail-reveal {
