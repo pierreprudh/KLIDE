@@ -11585,3 +11585,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-focus-shell[data-style="workspace"] .klide-focus-git-preview {
   top: 14px;
 }
+
+/* Workspace style draws no dividers in the rail — its right hairline is gone,
+   so the foot's shelf line would be the one stray rule on the window's grey. */
+.klide-focus-rail[data-variant="workspace"] .klide-rail-identity-row {
+  border-top-color: transparent;
+}
