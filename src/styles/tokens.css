@@ -11335,7 +11335,10 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   border-radius: 14px;
   overflow: hidden;
   background: var(--bg-elevated);
-  box-shadow: var(--panel-shadow), 0 0 0 0.5px var(--panel-border);
+  /* A hairline and a 1px contact shadow only. The panel shadow's long blur
+     pooled in the 8px gutter under the card and greyed it darker than the
+     rail beside it, so the window's grey read as two colours. */
+  box-shadow: 0 0 0 0.5px var(--panel-border), 0 1px 2px rgba(28, 28, 28, 0.04);
 }
 
 /* The strip lives in the title-bar band, level with the traffic lights. */
