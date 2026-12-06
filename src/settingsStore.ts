@@ -434,6 +434,25 @@ export const SETTINGS = {
     fallback: () => "sections",
     normalize: (value: unknown) => (value === "agent" ? "agent" : "sections"),
   } as SettingDef<"sections" | "agent">,
+  /** How Focus is drawn. `classic`: the sidebar's folder card picks one
+   *  project and the canvas shows its conversation. `workspace`: every open
+   *  project sits in a strip across the top, its conversations grouped under
+   *  it, and the canvas is a card the current one joins. Same conversations,
+   *  same panels — only the chrome changes, so the switch can morph. */
+  focusStyle: {
+    key: "klide-focus-style",
+    fallback: () => "classic",
+    normalize: (value: unknown) => (value === "workspace" ? "workspace" : "classic"),
+  } as SettingDef<"classic" | "workspace">,
+  /** The projects open in the Workspace strip, in strip order. The open
+   *  project always joins it (App.tsx); closing a group removes it here and
+   *  nowhere else — recents and history are untouched. */
+  workspaceProjects: {
+    key: "klide-workspace-projects",
+    fallback: () => [] as string[],
+    normalize: (value: unknown) =>
+      Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.length > 0) : [],
+  } as SettingDef<string[]>,
   aiModel: {
     key: "klide-ai-model",
     // Legacy fallback chain: the pre-rename Ollama-only key, then the Ollama

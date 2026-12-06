@@ -41,6 +41,7 @@ import { ArrowsOut } from "@phosphor-icons/react/dist/csr/ArrowsOut";
 import { DownloadSimple } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown";
+import { Browsers } from "@phosphor-icons/react/dist/csr/Browsers";
 import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
 import { StackSimple } from "@phosphor-icons/react/dist/csr/StackSimple";
 import { BookmarkSimple } from "@phosphor-icons/react/dist/csr/BookmarkSimple";
@@ -315,6 +316,11 @@ export function TerminalIcon(p: GlyphProps) {
 /** Focus's layout mark: one centered reading column. */
 export function FocusLayoutIcon(p: GlyphProps) {
   return <Icon as={Rectangle} {...p} />;
+}
+
+/** Focus's Workspace style: every open project as a tab across the top. */
+export function WorkspaceStyleIcon(p: GlyphProps) {
+  return <Icon as={Browsers} {...p} />;
 }
 
 /** Free layout's mark: two offset panels, the mirror of FocusLayoutIcon. */
