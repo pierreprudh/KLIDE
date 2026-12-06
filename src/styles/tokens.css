@@ -11603,7 +11603,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   display: grid;
   grid-template-columns: 0fr;
   align-self: stretch;
-  transition: grid-template-columns 440ms var(--ease-soft);
+  transition: grid-template-columns 620ms var(--ease-soft);
 }
 .klide-ws-drawer[data-open] {
   grid-template-columns: 1fr;
@@ -11624,16 +11624,16 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   opacity: 0;
   transform: translateX(-6px);
   transition:
-    opacity 160ms var(--ease-out),
-    transform 160ms var(--ease-out),
+    opacity 220ms var(--ease-out),
+    transform 220ms var(--ease-out),
     background var(--motion-fast) var(--ease-out);
 }
 .klide-ws-drawer[data-open] > .klide-ws-drawer-inner > * {
   opacity: 1;
   transform: none;
   transition:
-    opacity 260ms var(--ease-out) calc(80ms + var(--i, 0) * 40ms),
-    transform 360ms var(--ease-soft) calc(60ms + var(--i, 0) * 40ms),
+    opacity 360ms var(--ease-out) calc(120ms + var(--i, 0) * 55ms),
+    transform 500ms var(--ease-soft) calc(90ms + var(--i, 0) * 55ms),
     background var(--motion-fast) var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
