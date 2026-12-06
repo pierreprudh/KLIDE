@@ -11682,3 +11682,11 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-strip[data-fitting] .klide-ws-run {
   transition: none !important;
 }
+
+/* In the Workspace card the current conversation's tab flows into the card's
+   top edge, so the transcript fades out under it instead of running a message
+   bubble straight into the tab. Keeps the bottom fade AiPanel sets. */
+.klide-focus-shell[data-style="workspace"] [data-transcript-scroller]:not([data-delegate]) {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
+  mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
+}
