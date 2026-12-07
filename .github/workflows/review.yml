@@ -63,6 +63,7 @@ jobs:
         id: decide
         env:
           APP_TOKEN: ${{ steps.app.outputs.token }}
+          BOT_LOGIN: ${{ steps.app.outputs.app-slug && format('{0}[bot]', steps.app.outputs.app-slug) || 'github-actions[bot]' }}
         run: |
           set -euo pipefail
           pr=$(gh pr view "$PR" --repo "$REPO" --json headRefOid,files,labels)
@@ -118,6 +119,21 @@ jobs:
           echo "model=$model" >> "$GITHUB_OUTPUT"
           echo "review=true" >> "$GITHUB_OUTPUT"
           status pending "Reviewing with $model"
+
+          # Progress where people look: an existing sticky comment says a new
+          # review is under way, above the last one. An edit sends no email; a
+          # first review shows the pending `review` check instead.
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '.[] | select((.body | startswith(env.MARKER)) and .user.login == env.BOT_LOGIN) | .id' | tail -1)
+          if [ -n "$id" ]; then
+            gh api "repos/$REPO/issues/comments/$id" --jq .body > "$RUNNER_TEMP/sticky.md"
+            { head -n 1 "$RUNNER_TEMP/sticky.md"
+              echo "> Re-reviewing \`${sha:0:7}\` with \`$model\`… the review below is for an earlier commit."
+              echo
+              tail -n +2 "$RUNNER_TEMP/sticky.md" | sed '/^> Re-reviewing /,/^$/d'
+            } > "$RUNNER_TEMP/progress.md"
+            GH_TOKEN="${APP_TOKEN:-$GH_TOKEN}" gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/progress.md" >/dev/null || true
+          fi
 
       - if: steps.decide.outputs.review == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -189,6 +205,47 @@ jobs:
             GH_TOKEN="$BOT_TOKEN" gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@.review/comment.md >/dev/null
           elif [ "$verdict" != pass ]; then
             GH_TOKEN="$BOT_TOKEN" gh api "repos/$REPO/issues/$PR/comments" -F body=@.review/comment.md >/dev/null
+          fi
+
+          # Blocking findings on the lines they are about: one review, so one
+          # email, holding a comment per finding whose file:line is in the diff
+          # (the rest stay in the sticky comment). A finding already commented
+          # on the same line by an earlier review is not posted again.
+          if [ "$verdict" = fail ]; then
+            gh api "repos/$REPO/pulls/$PR/comments" --paginate \
+              --jq '.[] | select(.user.login == env.BOT_LOGIN and (.body | startswith("<!-- klide-review-line -->")) and .line != null) | "\(.path):\(.line)"' \
+              > .review/already.txt || true
+            python3 - .review/review.md .review/diff.patch .review/already.txt "$SHA" > .review/inline.json <<'PY'
+          import json, re, sys
+          review, diff, already, sha = open(sys.argv[1]).read(), open(sys.argv[2]).read(), set(open(sys.argv[3]).read().split()), sys.argv[4]
+          # New-side lines GitHub accepts a comment on: added and context lines of each hunk.
+          lines, path, n = set(), None, 0
+          for l in diff.splitlines():
+              if l.startswith("+++ "):
+                  path = l[6:] if l.startswith("+++ b/") else None
+              elif l.startswith("@@"):
+                  n = int(re.match(r"@@ -\S+ \+(\d+)", l).group(1))
+              elif path and not l.startswith("\\"):
+                  if l.startswith("+") or l.startswith(" "):
+                      lines.add(f"{path}:{n}"); n += 1
+          section, comments = None, []
+          for l in review.splitlines():
+              h = re.match(r"#{2,4}\s+(.*)", l.strip())
+              if h:
+                  section = "blocking" if h.group(1).lower().startswith("blocking") else None
+                  continue
+              m = section and re.match(r"- `?([^`\s:]+):(\d+)(?:[-,]\d+)*`?\s*[—–-]+\s*(.+)", l.strip())
+              if m and f"{m.group(1)}:{m.group(2)}" in lines and f"{m.group(1)}:{m.group(2)}" not in already:
+                  comments.append({"path": m.group(1), "line": int(m.group(2)), "side": "RIGHT",
+                                   "body": "<!-- klide-review-line -->\n**Blocking** — " + m.group(3)})
+          n = len(comments)
+          print(json.dumps({"commit_id": sha, "event": "COMMENT", "comments": comments,
+                            "body": f"{n} blocking {'finding' if n == 1 else 'findings'} on the lines below; the full review is in klide-bot's comment."} if n else {}))
+          PY
+            if [ "$(jq 'length' .review/inline.json)" != 0 ]; then
+              GH_TOKEN="$BOT_TOKEN" gh api "repos/$REPO/pulls/$PR/reviews" --input .review/inline.json >/dev/null \
+                || echo "::notice::inline comments not posted; the sticky comment has every finding"
+            fi
           fi
 
           # A pass is klide-bot's approval of this exact commit (see Decide).
