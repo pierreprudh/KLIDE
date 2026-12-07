@@ -45,7 +45,9 @@ task adds a brake and no speed.
    newest `host-<source>` release) runs read-only — Plan mode, no edits, commands,
    connectors or subagents, 40 tool turns at most — on `REVIEW_MODEL` through
    OpenRouter. It judges the diff against `REVIEW.md`, edits one sticky PR
-   comment, and sets the `review` commit status: `success`, `failure`
+   comment (marked "Re-reviewing…" while a new run is under way), posts each
+   blocking finding whose `file:line` is in the diff as a line comment — all
+   in one GitHub review, so one email, and never twice on the same line — and sets the `review` commit status: `success`, `failure`
    (blocking findings) or `error` (no verdict, or the run broke — the
    status and the comment then quote the run's own error, e.g. a 402 from
    OpenRouter).
