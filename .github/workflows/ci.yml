@@ -82,13 +82,15 @@ jobs:
           key: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-
       - name: cargo-audit
-        run: cargo audit --version 2>/dev/null | grep -qx 'cargo-audit 0.22.2' || cargo install cargo-audit --version 0.22.2 --locked --force
+        # Restored from the cache; built (7 minutes on Intel) only when missing
+        # or not the pinned version.
+        run: cargo audit --version 2>/dev/null | grep -q ' 0\.22\.2$' || cargo install cargo-audit --version 0.22.2 --locked --force
       - run: cargo audit --file src-tauri/Cargo.lock
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       # Only the dependencies are worth keeping: Klide's own crate and test
       # binaries change on every commit.
       - name: Trim Klide's own artifacts before caching
-        if: (github.event_name == 'push' || github.head_ref == 'ci/faster-rust') && steps.cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           cd src-tauri/target/debug
@@ -96,7 +98,7 @@ jobs:
           for t in klide klide_lib $(cd ../../tests && ls *.rs | sed 's/\.rs$//'); do
             rm -rf deps/$t-* deps/lib$t-* deps/lib$t.* .fingerprint/$t-* build/$t-*
           done
-      - if: (github.event_name == 'push' || github.head_ref == 'ci/faster-rust') && steps.cache.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -164,7 +166,7 @@ jobs:
       # Only the dependencies are worth keeping: Klide's own crate and test
       # binaries change on every commit.
       - name: Trim Klide's own artifacts before caching
-        if: (github.event_name == 'push' || github.head_ref == 'ci/faster-rust') && steps.cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           cd src-tauri/target/debug
@@ -172,7 +174,7 @@ jobs:
           for t in klide klide_lib $(cd ../../tests && ls *.rs | sed 's/\.rs$//'); do
             rm -rf deps/$t-* deps/lib$t-* deps/lib$t.* .fingerprint/$t-* build/$t-*
           done
-      - if: (github.event_name == 'push' || github.head_ref == 'ci/faster-rust') && steps.cache.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
