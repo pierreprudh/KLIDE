@@ -171,7 +171,7 @@ pub(crate) fn integrate(checkout: &str, attempt: &AttemptCheckout, run_id: &str)
         .map_err(|e| format!("Could not read the attempt's worktree: {e}"))?;
     if !dirty.trim().is_empty() {
         crate::git::git_output(&attempt.path, &["add", "-A"])?;
-        let message = format!("klide: Mission attempt {run_id}\n\nKlide agent run {run_id}");
+        let message = format!("klide: Mission attempt {run_id}\n\nKlide agent run {run_id}\n{}", crate::agent::klide_coauthor(None));
         crate::git::git_output(&attempt.path, &["commit", "-q", "-m", &message])
             .map_err(|e| format!("Could not commit the attempt's work: {e}"))?;
     }

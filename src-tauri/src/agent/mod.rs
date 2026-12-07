@@ -1088,6 +1088,25 @@ fn conversation_title(transcript: &Path) -> Option<String> {
         .last()
 }
 
+/// klide-bot's GitHub noreply address: a co-author with it gets klide-bot's
+/// avatar in GitHub's author stack, the way Claude's commits show Claude's.
+/// The id is the `klide-bot[bot]` account's (`gh api 'users/klide-bot[bot]'`).
+pub(crate) const KLIDE_COAUTHOR_EMAIL: &str = "360338153+klide-bot[bot]@users.noreply.github.com";
+
+/// The Co-Authored-By trailer for work a Klide Run committed. The visible
+/// name keeps which model wrote it, as its id without the source prefix
+/// ("opencode-go/minimax-m4" → "minimax-m4"), so the history panel can still
+/// give it its maker's mark.
+pub(crate) fn klide_coauthor(model: Option<&str>) -> String {
+    let model = model
+        .map(|m| m.rsplit('/').next().unwrap_or(m).trim())
+        .filter(|m| !m.is_empty());
+    match model {
+        Some(m) => format!("Co-Authored-By: Klide ({m}) <{KLIDE_COAUTHOR_EMAIL}>"),
+        None => format!("Co-Authored-By: Klide <{KLIDE_COAUTHOR_EMAIL}>"),
+    }
+}
+
 fn commit_worktree_on_done(summary: &AgentRunSummary) {
     let Some(cwd) = summary.cwd.as_deref() else {
         return;
@@ -1119,10 +1138,7 @@ fn commit_worktree_on_done(summary: &AgentRunSummary) {
     } else {
         summary.model.clone()
     };
-    let message = format!(
-        "{subject}\n\nKlide agent run {}\nCo-Authored-By: {author} <noreply@klide.local>",
-        summary.id
-    );
+    let message = format!("{subject}\n\nKlide agent run {}\n{}", summary.id, klide_coauthor(Some(&author)));
     if crate::git::cmd::git_in(cwd)
         .and_then(|mut git| git.args(["add", "-A"]).status().map_err(|e| e.to_string()))
         .map(|s| s.success())
@@ -5046,6 +5062,16 @@ mod worktree_commit_tests {
     }
 
     #[test]
+    fn the_coauthor_is_klide_bot_and_names_the_model() {
+        assert_eq!(klide_coauthor(Some("opencode-go/minimax-m4")),
+            "Co-Authored-By: Klide (minimax-m4) <360338153+klide-bot[bot]@users.noreply.github.com>");
+        assert_eq!(klide_coauthor(Some("claude-sonnet-5-5")),
+            "Co-Authored-By: Klide (claude-sonnet-5-5) <360338153+klide-bot[bot]@users.noreply.github.com>");
+        assert_eq!(klide_coauthor(None), "Co-Authored-By: Klide <360338153+klide-bot[bot]@users.noreply.github.com>");
+        assert_eq!(klide_coauthor(Some("  ")), klide_coauthor(None));
+    }
+
+    #[test]
     fn commits_a_dirty_linked_worktree_onto_its_branch() {
         let (_base, _main, wt) = repo_with_worktree("dirty-worktree");
         std::fs::write(wt.join("b.txt"), "agent wrote this\n").unwrap();
@@ -5056,7 +5082,7 @@ mod worktree_commit_tests {
         let log = git(&wt, &["log", "-1", "--format=%s%n%b"]);
         assert!(log.contains("klide: Add the b file"), "got: {log}");
         assert!(log.contains("Klide agent run run-1"), "got: {log}");
-        assert!(log.contains("Co-Authored-By: qwen2.5:7b"), "got: {log}");
+        assert!(log.contains("Co-Authored-By: Klide (qwen2.5:7b) <360338153+klide-bot[bot]@users.noreply.github.com>"), "got: {log}");
         // Untracked files are included — `add -A` is what makes a race winner
         // mergeable, since headless runs apply edits without staging them.
         assert_eq!(git(&wt, &["log", "--oneline"]).lines().count(), 2);
