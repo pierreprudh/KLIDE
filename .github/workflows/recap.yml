@@ -1,7 +1,8 @@
 name: Recap
 
-# One recap per batch of work, posted as klide-bot, and one Klide-styled email
-# about it (.github/recap/email.html, sent through Resend). Night shift:
+# One recap issue per batch of work, posted as klide-bot (edits are silent),
+# and ONE Klide-styled email a day (.github/recap/email.html, sent through
+# Resend at 19:00 Paris) listing every PR of the last 24 hours with its review. Night shift:
 # docs/SOFTWARE_FACTORY.md › Night shift; the contract is .github/recap/recap.jq.
 #
 # A night-shift recap is written from GitHub, never from the run's own prose:
@@ -24,6 +25,9 @@ name: Recap
 # is true, which adds one short comment that does email.
 
 on:
+  # The day's one email, 19:00 Paris (18:00 UTC; 20:00 in summer).
+  schedule:
+    - cron: "0 18 * * *"
   workflow_dispatch:
     inputs:
       job:
@@ -105,6 +109,8 @@ jobs:
           # The recap email (recap.sh send_email). Secrets reach curl through
           # files; neither is ever printed.
           RECAP_SEND: "1"
+          # Recaps send no email of their own; the daily digest has every PR.
+          BATCH_EMAIL: "0"
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RECAP_EMAIL: ${{ secrets.KLIDE_RECAP_EMAIL }}
           RECAP_FROM: ${{ vars.KLIDE_RECAP_FROM || 'klide-bot <onboarding@resend.dev>' }}
@@ -118,6 +124,11 @@ jobs:
           set -euo pipefail
           # Inputs are data: they reach gh through files and env, never the shell.
           recap=.github/recap/recap.sh
+
+          if [ "$EVENT" = schedule ]; then
+            bash "$recap" daily
+            exit 0
+          fi
 
           if [ "$EVENT" != workflow_dispatch ]; then
             bash "$recap" refresh-open
