@@ -109,6 +109,12 @@ impl Sandbox {
         self.dir.join("workspace")
     }
     fn run(&self, args: &[&str]) -> Output {
+        // One `klide run` at a time. Started all at once on a loaded CI
+        // runner, a run now and then refused its own fresh conversation as
+        // busy or never finished (seen 3 times on 2026-12-06, never locally);
+        // in turn they cost seconds, and a flake costs a 13-minute re-run.
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+        let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut child = Command::new(env!("CARGO_BIN_EXE_klide"))
             .arg("run")
             .args(args)
