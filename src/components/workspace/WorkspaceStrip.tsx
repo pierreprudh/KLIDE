@@ -97,7 +97,11 @@ const RUN_SNAP = 76;
  * logo and the strip scrolls. Re-fits on every render (content changed) and
  * whenever the strip is resized.
  */
-function useFitStrip(ref: React.RefObject<HTMLElement | null>) {
+/** `layoutKey` names everything that changes the strip's natural width — the
+ *  groups, their folds, the tabs shown and their titles. The fit forces several
+ *  layouts, so it runs when that changes (and on resize), not on every render:
+ *  a tab switch that moves nothing used to pay for a full re-fit. */
+function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string) {
   const fit = () => {
     const el = ref.current;
     if (!el) return;
@@ -126,7 +130,8 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>) {
     delete el.dataset.fitting;
     set(next);
   };
-  useLayoutEffect(fit);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(fit, [layoutKey]);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -210,7 +215,6 @@ export function WorkspaceStrip({
   const needsYou = useNeedsYouIds();
   const running = useRunningIds();
   const stripRef = useRef<HTMLElement>(null);
-  useFitStrip(stripRef);
   const [pinnedFold, setPinnedFold] = useState<Record<string, boolean>>({});
   /** Groups mid-fold: their drawer clips while it slides, then lets the
    *  current tab's flares out again once it has settled. */
@@ -229,6 +233,25 @@ export function WorkspaceStrip({
   const shownIds = new Set([primaryId, splitId].filter(Boolean) as string[]);
   const active = normalizeProjectPath(activeRoot);
 
+  const groups = projects.map((rawRoot) => {
+    const root = normalizeProjectPath(rawRoot) ?? rawRoot;
+    const list = byProject.get(root) ?? [];
+    const onScreen = root === active || list.some((c) => shownIds.has(c.id));
+    const folded = pinnedFold[root] ?? !onScreen;
+    const waiting = list.filter((c) => needsYou.has(c.id));
+    const visible = groupConversations(
+      list,
+      (id) => shownIds.has(id) || needsYou.has(id) || running.has(id),
+    );
+    return { rawRoot, root, list, folded, waiting, visible };
+  });
+  useFitStrip(
+    stripRef,
+    groups
+      .map((g) => `${g.root}|${g.folded ? 1 : 0}|${g.waiting.length}|${g.visible.map((c) => `${c.id}:${c.title}`).join(",")}`)
+      .join("\n"),
+  );
+
   return (
     <nav
       ref={stripRef}
@@ -246,16 +269,7 @@ export function WorkspaceStrip({
         next.focus();
       }}
     >
-      {projects.map((rawRoot) => {
-        const root = normalizeProjectPath(rawRoot) ?? rawRoot;
-        const list = byProject.get(root) ?? [];
-        const onScreen = root === active || list.some((c) => shownIds.has(c.id));
-        const folded = pinnedFold[root] ?? !onScreen;
-        const waiting = list.filter((c) => needsYou.has(c.id));
-        const visible = groupConversations(
-          list,
-          (id) => shownIds.has(id) || needsYou.has(id) || running.has(id),
-        );
+      {groups.map(({ rawRoot, root, folded, waiting, visible }) => {
         const name = basename(root);
         const drawerId = transitionName("ws-drawer", root);
         return (
@@ -327,12 +341,18 @@ export function WorkspaceStrip({
                       data-raised={split || undefined}
                       title={[title, label, ...status].filter(Boolean).join(" · ") + (current ? "" : " — ⌘-click to open beside")}
                       style={{ ...vt(current ? "ws-current" : transitionName("ws-run", c.id)), "--i": i } as CSSProperties}
-                      onClick={(e) => morph(() => onOpenConversation(c, e.metaKey))}
+                      onClick={(e) => {
+                        // A tab switch swaps in place, like a browser tab: no
+                        // snapshot morph, which would hold input for its whole
+                        // run. The tab you are on is already open.
+                        if (current && !e.metaKey) return;
+                        onOpenConversation(c, e.metaKey);
+                      }}
                       onKeyDown={(e) => {
                         // ⌘↩ is the keyboard's ⌘-click: open beside.
                         if (e.key === "Enter" && e.metaKey) {
                           e.preventDefault();
-                          morph(() => onOpenConversation(c, true));
+                          onOpenConversation(c, true);
                         }
                       }}
                     >

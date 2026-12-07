@@ -17,9 +17,15 @@ const RUNS = [
   ["s1", SITE, "Changelog 0.7.2", "opencode", "openrouter/qwen3-coder", 2 * m],
   ["c1", COMP, "Pairing QR screen", "claude-code", "claude-sonnet-4-6", 12 * m],
 ] as const;
+// ?msgs=N gives every conversation N turns of prose + code, to measure switching on real-sized threads.
+const N = Number(params.get("msgs") ?? 0);
+const body = (i: number, t: string) => i % 2 === 0
+  ? `Question ${i}: why does the strip shrink here?`
+  : `Answer ${i} in ${t}. The cap is fitted by **bisection**, then eased.\n\n\`\`\`ts\nconst fit = (lo: number, hi: number) => (lo + hi) / 2; // ${i}\nexport function step(i: number) { return i + 1; }\n\`\`\`\n\n- one point\n- another point with \`code\`\n`;
+const msgsFor = (title: string) => N ? Array.from({ length: N }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: i ? body(i, title) : title })) : [{ role: "user", content: title }];
 localStorage.clear();
 localStorage.setItem("klide-conversations", JSON.stringify(RUNS.map(([id, cwd, title, provider, model, ago]) => ({
-  id, title, cwd, provider, model, msgs: [{ role: "user", content: title }], createdAt: now - ago - h, updatedAt: now - ago,
+  id, title, cwd, provider, model, msgs: msgsFor(title), createdAt: now - ago - h, updatedAt: now - ago,
 }))));
 localStorage.setItem("klide.recentFolders", JSON.stringify([KIDE, SITE, COMP]));
 localStorage.setItem("klide.lastRoot", KIDE);

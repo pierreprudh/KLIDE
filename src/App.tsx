@@ -39,7 +39,7 @@ import { ImageView } from "./components/ImageView";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import { KbdFor } from "./components/Kbd";
 import { TerminalPanel } from "./components/lazySurfaces";
-import { AiPanel } from "./components/lazySurfaces";
+import { AiPanel, preloadAiPanelWhenIdle } from "./components/lazySurfaces";
 import { StatusBar } from "./components/StatusBar";
 // Static (not lazy) on purpose: it is the placeholder shown *while* the
 // Mission Control chunk loads, so it has to be in the main bundle.
@@ -253,6 +253,9 @@ function App() {
    *  (every open project across the top). Same surface, same state. */
   const [focusStyle, setFocusStyle] = useSetting(SETTINGS.focusStyle);
   const [workspaceProjects, setWorkspaceProjects] = useSetting(SETTINGS.workspaceProjects);
+  // The chat panel's code arrives after first paint, before anyone clicks a
+  // conversation — opening the first one is then a render, not a download.
+  useEffect(() => preloadAiPanelWhenIdle(), []);
   // The project you open joins the Workspace strip. Keyed on the root alone,
   // so closing the open project's group (which moves you to a neighbour)
   // doesn't put it straight back.
