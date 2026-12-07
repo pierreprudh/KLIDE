@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Night-shift recaps (docs/SOFTWARE_FACTORY.md › Night shift). Reads every
-# PR's state, `review` status and sticky review comment from GitHub and writes
+# PR's state, `review` status and review (the "Review findings" check) from GitHub and writes
 # the recap issue per the contract in recap.jq. Run from the default branch's
 # tree only (recap.yml, klide-bot.yml).
 #
@@ -9,7 +9,8 @@
 #   recap.sh refresh-open [<pr>...]   every open recap (containing one of <pr>)
 #   recap.sh targets <issue>          {job, createdAt, prs} of a recap, or exit 1
 #   recap.sh row <pr>                 one PR's live row (contract fields + more)
-#   recap.sh findings <pr>            the PR's sticky review comment, raw
+#   recap.sh findings <pr>            the PR's review (check summary), raw
+#   recap.sh daily                    the day's one email: every PR of the last 24 h
 #
 # Env: GH_TOKEN (writes), READ_TOKEN (reads; default GH_TOKEN), REPO
 # (owner/name), BOT_LOGIN (who recaps are by, e.g. klide-bot[bot]).
@@ -40,9 +41,16 @@ rq() { jq -L "$LIB" "$@"; }
 # may not). Writes always go out as GH_TOKEN, the bot.
 ghr() { GH_TOKEN="${READ_TOKEN:-${GH_TOKEN:-}}" gh "$@"; }
 
-# review.yml's sticky comment on a PR, as a JSON string (empty if none): the
-# last one in the review's own voice.
+# A PR's review, as a JSON string (empty if none): the "Review findings"
+# check on its head (review.yml), else the sticky comment older reviews left.
 review_comment() {
+  local sha body
+  sha=$(ghr pr view "$1" --repo "$REPO" --json headRefOid --jq .headRefOid 2>/dev/null || true)
+  if [ -n "$sha" ]; then
+    body=$(ghr api "repos/$REPO/commits/$sha/check-runs?check_name=Review%20findings" \
+      --jq '.check_runs[0].output.summary // empty | @json' 2>/dev/null || true)
+    if [ -n "$body" ]; then echo "$body"; return 0; fi
+  fi
   ghr api "repos/$REPO/issues/$1/comments" --paginate \
     --jq '.[] | select((.body | startswith("<!-- klide-review -->")) and (.user.login == env.BOT_LOGIN or .user.login == "github-actions[bot]")) | .body | @json' \
     | tail -1
@@ -119,8 +127,23 @@ mark_emailed() {
 # Klide only) and it is labelled all the same. Returns 1, unlabelled, when a
 # send was attempted and failed.
 send_email() {
-  local issue="$1" recap="$2" n msg dir code
+  local issue="$1" recap="$2" n
   n=$(jq -r .number <<<"$issue")
+  # BATCH_EMAIL=0: a recap sends no email of its own — the daily digest
+  # carries its PRs. It is marked all the same, so it can close.
+  if [ "${BATCH_EMAIL:-1}" = 0 ]; then
+    echo "recap #$n: no batch email; today's digest has it" >&2
+    mark_emailed "$n"; return 0
+  fi
+  deliver "$issue" "$recap" || return 1
+  mark_emailed "$n"
+}
+
+# Post one email through Resend (issue-ish JSON {number, html_url} + recap).
+# Returns 1 when a send was attempted and failed; 0 when sent or not set up.
+deliver() {
+  local issue="$1" recap="$2" n msg dir code
+  n=$(jq -r '.number // "daily"' <<<"$issue")
   dir=$(mktemp -d)
   if [ -n "${RESEND_API_KEY:-}" ] && [ -n "${RECAP_EMAIL:-}" ]; then
     msg=$(jq -c -L "$LIB" --rawfile template "$LIB/email.html" --argjson recap "$recap" \
@@ -142,7 +165,27 @@ send_email() {
     echo "recap #$n: no Resend secrets; no email, the recap is in Klide" >&2
   fi
   rm -rf "$dir"
-  mark_emailed "$n"
+}
+
+# The day's one email: every PR updated in the last 24 hours (drafts left
+# out), with its verdict and first blocking finding. Nothing to say, no email.
+daily() {
+  local since nums prs recap issue
+  since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+  nums=$(ghr pr list --repo "$REPO" --state all --search "updated:>=$since sort:updated-desc" --limit 100 \
+    --json number,isDraft --jq '.[] | select(.isDraft | not) | .number')
+  [ -n "$nums" ] || { echo "daily: no pull requests in the last 24 hours; no email" >&2; return 0; }
+  # shellcheck disable=SC2086 # numbers only
+  prs=$(rows $nums)
+  # Never a partial day: a PR that could not be read would vanish from it.
+  if [ "$(unread)" != 0 ]; then
+    echo "::error::daily: some PRs could not be read; no email rather than a partial one" >&2
+    return 3
+  fi
+  recap=$(jq -n -c --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson prs "$prs" \
+    '{job: "Today", createdAt: $now, daily: true, prs: $prs}')
+  issue=$(jq -n -c --arg url "https://github.com/$REPO/pulls" '{number: null, html_url: $url}')
+  deliver "$issue" "$recap" || return 3
 }
 
 # The email if it is due now. Sets EMAILED=true when the recap has had its
@@ -254,5 +297,6 @@ case "$cmd" in
   create) [ $# -ge 1 ] || { echo "usage: recap.sh create <job> <pr>..." >&2; exit 2; }; create "$@" ;;
   refresh) refresh "$1" ;;
   refresh-open) refresh_open "$@" ;;
-  *) echo "usage: recap.sh create|refresh|refresh-open|targets|row …" >&2; exit 2 ;;
+  daily) daily ;;
+  *) echo "usage: recap.sh create|refresh|refresh-open|daily|targets|row …" >&2; exit 2 ;;
 esac

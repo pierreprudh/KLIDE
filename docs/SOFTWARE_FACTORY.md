@@ -44,13 +44,15 @@ task adds a brake and no speed.
 2. **Does** — Klide's own agent (`klide run`, the Linux binary from the
    newest `host-<source>` release) runs read-only — Plan mode, no edits, commands,
    connectors or subagents, 40 tool turns at most — on `REVIEW_MODEL` through
-   OpenRouter. It judges the diff against `REVIEW.md`, edits one sticky PR
-   comment (marked "Re-reviewing…" while a new run is under way), posts each
-   blocking finding whose `file:line` is in the diff as a line comment — all
-   in one GitHub review, so one email, and never twice on the same line — and sets the `review` commit status: `success`, `failure`
-   (blocking findings) or `error` (no verdict, or the run broke — the
-   status and the comment then quote the run's own error, e.g. a 402 from
-   OpenRouter).
+   OpenRouter (a draft PR is not reviewed until it is marked ready). It
+   judges the diff against `REVIEW.md` — after a passing
+   review, only the commits since it — and writes no PR comment: the findings
+   are the **Review findings** check on the commit (summary + notes on the
+   lines in "Files changed"), and the `review` commit status is what `main`
+   requires: `success`, `failure` (blocking findings) or `error` (no verdict,
+   or the run broke — the check then quotes the run's own error). klide-bot
+   approves once per PR, on its first pass. The day's reviews arrive as one
+   email at 19:00 Paris (recap.yml, `recap.sh daily`).
 3. **Triggers next** — nothing. There is no rework task: the author fixes.
 4. **Human re-enters** — reads the comment, fixes and pushes, or applies the
    `review-override` label when the reviewer is wrong (the label holds for the
@@ -106,7 +108,7 @@ email in the morning says what is ready. Built 2026-12-03.
    nobody, so GitHub sends no email of its own.
 4. **Recap** — `recap.yml` fills the stub from GitHub, never from the run's
    prose: each PR's state, its `review` status, and for a failure the first
-   Blocking bullet of the sticky review comment as "how to fix". It refreshes
+   Blocking bullet of the Review findings check as "how to fix". It refreshes
    every open recap when a Review run completes or a PR closes, and only by
    editing (silent). A recap closes itself once every PR in it is merged or
    closed. `gh workflow run recap.yml -f job=… -f prs="711 712"` opens one by

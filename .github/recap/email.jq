@@ -4,8 +4,9 @@
 # recap.sh decides when to send (email_due) and posts the result to Resend.
 #
 # Input of email_message($template):
-#   {number, url, recap: {job, createdAt, prs: [{number, title, url, verdict, fix, state}]}}
-# where number/url are the recap issue's and $template is email.html.
+#   {number, url, recap: {job, createdAt, daily?, prs: [{number, title, url, verdict, fix, state}]}}
+# where number/url are the recap issue's and $template is email.html. The
+# daily digest (recap.sh daily) has no issue: number null, url the PR list.
 
 # Every value from GitHub goes through this before it reaches the HTML.
 def html_escape:
@@ -43,7 +44,8 @@ def day_label:
     else ($t | strftime("%A")) + " " + ($t | strftime("%d") | tonumber | tostring) + " " + ($t | strftime("%B")) end;
 
 def lede:
-  if (.prs | length) == 0 then "klide-bot worked overnight and opened no pull requests."
+  if .daily then "What klide-bot reviewed in the last 24 hours."
+  elif (.prs | length) == 0 then "klide-bot worked overnight and opened no pull requests."
   elif any(.prs[]; .state == "merged") then "klide-bot worked overnight. What's still open is your call."
   else "klide-bot worked overnight. Nothing was merged; that's your call." end;
 
@@ -82,8 +84,8 @@ def rows_html:
 
 # The commands worth replying with tonight, or nothing.
 def reply_commands:
-  ([if (ready | length) > 0 then "@klide-bot merge passed" else empty end]
-   + [.prs[] | select(.verdict == "fail" and .state == "open") | "@klide-bot fix #\(.number)"][0:1]);
+  if .daily then [] else ([if (ready | length) > 0 then "@klide-bot merge passed" else empty end]
+   + [.prs[] | select(.verdict == "fail" and .state == "open") | "@klide-bot fix #\(.number)"][0:1]) end;
 
 def reply_hint_html:
   reply_commands as $c
@@ -94,9 +96,13 @@ def reply_hint_html:
 
 def fill($slots): reduce ($slots | to_entries[]) as $e (.; split("{{\($e.key)}}") | join($e.value));
 
-def klide_url: "klide://night-shift?recap=\(.number | tostring)";
+def klide_url: if .number == null then "klide://night-shift" else "klide://night-shift?recap=\(.number | tostring)" end;
 
-def subject: "Night shift: \(.recap | headline)";
+def subject: if .recap.daily then "Today: \(.recap | headline)" else "Night shift: \(.recap | headline)" end;
+
+def github_label: if .recap.daily then "Pull requests on GitHub" else "Recap on GitHub" end;
+
+def footer: if .recap.daily then "One email per day, with every review in it." else "One email per night. Updates to this recap don't send another." end;
 
 def text_body:
   . as $m | $m.recap as $r
@@ -108,10 +114,10 @@ def text_body:
       ($r.prs[] | row_status as $s
         | "#\(.number)  \(.title)", "  \($s.text)\(if .state == "open" and .verdict == "fail" and (.fix // "") != "" then " — \(.fix)" else "" end)", "  \(.url)", ""),
       "Open in Klide: \($m | klide_url)",
-      "Recap on GitHub: \($m.url)",
+      "\($m | github_label): \($m.url)",
       (($r | reply_commands) as $c | if ($c | length) > 0 then "Or reply on the recap: \($c | join(" · "))" else empty end),
       "",
-      "One email per night. Updates to this recap don't send another."
+      ($m | footer)
     ] | join("\n");
 
 # {subject, html, text} for one recap.
@@ -127,6 +133,8 @@ def email_message($template):
         rows: ($r | rows_html),
         klide_url: ($m | klide_url | html_escape),
         github_url: ($m.url | safe_href),
+        github_label: ($m | github_label | html_escape),
+        footer: ($m | footer | html_escape),
         reply_hint: ($r | reply_hint_html)
       })),
       text: text_body

@@ -314,5 +314,15 @@ num=$(NO_EMAIL=1 bash "$LIB/recap.sh" create "Quiet batch" 711 2>/dev/null)
 check "create with NO_EMAIL is born emailed" \
   'grep "^POST" "$F/writes.log" | sed "s/^POST //" | jq -e ".labels == [\"klide-recap\", \"klide-recap-emailed\"]" >/dev/null'
 
+# --- the daily digest -------------------------------------------------------
+daily=$(jq -n -c -L "$LIB" --rawfile template "$LIB/email.html" 'include "email";
+  {number: null, url: "https://github.com/o/r/pulls",
+   recap: {job: "Today", createdAt: "2026-12-07T18:00:00Z", daily: true,
+           prs: [{number: 1, title: "A", url: "https://github.com/o/r/pull/1", verdict: "pass", fix: "", state: "open"},
+                 {number: 2, title: "B", url: "https://github.com/o/r/pull/2", verdict: "fail", fix: "`a.ts:3` — bad", state: "open"}]}}
+  | email_message($template)')
+check "daily: its own subject, no recap link or reply commands, one-a-day footer" \
+  'jq -e ".subject == \"Today: 2 pull requests, 1 ready to merge\" and (.html | contains(\"klide://night-shift\\\"\") and contains(\"Pull requests on GitHub\") and contains(\"One email per day\") and (contains(\"Or reply on the recap\") | not) and (contains(\"{{\") | not))" <<<"$daily" >/dev/null'
+
 if [ "$fail" != 0 ]; then echo "recap tests failed"; exit 1; fi
 echo "all recap tests passed"
