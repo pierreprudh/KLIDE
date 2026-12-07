@@ -91,12 +91,19 @@ jobs:
 
           model="$DEFAULT_MODEL"
           if [ "$EVENT" = issue_comment ]; then
-            asked=$(sed -nE '1s|^/review[[:space:]]+model=([A-Za-z0-9._:/-]+)[[:space:]]*$|\1|p' <<<"$COMMENT")
+            asked=$(sed -nE '1s|^/review[[:space:]]+model=([A-Za-z0-9._:/~-]+)[[:space:]]*$|\1|p' <<<"$COMMENT")
             [ -n "$asked" ] && model="$asked"
           else
             if jq -e '.files | length > 0 and all(.path | test("\\.md$|^docs/"))' <<<"$pr" >/dev/null; then
               approve "Docs only — nothing to run."
               skip "Docs only"
+            fi
+            # A lockfile is resolver output a model can't judge (it read
+            # Cargo.lock bumps as failures); CI's build, tests and
+            # `cargo audit` are the review that counts for it.
+            if jq -e '.files | length > 0 and all(.path | test("(^|/)(Cargo\\.lock|package-lock\\.json)$"))' <<<"$pr" >/dev/null; then
+              approve "Lockfiles only — CI's build, tests and audit judge them."
+              skip "Lockfiles only"
             fi
             # Every push is reviewed: `main` requires an approval given after
             # the last push, and a pass is that approval (below).
@@ -146,11 +153,18 @@ jobs:
           jq -rs '[.[] | select(.type == "assistant_message") | [.content[] | select(.type == "text") | .text] | join("")] | map(select(length > 0)) | last // ""' \
             .review/events.jsonl > .review/review.md
 
+          # Why the run ended without a review, when it did: the provider's
+          # own words (402 credits, 429, a bad model id), not a guess.
+          cause=$(jq -rs '[.[] | select(.type == "run_error") | .error.message] | last // ""' .review/events.jsonl 2>/dev/null | head -c 600 || true)
+          [ -s .review/events.jsonl ] || cause="klide run printed nothing"
+
           verdict=$(grep -oE '^VERDICT: (PASS|FAIL)[[:space:]]*$' .review/review.md | tail -1 | awk '{print tolower($2)}' || true)
           case "$verdict" in
             pass) state=success; desc="Passed ($MODEL)" ;;
             fail) state=failure; desc="Blocking findings ($MODEL)" ;;
-            *)    state=error;   desc="No verdict from $MODEL; comment /review to retry"; verdict=none ;;
+            *)    state=error;   verdict=none
+                  if [ -n "$cause" ]; then desc="$MODEL failed: $(tr '\n' ' ' <<<"$cause")"
+                  else desc="No verdict from $MODEL; comment /review to retry"; fi ;;
           esac
 
           {
@@ -158,6 +172,9 @@ jobs:
             echo "**Review** · \`$MODEL\` · ${SHA:0:7}"
             echo
             if [ -s .review/review.md ]; then cat .review/review.md; else echo "_The reviewer produced no output._"; fi
+            if [ "$verdict" = none ] && [ -n "$cause" ]; then
+              echo; echo "**Why:**"; echo; echo '```'; echo "$cause"; echo '```'
+            fi
             echo
             echo "<sub>Fix and push to re-review · \`/review\` or \`/review model=…\` to run again · label \`review-override\` to skip</sub>"
           } > .review/comment.md
