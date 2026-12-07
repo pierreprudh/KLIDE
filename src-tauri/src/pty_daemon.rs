@@ -806,11 +806,35 @@ fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
         Request::LiveRows => Response::LiveRows {
             rows: state.host.live_rows(),
         },
+        // Keys in memory: only the macOS vault host holds them; anything
+        // else — a Linux host behind its wall, the Mac app's own daemon —
+        // refuses, so no key reaches a process that would keep it elsewhere.
+        Request::SetKeys { keys } => key_memory(Some(keys)),
+        Request::KeyManifest => key_memory(None),
         // Handled in handle_client before reaching here (they own the
         // connection's lifecycle, not just a response).
         Request::Auth { .. } | Request::Subscribe | Request::Shutdown => unreachable!(),
     }
 }
+
+/// Answer a key-memory request — `Some` replaces the held keys, `None`
+/// reads their manifest — when this daemon is the macOS vault host.
+#[cfg(target_os = "macos")]
+fn key_memory(keys: Option<crate::pty_wire::SecretKeys>) -> Response {
+    use crate::secret_wall::vault;
+    if !vault::is_host() { return Response::Err { message: KEY_MEMORY_REFUSED.into() }; }
+    match keys.map_or_else(|| Ok(vault::held_manifest()), |keys| vault::set(keys.0)) {
+        Ok(keys) => Response::KeyManifest { keys },
+        Err(message) => Response::Err { message },
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn key_memory(_keys: Option<crate::pty_wire::SecretKeys>) -> Response {
+    Response::Err { message: KEY_MEMORY_REFUSED.into() }
+}
+
+const KEY_MEMORY_REFUSED: &str = "This host does not hold keys in memory";
 
 fn new_state(data_dir: PathBuf, token: String) -> Arc<DaemonState> {
     Arc::new_cyclic(|weak: &std::sync::Weak<DaemonState>| {
@@ -854,6 +878,21 @@ pub fn test_state(data_dir: PathBuf) -> Arc<DaemonState> {
 
 #[cfg(all(test, unix))]
 mod tests {
+    #[test]
+    fn a_host_that_is_not_the_mac_vault_refuses_keys() {
+        // Linux hosts (behind their wall) and the Mac app's own daemon alike.
+        let dir = std::env::temp_dir().join(format!("klide-keymem-{}", std::process::id()));
+        let state = super::test_state(dir.clone());
+        let keys = crate::pty_wire::SecretKeys([("openrouter".to_string(), "sk-or".to_string())].into());
+        for request in [crate::pty_wire::Request::SetKeys { keys }, crate::pty_wire::Request::KeyManifest] {
+            match super::handle_request(request, &state) {
+                crate::pty_wire::Response::Err { message } => assert_eq!(message, super::KEY_MEMORY_REFUSED),
+                other => panic!("expected a refusal, got {other:?}"),
+            }
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_peer_on_the_same_account_is_the_owner() {

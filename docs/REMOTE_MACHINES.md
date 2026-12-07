@@ -579,8 +579,9 @@ a removal that can't reach the machine is refused rather than leaving a copy
 behind. Keys added earlier one at a time (before key sync) are not erased by
 a removal; turn sync on and off once to clear them. A key set on this Mac
 that can't be read at sync time fails the sync instead of being dropped (a
-drop would delete it on the machine). Key sync is Linux-only for now: the
-wall below is Linux's, and a macOS host reports `wall: unsupported`.
+drop would delete it on the machine). Key sync reaches Linux (behind the wall
+below) and macOS (keys in memory, below); a Windows host, or a macOS helper
+older than the `key-memory` capability (`wall: unsupported`), is refused.
 On the host, `providers::provider_key_in` reads that file per request before
 anything else, so a running task needs neither the Mac nor a Mac-side proxy.
 Only plain-keyed hosted APIs qualify (`machine_inference::remote_api_provider`):
@@ -618,6 +619,47 @@ not start — an interactive SSH login running alongside, or a line an agent
 leaves in `~/.profile` for the next one — and anyone with root on the machine (the hosting provider included). Use the dedicated `klide`
 account for the machine, and prefer provider keys with a spending limit.
 
+### macOS: keys in memory (2026-12-08)
+
+macOS has no unprivileged mount namespace, so a Mac machine never gets a key
+file at all (`secret_wall::vault`). The helper advertises `key-memory` in
+`ptyd capabilities` (no protocol bump); `machine_key_sync` sends to a Mac only
+when it does. On the Mac machine, `ptyd sync-keys` validates the bundle,
+starts the Run host on `~/.klide/run-host` if needed, and hands it the set
+over the private socket (`SetKeys`); it never calls `apply_sync`, so nothing
+is written under `~/.klide/remote-api`. Before sending it checks the socket's
+peer with the kernel — `LOCAL_PEERPID` → `proc_pidpath` must be this same
+binary — so a process that killed the host and took its socket gets nothing.
+The host answers with the manifest; `api-manifest` / `api-status` ask it
+(`KeyManifest`, fingerprints only) and report nothing when no host runs. Both
+requests are refused by any daemon that isn't the vault (a Linux host, the
+Mac app's own background host). `wall-check` prints `ready` on macOS.
+
+The vault host, and only the one on `~/.klide/run-host`, refuses debuggers
+(`ptrace(PT_DENY_ATTACH)`) and core dumps (`RLIMIT_CORE` 0) at start; if
+either fails it holds no keys. CI signs the macOS helper ad hoc with the
+hardened runtime (`codesign -o runtime`, verified with `codesign -dv`), which
+refuses library injection and task-port access from another process of the
+same user. Verified on the Mac mini over non-interactive SSH: `lldb -p`
+against the host is refused even without the hardened runtime, and developer
+mode is off.
+
+**Restart recovery.** Memory is empty after a reboot or a helper update. Each
+confirmed sync records the set's fingerprints on the Machine
+(`syncedFingerprints`, security state like `syncKeys`). A machine check (the
+picker and Settings run one when you go to the machine) sends the keys back by
+itself only when sync is on, the target is macOS with `key-memory`, the host
+reports an empty manifest, and this Mac's keys fingerprint exactly to the
+recorded set (`machine_inference::should_resync`), through the same lock and
+pinned helper as the switch. Consent is kept: what goes back is byte-for-byte
+the set the person already confirmed for that machine; a key added or changed
+since leaves key sync `pending` until they confirm again.
+
+What stays outside on macOS: root; the host's own memory read by the same
+user is blocked by `PT_DENY_ATTACH` and the hardened runtime; a process that
+kills and replaces the host is caught by the peer check. As on Linux, use a
+dedicated account and keys with a spending limit.
+
 The probe reports `apiKeys`, `apiManifest` and `wall`; a host without the
 `remote-api` capability is shown as outdated once keys are authorized. The
 older machine-wide `inference` setting (one OpenRouter model forced on every
@@ -643,8 +685,9 @@ Keychain in release, the dev file in debug). The App id defaults to klide-bot's
 kept in `~/.klide/github-app.json`. Removing the key is refused while a machine
 still has the switch on.
 
-Each machine then has **Opens PRs as klide-bot** (Linux only, like key sync,
-because the key goes behind the secret wall). On sends the key and App id over
+Each machine then has **Opens PRs as klide-bot** (Linux only, because
+the App key is a file that must sit behind the secret wall; macOS's in-memory
+keys cover API keys only). On sends the key and App id over
 SSH to `klide ptyd github-app`, which stores them in
 `~/.klide/remote-api/github-app/` (`private-key.pem` 0600, `app.json`) — inside
 the covered folder, so no agent command can read the key — and answers by
