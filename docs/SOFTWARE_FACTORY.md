@@ -44,7 +44,8 @@ task adds a brake and no speed.
 2. **Does** — Klide's own agent (`klide run`, the Linux binary from the
    newest `host-<source>` release) runs read-only — Plan mode, no edits, commands,
    connectors or subagents, 40 tool turns at most — on `REVIEW_MODEL` through
-   OpenRouter. It judges the diff against `REVIEW.md` — after a passing
+   OpenRouter (a draft PR is not reviewed until it is marked ready). It
+   judges the diff against `REVIEW.md` — after a passing
    review, only the commits since it — and writes no PR comment: the findings
    are the **Review findings** check on the commit (summary + notes on the
    lines in "Files changed"), and the `review` commit status is what `main`

@@ -67,7 +67,7 @@ jobs:
           APP_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
-          pr=$(gh pr view "$PR" --repo "$REPO" --json headRefOid,files,labels)
+          pr=$(gh pr view "$PR" --repo "$REPO" --json headRefOid,files,labels,isDraft)
           sha=$(jq -r .headRefOid <<<"$pr")
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
@@ -91,6 +91,14 @@ jobs:
 
           if jq -e '.labels | map(.name) | index("review-override")' <<<"$pr" >/dev/null; then
             skip "Overridden by the review-override label"
+          fi
+
+          # A draft is work in progress: no model run (and no cost) per push.
+          # Marking it ready reviews it; `/review` still works on a draft.
+          if [ "$EVENT" = pull_request ] && jq -e .isDraft <<<"$pr" >/dev/null; then
+            status pending "Draft: reviewed when marked ready"
+            echo "review=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
 
           model="$DEFAULT_MODEL"
