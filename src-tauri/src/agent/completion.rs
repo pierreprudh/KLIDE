@@ -250,8 +250,17 @@ pub(super) fn policy(request: &super::types::StartRunRequest) -> Policy {
         (false, _) | (_, Some(false)) => Policy::Off,
         (true, Some(true)) => Policy::Always,
         (true, None) if request.goal.is_some() => Policy::Always,
+        // A model on this machine edits without a contract: a small one tends
+        // to loop on the gate, and the coverage review is a second pass of
+        // the same slow model. `/goal` still asks for one.
+        (true, None) if runs_locally(&request.provider) => Policy::Off,
         (true, None) => Policy::OnEdit,
     }
+}
+
+fn runs_locally(provider: &str) -> bool {
+    crate::providers::lookup(provider)
+        .is_some_and(|entry| entry.group == crate::providers::ProviderGroup::Local)
 }
 
 /// Whether this call must wait for a registered contract. Under `OnEdit` only
@@ -998,6 +1007,22 @@ mod tests {
         request.provider = "mock".into();
         request.require_completion_verification = Some(false);
         assert_eq!(policy(&request), Policy::Off);
+    }
+
+    #[test]
+    fn a_local_model_edits_without_a_contract_unless_asked() {
+        let mut request:super::super::types::StartRunRequest=serde_json::from_value(serde_json::json!({
+            "workspaceRoot":"/fixture","mode":"goal","provider":"ollama","model":"qwen3.5:9b","initialText":"task","context":null,"systemPrompt":null
+        })).unwrap();
+        for provider in ["ollama", "mlx", "llamacpp", "lmstudio"] {
+            request.provider = provider.into();
+            assert_eq!(policy(&request), Policy::Off, "{provider}");
+        }
+        request.require_completion_verification = Some(true);
+        assert_eq!(policy(&request), Policy::Always);
+        request.provider = "openrouter".into();
+        request.require_completion_verification = None;
+        assert_eq!(policy(&request), Policy::OnEdit);
     }
 
     #[test]
