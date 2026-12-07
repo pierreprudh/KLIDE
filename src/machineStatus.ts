@@ -58,6 +58,21 @@ export function refreshMachineStatus(id: string, root: string | null, opts?: { f
     });
 }
 
+/** Ask again now and resolve with the answer (or the check already running). */
+export function recheckMachineStatus(id: string, root: string | null): Promise<MachineCheck | undefined> {
+  refreshMachineStatus(id, root, { force: true });
+  const k = key(id, root);
+  return new Promise((resolve) => {
+    const settled = () => {
+      if (inFlight.has(k)) return;
+      listeners.delete(settled);
+      resolve(checks.get(k));
+    };
+    listeners.add(settled);
+    settled();
+  });
+}
+
 let version = 0;
 
 /** Bumps on every change — a `useSyncExternalStore` snapshot. */

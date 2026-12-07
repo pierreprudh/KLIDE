@@ -345,6 +345,12 @@ Each step is one PR and ends with something checkable on `klide-box`.
    the idle host. New starts cannot race the upgrade reservation. A detached
    host is started on demand; no always-on systemd service is required for
    the Mac-disconnection guarantee. The machine must remain running.
+   An update needs no trip to Settings: a machine whose helper is behind
+   this app is not dimmed in "Where it runs", and picking it (or opening a
+   project that remembers it) installs this revision's helper, then selects
+   it once it answers ready (`src/machineHelperUpdate.ts`). A failed
+   automatic update is said once and retried only on the next pick; a first
+   install still happens in Settings › Machines.
 5. **Launch, stream, stop, reattach — implemented.** Backend placement is
    persisted before dispatch and cannot fall back to local execution. The
    host owns its transcript and reuses one worktree per conversation. The Mac
