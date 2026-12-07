@@ -670,6 +670,7 @@ impl AgentEvent {
             | AgentEvent::AdvisorResolved { ts, .. }
             | AgentEvent::ObserverCompleted { ts, .. }
             | AgentEvent::SteeringInjected { ts, .. }
+            | AgentEvent::CompletionChecked { ts, .. }
             | AgentEvent::RouteResolved { ts, .. }
             | AgentEvent::RouteLocked { ts, .. }
             | AgentEvent::SightStarted { ts, .. }
@@ -988,6 +989,16 @@ pub enum AgentEvent {
     SteeringInjected {
         run_id: String,
         reason: String,
+        ts: i64,
+    },
+    /// A Work run's finish line: its frozen acceptance checks ran. One per
+    /// "done" claim; `summary` is the short line a person reads ("3 checks
+    /// passed", "attempt 1 of 3"). The evidence itself is
+    /// on the run's result and the fed-back message.
+    CompletionChecked {
+        run_id: String,
+        verified: bool,
+        summary: String,
         ts: i64,
     },
     /// An `auto` request settled on this concrete pair. Emitted once, right

@@ -917,6 +917,23 @@ describe("foldAgentEvents", () => {
     expect(JSON.stringify(messages)).not.toContain("answering without tools");
   });
 
+  it("hides a coverage review and draws a finish-line verdict as a check, not a steer", () => {
+    const rows = foldAgentEvents([
+      userMessage("fix the bug"),
+      assistantMessage("", { toolCalls: [{ toolCallId: "c1", name: "set_completion_contract", input: {} }] }),
+      steered("Independently reviewing acceptance coverage — call 1 of 6, substantive decisions 0 of 3"),
+      steered("Repairing reviewer format or blocker/advice classification for the unchanged contract"),
+      toolStarted("c1", "set_completion_contract"),
+      toolFinished("c1", "frozen"),
+      assistantMessage("Fixed."),
+      { type: "completion_checked", runId: RUN, verified: true, summary: "2 checks passed", ts: at() },
+    ]);
+    const markers = rows.filter((row) => row.kind === "steering");
+    expect(markers).toEqual([{ kind: "steering", reason: "2 checks passed", check: { verified: true } }]);
+    const messages = foldedToMsgs(rows);
+    expect(messages.find((m) => m.role === "system" && m.steering)).toMatchObject({ steering: { reason: "2 checks passed", check: { verified: true } } });
+  });
+
   it("keeps the calls either side of a turn-budget notice in one Worked-for fold", () => {
     const messages = foldedToMsgs(foldAgentEvents([
       userMessage("check the repo"),

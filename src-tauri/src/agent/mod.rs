@@ -2593,7 +2593,8 @@ async fn loop_body(
     let mut setup_timing = types::AgentSetupTiming::default();
     let context_clock = diagnostics_enabled.then(std::time::Instant::now);
     let mut opening_context: Vec<serde_json::Value> = Vec::new();
-    let completion_required = completion::enabled(&request);
+    let completion_policy = completion::policy(&request);
+    let completion_required = completion_policy != completion::Policy::Off;
     let completion_task = if completion_required && (wake || request.retry) {
         completion::State::task_for_resume(&prior_events, &request.initial_text)?
     } else { request.initial_text.clone() };
@@ -2608,7 +2609,7 @@ async fn loop_body(
         }
         let instruction = if completion_state.prepared.is_some() {
             format!("The acceptance contract is already frozen for this task. Continue the work and satisfy it before success. Contract: {}", completion_state.summary())
-        } else { completion::INSTRUCTION.into() };
+        } else { completion::instruction(completion_policy) };
         opening_context.push(user_provider_message(&instruction, &[]));
     }
     let mut shared_notes_context = None;
@@ -3612,13 +3613,16 @@ async fn loop_body(
                 // assistant message is already in `messages` (pushed above),
                 // so a retry reads as: the model said done, the user replied
                 // with the failing check.
-                if completion_required {
+                // A conversation that never asked to edit has nothing to
+                // verify: its answer ends the run like any other.
+                let completion_due = completion::due(completion_policy, &completion_state);
+                if completion_due {
                     completion_attempts += 1;
                 }
                 let mut goal_check_evidence = None;
                 let mut operator_check = None;
                 if let Some(spec) = request.goal.as_ref() {
-                    let should_check = goal_work_done || completion_required;
+                    let should_check = goal_work_done || completion_due;
                     let check = match (request.workspace_root.as_deref(), should_check) {
                         (Some(root), true) => {
                             run_goal_check(
@@ -3640,7 +3644,7 @@ async fn loop_body(
                         return Ok(());
                     }
                     let mut effective_spec = spec.clone();
-                    let used = if completion_required {
+                    let used = if completion_due {
                         effective_spec.max_rounds = Some(spec.rounds().min(completion::MAX_ATTEMPTS));
                         completion_attempts.saturating_sub(1)
                     } else { goal_rounds_used };
@@ -3675,11 +3679,10 @@ async fn loop_body(
                                 completed = true;
                                 break;
                             }
-                            if !(completion_required && check.is_none()) {
-                                let reason = if completion_required {
-                                    format!("Configured check passed: `{}`", check.as_ref().unwrap().command)
-                                } else { marker };
-                                emit(AgentEvent::SteeringInjected { run_id:id.clone(), reason, ts:now_ms() })?;
+                            // Under a contract the check is part of the
+                            // verification below, which says the one line.
+                            if !completion_due {
+                                emit(AgentEvent::SteeringInjected { run_id:id.clone(), reason:marker, ts:now_ms() })?;
                             }
                         }
                         goal::GateVerdict::Finish { marker: None } => {}
@@ -3687,7 +3690,7 @@ async fn loop_body(
                     operator_check = check;
                 }
                 let mut completion_report = None;
-                if completion_required {
+                if completion_due {
                     let ctx = ToolCtx { sup, id:&id, request:&request, cancel:&cancel, runs_dir:&runs_dir };
                     let Some(report) = verify_completion(&completion_state, &ctx, completion_attempts, operator_check.as_ref(),
                         &mut messages, &mut message_count, &mut project_hooks, &mut emit).await? else {
@@ -3696,7 +3699,7 @@ async fn loop_body(
                     };
                     if !report.verified {
                         let feedback = completion::feedback(&report);
-                        emit(AgentEvent::SteeringInjected { run_id:id.clone(), reason:format!("Completion check failed — attempt {} of {}", completion_attempts, completion::MAX_ATTEMPTS), ts:now_ms() })?;
+                        emit(AgentEvent::CompletionChecked { run_id:id.clone(), verified:false, summary:format!("attempt {} of {}", completion_attempts, completion::MAX_ATTEMPTS), ts:now_ms() })?;
                         if completion_attempts < completion::MAX_ATTEMPTS && turn + 1 < max_turns {
                             inject_context(&mut messages, &mut emit, &id, user_provider_message(&feedback, &[]))?;
                             message_count += 1;
@@ -3711,7 +3714,8 @@ async fn loop_body(
                         completed = true;
                         break;
                     }
-                    emit(AgentEvent::SteeringInjected { run_id:id.clone(), reason:format!("Completion verified: {} checks passed", report.evidence.len()), ts:now_ms() })?;
+                    let checks = report.evidence.len();
+                    emit(AgentEvent::CompletionChecked { run_id:id.clone(), verified:true, summary:format!("{checks} {} passed", if checks == 1 { "check" } else { "checks" }), ts:now_ms() })?;
                     completion_report = Some(report);
                 }
                 if let Some(task) = naming_task.as_mut().filter(|task| !task.is_finished()) {
@@ -3843,10 +3847,10 @@ async fn loop_body(
                 }
             };
 
-            if completion_required && completion_state.prepared.is_none()
-                && (matches!(kind, Some(ToolKind::Write | ToolKind::Command | ToolKind::Connector))
-                    || matches!(tools::pause_flavor(&call.name), Some(tools::PauseFlavor::Subagent))) {
-                let result = ToolResult { ok:false, content:format!("Register the completion contract before changing files or running commands. {}", completion::INSTRUCTION), metadata:None };
+            if completion_state.prepared.is_none()
+                && completion::needs_contract(completion_policy, kind,
+                    matches!(tools::pause_flavor(&call.name), Some(tools::PauseFlavor::Subagent))) {
+                let result = ToolResult { ok:false, content:format!("Register the completion contract before changing files. {}", completion::instruction(completion_policy)), metadata:None };
                 turn_observations.push(steering::CallObservation { signature:steering::call_signature(&call), failed:true });
                 emit(AgentEvent::ToolCallFinished { run_id:id.clone(), tool_call_id:call.id.clone(), result:result.clone(), ts:now_ms() })?;
                 messages.push(tool_provider_message(&call, &result));
@@ -4008,8 +4012,10 @@ async fn loop_body(
                             if !coverage_budget.available() || remaining.is_zero() {
                                 break Err("Independent coverage-review call/time budget exhausted".into());
                             }
+                            // No marker: the contract's call stays open in the
+                            // conversation while its reviewer reads it, and every
+                            // review call is kept on that call's result.
                             coverage_budget.calls += 1;
-                            emit(AgentEvent::SteeringInjected { run_id:id.clone(), reason:format!("Independently reviewing acceptance coverage — call {} of {}, substantive decisions {} of {}", coverage_budget.calls, completion::REVIEW_CALL_LIMIT, coverage_budget.decisions, completion::REVIEW_LIMIT), ts:now_ms() })?;
                             let review_request = ProviderTurnRequest {
                                 provider:request.provider.clone(), model:request.model.clone(), allowed_models:router_pool(&request),
                                 messages:review_messages.clone(), tools:None, workspace_root:request.workspace_root.clone(),
@@ -4058,7 +4064,6 @@ async fn loop_body(
                                     if repairs < completion::REVIEW_FORMAT_REPAIRS && coverage_budget.available() && clock.elapsed() < std::time::Duration::from_secs(120) {
                                         repairs += 1;
                                         completion::repair_review_messages(&mut review_messages, &response.content, &error);
-                                        emit(AgentEvent::SteeringInjected { run_id:id.clone(), reason:"Repairing reviewer format or blocker/advice classification for the unchanged contract".into(), ts:now_ms() })?;
                                         continue;
                                     }
                                     break Err(error);
@@ -7611,6 +7616,25 @@ mod run_loop_tests {
             let events=read_events(&runs_dir,id).unwrap();
             assert!(events.iter().any(|e|matches!(e,AgentEvent::RunError {error,..} if error.code=="completion_check_failed")));
         }
+    }
+
+    #[tokio::test]
+    async fn a_conversation_question_runs_commands_and_answers_without_a_contract() {
+        let id="completion-question";let (runs_dir,root)=sandbox(id);
+        let caller=ScriptedProviderCaller::new(vec![
+            scripted_turn("",vec![scripted_tool_call("status","run_command",serde_json::json!({"command":"echo clean"}))]),
+            scripted_turn("Git is working.",vec![]),
+        ]);
+        let mut request=test_request(&root,&[]);request.initial_text="is git working?".into();
+        request.require_completion_verification=None;request.auto_approve_commands=Some(true);
+        let sup=Arc::new(FakeSupervisor::with_run(id));
+        sup.with_handle(id,&mut |h|h.trust.set_commands_policy(true));
+        tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request,caller)).await.unwrap();
+        assert_eq!(read_summary(&runs_dir,id).unwrap().status,"done");
+        let events=read_events(&runs_dir,id).unwrap();
+        assert!(events.iter().any(|e|matches!(e,AgentEvent::ToolCallFinished{result,..} if result.ok && result.content.contains("clean"))));
+        assert!(!events.iter().any(|e|matches!(e,AgentEvent::CompletionChecked{..})));
+        assert!(!events.iter().any(|e|matches!(e,AgentEvent::SteeringInjected{..})));
     }
 
     #[tokio::test]

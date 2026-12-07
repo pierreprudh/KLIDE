@@ -228,11 +228,64 @@ pub(super) struct State {
     pub prepared: Option<Prepared>,
 }
 
-pub(super) fn enabled(request: &super::types::StartRunRequest) -> bool {
-    request.mode == super::types::AgentMode::Goal
-        && request.require_completion_verification != Some(false)
+/// How firmly a Work run's finish line is held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Policy {
+    /// Not a native Work run, or turned off for this request.
+    Off,
+    /// A person's conversation. A contract is asked for only before the run
+    /// edits a file; a question, a review or a read-only look ends like any
+    /// answer, and only a run that registered a contract is verified.
+    OnEdit,
+    /// Asked for (`klide run --work`, a `/goal` finish line): a contract before
+    /// any change or command, and no success without verification.
+    Always,
+}
+
+pub(super) fn policy(request: &super::types::StartRunRequest) -> Policy {
+    let native_work = request.mode == super::types::AgentMode::Goal
         && crate::delegate::lookup(&request.provider).is_none()
-        && !request.provider.starts_with("cli:")
+        && !request.provider.starts_with("cli:");
+    match (native_work, request.require_completion_verification) {
+        (false, _) | (_, Some(false)) => Policy::Off,
+        (true, Some(true)) => Policy::Always,
+        (true, None) if request.goal.is_some() => Policy::Always,
+        (true, None) => Policy::OnEdit,
+    }
+}
+
+pub(super) fn enabled(request: &super::types::StartRunRequest) -> bool {
+    policy(request) != Policy::Off
+}
+
+/// Whether this call must wait for a registered contract. Under `OnEdit` only
+/// what edits the project does: a file write or a handed-off subagent.
+pub(super) fn needs_contract(policy: Policy, kind: Option<super::tools::ToolKind>, subagent: bool) -> bool {
+    use super::tools::ToolKind;
+    match policy {
+        Policy::Off => false,
+        Policy::OnEdit => subagent || matches!(kind, Some(ToolKind::Write)),
+        Policy::Always => subagent || matches!(kind, Some(ToolKind::Write | ToolKind::Command | ToolKind::Connector)),
+    }
+}
+
+/// The opening instruction for a run with no frozen contract yet.
+pub(super) fn instruction(policy: Policy) -> String {
+    match policy {
+        Policy::OnEdit => format!("{ON_EDIT_PREAMBLE} {}", INSTRUCTION.trim_start_matches("Before editing files or running commands, call set_completion_contract. ")),
+        _ => INSTRUCTION.into(),
+    }
+}
+const ON_EDIT_PREAMBLE: &str = "A question, a review or a read-only investigation needs no contract: answer it directly. If the request asks you to change files, call set_completion_contract before your first edit.";
+
+/// Whether this finish line is verified: always under `Always`, and under
+/// `OnEdit` once the run registered a contract (it wanted to edit).
+pub(super) fn due(policy: Policy, state: &State) -> bool {
+    match policy {
+        Policy::Off => false,
+        Policy::OnEdit => state.prepared.is_some(),
+        Policy::Always => true,
+    }
 }
 
 fn fingerprint(text: &str) -> String {
@@ -949,6 +1002,29 @@ mod tests {
         request.provider = "mock".into();
         request.require_completion_verification = Some(false);
         assert!(!enabled(&request));
+    }
+
+    #[test]
+    fn a_conversation_asks_for_a_contract_only_before_an_edit() {
+        use super::super::tools::ToolKind;
+        let mut request:super::super::types::StartRunRequest=serde_json::from_value(serde_json::json!({
+            "workspaceRoot":"/fixture","mode":"goal","provider":"mock","model":"mock","initialText":"is git working?","context":null,"systemPrompt":null
+        })).unwrap();
+        assert_eq!(policy(&request), Policy::OnEdit);
+        assert!(!needs_contract(Policy::OnEdit, Some(ToolKind::Command), false));
+        assert!(!needs_contract(Policy::OnEdit, Some(ToolKind::ReadOnly), false));
+        assert!(needs_contract(Policy::OnEdit, Some(ToolKind::Write), false));
+        assert!(needs_contract(Policy::OnEdit, None, true));
+        assert!(!due(Policy::OnEdit, &State::default()));
+        assert!(instruction(Policy::OnEdit).starts_with("A question"));
+        assert!(!instruction(Policy::OnEdit).contains("Before editing files or running commands"));
+        request.require_completion_verification = Some(true);
+        assert_eq!(policy(&request), Policy::Always);
+        assert!(needs_contract(Policy::Always, Some(ToolKind::Command), false));
+        assert!(due(Policy::Always, &State::default()));
+        request.require_completion_verification = None;
+        request.goal = Some(super::super::goal::GoalSpec { objective:"x".into(), max_rounds:None, check_without_work:false });
+        assert_eq!(policy(&request), Policy::Always);
     }
 
     #[test]

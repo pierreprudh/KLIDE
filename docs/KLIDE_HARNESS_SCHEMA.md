@@ -91,6 +91,18 @@ in final evidence. Explicit operator-supplied check commands retain their
 existing authority. This is a second model judgment, not a proof of complete
 coverage; independent task verification remains authoritative.
 
+How firmly the contract is held depends on who started the Run
+(`completion::Policy`). `klide run --work`, an explicit
+`requireCompletionVerification: true` and a `/goal` finish line are **Always**:
+a contract before any write, command, connector call or dispatch, and no
+success without verification. A person's Work conversation (the field unset)
+is **OnEdit**: commands and reads run without one, a contract is asked for
+before the first file write or dispatch, and only a Run that registered one is
+verified at the finish line — a question ends like any answer. The review
+itself draws nothing in the conversation (the contract's call stays open
+meanwhile); each finish-line verdict is one `completion_checked` event, drawn
+as "Verified" / "Not verified yet", not as steering.
+
 Output-limit recovery forwards the reduced reply budget to OpenAI-compatible
 Providers (`max_tokens`, or `max_completion_tokens` for OpenAI/Azure OpenAI).
 Unset initial limits preserve endpoint defaults. Usable progress restores the
