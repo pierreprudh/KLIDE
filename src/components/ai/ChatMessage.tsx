@@ -10,7 +10,7 @@ import {
 } from "./coordinationPeers";
 import { readCoordinationSnapshot, type CoordinationEnvelope, type CoordinationEnvelopeSnapshot } from "../../agent/coordination";
 import { DotGridLoader, ProviderLogo, ToolIcon } from "./icons";
-import { AskIcon, CompactIcon } from "../../icons";
+import { AskIcon, CheckIcon, CompactIcon } from "../../icons";
 import "./askCard.css";
 import { SIGHT_TOOL } from "../../agent/foldEvents";
 import { eyesName } from "./sight";
@@ -1401,7 +1401,17 @@ function SteeringGlyph() {
 // Loop-monitor steering marker: a slim, left-aligned row in the same idiom as an
 // inline compaction, so it nests quietly in the run's flow. The `reason` is the
 // short line the harness recorded ("Loop detected — `read_file` called 3× …").
-export function SteeringRow({ reason }: { reason: string }) {
+export function SteeringRow({ reason, check }: { reason: string; check?: { verified: boolean } }) {
+  if (check) {
+    // A finish-line verdict: plain type, not the loop monitor's mono marker.
+    return (
+      <div style={{ display: "flex", alignItems: "center", gap: 6, margin: "5px 0", fontSize: 12, color: "var(--fg-subtle)" }}>
+        {check.verified && <CheckIcon size={12} />}
+        <span style={{ color: "var(--fg-dim)", flexShrink: 0 }}>{check.verified ? "Verified" : "Not verified yet"}</span>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{reason}</span>
+      </div>
+    );
+  }
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "5px 0", color: "var(--fg-subtle)" }}>
       <SteeringGlyph />
@@ -1599,7 +1609,7 @@ function MessageBodyImpl({ m, active = false, workspaceRoot, results, onOpenRun,
   if (m.role === "system" && m.steering) {
     const delivered = parseDeliveryReason(m.steering.reason);
     if (delivered) return <AgentInboxRow delivered={delivered} workspaceRoot={workspaceRoot} />;
-    return <SteeringRow reason={m.steering.reason} />;
+    return <SteeringRow reason={m.steering.reason} check={m.steering.check} />;
   }
   if (m.role === "system" && m.runError) {
     return <RunFailedRow message={m.runError.message} />;
