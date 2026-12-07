@@ -947,9 +947,9 @@ export function Sidebar({
       <header className="klide-explorer-header">
         {root ? (
           <div className="klide-explorer-header-workspace" title={root}>
-            <span className="klide-explorer-header-workspace-name">
-              {root.split("/").filter(Boolean).pop() ?? "Explorer"}
-            </span>
+            {/* The folder's name is already on the rail's folder card right
+                beside this column; saying it twice reads as two places. */}
+            <span className="klide-explorer-header-workspace-name">Explorer</span>
           </div>
         ) : (
           <div className="klide-explorer-header-workspace" data-empty="true" />

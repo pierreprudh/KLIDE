@@ -4907,7 +4907,9 @@ button:focus-visible .menu-leadout {
    stays perfectly still while the rail springs beneath it — Codex's hand-off. */
 .klide-rail-reveal {
   position: fixed;
-  top: 0;
+  /* Centred on the traffic lights' line, which tauri.conf.json's
+     trafficLightPosition puts at 23.25pt (#757), not on the 28px band. */
+  top: calc(23.25px - var(--titlebar-h) / 2);
   left: 98px;
   width: 28px;
   height: var(--titlebar-h);
@@ -9756,6 +9758,11 @@ input.klide-rail-search:focus-visible {
 .klide-etabs-tab.klide-etabs-current::after {
   right: -11px;
   background: radial-gradient(circle at 100% 0, transparent 10.5px, var(--editor-bg) 11px);
+}
+
+/* On the chrome the header's inset highlight reads as a stray line above it. */
+.klide-anchored-side .klide-explorer-header::before {
+  display: none;
 }
 
 /* The Explorer is a sidebar, so in the anchored workbench it sits on the
