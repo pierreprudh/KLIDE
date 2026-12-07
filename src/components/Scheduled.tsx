@@ -143,7 +143,7 @@ export function Scheduled(props: Props) {
       </button>
     </header>
     {error ? <p className="scheduled-error" role="alert">{error}</p> : null}
-    <div className="scheduled-body">
+    <div className="scheduled-body" data-bot={botSelected || undefined}>
       <nav className="scheduled-pane scheduled-list" aria-label="Schedules">
         <div className="scheduled-pane-heading"><h2>Schedules</h2>{rows.length > 0 && <span>{rows.length}</span>}</div>
         <div className="scheduled-list-scroll klide-scroll-slim">

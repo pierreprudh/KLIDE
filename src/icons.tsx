@@ -28,6 +28,7 @@ import { ArrowUUpLeft } from "@phosphor-icons/react/dist/csr/ArrowUUpLeft";
 import { Play } from "@phosphor-icons/react/dist/csr/Play";
 import { Pause } from "@phosphor-icons/react/dist/csr/Pause";
 import { Clock } from "@phosphor-icons/react/dist/csr/Clock";
+import { Bell } from "@phosphor-icons/react/dist/csr/Bell";
 import { Books } from "@phosphor-icons/react/dist/csr/Books";
 import { ArrowSquareOut } from "@phosphor-icons/react/dist/csr/ArrowSquareOut";
 import { Code } from "@phosphor-icons/react/dist/csr/Code";
@@ -441,6 +442,8 @@ export function UseToolIcon(p: GlyphProps) { return <Icon as={HandPointing} {...
 export function PlayIcon(p: GlyphProps) { return <Icon as={Play} {...p} />; }
 export function PauseIcon(p: GlyphProps) { return <Icon as={Pause} {...p} />; }
 export function ClockIcon(p: GlyphProps) { return <Icon as={Clock} {...p} />; }
+/** A notification on this Mac. */
+export function BellIcon(p: GlyphProps) { return <Icon as={Bell} {...p} />; }
 
 /** A full arrow for directional actions. Dropdowns use ChevronIcon. */
 export function ArrowDownIcon(p: GlyphProps) { return <Icon as={ArrowDown} {...p} />; }

@@ -21,7 +21,8 @@ import { activityMatchesFilter, botActivityLabel, botActivitySummary, botActivit
 import type { BotMention } from "../../ipc/klideBot";
 import { canLookIntoMention, lookIntoMention } from "../../klideBotNavigation";
 import { notify } from "../../toast";
-import { ChevronIcon } from "../../icons";
+import { AskIcon, BellIcon, ChevronIcon, ReviewIcon } from "../../icons";
+import type { ReactNode } from "react";
 
 /** The list selection that means "klide-bot", never a schedule id. */
 export const KLIDE_BOT_ID = "__klide-bot__";
@@ -73,8 +74,8 @@ export function KlideBotListRow({ bot, current, onSelect }: { bot: KlideBot; cur
 }
 
 /** One bot: on/off, then the Provider and model its workflow runs. */
-function BotRow({ bot, kind, title, caption, installed, value }: {
-  bot: KlideBot; kind: BotKind; title: string; caption: string; installed: boolean; value: string | null;
+function BotRow({ bot, kind, icon, title, caption, installed, value }: {
+  bot: KlideBot; kind: BotKind; icon: ReactNode; title: string; caption: string; installed: boolean; value: string | null;
 }) {
   const keyed = bot.settings?.keyedProviders ?? [];
   const parsed = splitBotModel(value);
@@ -92,6 +93,7 @@ function BotRow({ bot, kind, title, caption, installed, value }: {
     void bot.set(kind, `${p}/${providerDefaultModel(p) ?? ""}`);
   };
   return <section className="klide-bot-row" aria-label={title}>
+    <span className="klide-bot-row-icon" aria-hidden="true">{icon}</span>
     <div className="klide-bot-row-head">
       <div><strong>{title}</strong><span>{installed ? caption : "Its workflow isn't in this project's main branch yet."}</span></div>
       <span aria-busy={bot.busy === kind}><Toggle checked={!!value} label={title}
@@ -112,32 +114,61 @@ function BotRow({ bot, kind, title, caption, installed, value }: {
   </section>;
 }
 
+/** The last 30 days in three numbers, read from the activity already loaded. */
+function botTotals(items: BotMention[]) {
+  const reviews = items.filter(m => m.kind === "review");
+  return {
+    answers: items.filter(m => m.kind === "reply").length,
+    reviews: reviews.length,
+    issues: reviews.filter(m => m.verdict === "fail").length,
+  };
+}
+
 export function KlideBotDetail({ bot }: { bot: KlideBot }) {
   const s = bot.settings;
+  const totals = botTotals(bot.mentions.items);
+  const status = botStatus(bot);
   return <>
     <div className="scheduled-detail-heading"><h2>klide-bot on GitHub</h2></div>
-    <div className="scheduled-detail-scroll klide-scroll-slim">
-      <div className="scheduled-timing">
-        <span>{botStatus(bot)}</span>
-        {s ? <span className="scheduled-cadence">{s.repo}</span> : null}
-        {s ? <span className="scheduled-cadence">Posts as {s.appIdentity ? "klide-bot[bot]" : "GitHub Actions"}</span> : null}
-      </div>
+    <div className="scheduled-detail-scroll klide-scroll-slim klide-bot-detail">
+      <header className="klide-bot-hero">
+        <span className="klide-bot-hero-mark" aria-hidden="true"><KlideMark size={30} /></span>
+        <div className="klide-bot-hero-text">
+          <strong>klide-bot</strong>
+          <span>{s ? `${s.repo} · posts as ${s.appIdentity ? "klide-bot[bot]" : "GitHub Actions"}` : "GitHub"}</span>
+        </div>
+        <span className="klide-bot-hero-status" data-failed={status === "Needs a key" || undefined}>{status}</span>
+      </header>
       {s ? <>
-        <BotRow bot={bot} kind="answer" title="Answers @klide-bot" installed={s.answerInstalled} value={s.answerModel}
-          caption="A comment that mentions @klide-bot on a PR or issue gets a read-only answer in the thread." />
-        <BotRow bot={bot} kind="review" title="Reviews pull requests" installed={s.reviewInstalled} value={s.reviewModel}
-          caption="Each pull request is reviewed against .github/review/REVIEW.md and gets a pass or fail status." />
-        {bot.notify?.available ? <section className="klide-bot-row" aria-label="Notifications on this Mac">
-          <div className="klide-bot-row-head">
-            <div><strong>Notifications on this Mac</strong><span>A notification when klide-bot replies on a pull request, or someone else asks it — whether Klide is open or not.</span></div>
-            <span><Toggle checked={bot.notify.enabled} label="Notifications on this Mac" onChange={on => void bot.setNotify(on)} /></span>
-          </div>
-        </section> : null}
+        <dl className="klide-bot-totals" aria-label="Last 30 days">
+          <div><dt>Answers</dt><dd>{totals.answers}</dd></div>
+          <div><dt>Reviews</dt><dd>{totals.reviews}</dd></div>
+          <div><dt>Found issues</dt><dd>{totals.issues}</dd></div>
+          <p>Last 30 days</p>
+        </dl>
+        <div className="klide-bot-group">
+          <BotRow bot={bot} kind="answer" icon={<AskIcon size={17} />} title="Answers @klide-bot" installed={s.answerInstalled} value={s.answerModel}
+            caption="Mention it on a PR or issue and it answers in the thread, read-only." />
+          <BotRow bot={bot} kind="review" icon={<ReviewIcon size={17} />} title="Reviews pull requests" installed={s.reviewInstalled} value={s.reviewModel}
+            caption="Every push gets a pass or fail against .github/review/REVIEW.md." />
+          {bot.notify?.available ? <section className="klide-bot-row" aria-label="Notifications on this Mac">
+            <span className="klide-bot-row-icon" aria-hidden="true"><BellIcon size={17} /></span>
+            <div className="klide-bot-row-head">
+              <div><strong>Notifications on this Mac</strong><span>When it replies, or someone else asks it — even with Klide closed.</span></div>
+              <span><Toggle checked={bot.notify.enabled} label="Notifications on this Mac" onChange={on => void bot.setNotify(on)} /></span>
+            </div>
+          </section> : null}
+        </div>
         {s.keyedProviders.length === 0
           ? <p className="scheduled-error" role="status">No model key on {s.repo}. Add one as a repository secret: <code>gh secret set OPENROUTER_API_KEY</code> (or <code>DEEPSEEK_API_KEY</code>).</p>
           : null}
         <h3>How it runs</h3>
-        <p className="scheduled-instructions">Both run in GitHub Actions on Klide's own agent (<code>klide run</code>), read-only: they read the code and answer, and never edit, run commands or push. The model is a repository variable, so a change here applies to the next comment or push. A free OpenRouter model costs nothing; keys stay GitHub secrets and never pass through Klide.</p>
+        <ol className="klide-bot-flow">
+          <li><span>1</span><p>Someone writes <code>@klide-bot</code> or pushes to a PR</p></li>
+          <li><span>2</span><p>GitHub Actions runs Klide's agent, <code>klide run</code>, read-only</p></li>
+          <li><span>3</span><p>The answer or review lands in the thread</p></li>
+        </ol>
+        <p className="klide-bot-fineprint">The model is a repository variable, so a change here applies to the next comment or push. Keys stay GitHub secrets and never pass through Klide.</p>
         <button type="button" className="klide-bot-actions-link" onClick={() => void openExternal(`https://github.com/${s.repo}/actions`)}>Open runs on GitHub<span aria-hidden="true"> ↗</span></button>
       </> : <p className="scheduled-instructions">{bot.error ?? "Reading the repository's settings…"}</p>}
       {s && bot.error ? <p className="scheduled-error" role="alert">{bot.error}</p> : null}
@@ -185,7 +216,7 @@ export function KlideBotMentions({ bot }: { bot: KlideBot }) {
     <div key={filter} className="bot-activity-panel" id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${filter}`}>
       {!threads.length && !error ? <p className="scheduled-pane-empty" role="status">{loading ? "Checking mentions, replies and reviews…" : filter === "all" ? "No bot activity on this repository's pull requests in the last 30 days." : filter === "mentions" ? "No mentions or replies in the last 30 days." : "No review requests or results in the last 30 days."}</p> : null}
       <ol className="bot-mentions">{threads.map(thread => <li key={`${thread.key}:${filter}`} className="bot-mention bot-thread">
-        <div className="bot-mention-heading"><strong>PR #{thread.prNumber}</strong><span className="bot-thread-count">{thread.events.length} {thread.events.length === 1 ? "event" : "events"}</span></div>
+        <div className="bot-mention-heading"><strong>PR #{thread.prNumber}</strong></div>
         {thread.events.slice(0, 2).map(m => <BotActivityEvent key={m.commentId} event={m} opening={opening} onLook={look} />)}
         {thread.events.length > 2 ? <details className="bot-thread-history">
           <summary><span className="bot-thread-disclosure" aria-hidden="true"><ChevronIcon size={12} /></span>Earlier activity ({thread.events.length - 2})</summary>
@@ -199,26 +230,26 @@ export function KlideBotMentions({ bot }: { bot: KlideBot }) {
 
 function BotActivityEvent({ event: m, opening, onLook }: { event: BotMention; opening: number | null; onLook: (mention: BotMention) => void }) {
   const isBot = m.kind === "reply" || m.kind === "review";
-  return <article className="bot-thread-event">
-    <div className="bot-thread-event-head">
-      <strong data-failed={m.kind === "review" && m.verdict === "fail" || undefined}>{botActivityLabel(m)}</strong>
-      <time dateTime={new Date(m.at).toISOString()} title={new Date(m.at).toLocaleString()}>{relativeTime(m.at)}</time>
-    </div>
-    <span className="bot-mention-author">
-      <span className="bot-mention-avatar" data-bot={isBot || undefined} aria-hidden="true">
-        {isBot ? <KlideMark size={18} /> : <>
-        {m.author.slice(0, 1).toUpperCase()}
-        <img key={m.author} src={`https://github.com/${encodeURIComponent(m.author)}.png?size=40`}
-          alt="" width={20} height={20} loading="lazy" decoding="async" referrerPolicy="no-referrer"
-          onError={event => { event.currentTarget.style.display = "none"; }} />
-        </>}
-      </span>
-      <span>@{m.author}</span>
+  const isMention = !m.kind || m.kind === "mention";
+  const view = () => void openExternal(m.commentUrl).catch(e => notify(errMessage(e), { tone: "error" }));
+  return <article className="bot-event">
+    <span className="bot-mention-avatar" data-bot={isBot || undefined} aria-hidden="true">
+      {isBot ? <KlideMark size={18} /> : <>
+      {m.author.slice(0, 1).toUpperCase()}
+      <img key={m.author} src={`https://github.com/${encodeURIComponent(m.author)}.png?size=40`}
+        alt="" width={20} height={20} loading="lazy" decoding="async" referrerPolicy="no-referrer"
+        onError={event => { event.currentTarget.style.display = "none"; }} />
+      </>}
     </span>
-    <p className="bot-mention-body">{botActivitySummary(m)}</p>
-    <div className="bot-mention-actions">
-      <button type="button" onClick={() => void openExternal(m.commentUrl).catch(e => notify(errMessage(e), { tone: "error" }))}>View on GitHub</button>
-      {(!m.kind || m.kind === "mention") ? <button type="button" disabled={opening !== null || !canLookIntoMention()} onClick={() => onLook(m)}>{opening === m.commentId ? "Opening…" : "Look into it"}</button> : null}
-    </div>
+    <button type="button" className="bot-event-main" onClick={view} title="View on GitHub">
+      <span className="bot-event-head">
+        <strong data-failed={m.kind === "review" && m.verdict === "fail" || undefined}>{botActivityLabel(m)}</strong>
+        <time dateTime={new Date(m.at).toISOString()} title={new Date(m.at).toLocaleString()}>{relativeTime(m.at)}</time>
+      </span>
+      <span className="bot-event-line">{botActivitySummary(m)}</span>
+    </button>
+    {isMention ? <button type="button" className="bot-event-look" disabled={opening !== null || !canLookIntoMention()} onClick={() => onLook(m)}>
+      {opening === m.commentId ? "Opening…" : "Look into it"}
+    </button> : null}
   </article>;
 }
