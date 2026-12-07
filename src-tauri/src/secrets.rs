@@ -60,7 +60,10 @@ mod keychain {
     pub fn delete(service: &str, account: &str) -> Result<(), String> {
         // Tests never touch the real Keychain.
         #[cfg(test)]
-        return Ok(());
+        {
+            let _ = (service, account);
+            Ok(())
+        }
         #[cfg(not(test))]
         match keyring::Entry::new(service, account).and_then(|entry| entry.delete_credential()) {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),

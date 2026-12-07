@@ -38,13 +38,17 @@ task adds a brake and no speed.
 1. **Trigger** — a PR opens, reopens or leaves draft; a push follows a *failed*
    review; or someone with write access comments `/review` (optionally
    `/review model=<provider/model>`). A push after a pass keeps the pass.
-   Docs-only PRs (`*.md`, `docs/`) pass without a run.
+   Docs-only PRs (`*.md`, `docs/`) and lockfile-only PRs (`Cargo.lock`,
+   `package-lock.json` — CI's build, tests and `cargo audit` judge those)
+   pass without a run.
 2. **Does** — Klide's own agent (`klide run`, the Linux binary from the
    newest `host-<source>` release) runs read-only — Plan mode, no edits, commands,
    connectors or subagents, 40 tool turns at most — on `REVIEW_MODEL` through
    OpenRouter. It judges the diff against `REVIEW.md`, edits one sticky PR
    comment, and sets the `review` commit status: `success`, `failure`
-   (blocking findings) or `error` (no verdict, or the run broke).
+   (blocking findings) or `error` (no verdict, or the run broke — the
+   status and the comment then quote the run's own error, e.g. a 402 from
+   OpenRouter).
 3. **Triggers next** — nothing. There is no rework task: the author fixes.
 4. **Human re-enters** — reads the comment, fixes and pushes, or applies the
    `review-override` label when the reviewer is wrong (the label holds for the

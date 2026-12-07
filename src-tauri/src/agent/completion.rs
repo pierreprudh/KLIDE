@@ -254,10 +254,6 @@ pub(super) fn policy(request: &super::types::StartRunRequest) -> Policy {
     }
 }
 
-pub(super) fn enabled(request: &super::types::StartRunRequest) -> bool {
-    policy(request) != Policy::Off
-}
-
 /// Whether this call must wait for a registered contract. Under `OnEdit` only
 /// what edits the project does: a file write or a handed-off subagent.
 pub(super) fn needs_contract(policy: Policy, kind: Option<super::tools::ToolKind>, subagent: bool) -> bool {
@@ -993,15 +989,15 @@ mod tests {
         let mut request:super::super::types::StartRunRequest=serde_json::from_value(serde_json::json!({
             "workspaceRoot":"/fixture","mode":"goal","provider":"mock","model":"mock","initialText":"task","context":null,"systemPrompt":null
         })).unwrap();
-        assert!(enabled(&request));
+        assert_eq!(policy(&request), Policy::OnEdit);
         request.mode = super::super::types::AgentMode::Plan;
-        assert!(!enabled(&request));
+        assert_eq!(policy(&request), Policy::Off);
         request.mode = super::super::types::AgentMode::Goal;
         request.provider = "claude-code".into();
-        assert!(!enabled(&request));
+        assert_eq!(policy(&request), Policy::Off);
         request.provider = "mock".into();
         request.require_completion_verification = Some(false);
-        assert!(!enabled(&request));
+        assert_eq!(policy(&request), Policy::Off);
     }
 
     #[test]

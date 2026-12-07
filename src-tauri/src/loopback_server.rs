@@ -21,7 +21,7 @@ pub struct Slot(Arc<AtomicUsize>);
 impl Slot {
     pub fn take(counter: &Arc<AtomicUsize>, max: usize) -> Option<Slot> {
         counter
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < max).then_some(n + 1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < max).then_some(n + 1))
             .ok()
             .map(|_| Slot(counter.clone()))
     }
