@@ -352,7 +352,10 @@ export function WorkspaceStrip({
                           const runs = Array.from(stripRef.current?.querySelectorAll(".klide-ws-run") ?? []);
                           const from = runs.findIndex((r) => r.getAttribute("aria-current") === "page");
                           const to = runs.indexOf(e.currentTarget);
-                          noteTabSwitch(from >= 0 && to < from ? "left" : "right");
+                          const leaving = primaryId
+                            ? document.querySelector<HTMLElement>(`[data-transcript-scroller][data-conversation-id="${CSS.escape(primaryId)}"]`)
+                            : null;
+                          noteTabSwitch(from >= 0 && to < from ? "left" : "right", leaving);
                         }
                         onOpenConversation(c, e.metaKey);
                       }}

@@ -1,36 +1,87 @@
 // A strip tab switch, handed from the click to the chat that renders it.
 //
-// The switch itself is instant (no snapshot morph, so input is never held);
-// the incoming conversation then eases in from the side the tab sits on —
-// a transform + opacity animation the compositor runs while the page stays
-// live. The strip notes the direction; the panel whose conversation changes
-// next takes it, once, within a short window so a later unrelated load never
-// replays it.
+// The switch itself is instant — no snapshot morph, so input is never held.
+// What you see is a push: at the click the outgoing conversation is copied
+// (a plain DOM clone of what is on screen, ~1 ms), and when the new one
+// commits the copy slides away and softens while the new conversation slides
+// in from the side its tab sits on. Transform, opacity and blur only — the
+// compositor runs it while the page stays live.
 
 export type TabSwitchDirection = "left" | "right";
 
-let pending: { direction: TabSwitchDirection; at: number } | null = null;
+type Pending = {
+  direction: TabSwitchDirection;
+  at: number;
+  ghost: HTMLElement | null;
+  scrollTop: number;
+};
 
-export function noteTabSwitch(direction: TabSwitchDirection): void {
-  pending = { direction, at: performance.now() };
+let pending: Pending | null = null;
+
+const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+const DURATION = 460;
+const SHIFT = 56;
+
+function reduceMotion(): boolean {
+  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function takeTabSwitch(): TabSwitchDirection | null {
+/** At the click: remember the direction and copy the conversation leaving. */
+export function noteTabSwitch(direction: TabSwitchDirection, leaving: HTMLElement | null): void {
+  let ghost: HTMLElement | null = null;
+  if (leaving && !reduceMotion()) {
+    ghost = leaving.cloneNode(true) as HTMLElement;
+    ghost.removeAttribute("data-transcript-scroller");
+    ghost.removeAttribute("data-conversation-id");
+    ghost.removeAttribute("id");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.inert = true;
+  }
+  pending = { direction, at: performance.now(), ghost, scrollTop: leaving?.scrollTop ?? 0 };
+}
+
+/** When the new conversation commits (before paint): play the push. */
+export function playTabSwitch(entering: HTMLElement | null): void {
   const next = pending;
   pending = null;
-  return next && performance.now() - next.at < 400 ? next.direction : null;
-}
+  if (!next || !entering || performance.now() - next.at > 500) return;
+  if (reduceMotion() || typeof entering.animate !== "function") return;
+  const dir = next.direction === "right" ? 1 : -1;
 
-/** Ease `el` in from the side the tab sits on. */
-export function playTabSwitch(el: HTMLElement, direction: TabSwitchDirection): void {
-  if (typeof el.animate !== "function") return;
-  if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const from = direction === "right" ? 18 : -18;
-  el.animate(
+  const host = entering.parentElement;
+  if (next.ghost && host) {
+    const ghost = next.ghost;
+    if (getComputedStyle(host).position === "static") host.style.position = "relative";
+    Object.assign(ghost.style, {
+      position: "absolute",
+      left: `${entering.offsetLeft}px`,
+      top: `${entering.offsetTop}px`,
+      width: `${entering.offsetWidth}px`,
+      height: `${entering.offsetHeight}px`,
+      overflow: "hidden",
+      pointerEvents: "none",
+      zIndex: "0",
+      willChange: "transform, opacity, filter",
+    });
+    host.insertBefore(ghost, entering);
+    ghost.scrollTop = next.scrollTop;
+    ghost
+      .animate(
+        [
+          { opacity: 1, transform: "translateX(0) scale(1)", filter: "blur(0px)" },
+          { opacity: 0, transform: `translateX(${-dir * SHIFT * 0.6}px) scale(0.985)`, filter: "blur(6px)" },
+        ],
+        { duration: DURATION * 0.7, easing: EASE, fill: "forwards" },
+      )
+      .finished.catch(() => undefined)
+      .finally(() => ghost.remove());
+  }
+
+  entering.animate(
     [
-      { opacity: 0, transform: `translateX(${from}px)` },
-      { opacity: 1, transform: "translateX(0)" },
+      { opacity: 0, transform: `translateX(${dir * SHIFT}px) scale(0.985)`, filter: "blur(6px)" },
+      { opacity: 1, transform: "translateX(0) scale(1)", filter: "blur(0px)" },
     ],
-    { duration: 320, easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
+    { duration: DURATION, easing: EASE },
   );
 }
