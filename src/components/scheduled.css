@@ -293,7 +293,7 @@
 .bot-mentions-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px 12px; font-size: 11px; color: var(--fg-subtle); }
 .bot-mentions-toolbar button { border: 0; padding: 4px; border-radius: var(--radius-sm); background: transparent; color: var(--fg); font-size: 11px; }
 .scheduled-history .bot-mentions { display: grid; gap: 8px; }
-.scheduled-history .bot-mentions > .bot-mention { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--bg-elevated); display: grid; gap: 10px; }
+.scheduled-history .bot-mentions > .bot-mention { padding: 10px 12px 6px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--bg-elevated); display: grid; gap: 2px; }
 .bot-mention-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .bot-mention-heading strong { font-size: 12px; font-weight: 600; color: var(--fg-strong); }
 .scheduled-page .bot-mention p { font-size: 12px; line-height: 1.5; color: var(--fg); overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -319,15 +319,21 @@
 @keyframes bot-activity-reveal { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 .bot-activity-panel { animation: bot-activity-reveal 220ms var(--ease-out) both; }
 .bot-filter-count { color: var(--fg-subtle); font-size: 10px; font-weight: 400; font-variant-numeric: tabular-nums; }
-.bot-thread-count { margin-left: auto; color: var(--fg-subtle); font-size: 10px; }
-.bot-thread-event { display: grid; gap: 8px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--border); }
-.bot-thread-event-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.bot-thread-event-head strong { font-size: 12px; font-weight: 500; color: var(--fg); }
-.bot-thread-event-head time { color: var(--fg-subtle); font-size: 10px; white-space: nowrap; }
-.bot-thread-history { border-top: 1px solid var(--border); padding-top: 10px; }
+.bot-thread-history { padding-top: 2px; }
 .bot-thread-history summary { display: flex; align-items: center; gap: 6px; list-style: none; padding: 3px 0; color: var(--fg-subtle); font-size: 11px; cursor: pointer; }
 .bot-thread-history summary::-webkit-details-marker { display: none; }
 .bot-thread-disclosure { display: grid; place-items: center; transform: rotate(-90deg); transition: transform var(--motion-fast) var(--ease-out); }
 .bot-thread-history[open] > summary .bot-thread-disclosure { transform: none; }
-.bot-thread-history .bot-thread-event { margin-top: 10px; }
+.bot-event { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 6px 0; min-width: 0; }
+.bot-event .bot-mention-avatar { margin-top: 1px; }
+.bot-event-main { display: grid; gap: 2px; min-width: 0; margin: -4px -6px; padding: 4px 6px; border: 0; border-radius: var(--radius-md); background: transparent; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.bot-event-main:hover { background: var(--bg-hover); }
+.bot-event-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.bot-event-head strong { font-size: 12px; font-weight: 500; color: var(--fg-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-event-head strong[data-failed] { color: var(--danger); }
+.bot-event-head time { flex: none; color: var(--fg-subtle); font-size: 10px; white-space: nowrap; }
+.bot-event-line { font-size: 12px; line-height: 1.45; color: var(--fg-subtle); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bot-event-look { grid-column: 2; justify-self: start; margin-top: 4px; padding: 2px 0; border: 0; background: transparent; color: var(--fg-strong); font-size: 11px; font-weight: 500; cursor: pointer; }
+.bot-event-look:hover:not(:disabled) { text-decoration: underline; }
+.bot-event-look:disabled { color: var(--fg-dim); cursor: default; }
 @media (prefers-reduced-motion: reduce) { .bot-activity-panel { animation: none; } .bot-activity-filters button, .bot-thread-disclosure { transition: none; } }

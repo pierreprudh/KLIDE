@@ -185,7 +185,7 @@ export function KlideBotMentions({ bot }: { bot: KlideBot }) {
     <div key={filter} className="bot-activity-panel" id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${filter}`}>
       {!threads.length && !error ? <p className="scheduled-pane-empty" role="status">{loading ? "Checking mentions, replies and reviews…" : filter === "all" ? "No bot activity on this repository's pull requests in the last 30 days." : filter === "mentions" ? "No mentions or replies in the last 30 days." : "No review requests or results in the last 30 days."}</p> : null}
       <ol className="bot-mentions">{threads.map(thread => <li key={`${thread.key}:${filter}`} className="bot-mention bot-thread">
-        <div className="bot-mention-heading"><strong>PR #{thread.prNumber}</strong><span className="bot-thread-count">{thread.events.length} {thread.events.length === 1 ? "event" : "events"}</span></div>
+        <div className="bot-mention-heading"><strong>PR #{thread.prNumber}</strong></div>
         {thread.events.slice(0, 2).map(m => <BotActivityEvent key={m.commentId} event={m} opening={opening} onLook={look} />)}
         {thread.events.length > 2 ? <details className="bot-thread-history">
           <summary><span className="bot-thread-disclosure" aria-hidden="true"><ChevronIcon size={12} /></span>Earlier activity ({thread.events.length - 2})</summary>
@@ -199,26 +199,26 @@ export function KlideBotMentions({ bot }: { bot: KlideBot }) {
 
 function BotActivityEvent({ event: m, opening, onLook }: { event: BotMention; opening: number | null; onLook: (mention: BotMention) => void }) {
   const isBot = m.kind === "reply" || m.kind === "review";
-  return <article className="bot-thread-event">
-    <div className="bot-thread-event-head">
-      <strong data-failed={m.kind === "review" && m.verdict === "fail" || undefined}>{botActivityLabel(m)}</strong>
-      <time dateTime={new Date(m.at).toISOString()} title={new Date(m.at).toLocaleString()}>{relativeTime(m.at)}</time>
-    </div>
-    <span className="bot-mention-author">
-      <span className="bot-mention-avatar" data-bot={isBot || undefined} aria-hidden="true">
-        {isBot ? <KlideMark size={18} /> : <>
-        {m.author.slice(0, 1).toUpperCase()}
-        <img key={m.author} src={`https://github.com/${encodeURIComponent(m.author)}.png?size=40`}
-          alt="" width={20} height={20} loading="lazy" decoding="async" referrerPolicy="no-referrer"
-          onError={event => { event.currentTarget.style.display = "none"; }} />
-        </>}
-      </span>
-      <span>@{m.author}</span>
+  const isMention = !m.kind || m.kind === "mention";
+  const view = () => void openExternal(m.commentUrl).catch(e => notify(errMessage(e), { tone: "error" }));
+  return <article className="bot-event">
+    <span className="bot-mention-avatar" data-bot={isBot || undefined} aria-hidden="true">
+      {isBot ? <KlideMark size={18} /> : <>
+      {m.author.slice(0, 1).toUpperCase()}
+      <img key={m.author} src={`https://github.com/${encodeURIComponent(m.author)}.png?size=40`}
+        alt="" width={20} height={20} loading="lazy" decoding="async" referrerPolicy="no-referrer"
+        onError={event => { event.currentTarget.style.display = "none"; }} />
+      </>}
     </span>
-    <p className="bot-mention-body">{botActivitySummary(m)}</p>
-    <div className="bot-mention-actions">
-      <button type="button" onClick={() => void openExternal(m.commentUrl).catch(e => notify(errMessage(e), { tone: "error" }))}>View on GitHub</button>
-      {(!m.kind || m.kind === "mention") ? <button type="button" disabled={opening !== null || !canLookIntoMention()} onClick={() => onLook(m)}>{opening === m.commentId ? "Opening…" : "Look into it"}</button> : null}
-    </div>
+    <button type="button" className="bot-event-main" onClick={view} title="View on GitHub">
+      <span className="bot-event-head">
+        <strong data-failed={m.kind === "review" && m.verdict === "fail" || undefined}>{botActivityLabel(m)}</strong>
+        <time dateTime={new Date(m.at).toISOString()} title={new Date(m.at).toLocaleString()}>{relativeTime(m.at)}</time>
+      </span>
+      <span className="bot-event-line">{botActivitySummary(m)}</span>
+    </button>
+    {isMention ? <button type="button" className="bot-event-look" disabled={opening !== null || !canLookIntoMention()} onClick={() => onLook(m)}>
+      {opening === m.commentId ? "Opening…" : "Look into it"}
+    </button> : null}
   </article>;
 }
