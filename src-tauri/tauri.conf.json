@@ -15,6 +15,7 @@
         "title": "Klide",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
+        "trafficLightPosition": { "x": 20, "y": 25.5 },
         "width": 1280,
         "height": 820,
         "minWidth": 960,
