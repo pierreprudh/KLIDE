@@ -1,5 +1,39 @@
 # Hermes / KIDE harness comparison
 
+## Terminal-Bench 2.1 smoke comparison
+
+The Harbor job runs one trial each for native Kit, OpenCode, Hermes, and
+Claude Code on revision 6's `terminal-bench/polyglot-c-py`. All four use the
+same pinned Anthropic model, task Dockerfile, and Harbor verifier. The task
+image is built for the local Docker architecture. Kit runs its production
+Rust loop with the headless harness benchmark's 30-turn limit and automatic
+command and edit approvals inside the trial container.
+Hermes is pinned to v0.23.6. Its installer check uses `hermes --version`
+because Harbor 0.28 invokes a subcommand that the Hermes CLI has removed.
+
+With Docker running, Harbor 0.28.0 installed, and `ANTHROPIC_API_KEY` set in
+the environment, run from the repository root:
+
+```sh
+bench_dir="$(mktemp -d)"
+bash scripts/harness-bench/build_kit_harbor.sh "$bench_dir"
+KIT_BENCH_BINARY="$bench_dir/kit-harness-bench" \
+  PYTHONPATH="$PWD/scripts/harness-bench" \
+  harbor run -c scripts/harness-bench/terminal-bench-2.1.yaml --jobs-dir "$bench_dir/jobs"
+```
+
+Harbor writes each trial's reward, timing, agent logs and any reported
+usage. Kit also writes `native-result.json` and its native transcript to the
+agent logs. One task checks the integration and gives one paired observation.
+For a Debian Bookworm task image, set `KIT_BENCH_BUILD_IMAGE=debian:bookworm`
+when building Kit's executable.
+
+For an OpenAI-compatible endpoint, Kit accepts `KIT_BENCH_BASE_URL` (including
+the API prefix, typically `/v1`) and `KIT_BENCH_API_KEY`. Give Kit the exact
+served model ID as its Harbor model. To compare all four on that model, set
+the other clients' model and API routing in the job config. Claude Code
+requires an Anthropic Messages-compatible route to the same served model.
+
 ## Verify a model with Klide
 
 The [test guide](../../docs/LOCAL_AI_ACCEPTANCE.md) also covers the catalog,
