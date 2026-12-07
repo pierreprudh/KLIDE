@@ -154,6 +154,9 @@ export type FoldedRow =
   | {
       kind: "steering";
       reason: string;
+      /** Set when the marker is a Work run's finish-line verdict rather than
+       *  a course correction. */
+      check?: { verified: boolean };
     }
   | {
       /** The turn above was killed with the process: a later turn began while
@@ -871,11 +874,18 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
       return { changed: [rows.length - 1] };
     }
 
-    if (event.type === "steering_injected") {
+    if (event.type === "steering_injected" || event.type === "completion_checked") {
+      const marker: FoldedRow = event.type === "completion_checked"
+        ? { kind: "steering", reason: event.summary, check: { verified: event.verified } }
+        : { kind: "steering", reason: event.reason };
       // Budget bookkeeping stays in the event log. It is not a new speaker
       // or a response boundary, and must not split one stretch of tool work.
-      if (/^Finalization reserve — \d+ of \d+ tool turns left$/.test(event.reason)
-        || /^Last of \d+ tool turns — answering without tools$/.test(event.reason)) {
+      // The coverage-review lines are the same kind of machinery; runs from
+      // before `completion_checked` recorded them as steering.
+      if (event.type === "steering_injected" && (/^Finalization reserve — \d+ of \d+ tool turns left$/.test(event.reason)
+        || /^Last of \d+ tool turns — answering without tools$/.test(event.reason)
+        || /^Independently reviewing acceptance coverage — /.test(event.reason)
+        || /^Repairing reviewer format /.test(event.reason))) {
         return { changed: [] };
       }
       // A marker that lands before the turn has said anything — an agent
@@ -884,12 +894,12 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
       // text. Splitting here would strand an empty assistant row above the
       // marker, and the panel would draw a second model mark for it.
       if (open && open.idx === rows.length - 1 && !open.row.text && !open.row.thinking && open.row.toolCalls.length === 0) {
-        rows.splice(open.idx, 0, { kind: "steering", reason: event.reason });
+        rows.splice(open.idx, 0, marker);
         open.idx += 1;
         return { changed: [open.idx - 1, open.idx] };
       }
       splitRow();
-      rows.push({ kind: "steering", reason: event.reason });
+      rows.push(marker);
       return { changed: [rows.length - 1] };
     }
 
@@ -1080,7 +1090,7 @@ export function foldedRowToMsgs(row: FoldedRow, view: FoldedMsgView = {}): Msg[]
       {
         role: "system",
         content: row.reason,
-        steering: { reason: row.reason },
+        steering: row.check ? { reason: row.reason, check: row.check } : { reason: row.reason },
       },
     ];
   }

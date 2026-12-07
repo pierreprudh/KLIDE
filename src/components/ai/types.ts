@@ -111,6 +111,9 @@ export type Msg =
        *  `content` keeps a plain-text fallback (serialization, search). */
       steering?: {
         reason: string;
+        /** A Work run's finish-line verdict, drawn as "Verified" / "Not
+         *  verified" rather than "Steered". */
+        check?: { verified: boolean };
       };
       /** Set when this system message reports the run's terminal failure, so
        *  the chat renders an inline notice beside the attempt's activity.
