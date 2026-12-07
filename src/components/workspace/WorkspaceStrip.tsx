@@ -10,6 +10,7 @@ import { linkedProjectForPath, normalizeProjectPath } from "../../projectPaths";
 import { useNeedsYouIds } from "../../runAttention";
 import { getRunningConversationIds, subscribeRunningConversations } from "../../runningConversations";
 import { morph } from "../../morph";
+import { noteTabSwitch } from "./tabSwitchMotion";
 import { CloseIcon, FolderIcon, FolderOpenIcon, NewTaskIcon } from "../../icons";
 
 /**
@@ -346,6 +347,13 @@ export function WorkspaceStrip({
                         // snapshot morph, which would hold input for its whole
                         // run. The tab you are on is already open.
                         if (current && !e.metaKey) return;
+                        if (!e.metaKey) {
+                          // Which side the new tab sits on, so the chat slides in from it.
+                          const runs = Array.from(stripRef.current?.querySelectorAll(".klide-ws-run") ?? []);
+                          const from = runs.findIndex((r) => r.getAttribute("aria-current") === "page");
+                          const to = runs.indexOf(e.currentTarget);
+                          noteTabSwitch(from >= 0 && to < from ? "left" : "right");
+                        }
                         onOpenConversation(c, e.metaKey);
                       }}
                       onKeyDown={(e) => {

@@ -1,4 +1,5 @@
 import { MissionGateReviews, MissionWorkerTray, parsePlanMissionReceipt } from "./ai/MissionCard";
+import { playTabSwitch, takeTabSwitch } from "./workspace/tabSwitchMotion";
 import { composerDraftKey, readComposerDraft, useComposerDraft } from "./ai/composerDraft";
 import { playSound } from "../sound";
 import { ContextDetailFlyout } from "./ai/ContextDetailFlyout";
@@ -3163,6 +3164,13 @@ This user request requires workspace inspection. Before answering, you MUST call
   // the parent so it can clear `resumeConversation` — otherwise re-clicking
   // the same run from Mission Control is a no-op (the effect would bail
   // on the same id).
+  // A Workspace strip tab switch: the incoming conversation eases in from the
+  // tab's side. Before paint, so its first frame is the animation's first.
+  useLayoutEffect(() => {
+    const direction = takeTabSwitch();
+    if (direction && scrollRef.current) playTabSwitch(scrollRef.current, direction);
+  }, [currentId]);
+
   const prevResumeRef = useRef<string | null>(null);
   useEffect(() => {
     if (resumeConversation && resumeConversation.id !== prevResumeRef.current) {
