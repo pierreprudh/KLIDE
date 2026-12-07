@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { AgentMark, FileTypeIcon, isAgentFile } from "./fileMarks";
+import { CloseIcon } from "../icons";
 
 type Tab = { path: string; dirty: boolean; externalChanged?: boolean };
 type Props = {
@@ -12,6 +13,11 @@ type Props = {
    *  so its empty run drags the window. A strip inside a pane (free mode's
    *  editor dock) passes false: grabbing it must not move the window. */
   dragsWindow?: boolean;
+  /** "raised" (default): the desktop strip described below. "workspace": the
+   *  Workspace style's strip — the tabs in one soft grey group on the chrome,
+   *  the open file white and grown into the editor card under it
+   *  (`.klide-etabs-*`, mirroring `.klide-ws-*`). */
+  variant?: "raised" | "workspace";
 };
 
 // One desktop-style strip for every editor: its own shade (--tab-strip-bg),
@@ -26,7 +32,94 @@ function displayPath(path: string, workspaceRoot: string | null): string {
   return path;
 }
 
-export function TabBar({ tabs, activeIdx, onSelect, onClose, workspaceRoot, dragsWindow = true }: Props) {
+/** Arrow / Home / End move between tabs, Enter or Space opens one, Delete
+ *  or Backspace closes it — the same keys for both strips. */
+function tabKeyDown(
+  e: React.KeyboardEvent<HTMLElement>,
+  i: number,
+  onSelect: (i: number) => void,
+  onClose: (i: number) => void,
+) {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(i); return; }
+  if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); onClose(i); return; }
+  const strip = e.currentTarget.closest('[role="tablist"]');
+  const tabEls = strip ? Array.from(strip.querySelectorAll<HTMLElement>('[role="tab"]')) : [];
+  const at = tabEls.indexOf(e.currentTarget);
+  let next = -1;
+  if (e.key === "ArrowRight") next = (at + 1) % tabEls.length;
+  else if (e.key === "ArrowLeft") next = (at - 1 + tabEls.length) % tabEls.length;
+  else if (e.key === "Home") next = 0;
+  else if (e.key === "End") next = tabEls.length - 1;
+  if (next >= 0 && tabEls.length > 0) { e.preventDefault(); onSelect(next); tabEls[next]?.focus(); }
+}
+
+/** A tab's mark and its unsaved / changed-on-disk dot, shared by both strips. */
+function TabMark({ path, filename }: { path: string; filename: string }) {
+  const isAgent = isAgentFile(path);
+  return (
+    <span aria-hidden="true" style={{ flexShrink: 0, display: "inline-flex", color: isAgent ? "var(--accent)" : undefined }}>
+      {isAgent ? <AgentMark size={11} /> : <FileTypeIcon name={filename} size={13} />}
+    </span>
+  );
+}
+
+function TabState({ tab }: { tab: Tab }) {
+  if (tab.externalChanged) {
+    return <span className="klide-etabs-state" title="Changed on disk — review before saving" aria-label="Changed on disk" style={{ color: "var(--warning)" }}>•</span>;
+  }
+  if (tab.dirty) {
+    return <span className="klide-etabs-state" aria-label="Unsaved" style={{ color: "var(--accent)" }}>•</span>;
+  }
+  return null;
+}
+
+function WorkspaceTabs({ tabs, activeIdx, onSelect, onClose, workspaceRoot }: Props) {
+  return (
+    <div className="klide-etabs-strip chrome-enter" role="tablist" aria-label="Open editors" data-tauri-drag-region>
+      <div className="klide-etabs-group">
+        {tabs.map((t, i) => {
+          const isActive = i === activeIdx;
+          const relative = displayPath(t.path, workspaceRoot);
+          const filename = relative.split("/").pop() ?? relative;
+          return (
+            <div
+              key={t.path}
+              role="tab"
+              id={`klide-tab-${i}`}
+              aria-selected={isActive}
+              tabIndex={isActive ? 0 : -1}
+              title={relative}
+              data-active={isActive}
+              className={isActive ? "klide-tab klide-etabs-tab klide-etabs-current" : "klide-tab klide-etabs-tab"}
+              onClick={() => onSelect(i)}
+              onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose(i); } }}
+              onKeyDown={(e) => tabKeyDown(e, i, onSelect, onClose)}
+            >
+              <TabMark path={t.path} filename={filename} />
+              <span className="klide-etabs-title">{filename}</span>
+              <TabState tab={t} />
+              <button
+                type="button"
+                className="klide-tab-close klide-etabs-close"
+                aria-label={`Close ${filename}`}
+                title="Close"
+                onClick={(e) => { e.stopPropagation(); onClose(i); }}
+              >
+                <CloseIcon size={11} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function TabBar(props: Props) {
+  const { tabs, activeIdx, onSelect, onClose, workspaceRoot, dragsWindow = true, variant = "raised" } = props;
+  if (variant === "workspace") {
+    return <WorkspaceTabs {...props} />;
+  }
   if (tabs.length === 0) {
     return null;
   }

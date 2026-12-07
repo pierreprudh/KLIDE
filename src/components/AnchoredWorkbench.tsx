@@ -86,11 +86,12 @@ type Props = {
   onClosePreview: () => void;
 };
 
-// Anchored workbench — the calm, fullscreen surface. A single 1px-bordered
-// frame that fills the workbench, with three columns (side | editor | ai)
-// and an optional terminal row at the bottom. No drag handles, no floating
-// panels, no resize grips. The user still resizes side/ai via the splitter
-// rails and the terminal via its drag handle, but nothing "wanders".
+// Anchored workbench — the calm, fullscreen surface: three columns
+// (side | editor | ai) and an optional terminal row at the bottom. The
+// Explorer sits on the chrome beside the rail, like any sidebar; the editor,
+// the AI column and the terminal are white panes with rounded corners, set
+// apart by chrome gutters rather than hairlines (Design.md: grey chrome,
+// white content). The gutters are the resize handles; nothing "wanders".
 export function AnchoredWorkbench(props: Props) {
   const {
     workbenchRef,
@@ -195,9 +196,20 @@ export function AnchoredWorkbench(props: Props) {
     );
   };
 
-  // Editor column = TabBar (when tabs exist) + SearchPanel + Monaco. The
-  // background is the workbench surface, not a tinted card — the editor
-  // sits inline with the AI column and the side panel.
+  // Editor column = the Workspace-style tab strip on the chrome, in the title
+  // band, over the editor pane (SearchPanel + Monaco). The open file's tab is
+  // the top of the pane grown into the strip, as a conversation's is in
+  // Focus's Workspace style.
+  const renderTabs = () => (
+    <TabBar
+      tabs={tabs.map((t) => ({ path: t.path, dirty: t.dirty, externalChanged: t.externalChanged }))}
+      activeIdx={activeIdx}
+      onSelect={onSelectTab}
+      onClose={onCloseTab}
+      workspaceRoot={workspaceRoot}
+      variant="workspace"
+    />
+  );
   const renderEditor = () => (
     <div
       style={{
@@ -209,15 +221,6 @@ export function AnchoredWorkbench(props: Props) {
         background: "transparent",
       }}
     >
-      {tabs.length > 0 && (
-        <TabBar
-          tabs={tabs.map((t) => ({ path: t.path, dirty: t.dirty, externalChanged: t.externalChanged }))}
-          activeIdx={activeIdx}
-          onSelect={onSelectTab}
-          onClose={onCloseTab}
-          workspaceRoot={workspaceRoot}
-        />
-      )}
       <SearchPanel
         workspaceRoot={workspaceRoot}
         visible={searchVisible}
@@ -275,92 +278,112 @@ export function AnchoredWorkbench(props: Props) {
         padding: 0,
         position: "relative",
         display: "flex",
-        // The whole workbench is one calm surface — no frame, no card
-        // backgrounds. Hairline gaps between regions, identical surface
-        // treatment as the surrounding chrome.
+        // Chrome around the panes. Right and bottom match Focus's canvas
+        // inset; the left edge is the rail or the Explorer, both chrome. The
+        // top reaches into the title band, where the tab strip sits level
+        // with the traffic lights as Workspace's does.
         background: "var(--bg)",
+        marginTop: "calc(var(--titlebar-h) * -1)",
+        paddingRight: GUTTER,
+        paddingBottom: GUTTER,
       }}
     >
+      {/* side | main. The Explorer runs the full height, a sidebar like the
+          rail; the terminal belongs to the main area, under the editor and
+          the AI pane. The side tracks are always present — 0px when the
+          Explorer is closed — so the track list keeps its shape and the
+          browser can interpolate grid-template-columns: the column slides
+          open rather than appearing. */}
       <div
+        className="klide-anchored-columns"
+        data-resizing={resizing || undefined}
         style={{
           flex: 1,
-          minWidth: 0,
-          minHeight: 0,
           display: "grid",
-          gridTemplateRows: terminalVisible
-            ? `minmax(0, 1fr) 1px ${terminalHeight}px`
-            : "1fr",
-          gridTemplateColumns: "1fr",
+          gridTemplateColumns: `${sideVisible ? sidePanelWidth : 0}px ${sideVisible ? GUTTER : 0}px minmax(0, 1fr)`,
+          minHeight: 0,
+          minWidth: 0,
           overflow: "hidden",
         }}
       >
-        {/* Top row: side | editor | ai */}
+        <div className="klide-anchored-side" data-open={sideVisible ? "true" : "false"} style={{ paddingTop: SIDE_TOP }} data-tauri-drag-region>
+          {renderSide()}
+        </div>
+        <div className="klide-anchored-splitter" data-open={sideVisible ? "true" : "false"}>
+          <SideSplitter
+            side="left"
+            current={sidePanelWidth}
+            onChange={(w) => onPanelWidthChange("explorer", clamp(w, 200, 520))}
+            onDragging={setResizing}
+            min={200}
+            max={520}
+          />
+        </div>
+
+        {/* main: (editor | ai) over the terminal */}
         <div
-          /* The side tracks are always present — 0px when the Explorer is
-             closed — so the track list keeps its shape and the browser can
-             interpolate grid-template-columns: the column slides open rather
-             than appearing. (The AI tracks still come and go, so toggling the
-             AI panel snaps as before.) */
-          className="klide-anchored-columns"
-          data-resizing={resizing || undefined}
           style={{
-            display: "grid",
-            gridTemplateColumns: `${sideVisible ? sidePanelWidth : 0}px ${sideVisible ? 1 : 0}px minmax(0, 1fr)${aiVisible ? ` 1px ${aiPanelWidth}px` : ""}`,
-            minHeight: 0,
             minWidth: 0,
+            minHeight: 0,
+            display: "grid",
+            gridTemplateRows: terminalVisible
+              ? `minmax(0, 1fr) ${GUTTER}px ${terminalHeight}px`
+              : "minmax(0, 1fr)",
+            gridTemplateColumns: "minmax(0, 1fr)",
             overflow: "hidden",
           }}
         >
-          <div className="klide-anchored-side" data-open={sideVisible ? "true" : "false"}>
-            {renderSide()}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: `minmax(0, 1fr)${aiVisible ? ` ${GUTTER}px ${aiPanelWidth}px` : ""}`,
+              minHeight: 0,
+              minWidth: 0,
+              overflow: "hidden",
+            }}
+          >
+            <div className="klide-anchored-editor-col">
+              {renderTabs()}
+              <ColumnSurface>{renderEditor()}</ColumnSurface>
+            </div>
+            {aiVisible && (
+              <>
+                <SideSplitter
+                  side="right"
+                  current={aiPanelWidth}
+                  onChange={(w) => onPanelWidthChange("ai", clamp(w, 300, 620))}
+                  onDragging={setResizing}
+                  min={300}
+                  max={620}
+                />
+                <div className="klide-anchored-editor-col" style={{ paddingTop: GUTTER }} data-tauri-drag-region>
+                  <ColumnSurface>{renderAi()}</ColumnSurface>
+                </div>
+              </>
+            )}
           </div>
-          <div className="klide-anchored-splitter" data-open={sideVisible ? "true" : "false"}>
-            <SideSplitter
-              side="left"
-              current={sidePanelWidth}
-              onChange={(w) => onPanelWidthChange("explorer", clamp(w, 200, 520))}
-              onDragging={setResizing}
-              min={200}
-              max={520}
-            />
-          </div>
-          <ColumnSurface>{renderEditor()}</ColumnSurface>
-          {aiVisible && (
+
+          {terminalVisible && (
             <>
-              <SideSplitter
-                side="right"
-                current={aiPanelWidth}
-                onChange={(w) => onPanelWidthChange("ai", clamp(w, 300, 620))}
-                onDragging={setResizing}
-                min={300}
-                max={620}
+              <TerminalSplitter
+                current={terminalHeight}
+                onChange={(h) => onPanelHeightChange("terminal", clamp(h, 140, 460))}
+                min={140}
+                max={460}
               />
-              <ColumnSurface>{renderAi()}</ColumnSurface>
+              <ColumnSurface>
+                <TerminalPanel
+                  fill
+                  visible
+                  theme={theme}
+                  height={terminalHeight}
+                  workspaceRoot={workspaceRoot}
+                  onToggle={() => {}}
+                />
+              </ColumnSurface>
             </>
           )}
         </div>
-
-        {/* Terminal row */}
-        {terminalVisible && (
-          <>
-            <TerminalSplitter
-              current={terminalHeight}
-              onChange={(h) => onPanelHeightChange("terminal", clamp(h, 140, 460))}
-              min={140}
-              max={460}
-            />
-            <ColumnSurface>
-              <TerminalPanel
-                fill
-                visible
-                theme={theme}
-                height={terminalHeight}
-                workspaceRoot={workspaceRoot}
-                onToggle={() => {}}
-              />
-            </ColumnSurface>
-          </>
-        )}
       </div>
 
       {/* Quick view overlay — anchored to the workbench top-right, not a
@@ -375,7 +398,7 @@ export function AnchoredWorkbench(props: Props) {
             maxHeight: "calc(100% - 28px)",
             background: "var(--bg-elevated)",
             border: "1px solid var(--panel-border)",
-            borderRadius: "var(--radius-md)",
+            borderRadius: "var(--radius-xl)",
             boxShadow: "var(--panel-shadow)",
             zIndex: 20,
             display: "flex",
@@ -397,23 +420,24 @@ export function AnchoredWorkbench(props: Props) {
   );
 }
 
+/** Chrome between two panes — wide enough to read as a gap and to grab. */
+const GUTTER = 8;
+/** The Explorer and the AI pane run to the window's top, like the rail: the
+ *  AI pane one gutter below it, the Explorer's header centred on the tab row
+ *  (`.klide-etabs-strip`: 44px, its 34px group 4px off the bottom → centre at
+ *  23px; the 36px header from 5px). */
+const SIDE_TOP = 5;
+
 function ColumnSurface({ children }: { children: ReactNode }) {
-  // A region inside the anchored workbench. No card, no border, no inset
-  // highlight — the whole workbench is one surface, tiles meet at hairlines.
-  return (
-    <div
-      style={{
-        minWidth: 0,
-        minHeight: 0,
-        display: "flex",
-        flexDirection: "column",
-        overflow: "hidden",
-        background: "transparent",
-      }}
-    >
-      {children}
-    </div>
-  );
+  // One pane of the workbench: white content on the chrome, rounded, with a
+  // fine border and the shallow pane shadow (`.klide-workbench-pane`).
+  return <div className="klide-workbench-pane">{children}</div>;
+}
+
+/** The visible part of a gutter handle: a short rounded line, centred, that
+ *  only shows while the gutter is hovered, focused or dragged. */
+function GutterLine({ orientation }: { orientation: "vertical" | "horizontal" }) {
+  return <span aria-hidden="true" className="klide-gutter-line" data-orientation={orientation} />;
 }
 
 // A 1px-wide draggable gutter that lives between two columns. On hover, the
@@ -437,15 +461,14 @@ function SideSplitter({
   min: number;
   max: number;
 }) {
-  // The column itself is 1px so the layout hairline stays crisp. A 1px-wide
-  // drag target is impossible to hit, so we overlay a wider invisible hit zone
-  // (centered, overflowing both sides) that catches the drag and lights up the
-  // visible line on hover.
+  // The column is the gutter between two panes. Its grab zone overflows a
+  // little into both panes' edges, so the handle is easy to hit, and a short
+  // line appears in the gutter on hover to say it moves.
   function beginDrag(e: React.MouseEvent, line: HTMLElement | null) {
     e.preventDefault();
     const startX = e.clientX;
     const start = current;
-    if (line) line.style.background = "var(--accent-soft)";
+    line?.setAttribute("data-dragging", "true");
     onDragging?.(true);
     function onMove(ev: MouseEvent) {
       const dx = ev.clientX - startX;
@@ -456,7 +479,7 @@ function SideSplitter({
       cursor: "col-resize",
       onMove,
       onDone: () => {
-        if (line) line.style.background = "var(--border)";
+        line?.removeAttribute("data-dragging");
         onDragging?.(false);
       },
     });
@@ -489,27 +512,19 @@ function SideSplitter({
       aria-valuenow={Math.round(current)}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      style={{
-        background: "var(--border)",
-        position: "relative",
-        transition: "background var(--motion-fast) var(--ease-out)",
-      }}
+      className="klide-gutter"
+      style={{ position: "relative" }}
     >
-      {/* Invisible grab zone — wider than the 1px line, overflows both sides. */}
+      <GutterLine orientation="vertical" />
+      {/* Grab zone — the gutter plus a few pixels of each pane's edge. */}
       <div
         onMouseDown={(e) => beginDrag(e, lineRef.current)}
-        onMouseEnter={() => {
-          if (lineRef.current) lineRef.current.style.background = "var(--accent-soft)";
-        }}
-        onMouseLeave={() => {
-          if (lineRef.current) lineRef.current.style.background = "var(--border)";
-        }}
         style={{
           position: "absolute",
           top: 0,
           bottom: 0,
-          left: -5,
-          right: -5,
+          left: -3,
+          right: -3,
           cursor: "col-resize",
           zIndex: 5,
         }}
@@ -554,8 +569,10 @@ function TerminalSplitter({
       onKeyDown={onKeyDown}
       onMouseDown={(e) => {
         e.preventDefault();
+        const handle = e.currentTarget;
         const startY = e.clientY;
         const start = current;
+        handle.setAttribute("data-dragging", "true");
         function onMove(ev: MouseEvent) {
           const dy = ev.clientY - startY;
           onChange(start - dy);
@@ -563,17 +580,14 @@ function TerminalSplitter({
         beginDragSession({
           cursor: "row-resize",
           onMove,
+          onDone: () => handle.removeAttribute("data-dragging"),
         });
       }}
-      style={{
-        background: "var(--border)",
-        cursor: "row-resize",
-        position: "relative",
-        transition: "background var(--motion-fast) var(--ease-out)",
-      }}
-      onMouseEnter={(e) => (e.currentTarget.style.background = "var(--accent-soft)")}
-      onMouseLeave={(e) => (e.currentTarget.style.background = "var(--border)")}
-    />
+      className="klide-gutter"
+      style={{ cursor: "row-resize", position: "relative" }}
+    >
+      <GutterLine orientation="horizontal" />
+    </div>
   );
 }
 
