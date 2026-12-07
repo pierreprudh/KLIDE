@@ -73,6 +73,10 @@ returns to the model for bounded repair; missing or failed contracts cannot
 produce successful native Work completion. The Transcript records the contract,
 verification tool exchanges, repair feedback and final evidence.
 
+A conversation on a local Provider (the registry's `local` group: Ollama, MLX,
+llama.cpp, LM Studio, the Llama app) asks for no contract, even before an edit:
+`/goal` and `klide run --work` still do.
+
 Before a model-authored contract is frozen, a separate, tool-free request to the
 same Provider and model reviews the public task and the actual checker code.
 It enumerates obligations and rejects missing correctness/exhaustiveness or

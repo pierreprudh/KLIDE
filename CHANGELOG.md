@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **A question in Work mode is answered, not contracted.** Since #734 every native Work turn had to register an acceptance contract, and have a second model call approve it, before running even `git status`, so "is the release git working?" spent minutes on "Steered — Independently reviewing acceptance coverage" rows. A conversation now asks for a contract only before its first file edit; reads and commands run as before, and an answer with no edit ends without verification. `klide run --work` and `/goal` keep the strict rule. The review no longer draws rows, and the finish-line verdict reads "Verified · 3 checks passed" in plain type.
+- **A local model edits without a contract.** On Ollama, MLX, llama.cpp, LM Studio or the Llama app a Work conversation no longer has to register a contract before an edit, nor wait on a second pass of the same model reviewing it: a small model tended to loop on the gate. `/goal` still asks for one.
 
 - **Live terminal status and Vibe restore.** OSC 7501 brings status from compatible terminal programs to Klide's tabs and Mission Control. OSC 7577 lets Klide reopen an exact Vibe session after a restart on macOS and Linux, with optional automatic restore. [Integrated terminal protocols](README.md#integrated-terminal-protocols)
 
