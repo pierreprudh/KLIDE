@@ -83,7 +83,8 @@ jobs:
           approve() {
             [ -n "$APP_TOKEN" ] || return 0
             # Once per PR: an approval is an email, and `main` needs one, not one per push.
-            gh api "repos/$REPO/pulls/$PR/reviews" --paginate --jq '.[] | select(.state == "APPROVED" and .user.type == "Bot") | .id' | grep -q . && return 0
+            approved=$(gh api "repos/$REPO/pulls/$PR/reviews" --paginate --jq '.[] | select(.state == "APPROVED" and .user.type == "Bot") | .id')
+            [ -z "$approved" ] || return 0
             GH_TOKEN="$APP_TOKEN" gh api "repos/$REPO/pulls/$PR/reviews" \
               -f event=APPROVE -f commit_id="$sha" -f body="$1" >/dev/null 2>&1 \
               || echo "::notice::no approval (klide-bot's own PR, or the head moved)"
@@ -256,8 +257,9 @@ jobs:
           fi
 
           # A pass is klide-bot's approval, once per PR (see Decide).
-          if [ "$verdict" = pass ] && [ -n "$APP_TOKEN" ] && ! gh api "repos/$REPO/pulls/$PR/reviews" --paginate \
-              --jq '.[] | select(.state == "APPROVED" and .user.type == "Bot") | .id' | grep -q .; then
+          approved=$(gh api "repos/$REPO/pulls/$PR/reviews" --paginate \
+            --jq '.[] | select(.state == "APPROVED" and .user.type == "Bot") | .id')
+          if [ "$verdict" = pass ] && [ -n "$APP_TOKEN" ] && [ -z "$approved" ]; then
             GH_TOKEN="$APP_TOKEN" gh api "repos/$REPO/pulls/$PR/reviews" \
               -f event=APPROVE -f commit_id="$SHA" -f body="Passed review ($MODEL)." >/dev/null 2>&1 \
               || echo "::notice::no approval (klide-bot's own PR, or the head moved)"

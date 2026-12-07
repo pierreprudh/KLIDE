@@ -108,7 +108,7 @@ email in the morning says what is ready. Built 2026-12-03.
    nobody, so GitHub sends no email of its own.
 4. **Recap** — `recap.yml` fills the stub from GitHub, never from the run's
    prose: each PR's state, its `review` status, and for a failure the first
-   Blocking bullet of the sticky review comment as "how to fix". It refreshes
+   Blocking bullet of the Review findings check as "how to fix". It refreshes
    every open recap when a Review run completes or a PR closes, and only by
    editing (silent). A recap closes itself once every PR in it is merged or
    closed. `gh workflow run recap.yml -f job=… -f prs="711 712"` opens one by

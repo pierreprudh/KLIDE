@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Night-shift recaps (docs/SOFTWARE_FACTORY.md › Night shift). Reads every
-# PR's state, `review` status and sticky review comment from GitHub and writes
+# PR's state, `review` status and review (the "Review findings" check) from GitHub and writes
 # the recap issue per the contract in recap.jq. Run from the default branch's
 # tree only (recap.yml, klide-bot.yml).
 #
@@ -172,11 +172,16 @@ deliver() {
 daily() {
   local since nums prs recap issue
   since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-  nums=$(ghr pr list --repo "$REPO" --state all --search "updated:>=$since" --limit 50 \
+  nums=$(ghr pr list --repo "$REPO" --state all --search "updated:>=$since sort:updated-desc" --limit 100 \
     --json number,isDraft --jq '.[] | select(.isDraft | not) | .number')
   [ -n "$nums" ] || { echo "daily: no pull requests in the last 24 hours; no email" >&2; return 0; }
   # shellcheck disable=SC2086 # numbers only
   prs=$(rows $nums)
+  # Never a partial day: a PR that could not be read would vanish from it.
+  if [ "$(unread)" != 0 ]; then
+    echo "::error::daily: some PRs could not be read; no email rather than a partial one" >&2
+    return 3
+  fi
   recap=$(jq -n -c --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson prs "$prs" \
     '{job: "Today", createdAt: $now, daily: true, prs: $prs}')
   issue=$(jq -n -c --arg url "https://github.com/$REPO/pulls" '{number: null, html_url: $url}')

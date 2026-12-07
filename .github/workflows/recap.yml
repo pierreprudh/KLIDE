@@ -6,7 +6,7 @@ name: Recap
 # docs/SOFTWARE_FACTORY.md › Night shift; the contract is .github/recap/recap.jq.
 #
 # A night-shift recap is written from GitHub, never from the run's own prose:
-# each PR's state, `review` status and sticky review comment.
+# each PR's state, `review` status and review (the "Review findings" check).
 #   - The overnight run opens a stub issue as klide-bot, label `klide-recap`,
 #     body "Job: <name>" + "PRs: #1 #2" (skill .agents/skills/night-shift).
 #     It mentions nobody; this workflow fills it in by editing.
@@ -62,6 +62,7 @@ permissions:
   issues: write
   pull-requests: read
   statuses: read
+  checks: read
 
 # Event refreshes rewrite every open recap from scratch, so a queued one can
 # safely replace another; a dispatch runs on its own.

@@ -38,8 +38,8 @@ def recap_targets($title; $createdAt):
         }
     end;
 
-# The one line "how to fix" from a review comment (review.yml's sticky
-# comment, format in .github/review/REVIEW.md): the first finding under the
+# The one line "how to fix" from a review (the summary of review.yml's
+# "Review findings" check, format in .github/review/REVIEW.md): the first finding under the
 # Blocking heading, else the first finding at all.
 def fix_line:
   (split("\n") | map(select(startswith("<!--") | not))) as $l
