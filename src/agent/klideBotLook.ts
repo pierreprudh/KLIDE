@@ -19,3 +19,14 @@ export function klideBotLookTurn(m: BotMention, ws: MentionWorkspace): { text: s
     attachment: { path: `PR #${m.prNumber} thread.md`, content: ws.context },
   };
 }
+
+/** The opening turn read back as facts, so the conversation draws it as a
+ *  PR card (`MentionCard`). `klideBotLookTurn` owns the format. */
+export type MentionTurn = { author: string; number: number; title: string; url: string; ask: string };
+
+const TURN = /^Look into PR #(\d+) “(.*)” \((https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/pull\/\d+)\)\. @(\S+) asked: “([\s\S]*)”\. Investigate the code and explain your findings before making changes\. Do not post a GitHub reply or push commits\.$/;
+
+export function parseMentionTurn(text: string): MentionTurn | null {
+  const m = TURN.exec(text);
+  return m ? { number: Number(m[1]), title: m[2], url: m[3], author: m[4], ask: m[5] } : null;
+}
