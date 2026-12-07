@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # CI never reuses an incremental session; it only makes the cache bigger.
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -56,17 +61,53 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
         with:
           toolchain: stable
-      # Without this the full Tauri dependency graph compiles cold every run,
-      # pressing against the timeout on the priciest runner.
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      # Compiled dependencies, keyed on the lockfile and the compiler.
+      # Swatinem/rust-cache restored 2.3 GB here with deps/ and .fingerprint/
+      # empty — only build-script output survived its save — so every run
+      # recompiled all ~250 crates (11 of the 13 minutes). Written only from a
+      # main push, once per lockfile or compiler change; PRs read main's.
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          workspaces: src-tauri
-      - run: cargo install cargo-audit --version 0.22.2 --locked
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/cargo-audit
+            src-tauri/target
+          key: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-
+      - name: cargo-audit
+        # Restored from the cache; built (7 minutes on Intel) only when missing
+        # or not the pinned version.
+        run: cargo audit --version 2>/dev/null | grep -q ' 0\.22\.2$' || cargo install cargo-audit --version 0.22.2 --locked --force
       - run: cargo audit --file src-tauri/Cargo.lock
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+      # Only the dependencies are worth keeping: Klide's own crate and test
+      # binaries change on every commit.
+      - name: Trim Klide's own artifacts before caching
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          cd src-tauri/target/debug
+          rm -rf incremental examples klide klide.d klide.exe klide.pdb
+          for t in klide klide_lib $(cd ../../tests && ls *.rs | sed 's/\.rs$//'); do
+            rm -rf deps/$t-* deps/lib$t-* deps/lib$t.* .fingerprint/$t-* build/$t-*
+          done
+      - if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/cargo-audit
+            src-tauri/target
+          key: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
 
   # Windows and Linux are not shipped yet; this keeps them compiling and
   # their tests honest so the first real build on each is not an archaeology
@@ -82,12 +123,25 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
         with:
           toolchain: stable
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      # Compiled dependencies, keyed on the lockfile and the compiler.
+      # Swatinem/rust-cache restored 2.3 GB here with deps/ and .fingerprint/
+      # empty — only build-script output survived its save — so every run
+      # recompiled all ~250 crates (11 of the 13 minutes). Written only from a
+      # main push, once per lockfile or compiler change; PRs read main's.
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          workspaces: src-tauri
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-
       - name: Tauri system packages
         if: runner.os == 'Linux'
         run: |
@@ -109,3 +163,23 @@ jobs:
         env:
           KLIDE_REQUIRE_WALL: ${{ runner.os == 'Linux' && '1' || '' }}
         run: cargo test --manifest-path src-tauri/Cargo.toml
+      # Only the dependencies are worth keeping: Klide's own crate and test
+      # binaries change on every commit.
+      - name: Trim Klide's own artifacts before caching
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          cd src-tauri/target/debug
+          rm -rf incremental examples klide klide.d klide.exe klide.pdb
+          for t in klide klide_lib $(cd ../../tests && ls *.rs | sed 's/\.rs$//'); do
+            rm -rf deps/$t-* deps/lib$t-* deps/lib$t.* .fingerprint/$t-* build/$t-*
+          done
+      - if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}

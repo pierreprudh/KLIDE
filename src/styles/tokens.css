@@ -11267,3 +11267,426 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
     transition: none;
   }
 }
+
+/* ── Focus · Workspace style ────────────────────────────────────────────
+   The same Focus surface, presented with every open project across the top
+   (WorkspaceStrip.tsx). The sidebar loses its project card and its hairline
+   and takes the window's own colour; the canvas becomes a card the current
+   conversation's tab grows out of. Switching styles is one view transition
+   (src/morph.ts) — the timing below is the one curve every morph shares. */
+
+::view-transition-group(*) {
+  animation-duration: 380ms;
+  animation-timing-function: var(--ease-soft);
+}
+::view-transition-old(*),
+::view-transition-new(*) {
+  height: 100%;
+  width: 100%;
+  object-fit: none;
+  overflow: clip;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+}
+::view-transition-group(ws-current) {
+  z-index: 5;
+}
+::view-transition-image-pair(*.klide-ws-group) {
+  border-radius: 12px;
+  overflow: hidden;
+}
+::view-transition-image-pair(klide-canvas) {
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+/* The canvas and the rail's list carry names in both styles, so a switch
+   moves them rather than cross-fading two unrelated pictures. */
+.klide-focus-main {
+  view-transition-name: klide-canvas;
+}
+.klide-focus-rail-body {
+  view-transition-name: klide-rail-body;
+}
+
+/* The rail, integrated: no band button, no hairline, the window's surface. */
+/* The rail paints the shell's own surface rather than going transparent:
+   what shows through a transparent rail is the page behind it, which is not
+   the same grey as the strip and the gutters around the card. */
+.klide-focus-rail[data-variant="workspace"] {
+  background: var(--bg) !important;
+}
+.klide-focus-rail[data-variant="workspace"] .klide-rail-inner {
+  background: transparent;
+}
+.klide-focus-rail[data-variant="workspace"]::after,
+.klide-focus-rail[data-variant="workspace"] .klide-rail-reveal {
+  display: none;
+}
+
+.klide-focus-shell[data-style="workspace"] {
+  flex-direction: column;
+  padding: 0 8px 8px 0;
+}
+.klide-focus-shell[data-style="workspace"] > .klide-focus-main {
+  padding-top: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  /* A hairline and a 1px contact shadow only. The panel shadow's long blur
+     pooled in the 8px gutter under the card and greyed it darker than the
+     rail beside it, so the window's grey read as two colours. */
+  box-shadow: 0 0 0 0.5px var(--panel-border), 0 1px 2px rgba(28, 28, 28, 0.04);
+}
+
+/* The strip lives in the title-bar band, level with the traffic lights. */
+.klide-ws-strip {
+  flex: none;
+  position: relative;
+  z-index: 2;
+  height: 44px;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 0 2px;
+  margin-bottom: -1px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.klide-ws-strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* The grey is the folder: folded it is just the name, opened it wraps every
+   conversation inside — lighter, so the open project reads as the near one. */
+.klide-ws-group {
+  flex: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  margin-bottom: 4px;
+  padding: 0 3px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--fg-subtle) 5%, transparent);
+  transition: background var(--motion-med) var(--ease-out);
+}
+.klide-ws-group[data-folded] {
+  background: color-mix(in srgb, var(--fg-subtle) 10%, transparent);
+}
+
+.klide-ws-folder,
+.klide-ws-run,
+.klide-ws-icon,
+.klide-ws-close {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  font: inherit;
+  cursor: default;
+  user-select: none;
+  background: transparent;
+  transition: var(--rail-fill-motion, background var(--motion-fast) var(--ease-out));
+}
+
+.klide-ws-folder {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg-strong);
+  white-space: nowrap;
+}
+.klide-ws-folder > svg {
+  color: var(--fg-dim);
+}
+.klide-ws-waiting {
+  display: inline-flex;
+  gap: 4px;
+}
+.klide-ws-waiting-mark {
+  display: inline-flex;
+  animation: klide-ws-spawn 360ms var(--ease-out) both;
+}
+@keyframes klide-ws-spawn {
+  from { opacity: 0; transform: scale(0.6); }
+  to { opacity: 1; transform: none; }
+}
+
+.klide-ws-run {
+  /* Every conversation shares one cap, `--ws-run-max`, which WorkspaceStrip
+     lowers just enough for the strip to fit the window — titles truncate
+     evenly, and at worst each conversation is its logo (34px). */
+  flex: none;
+  min-width: 34px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  max-width: max(34px, min(180px, var(--ws-run-max, 180px)));
+  /* Symmetric, so at its narrowest (min-width = padding + mark) a
+     conversation is its logo, centred, and the gap and title are clipped. */
+  padding: 0 9.5px;
+  border-radius: 10px;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--fg);
+  white-space: nowrap;
+}
+.klide-ws-run-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.klide-ws-folder:hover,
+.klide-ws-run:hover,
+.klide-ws-icon:hover,
+.klide-ws-folder:focus-visible,
+.klide-ws-run:focus-visible,
+.klide-ws-icon:focus-visible {
+  background: var(--bg-hover);
+}
+/* The split half's conversation: raised, not merged. */
+.klide-ws-run[data-raised] {
+  font-weight: 500;
+  color: var(--fg-strong);
+  background: var(--bg-elevated);
+  box-shadow: var(--panel-shadow), 0 0 0 0.5px var(--panel-border);
+}
+
+/* The conversation on screen is the top of the card, grown into the strip:
+   same white, square at the foot, two inverted corners flowing into it. */
+.klide-ws-run.klide-ws-current {
+  position: relative;
+  z-index: 3;
+  align-self: stretch;
+  height: auto;
+  /* Down through the group's foot margin to the strip's bottom edge, which
+     overlaps the card by its hairline. */
+  margin: 3px 0 -4px;
+  padding-bottom: 4px;
+  border-radius: 10px 10px 0 0;
+  font-weight: 500;
+  color: var(--fg-strong);
+  background: var(--bg-elevated);
+  overflow: visible;
+}
+.klide-ws-run.klide-ws-current:hover {
+  background: var(--bg-elevated);
+}
+.klide-ws-run.klide-ws-current::before,
+.klide-ws-run.klide-ws-current::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  pointer-events: none;
+}
+.klide-ws-run.klide-ws-current::before {
+  left: -11px;
+  background: radial-gradient(circle at 0 0, transparent 10.5px, var(--bg-elevated) 11px);
+}
+.klide-ws-run.klide-ws-current::after {
+  right: -11px;
+  background: radial-gradient(circle at 100% 0, transparent 10.5px, var(--bg-elevated) 11px);
+}
+
+.klide-ws-icon {
+  flex: none;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  color: var(--fg-dim);
+}
+.klide-ws-add {
+  margin-bottom: 7px;
+  color: var(--fg-subtle);
+  view-transition-name: klide-ws-add;
+}
+
+.klide-ws-close {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--fg-subtle);
+  background: var(--bg-elevated);
+  box-shadow: var(--panel-shadow), 0 0 0 0.5px var(--panel-border);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+.klide-ws-group:hover .klide-ws-close,
+.klide-ws-close:focus-visible {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .klide-ws-waiting-mark {
+    animation: none;
+  }
+}
+
+/* The foot's view switch menu (ViewModeSwitch.tsx) — rises above its button,
+   follows the pointer while a press is held. */
+.klide-view-menu {
+  position: fixed;
+  min-width: 176px;
+  padding: 5px;
+  background: var(--bg-elevated);
+  border-radius: 12px;
+  box-shadow: var(--panel-shadow), 0 0 0 0.5px var(--panel-border);
+  user-select: none;
+  transform-origin: bottom left;
+  animation: klide-view-menu-in 160ms var(--ease-soft) both;
+}
+@keyframes klide-view-menu-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+.klide-view-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding: 0 8px 0 9px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--fg);
+  cursor: default;
+}
+.klide-view-menu-item[data-hot] {
+  background: var(--bg-hover);
+  color: var(--fg-strong);
+}
+.klide-view-menu-icon {
+  display: inline-flex;
+  color: var(--fg-dim);
+}
+.klide-view-menu-label {
+  flex: 1;
+}
+.klide-view-menu-check {
+  display: inline-flex;
+  width: 13px;
+  color: var(--fg-dim);
+}
+@media (prefers-reduced-motion: reduce) {
+  .klide-view-menu {
+    animation: none;
+  }
+}
+
+/* In the Workspace card there is no title-bar band to clear — the strip
+   above already took it. Zeroing the band inside the card moves everything
+   anchored to it together (the Git island, its window buttons, its preview);
+   overriding the island alone left its buttons behind, over the commit list. */
+.klide-focus-shell[data-style="workspace"] > .klide-focus-main {
+  --titlebar-h: 0px;
+}
+
+/* A strip folder's drawer (WorkspaceStrip.tsx). A grid track eases between
+   0fr and 1fr, so the drawer's width follows its content without measuring
+   it, the grey grows around the conversations and the groups beside it glide
+   in the live layout. The conversations fade in one after another as the
+   drawer reaches them, and out together a beat ahead of it closing. */
+.klide-ws-drawer {
+  display: grid;
+  /* minmax(0, …) on both ends: the open track may shrink below its content
+     when the strip runs out of room, and the two values still interpolate. */
+  grid-template-columns: minmax(0, 0fr);
+  flex: none;
+  align-self: stretch;
+  transition: grid-template-columns 620ms var(--ease-soft);
+}
+.klide-ws-drawer[data-open] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.klide-ws-drawer-inner {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+/* Clip only while folded or sliding: once open and settled, the current
+   conversation's tab has to reach down into the card past the drawer. */
+.klide-ws-drawer:not([data-open]) > .klide-ws-drawer-inner,
+.klide-ws-drawer[data-sliding] > .klide-ws-drawer-inner {
+  overflow: hidden;
+}
+.klide-ws-drawer-inner > * {
+  opacity: 0;
+  transform: translateX(-6px);
+  transition:
+    opacity 220ms var(--ease-out),
+    transform 220ms var(--ease-out),
+    background var(--motion-fast) var(--ease-out),
+    max-width 520ms var(--ease-soft);
+}
+.klide-ws-drawer[data-open] > .klide-ws-drawer-inner > * {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 360ms var(--ease-out) calc(120ms + var(--i, 0) * 55ms),
+    transform 500ms var(--ease-soft) calc(90ms + var(--i, 0) * 55ms),
+    background var(--motion-fast) var(--ease-out),
+    max-width 520ms var(--ease-soft);
+}
+@media (prefers-reduced-motion: reduce) {
+  .klide-ws-drawer,
+  .klide-ws-drawer-inner > * {
+    transition: none !important;
+  }
+}
+
+/* Fitting the strip to the window: words go first, marks stay. */
+.klide-ws-run-title,
+.klide-ws-folder-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.klide-ws-run > svg,
+.klide-ws-run > span:first-child,
+.klide-ws-folder > svg,
+.klide-ws-waiting {
+  flex-shrink: 0;
+}
+/* The conversation on screen keeps a little more of its title. */
+.klide-ws-run.klide-ws-current {
+  max-width: max(34px, min(180px, calc(var(--ws-run-max, 180px) + 40px)));
+}
+/* A project's name is always shown whole; only conversations give way. */
+.klide-ws-folder-name {
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* While WorkspaceStrip measures the fit, widths change without easing. */
+.klide-ws-strip[data-fitting] .klide-ws-run {
+  transition: none !important;
+}
+
+/* In the Workspace card the current conversation's tab flows into the card's
+   top edge, so the transcript fades out under it instead of running a message
+   bubble straight into the tab. Keeps the bottom fade AiPanel sets. */
+.klide-focus-shell[data-style="workspace"] [data-transcript-scroller]:not([data-delegate]) {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
+  mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
+}

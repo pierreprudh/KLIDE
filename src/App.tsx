@@ -20,6 +20,7 @@ import {
   CloseIcon,
   FocusLayoutIcon,
   FreeLayoutIcon,
+  WorkspaceStyleIcon,
   TerminalIcon,
   FolderIcon,
   GitIcon,
@@ -73,6 +74,9 @@ import { fetchCliSessionRun, fetchRunMessages, type Run, type RunMessage as Miss
 import { delegateLabel, isDelegateId, type DelegateId } from "./delegates";
 import { getNextThemeId } from "./theme";
 import { SETTINGS, getSetting, setSetting, useSetting } from "./settingsStore";
+import { morph } from "./morph";
+import { WorkspaceStrip } from "./components/workspace/WorkspaceStrip";
+import { ViewModeSwitch, type ViewMode, type ViewModeOption } from "./components/ViewModeSwitch";
 import { loadSkills, saveSkills, loadFilesystemSkills, mergeFilesystemSkills, type Skill } from "./skills";
 import {
   loadCustomPresets,
@@ -196,6 +200,13 @@ function onFolderTrusted(root: string) {
   void refreshGitStatus(root);
 }
 
+/** The views the rail's foot switches between, in menu order. */
+const VIEW_MODES: readonly ViewModeOption[] = [
+  { id: "classic", label: "Focus", icon: <FocusLayoutIcon size={14} /> },
+  { id: "workspace", label: "Workspace", icon: <WorkspaceStyleIcon size={14} /> },
+  { id: "free", label: "Free layout", icon: <FreeLayoutIcon size={14} /> },
+];
+
 function App() {
   const [workspaceRoot, setWorkspaceRoot] = useState<string | null>(null);
   // The Surface — which screen the app is on. One owner for what used to be
@@ -238,6 +249,21 @@ function App() {
   const [showHiddenFiles] = useSetting(SETTINGS.showHiddenFiles);
   const [confirmCloseDirty] = useSetting(SETTINGS.confirmCloseDirty);
   const [openFilesIn] = useSetting(SETTINGS.openFilesIn);
+  /** Focus's two presentations: Classic (sidebar + one canvas) or Workspace
+   *  (every open project across the top). Same surface, same state. */
+  const [focusStyle, setFocusStyle] = useSetting(SETTINGS.focusStyle);
+  const [workspaceProjects, setWorkspaceProjects] = useSetting(SETTINGS.workspaceProjects);
+  // The project you open joins the Workspace strip. Keyed on the root alone,
+  // so closing the open project's group (which moves you to a neighbour)
+  // doesn't put it straight back.
+  useEffect(() => {
+    const root = normalizeProjectPath(workspaceRoot);
+    if (!root) return;
+    setWorkspaceProjects((list) =>
+      list.some((p) => normalizeProjectPath(p) === root) ? list : [...list, root],
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceRoot]);
   // Focus screen state: home (hero composer) vs the live conversation, and
   // the hero composer's text on its way into the AI panel.
   const [focusChatActive, setFocusChatActive] = useState(false);
@@ -3604,6 +3630,63 @@ function App() {
     );
   }
 
+  /** Workspace is a presentation of Focus, not a surface of its own. */
+  const workspaceStyle = focusBase && focusStyle === "workspace";
+
+  /** The foot's one view switch — Focus, Workspace or Free — as one morph:
+   *  the sidebar gives up its project card, the strip drops in across the top
+   *  and the canvas becomes a card, or the other way round. */
+  function switchViewMode(mode: ViewMode) {
+    morph(() => {
+      if (mode === "free") {
+        clearFocusConvoNavigation();
+        enterWorkbench("free");
+        return;
+      }
+      setFocusStyle(mode);
+      if (!focusBase) enterFocusHome();
+    });
+  }
+
+  const focusPrimaryConvoId = focusChatActive
+    ? openConversations.find((c) => c.panelId === primaryPanelId)?.convoId ?? null
+    : null;
+  const focusSplitConvoId = focusSplitPanelId
+    ? openConversations.find((c) => c.panelId === focusSplitPanelId)?.convoId ?? null
+    : null;
+
+  const workspaceStrip = !workspaceStyle ? undefined : (
+    <WorkspaceStrip
+      projects={workspaceProjects}
+      activeRoot={workspaceRoot}
+      primaryId={focusPrimaryConvoId}
+      splitId={focusSplitConvoId}
+      onOpenConversation={(convo, split) => {
+        setFocusSelectedConvoId(convo.id);
+        setFocusConvoError(null);
+        openFocusConversation(convo, split ? "split" : "primary");
+      }}
+      onNewTask={(root) => {
+        if (normalizeProjectPath(root) !== normalizeProjectPath(workspaceRoot)) changeRoot(root);
+        startFocusTask();
+      }}
+      onOpenProject={() => void openFolderDialog()}
+      onCloseProject={(root) => {
+        const key = normalizeProjectPath(root);
+        const rest = workspaceProjects.filter((p) => normalizeProjectPath(p) !== key);
+        // The open project can't leave the strip with nothing to land on.
+        if (rest.length === 0) return;
+        setWorkspaceProjects(rest);
+        if (key === normalizeProjectPath(workspaceRoot)) {
+          const at = workspaceProjects.findIndex((p) => normalizeProjectPath(p) === key);
+          endFocusRaceWatch();
+          setFocusChatActive(false);
+          changeRoot(rest[Math.min(at, rest.length - 1)]);
+        }
+      }}
+    />
+  );
+
   // The bar belongs to the content column, not to the window: it starts at the
   // rail's inner edge so the rail reads as one full-height surface, from the
   // traffic lights down to the identity card. Focus is chrome-free: no status
@@ -3716,6 +3799,7 @@ function App() {
                in the props below, so switching mode now morphs the icons and
                leaves the column where it stands. */
             <WorkspaceRail
+              variant={workspaceStyle ? "workspace" : "classic"}
               workspaceRoot={workspaceRoot}
               projects={recentFolders}
               newTask={focusBase ? focusRailNewTask : railNewTask}
@@ -3781,9 +3865,9 @@ function App() {
               reloadKey={focusBase ? focusChatActive : undefined}
               onOpenSettings={() => togglePanel("settings")}
               onOpenProfile={() => togglePanel("profile")}
-              /* The same two controls in both shells, so the foot never gains
-                 or loses a button on a mode change — only the view switch's
-                 icon morphs. They sit apart from the destinations above because
+              /* The same two controls in every shell, so the foot never gains
+                 or loses a button on a mode change — the terminal, and one
+                 view switch (hold to pick Focus / Workspace / Free). They sit apart from the destinations above because
                  they change the shell rather than opening a surface. */
               footActions={
                 <>
@@ -3811,23 +3895,11 @@ function App() {
                   >
                     <TerminalIcon size={14} />
                   </button>
-                  <button
-                    type="button"
-                    className="klide-rail-view-switch"
-                    data-sound="tap"
-                    aria-label={focusBase ? "Leave Focus — Free layout" : "Focus layout"}
-                    title={focusBase ? "Leave Focus — Free layout" : "Focus layout"}
-                    onClick={() => {
-                      if (focusBase) {
-                        clearFocusConvoNavigation();
-                        enterWorkbench("free");
-                        return;
-                      }
-                      enterFocusHome();
-                    }}
-                  >
-                    {focusBase ? <FreeLayoutIcon size={14} /> : <FocusLayoutIcon size={14} />}
-                  </button>
+                  <ViewModeSwitch
+                    value={focusBase ? focusStyle : "free"}
+                    options={VIEW_MODES}
+                    onChange={switchViewMode}
+                  />
                 </>
               }
             />
@@ -3925,6 +3997,7 @@ function App() {
                  column). One agent surface, two designs. */
               <Suspense fallback={null}>
                 <FocusMode
+                  workspaceStrip={workspaceStrip}
                   workspaceRoot={workspaceRoot}
                   composerSeed={focusComposerSeed}
                   onComposerSeedConsumed={clearFocusComposerSeed}
