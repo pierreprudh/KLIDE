@@ -13,7 +13,7 @@
 //
 // `scripts/check-bundle-split.mjs` fails the build if either chunk creeps back
 // onto the entry's modulepreload list.
-import { lazy, Suspense, type ComponentProps } from "react";
+import { lazy, Suspense, useState, type ComponentProps } from "react";
 
 const EditorAreaImpl = lazy(() => import("./EditorArea").then((m) => ({ default: m.EditorArea })));
 const SpreadsheetViewerImpl = lazy(() => import("./SpreadsheetViewer").then((m) => ({ default: m.SpreadsheetViewer })));
@@ -115,8 +115,30 @@ export function CommandPalette(props: ComponentProps<typeof CommandPaletteImpl>)
 // has no conversation on it. Deferring it puts the shell (rail, Welcome,
 // layout) on the first-paint path and fetches the panel when a surface first
 // renders one. `App.tsx` renders it exactly as before, props untouched.
-const AiPanelImpl = lazy(() => import("./AiPanel").then((m) => ({ default: m.AiPanel })));
+/** The panel itself once its code has arrived. */
+let LoadedAiPanel: typeof import("./AiPanel").AiPanel | null = null;
+const loadAiPanel = () =>
+  import("./AiPanel").then((m) => {
+    LoadedAiPanel = m.AiPanel;
+    return m;
+  });
+const AiPanelImpl = lazy(() => loadAiPanel().then((m) => ({ default: m.AiPanel })));
+
+/** Fetch and parse the panel once the shell has painted and gone quiet, so the
+ *  first conversation opened from the Workspace strip or the rail swaps in
+ *  within a frame instead of waiting on ~300 kB of code. Startup is untouched:
+ *  this runs after first paint, never on its path. */
+export function preloadAiPanelWhenIdle(): () => void {
+  const timer = window.setTimeout(() => void loadAiPanel(), 1200);
+  return () => window.clearTimeout(timer);
+}
 
 export function AiPanel(props: ComponentProps<typeof AiPanelImpl>) {
+  // Code already here (preloaded): render the panel directly. Going through
+  // `lazy` would still suspend once, and React holds a revealed boundary back
+  // ~300 ms — the whole delay of opening the first conversation. Chosen once
+  // per mount, so a panel never swaps component type (and state) under you.
+  const [Direct] = useState(() => LoadedAiPanel);
+  if (Direct) return <Direct {...props} />;
   return <Suspense fallback={null}><AiPanelImpl {...props} /></Suspense>;
 }

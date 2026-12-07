@@ -39,7 +39,8 @@ import { ImageView } from "./components/ImageView";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import { KbdFor } from "./components/Kbd";
 import { TerminalPanel } from "./components/lazySurfaces";
-import { AiPanel } from "./components/lazySurfaces";
+import { AiPanel, preloadAiPanelWhenIdle } from "./components/lazySurfaces";
+import { hasPendingTabSwitch, noteTabSwitch, transcriptFor } from "./components/workspace/tabSwitchMotion";
 import { StatusBar } from "./components/StatusBar";
 // Static (not lazy) on purpose: it is the placeholder shown *while* the
 // Mission Control chunk loads, so it has to be in the main bundle.
@@ -253,6 +254,9 @@ function App() {
    *  (every open project across the top). Same surface, same state. */
   const [focusStyle, setFocusStyle] = useSetting(SETTINGS.focusStyle);
   const [workspaceProjects, setWorkspaceProjects] = useSetting(SETTINGS.workspaceProjects);
+  // The chat panel's code arrives after first paint, before anyone clicks a
+  // conversation — opening the first one is then a render, not a download.
+  useEffect(() => preloadAiPanelWhenIdle(), []);
   // The project you open joins the Workspace strip. Keyed on the root alone,
   // so closing the open project's group (which moves you to a neighbour)
   // doesn't put it straight back.
@@ -2101,6 +2105,17 @@ function App() {
       openFocusSplit(resumedConvo, pinnedCwd);
       setFocusChatActive(true);
       return;
+    }
+    // Every switch in place of the conversation on screen pushes, the way a
+    // strip tab does: a rail row moves up or down with the list.
+    const leavingId = focusChatActive
+      ? openConversations.find((c) => c.panelId === primaryPanelId)?.convoId ?? null
+      : null;
+    if (!hasPendingTabSwitch() && leavingId && leavingId !== convo.id) {
+      const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-convo-id]"));
+      const from = rows.findIndex((r) => r.dataset.convoId === leavingId);
+      const to = rows.findIndex((r) => r.dataset.convoId === convo.id);
+      noteTabSwitch(from >= 0 && to >= 0 ? (to < from ? "up" : "down") : "right", transcriptFor(leavingId));
     }
     const owningWorkspace =
       linkedProjectForPath(resumedConvo.cwd, recentFolders) ??

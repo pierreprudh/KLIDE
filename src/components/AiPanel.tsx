@@ -1,4 +1,5 @@
 import { MissionGateReviews, MissionWorkerTray, parsePlanMissionReceipt } from "./ai/MissionCard";
+import { playTabSwitch } from "./workspace/tabSwitchMotion";
 import { composerDraftKey, readComposerDraft, useComposerDraft } from "./ai/composerDraft";
 import { playSound } from "../sound";
 import { ContextDetailFlyout } from "./ai/ContextDetailFlyout";
@@ -18,6 +19,7 @@ import { listDurableMissions } from "../agent/durableMissions";
 import { useLlamaSetupMode, isSelectedLlamaProvider } from "../hooks/useLlamaSetupMode";
 import { assistantPlaceholder } from "./ai/assistantPlaceholder";
 import { ObserverConnections } from "./ai/ObserverConnections";
+import { TranscriptSkeleton, isHeavyTranscript } from "./ai/TranscriptSkeleton";
 import { ConversationObservers } from "./ai/ConversationObservers";
 import { SharedNotesControl, type SharedNotesSeed } from "./ai/SharedNotesControl";
 import { sharedNotesTerminalPrompt } from "../sharedNotes";
@@ -42,6 +44,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  startTransition,
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -2666,6 +2669,52 @@ This user request requires workspace inspection. Before answering, you MUST call
     : recentTranscriptStart;
   const transcriptEnd = transcriptWindow.id === currentId && transcriptWindow.end != null
     ? Math.min(transcriptWindow.end, msgs.length) : msgs.length;
+  // A big thread is drawn a beat after the switch, behind a skeleton: the
+  // switch paints at once, and the transcript renders in a transition the
+  // next click can interrupt. Small threads render straight away.
+  const [drawnId, setDrawnId] = useState<string | null>(null);
+  const heavyTranscript = useMemo(() => {
+    let chars = 0;
+    for (let i = transcriptStart; i < transcriptEnd; i++) {
+      const content = msgs[i]?.content;
+      if (typeof content === "string") chars += content.length;
+    }
+    return isHeavyTranscript(transcriptEnd - transcriptStart, chars);
+  }, [msgs, transcriptStart, transcriptEnd]);
+  const showSkeleton = heavyTranscript && drawnId !== currentId && !delegateSession;
+  useEffect(() => {
+    if (drawnId === currentId) return;
+    if (!showSkeleton) {
+      setDrawnId(currentId);
+      return;
+    }
+    // Two frames: the skeleton (and the switch's push) paint first.
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => startTransition(() => setDrawnId(currentId)));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [currentId, drawnId, showSkeleton]);
+  const skeletonShownRef = useRef(false);
+  useLayoutEffect(() => {
+    if (showSkeleton) {
+      skeletonShownRef.current = true;
+      return;
+    }
+    if (!skeletonShownRef.current) return;
+    skeletonShownRef.current = false;
+    // The real transcript replaced the skeleton: land on its tail, and let it
+    // arrive softly rather than snap over the placeholder.
+    const el = scrollRef.current;
+    if (!el) return;
+    if (stickToBottomRef.current) el.scrollTop = el.scrollHeight;
+    if (typeof el.animate === "function" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      el.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 200, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
+    }
+  }, [showSkeleton]);
   const conversationSearchRef = useRef<ConversationSearchHandle>(null);
   const messageReveal = useConversationReveal(currentId, msgs, scrollRef, !delegateSession && (!!fill || visible));
   function revealConversationMessage(index: number, match?: ConversationMatch) {
@@ -3163,6 +3212,12 @@ This user request requires workspace inspection. Before answering, you MUST call
   // the parent so it can clear `resumeConversation` — otherwise re-clicking
   // the same run from Mission Control is a no-op (the effect would bail
   // on the same id).
+  // A Workspace strip tab switch: the incoming conversation eases in from the
+  // tab's side. Before paint, so its first frame is the animation's first.
+  useLayoutEffect(() => {
+    playTabSwitch(scrollRef.current);
+  }, [currentId]);
+
   const prevResumeRef = useRef<string | null>(null);
   useEffect(() => {
     if (resumeConversation && resumeConversation.id !== prevResumeRef.current) {
@@ -4545,6 +4600,7 @@ This user request requires workspace inspection. Before answering, you MUST call
         <div
           ref={scrollRef}
           data-transcript-scroller
+          data-conversation-id={currentId ?? undefined}
           data-delegate={delegateSession || undefined}
           onScroll={updateStickFromScroll}
           style={{ flex: 1, overflowX: "hidden", overflowY: delegateSession ? "hidden" : "auto", padding: delegateSession ? 0 : variant === "focus" ? `14px ${focusGutterRight} ${16 + focusFade + todoDockHeight}px ${focusGutterLeft}` : `10px 12px ${12 + todoDockHeight}px`, transition: "padding 420ms cubic-bezier(0.32, 0.72, 0, 1)", maskImage: focusFade && !delegateSession ? `linear-gradient(to bottom, black calc(100% - ${focusFade}px), transparent)` : undefined, WebkitMaskImage: focusFade && !delegateSession ? `linear-gradient(to bottom, black calc(100% - ${focusFade}px), transparent)` : undefined, fontSize: variant === "focus" ? 13.5 : 13, display: delegateSession ? "flex" : msgs.length === 0 ? "grid" : "block", placeItems: !delegateSession && msgs.length === 0 ? "center" : undefined, minWidth: 0, minHeight: 0, overscrollBehavior: "contain", overflowAnchor: "none", ["--reading-bleed" as string]: `${Math.round(readingBleed)}px`, ["--transcript-fade-bottom" as string]: `${focusFade && !delegateSession ? focusFade : 0}px` } as CSSProperties}
@@ -4630,7 +4686,7 @@ This user request requires workspace inspection. Before answering, you MUST call
             )}
           </div>
         )}
-        {!delegateSession && transcriptStart > 0 && (
+        {!delegateSession && !showSkeleton && transcriptStart > 0 && (
           <div style={{ textAlign: "center", margin: "4px 0 16px" }}>
             <button type="button" onClick={showEarlierMessages}
               style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--bg-elevated)", color: "var(--fg-subtle)", padding: "6px 12px", fontSize: 12, cursor: "pointer" }}>
@@ -4638,6 +4694,7 @@ This user request requires workspace inspection. Before answering, you MUST call
             </button>
           </div>
         )}
+        {showSkeleton ? <TranscriptSkeleton /> : (
         <ObserverConnections msgs={msgs}>
         {stackToolRuns(msgs.map((m, i) => {
           // Keep absolute indices for retry, branching, tool groups, and
@@ -5057,6 +5114,7 @@ This user request requires workspace inspection. Before answering, you MUST call
           <div key={index} data-conversation-message={index}>{node}</div>
         )))}
         </ObserverConnections>
+        )}
         {!delegateSession && transcriptEnd < msgs.length && <div style={{ textAlign: "center", margin: "12px 0" }}>
           <button type="button" className="conversation-page-button" onClick={() => {
             messageReveal.clear();
