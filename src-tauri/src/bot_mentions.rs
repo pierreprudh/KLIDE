@@ -219,6 +219,68 @@ fn plain_text(markdown: &str) -> String {
     text
 }
 
+/// The one line a notification shows for a comment: its lead paragraph (the
+/// bold summary klide-bot opens with), never what sits under `<details>`, as
+/// plain text, its first sentence, without code references such as
+/// `(src/app.rs:12)`. An intro that ends in ':' takes the paragraph after it.
+fn headline(markdown: &str) -> String {
+    let top = markdown.split("<details").next().unwrap_or(markdown);
+    let mut lead = String::new();
+    for para in top.split("\n\n").map(|p| without_list_number(&plain_text(p)).to_string()).filter(|p| !p.is_empty()) {
+        if !lead.is_empty() {
+            lead.push(' ');
+        }
+        lead.push_str(&para);
+        if !lead.ends_with(':') {
+            break;
+        }
+    }
+    let lead = without_code_refs(&lead);
+    let lead = lead.as_str();
+    let end = [". ", "? ", "! "]
+        .iter()
+        .filter_map(|p| lead.match_indices(p).map(|(i, _)| i).find(|&i| i >= 20))
+        .min();
+    let sentence = match end {
+        Some(i) => &lead[..=i],
+        None => lead,
+    };
+    clip(sentence.trim(), 100)
+}
+
+/// "1. Text" → "Text"; anything else is kept.
+fn without_list_number(text: &str) -> &str {
+    let digits = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    match text[digits..].strip_prefix(". ").or_else(|| text[digits..].strip_prefix(") ")) {
+        Some(rest) if digits > 0 => rest,
+        _ => text,
+    }
+}
+
+/// Drop parentheses that only hold code references — a path, a file:line —
+/// and collapse the spaces they leave.
+fn without_code_refs(text: &str) -> String {
+    let is_ref = |inner: &str| inner.contains('/') || inner.split(|c: char| c == ',' || c.is_whitespace()).any(|w| {
+        w.rsplit_once(':').is_some_and(|(f, l)| f.contains('.') && !l.is_empty() && l.chars().all(|c| c.is_ascii_digit() || c == '-'))
+    });
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('(') {
+        match rest[open..].find(')') {
+            Some(close) if is_ref(&rest[open + 1..open + close]) => {
+                out.push_str(&rest[..open]);
+                rest = &rest[open + close + 1..];
+            }
+            _ => {
+                out.push_str(&rest[..=open]);
+                rest = &rest[open + 1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out.split_whitespace().collect::<Vec<_>>().join(" ").replace(" .", ".").replace(" ,", ",")
+}
+
 /// "feat(antigravity): Antigravity as a Delegate" → "Antigravity as a Delegate":
 /// a conventional-commit type is noise in a notification. Anything else is kept.
 fn without_commit_prefix(title: &str) -> &str {
@@ -276,7 +338,7 @@ impl BotMention {
             Some(t) => format!("#{} · {}", self.pr_number, clip(without_commit_prefix(t.trim()), 70)),
             None => format!("#{} · {}", self.pr_number, self.repo.rsplit('/').next().unwrap_or(&self.repo)),
         };
-        (title, subtitle, clip(&plain_text(&self.body), 160))
+        (title, subtitle, headline(&self.body))
     }
 }
 
@@ -660,7 +722,16 @@ mod tests {
         m.body = format!("<!-- klide-bot -->\n{}", "x".repeat(200));
         let (title, _, body) = m.notice();
         assert_eq!(title, "klide-bot replied");
-        assert_eq!(body, format!("{}…", "x".repeat(160)));
+        assert_eq!(body, format!("{}…", "x".repeat(100)));
+    }
+
+    #[test]
+    fn a_notification_is_one_clean_line() {
+        let shaped = "<!-- klide-bot -->\n**A broken review now says why, and lockfile-only PRs skip the model.**\n\n<details><summary>Details</summary>\n\n1. The status quotes `run_error` (`.github/workflows/review.yml:158`).\n</details>";
+        assert_eq!(headline(shaped), "A broken review now says why, and lockfile-only PRs skip the model.");
+        let old = "<!-- klide-bot -->\n**Two lines:**\n\n1. A broken review now says why: the `review` status reads the error (`.github/workflows/review.yml:158`, `.github/workflows/review.yml:165`). More detail follows here.\n2. Lockfile-only PRs skip it.";
+        assert_eq!(headline(old), "Two lines: A broken review now says why: the review status reads the error.");
+        assert_eq!(without_code_refs("it moves (src/a.rs:3) here (soon) ."), "it moves here (soon).");
     }
 
     #[test]
