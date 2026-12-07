@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { klideBotLookTurn, mentionAsk } from "./klideBotLook";
+import { klideBotLookTurn, mentionAsk, parseMentionTurn } from "./klideBotLook";
 import type { BotMention } from "../ipc/klideBot";
 
 const mention: BotMention = { workspaceRoot: "/w", repo: "o/r", prNumber: 603, commentId: 1,
@@ -18,4 +18,12 @@ it("keeps the opening line short without dropping the attached context", () => {
   expect(turn.text.length).toBeLessThan(600);
   expect(turn.attachment.content).toBe("full context");
   expect(mentionAsk("@klide-bot:")).toBe("");
+});
+
+it("reads its own opening line back as the card's facts", () => {
+  const url = "https://github.com/o/r/pull/603";
+  const turn = klideBotLookTurn(mention, { cwd: "/w", title: `Say "hi" to it`, url, context: "ctx" });
+  expect(parseMentionTurn(turn.text)).toEqual({ number: 603, title: `Say "hi" to it`, url, author: "pierre", ask: "why does it fail?" });
+  expect(parseMentionTurn("Look into PR #1 please")).toBeNull();
+  expect(parseMentionTurn(turn.text.replace("https://github.com", "https://evil.example"))).toBeNull();
 });
