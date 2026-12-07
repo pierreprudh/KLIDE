@@ -10,7 +10,7 @@ import { linkedProjectForPath, normalizeProjectPath } from "../../projectPaths";
 import { useNeedsYouIds } from "../../runAttention";
 import { getRunningConversationIds, subscribeRunningConversations } from "../../runningConversations";
 import { morph } from "../../morph";
-import { noteTabSwitch } from "./tabSwitchMotion";
+import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
 import { CloseIcon, FolderIcon, FolderOpenIcon, NewTaskIcon } from "../../icons";
 
 /**
@@ -352,10 +352,7 @@ export function WorkspaceStrip({
                           const runs = Array.from(stripRef.current?.querySelectorAll(".klide-ws-run") ?? []);
                           const from = runs.findIndex((r) => r.getAttribute("aria-current") === "page");
                           const to = runs.indexOf(e.currentTarget);
-                          const leaving = primaryId
-                            ? document.querySelector<HTMLElement>(`[data-transcript-scroller][data-conversation-id="${CSS.escape(primaryId)}"]`)
-                            : null;
-                          noteTabSwitch(from >= 0 && to < from ? "left" : "right", leaving);
+                          noteTabSwitch(from >= 0 && to < from ? "left" : "right", transcriptFor(primaryId));
                         }
                         onOpenConversation(c, e.metaKey);
                       }}

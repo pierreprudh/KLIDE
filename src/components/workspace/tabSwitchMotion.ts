@@ -1,4 +1,6 @@
-// A strip tab switch, handed from the click to the chat that renders it.
+// A conversation switch, handed from the click to the chat that renders it —
+// a Workspace strip tab (sideways), a rail row (up or down), anything else
+// that opens a conversation in place of the one on screen.
 //
 // The switch itself is instant — no snapshot morph, so input is never held.
 // What you see is a push: at the click the outgoing conversation is copied
@@ -7,7 +9,7 @@
 // in from the side its tab sits on. Transform, opacity and blur only — the
 // compositor runs it while the page stays live.
 
-export type TabSwitchDirection = "left" | "right";
+export type TabSwitchDirection = "left" | "right" | "up" | "down";
 
 type Pending = {
   direction: TabSwitchDirection;
@@ -24,6 +26,20 @@ const SHIFT = 56;
 
 function reduceMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** A switch was noted just now (the strip notes its own before the shared
+ *  open path would note a default one). */
+export function hasPendingTabSwitch(): boolean {
+  return pending !== null && performance.now() - pending.at < 50;
+}
+
+/** The transcript on screen for a conversation, if one is. */
+export function transcriptFor(conversationId: string | null | undefined): HTMLElement | null {
+  if (!conversationId) return null;
+  return document.querySelector<HTMLElement>(
+    `[data-transcript-scroller][data-conversation-id="${CSS.escape(conversationId)}"]`,
+  );
 }
 
 /** At the click: remember the direction and copy the conversation leaving. */
@@ -46,7 +62,10 @@ export function playTabSwitch(entering: HTMLElement | null): void {
   pending = null;
   if (!next || !entering || performance.now() - next.at > 500) return;
   if (reduceMotion() || typeof entering.animate !== "function") return;
-  const dir = next.direction === "right" ? 1 : -1;
+  const dir = next.direction === "right" || next.direction === "down" ? 1 : -1;
+  const axis = next.direction === "up" || next.direction === "down" ? "Y" : "X";
+  // Vertical moves travel less: a list step is a smaller gesture than a tab.
+  const shift = axis === "Y" ? SHIFT * 0.5 : SHIFT;
 
   const host = entering.parentElement;
   if (next.ghost && host) {
@@ -68,8 +87,8 @@ export function playTabSwitch(entering: HTMLElement | null): void {
     ghost
       .animate(
         [
-          { opacity: 1, transform: "translateX(0) scale(1)", filter: "blur(0px)" },
-          { opacity: 0, transform: `translateX(${-dir * SHIFT * 0.6}px) scale(0.985)`, filter: "blur(6px)" },
+          { opacity: 1, transform: `translate${axis}(0) scale(1)`, filter: "blur(0px)" },
+          { opacity: 0, transform: `translate${axis}(${-dir * shift * 0.6}px) scale(0.985)`, filter: "blur(6px)" },
         ],
         { duration: DURATION * 0.7, easing: EASE, fill: "forwards" },
       )
@@ -79,8 +98,8 @@ export function playTabSwitch(entering: HTMLElement | null): void {
 
   entering.animate(
     [
-      { opacity: 0, transform: `translateX(${dir * SHIFT}px) scale(0.985)`, filter: "blur(6px)" },
-      { opacity: 1, transform: "translateX(0) scale(1)", filter: "blur(0px)" },
+      { opacity: 0, transform: `translate${axis}(${dir * shift}px) scale(0.985)`, filter: "blur(6px)" },
+      { opacity: 1, transform: `translate${axis}(0) scale(1)`, filter: "blur(0px)" },
     ],
     { duration: DURATION, easing: EASE },
   );

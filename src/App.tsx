@@ -40,6 +40,7 @@ import { WelcomeScreen } from "./components/WelcomeScreen";
 import { KbdFor } from "./components/Kbd";
 import { TerminalPanel } from "./components/lazySurfaces";
 import { AiPanel, preloadAiPanelWhenIdle } from "./components/lazySurfaces";
+import { hasPendingTabSwitch, noteTabSwitch, transcriptFor } from "./components/workspace/tabSwitchMotion";
 import { StatusBar } from "./components/StatusBar";
 // Static (not lazy) on purpose: it is the placeholder shown *while* the
 // Mission Control chunk loads, so it has to be in the main bundle.
@@ -2104,6 +2105,17 @@ function App() {
       openFocusSplit(resumedConvo, pinnedCwd);
       setFocusChatActive(true);
       return;
+    }
+    // Every switch in place of the conversation on screen pushes, the way a
+    // strip tab does: a rail row moves up or down with the list.
+    const leavingId = focusChatActive
+      ? openConversations.find((c) => c.panelId === primaryPanelId)?.convoId ?? null
+      : null;
+    if (!hasPendingTabSwitch() && leavingId && leavingId !== convo.id) {
+      const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-convo-id]"));
+      const from = rows.findIndex((r) => r.dataset.convoId === leavingId);
+      const to = rows.findIndex((r) => r.dataset.convoId === convo.id);
+      noteTabSwitch(from >= 0 && to >= 0 ? (to < from ? "up" : "down") : "right", transcriptFor(leavingId));
     }
     const owningWorkspace =
       linkedProjectForPath(resumedConvo.cwd, recentFolders) ??
