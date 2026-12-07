@@ -21,6 +21,7 @@ import { isRemoteProvider, machineLabel, machinesList, subscribeMachines, REMOTE
 import { restoreStartStageMachine, setStartStageMachine, startStageMachine, subscribeStartStageMachine } from "../conversationMachines";
 import { lastKnownStatus, machineStatusCheck, machineStatusVersion, machineUnreachable, refreshMachineStatus, subscribeMachineStatus } from "../machineStatus";
 import { pushToast } from "../toast";
+import { helperOutdated, updateMachineHelper } from "../machineHelperUpdate";
 import { createStageFallback } from "../startStageFallback";
 
 /** The menu value for this Mac (a Remote machine's value is its id). */
@@ -168,6 +169,18 @@ export function useWhereItRuns({
   useEffect(() => {
     if (answeredTarget && answeredReady) fallback.answered({ id: answeredTarget.id, label: machineLabel(answeredTarget) });
   }, [fallback, answeredTarget, answeredReady]);
+  // A remembered machine whose helper fell behind this app is brought up to
+  // date as soon as the stage learns it; a failure waits for a pick to retry.
+  const chosenOutdated = !!chosen && helperOutdated(lastKnownStatus(machineStatusCheck(chosen.id, workspaceRoot)));
+  useEffect(() => {
+    if (chosen && chosenOutdated) void updateMachineHelper(chosen, workspaceRoot, { onOpenSettings: onOpenMachineSettings });
+  }, [chosen, chosenOutdated, workspaceRoot, onOpenMachineSettings]);
+
+  const choose = (target: Machine) => {
+    setStartStageMachine(target.id, workspaceRoot);
+    if (!isRemoteProvider(provider)) onProviderChange(REMOTE_PROVIDER);
+  };
+
   const blockedReason = (m: Machine): { why: string } | null => {
     const check = machineStatusCheck(m.id, workspaceRoot);
     if (check?.state === "failed") return { why: check.error };
@@ -190,7 +203,8 @@ export function useWhereItRuns({
         label: machineLabel(m),
         value: m.id,
         icon: <MachineIcon size={14} />,
-        dimmed: blockedReason(m) !== null,
+        // Only a helper behind this app is no reason to dim: a pick updates it.
+        dimmed: blockedReason(m) !== null && !helperOutdated(lastKnownStatus(machineStatusCheck(m.id, workspaceRoot))),
       })),
       { label: "Add a machine", value: "action:add-machine", icon: <NewTaskIcon size={14} />, resolve: { title: "Add an SSH machine", run: onAddMachine, showArrow: false } },
     ],
@@ -205,6 +219,17 @@ export function useWhereItRuns({
       const target = machines.find((m) => m.id === value);
       if (!target) return;
       const blocked = blockedReason(target);
+      if (blocked && helperOutdated(lastKnownStatus(machineStatusCheck(target.id, workspaceRoot)))) {
+        // Only the helper is behind: update it and go there, unless the
+        // stage moved on while it installed.
+        const before = startStageMachine();
+        void updateMachineHelper(target, workspaceRoot, { retry: true, onOpenSettings: onOpenMachineSettings }).then((status) => {
+          if (!status || startStageMachine() !== before) return;
+          if (status.ready) choose(target);
+          else pushToast(`${machineLabel(target)}: ${status.caption}`, { tone: "warn", duration: 8000, action: { label: "Set up machine", run: onOpenMachineSettings } });
+        });
+        return;
+      }
       if (blocked) {
         // Ask again so the next pick sees a fresh answer once it's fixed.
         refreshMachineStatus(target.id, workspaceRoot, { force: true });
@@ -215,8 +240,7 @@ export function useWhereItRuns({
         });
         return;
       }
-      setStartStageMachine(target.id, workspaceRoot);
-      if (!isRemoteProvider(provider)) onProviderChange(REMOTE_PROVIDER);
+      choose(target);
     },
   };
 }
