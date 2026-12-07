@@ -9650,12 +9650,23 @@ input.klide-rail-search:focus-visible {
 }
 .klide-etabs-strip::-webkit-scrollbar {
   display: none;
+  width: 0;
+  height: 0;
 }
+/* Tabs share the strip like a browser's: each as wide as its name (up to
+   200px) while they fit, then all shrink together to a floor that still
+   shows the mark and a few letters. Only past that floor does the strip
+   scroll — sideways, by wheel or trackpad, with the open file kept in view.
+   A grid makes the floor the group's min-content (n × floor), which a flex
+   row cannot: there a title's longest word would be the floor. */
 .klide-etabs-group {
-  flex: none;
-  display: flex;
+  flex: 0 1 auto;
+  min-width: min-content;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(var(--etab-min, 120px), max-content);
   align-items: center;
-  gap: 2px;
+  column-gap: 2px;
   height: 34px;
   margin-bottom: 4px;
   padding: 0 3px;
@@ -9666,7 +9677,7 @@ input.klide-rail-search:focus-visible {
   display: none;
 }
 .klide-etabs-tab {
-  flex: none;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -9686,6 +9697,8 @@ input.klide-rail-search:focus-visible {
   background: var(--bg-hover);
 }
 .klide-etabs-title {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }

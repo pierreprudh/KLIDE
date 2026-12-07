@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { AgentMark, FileTypeIcon, isAgentFile } from "./fileMarks";
 import { CloseIcon } from "../icons";
 
@@ -74,8 +74,41 @@ function TabState({ tab }: { tab: Tab }) {
 }
 
 function WorkspaceTabs({ tabs, activeIdx, onSelect, onClose, workspaceRoot }: Props) {
+  const stripRef = useRef<HTMLDivElement>(null);
+
+  // A mouse wheel scrolls a crowded strip sideways, as in every editor; a
+  // trackpad's own horizontal swipe passes through untouched. Non-passive so
+  // the page under the strip doesn't scroll too.
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const onWheel = (e: WheelEvent) => {
+      if (strip.scrollWidth <= strip.clientWidth) return;
+      if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      strip.scrollLeft += e.deltaY;
+    };
+    strip.addEventListener("wheel", onWheel, { passive: false });
+    return () => strip.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // The open file is always in view: opening or switching to a tab past the
+  // strip's edge scrolls it in.
+  const activePath = tabs[activeIdx]?.path;
+  useEffect(() => {
+    const strip = stripRef.current;
+    const tab = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (!strip || !tab) return;
+    const left = tab.offsetLeft - 12;
+    const right = tab.offsetLeft + tab.offsetWidth + 12;
+    if (left < strip.scrollLeft) strip.scrollTo({ left, behavior: "smooth" });
+    else if (right > strip.scrollLeft + strip.clientWidth) {
+      strip.scrollTo({ left: right - strip.clientWidth, behavior: "smooth" });
+    }
+  }, [activePath, tabs.length]);
+
   return (
-    <div className="klide-etabs-strip chrome-enter" role="tablist" aria-label="Open editors" data-tauri-drag-region>
+    <div ref={stripRef} className="klide-etabs-strip chrome-enter" role="tablist" aria-label="Open editors" data-tauri-drag-region>
       <div className="klide-etabs-group">
         {tabs.map((t, i) => {
           const isActive = i === activeIdx;

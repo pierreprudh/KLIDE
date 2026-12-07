@@ -356,7 +356,7 @@ export function AnchoredWorkbench(props: Props) {
                   min={300}
                   max={620}
                 />
-                <div className="klide-anchored-editor-col" style={{ paddingTop: GUTTER }} data-tauri-drag-region>
+                <div className="klide-anchored-editor-col" style={{ paddingTop: ETAB_STRIP_H }} data-tauri-drag-region>
                   <ColumnSurface>{renderAi()}</ColumnSurface>
                 </div>
               </>
@@ -422,6 +422,11 @@ export function AnchoredWorkbench(props: Props) {
 
 /** Chrome between two panes — wide enough to read as a gap and to grab. */
 const GUTTER = 8;
+/** Where the editor pane's top edge sits: the tab strip's 44px less the 1px
+ *  it overlaps the pane by (.klide-etabs-strip). The AI pane starts on the
+ *  same line, so every pane shares one top edge and the AI header lines up
+ *  with the editor's first row rather than floating above it. */
+const ETAB_STRIP_H = 43;
 /** The Explorer and the AI pane run to the window's top, like the rail: the
  *  AI pane one gutter below it, the Explorer's header centred on the tab row
  *  (`.klide-etabs-strip`: 44px, its 34px group 4px off the bottom → centre at
