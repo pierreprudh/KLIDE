@@ -138,7 +138,20 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => fit());
     ro.observe(el);
-    return () => ro.disconnect();
+    // A folder's drawer eases open over ~600 ms, and the fit can only measure
+    // it at its final width once it gets there: re-fit when any drawer's
+    // slide ends. (Folds the strip opens on its own — switching to another
+    // project's conversation — have no click to hang this on.)
+    const onSlideEnd = (e: TransitionEvent) => {
+      if (e.propertyName !== "grid-template-columns") return;
+      if (!(e.target as Element).classList?.contains("klide-ws-drawer")) return;
+      fit();
+    };
+    el.addEventListener("transitionend", onSlideEnd);
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("transitionend", onSlideEnd);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 }
