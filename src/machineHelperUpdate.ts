@@ -3,7 +3,9 @@
 // or a project that remembers it, installs this revision's helper — the way an
 // editor's remote server follows the editor. Only an update: a machine with no
 // helper yet is set up in Settings › Machines, where setup asks for it. The
-// install itself refuses while a Run is live there (`ptyd install`).
+// install itself refuses while a Run is live there (`ptyd install`). A helper
+// that still runs (only built from older source) is used as it is when the
+// update can't happen — a branch build has no published helper.
 import { machineInstallHost, machineLabel, type Machine, type MachineStatus } from "./ipc/machines";
 import { recheckMachineStatus, lastKnownStatus } from "./machineStatus";
 import { dismissToast, pushToast } from "./toast";
@@ -13,9 +15,11 @@ const running = new Map<string, Promise<MachineStatus | null>>();
 /** Machines whose automatic update failed: asked again only on a pick. */
 const failed = new Set<string>();
 
-/** Reached, answered, and only its helper is behind this app. */
+/** Reached, answered, and its helper is behind this app: too old to run
+ *  (`outdated`), or running but built from older host source (`hostBehind`). */
 export function helperOutdated(status: MachineStatus | null | undefined): boolean {
-  return !!status && status.setup.connection === "connected" && status.setup.host === "outdated";
+  if (!status || status.setup.connection !== "connected") return false;
+  return status.setup.host === "outdated" || (status.setup.host === "ready" && !!status.setup.hostBehind);
 }
 
 /**

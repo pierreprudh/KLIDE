@@ -23,6 +23,19 @@ pub(crate) fn remote_host_identity_compatible(identity: &str) -> bool {
     fields[1].parse().is_ok_and(|protocol| remote_host_compatible(fields[0], protocol))
 }
 
+/// A compatible helper built from other host source than this app: it runs,
+/// but without what changed in the host since (a capability, a fix). Worth an
+/// update, never a reason to refuse it. An app that could not name its own
+/// source (no git at build time) never calls a helper behind.
+pub(crate) fn remote_host_identity_behind(identity: &str) -> bool {
+    host_source_behind(identity, env!("KLIDE_HOST_SOURCE"))
+}
+
+fn host_source_behind(identity: &str, ours: &str) -> bool {
+    ours != "unknown" && remote_host_identity_compatible(identity)
+        && identity.split_whitespace().nth(2).is_some_and(|theirs| theirs != ours)
+}
+
 /// Which binary a process is running, captured once at start: the executable's
 /// length and modification time. The package version alone does not change on
 /// a rebuild, so without this a daemon started before `cargo build` would keep
@@ -317,6 +330,17 @@ mod tests {
         for malformed in ["", version, "invalid identity", "0.7.1 3 source extra"] {
             assert!(!remote_host_identity_compatible(malformed));
         }
+    }
+
+    #[test]
+    fn a_compatible_helper_from_older_host_source_is_behind_not_refused() {
+        use super::{host_source_behind, PROTOCOL_VERSION};
+        let version = env!("CARGO_PKG_VERSION");
+        let identity = |source: &str| format!("{version} {PROTOCOL_VERSION} {source}");
+        assert!(host_source_behind(&identity("old"), "new"));
+        assert!(!host_source_behind(&identity("new"), "new"));
+        assert!(!host_source_behind(&identity("old"), "unknown"), "an app without its own source never asks");
+        assert!(!host_source_behind(&format!("0.0.0 {PROTOCOL_VERSION} old"), "new"), "incompatible is outdated, not behind");
     }
 
 

@@ -350,7 +350,11 @@ Each step is one PR and ends with something checkable on `klide-box`.
    project that remembers it) installs this revision's helper, then selects
    it once it answers ready (`src/machineHelperUpdate.ts`). A failed
    automatic update is said once and retried only on the next pick; a first
-   install still happens in Settings › Machines.
+   install still happens in Settings › Machines. "Behind" counts too: a
+   helper whose version and protocol match but whose host source differs
+   from the app's (`hostBehind`, `pty_wire::remote_host_identity_behind`)
+   still runs, so it is updated on the same pick and used as it is if no
+   helper is published for this build.
 5. **Launch, stream, stop, reattach — implemented.** Backend placement is
    persisted before dispatch and cannot fall back to local execution. The
    host owns its transcript and reuses one worktree per conversation. The Mac

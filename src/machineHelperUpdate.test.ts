@@ -36,6 +36,9 @@ describe("a machine's helper follows the app", () => {
     expect(helperOutdated(status("ready"))).toBe(false);
     expect(helperOutdated(status("outdated", "offline"))).toBe(false);
     expect(helperOutdated(null)).toBe(false);
+    const behind = status("ready");
+    behind.setup.hostBehind = true;
+    expect(helperOutdated(behind)).toBe(true);
   });
 
   it("installs once for concurrent asks and answers with the fresh status", async () => {
