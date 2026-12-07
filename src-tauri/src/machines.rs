@@ -336,6 +336,9 @@ pub struct MachineStatus {
 pub struct SetupFacts {
     pub connection: String,
     pub host: String,
+    /// The helper runs but was built from older host source than this app:
+    /// the app updates it when a conversation goes there.
+    pub host_behind: bool,
     pub claude: String,
     /// Providers whose API key is on the machine (`api-status`).
     pub api_keys: Vec<String>,
@@ -437,7 +440,7 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         facts: Vec::new(),
         target: None,
         checkout: checkout.clone(),
-        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
+        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
     };
     // Re-validate at the point of use: the store is plain JSON, and a host
     // starting with `-` would be read as an ssh option (e.g. ProxyCommand).
@@ -500,6 +503,7 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
     let api_host = got("hostApi").is_some_and(|value| value.split_whitespace().any(|v| v == crate::machine_inference::API_CAPABILITY));
     let vibe_host = got("hostApi").is_some_and(|value| value.split_whitespace().any(|v| v == crate::machine_inference::VIBE_CAPABILITY));
     status.setup.host = match got("host") { Some(version) if crate::pty_wire::remote_host_identity_compatible(version) && (status.setup.api_keys.is_empty() || api_host) && (got("vibe").is_none() || vibe_host) => "ready", Some(_) => "outdated", None => "missing" }.into();
+    status.setup.host_behind = status.setup.host == "ready" && got("host").is_some_and(crate::pty_wire::remote_host_identity_behind);
     status.setup.agents = [("claude-code", "claude", got("login") == Some("true")), ("codex", "codex", got("codexLogin") == Some("true")), ("opencode", "opencode", got("opencodeLogin") == Some("true")), ("vibe", "vibe", got("vibeLogin") == Some("true"))]
         .into_iter().map(|(id, key, signed_in)| AgentFact { id: id.into(), version: got(key).map(String::from), signed_in: got(key).is_some() && signed_in, state: None }).collect();
     if let Some(agents) = got("agentStatus").and_then(crate::machine_credentials::parse_inventory) {
@@ -514,7 +518,7 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
     }
     if checkout.is_some() { status.setup.project = if got("checkout") == Some("yes") { "ready" } else { "missing" }.into(); }
     match got("host") {
-        Some(_version) if status.setup.host == "ready" => status.facts.push(fact("Run host", "Installed · compatible with this app", "ok", None)),
+        Some(_version) if status.setup.host == "ready" => status.facts.push(fact("Run host", if status.setup.host_behind { "Installed · an update is ready" } else { "Installed · compatible with this app" }, "ok", None)),
         Some(version) => {
             problems.push("Run host needs updating in Settings → Machines");
             status.facts.push(fact("Run host", format!("{version} · update required"), "warn", None));

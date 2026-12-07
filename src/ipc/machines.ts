@@ -60,6 +60,8 @@ export type MachineStatus = {
   setup: {
     connection: "connected" | "offline" | "needsTrust" | "needsAuthentication" | "unsupported";
     host: "ready" | "outdated" | "missing" | "unknown";
+    /** Runs, but built from older host source than this app (Rust `remote_host_identity_behind`). */
+    hostBehind?: boolean;
     claude: "ready" | "needsLogin" | "missing" | "unknown";
     /** Providers whose API key is authorized on the machine. */
     apiKeys?: string[];

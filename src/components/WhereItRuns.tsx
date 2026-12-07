@@ -219,12 +219,15 @@ export function useWhereItRuns({
       const target = machines.find((m) => m.id === value);
       if (!target) return;
       const blocked = blockedReason(target);
-      if (blocked && helperOutdated(lastKnownStatus(machineStatusCheck(target.id, workspaceRoot)))) {
-        // Only the helper is behind: update it and go there, unless the
-        // stage moved on while it installed.
+      if (helperOutdated(lastKnownStatus(machineStatusCheck(target.id, workspaceRoot)))) {
+        // The helper is behind: update it and go there, unless the stage
+        // moved on while it installed. One that still runs is used as it is
+        // if the update fails.
         const before = startStageMachine();
+        const usable = !blocked;
         void updateMachineHelper(target, workspaceRoot, { retry: true, onOpenSettings: onOpenMachineSettings }).then((status) => {
-          if (!status || startStageMachine() !== before) return;
+          if (startStageMachine() !== before) return;
+          if (!status) { if (usable) choose(target); return; }
           if (status.ready) choose(target);
           else pushToast(`${machineLabel(target)}: ${status.caption}`, { tone: "warn", duration: 8000, action: { label: "Set up machine", run: onOpenMachineSettings } });
         });
