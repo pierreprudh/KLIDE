@@ -97,7 +97,7 @@ const RUN_SNAP = 76;
  * logo and the strip scrolls. Re-fits on every render (content changed) and
  * whenever the strip is resized.
  */
-function useFitStrip(ref: React.RefObject<HTMLDivElement | null>) {
+function useFitStrip(ref: React.RefObject<HTMLElement | null>) {
   const fit = () => {
     const el = ref.current;
     if (!el) return;
@@ -156,6 +156,46 @@ export function groupConversations(
   return newest.filter((c) => ids.has(c.id));
 }
 
+/** Arrow keys move along the strip like a toolbar (Tab still visits each). */
+export function moveKey(key: string): "prev" | "next" | "first" | "last" | null {
+  if (key === "ArrowLeft") return "prev";
+  if (key === "ArrowRight") return "next";
+  if (key === "Home") return "first";
+  if (key === "End") return "last";
+  return null;
+}
+
+/** Where a move lands among `count` buttons, from `at` (-1 = none focused).
+ *  Wraps at either end, like a toolbar. */
+export function stepIndex(at: number, count: number, move: "prev" | "next" | "first" | "last"): number {
+  if (count === 0) return -1;
+  if (move === "first") return 0;
+  if (move === "last") return count - 1;
+  if (at < 0) return move === "next" ? 0 : count - 1;
+  return (at + (move === "next" ? 1 : -1) + count) % count;
+}
+
+/** The strip's reachable buttons, in order — not those in a folded drawer. */
+function stripButtons(strip: HTMLElement): HTMLButtonElement[] {
+  return [...strip.querySelectorAll<HTMLButtonElement>("button")].filter(
+    (b) => !b.closest("[inert]") && !b.disabled,
+  );
+}
+
+/** What a screen reader hears after a conversation's title and agent. */
+export function runStatus(s: { current: boolean; split: boolean; needsYou: boolean; running: boolean }): string[] {
+  const out: string[] = [];
+  if (s.current) out.push("open");
+  else if (s.split) out.push("open beside");
+  if (s.needsYou) out.push("needs you");
+  else if (s.running) out.push("working");
+  return out;
+}
+
+export function waitingPhrase(n: number): string {
+  return n === 1 ? "1 conversation needs you" : `${n} conversations need you`;
+}
+
 export function WorkspaceStrip({
   projects,
   activeRoot,
@@ -169,7 +209,7 @@ export function WorkspaceStrip({
   const convos = useStoredConversations();
   const needsYou = useNeedsYouIds();
   const running = useRunningIds();
-  const stripRef = useRef<HTMLDivElement>(null);
+  const stripRef = useRef<HTMLElement>(null);
   useFitStrip(stripRef);
   const [pinnedFold, setPinnedFold] = useState<Record<string, boolean>>({});
   /** Groups mid-fold: their drawer clips while it slides, then lets the
@@ -190,7 +230,22 @@ export function WorkspaceStrip({
   const active = normalizeProjectPath(activeRoot);
 
   return (
-    <div ref={stripRef} className="klide-ws-strip" role="tablist" aria-label="Open projects" data-tauri-drag-region>
+    <nav
+      ref={stripRef}
+      className="klide-ws-strip"
+      aria-label="Open projects"
+      data-tauri-drag-region
+      onKeyDown={(e) => {
+        const target = moveKey(e.key);
+        if (!target || !stripRef.current) return;
+        const buttons = stripButtons(stripRef.current);
+        const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        const next = buttons[stepIndex(at, buttons.length, target)];
+        if (!next) return;
+        e.preventDefault();
+        next.focus();
+      }}
+    >
       {projects.map((rawRoot) => {
         const root = normalizeProjectPath(rawRoot) ?? rawRoot;
         const list = byProject.get(root) ?? [];
@@ -202,9 +257,12 @@ export function WorkspaceStrip({
           (id) => shownIds.has(id) || needsYou.has(id) || running.has(id),
         );
         const name = basename(root);
+        const drawerId = transitionName("ws-drawer", root);
         return (
           <div
             key={root}
+            role="group"
+            aria-label={name}
             className="klide-ws-group"
             data-folded={folded || undefined}
             style={{ ...vt(transitionName("ws-group", root)), viewTransitionClass: "klide-ws-group" } as CSSProperties}
@@ -213,6 +271,7 @@ export function WorkspaceStrip({
               type="button"
               className="klide-ws-folder"
               aria-expanded={!folded}
+              aria-controls={drawerId}
               title={folded ? `Show ${name}'s conversations` : `Fold ${name}`}
               onClick={() => {
                 // Not a view transition: the drawer below slides open in the
@@ -225,19 +284,24 @@ export function WorkspaceStrip({
               {folded ? <FolderIcon size={16} /> : <FolderOpenIcon size={16} />}
               <span className="klide-ws-folder-name">{name}</span>
               {folded && waiting.length > 0 && (
-                <span className="klide-ws-waiting" aria-label={`${waiting.length} waiting on you`}>
-                  {waiting.map((c) => (
-                    <span key={c.id} className="klide-ws-waiting-mark" title={`${c.title || "A conversation"} needs you`}>
-                      <Mark convo={c} size={14} />
-                    </span>
-                  ))}
-                </span>
+                <>
+                  <span className="klide-ws-waiting" aria-hidden>
+                    {waiting.map((c) => (
+                      <span key={c.id} className="klide-ws-waiting-mark" title={`${c.title || "A conversation"} needs you`}>
+                        <Mark convo={c} size={14} />
+                      </span>
+                    ))}
+                  </span>
+                  <span className="visual-sr-only">, {waitingPhrase(waiting.length)}</span>
+                </>
               )}
             </button>
 
             {/* The drawer: always rendered, its width eased between 0 and its
-                content by a grid track, so opening reads as one slide. */}
+                content by a grid track, so opening reads as one slide. Folded,
+                it is inert — out of the tab order and the accessibility tree. */}
             <div
+              id={drawerId}
               className="klide-ws-drawer"
               data-open={!folded || undefined}
               data-sliding={sliding[root] || undefined}
@@ -250,22 +314,37 @@ export function WorkspaceStrip({
               <div className="klide-ws-drawer-inner">
                 {visible.map((c, i) => {
                   const current = c.id === primaryId;
+                  const split = !current && c.id === splitId;
                   const title = c.title || "Untitled conversation";
                   const label = conversationMark(c.model, c.provider)?.label;
+                  const status = runStatus({ current, split, needsYou: needsYou.has(c.id), running: running.has(c.id) });
                   return (
                     <button
                       key={c.id}
                       type="button"
-                      role="tab"
-                      aria-selected={shownIds.has(c.id)}
+                      aria-current={current ? "page" : undefined}
                       className={current ? "klide-ws-run klide-ws-current" : "klide-ws-run"}
-                      data-raised={(!current && shownIds.has(c.id)) || undefined}
-                      title={label ? `${title} — ${label}${needsYou.has(c.id) ? " · needs you" : ""}` : title}
+                      data-raised={split || undefined}
+                      title={[title, label, ...status].filter(Boolean).join(" · ") + (current ? "" : " — ⌘-click to open beside")}
                       style={{ ...vt(current ? "ws-current" : transitionName("ws-run", c.id)), "--i": i } as CSSProperties}
                       onClick={(e) => morph(() => onOpenConversation(c, e.metaKey))}
+                      onKeyDown={(e) => {
+                        // ⌘↩ is the keyboard's ⌘-click: open beside.
+                        if (e.key === "Enter" && e.metaKey) {
+                          e.preventDefault();
+                          morph(() => onOpenConversation(c, true));
+                        }
+                      }}
                     >
-                      <Mark convo={c} />
+                      <span className="klide-ws-run-mark" aria-hidden>
+                        <Mark convo={c} />
+                      </span>
                       <span className="klide-ws-run-title">{title}</span>
+                      {(label || status.length > 0) && (
+                        <span className="visual-sr-only">
+                          {[label, ...status].filter(Boolean).map((part) => `, ${part}`).join("")}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -290,7 +369,9 @@ export function WorkspaceStrip({
               title={`Close ${name}`}
               onClick={() => morph(() => onCloseProject(rawRoot))}
             >
-              <CloseIcon size={9} />
+              <span className="klide-ws-close-badge" aria-hidden>
+                <CloseIcon size={9} />
+              </span>
             </button>
           </div>
         );
@@ -304,6 +385,6 @@ export function WorkspaceStrip({
       >
         <NewTaskIcon size={15} />
       </button>
-    </div>
+    </nav>
   );
 }

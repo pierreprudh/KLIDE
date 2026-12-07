@@ -6307,7 +6307,9 @@ input.klide-rail-search:focus-visible {
   overflow: hidden;
   border-radius: 50%;
   background: var(--accent-soft);
-  color: var(--accent);
+  /* Initials at 10px need 4.5:1; the accent alone reads ~3.8:1 on its own
+     soft fill, so it is deepened toward the text colour. */
+  color: color-mix(in srgb, var(--accent) 55%, var(--fg-strong));
   font-size: 10px;
   letter-spacing: 0.01em;
 }
@@ -6341,7 +6343,8 @@ input.klide-rail-search:focus-visible {
 
 .klide-rail-profile-host {
   overflow: hidden;
-  color: var(--fg-dim);
+  /* Small text: --fg-dim is ~2.5:1 here, below the 4.5:1 text minimum. */
+  color: var(--fg-subtle);
   font-size: 10.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -11350,7 +11353,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   display: flex;
   align-items: flex-end;
   gap: 12px;
-  padding: 0 2px;
+  /* Room for a keyboard focus ring on the first and last buttons — the
+     strip scrolls, so anything outside its box is clipped. */
+  padding: 0 4px;
   margin-bottom: -1px;
   overflow-x: auto;
   overflow-y: hidden;
@@ -11517,23 +11522,40 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 
 .klide-ws-close {
+  /* A 24px target (WCAG 2.5.8) around a 16px badge. Until the group is
+     hovered or focused it takes no pointer, so the invisible badge never
+     sits over the "+" beneath it. */
   position: absolute;
-  top: -5px;
-  right: -5px;
+  top: -9px;
+  right: -9px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 12px;
+  color: var(--fg-subtle);
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+.klide-ws-close-badge {
   width: 16px;
   height: 16px;
   display: grid;
   place-items: center;
   border-radius: 8px;
-  color: var(--fg-subtle);
   background: var(--bg-elevated);
   box-shadow: var(--panel-shadow), 0 0 0 0.5px var(--panel-border);
-  opacity: 0;
-  transition: opacity var(--motion-fast) var(--ease-out);
 }
+/* Shown for the pointer over its group, or when the keyboard lands on the
+   button itself — not merely while focus is somewhere in the group, where it
+   would sit over that group's "+". */
 .klide-ws-group:hover .klide-ws-close,
 .klide-ws-close:focus-visible {
   opacity: 1;
+  pointer-events: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -11689,4 +11711,55 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-focus-shell[data-style="workspace"] [data-transcript-scroller]:not([data-delegate]) {
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
   mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
+}
+
+/* ── Workspace strip · accessibility ───────────────────────────────────── */
+
+.klide-ws-run-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+/* Icon-only buttons need 3:1 against the grey (WCAG 1.4.11); --fg-dim is
+   about 2.6:1 there, so the strip's "+" buttons take --fg-subtle. */
+.klide-ws-icon {
+  color: var(--fg-subtle);
+}
+
+
+/* The current tab runs into the card; its ring sits inside so it isn't cut
+   off where the tab meets the card. */
+.klide-ws-run.klide-ws-current:focus-visible {
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .klide-ws-group,
+  .klide-ws-close {
+    transition: none;
+  }
+}
+
+/* Forced colours (Increase Contrast / high-contrast modes): the greys that
+   mark a folder and the current tab vanish, so draw them as borders. */
+@media (forced-colors: active) {
+  .klide-ws-group {
+    border: 1px solid CanvasText;
+  }
+  .klide-ws-run.klide-ws-current {
+    border: 1px solid Highlight;
+  }
+  .klide-ws-run[data-raised] {
+    border: 1px dashed Highlight;
+  }
+}
+
+/* The view menu's items take focus (so a screen reader reads them); the
+   hovered fill is too faint to be the only keyboard sign, so ring it. */
+.klide-view-menu-item:focus {
+  outline: none;
+}
+.klide-view-menu-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }

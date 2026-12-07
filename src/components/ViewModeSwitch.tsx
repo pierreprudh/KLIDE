@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Z } from "../zLayers";
 import { CheckIcon } from "../icons";
@@ -37,6 +37,26 @@ export function ViewModeSwitch({ value, options, onChange }: Props) {
   const pressAt = useRef<number | null>(null);
   const holdTimer = useRef<number | null>(null);
   const current = options.find((o) => o.id === value) ?? options[0];
+  const uid = useId();
+  const hintId = `${uid}-hint`;
+  /** What the live region last said — a view change is announced, since the
+   *  button keeps focus and only its label changes. Empty on mount. */
+  const [announcement, setAnnouncement] = useState("");
+  const lastValue = useRef(value);
+  useEffect(() => {
+    if (lastValue.current === value) return;
+    lastValue.current = value;
+    setAnnouncement(`${current.label} view`);
+  }, [value, current.label]);
+  useEffect(() => () => {
+    if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
+  }, []);
+  // Focus follows the highlighted item, so a screen reader reads it and
+  // arrow keys act on what is announced.
+  useEffect(() => {
+    if (!open || !hot) return;
+    menuRef.current?.querySelector<HTMLElement>(`[data-view-mode="${hot}"]`)?.focus({ preventScroll: true });
+  }, [open, hot]);
 
   function show() {
     const rect = buttonRef.current?.getBoundingClientRect();
@@ -47,6 +67,8 @@ export function ViewModeSwitch({ value, options, onChange }: Props) {
   }
 
   function close() {
+    // Focus was in the menu: hand it back to the button, never to <body>.
+    if (menuRef.current?.contains(document.activeElement)) buttonRef.current?.focus({ preventScroll: true });
     setOpen(false);
     setHot(null);
     pressAt.current = null;
@@ -99,9 +121,15 @@ export function ViewModeSwitch({ value, options, onChange }: Props) {
         const i = options.findIndex((o) => o.id === hot);
         const step = e.key === "ArrowDown" ? 1 : -1;
         setHot(options[(i + step + options.length) % options.length].id);
+      } else if (e.key === "Home" || e.key === "End") {
+        e.preventDefault();
+        setHot(options[e.key === "Home" ? 0 : options.length - 1].id);
       } else if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         if (hot) pick(hot);
+      } else if (e.key === "Tab") {
+        // A menu is not a place in the tab order: Tab leaves it closed.
+        close();
       }
     };
     document.addEventListener("pointermove", move);
@@ -130,6 +158,7 @@ export function ViewModeSwitch({ value, options, onChange }: Props) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`View: ${current.label}`}
+        aria-describedby={hintId}
         title={open ? undefined : `${current.label} — click for the next view, hold to choose`}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
@@ -158,12 +187,21 @@ export function ViewModeSwitch({ value, options, onChange }: Props) {
             next();
           } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
+            // The menu's own document listener mounts during this event; keep
+            // the same keypress from reaching it and moving past the current view.
+            e.stopPropagation();
             show();
           }
         }}
       >
         {current.icon}
       </button>
+      <span id={hintId} className="visual-sr-only">
+        Press Enter for the next view, or Down Arrow to choose one.
+      </span>
+      <span className="visual-sr-only" role="status" aria-live="polite">
+        {announcement}
+      </span>
       {open && pos &&
         createPortal(
           <div
@@ -177,6 +215,7 @@ export function ViewModeSwitch({ value, options, onChange }: Props) {
               <div
                 key={o.id}
                 role="menuitemradio"
+                tabIndex={-1}
                 aria-checked={o.id === value}
                 data-view-mode={o.id}
                 data-hot={o.id === hot || undefined}

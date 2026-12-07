@@ -3552,6 +3552,25 @@ function App() {
     return () => window.removeEventListener("command-palette-close" as any, onPaletteClose);
   }, []);
 
+  /** Workspace is a presentation of Focus, not a surface of its own. */
+  const workspaceStyle = focusBase && focusStyle === "workspace";
+
+  /** The foot's one view switch — Focus, Workspace or Free — as one morph:
+   *  the sidebar gives up its project card, the strip drops in across the top
+   *  and the canvas becomes a card, or the other way round. */
+  /*  Defined above Welcome's early return so the palette can reach it. */
+  function switchViewMode(mode: ViewMode) {
+    morph(() => {
+      if (mode === "free") {
+        clearFocusConvoNavigation();
+        enterWorkbench("free");
+        return;
+      }
+      setFocusStyle(mode);
+      if (!focusBase) enterFocusHome();
+    });
+  }
+
   const paletteCommands = [
     { id: "save", label: "File: Save", shortcut: "⌘S", action: () => { saveActive(); setPaletteOpen(false); } },
     { id: "open-folder", label: "File: Open Folder…", shortcut: "⌘O", action: () => { openFolderDialog(); setPaletteOpen(false); } },
@@ -3559,6 +3578,12 @@ function App() {
     { id: "close-tab", label: "View: Close Tab", shortcut: "⌘W", action: () => { if (activeIdx >= 0) closeTab(activeIdx); setPaletteOpen(false); } },
     { id: "next-tab", label: "View: Next Tab", shortcut: "⌘Tab", action: () => { if (tabs.length > 1) setActiveIdx((i) => (i + 1) % tabs.length); setPaletteOpen(false); } },
     { id: "prev-tab", label: "View: Previous Tab", shortcut: "⌘⇧Tab", action: () => { if (tabs.length > 1) setActiveIdx((i) => (i - 1 + tabs.length) % tabs.length); setPaletteOpen(false); } },
+    // The view switch's three choices, so they are reachable by name too.
+    ...VIEW_MODES.map((m) => ({
+      id: `view-mode-${m.id}`,
+      label: `View: ${m.label}`,
+      action: () => { setPaletteOpen(false); switchViewMode(m.id); },
+    })),
     { id: "toggle-sidebar", label: "View: Toggle Sidebar", shortcut: "⌘B", action: () => { setSetting(SETTINGS.railCollapsed, !getSetting(SETTINGS.railCollapsed)); setPaletteOpen(false); } },
     { id: "find", label: "Edit: Find in Files", shortcut: "⌘⇧F", action: () => { setSearchVisible((v) => !v); setPaletteOpen(false); } },
     { id: "terminal-toggle", label: "Terminal: Toggle", shortcut: "⌘`", action: () => { setTerminalVisible((v) => !v); setPaletteOpen(false); } },
@@ -3628,24 +3653,6 @@ function App() {
         <ToastHost />
       </div>
     );
-  }
-
-  /** Workspace is a presentation of Focus, not a surface of its own. */
-  const workspaceStyle = focusBase && focusStyle === "workspace";
-
-  /** The foot's one view switch — Focus, Workspace or Free — as one morph:
-   *  the sidebar gives up its project card, the strip drops in across the top
-   *  and the canvas becomes a card, or the other way round. */
-  function switchViewMode(mode: ViewMode) {
-    morph(() => {
-      if (mode === "free") {
-        clearFocusConvoNavigation();
-        enterWorkbench("free");
-        return;
-      }
-      setFocusStyle(mode);
-      if (!focusBase) enterFocusHome();
-    });
   }
 
   const focusPrimaryConvoId = focusChatActive
