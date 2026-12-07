@@ -79,7 +79,7 @@ import type { Conversation } from "./ai/types";
 import type { ProviderId } from "../agent/types";
 import { providerName } from "../agent/providers";
 import { DotGridLoader, KlideMark, ProviderLogo } from "./ai/icons";
-import { conversationMark, makerMark, modelIdentity } from "../modelIdentity";
+import { conversationMark, makerMark, modelIdentity, type ConversationMark } from "../modelIdentity";
 import { setConversationDrag } from "../conversationDrag";
 import { useIsConversationRunning } from "../runningConversations";
 import { useHasLiveWorker } from "../workerStatus";
@@ -605,6 +605,17 @@ function FolderCard({
    while you were away is an accent point where the age goes. A row waiting on
    you is bold and takes a second line saying what it waits on. */
 
+export function railConversationMark(
+  convo: Pick<Conversation, "model" | "provider">,
+  markBy: "agent" | "model" = "agent",
+  size = 15,
+): ConversationMark | null {
+  const maker = markBy === "model" ? makerMark(convo.model, convo.provider, size) : null;
+  if (!maker) return conversationMark(convo.model, convo.provider, size);
+  const name = modelIdentity(convo.model)?.name ?? convo.model ?? undefined;
+  return { node: maker, label: name && name !== "default" ? name : "Default model" };
+}
+
 function ConvoRow({
   convo,
   onOpen,
@@ -651,13 +662,7 @@ function ConvoRow({
 }) {
   // What ran this thread: the CLI if a delegate ran it, else the model's
   // maker, else the provider that hosted it — its first run's, always.
-  const mark = markBy === "model"
-    ? (() => {
-        const node = makerMark(convo.model, convo.provider, 15);
-        const name = modelIdentity(convo.model)?.name ?? convo.model ?? undefined;
-        return node ? { node, label: name && name !== "default" ? name : "Default model" } : null;
-      })()
-    : conversationMark(convo.model, convo.provider, 15);
+  const mark = railConversationMark(convo, markBy);
   // A background worker it dispatched counts: the conversation is still
   // getting work done, and may be waiting on you (src/workerStatus.ts).
   const hasLiveWorker = useHasLiveWorker(convo.id);

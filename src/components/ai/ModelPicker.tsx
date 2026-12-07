@@ -1,5 +1,5 @@
-import { ChevronIcon } from "../../icons";
-import { ModelPickerHeader, MODEL_FILTER_STYLE, StarIcon } from "./ModelPickerChrome";
+import { ChevronIcon, SearchIcon } from "../../icons";
+import { StarIcon } from "./ModelPickerChrome";
 import { isDelegateId } from "../../delegates";
 import { HarnessModelPicker } from "./HarnessModelPicker";
 // Premium model selector — replaces the cramped native <select> in the AI
@@ -33,7 +33,8 @@ import { useCustomProviders } from "../../hooks/useCustomProviders";
 /** Compact context-window label: 1_048_576 → "1M", 128_000 → "128k". */
 function formatCtx(n: number): string {
   if (n >= 1_000_000) {
-    const m = n / 1_000_000;
+    // 1_048_576 is a "1M" window, not "1.0M": one decimal only when it says something.
+    const m = Math.round(n / 100_000) / 10;
     return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
   }
   if (n >= 1_000) return `${Math.round(n / 1000)}k`;
@@ -47,6 +48,16 @@ function trimPrice(n: number): string {
 
 /** The menu's tallest form — the room a side needs before it's chosen. */
 const MENU_MAX_HEIGHT = 360;
+/** A catalog with prices (OpenRouter) gets a wider menu with aligned columns. */
+const MENU_WIDTH = 300;
+const MENU_WIDTH_WITH_COLUMNS = 420;
+/** Mark · name · context · price · star. Without metadata: mark · name · star. */
+const COLUMNS_WITH_META = "20px minmax(0, 1fr) 46px 96px 22px";
+const COLUMNS_PLAIN = "20px minmax(0, 1fr) 22px";
+/** Picked rows are a grey lift, never the accent (Design.md). Mixed with
+ *  `transparent` like --menu-row-* so the frost behind stays visible. */
+const ROW_ACTIVE = "color-mix(in srgb, var(--fg-strong) 10%, transparent)";
+const ROW_HOVER = "color-mix(in srgb, var(--fg-strong) 5%, transparent)";
 
 type Props = {
   /** Pick directly from this provider's catalog, as worker dispatch does. */
@@ -96,13 +107,6 @@ export function modelLabel(name: string): string {
   return slash >= 0 ? name.slice(slash + 1) : name;
 }
 
-// Local runtimes "install" models on disk; hosted catalogs merely "offer"
-// them. Pick the verb so a 339-model OpenRouter list doesn't claim 339 are
-// "installed" on the user's machine. The registry row's group decides.
-function modelsVerb(id: ProviderId): string {
-  return providerGroup(id) === "local" ? "installed" : "available";
-}
-
 export function ModelPicker(props: Props) {
   return isDelegateId(props.provider) && !props.catalogOnly ? <HarnessModelPicker key={props.provider} {...props} harness={props.provider} /> : <StandardModelPicker {...props} />;
 }
@@ -137,7 +141,9 @@ function StandardModelPicker({
    *  is portalled to <body> so it can escape the AI panel's
    *  `overflow: hidden` + `transform: translateZ(0)` (which together trap
    *  any `position: absolute` / `position: fixed` child of the panel). */
-  const [menuPos, setMenuPos] = useState<{ bottom?: number; top?: number; left: number; width: number } | null>(null);
+  // `anchorRight` is the trigger's right edge: the width (and so the left edge)
+  // is decided at render, because prices can arrive after the menu opens.
+  const [menuPos, setMenuPos] = useState<{ bottom?: number; top?: number; anchorRight: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
@@ -199,6 +205,19 @@ function StandardModelPicker({
   const sectioned = !filter.trim() && favCount > 0 && favCount < filtered.length;
 
   const installedSet = useMemo(() => new Set(availableModels), [availableModels]);
+  // Columns only when the catalog has numbers to put in them.
+  const hasColumns = useMemo(
+    () => allOptions.some((m) => modelMeta[m]?.contextLength || modelMeta[m]?.inputPerMillion != null),
+    [allOptions, modelMeta],
+  );
+  const columns = hasColumns ? COLUMNS_WITH_META : COLUMNS_PLAIN;
+  // Right-aligned to the trigger, clamped inside the viewport on both sides.
+  // Only measured while open: a closed picker also renders server-side in tests.
+  const viewportWidth = menuPos ? window.innerWidth : Infinity;
+  const menuWidth = Math.min(hasColumns ? MENU_WIDTH_WITH_COLUMNS : MENU_WIDTH, viewportWidth - 16);
+  const menuLeft = menuPos
+    ? Math.round(Math.max(8, Math.min(menuPos.anchorRight - menuWidth, viewportWidth - menuWidth - 8)))
+    : 0;
 
   // Open: measure the trigger and store viewport coordinates for the
   // portalled dropdown. Clamp the left edge so the menu never escapes the
@@ -207,10 +226,7 @@ function StandardModelPicker({
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
-    const width = 300;
     const gap = 8;
-    const idealLeft = rect.right - width; // right-align to the trigger
-    const left = Math.max(8, Math.min(idealLeft, window.innerWidth - width - 8));
     // `direction` is a preference, not a promise: a trigger near the top of
     // the window (the Settings advisor row) has no room above it, and a menu
     // drawn past the viewport edge isn't just clipped — focusing its filter
@@ -224,8 +240,8 @@ function StandardModelPicker({
       direction === "down" ? fits(roomBelow) || roomBelow >= roomAbove : !fits(roomAbove) && roomBelow > roomAbove;
     setMenuPos(
       openDown
-        ? { top: Math.round(rect.bottom + gap), left: Math.round(left), width }
-        : { bottom: Math.round(window.innerHeight - rect.top + gap), left: Math.round(left), width },
+        ? { top: Math.round(rect.bottom + gap), anchorRight: rect.right }
+        : { bottom: Math.round(window.innerHeight - rect.top + gap), anchorRight: rect.right },
     );
     setOpen(true);
   }
@@ -444,8 +460,8 @@ function StandardModelPicker({
             position: "fixed",
             bottom: menuPos.bottom,
             top: menuPos.top,
-            left: menuPos.left,
-            width: menuPos.width,
+            left: menuLeft,
+            width: menuWidth,
             maxHeight: MENU_MAX_HEIGHT,
             display: "flex",
             flexDirection: "column",
@@ -456,59 +472,75 @@ function StandardModelPicker({
             zIndex: Z.popover,
           }}
         >
-          {/* Provider header — the logo lives here, the model count
-              under it, so the menu has a clear "this is what we're
-              listing" frame. */}
-          <ModelPickerHeader icon={<ProviderLogo id={provider} size={15} />} title={providerName(provider)}
-            caption={availableModels.length > 0 ? `${availableModels.length} ${availableModels.length === 1 ? "model" : "models"} ${modelsVerb(provider)}` : "No models detected"} />
-          {/* Filter input — keeps the menu useful when Ollama lists run
-              long. Quiet background, single accent border on focus. */}
-          <div
-            style={{
-              flexShrink: 0,
-              padding: "6px 8px",
-              borderBottom: "1px solid var(--panel-border)",
-            }}
-          >
-            <input
-              ref={filterRef}
-              type="text"
-              value={filter}
-              onChange={(e) => {
-                setFilter(e.target.value);
-                setFocusIdx(0);
+          {/* One quiet top: the provider and its count on a line, then a
+              soft search field. No boxed logo, no dividers — the list starts
+              right under it. */}
+          <div style={{ flexShrink: 0, display: "flex", flexDirection: "column", gap: 8, padding: "12px 10px 6px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 4px" }}>
+              <ProviderLogo id={provider} size={14} />
+              <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 600, color: "var(--fg-strong)" }}>
+                {providerName(provider)}
+              </span>
+              <span style={{ fontSize: 11, color: "var(--fg-subtle)", fontVariantNumeric: "tabular-nums" }}>
+                {availableModels.length > 0
+                  ? `${availableModels.length} ${availableModels.length === 1 ? "model" : "models"}${providerGroup(provider) === "local" ? " installed" : ""}`
+                  : "No models detected"}
+              </span>
+            </div>
+            <label
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
+                height: 32,
+                padding: "0 10px",
+                borderRadius: 12,
+                background: "color-mix(in srgb, var(--fg-strong) 5%, transparent)",
+                color: "var(--fg-subtle)",
+                cursor: "text",
               }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && filtered[focusIdx]) {
-                  e.preventDefault();
-                  onChange(filtered[focusIdx]);
-                  closeMenu();
-                  triggerRef.current?.focus();
-                }
-              }}
-              placeholder="Filter models…"
-              aria-label="Filter models"
-              style={MODEL_FILTER_STYLE}
-              onFocus={(e) => {
-                e.currentTarget.style.borderColor =
-                  "color-mix(in srgb, var(--accent) 50%, var(--border))";
-                e.currentTarget.style.background = "var(--bg-elevated)";
-              }}
-              onBlur={(e) => {
-                e.currentTarget.style.borderColor = "var(--border)";
-                e.currentTarget.style.background = "var(--bg)";
-              }}
-            />
+            >
+              <SearchIcon size={14} />
+              <input
+                ref={filterRef}
+                type="text"
+                value={filter}
+                onChange={(e) => {
+                  setFilter(e.target.value);
+                  setFocusIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && filtered[focusIdx]) {
+                    e.preventDefault();
+                    onChange(filtered[focusIdx]);
+                    closeMenu();
+                    triggerRef.current?.focus();
+                  }
+                }}
+                placeholder="Search models"
+                aria-label="Filter models"
+                className="klide-bare-filter"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  height: "100%",
+                  padding: 0,
+                  border: "none",
+                  outline: "none",
+                  boxShadow: "none",
+                  background: "transparent",
+                  color: "var(--fg-strong)",
+                  font: "inherit",
+                  fontSize: 12,
+                }}
+              />
+            </label>
           </div>
-          {/* Model list — two-line rows for clarity. Row states come from the
-              glass card's --menu-row-* properties (translucent, so they don't
-              punch through the frost); the keyboard cursor parks on the focused
-              row regardless of hover. */}
           {/* minHeight: 0 lets this flex child shrink to the menu's
               maxHeight — without it, min-height:auto keeps the list at
               content height and the menu's overflow:hidden clips it,
               so the list never gets to scroll. */}
-          <div ref={listRef} style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 4 }}>
+          <div ref={listRef} className="menu-scroll" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "2px 6px 6px" }}>
             {filtered.length === 0 ? (
               <div
                 style={{
@@ -537,22 +569,24 @@ function StandardModelPicker({
                 const noTools = rowMeta?.supportsTools === false;
                 const priceStr =
                   rowMeta?.inputPerMillion != null && rowMeta?.outputPerMillion != null
-                    ? `$${trimPrice(rowMeta.inputPerMillion)}/$${trimPrice(rowMeta.outputPerMillion)}`
+                    ? `$${trimPrice(rowMeta.inputPerMillion)} · $${trimPrice(rowMeta.outputPerMillion)}`
                     : null;
                 // The vendor-prefixed id is worth showing when the label strips
                 // it ("anthropic/claude-…" → "claude-…"); the metadata cluster
                 // (ctx · price, Chat flag) always rides the right under the star.
                 const showId = m !== modelLabel(m);
-                const showMeta = !!(ctx || priceStr || noTools);
                 return (
                   <Fragment key={m}>
-                    {sectioned && idx === 0 && <SectionLabel>Favorites</SectionLabel>}
-                    {sectioned && idx === favCount && <SectionLabel>All models</SectionLabel>}
+                    {idx === 0 && (sectioned || hasColumns) && (
+                      <ListHeading columns={columns} withColumns={hasColumns}>{sectioned ? "Favorites" : ""}</ListHeading>
+                    )}
+                    {sectioned && idx === favCount && <ListHeading columns={columns}>All models</ListHeading>}
                   <button
                     type="button"
                     role="option"
                     aria-selected={active}
                     data-idx={idx}
+                    title={showId ? m : undefined}
                     onClick={() => {
                       onChange(m);
                       closeMenu();
@@ -560,48 +594,33 @@ function StandardModelPicker({
                     }}
                     onMouseEnter={() => setFocusIdx(idx)}
                     style={{
-                      display: "block",
+                      display: "grid",
+                      gridTemplateColumns: columns,
+                      alignItems: "center",
+                      columnGap: 8,
                       width: "100%",
-                      padding: "7px 9px",
+                      minHeight: 34,
+                      padding: "6px 8px",
                       border: "none",
-                      borderRadius: "var(--radius-sm)",
-                      background: active
-                        ? "var(--menu-row-active)"
-                        : focused
-                          ? "var(--menu-row-hover)"
-                          : "transparent",
+                      borderRadius: 10,
+                      background: active ? ROW_ACTIVE : focused ? ROW_HOVER : "transparent",
                       color: "var(--fg-strong)",
+                      font: "inherit",
                       textAlign: "left",
                       cursor: "pointer",
-                      transition:
-                        "background var(--motion-fast) var(--ease-out)",
+                      transition: "background var(--motion-fast) var(--ease-out)",
                     }}
                   >
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 6,
-                      }}
-                    >
-                      {/* Per-row maker mark, so a long mixed list reads at a
-                          glance. `resolveModelLogo` is the one model → mark
-                          resolver every other surface uses (Mission Control,
-                          Focus, the rail); this row used to call `modelBrand`
-                          alone, which knows five makers — so a delegate list
-                          like OpenCode's showed DeepSeek's whale but fell back
-                          to the generic CLI mark for Kimi, GLM, Grok, GPT and
-                          MiniMax, which Klide does have marks for. Falls back
-                          to the runtime/provider logo when the maker really is
-                          unknown. Selection is shown by the row highlight, so
-                          no check icon is needed. */}
-                      <span style={{ width: 20, height: 20, flexShrink: 0, display: "grid", placeItems: "center" }}>
-                        {resolveModelLogo(m, 18) ?? <ProviderLogo id={provider} size={17} />}
-                      </span>
-                      {/* Name. Long names would normally ellipsize; on hover we
-                          slide the inner span left by exactly its overflow so
-                          the tail reveals, then snap back on leave. Measured per
-                          hover (no refs), speed scaled to the overflow. */}
+                    {/* The maker's mark — `resolveModelLogo` is the one model →
+                        mark resolver every surface uses; the Provider's logo
+                        when the maker is unknown. */}
+                    <span style={{ width: 20, height: 20, display: "grid", placeItems: "center" }}>
+                      {resolveModelLogo(m, 16) ?? <ProviderLogo id={provider} size={15} />}
+                    </span>
+                    {/* Name. Long names ellipsize; on hover the inner span
+                        slides left by exactly its overflow so the tail reveals,
+                        then snaps back on leave. */}
+                    <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                       <span
                         onMouseEnter={(e) => {
                           const inner = e.currentTarget.firstElementChild as HTMLElement | null;
@@ -618,133 +637,68 @@ function StandardModelPicker({
                           inner.style.transition = "transform 0.25s var(--ease-out)";
                           inner.style.transform = "translateX(0)";
                         }}
-                        style={{
-                          flex: 1,
-                          minWidth: 0,
-                          overflow: "hidden",
-                          whiteSpace: "nowrap",
-                        }}
+                        style={{ flex: 1, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap" }}
                       >
-                        <span
-                          style={{
-                            display: "inline-block",
-                            whiteSpace: "nowrap",
-                            fontSize: 12,
-                            fontWeight: active ? 550 : 500,
-                            willChange: "transform",
-                          }}
-                        >
+                        <span style={{ display: "inline-block", whiteSpace: "nowrap", fontSize: 12.5, fontWeight: active ? 600 : 450, willChange: "transform" }}>
                           {modelLabel(m)}
                         </span>
                       </span>
                       {isStored && (
                         <span
                           title="Saved locally but not currently reported by the provider"
-                          style={{
-                            fontSize: 9,
-                            color: "var(--warning)",
-                            fontWeight: 600,
-                            flexShrink: 0,
-                          }}
+                          style={{ fontSize: 10, color: "var(--warning)", fontWeight: 600, flexShrink: 0 }}
                         >
                           Stored
                         </span>
                       )}
-                      {/* Favorite toggle — a span (not a button) to stay valid
-                          inside the row button. Shows when the row is favorited
-                          or hovered/focused, so the list stays quiet at rest.
-                          stopPropagation keeps a star click from selecting the
-                          model and closing the menu. */}
-                      <span
-                        role="button"
-                        tabIndex={-1}
-                        aria-label={fav ? "Remove from favorites" : "Add to favorites"}
-                        title={fav ? "Remove from favorites" : "Add to favorites"}
-                        onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleFavorite(m); }}
-                        style={{
-                          flexShrink: 0,
-                          display: "grid",
-                          placeItems: "center",
-                          width: 22,
-                          height: 22,
-                          marginRight: -4,
-                          borderRadius: 6,
-                          color: fav ? "var(--accent)" : "var(--fg-dim)",
-                          opacity: fav || focused ? 1 : 0,
-                          transition: "opacity 120ms ease, color 120ms ease",
-                        }}
-                      >
-                        <StarIcon filled={fav} />
-                      </span>
-                    </div>
-                    {/* Second line: vendor-prefixed id on the left, the
-                        always-on metadata cluster (Chat flag · context · price)
-                        on the right so it sits directly under the star. */}
-                    {(showId || showMeta) && (
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 8,
-                          marginTop: 2,
-                        }}
-                      >
+                      {noTools && (
                         <span
-                          style={{
-                            marginLeft: 26,
-                            minWidth: 0,
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                            fontSize: 10,
-                            fontFamily: "var(--font-mono)",
-                            color: "var(--fg-dim)",
-                          }}
+                          title="No tool calling — chat only (agent/goal mode unavailable)"
+                          style={{ flexShrink: 0, color: "var(--warning)", fontWeight: 600, fontSize: 10 }}
                         >
-                          {showId ? m : ""}
+                          Chat only
                         </span>
-                        {showMeta && (
-                          <span
-                            style={{
-                              flexShrink: 0,
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 5,
-                              fontSize: 9.5,
-                              fontFamily: "var(--font-mono)",
-                              color: "var(--fg-dim)",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {noTools && (
-                              <span
-                                title="No tool calling — chat only (agent/goal mode unavailable)"
-                                style={{
-                                  color: "var(--warning)",
-                                  fontWeight: 600,
-                                  fontSize: 9,
-                                }}
-                              >
-                                Chat
-                              </span>
-                            )}
-                            {ctx && (
-                              <span title={`${rowMeta?.contextLength?.toLocaleString()} token context window`}>
-                                {ctx}
-                              </span>
-                            )}
-                            {ctx && priceStr && <span style={{ opacity: 0.45 }}>·</span>}
-                            {priceStr && (
-                              <span title="Price per 1M tokens — input / output">
-                                {priceStr}/M
-                              </span>
-                            )}
-                          </span>
-                        )}
-                      </div>
+                      )}
+                    </span>
+                    {hasColumns && (
+                      <>
+                        <span
+                          title={ctx ? `${rowMeta?.contextLength?.toLocaleString()} token context window` : undefined}
+                          style={{ ...META_CELL, textAlign: "center", color: "var(--fg-dim)" }}
+                        >
+                          {ctx ?? ""}
+                        </span>
+                        <span
+                          title={priceStr ? "Price per 1M tokens — input / output" : undefined}
+                          style={META_CELL}
+                        >
+                          {priceStr ?? ""}
+                        </span>
+                      </>
                     )}
+                    {/* Favorite toggle — a span (not a button) to stay valid
+                        inside the row button. Quiet at rest unless starred;
+                        stopPropagation keeps a star click from picking. */}
+                    <span
+                      role="button"
+                      tabIndex={-1}
+                      aria-label={fav ? "Remove from favorites" : "Add to favorites"}
+                      title={fav ? "Remove from favorites" : "Add to favorites"}
+                      onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleFavorite(m); }}
+                      style={{
+                        display: "grid",
+                        placeItems: "center",
+                        width: 22,
+                        height: 22,
+                        borderRadius: 6,
+                        color: fav ? "var(--accent)" : "var(--fg-dim)",
+                        opacity: focused || (fav && !sectioned) ? 1 : 0,
+                        transition: "opacity 120ms ease, color 120ms ease",
+                      }}
+                    >
+                      <StarIcon filled={fav} />
+                    </span>
                   </button>
                   </Fragment>
                 );
@@ -760,19 +714,38 @@ function StandardModelPicker({
 
 /** Quiet uppercase divider between the favorites block and the rest, in the
  *  same key as the provider caption. Only rendered while browsing. */
-function SectionLabel({ children }: { children: string }) {
+/** Numbers in a column: right-aligned, same width per digit, so prices line up. */
+const META_CELL = {
+  textAlign: "right",
+  whiteSpace: "nowrap",
+  fontSize: 11,
+  fontVariantNumeric: "tabular-nums",
+  color: "var(--fg-subtle)",
+} as const;
+
+/** A quiet label over a group of rows. The first one also names the
+ *  columns, so the headings cost no row of their own. */
+function ListHeading({ children, columns, withColumns = false }: { children: string; columns: string; withColumns?: boolean }) {
   return (
     <div
+      aria-hidden={children ? undefined : true}
       style={{
-        padding: "7px 9px 3px",
-        fontSize: 9.5,
-        fontWeight: 600,
-        letterSpacing: "0.07em",
-        textTransform: "uppercase",
-        color: "var(--fg-dim)",
+        display: "grid",
+        gridTemplateColumns: columns,
+        columnGap: 8,
+        alignItems: "baseline",
+        padding: "10px 8px 4px",
+        fontSize: 11,
+        color: "var(--fg-subtle)",
       }}
     >
-      {children}
+      <span style={{ gridColumn: "1 / 3", fontWeight: 600 }}>{children}</span>
+      {withColumns && (
+        <>
+          <span style={{ gridColumn: 3, textAlign: "center" }}>Context</span>
+          <span style={{ gridColumn: 4, textAlign: "right" }} title="Price per 1M tokens — input · output">$ / 1M in · out</span>
+        </>
+      )}
     </div>
   );
 }
