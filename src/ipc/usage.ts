@@ -3,7 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type UsageWindow = {
-  /** "Session" (5 h), "Weekly", "Reserve". */
+  /** "Session" (5 h), "Weekly", "Monthly", "Reserve". */
   label: string;
   /** 0–100. */
   percent: number;
@@ -25,7 +25,7 @@ export function usageSnapshot(): Promise<ToolUsage[]> {
   return invoke<ToolUsage[]>("usage_snapshot");
 }
 
-/** "Resets 17:30" within a day, "Resets Mon 17:30" beyond. */
+/** Show a date when a reset is more than a week away. */
 export function resetLabel(window: UsageWindow, now = Date.now()): string {
   if (window.resetsAtMs === null) {
     return window.seenAtMs !== null && window.percent === 0 ? "Reset since last run" : "";
@@ -46,9 +46,12 @@ export function resetShort(window: UsageWindow, now = Date.now()): string {
 function clock(ms: number, now: number): string {
   const date = new Date(ms);
   const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  return Math.abs(ms - now) < 86_400_000
-    ? time
-    : `${date.toLocaleDateString("en-US", { weekday: "short" })} ${time}`;
+  const days = Math.abs(ms - now) / 86_400_000;
+  if (days < 1) return time;
+  const day = days < 7
+    ? date.toLocaleDateString("en-US", { weekday: "short" })
+    : date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `${day} ${time}`;
 }
 
 /** 4.0M, 812K, 90. */

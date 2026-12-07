@@ -21,8 +21,7 @@ const CLIS = DELEGATES.filter((d) => d.supportsAccounts).map((d) => ({
   provider: d.id, title: d.label,
 }));
 
-// The Claude reading is a network call; opening the menu twice in a minute
-// should not make it twice.
+// Reuse recent usage readings when the menu is reopened.
 const FRESH_MS = 60_000;
 /** How long the menu takes to leave — matches `profile-menu-leave`. */
 const LEAVE_MS = 150;
@@ -241,7 +240,9 @@ function UsageLines({
 }) {
   if (loading) return <div className="profile-usage-note">Reading usage…</div>;
   if (!usage) return null;
-  if (usage.error) return <div className="profile-usage-note">{usage.error}</div>;
+  if (usage.error && usage.windows.length === 0 && !usage.spend) {
+    return <div className="profile-usage-note">{usage.error}</div>;
+  }
   const spend = usage.spend
     ? `${usage.spend.costUsd !== null ? `$${usage.spend.costUsd.toFixed(2)} · ` : ""}${humanTokens(usage.spend.tokens)} tokens`
     : null;
@@ -257,7 +258,7 @@ function UsageLines({
             <span className="profile-usage-value" data-morph="value">{Math.round(clamp(session.percent))}%</span>
           </span>
         )}
-        {spend && <span className="profile-usage-spend" data-morph="spend">{spend}</span>}
+        {!session && spend && <span className="profile-usage-spend" data-morph="spend">{spend}</span>}
       </div>
     );
   }
@@ -282,6 +283,7 @@ function UsageLines({
           <span className="profile-usage-spend" data-morph="spend">{spend}</span>
         </div>
       )}
+      {usage.error && <div className="profile-usage-error">{usage.error}</div>}
     </div>
   );
 }
