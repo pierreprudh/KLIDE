@@ -79,4 +79,19 @@ describe("Focus provider stack", () => {
     expect(row?.dimmed).toBeFalsy();
     expect(row?.resolve).toBeUndefined();
   });
+
+  it("a missing CLI with an installer opens its install window", () => {
+    const run = vi.fn();
+    const missing = new Set(["claude-code", "codex"]);
+    const options = buildProviderOptions([], new Set(), vi.fn(), "klide", missing, undefined,
+      { installable: new Set(["claude-code"]), run });
+
+    const claude = rowFor(options, "claude-code");
+    expect(claude?.dimmed).toBe(true);
+    claude?.resolve?.run();
+    expect(run).toHaveBeenCalledWith("claude-code");
+    // No installer: still only dimmed.
+    expect(rowFor(options, "codex")?.dimmed).toBe(true);
+    expect(rowFor(options, "codex")?.resolve).toBeUndefined();
+  });
 });

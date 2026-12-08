@@ -285,6 +285,8 @@ export type SubscriptionStatus = {
   detail: string;
   commandPath?: string | null;
   loginOptions: string[];
+  /** Rust has the CLI's official installer (`Delegate::install_command`). */
+  installable?: boolean;
 };
 
 export function readSubscriptionStatus(provider: string): Promise<SubscriptionStatus> {
