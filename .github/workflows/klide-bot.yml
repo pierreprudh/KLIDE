@@ -479,7 +479,9 @@ jobs:
           head -c 4000 "$RUNNER_TEMP/summary.full" > "$RUNNER_TEMP/summary.md"
 
           # What changed, minus workflow files and run scratch.
-          git add -A -- . ':(exclude).github' ':(exclude).klide' ':(exclude).klide-fix' ':(exclude).agents/todos'
+          # Only paths git doesn't already ignore: naming an ignored one (.klide-fix,
+          # .agents/todos) in a pathspec makes `git add` exit 1, after the agent's work.
+          git add -A -- . ':(exclude).github' ':(exclude).klide'
           dropped=$(git status --porcelain -- .github | wc -l | tr -d ' ')
           footer="<sub>klide-bot · \`$MODEL\` · work mode, no commands · [run]($GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID)</sub>"
           summary() { if grep -q '[^[:space:]]' "$RUNNER_TEMP/summary.md" 2>/dev/null; then printf '\n<details><summary>What the agent says</summary>\n\n%s\n\n</details>\n' "$(cat "$RUNNER_TEMP/summary.md")"; fi; }
