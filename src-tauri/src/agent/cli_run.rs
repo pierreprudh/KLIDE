@@ -203,7 +203,11 @@ pub(crate) fn request(args: &Args, root: &Path, run_id: &str) -> Result<StartRun
     }))
     .map_err(|e| e.to_string())?;
     request.max_turns = args.max_turns;
-    request.require_completion_verification = Some(args.work);
+    // A contract's reviewer approves only checks that execute, so without
+    // `--allow-commands` no contract could ever be approved and every write
+    // would wait on it. Such a run edits as an ordinary Work turn; whatever
+    // reviews the result afterwards (a PR's own review) is its check.
+    request.require_completion_verification = Some(args.work && args.allow_commands);
     if let Some(command) = &args.check_command {
         request.goal = Some(goal::GoalSpec {
             objective: args.task.clone(), max_rounds: None, check_without_work: true,
@@ -401,7 +405,7 @@ async fn run(args: Args) -> i32 {
                 match &event {
                     AgentEvent::RunResult { result, .. } => {
                         code = match result["status"].as_str() {
-                            Some("done") => exit::DONE,
+                            Some("done") => done_code(&args, &mut err),
                             Some("cancelled") => exit::INTERRUPTED,
                             _ => exit::FAILED,
                         };
@@ -430,6 +434,18 @@ async fn run(args: Args) -> i32 {
     }
     let _ = std::fs::remove_dir_all(&scratch);
     code
+}
+
+/// What a finished run exits with. Only verified work exits 0: `--work`
+/// without `--allow-commands` has no contract (nothing could check it), so its
+/// edits stand but the run reports them unverified.
+fn done_code(args: &Args, err: &mut impl Write) -> i32 {
+    if args.work && !args.allow_commands {
+        let _ = writeln!(err, "klide run: finished, not verified — --work without --allow-commands has no completion check.");
+        exit::FAILED
+    } else {
+        exit::DONE
+    }
 }
 
 #[cfg(test)]
@@ -470,6 +486,9 @@ mod tests {
         assert!(!work.disabled_tools.iter().any(|t| t == "write_file"));
         let full = request(&args(&["--work", "--allow-commands", "fix"]).unwrap(), &root, "r3").unwrap();
         assert_eq!(full.auto_approve_commands, Some(true));
+        // A contract only where its checks can run.
+        assert_eq!(work.require_completion_verification, Some(false));
+        assert_eq!(full.require_completion_verification, Some(true));
         assert!(!full.disabled_tools.iter().any(|t| t == "run_command"));
     }
 

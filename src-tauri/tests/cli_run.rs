@@ -191,7 +191,10 @@ fn work_without_allow_commands_never_runs_a_command() {
     let out = sandbox.run(&["--model", "custom:cli-fixture/fixture", "--work", "--format", "json", "touch the marker"]);
     assert_eq!(out.status.code(), Some(1), "stderr: {}", text(&out.stderr));
     assert!(!sandbox.workspace().join(marker).exists(), "a command ran without --allow-commands");
-    assert_eq!(calls.load(Ordering::SeqCst), 4, "the refused work must not turn into an unverified success");
+    // No contract without commands (its checks could not run): the turn ends on
+    // its answer, and the exit code still refuses to call it verified.
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert!(text(&out.stderr).contains("not verified"), "stderr: {}", text(&out.stderr));
     // --format json: every stdout line is one event.
     let stdout = text(&out.stdout);
     assert!(stdout.lines().filter(|l| !l.is_empty()).all(|l| serde_json::from_str::<serde_json::Value>(l).is_ok()));
@@ -227,7 +230,7 @@ fn a_headless_failure_loop_falls_back_without_waiting_for_an_advisor() {
         call("a"), call("b"), json!({"content":"I changed approach."})]);
     let sandbox = Sandbox::new("advisor-fallback", &address);
     std::fs::write(sandbox.workspace().join("exists.txt"), "keep").unwrap();
-    let out = sandbox.run(&["--model", "custom:cli-fixture/fixture", "--work", "--format", "json", "complete the task"]);
+    let out = sandbox.run(&["--model", "custom:cli-fixture/fixture", "--work", "--allow-commands", "--format", "json", "complete the task"]);
     assert_eq!(out.status.code(), Some(0), "stderr: {}", text(&out.stderr));
     let stdout = text(&out.stdout);
     assert!(stdout.contains("advisor_requested"), "the real failure-loop escalation must be exercised");
