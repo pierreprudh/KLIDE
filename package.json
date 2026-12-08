@@ -60,6 +60,7 @@
     "@babel/core": "7.29.7",
     "dompurify": "3.5.1",
     "esbuild": "0.28.1",
-    "postcss": "8.5.25"
+    "postcss": "8.5.25",
+    "unzipper": "0.12.5"
   }
 }
