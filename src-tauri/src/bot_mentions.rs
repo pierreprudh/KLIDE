@@ -74,16 +74,7 @@ fn activity(root: &str, repo: &str, comment: &Value) -> Option<BotMention> {
     } else {
         return None;
     };
-    let verdict = (kind == "review")
-        .then(|| {
-            body.lines()
-                .next()
-                .unwrap_or("")
-                .split_whitespace()
-                .find_map(|part| part.strip_prefix("verdict="))
-                .map(str::to_string)
-        })
-        .flatten();
+    let verdict = (kind == "review").then(|| review_verdict(body)).flatten();
     let url = comment["html_url"].as_str()?;
     Some(BotMention {
         workspace_root: root.into(),
@@ -104,6 +95,95 @@ fn activity(root: &str, repo: &str, comment: &Value) -> Option<BotMention> {
         verdict,
         pr_title: None,
     })
+}
+
+/// `verdict=` on a review's first line (`<!-- klide-review --> verdict=pass sha=…`).
+fn review_verdict(body: &str) -> Option<String> {
+    body.lines()
+        .next()
+        .unwrap_or("")
+        .split_whitespace()
+        .find_map(|part| part.strip_prefix("verdict="))
+        .map(str::to_string)
+}
+
+/// Each recent PR's latest-commit "Review findings" check (review.yml): the
+/// review lives there now, not in a comment. One GraphQL read.
+const REVIEW_CHECKS_QUERY: &str = r#"query($q: String!) {
+  search(query: $q, type: ISSUE, first: 100) {
+    nodes { ... on PullRequest { number url commits(last: 1) { nodes { commit {
+      checkSuites(first: 20) { nodes {
+        checkRuns(filterBy: {checkName: "Review findings"}, last: 1) {
+          nodes { databaseId completedAt permalink summary }
+        } } } } } } } }
+  }
+}"#;
+
+/// A review check as a "review" row, shaped like the sticky comment it replaced
+/// (its summary opens with the same marker line). Pure, for tests.
+fn parse_review_checks(root: &str, repo: &str, data: &Value, since: i64) -> Vec<BotMention> {
+    let empty = Vec::new();
+    let prs = data["data"]["search"]["nodes"].as_array().unwrap_or(&empty);
+    prs.iter()
+        .filter_map(|pr| {
+            let number = pr_number(repo, pr["url"].as_str()?)?;
+            let suites = pr["commits"]["nodes"][0]["commit"]["checkSuites"]["nodes"].as_array()?;
+            let run = suites
+                .iter()
+                .filter_map(|suite| suite["checkRuns"]["nodes"].as_array()?.last())
+                .filter(|run| run["completedAt"].is_string())
+                .max_by_key(|run| run["completedAt"].as_str().map(str::to_string))?;
+            let body = run["summary"].as_str()?;
+            if !body.starts_with("<!-- klide-review -->") {
+                return None;
+            }
+            let at = chrono::DateTime::parse_from_rfc3339(run["completedAt"].as_str()?)
+                .ok()?
+                .timestamp_millis();
+            if at < since {
+                return None;
+            }
+            Some(BotMention {
+                workspace_root: root.into(),
+                repo: repo.into(),
+                pr_number: number,
+                comment_id: run["databaseId"].as_u64()?,
+                comment_url: run["permalink"].as_str()?.into(),
+                author: "klide-bot[bot]".into(),
+                body: body.into(),
+                at,
+                kind: "review",
+                verdict: review_verdict(body),
+                pr_title: None,
+            })
+        })
+        .collect()
+}
+
+fn review_checks(root: &str, repo: &str, since: &str) -> Result<Value, String> {
+    let q = format!("repo:{repo} is:pr updated:>={since} sort:updated-desc");
+    let out = crate::git::github::gh_output(
+        root,
+        &[
+            "api",
+            "graphql",
+            "-f",
+            &format!("q={q}"),
+            "-f",
+            &format!("query={REVIEW_CHECKS_QUERY}"),
+        ],
+    )?;
+    serde_json::from_str(&out).map_err(|e| e.to_string())
+}
+
+/// Comment activity plus the review checks. A PR with a check drops its
+/// review comment: since #756 that comment only points at the check.
+fn with_review_checks(mut found: Vec<BotMention>, checks: Vec<BotMention>) -> Vec<BotMention> {
+    let checked: std::collections::BTreeSet<u64> = checks.iter().map(|m| m.pr_number).collect();
+    found.retain(|m| m.kind != "review" || !checked.contains(&m.pr_number));
+    found.extend(checks);
+    found.sort_by(|a, b| b.at.cmp(&a.at).then(b.comment_id.cmp(&a.comment_id)));
+    found
 }
 
 // Only a trusted human mention can open a local investigation.
@@ -166,10 +246,17 @@ fn plain_text(markdown: &str) -> String {
             in_fence = !in_fence;
             continue;
         }
-        if in_fence || t.is_empty() || t.starts_with("<!--") || t.chars().all(|c| "-*_=|: ".contains(c)) {
+        if in_fence
+            || t.is_empty()
+            || t.starts_with("<!--")
+            || t.chars().all(|c| "-*_=|: ".contains(c))
+        {
             continue;
         }
-        let t = t.trim_start_matches('#').trim_start_matches('>').trim_start();
+        let t = t
+            .trim_start_matches('#')
+            .trim_start_matches('>')
+            .trim_start();
         let t = t
             .strip_prefix("- ")
             .or_else(|| t.strip_prefix("* "))
@@ -183,7 +270,11 @@ fn plain_text(markdown: &str) -> String {
     let mut rest = joined.as_str();
     while let Some(open) = rest.find('[') {
         let after = &rest[open + 1..];
-        match after.find("](").and_then(|close| after[close + 2..].find(')').map(|end| (close, close + 2 + end))) {
+        match after.find("](").and_then(|close| {
+            after[close + 2..]
+                .find(')')
+                .map(|end| (close, close + 2 + end))
+        }) {
             Some((close, end)) => {
                 out.push_str(&rest[..open]);
                 out.push_str(&after[..close]);
@@ -202,7 +293,10 @@ fn plain_text(markdown: &str) -> String {
     let mut text = String::with_capacity(out.len());
     for (i, &c) in chars.iter().enumerate() {
         if c == '*' || c == '_' {
-            let before = i.checked_sub(1).map(|j| chars[j].is_alphanumeric()).unwrap_or(false);
+            let before = i
+                .checked_sub(1)
+                .map(|j| chars[j].is_alphanumeric())
+                .unwrap_or(false);
             let after = chars.get(i + 1).is_some_and(|n| n.is_alphanumeric());
             if !(before && after) {
                 continue;
@@ -226,7 +320,11 @@ fn plain_text(markdown: &str) -> String {
 fn headline(markdown: &str) -> String {
     let top = markdown.split("<details").next().unwrap_or(markdown);
     let mut lead = String::new();
-    for para in top.split("\n\n").map(|p| without_list_number(&plain_text(p)).to_string()).filter(|p| !p.is_empty()) {
+    for para in top
+        .split("\n\n")
+        .map(|p| without_list_number(&plain_text(p)).to_string())
+        .filter(|p| !p.is_empty())
+    {
         if !lead.is_empty() {
             lead.push(' ');
         }
@@ -251,7 +349,10 @@ fn headline(markdown: &str) -> String {
 /// "1. Text" → "Text"; anything else is kept.
 fn without_list_number(text: &str) -> &str {
     let digits = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    match text[digits..].strip_prefix(". ").or_else(|| text[digits..].strip_prefix(") ")) {
+    match text[digits..]
+        .strip_prefix(". ")
+        .or_else(|| text[digits..].strip_prefix(") "))
+    {
         Some(rest) if digits > 0 => rest,
         _ => text,
     }
@@ -260,9 +361,18 @@ fn without_list_number(text: &str) -> &str {
 /// Drop parentheses that only hold code references — a path, a file:line —
 /// and collapse the spaces they leave.
 fn without_code_refs(text: &str) -> String {
-    let is_ref = |inner: &str| inner.contains('/') || inner.split(|c: char| c == ',' || c.is_whitespace()).any(|w| {
-        w.rsplit_once(':').is_some_and(|(f, l)| f.contains('.') && !l.is_empty() && l.chars().all(|c| c.is_ascii_digit() || c == '-'))
-    });
+    let is_ref = |inner: &str| {
+        inner.contains('/')
+            || inner
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .any(|w| {
+                    w.rsplit_once(':').is_some_and(|(f, l)| {
+                        f.contains('.')
+                            && !l.is_empty()
+                            && l.chars().all(|c| c.is_ascii_digit() || c == '-')
+                    })
+                })
+    };
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(open) = rest.find('(') {
@@ -278,17 +388,29 @@ fn without_code_refs(text: &str) -> String {
         }
     }
     out.push_str(rest);
-    out.split_whitespace().collect::<Vec<_>>().join(" ").replace(" .", ".").replace(" ,", ",")
+    out.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace(" .", ".")
+        .replace(" ,", ",")
 }
 
 /// "feat(antigravity): Antigravity as a Delegate" → "Antigravity as a Delegate":
 /// a conventional-commit type is noise in a notification. Anything else is kept.
 fn without_commit_prefix(title: &str) -> &str {
-    let Some((head, rest)) = title.split_once(": ") else { return title };
+    let Some((head, rest)) = title.split_once(": ") else {
+        return title;
+    };
     let kind = head.split('(').next().unwrap_or(head).trim_end_matches('!');
     let is_type = !kind.is_empty() && kind.chars().all(|c| c.is_ascii_lowercase());
-    let scope_ok = head.find('(').map_or(true, |i| head.ends_with(')') || head.ends_with(")!") && i > 0);
-    if is_type && scope_ok && !rest.trim().is_empty() { rest.trim() } else { title }
+    let scope_ok = head.find('(').map_or(true, |i| {
+        head.ends_with(')') || head.ends_with(")!") && i > 0
+    });
+    if is_type && scope_ok && !rest.trim().is_empty() {
+        rest.trim()
+    } else {
+        title
+    }
 }
 
 /// At most `max` characters, cut at a word boundary with an ellipsis.
@@ -301,7 +423,10 @@ fn clip(text: &str, max: usize) -> String {
         Some(i) if i > max / 2 => &cut[..i],
         _ => cut.as_str(),
     };
-    format!("{}…", cut.trim_end_matches(|c: char| c.is_ascii_punctuation() || c == ' '))
+    format!(
+        "{}…",
+        cut.trim_end_matches(|c: char| c.is_ascii_punctuation() || c == ' ')
+    )
 }
 
 impl BotMention {
@@ -335,8 +460,16 @@ impl BotMention {
             format!("@{} asked klide-bot", self.author)
         };
         let subtitle = match &self.pr_title {
-            Some(t) => format!("#{} · {}", self.pr_number, clip(without_commit_prefix(t.trim()), 70)),
-            None => format!("#{} · {}", self.pr_number, self.repo.rsplit('/').next().unwrap_or(&self.repo)),
+            Some(t) => format!(
+                "#{} · {}",
+                self.pr_number,
+                clip(without_commit_prefix(t.trim()), 70)
+            ),
+            None => format!(
+                "#{} · {}",
+                self.pr_number,
+                self.repo.rsplit('/').next().unwrap_or(&self.repo)
+            ),
         };
         (title, subtitle, headline(&self.body))
     }
@@ -361,10 +494,18 @@ pub(crate) fn notifiable_since(root: &str, since_ms: i64) -> Result<Vec<BotMenti
     let mut titles: std::collections::BTreeMap<u64, Option<String>> = Default::default();
     for m in &mut found {
         let title = titles.entry(m.pr_number).or_insert_with(|| {
-            crate::git::github::gh_output(root, &["api", &format!("repos/{repo}/pulls/{}", m.pr_number), "--jq", ".title"])
-                .ok()
-                .map(|t| t.trim().to_string())
-                .filter(|t| !t.is_empty())
+            crate::git::github::gh_output(
+                root,
+                &[
+                    "api",
+                    &format!("repos/{repo}/pulls/{}", m.pr_number),
+                    "--jq",
+                    ".title",
+                ],
+            )
+            .ok()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
         });
         m.pr_title = title.clone();
     }
@@ -380,12 +521,17 @@ pub async fn klide_bot_mentions(workspace_root: String) -> Result<Vec<BotMention
         let iso = since.format("%Y-%m-%dT%H:%M:%SZ");
         let endpoint = format!("repos/{repo}/issues/comments?since={iso}&per_page=100");
         let comments = comments(&workspace_root, &endpoint)?;
-        Ok(parse_mentions(
+        let since_ms = since.timestamp_millis();
+        let found = parse_mentions(&workspace_root, &repo, &comments, since_ms);
+        // A failed check read keeps the comment rows rather than failing the pane.
+        let checks = review_checks(
             &workspace_root,
             &repo,
-            &comments,
-            since.timestamp_millis(),
-        ))
+            &since.format("%Y-%m-%d").to_string(),
+        )
+        .map(|data| parse_review_checks(&workspace_root, &repo, &data, since_ms))
+        .unwrap_or_default();
+        Ok(with_review_checks(found, checks))
     })
     .await
 }
@@ -624,6 +770,58 @@ mod tests {
     }
 
     #[test]
+    fn a_review_check_replaces_the_pointer_comment() {
+        let check = |pr: u64, id: u64, at: &str, summary: &str| {
+            serde_json::json!({"number": pr, "url": format!("https://github.com/o/r/pull/{pr}"),
+            "commits": {"nodes": [{"commit": {"checkSuites": {"nodes": [
+                {"checkRuns": {"nodes": []}},
+                {"checkRuns": {"nodes": [{"databaseId": id, "completedAt": at,
+                    "permalink": format!("https://github.com/o/r/runs/{id}"), "summary": summary}]}}
+            ]}}}]}})
+        };
+        let data = serde_json::json!({"data": {"search": {"nodes": [
+            check(7, 70, "2026-12-08T09:00:00Z", "<!-- klide-review --> verdict=fail sha=abc\n### Blocking\n- x"),
+            check(8, 80, "2026-12-08T10:00:00Z", "someone else's check"),
+            {"number": 9, "url": "https://github.com/o/r/pull/9", "commits": {"nodes": [{"commit": {"checkSuites": {"nodes": []}}}]}},
+            check(6, 60, "2026-11-01T00:00:00Z", "<!-- klide-review --> verdict=pass sha=old"),
+        ]}}});
+        let since = chrono::DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
+            .unwrap()
+            .timestamp_millis();
+        let checks = parse_review_checks("/w", "o/r", &data, since);
+        assert_eq!(checks.len(), 1);
+        assert_eq!(
+            (
+                checks[0].pr_number,
+                checks[0].kind,
+                checks[0].verdict.as_deref()
+            ),
+            (7, "review", Some("fail"))
+        );
+        assert_eq!(checks[0].comment_url, "https://github.com/o/r/runs/70");
+
+        let pointer = |id: u64, pr: u64| {
+            let mut c = comment(id);
+            c["html_url"] = format!("https://github.com/o/r/pull/{pr}#issuecomment-{id}").into();
+            c["body"] =
+                "<!-- klide-review --> verdict=fail sha=abc\n_Reviews now live in the check._"
+                    .into();
+            c["user"] = serde_json::json!({"login":"klide-bot[bot]","type":"Bot"});
+            c
+        };
+        let comments = parse_mentions("/w", "o/r", &[pointer(1, 7), pointer(2, 5), comment(3)], 0);
+        let merged = with_review_checks(comments, checks);
+        let rows: Vec<_> = merged
+            .iter()
+            .map(|m| (m.pr_number, m.kind, m.comment_id))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![(7, "review", 70), (603, "mention", 3), (5, "review", 2)]
+        );
+    }
+
+    #[test]
     fn closed_or_unknown_heads_are_not_opened() {
         let sha = "a".repeat(40);
         for state in ["MERGED", "CLOSED", "unknown"] {
@@ -701,7 +899,10 @@ mod tests {
     #[test]
     fn a_notification_is_for_a_reply_or_someone_elses_question() {
         let mut m = mention("/w", "o/r", &comment(7)).unwrap();
-        assert!(!worth_a_notification(&m, "Pierre"), "your own mention is not news");
+        assert!(
+            !worth_a_notification(&m, "Pierre"),
+            "your own mention is not news"
+        );
         assert!(worth_a_notification(&m, "someone-else"));
         m.kind = "reply";
         assert!(worth_a_notification(&m, "pierre"));
@@ -712,12 +913,29 @@ mod tests {
     #[test]
     fn a_notice_names_the_pr_and_quotes_the_comment() {
         let mut m = mention("/w", "o/r", &comment(7)).unwrap();
-        assert_eq!(m.notice(), ("@pierre asked klide-bot".into(), "#603 · r".into(), "@klide-bot why?".into()));
+        assert_eq!(
+            m.notice(),
+            (
+                "@pierre asked klide-bot".into(),
+                "#603 · r".into(),
+                "@klide-bot why?".into()
+            )
+        );
         m.pr_title = Some("klide-bot: live activity history".into());
-        assert_eq!(m.notice().1, "#603 · klide-bot: live activity history", "a prefix that is not a commit type stays");
-        assert_eq!(without_commit_prefix("feat(antigravity): Antigravity as a Delegate"), "Antigravity as a Delegate");
+        assert_eq!(
+            m.notice().1,
+            "#603 · klide-bot: live activity history",
+            "a prefix that is not a commit type stays"
+        );
+        assert_eq!(
+            without_commit_prefix("feat(antigravity): Antigravity as a Delegate"),
+            "Antigravity as a Delegate"
+        );
         assert_eq!(without_commit_prefix("fix!: drop it"), "drop it");
-        assert_eq!(without_commit_prefix("Improve remote setup"), "Improve remote setup");
+        assert_eq!(
+            without_commit_prefix("Improve remote setup"),
+            "Improve remote setup"
+        );
         m.kind = "reply";
         m.body = format!("<!-- klide-bot -->\n{}", "x".repeat(200));
         let (title, _, body) = m.notice();
@@ -728,10 +946,19 @@ mod tests {
     #[test]
     fn a_notification_is_one_clean_line() {
         let shaped = "<!-- klide-bot -->\n**A broken review now says why, and lockfile-only PRs skip the model.**\n\n<details><summary>Details</summary>\n\n1. The status quotes `run_error` (`.github/workflows/review.yml:158`).\n</details>";
-        assert_eq!(headline(shaped), "A broken review now says why, and lockfile-only PRs skip the model.");
+        assert_eq!(
+            headline(shaped),
+            "A broken review now says why, and lockfile-only PRs skip the model."
+        );
         let old = "<!-- klide-bot -->\n**Two lines:**\n\n1. A broken review now says why: the `review` status reads the error (`.github/workflows/review.yml:158`, `.github/workflows/review.yml:165`). More detail follows here.\n2. Lockfile-only PRs skip it.";
-        assert_eq!(headline(old), "Two lines: A broken review now says why: the review status reads the error.");
-        assert_eq!(without_code_refs("it moves (src/a.rs:3) here (soon) ."), "it moves here (soon).");
+        assert_eq!(
+            headline(old),
+            "Two lines: A broken review now says why: the review status reads the error."
+        );
+        assert_eq!(
+            without_code_refs("it moves (src/a.rs:3) here (soon) ."),
+            "it moves here (soon)."
+        );
     }
 
     #[test]
@@ -745,5 +972,4 @@ mod tests {
         assert_eq!(clip("one two three four", 12), "one two…");
         assert_eq!(clip("short", 12), "short");
     }
-
 }
