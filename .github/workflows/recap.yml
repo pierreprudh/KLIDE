@@ -12,8 +12,8 @@ name: Recap
 #     It mentions nobody; this workflow fills it in by editing.
 #   - `gh workflow run recap.yml -f job=<name> -f prs="711 712"` opens one
 #     from here; `-f issue=<n>` refreshes an existing recap.
-#   - Every Review run that completes and every PR that closes refreshes the
-#     open recaps (edits — silent). A recap closes itself once every PR in it
+#   - Every Review run that completes and every push to main (a merge)
+#     refreshes the open recaps (edits — silent). A recap closes itself once every PR in it
 #     is merged or closed.
 #   - The email: once, when every PR has a final verdict (or is merged or
 #     closed), via Resend — secrets RESEND_API_KEY + KLIDE_RECAP_EMAIL, sender
@@ -54,8 +54,11 @@ on:
   workflow_run:
     workflows: [Review]
     types: [completed]
-  pull_request_target:
-    types: [closed]
+  # A merge. (pull_request_target never started here — startup_failure on
+  # every close since #712 — and a PR closed unmerged is caught by the next
+  # refresh or the daily digest.)
+  push:
+    branches: [main]
 
 permissions:
   contents: read
