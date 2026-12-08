@@ -89,12 +89,13 @@ again rather than trusting that offline selection.
 | Destination | Helper | Preparation |
 |---|---|---|
 | Linux x86_64 | `klide-linux-x86_64` | Ubuntu 24.04+ / Debian 13+ packages, including WebKitGTK 4.1 |
+| Linux ARM64 | `klide-linux-aarch64` | Same Linux setup |
 | macOS Apple silicon | `klide-macos-aarch64` | Git from Apple Command Line Tools; optional GitHub CLI via existing Homebrew |
 | macOS Intel | `klide-macos-x86_64` | Same macOS setup |
 | Native Windows x86_64 | `klide-windows-x86_64.exe` | OpenSSH Server; PowerShell setup; Git and GitHub CLI via winget when available |
 
-Windows uses native Claude Code and Git, without WSL. Windows ARM64 and Linux
-ARM64 helpers are not published yet. Claude installation follows the official
+Windows uses native Claude Code and Git, without WSL. Windows ARM64 helpers
+are not published yet. Claude installation follows the official
 [platform installers](https://code.claude.com/docs/en/setup). If winget or Apple
 Command Line Tools are unavailable in an SSH session, setup explains what to
 install on the destination before retrying.

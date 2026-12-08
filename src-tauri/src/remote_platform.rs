@@ -28,6 +28,7 @@ impl HostTarget {
     pub fn asset(self) -> Result<&'static str, String> {
         match (self.os, self.arch) {
             (HostOs::Linux, HostArch::X86_64) => Ok("klide-linux-x86_64"),
+            (HostOs::Linux, HostArch::Aarch64) => Ok("klide-linux-aarch64"),
             (HostOs::Macos, HostArch::X86_64) => Ok("klide-macos-x86_64"),
             (HostOs::Macos, HostArch::Aarch64) => Ok("klide-macos-aarch64"),
             (HostOs::Windows, HostArch::X86_64) => Ok("klide-windows-x86_64.exe"),
@@ -107,6 +108,14 @@ mod tests {
         assert_eq!(
             parse_system("Windows X64").unwrap().asset().unwrap(),
             "klide-windows-x86_64.exe"
+        );
+        assert_eq!(
+            parse_system("Linux x86_64").unwrap().asset().unwrap(),
+            "klide-linux-x86_64"
+        );
+        assert_eq!(
+            parse_system("Linux aarch64").unwrap().asset().unwrap(),
+            "klide-linux-aarch64"
         );
         assert!(parse_system("Windows Arm64").is_err());
         assert!(parse_system("Plan9 x86_64").is_err());
