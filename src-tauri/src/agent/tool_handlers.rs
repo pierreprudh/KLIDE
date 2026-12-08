@@ -733,7 +733,7 @@ where
         worktree_path: worktree_path.clone(),
         source_commit: source_commit.clone(),
         check: check_command.clone(),
-        check_timeout_secs: ctx.request.command_timeout_secs.unwrap_or(180).clamp(1, 1800),
+        check_timeout_secs: ctx.request.bounded_command_timeout(),
     };
 
     // Over capacity, the child waits for a slot before its Run starts
@@ -2002,7 +2002,7 @@ where
     let invocation = match tools::command_invocation(
         call,
         root_value,
-        ctx.request.command_timeout_secs.unwrap_or(180),
+        ctx.request.bounded_command_timeout(),
     ) {
         Ok(invocation) => invocation,
         Err(result) => return Ok(ToolOutcome::Produced(result)),
@@ -2015,6 +2015,9 @@ where
         summary: permission_summary,
         reason,
     } = invocation;
+    // A dynamic tool's own timeout cannot outlast the Run's deadline either.
+    let timeout_secs = ctx.request.execution_budget
+        .map_or(timeout_secs, |budget| budget.command_timeout(timeout_secs));
 
     // Only the builtin `run_command` offers it; a dynamic tool's template is
     // its author's contract and stays foreground.
@@ -2571,11 +2574,7 @@ Do not propose it again — take a different approach or ask the user what they'
                 if let Ok(json) = serde_json::to_string(&entry) {
                     let _ = std::fs::write(&checkpoint_file, json);
                 }
-                let timeout_secs = ctx
-                    .request
-                    .command_timeout_secs
-                    .unwrap_or(180)
-                    .clamp(1, 1800);
+                let timeout_secs = ctx.request.bounded_command_timeout();
                 run_test_after_edit(
                     root,
                     ctx.request.test_after_edit_command.as_deref(),

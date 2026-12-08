@@ -32,6 +32,8 @@ type StartRunRequest = {
   maxParallelTools?: number;
   maxTurns?: number;
   commandTimeoutSecs?: number;
+  runTimeoutSecs?: number;
+  finalizationReserveSecs?: number;
   requireDiffReview?: boolean;
   autoApproveCommands?: boolean;
   nativePermissionMode?: string;
@@ -85,6 +87,8 @@ export function toStartRunRequest(input: StartAgentRunInput): StartRunRequest {
     maxParallelTools: input.maxParallelTools,
     maxTurns: input.maxTurns,
     commandTimeoutSecs: input.commandTimeoutSecs,
+    runTimeoutSecs: input.runTimeoutSecs,
+    finalizationReserveSecs: input.finalizationReserveSecs,
     requireDiffReview: input.requireDiffReview,
     autoApproveCommands: input.autoApproveCommands,
     nativePermissionMode: input.nativePermissionMode,

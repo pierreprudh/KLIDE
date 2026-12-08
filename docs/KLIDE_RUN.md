@@ -45,11 +45,43 @@ klide run [options] - < task.md        # task from stdin
 | `--cwd <dir>` | current dir | The Workspace |
 | `--format text\|json` | `text` | `text`: the answer on stdout, one dim line per Tool on stderr. `json`: one `AgentEvent` per line on stdout |
 | `--max-turns <n>` | 50 | Tool-turn cap |
+| `--timeout-secs <n>` | none | Opt-in wall-clock deadline across model calls and tools (1–604800); a Run still working when it passes settles as `run_deadline` and exits `1` |
+| `--finalization-reserve-secs <n>` | 60 with a deadline | Seconds before the deadline when tools are withheld and the final answer is asked for; capped at half the total; requires `--timeout-secs` |
+| `--max-output-tokens <n>` | provider default | Reply-token cap per turn, reasoning included; a reasoning resample never raises it |
+| `--context-window <n>` | model default | Context window to assume for compaction; local models are asked for it (`num_ctx`) |
 | `--runs-dir <dir>` | a temp dir, deleted at exit | Keep the Transcript (e.g. to upload as a CI artifact) |
 
 Exit codes: `0` finished, `1` the Run failed, `2` usage error, `3` no key
 for the chosen Provider (names the variable), `130` interrupted (Ctrl-C
 stops the Run cleanly).
+
+### Deadline
+
+The deadline is `runTimeoutSecs` on the run request (the CLI's
+`--timeout-secs`); nothing changes without it. The clock is native and
+monotonic, started when the run loop starts, never read from the wire.
+
+- **Every turn** gets a `Run deadline: N seconds remaining` line, appended as
+  a `user` message and recorded as `ContextInjected`. It is never a rewrite of
+  the system prompt, so each request still opens with the previous request's
+  bytes (and native Ollama, which folds system turns into its leading prompt,
+  keeps its KV cache). The CLI also states the total once in its frozen
+  system prompt.
+- **Commands** (foreground `run_command`, dynamic tools, post-edit and goal
+  checks) are capped at the time left before the answer reserve.
+- **The answer reserve** (`--finalization-reserve-secs`, default 60, at most
+  half the budget): a one-time nudge, a `SteeringInjected` marker, and turns
+  sent without tools. A call proposed after the reserve starts — including a
+  later call in the same batch — is answered "Not executed" instead of run.
+  Compaction, project hooks and parallel reads are skipped inside it. Sending
+  a turn without tools changes the request's tool block, so that one request
+  misses the provider's cache for the tools/system prefix (the same trade the
+  existing last-turn-without-tools step makes); the message history is not
+  rewritten.
+- **The hard deadline** drops the pending model call, cancels the Run's work,
+  kills its background shells and settles the Run as an error, code
+  `run_deadline` — never a successful completion. A slow model call can still
+  eat the reserve; the hard deadline is the final bound.
 
 ## Behaviour
 

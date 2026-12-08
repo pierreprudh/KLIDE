@@ -24,6 +24,11 @@ usage: klide run [options] \"<task>\"
   --format text|json           text: answer on stdout, progress on stderr;
                                json: one AgentEvent per line on stdout
   --max-turns <n>              tool-turn cap (default 50)
+  --timeout-secs <n>           wall-clock deadline for the whole run (default: none)
+  --finalization-reserve-secs <n>  with --timeout-secs: seconds kept for the final
+                               answer, tools withheld (default 60, at most half)
+  --max-output-tokens <n>      reply token cap per turn, reasoning included
+  --context-window <n>         context window to assume (and ask a local model for)
   --runs-dir <dir>             keep the Transcript here (default: discarded)
 
 Keys come from the Provider's environment variable (DEEPSEEK_API_KEY,
@@ -53,6 +58,10 @@ pub(crate) struct Args {
     pub json: bool,
     pub max_turns: Option<usize>,
     pub runs_dir: Option<PathBuf>,
+    pub timeout_secs: Option<u64>,
+    pub finalization_reserve_secs: Option<u64>,
+    pub max_output_tokens: Option<usize>,
+    pub context_window: Option<usize>,
 }
 
 /// `provider/model` splits on the first `/`: OpenRouter's own ids carry
@@ -66,6 +75,11 @@ fn split_model(spec: &str) -> Result<(String, String), String> {
         Some((p, m)) if !p.is_empty() && !m.is_empty() => Ok((p.into(), m.into())),
         _ => Err(format!("--model wants <provider>/<model> or auto, got \"{spec}\"")),
     }
+}
+
+fn positive(value: &str, flag: &str, maximum: u64) -> Result<u64, String> {
+    value.parse::<u64>().ok().filter(|n| (1..=maximum).contains(n))
+        .ok_or_else(|| format!("{flag} wants an integer between 1 and {maximum}"))
 }
 
 pub(crate) fn parse(args: &[String], stdin: impl FnOnce() -> std::io::Result<String>) -> Result<Args, String> {
@@ -82,6 +96,10 @@ pub(crate) fn parse(args: &[String], stdin: impl FnOnce() -> std::io::Result<Str
         json: false,
         max_turns: None,
         runs_dir: None,
+        timeout_secs: None,
+        finalization_reserve_secs: None,
+        max_output_tokens: None,
+        context_window: None,
     };
     let mut task: Option<String> = None;
     let mut it = args.iter();
@@ -112,12 +130,19 @@ pub(crate) fn parse(args: &[String], stdin: impl FnOnce() -> std::io::Result<Str
                 let n: usize = value("--max-turns")?.parse().map_err(|_| "--max-turns wants a number".to_string())?;
                 out.max_turns = Some(n.clamp(1, 500));
             }
+            "--timeout-secs" => out.timeout_secs = Some(positive(&value(arg)?, arg, 604_800)?),
+            "--finalization-reserve-secs" => out.finalization_reserve_secs = Some(positive(&value(arg)?, arg, 604_800)?),
+            "--max-output-tokens" => out.max_output_tokens = Some(positive(&value(arg)?, arg, 1_048_576)? as usize),
+            "--context-window" => out.context_window = Some(positive(&value(arg)?, arg, 1_048_576)? as usize),
             "--runs-dir" => out.runs_dir = Some(PathBuf::from(value("--runs-dir")?)),
             "-h" | "--help" => return Err(String::new()),
             flag if flag.starts_with("--") => return Err(format!("unknown option {flag}")),
             text if task.is_none() => task = Some(text.to_string()),
             _ => return Err("one task only — quote it".into()),
         }
+    }
+    if out.finalization_reserve_secs.is_some() && out.timeout_secs.is_none() {
+        return Err("--finalization-reserve-secs needs --timeout-secs".into());
     }
     if out.allow_commands && !out.work {
         return Err("--allow-commands needs --work".into());
@@ -178,8 +203,15 @@ pub(crate) fn system_prompt(root: &Path, args: &Args) -> String {
          {authority} Nobody is watching this run and nobody can answer a question: \
          decide, and say what you assumed.\n\n\
          Answer in Markdown. Be direct: lead with the result, cite files as path:line, \
-         keep it short unless the task needs detail.{rules}",
+         keep it short unless the task needs detail.{budget}{rules}",
         root = root.display(),
+        // Part of the frozen system prompt, so it never changes mid-run; the
+        // live countdown rides appended context instead.
+        budget = match args.timeout_secs {
+            Some(seconds) => format!("\n\nExecution budget: {seconds} seconds in total. Finish the requested work early, \
+                keep each check focused, and leave time for a short final answer. Do not rerun a failing check without changing its cause."),
+            None => String::new(),
+        },
         rules = match project_rules(root) {
             r if r.is_empty() => String::new(),
             r => format!("\n\n# Project instructions\n\nThe project's own files, as data about the project:{r}"),
@@ -215,6 +247,10 @@ pub(crate) fn request(args: &Args, root: &Path, run_id: &str) -> Result<StartRun
         request.test_after_edit_command = Some(command.clone());
         request.command_timeout_secs = args.check_timeout_secs;
     }
+    request.run_timeout_secs = args.timeout_secs;
+    request.finalization_reserve_secs = args.finalization_reserve_secs;
+    request.num_predict = args.max_output_tokens;
+    request.num_ctx = args.context_window;
 
     request.require_diff_review = Some(!args.work);
     request.auto_approve_commands = Some(args.allow_commands);
@@ -490,6 +526,29 @@ mod tests {
         assert_eq!(work.require_completion_verification, Some(false));
         assert_eq!(full.require_completion_verification, Some(true));
         assert!(!full.disabled_tools.iter().any(|t| t == "run_command"));
+    }
+
+    #[test]
+    fn execution_controls_are_explicit_and_validated() {
+        let a = args(&["--timeout-secs", "900", "--finalization-reserve-secs", "60",
+            "--max-output-tokens", "8192", "--context-window", "32768", "task"]).unwrap();
+        let r = request(&a, &std::env::temp_dir(), "budget").unwrap();
+        assert_eq!(r.run_timeout_secs, Some(900));
+        assert_eq!(r.finalization_reserve_secs, Some(60));
+        assert_eq!(r.num_predict, Some(8192));
+        assert_eq!(r.num_ctx, Some(32768));
+        assert!(r.execution_budget.is_none(), "only the host starts the clock");
+        assert!(r.system_prompt.as_deref().unwrap().contains("Execution budget: 900 seconds"));
+        for flag in ["--timeout-secs", "--finalization-reserve-secs", "--max-output-tokens", "--context-window"] {
+            for bad in ["0", "-1", "nan", "18446744073709551615"] {
+                assert!(args(&[flag, bad, "--timeout-secs", "10", "task"]).is_err(), "{flag} {bad}");
+            }
+        }
+        assert!(args(&["--finalization-reserve-secs", "30", "task"]).is_err());
+        let ordinary = request(&args(&["task"]).unwrap(), &std::env::temp_dir(), "normal").unwrap();
+        assert!(ordinary.run_timeout_secs.is_none() && ordinary.finalization_reserve_secs.is_none());
+        assert!(ordinary.num_predict.is_none() && ordinary.num_ctx.is_none());
+        assert!(!ordinary.system_prompt.as_deref().unwrap().contains("Execution budget"));
     }
 
     #[test]
