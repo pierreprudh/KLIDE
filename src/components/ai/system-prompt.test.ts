@@ -49,3 +49,23 @@ it("offers an approval-only Mission proposal in tool-capable workspace chat", ()
   expect(withTools).not.toContain("locate code with grep");
   expect(withoutTools).not.toContain("plan_mission");
 });
+
+describe("project reference", () => {
+  const rules = "# Project rules\nUse tabs.";
+  const build = (provider: ProviderId, file: string) =>
+    buildSystemPrompt("/workspace", false, [], "goal", true, rules, undefined, "m", provider, file);
+
+  it("is not pasted again for a CLI that loads that file itself", () => {
+    expect(build("claude-code", "CLAUDE.md")).not.toContain("<project_reference>");
+    expect(build("codex", "AGENTS.md")).not.toContain("<project_reference>");
+    expect(build("opencode", "CLAUDE.md")).not.toContain("<project_reference>");
+  });
+  it("does not claim the workspace has no CLAUDE.md when the CLI loads it", () => {
+    expect(build("claude-code", "CLAUDE.md")).not.toContain("has no CLAUDE.md");
+  });
+  it("is still pasted when the CLI reads a different file, or for Kit", () => {
+    expect(build("claude-code", "AGENTS.md")).toContain("Use tabs.");
+    expect(build("codex", "CLAUDE.md")).toContain("Use tabs.");
+    expect(build("mistral", "CLAUDE.md")).toContain("Use tabs.");
+  });
+});

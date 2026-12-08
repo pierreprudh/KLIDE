@@ -15,14 +15,14 @@ export async function scheduledRunInput({ root, provider, model, mode, text, set
     loadFilesystemSkills(root).then(scanned => mergeFilesystemSkills(loadSkills(), scanned)),
     (async () => {
       for (const name of ["AGENTS.md", "CLAUDE.md"]) {
-        try { return (await readWorkspaceTextFile(root, name)).slice(0, 6000).trim(); } catch { /* Try the next convention. */ }
+        try { return { file: name, text: (await readWorkspaceTextFile(root, name)).slice(0, 6000).trim() }; } catch { /* Try the next convention. */ }
       }
-      return "";
+      return { file: undefined, text: "" };
     })(),
   ]);
   return {
     workspaceRoot: root, provider, model, mode, text, attachments: [],
-    systemPrompt: buildSystemPrompt(root, true, skills, mode, mode !== "chat", rules, settings, model, provider),
+    systemPrompt: buildSystemPrompt(root, true, skills, mode, mode !== "chat", rules.text, settings, model, provider, rules.file),
     skills: enabledRunSkills(skills), maxParallelTools: settings.maxParallelTools,
     requireDiffReview: true, maxTurns: settings.maxTurns, commandTimeoutSecs: settings.commandTimeoutSecs,
     testAfterEditCommand: settings.testAfterEditCommand,

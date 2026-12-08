@@ -2,7 +2,7 @@
 
 You are reviewing one Klide pull request. Klide is a Tauri 2 desktop editor:
 TypeScript/React in `src/`, Rust in `src-tauri/`. Read `CONTEXT.md` for the
-domain vocabulary and `CLAUDE.md` for the architecture when a rule below needs
+domain vocabulary and `docs/ARCHITECTURE.md` for the architecture when a rule below needs
 context. Judge the diff only, not code it did not touch.
 
 ## Blocking — a PR that breaks one of these fails
