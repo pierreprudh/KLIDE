@@ -74,16 +74,7 @@ fn activity(root: &str, repo: &str, comment: &Value) -> Option<BotMention> {
     } else {
         return None;
     };
-    let verdict = (kind == "review")
-        .then(|| {
-            body.lines()
-                .next()
-                .unwrap_or("")
-                .split_whitespace()
-                .find_map(|part| part.strip_prefix("verdict="))
-                .map(str::to_string)
-        })
-        .flatten();
+    let verdict = (kind == "review").then(|| review_verdict(body)).flatten();
     let url = comment["html_url"].as_str()?;
     Some(BotMention {
         workspace_root: root.into(),
@@ -104,6 +95,95 @@ fn activity(root: &str, repo: &str, comment: &Value) -> Option<BotMention> {
         verdict,
         pr_title: None,
     })
+}
+
+/// `verdict=` on a review's first line (`<!-- klide-review --> verdict=pass sha=…`).
+fn review_verdict(body: &str) -> Option<String> {
+    body.lines()
+        .next()
+        .unwrap_or("")
+        .split_whitespace()
+        .find_map(|part| part.strip_prefix("verdict="))
+        .map(str::to_string)
+}
+
+/// Each recent PR's latest-commit "Review findings" check (review.yml): the
+/// review lives there now, not in a comment. One GraphQL read.
+const REVIEW_CHECKS_QUERY: &str = r#"query($q: String!) {
+  search(query: $q, type: ISSUE, first: 100) {
+    nodes { ... on PullRequest { number url commits(last: 1) { nodes { commit {
+      checkSuites(first: 20) { nodes {
+        checkRuns(filterBy: {checkName: "Review findings"}, last: 1) {
+          nodes { databaseId completedAt permalink summary }
+        } } } } } } } }
+  }
+}"#;
+
+/// A review check as a "review" row, shaped like the sticky comment it replaced
+/// (its summary opens with the same marker line). Pure, for tests.
+fn parse_review_checks(root: &str, repo: &str, data: &Value, since: i64) -> Vec<BotMention> {
+    let empty = Vec::new();
+    let prs = data["data"]["search"]["nodes"].as_array().unwrap_or(&empty);
+    prs.iter()
+        .filter_map(|pr| {
+            let number = pr_number(repo, pr["url"].as_str()?)?;
+            let suites = pr["commits"]["nodes"][0]["commit"]["checkSuites"]["nodes"].as_array()?;
+            let run = suites
+                .iter()
+                .filter_map(|suite| suite["checkRuns"]["nodes"].as_array()?.last())
+                .filter(|run| run["completedAt"].is_string())
+                .max_by_key(|run| run["completedAt"].as_str().map(str::to_string))?;
+            let body = run["summary"].as_str()?;
+            if !body.starts_with("<!-- klide-review -->") {
+                return None;
+            }
+            let at = chrono::DateTime::parse_from_rfc3339(run["completedAt"].as_str()?)
+                .ok()?
+                .timestamp_millis();
+            if at < since {
+                return None;
+            }
+            Some(BotMention {
+                workspace_root: root.into(),
+                repo: repo.into(),
+                pr_number: number,
+                comment_id: run["databaseId"].as_u64()?,
+                comment_url: run["permalink"].as_str()?.into(),
+                author: "klide-bot[bot]".into(),
+                body: body.into(),
+                at,
+                kind: "review",
+                verdict: review_verdict(body),
+                pr_title: None,
+            })
+        })
+        .collect()
+}
+
+fn review_checks(root: &str, repo: &str, since: &str) -> Result<Value, String> {
+    let q = format!("repo:{repo} is:pr updated:>={since} sort:updated-desc");
+    let out = crate::git::github::gh_output(
+        root,
+        &[
+            "api",
+            "graphql",
+            "-f",
+            &format!("q={q}"),
+            "-f",
+            &format!("query={REVIEW_CHECKS_QUERY}"),
+        ],
+    )?;
+    serde_json::from_str(&out).map_err(|e| e.to_string())
+}
+
+/// Comment activity plus the review checks. A PR with a check drops its
+/// review comment: since #756 that comment only points at the check.
+fn with_review_checks(mut found: Vec<BotMention>, checks: Vec<BotMention>) -> Vec<BotMention> {
+    let checked: std::collections::BTreeSet<u64> = checks.iter().map(|m| m.pr_number).collect();
+    found.retain(|m| m.kind != "review" || !checked.contains(&m.pr_number));
+    found.extend(checks);
+    found.sort_by(|a, b| b.at.cmp(&a.at).then(b.comment_id.cmp(&a.comment_id)));
+    found
 }
 
 // Only a trusted human mention can open a local investigation.
@@ -380,12 +460,17 @@ pub async fn klide_bot_mentions(workspace_root: String) -> Result<Vec<BotMention
         let iso = since.format("%Y-%m-%dT%H:%M:%SZ");
         let endpoint = format!("repos/{repo}/issues/comments?since={iso}&per_page=100");
         let comments = comments(&workspace_root, &endpoint)?;
-        Ok(parse_mentions(
+        let since_ms = since.timestamp_millis();
+        let found = parse_mentions(&workspace_root, &repo, &comments, since_ms);
+        // A failed check read keeps the comment rows rather than failing the pane.
+        let checks = review_checks(
             &workspace_root,
             &repo,
-            &comments,
-            since.timestamp_millis(),
-        ))
+            &since.format("%Y-%m-%d").to_string(),
+        )
+        .map(|data| parse_review_checks(&workspace_root, &repo, &data, since_ms))
+        .unwrap_or_default();
+        Ok(with_review_checks(found, checks))
     })
     .await
 }
@@ -621,6 +706,58 @@ mod tests {
         review["user"] = serde_json::json!({"login":"pierre","type":"User"});
         review["author_association"] = "OWNER".into();
         assert!(activity("/w", "o/r", &review).is_none());
+    }
+
+    #[test]
+    fn a_review_check_replaces_the_pointer_comment() {
+        let check = |pr: u64, id: u64, at: &str, summary: &str| {
+            serde_json::json!({"number": pr, "url": format!("https://github.com/o/r/pull/{pr}"),
+            "commits": {"nodes": [{"commit": {"checkSuites": {"nodes": [
+                {"checkRuns": {"nodes": []}},
+                {"checkRuns": {"nodes": [{"databaseId": id, "completedAt": at,
+                    "permalink": format!("https://github.com/o/r/runs/{id}"), "summary": summary}]}}
+            ]}}}]}})
+        };
+        let data = serde_json::json!({"data": {"search": {"nodes": [
+            check(7, 70, "2026-12-08T09:00:00Z", "<!-- klide-review --> verdict=fail sha=abc\n### Blocking\n- x"),
+            check(8, 80, "2026-12-08T10:00:00Z", "someone else's check"),
+            {"number": 9, "url": "https://github.com/o/r/pull/9", "commits": {"nodes": [{"commit": {"checkSuites": {"nodes": []}}}]}},
+            check(6, 60, "2026-11-01T00:00:00Z", "<!-- klide-review --> verdict=pass sha=old"),
+        ]}}});
+        let since = chrono::DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
+            .unwrap()
+            .timestamp_millis();
+        let checks = parse_review_checks("/w", "o/r", &data, since);
+        assert_eq!(checks.len(), 1);
+        assert_eq!(
+            (
+                checks[0].pr_number,
+                checks[0].kind,
+                checks[0].verdict.as_deref()
+            ),
+            (7, "review", Some("fail"))
+        );
+        assert_eq!(checks[0].comment_url, "https://github.com/o/r/runs/70");
+
+        let pointer = |id: u64, pr: u64| {
+            let mut c = comment(id);
+            c["html_url"] = format!("https://github.com/o/r/pull/{pr}#issuecomment-{id}").into();
+            c["body"] =
+                "<!-- klide-review --> verdict=fail sha=abc\n_Reviews now live in the check._"
+                    .into();
+            c["user"] = serde_json::json!({"login":"klide-bot[bot]","type":"Bot"});
+            c
+        };
+        let comments = parse_mentions("/w", "o/r", &[pointer(1, 7), pointer(2, 5), comment(3)], 0);
+        let merged = with_review_checks(comments, checks);
+        let rows: Vec<_> = merged
+            .iter()
+            .map(|m| (m.pr_number, m.kind, m.comment_id))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![(7, "review", 70), (603, "mention", 3), (5, "review", 2)]
+        );
     }
 
     #[test]
