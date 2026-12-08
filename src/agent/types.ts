@@ -239,6 +239,7 @@ export type AgentError = {
     | "context_window_exceeded"
     | "steering_gave_up"
     | "run_host_failed"
+    | "run_deadline"
     | "run_host_disconnected";
   message: string;
   detail?: string;
@@ -499,6 +500,12 @@ export type StartAgentRunInput = {
   /** Seconds a run_command may run before it's killed. Omit for the harness
    *  default (180s). */
   commandTimeoutSecs?: number;
+  /** Optional wall-clock deadline for the whole run, in seconds. Omit for no
+   *  deadline; reaching it settles the run as `run_deadline`. */
+  runTimeoutSecs?: number;
+  /** Seconds before the deadline when tools are withheld so the model can
+   *  answer (default 60, capped at half the budget). */
+  finalizationReserveSecs?: number;
   /** Whether file edits pause for diff review. Omit/true = review every edit;
    *  false = auto-accept (edits apply without a prompt; still checkpointed). */
   requireDiffReview?: boolean;

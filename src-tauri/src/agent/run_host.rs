@@ -221,7 +221,7 @@ pub(super) fn settle_backstop(
     let event = AgentEvent::RunError {
         run_id: id.to_string(),
         error: AgentError {
-            code: error_code::RUN_HOST_FAILED.to_string(),
+            code: if message == super::budget::DEADLINE_ERROR { error_code::RUN_DEADLINE } else { error_code::RUN_HOST_FAILED }.to_string(),
             message: message.to_string(),
             detail: None,
             retryable: true,

@@ -15,6 +15,7 @@ mod stream_log;
 mod artifacts;
 mod background;
 mod process;
+mod budget;
 pub(crate) mod sandbox;
 mod script;
 mod read_many;
@@ -843,6 +844,9 @@ async fn run_subagent_to_completion(
         naming: None,
         routed: None,
         command_timeout_secs: spec.command_timeout_secs,
+        run_timeout_secs: None,
+        finalization_reserve_secs: None,
+        execution_budget: None,
         test_after_edit_command: None,
         goal: None,
         require_completion_verification: None,
@@ -2336,7 +2340,7 @@ async fn hosted_loop(
     supervisor: Arc<dyn RunSupervisor>,
     runs_dir: PathBuf,
     id: String,
-    request: StartRunRequest,
+    mut request: StartRunRequest,
     on_event: Channel<AgentEvent>,
     cancel: CancellationToken,
     provider_caller: impl AgentProviderCaller,
@@ -2349,6 +2353,14 @@ async fn hosted_loop(
     // A subagent settling is a step of its parent's work, not the end of
     // anything the person started, so only a top-level Run fires `run_settled`.
     let settled_root = request.workspace_root.clone().filter(|_| request.parent_id.is_none());
+    // Opt-in wall-clock deadline: the clock starts here, natively, never from
+    // the wire. A child token lets the deadline stop this Run's own work
+    // without cancelling whatever owns `cancel`.
+    let budget = request.run_timeout_secs.map(|seconds| budget::ExecutionBudget::new(
+        seconds, request.finalization_reserve_secs.unwrap_or(60),
+    ));
+    request.execution_budget = budget;
+    let run_cancel = cancel.child_token();
     let work = loop_body(
         &mut lease,
         sequence.clone(),
@@ -2358,12 +2370,15 @@ async fn hosted_loop(
         id.clone(),
         request,
         on_event.clone(),
-        cancel,
+        run_cancel.clone(),
         provider_caller,
     );
     #[cfg(debug_assertions)]
     let work = design_pilot::scope(&id, work);
-    let result = work.await;
+    let result = budget::enforce(work, budget, &run_cancel).await;
+    if result.as_ref().err().is_some_and(|message| message == budget::DEADLINE_ERROR) {
+        background::kill_run_shells(&id);
+    }
     if let Err(message) = &result {
         run_host::settle_backstop(supervisor.as_ref(), &runs_dir, &id, &sequence, &on_event, message);
         lease.backstopped = true;
@@ -2838,12 +2853,15 @@ async fn loop_body(
         .checked_sub(RESERVE_TURNS)
         .filter(|t| *t >= 1 && Some(*t) != forced_answer_turn);
 
+    let finalizing = || request.execution_budget.is_some_and(|budget| budget.finalizing());
+    let mut deadline_notified = false;
     let mut summarized_at: Option<usize> = None;
     for turn in 0..max_turns {
         // Auto-compaction: trim verbose tool results from older turns once the
         // prompt approaches the context window. The recency window inside
         // `compact_old_tool_results` keeps the active working set verbatim.
-        if estimate_prompt_tokens(&messages) > compact_threshold {
+        // Inside a deadline's answer reserve there is no time for a summary call.
+        if !finalizing() && estimate_prompt_tokens(&messages) > compact_threshold {
             let mut retain = |call_id: &str, name: &str, content: &str| {
                 retention_enabled
                     .then(|| retained::retain_compacted(&runs_dir, &id, call_id, name, content))
@@ -2955,6 +2973,31 @@ async fn loop_body(
         // Both steps ride the existing steering seam: a system message the model
         // sees, plus a `SteeringInjected` marker so the transcript says why the
         // run changed shape near its cap rather than appearing to just stop.
+        //
+        // An opt-in deadline adds the same two steps on the wall clock. The
+        // clock update is a `user` message appended to the tail and recorded as
+        // `ContextInjected`, never a rewrite of the system prompt: the prefix
+        // every earlier request sent stays byte-identical, and native Ollama
+        // (which folds system turns into its leading prompt) keeps its KV cache.
+        let deadline_finalizing = finalizing();
+        if let Some(remaining) = request.execution_budget.map(|budget| budget.remaining()) {
+            inject_context(&mut messages, &mut emit, &id, serde_json::json!({
+                "role": "user",
+                "content": format!("Run deadline: {:.0} seconds remaining. Foreground commands have a bounded timeout; use focused checks. Do not start a broad test suite or repeat a failed check without a concrete fix. Finish the requested artifacts before explaining them.", remaining.as_secs_f64())
+            }))?;
+        }
+        if deadline_finalizing && !deadline_notified {
+            deadline_notified = true;
+            inject_context(&mut messages, &mut emit, &id, serde_json::json!({
+                "role": "user",
+                "content": "The run is in its final-answer reserve. No more tools are available. Report the work completed, checks actually run, and any unfinished items concisely."
+            }))?;
+            emit(AgentEvent::SteeringInjected {
+                run_id: id.clone(),
+                reason: "Wall-clock finalization reserve — answering without tools".into(),
+                ts: now_ms(),
+            })?;
+        }
         if Some(turn) == finalization_turn {
             inject_context(&mut messages, &mut emit, &id, steering::steering_system_message(steering::FINALIZATION_RESERVE_NUDGE))?;
             emit(AgentEvent::SteeringInjected {
@@ -2966,7 +3009,9 @@ async fn loop_body(
                 ts: now_ms(),
             })?;
         }
-        let turn_tools = if Some(turn) == forced_answer_turn {
+        let turn_tools = if deadline_finalizing {
+            None
+        } else if Some(turn) == forced_answer_turn {
             inject_context(&mut messages, &mut emit, &id, steering::steering_system_message(steering::LAST_TURN_NUDGE))?;
             emit(AgentEvent::SteeringInjected {
                 run_id: id.clone(),
@@ -3644,7 +3689,7 @@ async fn loop_body(
                             run_goal_check(
                                 root,
                                 request.test_after_edit_command.as_deref(),
-                                request.command_timeout_secs.unwrap_or(180).clamp(1, 1800),
+                                request.bounded_command_timeout(),
                                 &cancel,
                             )
                             .await
@@ -3790,7 +3835,7 @@ async fn loop_body(
         // for writes, clean_context handling — is untouched; only the read-only
         // result *source* changes. With cap 1 (the default) this is skipped and
         // every call executes inline exactly as before.
-        if project_hooks.is_none() {
+        if project_hooks.is_none() && !finalizing() {
             let ctx = ToolCtx { sup, id: id.as_str(), request: &request, cancel: &cancel, runs_dir: runs_dir.as_path() };
             match resolve_project_hooks(&ctx, &mut emit).await? {
                 Some(set) => project_hooks = Some(set),
@@ -3806,7 +3851,7 @@ async fn loop_body(
         let max_parallel = if pre_hooks { 1 } else { request.max_parallel_tools.unwrap_or(1).max(1) };
         let mut precomputed: std::collections::HashMap<String, ToolResult> =
             std::collections::HashMap::new();
-        if max_parallel > 1 {
+        if max_parallel > 1 && !finalizing() {
             if let Some(root) = request.workspace_root.as_deref() {
                 let read_calls =
                     parallel_read_calls(&tool_calls, Some(root), max_parallel, |call, root| {
@@ -3837,6 +3882,19 @@ async fn loop_body(
                 capability: kind.map(|k| k.capability().wire().to_string()),
                 ts: now_ms(),
             })?;
+
+            // The model call or an earlier tool in this batch may have spent
+            // the work budget: check again at execution, not only before inference.
+            if finalizing() {
+                let result = ToolResult {
+                    ok: false,
+                    content: "Not executed: final-answer reserve reached. Summarize completed work and remaining limitations without further tools.".into(),
+                    metadata: None,
+                };
+                emit(AgentEvent::ToolCallFinished { run_id: id.clone(), tool_call_id: call.id.clone(), result: result.clone(), ts: now_ms() })?;
+                messages.push(tool_provider_message(&call, &result));
+                continue;
+            }
 
             let kind = match plan_tool_step(&subject, &call, kind) {
                 ToolStepPlan::Execute { kind } => {
@@ -7421,6 +7479,100 @@ mod run_loop_tests {
         )
         .await
         .expect("run loop settles without an infrastructure error");
+    }
+
+    #[tokio::test]
+    async fn deadline_updates_do_not_extend_the_native_system_prefix() {
+        let (runs_dir, root) = sandbox("deadline-prefix");
+        std::fs::write(format!("{root}/a.txt"), "hello").unwrap();
+        let read = || scripted_turn("Reading.", vec![scripted_tool_call("r", "read_file", serde_json::json!({"path":"a.txt"}))]);
+        let caller = ScriptedProviderCaller::new(vec![read(), scripted_turn("Done.", vec![])]);
+        let mut request = test_request(&root, &[]);
+        request.run_timeout_secs = Some(900);
+        drive_loop(Arc::new(FakeSupervisor::with_run("prefix")), &runs_dir, "prefix", request, caller.clone()).await;
+        let seen = caller.seen_messages.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        for messages in seen.iter() {
+            let updates: Vec<_> = messages.iter().filter(|message| message["content"].as_str().is_some_and(|text| text.starts_with("Run deadline:"))).collect();
+            assert!(!updates.is_empty());
+            // Native Ollama folds system messages into the leading prefix.
+            // Growing that prefix on every turn invalidates all later KV cache.
+            assert!(updates.iter().all(|message| message["role"] == "user"), "deadline metadata must append to the conversation, not the system prefix");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_bounded_check_leaves_time_for_the_final_answer() {
+        let (runs_dir, root) = sandbox("bounded-check");
+        let caller = ScriptedProviderCaller::new(vec![
+            scripted_turn("Checking.", vec![scripted_tool_call("check", "run_command", serde_json::json!({"command":"sleep 30"}))]),
+            scripted_turn("The focused check timed out; the remaining work is documented.", vec![]),
+        ]);
+        let mut request = test_request(&root, &["sleep 30"]);
+        request.run_timeout_secs = Some(4);
+        request.finalization_reserve_secs = Some(2);
+        request.command_timeout_secs = Some(180);
+        drive_loop(Arc::new(FakeSupervisor::with_run("check")), &runs_dir, "check", request, caller).await;
+        let events = read_events(&runs_dir, "check").unwrap();
+        assert!(events.iter().any(|event| matches!(event, AgentEvent::ToolCallFinished {result, ..} if !result.ok && result.content.contains("Command timed out after 1s"))));
+        assert_eq!(read_summary(&runs_dir, "check").unwrap().status, "done");
+    }
+
+    #[tokio::test]
+    async fn deadline_settles_as_an_error_and_releases_the_run() {
+        #[derive(Clone)]
+        struct Stalled;
+        impl AgentProviderCaller for Stalled {
+            fn call<'a>(&'a self, _: ProviderTurnRequest) -> Pin<Box<dyn Future<Output = Result<AiChatResponse, String>> + Send + 'a>> {
+                Box::pin(std::future::pending())
+            }
+        }
+        let (runs_dir, root) = sandbox("deadline");
+        let sup = Arc::new(FakeSupervisor::with_run("deadline"));
+        let mut request = test_request(&root, &[]);
+        request.run_timeout_secs = Some(1);
+        let result = run_agent_loop(sup.clone(), runs_dir.clone(), "deadline".into(), request,
+            Channel::new(|_| Ok(())), CancellationToken::new(), Stalled).await;
+        assert_eq!(result, Err(budget::DEADLINE_ERROR.into()));
+        let events = read_events(&runs_dir, "deadline").unwrap();
+        assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::RunError { error, .. } if error.code == error_code::RUN_DEADLINE)).count(), 1);
+        assert!(!events.iter().any(|e| matches!(e, AgentEvent::RunResult { .. })));
+        assert_eq!(read_summary(&runs_dir, "deadline").unwrap().status, "error");
+        assert!(with_run_handle(sup.as_ref(), "deadline", |_| ()).is_none());
+    }
+
+    #[tokio::test]
+    async fn wall_clock_reserve_withholds_tools_before_the_turn_cap() {
+        #[derive(Clone)]
+        struct Delayed(ScriptedProviderCaller, Arc<std::sync::atomic::AtomicBool>);
+        impl AgentProviderCaller for Delayed {
+            fn call<'a>(&'a self, request: ProviderTurnRequest) -> Pin<Box<dyn Future<Output = Result<AiChatResponse, String>> + Send + 'a>> {
+                Box::pin(async move {
+                    if !self.1.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+                    }
+                    self.0.call(request).await
+                })
+            }
+        }
+        let (runs_dir, root) = sandbox("deadline-reserve");
+        std::fs::write(format!("{root}/a.txt"), "hello").unwrap();
+        let caller = ScriptedProviderCaller::new(vec![
+            scripted_turn("Reading.", vec![scripted_tool_call("r", "read_file", serde_json::json!({"path":"a.txt"}))]),
+            scripted_turn("Read a.txt; finished.", vec![]),
+        ]);
+        let mut request = test_request(&root, &[]);
+        request.run_timeout_secs = Some(2);
+        request.finalization_reserve_secs = Some(1);
+        request.max_turns = Some(50);
+        run_agent_loop(Arc::new(FakeSupervisor::with_run("reserve")), runs_dir.clone(), "reserve".into(),
+            request, Channel::new(|_| Ok(())), CancellationToken::new(),
+            Delayed(caller.clone(), Arc::new(std::sync::atomic::AtomicBool::new(false)))).await.unwrap();
+        assert_eq!(*caller.seen_tools.lock().unwrap(), vec![true, false]);
+        let events = read_events(&runs_dir, "reserve").unwrap();
+        assert!(events.iter().any(|event| matches!(event, AgentEvent::SteeringInjected {reason, ..} if reason.contains("Wall-clock"))));
+        assert!(events.iter().any(|event| matches!(event, AgentEvent::ToolCallFinished { result, .. } if !result.ok && result.content.starts_with("Not executed: final-answer"))));
+        assert_eq!(read_summary(&runs_dir, "reserve").unwrap().status, "done");
     }
 
     #[tokio::test]
