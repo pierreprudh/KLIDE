@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { machineCheck, machineInstallHost, machineLabel, machineRemove, machineSave, machinesList, subscribeMachines, type Machine, type MachineStatus, type MachineConnectionMethod } from "../../ipc/machines";
 import { errMessage } from "../../errors";
 import { refreshMachineStatus } from "../../machineStatus";
+import { helperOutdated, updateMachineHelper } from "../../machineHelperUpdate";
 import { GhostButton, SettingBlock } from "./controls";
 import { DeleteIcon, MachineIcon, TailscaleIcon, ThisMacIcon } from "../../icons";
 import { CloudIcon } from "./icons";
@@ -42,10 +43,28 @@ function MachineDetails({ machine, workspaceRoot, onEdit, onRemove, disabled, in
       .finally(() => { if (live) setChecking(false); });
     return () => { live = false; };
   }, [machine.id, machine.sshHost, checkout, workspaceRoot, revision]);
-  const caption = error || (checking ? "Checking…" : status?.ready ? "Ready" : status?.caption ?? "Not checked");
+  const caption = error || (installing && helperOutdated(status) ? "Updating Klide helper…" : checking ? "Checking…" : status?.setup.host === "outdated" && status.setup.connection === "connected" ? "Klide helper update needed" : status?.ready ? "Ready" : status?.caption ?? "Not checked");
   // From the check, not the form's copy: a toggle re-checks and this follows.
   const githubLine = !checking ? githubBotLine(status?.setup.githubBot, status?.setup.githubBotRepo) : null;
   function check() { setRevision((r) => r + 1); refreshMachineStatus(machine.id, workspaceRoot, { force: true }); }
+  // An older helper is updated as soon as the check sees it, the same as a
+  // pick in "Where it runs": nothing to find, nothing to press. A failure is
+  // said once (toast) and the row's Update button asks again.
+  // Once per opening of this page, so a helper that stays behind (a branch
+  // build with nothing published) is not installed again and again.
+  const outdated = !checking && helperOutdated(status);
+  const autoUpdated = useRef(false);
+  useEffect(() => {
+    if (!outdated || installing || autoUpdated.current) return;
+    autoUpdated.current = true;
+    void update(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outdated]);
+  async function update(retry = true) {
+    setInstalling(true);
+    try { if (await updateMachineHelper(machine, workspaceRoot, { retry })) setRevision((r) => r + 1); }
+    finally { setInstalling(false); }
+  }
   async function install(chooseFile = false): Promise<boolean> {
     setInstalling(true); setInstallError("");
     try {
@@ -62,6 +81,7 @@ function MachineDetails({ machine, workspaceRoot, onEdit, onRemove, disabled, in
       <div className="klide-machine-name"><h3>{machineLabel(machine)}</h3><code>{machine.sshHost}</code>{githubLine && <span>{githubLine}</span>}</div>
       <span className="klide-machine-state" data-tone={error ? "bad" : checking ? "quiet" : status?.ready ? "ok" : "warn"} role="status">{caption}</span>
       <div className="klide-machine-row-actions">
+        {outdated && status?.setup.host === "outdated" && !installing && <GhostButton disabled={disabled} onClick={() => { void update(); }}>Update</GhostButton>}
         <GhostButton disabled={disabled || installing} onClick={() => setSetupOpen((open) => !open)}>{setupOpen ? "Hide setup" : status?.ready ? "Manage" : "Continue setup"}</GhostButton>
         <button type="button" className="klide-button klide-button-ghost klide-machine-delete-button" aria-label="Delete machine" title="Delete machine" disabled={disabled || installing} onClick={() => setConfirmRemove(true)}><DeleteIcon size={16} /></button>
       </div>
