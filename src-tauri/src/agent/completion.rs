@@ -237,7 +237,7 @@ pub(super) enum Policy {
     /// edits a file; a question, a review or a read-only look ends like any
     /// answer, and only a run that registered a contract is verified.
     OnEdit,
-    /// Asked for (`klide run --work`, a `/goal` finish line): a contract before
+    /// Asked for (`klide run --work --allow-commands`, a `/goal` finish line): a contract before
     /// any change or command, and no success without verification.
     Always,
 }
