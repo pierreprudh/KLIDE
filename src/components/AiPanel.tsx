@@ -11,7 +11,7 @@ import { SideQuestionText } from "./ai/SideQuestionText";
 import { SideQuestionResize } from "./ai/SideQuestionResize";
 import "./ai/sideQuestions.css";
 import { sideQuestionDirective, sideQuestionModel, sideQuestionContext } from "./ai/sideQuestions";
-import { useMissingDelegateClis, useSignedOutDelegates } from "../hooks/useMissingDelegateClis";
+import { useMissingDelegates, useSignedOutDelegates } from "../hooks/useMissingDelegateClis";
 import { useRemoteRunConnection } from "./ai/useRemoteRunConnection";
 import { appendMissionReports } from "./ai/missionReports";
 import { MissionLibrary } from "./missionControl/MissionLibrary";
@@ -58,6 +58,7 @@ import {
   readModelPricing,
   readLocalProviderStatus,
   readProviderKeyStatus,
+  readSubscriptionStatus,
   resolveEyes,
   startLocalProvider,
 } from "../ipc/aiProviders";
@@ -1794,7 +1795,10 @@ export function AiPanel({
   // route that runs on a subscription instead of an API key.
   const providerGroupsForSurface = providerGroups;
   const delegateIdsInMenu = providerGroups.flatMap((group) => group.items.filter((item) => isDelegateProvider(item.id)).map((item) => item.id));
-  const missingDelegateClis = useMissingDelegateClis(providerOpen, delegateIdsInMenu);
+  // A missing CLI with an official installer opens the install window (same
+  // one Settings › Coding agents uses) instead of only dimming.
+  const { missing: missingDelegateClis, installable: installableClis, refresh: refreshMissingClis } = useMissingDelegates(providerOpen, delegateIdsInMenu);
+  const [installFor, setInstallFor] = useState<string | null>(null);
   // Installed but not signed in: the row gets a "Log in" hint that opens the
   // CLI's own login in a popup terminal instead of selecting a provider that
   // would fail on send.
@@ -4321,6 +4325,22 @@ This user request requires workspace inspection. Before answering, you MUST call
           onExited={refreshDelegateAuth}
         />
       ) : null}
+      {installFor ? (
+        <DelegateLoginModal
+          providerId={installFor as ProviderId}
+          title={providerName(installFor as ProviderId)}
+          workspaceRoot={workspaceRoot}
+          install
+          onClose={() => setInstallFor(null)}
+          onExited={() => {
+            const id = installFor;
+            refreshMissingClis();
+            refreshDelegateAuth();
+            // Installed now → pick it; a cancelled or failed install changes nothing.
+            void readSubscriptionStatus(id).then((status) => { if (status.installed) selectProvider(id as ProviderId); }).catch(() => {});
+          }}
+        />
+      ) : null}
       <button ref={providerTriggerRef} onClick={() => (providerOpen ? closeProviderMenu() : openProviderMenu())}
         title={isLocalProvider ? (connected ? `${providerName(provider)} · connected` : `${providerName(provider)} · not reachable`) : isDelegateProvider(provider) ? (connected ? `${providerName(provider)} · CLI available` : `${providerName(provider)} · check CLI install/auth`) : (connected ? `${providerName(provider)} · connected` : `${providerName(provider)} · check API key`)}
         aria-label={`Provider: ${providerName(provider)}`}
@@ -4351,6 +4371,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                   // instead of selecting a provider that would fail on send.
                   const keyless = keylessProviders.has(item.id);
                   const missingCli = missingDelegateClis.has(item.id);
+                  const installCli = missingCli && installableClis.has(item.id);
                   const signedOutCli = signedOutClis.has(item.id);
                   const routesToSettings = keyless && !!onOpenSettingsSection;
                   return {
@@ -4360,8 +4381,10 @@ This user request requires workspace inspection. Before answering, you MUST call
                     active: item.id === provider,
                     dimmed: keyless || missingCli,
                     leadout: routesToSettings,
-                    hint: signedOutCli ? "Log in" : undefined,
-                    title: missingCli
+                    hint: installCli ? "Install" : signedOutCli ? "Log in" : undefined,
+                    title: installCli
+                      ? `${item.name} CLI is not installed — click to install`
+                      : missingCli
                       ? `${item.name} CLI is not installed`
                       : signedOutCli
                         ? `${item.name} is installed but not signed in — click to log in`
@@ -4370,6 +4393,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                           : undefined,
                     onPick: () => {
                       if (routesToSettings) { closeProviderMenu(); onOpenSettingsSection?.("api"); return; }
+                      if (installCli) { closeProviderMenu(); setInstallFor(item.id); return; }
                       if (signedOutCli) { closeProviderMenu(); setLoginFor(item.id); return; }
                       selectProvider(item.id);
                     },

@@ -439,6 +439,20 @@ impl Delegate for OpenCode {
             format!("{home}/.local/bin/opencode"),
         ]
     }
+    /// OpenCode's installer — the v2 one opencode.ai offers today (the bare
+    /// `/install` refuses 2.x) — which puts `opencode` in `~/.opencode/bin`,
+    /// then `opencode` by that path, since a fresh install is not on the login
+    /// shell's PATH yet. `pipefail`: a failed download must not reach bash as
+    /// an empty, successful script.
+    fn install_command(&self) -> Option<String> {
+        Some(
+            "set -o pipefail; \
+             if curl -fsSL https://opencode.ai/v2/install | bash; then \
+             \"$HOME/.opencode/bin/opencode\"; \
+             else printf '\\nThe install did not finish. Press Enter to close.'; read -r _; fi"
+                .into(),
+        )
+    }
 
     /// OpenCode spells it `upgrade`, and takes an optional version target
     /// Klide never passes — latest is the only thing this action promises.
@@ -1191,6 +1205,15 @@ fn pty_command(task: Option<&str>, model: Option<&str>, resume: Option<&str>, ef
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn install_runs_the_official_installer_then_opencode_by_path() {
+        let install = OpenCode.install_command().unwrap();
+        assert!(install.starts_with("set -o pipefail;"));
+        assert!(install.contains("curl -fsSL https://opencode.ai/v2/install | bash"));
+        assert!(install.contains("\"$HOME/.opencode/bin/opencode\""));
+        assert!(install.contains("read -r _"));
+    }
+
     /// Runs the Free-layout command in a real PTY against the smoke script's
     /// isolated model. Focus's streaming path is exercised by chat_server.rs.
     #[test]

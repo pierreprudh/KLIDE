@@ -443,6 +443,19 @@ impl Delegate for ClaudeCode {
     fn install_paths(&self, home: &str) -> Vec<String> {
         vec![format!("{home}/.local/bin/claude")]
     }
+    /// Anthropic's native installer (claude.ai/install.sh puts `claude` in
+    /// `~/.local/bin`), then `claude` by that path — a fresh install is not on
+    /// the login shell's PATH yet — whose first run is the sign-in. `pipefail`:
+    /// a failed download must not reach bash as an empty, successful script.
+    fn install_command(&self) -> Option<String> {
+        Some(
+            "set -o pipefail; \
+             if curl -fsSL https://claude.ai/install.sh | bash; then \
+             \"$HOME/.local/bin/claude\"; \
+             else printf '\\nThe install did not finish. Press Enter to close.'; read -r _; fi"
+                .into(),
+        )
+    }
 
     /// `claude update` checks and installs in one step, and works for both the
     /// npm and the native install.
@@ -1045,6 +1058,15 @@ fn tool_result_block(block: &serde_json::Value) -> Option<StreamItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_runs_the_official_installer_then_claude_by_path() {
+        let install = ClaudeCode.install_command().unwrap();
+        assert!(install.starts_with("set -o pipefail;"));
+        assert!(install.contains("curl -fsSL https://claude.ai/install.sh | bash"));
+        assert!(install.contains("\"$HOME/.local/bin/claude\""));
+        assert!(install.contains("read -r _"));
+    }
 
     // Captured from a real `claude -p --output-format stream-json --verbose
     // --include-partial-messages` run, trimmed to the lines that matter. Kept

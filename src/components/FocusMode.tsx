@@ -1,11 +1,11 @@
 import { AddMachineDialog } from "./AddMachineDialog";
 import { useWhereItRuns } from "./WhereItRuns";
 import { composerDraftKey, useComposerDraft } from "./ai/composerDraft";
-import { useMissingDelegateClis } from "../hooks/useMissingDelegateClis";
+import { useMissingDelegates } from "../hooks/useMissingDelegateClis";
 import { useLlamaSetupMode, isSelectedLlamaProvider, type LlamaSetupMode } from "../hooks/useLlamaSetupMode";
 import { ArtifactOutputRows, ArtifactOutputSelection } from "./ai/ArtifactOutputPicker";
 import { artifactPrompt, type ArtifactOutput } from "./ai/artifactOutput";
-import { ConnectorsMenu } from "./lazySurfaces";
+import { ConnectorsMenu, DelegateLoginModal } from "./lazySurfaces";
 import { sideQuestionDirective } from "./ai/sideQuestions";
 // FocusMode — Klide's chat-first workspace, blending the project/thread
 // command-centre pattern with an artifact-first agent home. A quiet left rail
@@ -40,6 +40,7 @@ import {
   readLocalProviderStatus,
   readProviderContextWindow,
   readProviderKeyStatus,
+  readSubscriptionStatus,
   startLocalProvider,
 } from "../ipc/aiProviders";
 import {
@@ -530,6 +531,9 @@ export function buildProviderOptions(
   // A Remote machine is chosen: offer only what runs there (Claude Code, Kit on
   // a hosted API), and judge a key by the machine's, not this Mac's.
   remote?: { apiKeys: readonly string[] | null; agents: readonly string[] | null; onAuthorize: () => void },
+  // Missing CLIs Klide has an official installer for: the row opens the
+  // install window instead of only dimming.
+  install?: { installable: ReadonlySet<string>; run: (id: string) => void },
 ): MenuOption[] {
   return providerGroupsWithCustom(custom).flatMap((group) => {
     // Delegate CLIs belong here too. They run on the subscription you already
@@ -548,6 +552,7 @@ export function buildProviderOptions(
       const missingKey = remote
         ? remoteAgent ? !!remote.agents && !remote.agents.includes(item.id) : !!remote.apiKeys && !remote.apiKeys.includes(item.id)
         : keyless.has(item.id) && !isCustomProvider(item.id) && !isDelegateProvider(item.id);
+      const installCli = !remote && !!install && missingClis.has(item.id) && install.installable.has(item.id);
       return {
         label: item.name,
         value: item.id,
@@ -560,7 +565,9 @@ export function buildProviderOptions(
           ? remote
             ? { title: remoteAgent ? `Install ${item.name} on this machine — open Machines` : `Sync a ${item.name} key to this machine — open Machines`, run: remote.onAuthorize }
             : { title: `${item.name} has no API key — open Settings`, run: onOpenKeySettings }
-          : undefined,
+          : installCli
+            ? { title: `Install ${item.name}`, run: () => install!.run(item.id) }
+            : undefined,
       };
     });
     return [
@@ -1192,11 +1199,14 @@ export function FocusComposer({
   }, []);
   const customProviders = useCustomProviders();
   const llamaSetupMode = useLlamaSetupMode();
-  const missingDelegateClis = useMissingDelegateClis();
+  const { missing: missingDelegateClis, installable: installableClis, refresh: refreshMissingClis } = useMissingDelegates();
+  // Which missing CLI's install window is open — Settings › Coding agents' window.
+  const [installFor, setInstallFor] = useState<string | null>(null);
   const [addMachineOpen, setAddMachineOpen] = useState(false);
   const providerMenuOptions = useMemo(
-    () => buildProviderOptions(customProviders, keylessProviders, () => onOpenSettingsSection("api"), llamaSetupMode, missingDelegateClis),
-    [customProviders, keylessProviders, onOpenSettingsSection, llamaSetupMode, missingDelegateClis],
+    () => buildProviderOptions(customProviders, keylessProviders, () => onOpenSettingsSection("api"), llamaSetupMode, missingDelegateClis,
+      undefined, { installable: installableClis, run: setInstallFor }),
+    [customProviders, keylessProviders, onOpenSettingsSection, llamaSetupMode, missingDelegateClis, installableClis],
   );
 
   useEffect(() => {
@@ -1576,6 +1586,21 @@ export function FocusComposer({
   return (
     <div className="klide-focus-composer-dock">
       {addMachineOpen && <AddMachineDialog workspaceRoot={workspaceRoot} onClose={() => setAddMachineOpen(false)} />}
+      {installFor && (
+        <DelegateLoginModal
+          providerId={installFor as ProviderId}
+          title={providerName(installFor as ProviderId)}
+          workspaceRoot={workspaceRoot}
+          install
+          onClose={() => setInstallFor(null)}
+          onExited={() => {
+            const id = installFor;
+            refreshMissingClis();
+            // Installed now → pick it; a cancelled or failed install changes nothing.
+            void readSubscriptionStatus(id).then((status) => { if (status.installed) onProviderChange(id as ProviderId); }).catch(() => {});
+          }}
+        />
+      )}
       {((branch && onPingGit) || artifactOutput || whereItRuns) && (
         // The chosen output stands beside the branch tab, not inside it: the
         // tab carries the one git fact, the output is this turn's own. Where
