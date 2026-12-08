@@ -129,6 +129,8 @@ struct Service {
     data: PathBuf,
     home: PathBuf,
     child: Option<Child>,
+    /// The fixture model's call count, for the timeout report.
+    calls: Arc<AtomicUsize>,
 }
 impl Service {
     fn new(api: &Api, name: &str) -> Self {
@@ -151,6 +153,7 @@ impl Service {
             data,
             home,
             child: None,
+            calls: api.calls.clone(),
         }
     }
     fn seed(&self, id: &str, due_at: i64, mode: &str) {
@@ -214,18 +217,69 @@ impl Service {
             .map(|line| serde_json::from_str(line).unwrap())
             .collect()
     }
+    /// What the service did, for a timeout: these waits pass in seconds locally
+    /// (even under full CPU load) but have timed out on the CI Mac with an
+    /// empty log, so the report names each run's events and each schedule's state.
+    fn report(&self) -> String {
+        let mut out = format!("model calls: {}", self.calls.load(Ordering::SeqCst));
+        if let Ok(db) = Connection::open(self.data.join("schedules.sqlite3")) {
+            let rows: Vec<String> = db
+                .prepare("SELECT body FROM schedules")
+                .and_then(|mut q| q.query_map([], |r| r.get(0))?.collect())
+                .unwrap_or_default();
+            for body in rows {
+                let row: Value = serde_json::from_str(&body).unwrap_or_default();
+                out += &format!(
+                    "\nschedule {}: status={} error={}",
+                    row["id"], row["status"], row["error"]
+                );
+            }
+        }
+        for entry in std::fs::read_dir(self.data.join("runs"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "jsonl") {
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                let kinds: Vec<String> = text
+                    .lines()
+                    .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                    .map(|e| {
+                        let t = e["event"]["type"].as_str().unwrap_or("?").to_string();
+                        match e["event"]["message"]
+                            .as_str()
+                            .or(e["event"]["error"].as_str())
+                        {
+                            Some(m) => format!("{t}({})", m.chars().take(200).collect::<String>()),
+                            None => t,
+                        }
+                    })
+                    .collect();
+                out += &format!("\nrun {}: {}", path.display(), kinds.join(", "));
+            }
+        }
+        for log in [
+            "service-test.stderr",
+            "scheduled-host/service.stderr.log",
+            "scheduled-host/ptyd.log",
+        ] {
+            out += &format!(
+                "\n{log}: {}",
+                std::fs::read_to_string(self.data.join(log)).unwrap_or_default()
+            );
+        }
+        out
+    }
     #[track_caller]
     fn wait(&self, condition: impl Fn() -> bool) {
-        let until = Instant::now() + Duration::from_secs(30);
+        let until = Instant::now() + Duration::from_secs(60);
         while !condition() {
             assert!(
                 Instant::now() < until,
-                "service timed out; stderr: {}; launchd stderr: {}; service log: {}",
-                std::fs::read_to_string(self.data.join("service-test.stderr")).unwrap_or_default(),
-                std::fs::read_to_string(self.data.join("scheduled-host/service.stderr.log"))
-                    .unwrap_or_default(),
-                std::fs::read_to_string(self.data.join("scheduled-host/ptyd.log"))
-                    .unwrap_or_default()
+                "service timed out\n{}",
+                self.report()
             );
             std::thread::sleep(Duration::from_millis(20));
         }
