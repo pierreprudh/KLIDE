@@ -5,7 +5,7 @@
 # | git hash-object --stdin` (src-tauri/build.rs computes the same id, and an
 # app installs the helper published for it — machine_install.rs). A main push
 # that leaves those trees alone does not run; one whose source already has all
-# four helpers published skips the build. Main builds are never cancelled. A
+# five helpers published skips the build. Main builds are never cancelled. A
 # PR builds only when it touches the host itself — the files below — and on
 # one macOS runner, not two: the free plan runs five macOS jobs at once across
 # the whole repo.
@@ -76,7 +76,7 @@ jobs:
           published=false
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             have=$(gh release view "host-$id" --json assets --jq '[.assets[].name | select(endswith(".sha256"))] | length' 2>/dev/null || echo 0)
-            if [ "$have" -ge 4 ]; then published=true; fi
+            if [ "$have" -ge 5 ]; then published=true; fi
           fi
           echo "published=$published" >> "$GITHUB_OUTPUT"
           echo "::notice::Host source $id — published: $published"
@@ -87,13 +87,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # main publishes all four. A PR checks three, with macOS on Intel:
+        # main publishes all five. A PR checks four, with macOS on Intel:
         # it runs the same code as Apple Silicon, and hosted Apple-silicon
         # runners are short enough that a PR's job could wait 15 minutes and
         # be cancelled. main still builds the arm64 asset on arm64.
         include: >-
           ${{ fromJSON(format('[{0}{1}]',
             '{"runner":"ubuntu-24.04","asset":"klide-linux-x86_64"},
+             {"runner":"ubuntu-24.04-arm","asset":"klide-linux-aarch64"},
              {"runner":"windows-2025","asset":"klide-windows-x86_64.exe"}',
             github.event_name != 'pull_request'
               && ',{"runner":"macos-15","asset":"klide-macos-aarch64"},{"runner":"macos-15-intel","asset":"klide-macos-x86_64"}'
