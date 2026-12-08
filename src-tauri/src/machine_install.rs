@@ -113,7 +113,7 @@ fn artifact(cache: &Path, target: crate::remote_platform::HostTarget) -> Result<
     use std::io::{Read, Write};
     static DOWNLOAD: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = DOWNLOAD.lock().map_err(|_| "Download lock unavailable")?;
-    if let Some(binary) = current_app_artifact(target) {
+    if let Some(binary) = current_app_artifact(target).and_then(|app| hardened_copy(cache, &app)) {
         return Ok(binary);
     }
     let asset = target.asset()?;
@@ -226,6 +226,32 @@ fn current_app_artifact(target: crate::remote_platform::HostTarget) -> Option<Pa
     }
     #[cfg(any(not(target_os = "macos"), test))]
     { let _ = target; None }
+}
+
+/// A macOS helper holds synced API keys in its Run host's memory, and the
+/// hardened runtime is what keeps a same-user process out of it (no library
+/// injection, no task port). This app's own executable is not signed that way
+/// in a dev build, so the copy sent to the machine is re-signed ad hoc with
+/// the runtime flag, the same as the published helper (linux-host.yml). If it
+/// can't be, the published helper is downloaded instead.
+fn hardened_copy(cache: &Path, executable: &Path) -> Option<PathBuf> {
+    std::fs::create_dir_all(cache).ok()?;
+    // One name per host source (the cache folder): each install replaces it,
+    // under the download lock `artifact` holds.
+    let staged = cache.join("klide-app-hardened");
+    let _ = std::fs::remove_file(&staged);
+    std::fs::copy(executable, &staged).ok()?;
+    if harden(&staged) { Some(staged) } else { let _ = std::fs::remove_file(&staged); None }
+}
+
+/// Ad-hoc sign `binary` with the hardened runtime. False off macOS.
+fn harden(binary: &Path) -> bool {
+    if !cfg!(target_os = "macos") { return false; }
+    let signed = run(Command::new("/usr/bin/codesign").args(["-f", "-s", "-", "-o", "runtime"]).arg(binary)).is_ok();
+    signed && run(Command::new("/usr/bin/codesign").args(["-dv"]).arg(binary)).is_ok_and(|out| {
+        let text = String::from_utf8_lossy(&out.stderr);
+        text.lines().any(|line| line.contains("flags=") && line.contains("runtime"))
+    })
 }
 
 fn cache_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -355,7 +381,14 @@ pub async fn machine_install_host(
         } else { None };
         let target = detect_target(&machine.ssh_host)?;
         let (binary, staged_copy) = match chosen {
-            Some(path) => { let staged = stage_chosen_binary(&cache, target, &path)?; (staged.clone(), Some(staged)) }
+            Some(path) => {
+                let staged = stage_chosen_binary(&cache, target, &path)?;
+                if target.os == crate::remote_platform::HostOs::Macos && !harden(&staged) {
+                    let _ = std::fs::remove_file(&staged);
+                    return Err("Could not sign the chosen helper with the hardened runtime (codesign). A macOS helper needs it to keep synced keys out of other processes' reach.".into());
+                }
+                (staged.clone(), Some(staged))
+            }
             None => (artifact(&cache, target)?, None),
         };
         let result = (|| {
@@ -475,6 +508,17 @@ pub fn install_main(destination: &Path, data_dir: &Path, expected: &str) -> i32 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_app_copy_sent_to_a_mac_is_signed_with_the_hardened_runtime() {
+        let cache = std::env::temp_dir().join(format!("klide-harden-{}", std::process::id()));
+        let staged = hardened_copy(&cache, Path::new("/usr/bin/true")).expect("hardened copy");
+        let shown = Command::new("/usr/bin/codesign").args(["-dv"]).arg(&staged).output().unwrap();
+        assert!(String::from_utf8_lossy(&shown.stderr).contains("runtime"));
+        assert!(Command::new(&staged).status().unwrap().success(), "still runs");
+        let _ = std::fs::remove_dir_all(&cache);
+    }
 
     #[test]
     fn a_chosen_binary_must_be_a_native_executable_of_this_host_source() {
