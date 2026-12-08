@@ -108,13 +108,15 @@ pub(crate) fn detect_target(host: &str) -> Result<crate::remote_platform::HostTa
     crate::remote_platform::parse_system(&String::from_utf8_lossy(&out.stdout))
 }
 
-fn artifact(cache: &Path, target: crate::remote_platform::HostTarget) -> Result<PathBuf, String> {
+/// The helper to send, and whether it is a copy made for this install alone
+/// (the caller removes it once sent).
+fn artifact(cache: &Path, target: crate::remote_platform::HostTarget) -> Result<(PathBuf, bool), String> {
     use sha2::{Digest, Sha256};
     use std::io::{Read, Write};
     static DOWNLOAD: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = DOWNLOAD.lock().map_err(|_| "Download lock unavailable")?;
     if let Some(binary) = current_app_artifact(target).and_then(|app| hardened_copy(cache, &app)) {
-        return Ok(binary);
+        return Ok((binary, true));
     }
     let asset = target.asset()?;
     let cache = cache.join(asset);
@@ -154,7 +156,7 @@ fn artifact(cache: &Path, target: crate::remote_platform::HostTarget) -> Result<
         let mut digest = Sha256::new();
         std::io::copy(&mut file, &mut digest).map_err(|e| e.to_string())?;
         if format!("{:x}", digest.finalize()).eq_ignore_ascii_case(checksum) {
-            return Ok(binary);
+            return Ok((binary, false));
         }
     }
     let temporary = cache.join("klide.download");
@@ -186,7 +188,7 @@ fn artifact(cache: &Path, target: crate::remote_platform::HostTarget) -> Result<
         }
         file.sync_all().map_err(|e| e.to_string())?;
         std::fs::rename(&temporary, &binary).map_err(|e| e.to_string())?;
-        Ok(binary)
+        Ok((binary, false))
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(temporary);
@@ -236,22 +238,22 @@ fn current_app_artifact(target: crate::remote_platform::HostTarget) -> Option<Pa
 /// can't be, the published helper is downloaded instead.
 fn hardened_copy(cache: &Path, executable: &Path) -> Option<PathBuf> {
     std::fs::create_dir_all(cache).ok()?;
-    // One name per host source (the cache folder): each install replaces it,
-    // under the download lock `artifact` holds.
-    let staged = cache.join("klide-app-hardened");
-    let _ = std::fs::remove_file(&staged);
+    // Its own name per install, removed once sent: a second install can't
+    // rewrite the bytes this one is still copying over SSH.
+    let staged = cache.join(format!("app-{}-{}", std::process::id(), crate::pty_host::now_ms()));
     std::fs::copy(executable, &staged).ok()?;
     if harden(&staged) { Some(staged) } else { let _ = std::fs::remove_file(&staged); None }
 }
 
-/// Ad-hoc sign `binary` with the hardened runtime. False off macOS.
+/// `binary` carries the hardened runtime: kept as it is when it already
+/// does (the published helper), otherwise ad-hoc signed with it. False off
+/// macOS, where codesign can't check it.
 fn harden(binary: &Path) -> bool {
     if !cfg!(target_os = "macos") { return false; }
-    let signed = run(Command::new("/usr/bin/codesign").args(["-f", "-s", "-", "-o", "runtime"]).arg(binary)).is_ok();
-    signed && run(Command::new("/usr/bin/codesign").args(["-dv"]).arg(binary)).is_ok_and(|out| {
-        let text = String::from_utf8_lossy(&out.stderr);
-        text.lines().any(|line| line.contains("flags=") && line.contains("runtime"))
-    })
+    let hardened = || run(Command::new("/usr/bin/codesign").args(["-dv"]).arg(binary)).is_ok_and(|out| {
+        String::from_utf8_lossy(&out.stderr).lines().any(|line| line.contains("flags=") && line.contains("runtime"))
+    });
+    hardened() || (run(Command::new("/usr/bin/codesign").args(["-f", "-s", "-", "-o", "runtime"]).arg(binary)).is_ok() && hardened())
 }
 
 fn cache_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -279,7 +281,7 @@ pub async fn machine_prepare_host(
                 arch: crate::remote_platform::HostArch::X86_64,
             }),
         )
-        .map(|_| ())
+        .map(|(binary, temporary)| if temporary { let _ = std::fs::remove_file(binary); })
     })
     .await
 }
@@ -385,11 +387,15 @@ pub async fn machine_install_host(
                 let staged = stage_chosen_binary(&cache, target, &path)?;
                 if target.os == crate::remote_platform::HostOs::Macos && !harden(&staged) {
                     let _ = std::fs::remove_file(&staged);
-                    return Err("Could not sign the chosen helper with the hardened runtime (codesign). A macOS helper needs it to keep synced keys out of other processes' reach.".into());
+                    return Err(if cfg!(target_os = "macos") {
+                        "Could not sign the chosen helper with the hardened runtime (codesign). A macOS helper needs it to keep synced keys out of other processes' reach.".into()
+                    } else {
+                        "A helper for a Mac can only be chosen from Klide on a Mac, where it is checked for the hardened runtime. Let Klide download the published one instead.".into()
+                    });
                 }
                 (staged.clone(), Some(staged))
             }
-            None => (artifact(&cache, target)?, None),
+            None => { let (binary, temporary) = artifact(&cache, target)?; (binary.clone(), temporary.then_some(binary)) }
         };
         let result = (|| {
             let extension = if target.os == crate::remote_platform::HostOs::Windows { ".exe" } else { "" };
