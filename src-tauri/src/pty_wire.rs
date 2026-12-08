@@ -61,6 +61,18 @@ use crate::pty_host::{
     DelegateMissionLink, LiveSessionRow, PtyExitOutcome, SessionSnapshot,
 };
 
+/// API keys on the wire. Its `Debug` names the providers only, so a request
+/// logged or panicked with `{:?}` never prints a key.
+#[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub struct SecretKeys(pub std::collections::BTreeMap<String, String>);
+
+impl std::fmt::Debug for SecretKeys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_set().entries(self.0.keys()).finish()
+    }
+}
+
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
@@ -120,6 +132,13 @@ pub enum Request {
         session_id: String,
     },
     LiveRows,
+    /// macOS key memory (`secret_wall::vault`): replace every key this Run
+    /// host holds with exactly `keys`. Refused unless this daemon is the
+    /// memory vault; a host older than the variant answers "bad request".
+    /// Advertised as `key-memory` in `ptyd capabilities`, not a protocol bump.
+    SetKeys { keys: SecretKeys },
+    /// The providers the memory vault holds, with fingerprints — never values.
+    KeyManifest,
     ChatStart {
         request: Box<crate::agent::types::StartRunRequest>,
         runs_dir: std::path::PathBuf,
@@ -219,6 +238,8 @@ pub enum Response {
     ChatControlled { answered: bool },
     Subscribed,
     Ok,
+    /// Answer to `SetKeys` / `KeyManifest`: provider → fingerprint.
+    KeyManifest { keys: std::collections::BTreeMap<String, String> },
     Err {
         message: String,
     },
@@ -317,6 +338,18 @@ mod tests {
     //! These source guards catch reintroduced module gates. Native CI builds
     //! and runtime smoke tests provide the platform acceptance separately.
     use super::*;
+
+    #[test]
+    fn a_key_request_round_trips_and_never_prints_a_key() {
+        let keys = SecretKeys([("openrouter".to_string(), "sk-or-secret".to_string())].into());
+        let request = Request::SetKeys { keys: keys.clone() };
+        assert!(!format!("{request:?}").contains("sk-or-secret"));
+        assert!(format!("{request:?}").contains("openrouter"));
+        let line = serde_json::to_string(&request).unwrap();
+        assert_eq!(line, r#"{"type":"set_keys","keys":{"openrouter":"sk-or-secret"}}"#);
+        assert!(matches!(serde_json::from_str::<Request>(&line).unwrap(), Request::SetKeys { keys: back } if back == keys));
+        assert_eq!(serde_json::to_string(&Request::KeyManifest).unwrap(), r#"{"type":"key_manifest"}"#);
+    }
 
     #[test]
     fn remote_helper_survives_desktop_rebuilds_but_rejects_incompatible_versions() {

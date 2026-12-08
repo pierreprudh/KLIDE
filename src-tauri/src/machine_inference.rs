@@ -12,6 +12,10 @@ pub const API_CAPABILITY: &str = "remote-api";
 pub const SYNC_CAPABILITY: &str = "key-sync";
 /// A host that admits Vibe conversations on the machine's own login.
 pub const VIBE_CAPABILITY: &str = "remote-vibe";
+/// A macOS host that keeps synced keys in its Run host's memory only, never
+/// on disk (`secret_wall::vault`) — macOS has no namespace wall to hide a key
+/// file behind, so the keys get no file at all.
+pub const MEMORY_CAPABILITY: &str = "key-memory";
 pub const KEY_PATH: &str = "~/.klide/remote-api/openrouter/api-key";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -142,13 +146,20 @@ pub fn sync_main() -> i32 {
     let result = serde_json::from_str::<Bundle>(&input).map_err(|_| "The key bundle is not valid".to_string())
         .and_then(|bundle| {
             if bundle.version != BUNDLE_VERSION { return Err("This helper does not understand the key bundle; update it in Settings → Machines".into()); }
-            let home = crate::cli::home_dir_path().ok_or("No home directory")?;
-            // Revoking everything needs no wall; storing a key does.
-            if !bundle.keys.is_empty() {
-                crate::secret_wall::check().map_err(|_| crate::secret_wall::REFUSED.to_string())?;
-                crate::secret_wall::ensure_no_unwalled_host(&home.join(".klide/run-host"))?;
+            validate_bundle(&bundle.keys)?;
+            // macOS: the keys go to the Run host's memory, never to disk.
+            #[cfg(target_os = "macos")]
+            { crate::secret_wall::vault::sync(bundle.keys) }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let home = crate::cli::home_dir_path().ok_or("No home directory")?;
+                // Revoking everything needs no wall; storing a key does.
+                if !bundle.keys.is_empty() {
+                    crate::secret_wall::check().map_err(|_| crate::secret_wall::REFUSED.to_string())?;
+                    crate::secret_wall::ensure_no_unwalled_host(&home.join(".klide/run-host"))?;
+                }
+                apply_sync(&home, &bundle.keys)
             }
-            apply_sync(&home, &bundle.keys)
         });
     match result {
         Ok(manifest) => { println!("{}", serde_json::to_string(&manifest).unwrap_or_default()); 0 }
@@ -159,11 +170,9 @@ pub fn sync_main() -> i32 {
 /// Replace the keys under `home` with exactly `keys`. Every value is checked
 /// before anything is written, so an invalid bundle changes nothing; a disk
 /// error midway can leave part of it, which the next check pushes again.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn apply_sync(home: &Path, keys: &BTreeMap<String, String>) -> Result<Manifest, String> {
-    for (provider, key) in keys {
-        provider_dir(provider)?;
-        if key.trim().is_empty() || key.len() > 16384 || key.chars().any(char::is_control) { return Err(format!("The {provider} key is not valid")); }
-    }
+    validate_bundle(keys)?;
     let root = home.join(".klide/remote-api");
     private_dir(&home.join(".klide"))?;
     private_dir(&root)?;
@@ -179,7 +188,59 @@ fn apply_sync(home: &Path, keys: &BTreeMap<String, String>) -> Result<Manifest, 
         if name == crate::machine_github::DIR { continue; }
         if !keys.contains_key(&name) { std::fs::remove_dir_all(entry.path()).map_err(|e| format!("Could not remove the {name} key: {e}"))?; }
     }
-    Ok(keys.iter().map(|(provider, key)| (provider.clone(), fingerprint(key.trim()))).collect())
+    Ok(manifest_of(keys))
+}
+
+/// Every key a bundle carries, checked before anything is stored: a remote
+/// API, and one printable, bounded value. A bad bundle changes nothing.
+pub(crate) fn validate_bundle(keys: &BTreeMap<String, String>) -> Result<(), String> {
+    for (provider, key) in keys {
+        provider_dir(provider)?;
+        if key.trim().is_empty() || key.len() > 16384 || key.chars().any(char::is_control) { return Err(format!("The {provider} key is not valid")); }
+    }
+    Ok(())
+}
+
+/// Names and fingerprints of a key set — what a machine reports, never a value.
+pub(crate) fn manifest_of(keys: &BTreeMap<String, String>) -> Manifest {
+    keys.iter().map(|(provider, key)| (provider.clone(), fingerprint(key.trim()))).collect()
+}
+
+/// What `ptyd api-manifest` reports. A macOS host asks its Run host's memory
+/// (empty when none runs) and adds any key file the person placed by hand;
+/// elsewhere it is the files behind the wall.
+pub fn reported_manifest() -> Manifest {
+    #[cfg(target_os = "macos")]
+    {
+        let mut held = crate::secret_wall::vault::host_manifest().unwrap_or_default();
+        for (id, print) in manifest() { held.entry(id).or_insert(print); }
+        held
+    }
+    #[cfg(not(target_os = "macos"))]
+    { manifest() }
+}
+
+/// Whether a machine check may send the keys again by itself. Only a memory
+/// host loses its keys (a restart, a helper update), and only the exact set
+/// the person confirmed for this machine goes back: the host reports nothing,
+/// this Mac still has keys, and their fingerprints equal the ones recorded at
+/// the last confirmed sync. Anything added or changed since waits for the
+/// person's own confirmation in Settings, so no key leaves this Mac that the
+/// person did not already agree to send to this machine.
+pub fn should_resync(remote: &Manifest, local: &BTreeMap<String, String>, confirmed: Option<&Manifest>) -> bool {
+    remote.is_empty() && !local.is_empty() && confirmed == Some(&manifest_of(local))
+}
+
+/// Which machines key sync may send to: Linux behind its wall, a macOS host
+/// whose helper keeps keys in memory, nothing else.
+fn sync_supported(os: crate::remote_platform::HostOs, capabilities: &str) -> Result<(), String> {
+    use crate::remote_platform::HostOs;
+    match os {
+        HostOs::Linux => Ok(()),
+        HostOs::Macos if capabilities.split_whitespace().any(|c| c == MEMORY_CAPABILITY) => Ok(()),
+        HostOs::Macos => Err("This Mac's Klide helper can't hold keys in memory yet — update it in Settings → Machines, then sync again".into()),
+        HostOs::Windows => Err("Key sync is available on Linux and macOS machines for now.".into()),
+    }
 }
 
 fn private_dir(dir: &Path) -> Result<(), String> {
@@ -221,7 +282,8 @@ pub fn pending(local: &BTreeMap<String, String>, remote: &Manifest) -> Vec<Strin
 /// Held while a push decides what a machine should hold and sends it — the
 /// switch and a removal alike — so a removal can't erase the keys while a
 /// sync turned on a moment earlier is still sending them. A machine check
-/// never pushes: it only reports `pending`.
+/// pushes only the set the person already confirmed, back to a memory host
+/// that lost it ([`resync`]); anything else it reports as `pending`.
 static SYNC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Erase every key Klide put on a machine being removed, under the lock. An
@@ -230,6 +292,18 @@ static SYNC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub(crate) fn revoke(ssh_host: &str) -> Result<(), String> {
     let _held = SYNC_LOCK.lock().map_err(|_| "Key sync lock unavailable")?;
     push(ssh_host, BTreeMap::new(), None).map(|_| ())
+}
+
+/// Send the confirmed set again to a memory host that lost it, under the same
+/// lock and to the same pinned helper as the switch. Re-reads the machine
+/// under the lock, so a switch turned off or a set changed meanwhile wins.
+pub(crate) fn resync(id: &str, keys: BTreeMap<String, String>) -> Result<Manifest, String> {
+    let _held = SYNC_LOCK.lock().map_err(|_| "Key sync lock unavailable")?;
+    let machine = crate::machines::get(id).ok_or("Machine was removed")?;
+    if !machine.sync_keys || machine.synced_fingerprints.as_ref() != Some(&manifest_of(&keys)) {
+        return Err("Key sync changed meanwhile; nothing was sent".into());
+    }
+    push(&machine.ssh_host, keys, machine.helper_sha256.as_deref())
 }
 
 /// Exit code and marker the remote side uses when the helper it was about to
@@ -299,10 +373,14 @@ pub async fn machine_key_sync(app: tauri::AppHandle, id: String, enabled: bool) 
     let (confirmed, keys) = crate::blocking::run(move || {
         let machine = crate::machines::get(&lookup).ok_or("Machine is no longer configured")?;
         crate::machines::validate_machine(&machine)?;
-        // The secret wall that guards synced keys exists on Linux only.
-        if crate::machine_install::detect_target(&machine.ssh_host)?.os != crate::remote_platform::HostOs::Linux {
-            return Err("Key sync is available on Linux machines for now.".into());
-        }
+        // Keys go where an agent's commands can't read them: behind Linux's
+        // wall, or a macOS Run host's memory (its helper must say it can).
+        let os = crate::machine_install::detect_target(&machine.ssh_host)?.os;
+        let capabilities = if os == crate::remote_platform::HostOs::Macos {
+            crate::machine_install::ssh(&machine.ssh_host, r#""$HOME/.klide/bin/klide" ptyd capabilities 2>/dev/null"#)
+                .map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default()
+        } else { String::new() };
+        sync_supported(os, &capabilities)?;
         let keys = if enabled { local_keys()? } else { BTreeMap::new() };
         if !keys.is_empty() && machine.helper_sha256.is_none() {
             return Err("This machine's helper isn't pinned yet — reinstall the host on it (Settings → Machines), then sync again".into());
@@ -329,6 +407,9 @@ pub async fn machine_key_sync(app: tauri::AppHandle, id: String, enabled: bool) 
         }
         let manifest = push(&machine.ssh_host, keys, machine.helper_sha256.as_deref())?;
         crate::machines::set_sync_keys(&machine.id, enabled)?;
+        // What the person just confirmed: a memory host that later forgets
+        // may get exactly this set back without asking (`should_resync`).
+        crate::machines::set_synced_fingerprints(&machine.id, enabled.then(|| manifest.clone()))?;
         Ok(SyncResult { synced: manifest.into_keys().collect() })
     }).await
 }
@@ -384,6 +465,41 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(home.join(".klide/remote-api")).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, ["github-app"], "key sync leaves GitHub access to its own switch");
         std::fs::remove_dir_all(home).unwrap();
+    }
+    #[test]
+    fn a_bundle_is_checked_whole_and_its_manifest_never_holds_a_key() {
+        let good: BTreeMap<String, String> = [("openrouter".to_string(), " sk-or ".to_string()), ("deepseek".to_string(), "sk-ds".to_string())].into();
+        assert!(validate_bundle(&good).is_ok());
+        let manifest = manifest_of(&good);
+        assert_eq!(manifest.get("openrouter"), Some(&fingerprint("sk-or")), "trimmed like the stored key");
+        assert!(manifest.values().all(|v| !v.contains("sk-")), "fingerprints only");
+        for bad in [("ollama", "x"), ("openrouter", "  "), ("openrouter", "a\nb"), ("../x", "k")] {
+            let bundle: BTreeMap<String, String> = [(bad.0.to_string(), bad.1.to_string())].into();
+            assert!(validate_bundle(&bundle).is_err(), "{bad:?}");
+        }
+        assert!(validate_bundle(&[("openrouter".to_string(), "k".repeat(16385))].into()).is_err());
+    }
+    #[test]
+    fn a_forgotten_set_goes_back_only_when_it_is_the_one_the_person_confirmed() {
+        let local: BTreeMap<String, String> = [("openrouter".to_string(), "sk-or".to_string())].into();
+        let confirmed = manifest_of(&local);
+        assert!(should_resync(&Manifest::new(), &local, Some(&confirmed)));
+        assert!(!should_resync(&confirmed, &local, Some(&confirmed)), "the host still holds them");
+        let changed: BTreeMap<String, String> = [("openrouter".to_string(), "sk-new".to_string())].into();
+        assert!(!should_resync(&Manifest::new(), &changed, Some(&confirmed)), "a changed key waits for the person");
+        let added: BTreeMap<String, String> = [("openrouter".to_string(), "sk-or".to_string()), ("deepseek".to_string(), "sk-ds".to_string())].into();
+        assert!(!should_resync(&Manifest::new(), &added, Some(&confirmed)), "a new key waits for the person");
+        assert!(!should_resync(&Manifest::new(), &local, None), "never confirmed, never sent");
+        assert!(!should_resync(&Manifest::new(), &BTreeMap::new(), Some(&Manifest::new())), "nothing to send");
+    }
+    #[test]
+    fn keys_go_to_linux_behind_its_wall_or_a_mac_that_holds_them_in_memory() {
+        use crate::remote_platform::HostOs;
+        assert!(sync_supported(HostOs::Linux, "").is_ok());
+        assert!(sync_supported(HostOs::Macos, &format!("remote-api key-sync {MEMORY_CAPABILITY}")).is_ok());
+        assert!(sync_supported(HostOs::Macos, "remote-api key-sync").unwrap_err().contains("update it"));
+        assert!(sync_supported(HostOs::Macos, "").is_err());
+        assert!(sync_supported(HostOs::Windows, MEMORY_CAPABILITY).is_err());
     }
     #[test]
     fn only_plain_keyed_hosted_apis_can_be_sent_to_a_machine() {

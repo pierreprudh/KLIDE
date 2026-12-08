@@ -138,6 +138,18 @@ jobs:
           else
             cargo build --bin klide --features remote-host --manifest-path src-tauri/Cargo.toml "${flags[@]}"
           fi
+      - name: Hardened runtime (macOS)
+        # A macOS helper holds synced keys in its Run host's memory
+        # (secret_wall::vault). The hardened runtime refuses library injection
+        # and another process's task port, so a command run as the same user
+        # can't read that memory. Ad-hoc signed: no get-task-allow.
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          binary="src-tauri/target/$PROFILE/klide"
+          codesign -f -s - -o runtime "$binary"
+          codesign -dv "$binary" 2>&1 | tee codesign.txt
+          grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' codesign.txt || { echo "the helper is not signed with the hardened runtime"; exit 1; }
       - name: Check standalone Windows dependencies
         if: runner.os == 'Windows' && env.PROFILE == 'release'
         shell: pwsh
@@ -161,6 +173,8 @@ jobs:
           cargo test --lib --manifest-path src-tauri/Cargo.toml pty_daemon::windows_tests::
           cargo test --lib --manifest-path src-tauri/Cargo.toml windows_detach::
           cargo test --lib --manifest-path src-tauri/Cargo.toml durable::
+          # Keys in memory: only a macOS vault host accepts them.
+          cargo test --lib --manifest-path src-tauri/Cargo.toml pty_daemon::tests::a_host_that_is_not_the_mac_vault_refuses_keys
       - name: Native disconnect and replay
         timeout-minutes: 4
         shell: bash

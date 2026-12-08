@@ -47,8 +47,9 @@ fn main() {
         let args: Vec<String> = std::env::args().skip(1).collect();
         if matches!(args.first().map(String::as_str), Some("ptyd" | "scheduled")) {
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("wall-check") {
-                // The wall is Linux's; a macOS host says so rather than "blocked".
-                if !cfg!(target_os = "linux") { println!("unsupported"); return; }
+                // Linux walls a key folder; macOS keeps keys in the Run host's
+                // memory (`check` is always Ok there); Windows has neither.
+                if !cfg!(any(target_os = "linux", target_os = "macos")) { println!("unsupported"); return; }
                 match klide_lib::secret_wall::check() {
                     Ok(()) => println!("ready"),
                     Err(reason) => { println!("blocked"); eprintln!("{reason}"); std::process::exit(1); }
@@ -56,7 +57,7 @@ fn main() {
                 return;
             }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("api-manifest") {
-                println!("{}", serde_json::to_string(&klide_lib::machine_inference::manifest()).unwrap_or_default());
+                println!("{}", serde_json::to_string(&klide_lib::machine_inference::reported_manifest()).unwrap_or_default());
                 return;
             }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("github-app") {
@@ -69,6 +70,8 @@ fn main() {
                 std::process::exit(klide_lib::machine_inference::sync_main());
             }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("openrouter-status") {
+                // A macOS key lives in the Run host's memory, not this process.
+                if cfg!(target_os = "macos") && klide_lib::machine_inference::reported_manifest().contains_key("openrouter") { println!("ready"); return; }
                 match klide_lib::machine_inference::configured_key() {
                     Ok(Some(_)) => println!("ready"),
                     Ok(None) => println!("missing"),
@@ -77,7 +80,10 @@ fn main() {
                 return;
             }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("api-status") {
-                println!("{}", klide_lib::machine_inference::configured_providers().join(" "));
+                // The same set the manifest reports: files behind the wall, or
+                // (macOS) the Run host's memory.
+                let held: Vec<String> = klide_lib::machine_inference::reported_manifest().into_keys().collect();
+                println!("{}", held.join(" "));
                 return;
             }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("agent-status") {
@@ -85,7 +91,10 @@ fn main() {
                 return;
             }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("capabilities") {
-                println!("{} {} {} {} {} {}", klide_lib::machine_inference::CAPABILITY, klide_lib::machine_inference::API_CAPABILITY, klide_lib::machine_inference::SYNC_CAPABILITY, klide_lib::machine_inference::VIBE_CAPABILITY, klide_lib::machine_credentials::CAPABILITY, klide_lib::machine_github::CAPABILITY);
+                let mut capabilities = vec![klide_lib::machine_inference::CAPABILITY, klide_lib::machine_inference::API_CAPABILITY, klide_lib::machine_inference::SYNC_CAPABILITY, klide_lib::machine_inference::VIBE_CAPABILITY, klide_lib::machine_credentials::CAPABILITY, klide_lib::machine_github::CAPABILITY];
+                // A macOS helper holds synced keys in its Run host's memory.
+                if cfg!(target_os = "macos") { capabilities.push(klide_lib::machine_inference::MEMORY_CAPABILITY); }
+                println!("{}", capabilities.join(" "));
                 return;
             }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("version") {

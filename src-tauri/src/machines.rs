@@ -79,6 +79,13 @@ pub struct Machine {
     /// klide-bot (`machine_github.rs`). Only `machine_github_bot` changes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub github_bot: bool,
+    /// Fingerprints of the key set the person last confirmed sending here
+    /// (`machine_key_sync`). A macOS machine holds keys in memory only and
+    /// forgets them on restart; a check may send back exactly this set and
+    /// nothing else (`machine_inference::should_resync`). Security state: a
+    /// Settings save never sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synced_fingerprints: Option<crate::machine_inference::Manifest>,
 }
 
 impl Machine {
@@ -169,8 +176,8 @@ pub async fn machine_save(machine: Machine, creating: bool) -> Result<Vec<Machin
             let mut machine = machine;
             match (existing, creating) {
                 (Some(_), true) => return Err("A machine with this ID already exists".into()),
-                (Some(index), false) => { machine.sync_keys = store.machines[index].sync_keys; machine.github_bot = store.machines[index].github_bot; machine.helper_sha256 = store.machines[index].helper_sha256.clone(); store.machines[index] = machine }
-                (None, true) => { machine.sync_keys = false; machine.github_bot = false; machine.helper_sha256 = None; store.machines.push(machine) }
+                (Some(index), false) => { machine.sync_keys = store.machines[index].sync_keys; machine.github_bot = store.machines[index].github_bot; machine.helper_sha256 = store.machines[index].helper_sha256.clone(); machine.synced_fingerprints = store.machines[index].synced_fingerprints.clone(); store.machines[index] = machine }
+                (None, true) => { machine.sync_keys = false; machine.github_bot = false; machine.helper_sha256 = None; machine.synced_fingerprints = None; store.machines.push(machine) }
                 (None, false) => return Err("Machine was removed; reload Settings before saving".into()),
             }
             Ok(())
@@ -194,6 +201,16 @@ pub(crate) fn set_sync_keys(id: &str, enabled: bool) -> Result<(), String> {
     let path = store_path().ok_or("Home directory unavailable")?;
     update_store(&path, |store| {
         store.machines.iter_mut().find(|m| m.id == id).ok_or("Machine was removed")?.sync_keys = enabled;
+        Ok(())
+    }).map(|_| ())
+}
+
+/// Record the key set the person just confirmed for a machine (`None` when
+/// sync is off) — that field only.
+pub(crate) fn set_synced_fingerprints(id: &str, fingerprints: Option<crate::machine_inference::Manifest>) -> Result<(), String> {
+    let path = store_path().ok_or("Home directory unavailable")?;
+    update_store(&path, |store| {
+        store.machines.iter_mut().find(|m| m.id == id).ok_or("Machine was removed")?.synced_fingerprints = fingerprints;
         Ok(())
     }).map(|_| ())
 }
@@ -484,12 +501,23 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
     status.setup.api_keys = got("apiKeys").map(|v| v.split_whitespace().filter(|p| crate::machine_inference::remote_api_provider(p)).map(String::from).collect()).unwrap_or_default();
     status.setup.wall = match got("wall") { Some("ready") => "ready", Some("unsupported") => "unsupported", Some(_) => "needsSetup", None => "unknown" }.into();
     if machine.sync_keys {
-        // A check only reads. A key changed on this Mac shows as "pending"
-        // until the person sends it (`machine_key_sync`, behind its own
-        // confirmation): a status read must never move keys anywhere.
-        let can_sync = got("hostApi").is_some_and(|v| v.split_whitespace().any(|c| c == crate::machine_inference::SYNC_CAPABILITY));
-        let remote: crate::machine_inference::Manifest = got("apiManifest").and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
+        // A key changed on this Mac shows as "pending" until the person sends
+        // it (`machine_key_sync`, behind its own confirmation). The one push a
+        // check makes is the set the person already confirmed for this
+        // machine, back to a macOS host whose memory lost it on a restart.
+        let capable = |name: &str| got("hostApi").is_some_and(|v| v.split_whitespace().any(|c| c == name));
+        let can_sync = capable(crate::machine_inference::SYNC_CAPABILITY);
+        let mut remote: crate::machine_inference::Manifest = got("apiManifest").and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
         let local = crate::machine_inference::local_keys();
+        let memory_host = status.target.is_some_and(|t| t.os == crate::remote_platform::HostOs::Macos) && capable(crate::machine_inference::MEMORY_CAPABILITY);
+        if let (true, true, Ok(keys)) = (can_sync, memory_host, &local) {
+            if crate::machine_inference::should_resync(&remote, keys, machine.synced_fingerprints.as_ref()) {
+                match crate::machine_inference::resync(&machine.id, keys.clone()) {
+                    Ok(held) => remote = held,
+                    Err(error) => status.facts.push(fact("Key sync", format!("Could not send the keys again: {error}"), "warn", None)),
+                }
+            }
+        }
         let differs = local.as_ref().map_or(true, |keys| !crate::machine_inference::pending(keys, &remote).is_empty());
         status.setup.key_sync = if !can_sync { "unavailable".into() }
             else if !differs { "inSync".into() }
@@ -729,7 +757,7 @@ mod tests {
             label: None,
             ssh_host: "klide-box".into(),
             checkouts: BTreeMap::from([("/Users/me/src/app".into(), "/srv/app".into())]),
-            inference: None, sync_keys: false, github_bot: false, helper_sha256: None,
+            inference: None, sync_keys: false, github_bot: false, helper_sha256: None, synced_fingerprints: None,
         }
     }
 

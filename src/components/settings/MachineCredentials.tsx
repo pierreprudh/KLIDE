@@ -75,8 +75,11 @@ export function KeySync({ machine, status, disabled, onProtect, onCheck }: {
   const [error, setError] = useState("");
   const setup = status?.setup;
   const name = machine.label ?? machine.sshHost;
-  // The secret wall that guards synced keys is Linux-only for now.
-  const supported = status?.target?.os === "linux";
+  // Linux keeps synced keys behind its secret wall; a macOS helper that can
+  // hold them in memory reports its wall "ready" (an older one, "unsupported").
+  const os = status?.target?.os;
+  const inMemory = os === "macos" && setup?.wall === "ready";
+  const supported = os === "linux" || inMemory;
   const protectedKeys = setup?.wall === "ready";
   // The live check is the truth (the machine prop is the form's copy and can
   // lag); a toggle just made holds until the next check lands.
@@ -98,7 +101,7 @@ export function KeySync({ machine, status, disabled, onProtect, onCheck }: {
         <span className="klide-machine-credential-status" data-tone={syncing && setup?.keySync === "inSync" ? "ok" : "quiet"}>{syncLine}</span>
       </div>
       <div className="klide-machine-key-body">
-        {!supported ? <p>Key sync is available on Linux machines.</p>
+        {!supported ? <p>{os === "macos" ? `Update the Klide helper on ${name} to sync API keys.` : "Key sync is available on Linux and macOS machines."}</p>
           : !protectedKeys && !syncing ? <>
             <p>Protect this machine’s key storage before syncing API keys from your Mac.</p>
             <GhostButton disabled={busy} onClick={onProtect}>Protect keys on {name}</GhostButton>
@@ -109,6 +112,7 @@ export function KeySync({ machine, status, disabled, onProtect, onCheck }: {
               <span>Sync this Mac’s API keys</span>
             </label></div>
             <p id={syncDescriptionId}>Tasks on {name} can keep running while your Mac is off. Turning sync off removes the copied keys.</p>
+            {inMemory && <p className="klide-machine-credential-note">Kept in the helper’s memory only; after the machine restarts, Klide sends them again when you next use it.</p>}
             {syncing && setup?.keySync === "pending" && <>
               <p>A key on this Mac changed since the last sync. Send the new set to {name} when you’re ready.</p>
               <GhostButton disabled={busy} onClick={() => { void toggle(true); }}>Sync now</GhostButton>
