@@ -511,7 +511,16 @@ behind is a separate question, answered by bracketing the workspace's dirty set
 around the command (`agent/artifacts.rs`). `documents.rs` decides Open / Reveal
 / Refuse; the webview only picks a surface.
 
-### Where the product is (v0.7.2 released 2026-11-25)
+### Where the product is (v0.8.0 released 2026-12-08)
+
+0.8.0 (2026-12-08) brought the Workspace style (every open project across
+the top, in Focus and the anchored workbench), klide-bot's night shift
+(Remote machines open PRs as klide-bot, a morning recap, `@klide-bot merge` /
+`fix` from the thread; it never merges on its own), conversations that move
+to a Remote machine and back with a visible fallback to This Mac, key sync
+held in the Run host's memory, parallel Mission tasks each in a worktree,
+Antigravity as the eleventh Delegate, and completion contracts only before
+an edit.
 
 0.7.2 (2026-11-25) added `klide run` (the Harness as a one-shot CLI, which
 @klide-bot now runs on in GitHub Actions), connectors for every Delegate CLI
