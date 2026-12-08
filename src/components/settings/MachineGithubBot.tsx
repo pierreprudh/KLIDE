@@ -70,7 +70,7 @@ export function MachineGithubBot({ machine, status, workspaceRoot, disabled, onC
     finally { setWorking(false); }
   }
   const line = on ? cardLine(state, status?.setup.githubBotRepo) : null;
-  return <div className="klide-machine-credentials"><section className="klide-machine-credential-card" aria-label="GitHub as klide-bot on this machine">
+  return <div className="klide-machine-credentials klide-machine-github-bot"><section className="klide-machine-credential-card" aria-label="GitHub as klide-bot on this machine">
     <div className="klide-machine-credential-heading">
       <h4 className="klide-machine-credential-title"><LinkMark site="github" size={16} />GitHub</h4>
       <span className="klide-machine-credential-status" data-tone={on && state === "ready" ? "ok" : "quiet"}>{on ? line ?? "On" : "Off"}</span>

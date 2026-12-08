@@ -7,6 +7,7 @@
 .klide-machines .klide-button { border-radius: var(--settings-control-radius, 12px); min-height: 36px; padding-inline: 14px; }
 .klide-machine-row-actions { display: flex; gap: 8px; align-items: center; }
 .klide-machine-management-actions { display: flex; gap: 8px; padding: 0 26px 20px 74px; }
+.klide-machine-github-bot { padding: 0 26px 16px 74px; }
 .klide-machines .klide-machine-delete-button { display: grid; place-items: center; width: 36px; min-width: 36px; padding: 0; color: var(--fg-subtle); }
 .klide-machines .klide-machine-delete-button:hover { color: var(--danger); }
 .klide-machine-delete-confirm.klide-machine-confirm { margin: 0 26px 20px; }
@@ -52,6 +53,7 @@
 .klide-machine-hint { margin: 0; color: var(--fg-subtle); line-height: 1.7; }
 @media (max-width: 700px) {
   .klide-machine-management-actions { padding: 0 16px 20px 52px; }
+  .klide-machine-github-bot { padding: 0 16px 16px 52px; }
   .klide-machine-row { padding: 16px; gap: 10px; grid-template-columns: 26px minmax(0, 1fr) auto; }
   .klide-machine-row > .klide-machine-state { grid-column: 2; grid-row: 2; text-align: left; max-width: none; }
   .klide-machine-local > .klide-machine-state { grid-column: 3; grid-row: 1; }
