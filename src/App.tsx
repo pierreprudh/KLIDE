@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { systemTheme, onSystemThemeChange, type SystemTheme } from "./systemTheme";
 import { open } from "@tauri-apps/plugin-dialog";
 import { documentDir } from "@tauri-apps/api/path";
 import { WorkspaceRail, type RailNavItem } from "./components/WorkspaceRail";
@@ -905,17 +906,17 @@ function App() {
   const [autoTheme] = useSetting(SETTINGS.autoTheme);
   const [lightTheme] = useSetting(SETTINGS.lightTheme);
   const [darkTheme] = useSetting(SETTINGS.darkTheme);
-  // Listen for system color-scheme changes and auto-switch if enabled.
+  // Follow the macOS appearance and auto-switch if enabled. systemTheme.ts
+  // reads the native window theme, because WKWebView's prefers-color-scheme
+  // can stay stale after the system switches.
   useEffect(() => {
     if (!autoTheme) return;
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const handler = () => {
-      const next = mq.matches ? darkTheme : lightTheme;
+    const apply = (system: SystemTheme) => {
+      const next = system === "dark" ? darkTheme : lightTheme;
       setTheme((prev) => (prev === next ? prev : next));
     };
-    handler();
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
+    apply(systemTheme());
+    return onSystemThemeChange(apply);
   }, [autoTheme, lightTheme, darkTheme]);
   const [editorFontSize] = useSetting(SETTINGS.editorFontSize);
   const [editorLineNumbers, setEditorLineNumbers] = useSetting(SETTINGS.editorLineNumbers);
@@ -3634,7 +3635,7 @@ function App() {
   ];
   const statusTheme =
     autoTheme
-      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? systemTheme() === "dark"
         ? darkTheme
         : lightTheme
       : theme;
