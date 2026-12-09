@@ -33,3 +33,22 @@ it("names failed checks instead of displaying a completed count as success", () 
   expect(githubObserverDetail({ ...run, jobs: [{name: "Rust tests", status: "completed", conclusion: "failure"}] })).toBe("Rust tests");
   expect(githubObserverDetail({ ...run, jobs: [] })).toBe("");
 });
+
+import { delegateWatchTarget } from "./githubObserver";
+describe("a Delegate CLI's background GitHub watch", () => {
+  const cwd = "/Users/me/KIDE";
+  it("reads the PR Claude Code watched, through its sleep, redirects and second look", () => {
+    const command = `cd ${cwd} && sleep 20; gh pr checks 791 --watch --interval 30 >/dev/null 2>&1; gh pr checks 791 2>&1 | awk -F'\\t' '{print $1": "$2}'`;
+    expect(delegateWatchTarget(command, cwd)).toEqual({ kind: "pr", id: 791, repo: null });
+  });
+  it("reads runs, pinned repos and PR URLs, and skips flag values", () => {
+    expect(delegateWatchTarget("gh run watch 123 --exit-status -R owner/repo", cwd)).toEqual({ kind: "run", id: 123, repo: "owner/repo" });
+    expect(delegateWatchTarget("gh pr checks --watch --interval 30 42", cwd)).toEqual({ kind: "pr", id: 42, repo: null });
+    expect(delegateWatchTarget("gh pr checks https://github.com/o/r/pull/7 --watch", cwd)).toEqual({ kind: "pr", id: 7, repo: "o/r" });
+  });
+  it("guesses nothing", () => {
+    for (const command of ["gh pr checks --watch", "cd /elsewhere && gh pr checks 1", "gh pr checks 1; gh pr checks 2", "npm test", "gh pr view 3", "gh pr checks 1 -R ../x"]) {
+      expect(delegateWatchTarget(command, cwd), command).toBeNull();
+    }
+  });
+});

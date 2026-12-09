@@ -36,7 +36,9 @@ describe("the sub-agents of the turn in hand", () => {
     const msgs: Msg[] = [
       { role: "user", content: "open a PR" },
       { role: "assistant", content: "I'll merge when CI is green.", toolCalls: [
-        { id: "S", name: "Bash", observedBy: "claude-code", args: { command: "gh pr checks 791 --watch", description: "Wait for PR #791 checks", run_in_background: true }, subagent: { status: "running", startedMs: 1 } },
+        { id: "S", name: "Bash", observedBy: "claude-code", args: { command: "npm run build", description: "Build the app", run_in_background: true }, subagent: { status: "running", startedMs: 1 } },
+        // A GitHub watch gets the GitHub card under its message instead.
+        { id: "G", name: "Bash", observedBy: "claude-code", args: { command: "gh pr checks 791 --watch", run_in_background: true }, subagent: { status: "running", startedMs: 1 } },
         // A foreground shell is a step, not something the Run waits on.
         { id: "F", name: "Bash", observedBy: "claude-code", args: { command: "git status" } },
       ] },
@@ -44,7 +46,7 @@ describe("the sub-agents of the turn in hand", () => {
       { role: "user", content: "done ?", queueState: "queued" },
     ];
     const rows = turnSubagents(msgs, true);
-    expect(rows.map((r) => [r.id, r.kind, r.task, r.status])).toEqual([["S", "shell", "Wait for PR #791 checks", "running"]]);
+    expect(rows.map((r) => [r.id, r.kind, r.task, r.status])).toEqual([["S", "shell", "Build the app", "running"]]);
   });
 
   it("claims no outcome it was not told once the Run is over", () => {
@@ -102,5 +104,20 @@ describe("the sub-agents of the turn in hand", () => {
   it("is empty for a turn that started none, or for calls Klide ran itself", () => {
     const own: Msg = { role: "assistant", content: "", toolCalls: [{ id: "k", name: "Agent", args: {} }] };
     expect(turnSubagents([{ role: "user", content: "hi" }, own], true)).toEqual([]);
+  });
+});
+
+import { delegateGithubWatches } from "./DelegateGithubWatches";
+describe("a Delegate CLI's GitHub watch card", () => {
+  it("hangs under the last message of the response that started it, live only while its shell runs", () => {
+    const msgs: Msg[] = [
+      { role: "user", content: "open a PR" },
+      { role: "assistant", content: "", toolCalls: [{ id: "G", name: "Bash", observedBy: "claude-code", args: { command: "sleep 20; gh pr checks 791 --watch", run_in_background: true }, subagent: { status: "running", startedMs: 1 } }] },
+      { role: "tool", content: "Command running in background with ID: b6.", toolName: "Bash", toolCallId: "G", observedBy: "claude-code" },
+      { role: "assistant", content: "I'll merge when CI is green." },
+      { role: "user", content: "done ?", queueState: "queued" },
+    ];
+    expect(delegateGithubWatches(msgs, "/w", true)).toEqual([{ callId: "G", target: { kind: "pr", id: 791, repo: null }, running: true, anchor: 3 }]);
+    expect(delegateGithubWatches(msgs, "/w", false)[0].running).toBe(false);
   });
 });

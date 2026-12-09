@@ -10,6 +10,7 @@
 // Pure: which calls, what each one's state reads as. The component draws it.
 
 import type { AgentEvent, ObservedSubagentState } from "../../agent/types";
+import { delegateWatchTarget } from "../../agent/githubObserver";
 import { isBackgroundShell, isObservedSubagent, liveWorkLine } from "./toolRuns";
 import type { Msg } from "./types";
 
@@ -41,7 +42,7 @@ export type TraySubagent = {
  * so with no live Run behind it, a sub-agent no report settled has `ended`,
  * and no word claims how.
  */
-export function turnSubagents(msgs: Msg[], live: boolean): TraySubagent[] {
+export function turnSubagents(msgs: Msg[], live: boolean, cwd?: string | null): TraySubagent[] {
   // A message still queued behind the Run is not a new turn yet: the work
   // it waits on stays in view.
   let from = msgs.length;
@@ -59,6 +60,8 @@ export function turnSubagents(msgs: Msg[], live: boolean): TraySubagent[] {
       if (!call.id || !call.observedBy) continue;
       if (isBackgroundShell(call)) {
         const args = (call.args ?? {}) as Record<string, unknown>;
+        // A GitHub watch is drawn as the GitHub card under its message.
+        if (typeof args.command === "string" && delegateWatchTarget(args.command, cwd ?? null)) continue;
         const brief = [args.description, args.command].find((v): v is string => typeof v === "string" && !!v.trim()) ?? "";
         out.push({
           id: call.id,

@@ -12189,6 +12189,20 @@ mod worker_dispatch_tests {
     }
 }
 
+/// What a Delegate CLI's own background watch is watching (Claude Code's
+/// `gh pr checks 791 --watch`, `gh run watch 123`), for the same GitHub card
+/// Kit's observers get. Read-only: the panel hands over the number it read
+/// from the command, never the command.
+#[tauri::command]
+pub async fn agent_delegate_github_watch(cwd: String, kind: String, id: u64, repo: Option<String>) -> Result<serde_json::Value, String> {
+    crate::blocking::run(move || match kind.as_str() {
+        "pr" => crate::git::github::pr_watch_status(&cwd, id, repo),
+        "run" if repo.as_deref().is_some_and(|r| !crate::git::github::plain_repo(r)) => Err("Not a repository name".into()),
+        "run" => crate::git::github::ci_watch_status(&cwd, crate::git::github::CiWatchTarget { run_id: id, repo }),
+        _ => Err("Unknown watch".into()),
+    }).await
+}
+
 /// Read-only enrichment of an existing observer, using its actual cwd and run id.
 #[tauri::command]
 pub async fn agent_observer_github(run_id: String, shell_id: String) -> Result<serde_json::Value, String> {
