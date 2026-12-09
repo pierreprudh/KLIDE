@@ -265,7 +265,7 @@ import {
 import { Z } from "../zLayers";
 import { notify } from "../toast";
 import { delegateSessionId, stopDelegatePty, writeDelegatePty } from "../ipc/delegatePty";
-import { conversationMachine, conversationMachineIsNative, setConversationMachine, subscribeConversationMachines } from "../conversationMachines";
+import { cancelConversationMachineRequest, conversationMachine, conversationMachineIsNative, refreshConversationMachines, requestConversationMachine, requestedConversationMachine, subscribeConversationMachines } from "../conversationMachines";
 import { THIS_MAC, isRemoteProvider } from "../ipc/machines";
 import { openSettingsSection } from "../settingsNavigation";
 import { initialsOf, useUserInfo } from "../hooks/useUserInfo";
@@ -1478,6 +1478,8 @@ export function AiPanel({
   // on a Remote machine uses the native Run host stream in every surface.
   const [, setMachineTick] = useState(0);
   useEffect(() => subscribeConversationMachines(() => setMachineTick((t) => t + 1)), []);
+  // Rust owns where it runs; opening a conversation re-reads it.
+  useEffect(() => { if (currentId) void refreshConversationMachines(); }, [currentId]);
   const remoteMachine = isRemoteProvider(provider) ? conversationMachine(currentId) : null;
   const nativeRemoteMachine = remoteMachine && conversationMachineIsNative(currentId) ? remoteMachine : null;
   const delegateSession = providerDelegatesWork && (remoteMachine ? !nativeRemoteMachine : variant !== "focus");
@@ -1496,10 +1498,18 @@ export function AiPanel({
       // The move's wire and toasts load with the menu, off first paint.
       const { runConversationMove, runConversationBringBack } = await import("./ai/MoveToMachine");
       if (machineId === THIS_MAC) {
-        const away = conversationMachine(id);
-        if (away && await runConversationBringBack(id, away, workspaceRoot)) setConversationMachine(id, null);
-      } else if (await runConversationMove(id, machineId, workspaceRoot)) setConversationMachine(id, machineId);
+        // A first message Rust never placed has nothing to bring back.
+        await refreshConversationMachines();
+        if (requestedConversationMachine(id)) cancelConversationMachineRequest(id);
+        else {
+          const away = conversationMachine(id);
+          if (away) await runConversationBringBack(id, away, workspaceRoot);
+        }
+      } else await runConversationMove(id, machineId, workspaceRoot);
     } finally {
+      // Rust owns placement: the cache follows it whatever the reply said, so
+      // a lost reply can't leave Move offered for a conversation already moved.
+      await refreshConversationMachines();
       setMoving(false);
       setPendingMove((current) => (current?.id === id ? null : current));
     }
@@ -2958,12 +2968,13 @@ This user request requires workspace inspection. Before answering, you MUST call
     if (pendingHeroSend === null) return;
     const turn = pendingHeroSend;
     setPendingHeroSend(null);
-    // A first message for a Remote machine: place the new conversation there,
-    // where its Run host runs Claude Code or Kit with the message as its task.
-    // The user line is kept so the conversation is saved and named like any other.
+    // A first message for a Remote machine: ask for the new conversation to be
+    // placed there; Rust places it when the start reaches it, and its Run host
+    // runs Claude Code or Kit with the message as its task. The user line is
+    // kept so the conversation is saved and named like any other.
     const session = conversationSessionRef.current;
     if (hostMachine && isRemoteProvider(session.provider) && turn.text.trim()) {
-      setConversationMachine(session.conversationId, hostMachine);
+      requestConversationMachine(session.conversationId, hostMachine);
     }
     void send({ text: turn.text, attachments: turn.attachments, mode: turn.mode });
     // eslint-disable-next-line react-hooks/exhaustive-deps

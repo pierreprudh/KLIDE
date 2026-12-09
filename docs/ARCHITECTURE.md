@@ -71,7 +71,7 @@ Klide/
 │   ├── focusHistory.ts          Rail order memory — agent groups hold their place while rows follow recency
 │   ├── railSelection.ts         Which rail row is 'you are here' — the click wins until the panel binding knows it
 │   ├── pinnedConversations.ts   Rail pins — a persisted id list, pinned rows lead their provider group
-│   ├── conversationMachines.ts  Where a conversation runs — this Mac or a Remote machine id, fixed at the first message; plus the start stage's choice
+│   ├── conversationMachines.ts  Cache of where a conversation runs (Rust owns it: agent/placement.rs) plus legacy tmux entries; plus the start stage's choice
 │   ├── railDestinations.tsx     Foot-of-rail destinations shared by both rails
 │   ├── modelIdentity.tsx        Model → display name + logo (modelBrand.tsx: maker mark + link)
 │   ├── favModels.ts             Shared starred-model list

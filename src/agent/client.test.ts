@@ -22,11 +22,17 @@ it.each([true, undefined])("preserves explicit retry intent through IPC: %s", as
   }));
 });
 
-it("sends the conversation machine for native remote dispatch", async () => {
-  const { setConversationMachine } = await import("../conversationMachines");
-  setConversationMachine("remote-run", "box");
+it("sends a first message's requested machine, then learns Rust's placement", async () => {
+  const machines = await import("../conversationMachines");
+  machines.requestConversationMachine("remote-run", "box");
+  vi.mocked(invoke).mockImplementation(async (command) => command === "agent_conversation_placements" ? { "remote-run": "box" } : { runId: "remote-run" });
   await startAgentRun({ runId: "remote-run", workspaceRoot: "/tmp/project", mode: "goal", provider: "claude-code", model: "default", text: "do work", attachments: [] }, () => {});
-  expect(invoke).toHaveBeenLastCalledWith("agent_start_run", expect.objectContaining({ machineId: "box" }));
+  expect(invoke).toHaveBeenCalledWith("agent_start_run", expect.objectContaining({ machineId: "box" }));
+  await machines.refreshConversationMachines();
+  expect(machines.requestedConversationMachine("remote-run")).toBeNull();
+  // Placed: the next turn goes where Rust's binding says, no machine sent.
+  await startAgentRun({ runId: "remote-run", workspaceRoot: "/tmp/project", mode: "goal", provider: "claude-code", model: "default", text: "more", attachments: [] }, () => {});
+  expect(invoke).toHaveBeenLastCalledWith("agent_start_run", expect.objectContaining({ machineId: null }));
 });
 
 it("unregisters a reattached run's listener once, however often it is detached", async () => {
