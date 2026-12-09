@@ -24,6 +24,7 @@ export function githubObserverDuration(watch: GithubObserver): string | null {
 }
 export function githubObserverLabel(watch: GithubObserver): string {
   if (watch.status !== "completed") return "Checks running";
+  if (Array.isArray(watch.jobs) && watch.jobs.length === 0) return "No checks";
   switch (watch.conclusion) {
     case "success": return "Checks passed";
     case "cancelled": return "Checks cancelled";
@@ -42,3 +43,47 @@ export function githubObserverDetail(watch: GithubObserver): string {
   const complete = watch.jobs.filter(job => job.status === "completed").length;
   return `${complete}/${watch.jobs.length}`;
 }
+
+/** What a Delegate CLI's own background shell watches on GitHub, read from
+ *  its command: `gh pr checks 791 --watch`, `gh run watch 123`, a PR's URL.
+ *  Only ever read — the command is never run by Klide. A `cd` elsewhere, or
+ *  two different targets in one command, is not something to guess at. */
+export type DelegateWatchTarget = { kind: "pr" | "run"; id: number; repo: string | null };
+
+const VALUE_FLAGS = new Set(["-i", "--interval", "-q", "--jq", "-t", "--template", "--json", "-R", "--repo"]);
+
+export function delegateWatchTarget(command: string, cwd: string | null): DelegateWatchTarget | null {
+  let found = null as DelegateWatchTarget | null;
+  for (const segment of command.split(/&&|\|\||;|\n|\|/)) {
+    const words = segment.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) continue;
+    if (words[0] === "cd") {
+      const dir = words.slice(1).join(" ").replace(/^["']|["']$/g, "").replace(/\/+$/, "");
+      if (!cwd || dir !== cwd.replace(/\/+$/, "")) return null;
+      continue;
+    }
+    if (words[0].split("/").pop() !== "gh") continue;
+    const kind = words[1] === "pr" && words[2] === "checks" ? "pr" : words[1] === "run" && words[2] === "watch" ? "run" : null;
+    if (!kind) continue;
+    let id: number | null = null;
+    let repo: string | null = null;
+    for (let i = 3; i < words.length; i++) {
+      const word = words[i];
+      if (word === "-R" || word === "--repo") { repo = words[i + 1] ?? null; i++; continue; }
+      if (word.startsWith("--repo=")) { repo = word.slice(7); continue; }
+      if (VALUE_FLAGS.has(word)) { i++; continue; }
+      const url = kind === "pr" ? /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/.exec(word) : null;
+      if (url && id === null) { repo = url[1]; id = Number(url[2]); continue; }
+      if (/^#?\d+$/.test(word) && id === null) id = Number(word.replace("#", ""));
+    }
+    if (id === null || !Number.isSafeInteger(id)) continue;
+    if (repo !== null && (!/^[\w.-]+\/[\w.-]+$/.test(repo) || repo.split("/").some((part) => part === "." || part === ".."))) return null;
+    const prev: DelegateWatchTarget | null = found;
+    if (prev && (prev.kind !== kind || prev.id !== id || (repo ?? prev.repo) !== prev.repo)) return null;
+    found = { kind, id, repo: repo ?? prev?.repo ?? null };
+  }
+  return found;
+}
+
+export const readDelegateWatch = (cwd: string, target: DelegateWatchTarget): Promise<GithubObserver> =>
+  invoke("agent_delegate_github_watch", { cwd, kind: target.kind, id: target.id, repo: target.repo });

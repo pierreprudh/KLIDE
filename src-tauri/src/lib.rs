@@ -1537,6 +1537,7 @@ pub fn run() {
             agent::agent_worker_statuses,
             agent::agent_list_observers,
             agent::agent_observer_github,
+            agent::agent_delegate_github_watch,
             agent::agent_stop_observer,
             agent::agent_release_conversation,
             agent::agent_list_runs,

@@ -1340,6 +1340,50 @@ pub fn ci_watch_status(cwd: &str, target: CiWatchTarget) -> Result<serde_json::V
     }))
 }
 
+/// `owner/repo`, and nothing a path could hide in.
+pub(crate) fn plain_repo(value: &str) -> bool {
+    let parts: Vec<_> = value.split('/').collect();
+    parts.len() == 2 && parts.iter().all(|p| !p.is_empty() && *p != "." && *p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)))
+}
+
+/// A pull request's checks, in the shape `ci_watch_status` gives a run: what
+/// the GitHub card reads when a Delegate CLI (Claude Code) watches a PR with
+/// `gh pr checks <n> --watch` in a background shell of its own. Read-only:
+/// the CLI's command is never run here, only its PR number is used.
+pub fn pr_watch_status(cwd: &str, pr: u64, repo: Option<String>) -> Result<serde_json::Value, String> {
+    if repo.as_deref().is_some_and(|r| !plain_repo(r)) { return Err("Not a repository name".into()); }
+    let local_repo = gh_output(cwd, &["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).ok().map(|s| s.trim().to_string());
+    let repo = repo.or_else(|| local_repo.clone()).ok_or("Could not resolve the pull request's repository")?;
+    let pull: serde_json::Value = serde_json::from_str(&gh_output(cwd, &["api", &format!("repos/{repo}/pulls/{pr}")])?).map_err(|e| e.to_string())?;
+    let sha = pull["head"]["sha"].as_str().ok_or("Missing head commit")?.to_string();
+    let pages: Vec<serde_json::Value> = serde_json::from_str(&gh_output(cwd, &["api", &format!("repos/{repo}/commits/{sha}/check-runs?per_page=100"), "--paginate", "--slurp"])?).map_err(|e| e.to_string())?;
+    let runs: Vec<&serde_json::Value> = pages.iter().flat_map(|page| page["check_runs"].as_array().into_iter().flatten()).collect();
+    let jobs: Vec<_> = runs.iter().map(|j| serde_json::json!({"name":j["name"],"status":j["status"],"conclusion":j["conclusion"],"startedAt":j["started_at"],"completedAt":j["completed_at"]})).collect();
+    let (status, conclusion) = checks_outcome(&runs);
+    Ok(serde_json::json!({
+        "runId": 0, "attempt": 1, "url": pull["html_url"],
+        "status": status, "conclusion": conclusion, "headSha": sha,
+        "jobs": jobs, "prNumber": pr,
+        "prUrl": pull["html_url"], "prHeadSha": sha,
+        "prState": if pull["merged"].as_bool() == Some(true) { "merged" } else { pull["state"].as_str().unwrap_or("unknown") },
+        "repo": repo, "cwd": cwd, "localRepo": local_repo
+    }))
+}
+
+/// All of a commit's check runs as one run's status: completed once every
+/// one is, failed if any failed, cancelled if any was, else passed.
+fn checks_outcome(runs: &[&serde_json::Value]) -> (&'static str, Option<&'static str>) {
+    // No check runs at all: GitHub reports none (`gh pr checks` says the
+    // same), which is settled, not running.
+    if runs.is_empty() { return ("completed", Some("neutral")); }
+    if runs.iter().any(|r| r["status"].as_str() != Some("completed")) { return ("in_progress", None); }
+    let conclusions: Vec<&str> = runs.iter().filter_map(|r| r["conclusion"].as_str()).collect();
+    let conclusion = if conclusions.iter().any(|c| matches!(*c, "failure" | "timed_out" | "startup_failure" | "action_required")) { "failure" }
+        else if conclusions.iter().any(|c| *c == "cancelled") { "cancelled" }
+        else { "success" };
+    ("completed", Some(conclusion))
+}
+
 fn associated_watch_pr(run: &serde_json::Value, prs: &[serde_json::Value], repo: &str) -> Option<u64> {
     let candidates: Vec<_> = prs.iter().filter(|p| p["head"]["ref"] == run["head_branch"] && p["head"]["repo"]["full_name"].as_str() == Some(repo)).filter_map(|p| p["number"].as_u64()).collect();
     if candidates.len() == 1 { Some(candidates[0]) } else { None }
@@ -1355,6 +1399,16 @@ mod ci_watch_tests {
         assert_eq!(associated_watch_pr(&run, &[pr.clone()], "owner/repo"), Some(120));
         assert_eq!(associated_watch_pr(&run, &[pr.clone()], "other/repo"), None);
         assert_eq!(associated_watch_pr(&run, &[pr.clone(), pr], "owner/repo"), None);
+    }
+    #[test]
+    fn a_pull_requests_checks_read_as_one_run() {
+        let done = |c: &str| serde_json::json!({"status":"completed","conclusion":c});
+        let (a, b, c, d) = (done("success"), done("skipped"), done("failure"), serde_json::json!({"status":"in_progress","conclusion":null}));
+        assert_eq!(checks_outcome(&[]), ("completed", Some("neutral")));
+        assert_eq!(checks_outcome(&[&a, &b]), ("completed", Some("success")));
+        assert_eq!(checks_outcome(&[&a, &c]), ("completed", Some("failure")));
+        assert_eq!(checks_outcome(&[&a, &d]), ("in_progress", None));
+        assert!(plain_repo("owner/repo") && !plain_repo("../repo") && !plain_repo("owner/repo/x"));
     }
     #[test]
     fn only_pinned_plain_watches_are_recognized() {

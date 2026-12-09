@@ -20,6 +20,7 @@ import { useLlamaSetupMode, isSelectedLlamaProvider } from "../hooks/useLlamaSet
 import { assistantPlaceholder } from "./ai/assistantPlaceholder";
 import { ObserverConnections } from "./ai/ObserverConnections";
 import { TranscriptSkeleton, isHeavyTranscript } from "./ai/TranscriptSkeleton";
+import { DelegateGithubWatches, turnGithubWatches } from "./ai/DelegateGithubWatches";
 import { ConversationObservers } from "./ai/ConversationObservers";
 import { SharedNotesControl, type SharedNotesSeed } from "./ai/SharedNotesControl";
 import { sharedNotesTerminalPrompt } from "../sharedNotes";
@@ -1041,7 +1042,7 @@ export function AiPanel({
     return -1;
   }, [msgs]);
   const streaming = conversationSession.run.active;
-  const turnSubagentRows = useMemo(() => turnSubagents(msgs, streaming), [msgs, streaming]);
+  const turnSubagentRows = useMemo(() => turnSubagents(msgs, streaming, workspaceRoot), [msgs, streaming, workspaceRoot]);
   // A Delegate CLI that finished its answer but keeps its Run open on
   // background work it started (Claude Code watching a PR's checks): a queued
   // message waits for that work, so say what it waits on and offer to end it.
@@ -1051,11 +1052,13 @@ export function AiPanel({
       const m = msgs[i];
       if (m.role === "user" && m.queueState === "queued") continue;
       if (m.role !== "assistant" || !m.answerEnded) return null;
+      const watch = turnGithubWatches(msgs, workspaceRoot, streaming).find((w) => w.running);
+      if (watch) return { on: watch.target.kind === "pr" ? `the PR #${watch.target.id} watch` : `the run #${watch.target.id} watch` };
       const shell = turnSubagentRows.find((row) => row.status === "running" && row.kind === "shell");
       return { on: shell?.task ? `“${shell.task}”` : "the background work" };
     }
     return null;
-  }, [msgs, streaming, turnSubagentRows]);
+  }, [msgs, streaming, turnSubagentRows, workspaceRoot]);
   const missionReceipt = useMemo(() => {
     for (const msg of [...msgs].reverse()) {
       if (msg.role !== "tool" || msg.toolName !== "plan_mission") continue;
@@ -5554,6 +5557,9 @@ This user request requires workspace inspection. Before answering, you MUST call
             on, and as cards it pushed the answer off the screen. Keyed by
             them so a new turn's tray opens fresh. */}
         {missionReceipt && <MissionWorkerTray key={missionReceipt.missionId} workspaceRoot={workspaceRoot} missionId={missionReceipt.missionId} />}
+        {/* A Delegate's background GitHub watch: the GitHub card Kit's
+            observers get, right above the composer while the turn is in hand. */}
+        <DelegateGithubWatches msgs={msgs} cwd={workspaceRoot} live={streaming} />
         {turnSubagentRows.length > 0 && (
           <SubagentTray key={turnSubagentRows[0].id} subagents={turnSubagentRows} />
         )}
