@@ -30,7 +30,7 @@ import { useConversationReveal } from "./ai/useConversationReveal";
 import { wakeTurnMode } from "./ai/wake";
 import { ArtifactOutputRows, ArtifactOutputSelection } from "./ai/ArtifactOutputPicker";
 import { NativePermissionSelector } from "./ai/NativePermissionSelector";
-import { nativePermissionMode, nativePermissionModes } from "../agent/nativePermissions";
+import { launchPermissions, nativePermissionMode, nativePermissionModes } from "../agent/nativePermissions";
 import { artifactPrompt, type ArtifactOutput } from "./ai/artifactOutput";
 import {
   Fragment,
@@ -923,6 +923,10 @@ export function AiPanel({
   const provider = conversationSession.provider;
   const [nativePermissions, setNativePermissions] = useSetting(SETTINGS.nativePermissions);
   const selectedNativePermission = nativePermissionMode(provider, nativePermissions[provider]);
+  // What the next turn launches with, and what a live Run is told when it
+  // changes: KLIDE's Full auto in the menu is saved, the card's is per panel.
+  const launch = launchPermissions(selectedNativePermission, autoApproveCommands);
+  const commandsAutoApproved = launch.autoApproveCommands;
   const model = conversationSession.model;
   const [missionPresent, setMissionPresent] = useState(false);
   // Completion is durable Mission state; delivery is a normal persisted chat
@@ -2533,14 +2537,14 @@ This user request requires workspace inspection. Before answering, you MUST call
   // stepping back down makes it ask again. Nothing to tell on mount — a fresh
   // panel has no live Run — and a Run that settled between the flip and the
   // call is no loss: the next request carries the rung.
-  const commandsPolicyToldRef = useRef(autoApproveCommands);
+  const commandsPolicyToldRef = useRef(commandsAutoApproved);
   useEffect(() => {
-    if (commandsPolicyToldRef.current === autoApproveCommands) return;
-    commandsPolicyToldRef.current = autoApproveCommands;
+    if (commandsPolicyToldRef.current === commandsAutoApproved) return;
+    commandsPolicyToldRef.current = commandsAutoApproved;
     const runId = controller.getState().activeRunId;
     if (!runId) return;
-    void setRunCommandPolicy({ runId, autoApproveCommands }).catch(() => {});
-  }, [autoApproveCommands, controller]);
+    void setRunCommandPolicy({ runId, autoApproveCommands: commandsAutoApproved }).catch(() => {});
+  }, [commandsAutoApproved, controller]);
   // The edit half, the same way: auto-accept and full auto apply a diff card
   // that is up and every later edit; back to review, the next edit waits.
   const editsPolicyToldRef = useRef(requireDiffReview);
@@ -3764,8 +3768,8 @@ This user request requires workspace inspection. Before answering, you MUST call
       maxTurns: maxTurns && maxTurns > 0 ? maxTurns : undefined,
       commandTimeoutSecs: commandTimeoutSecs && commandTimeoutSecs > 0 ? commandTimeoutSecs : undefined,
       requireDiffReview,
-      autoApproveCommands: selectedNativePermission ? false : autoApproveCommands || undefined,
-      nativePermissionMode: selectedNativePermission,
+      autoApproveCommands: launch.autoApproveCommands || undefined,
+      nativePermissionMode: launch.nativePermissionMode,
       testAfterEditCommand: testAfterEditCommand || undefined,
       goal: turn.goal,
       // Stars are the router's strongest preference and live only in this

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DELEGATES } from "../delegates";
-import { nativePermissionMode, nativePermissionModes } from "./nativePermissions";
+import { KLIDE_FULL_AUTO, launchPermissions, nativePermissionMode, nativePermissionModes, normalizeNativePermissions } from "./nativePermissions";
 import { toStartRunRequest } from "./client";
 import type { StartAgentRunInput } from "./types";
 
@@ -19,5 +19,17 @@ describe("native agent permissions", () => {
     const input = { provider: "codex", model: "default", mode: "goal", text: "test", workspaceRoot: null, attachments: [], nativePermissionMode: "auto-review" } satisfies StartAgentRunInput;
     expect(toStartRunRequest(input).nativePermissionMode).toBe("auto-review");
     expect(toStartRunRequest({ ...input, nativePermissionMode: undefined }).nativePermissionMode).toBeUndefined();
+  });
+  it("offers KLIDE's full auto to Claude Code only, saved like a native mode", () => {
+    const ids = nativePermissionModes("claude-code").map(mode => mode.id);
+    expect(ids.indexOf(KLIDE_FULL_AUTO)).toBe(ids.indexOf("acceptEdits") + 1);
+    expect(nativePermissionMode("codex", KLIDE_FULL_AUTO)).toBeUndefined();
+    expect(normalizeNativePermissions({ "claude-code": KLIDE_FULL_AUTO })).toEqual({ "claude-code": KLIDE_FULL_AUTO });
+  });
+  it("launches full auto as the default CLI mode with KLIDE answering commands", () => {
+    expect(launchPermissions(KLIDE_FULL_AUTO, false)).toEqual({ nativePermissionMode: undefined, autoApproveCommands: true });
+    expect(launchPermissions("manual", true)).toEqual({ nativePermissionMode: "manual", autoApproveCommands: false });
+    expect(launchPermissions(undefined, true)).toEqual({ nativePermissionMode: undefined, autoApproveCommands: true });
+    expect(launchPermissions(undefined, false)).toEqual({ nativePermissionMode: undefined, autoApproveCommands: false });
   });
 });
