@@ -2048,20 +2048,21 @@ export function AiPanel({
   useEffect(() => { setFileList([]); }, [workspaceRoot]);
 
   const [projectRules, setProjectRules] = useState("");
+  const [projectRulesFile, setProjectRulesFile] = useState<string | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
     async function loadRules() {
-      if (!workspaceRoot) { setProjectRules(""); return; }
+      if (!workspaceRoot) { setProjectRules(""); setProjectRulesFile(undefined); return; }
       for (const name of ["AGENTS.md", "CLAUDE.md"]) {
         try {
           if (!(await workspacePathExists(workspaceRoot, name))) continue;
           let text = await readWorkspaceTextFile(workspaceRoot, name);
           if (text.length > 6000) text = text.slice(0, 6000) + "\n…(truncated)";
-          if (!cancelled) setProjectRules(text.trim());
+          if (!cancelled) { setProjectRules(text.trim()); setProjectRulesFile(name); }
           return;
         } catch {}
       }
-      if (!cancelled) setProjectRules("");
+      if (!cancelled) { setProjectRules(""); setProjectRulesFile(undefined); }
     }
     void loadRules();
     return () => { cancelled = true; };
@@ -2344,7 +2345,8 @@ export function AiPanel({
         projectRules,
         harnessSettings,
         model,
-        provider
+        provider,
+        projectRulesFile
       );
     }
     if (effectiveMode !== "chat" && toolsAvailableForDraft && asksForWorkspaceInspection(input)) {
@@ -2359,6 +2361,7 @@ This user request requires workspace inspection. Before answering, you MUST call
     input,
     model,
     projectRules,
+    projectRulesFile,
     provider,
     skills,
     stopAfterRejection,
@@ -3714,7 +3717,7 @@ This user request requires workspace inspection. Before answering, you MUST call
     // Use the same provider capability and prompt as the draft estimate.
     let systemPrompt = turn.mode === "chat" && providerCaps(turn.provider).minimalChatContext && !(workspaceRoot && toolsAvailable)
       ? MINIMAL_CHAT_SYSTEM_PROMPT
-      : buildSystemPrompt(workspaceRoot, stopAfterRejection, skills, turn.mode, toolsAvailable, projectRules, harnessSettings, turn.model, turn.provider);
+      : buildSystemPrompt(workspaceRoot, stopAfterRejection, skills, turn.mode, toolsAvailable, projectRules, harnessSettings, turn.model, turn.provider, projectRulesFile);
     // Subagent turn: append the role specialisation to the base prompt.
     const subagentDef = turn.subagent ? resolveSubagent(turn.subagent) : undefined;
     if (subagentDef) systemPrompt = buildSubagentSystemPrompt(subagentDef, systemPrompt);
@@ -4049,7 +4052,7 @@ This user request requires workspace inspection. Before answering, you MUST call
     const placeholder: Msg = { role: "assistant", content: "", subagent: def.label, subagentRunId: runId, subagentPending: true };
     msgsRef.current = [...msgsRef.current, placeholder];
     setMsgs(msgsRef.current);
-    const base = buildSystemPrompt(workspaceRoot, stopAfterRejection, skills, def.mode, modelSupportsTools && def.mode !== "chat", projectRules, harnessSettings, model, provider);
+    const base = buildSystemPrompt(workspaceRoot, stopAfterRejection, skills, def.mode, modelSupportsTools && def.mode !== "chat", projectRules, harnessSettings, model, provider, projectRulesFile);
     const systemPrompt = buildSubagentSystemPrompt(def, base);
     let report = "";
     try {
