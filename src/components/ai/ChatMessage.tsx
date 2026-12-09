@@ -27,6 +27,7 @@ import { MissionCard, MissionReportCard, parsePlanMissionReceipt } from "./Missi
 import { liftLetteredChoices } from "./QuestionCard";
 
 import { MIN_STACKED_CALLS, PLAN_MISSION_TOOL, USER_QUESTION_TOOL, isSpeakingCall, dropVerdictMark, gradeAnswer, questionArgs, toolCallKey, toolRunLabel, withoutAnswerKey, type QuestionVerdict } from "./toolRuns";
+import { isTraySubagentCall } from "./turnSubagents";
 import { SubagentPermissionCard, SubagentWatchBody, SubagentWatchLine, WorkerCancelButton, useSubagentWatch } from "./SubagentWatcher";
 import { WorkerBranchActions } from "./WorkerBranchActions";
 import { childTranscriptRows, isWatchable, neverStarted } from "./subagentWatch";
@@ -664,7 +665,11 @@ function ToolCallRow({ name, args, count = 1, result, childRunId, workspaceRoot,
   // Still open: the row and its disclosure never show the answer key.
   if (name === USER_QUESTION_TOOL) args = withoutAnswerKey(args);
   const call =
-    name === "spawn_subagent" ? (
+    isTraySubagentCall({ name, args }, result?.msg.content) ? (
+      // Kit's own sub-agent works in the tray above the composer; the
+      // conversation keeps one line for the call, and its report under it.
+      <CoordinationLine verb="Asked" peerId={coordinationArg(args, "subagent")} peer={coordinationArg(args, "subagent") || "sub-agent"} body={coordinationArg(args, "task")} />
+    ) : name === "spawn_subagent" ? (
       // The child is still going until a *real* report lands. The pending
       // "Running spawn_subagent…" placeholder is attached as a result too, so
       // "has a result" is not "settled" — that read would hide the live

@@ -51,6 +51,31 @@ describe("the sub-agents of the turn in hand", () => {
     expect(rows.map((r) => [r.id, r.kind, r.task, r.status])).toEqual([["S", "shell", "Build the app", "running"]]);
   });
 
+  it("lists Kit's own sub-agents, but leaves workers and background dispatches to their cards", () => {
+    const spawn = (id: string, args: Record<string, unknown>) => ({ id, name: "spawn_subagent", args: { subagent: "explorer", task: "Map  the fold.", ...args }, childRunId: `sub_${id}` });
+    const msgs: Msg[] = [
+      { role: "user", content: "look around" },
+      { role: "assistant", content: "", toolCalls: [spawn("K", {}), spawn("D", {}), spawn("W", { worker: "codex" }), spawn("B", { background: true }), spawn("F", {})] },
+      { role: "tool", content: "Running spawn_subagent...", toolName: "spawn_subagent", toolCallId: "K" },
+      { role: "tool", content: "The fold has three stages.", toolName: "spawn_subagent", toolCallId: "D" },
+      { role: "tool", content: "Dispatched Codex as explorer in the background as Run `sub_X`", toolName: "spawn_subagent", toolCallId: "F" },
+    ];
+    expect(turnSubagents(msgs, true).map((r) => [r.id, r.kind, r.task, r.status, r.childRunId])).toEqual([
+      ["K", "explorer", "Map the fold.", "running", "sub_K"],
+      ["D", "explorer", "Map the fold.", "completed", "sub_D"],
+    ]);
+    expect(turnSubagents(msgs, false)[0].status).toBe("ended");
+  });
+
+  it("reads a spawn the Harness refused as failed, not done", () => {
+    const msgs: Msg[] = [
+      { role: "user", content: "look around" },
+      { role: "assistant", content: "", toolCalls: [{ id: "R", name: "spawn_subagent", args: { subagent: "explorer", task: "Map." }, failed: true }] },
+      { role: "tool", content: "Register the completion contract before changing files.", toolName: "spawn_subagent", toolCallId: "R" },
+    ];
+    expect(turnSubagents(msgs, true).map((r) => r.status)).toEqual(["failed"]);
+  });
+
   it("claims no outcome it was not told once the Run is over", () => {
     const msgs: Msg[] = [
       { role: "user", content: "fan out" },

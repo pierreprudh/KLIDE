@@ -284,6 +284,31 @@ describe("a speaking turn with a wall of calls", () => {
   });
 });
 
+describe("Kit's own sub-agent in the conversation", () => {
+  const row = (result?: AttachedResult): string =>
+    renderToStaticMarkup(
+      renderMessageBody(
+        { role: "assistant", content: "", toolCalls: [{ id: "c0", name: "spawn_subagent", args: { subagent: "explorer", task: "Map the fold." }, childRunId: "sub_run_c0" }] },
+        false,
+        { results: result ? new Map([["c0", result]]) : undefined },
+      ),
+    );
+
+  it("is one line while it works: the tray above the composer follows it", () => {
+    const html = row({ msg: { role: "tool", content: "Running spawn_subagent...", toolName: "spawn_subagent" }, active: true });
+    expect(html).toContain("@explorer");
+    expect(html).toContain("Map the fold.");
+    expect(html).not.toContain("klide-worker");
+    expect(html).not.toContain("Starting…");
+  });
+
+  it("keeps its report under that line once it lands", () => {
+    const html = row({ msg: { role: "tool", content: "The fold has three stages.", toolName: "spawn_subagent" }, active: false });
+    expect(html).toContain("subagent report");
+    expect(html).not.toContain("klide-worker");
+  });
+});
+
 describe("a delegation row while the child works", () => {
   const delegation = (result?: AttachedResult): string =>
     renderToStaticMarkup(
@@ -291,7 +316,7 @@ describe("a delegation row while the child works", () => {
         {
           role: "assistant",
           content: "",
-          toolCalls: [{ id: "c0", name: "spawn_subagent", args: { subagent: "explorer", task: "Map the fold." }, childRunId: "sub_run_c0" }],
+          toolCalls: [{ id: "c0", name: "spawn_subagent", args: { subagent: "explorer", worker: "claude-code", task: "Map the fold." }, childRunId: "sub_run_c0" }],
         },
         false,
         { results: result ? new Map([["c0", result]]) : undefined },
