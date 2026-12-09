@@ -11050,6 +11050,18 @@ input.klide-rail-search:focus-visible {
    or three places, each given room. On the Design.md scales: the card at the
    12px card radius, rows at 8px, labels at --fs-base, and the chosen row
    marked by its fill alone (emphasis by color, never weight). */
+/* Who uses a connector: a softer card centred under its trigger, rows on
+   the neutral grey lift (Design.md: selection is a grey lift, not a colour). */
+.klide-audience-menu {
+  border-radius: 16px;
+  --inline-menu-pad: 6px;
+  --inline-menu-row-pad: 8px 12px;
+  --inline-menu-row-radius: 10px;
+  --inline-menu-active-weight: 400;
+  --inline-menu-active-bg: color-mix(in srgb, var(--fg) 11%, transparent);
+  --menu-row-hover: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+
 .klide-where-menu {
   border-radius: var(--radius-xl);
   --inline-menu-pad: 6px;

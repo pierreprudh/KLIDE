@@ -1,14 +1,15 @@
 // Connectors — the Settings surface for MCP servers Klide connects *to*.
 //
-// Four blocks, in the order a first visit needs them:
+// Three blocks, in the order a first visit needs them:
 //
-//   1. Your connectors     — what Klide has, and whether each one starts.
-//   2. Popular servers     — the classic MCP servers as a grid of cards
+//   1. Popular servers     — the classic MCP servers as a grid of cards
 //                            (`connectorCatalog.ts`); a card adds itself, or
-//                            asks for the key it references first.
-//   3. Available to import — the servers already configured in Claude Code,
-//                            Codex and OpenCode, read from their own config.
-//   4. Add a connector     — the escape hatch for a server no other tool knows:
+//                            asks for the key it references first. An added
+//                            card carries its switch and who uses it.
+//   2. Available to import — the servers already configured in Claude Code,
+//                            Codex and OpenCode, read from their own config;
+//                            an imported one stays here as a card of its own.
+//   3. Add a connector     — the escape hatch for a server no other tool knows:
 //                            a command, or a URL for a remote server.
 //
 // GitHub's card is its own door: it adds GitHub's own remote server, signed in
@@ -40,9 +41,9 @@
 // (`agent/connector_tools.rs`).
 
 import { connectorPicture } from "../../connectorMarksMore";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {addGithubConnector, discoverConnectors, isRemote, listConnectors, probeConnector, removeConnector, upsertConnector, type Connector, type ConnectorAudience, type Discovered, type Probe, type ServerSpec} from "../../ipc/connectors";
-import { cancelConnectorSignIn, signInConnector, signOutConnector, usesSignIn } from "../../ipc/connectorSignIn";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import {addGithubConnector, discoverConnectors, isRemote, listConnectors, probeConnector, upsertConnector, type Connector, type ConnectorAudience, type Discovered, type ServerSpec} from "../../ipc/connectors";
+import { cancelConnectorSignIn, signInConnector } from "../../ipc/connectorSignIn";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { githubAccounts } from "../../ipc/git";
 import { ConnectorMark, connectorBrand, serverNames } from "../linkMark";
@@ -79,6 +80,8 @@ function AudienceMenu({ connector, onChange }: { connector: Connector; onChange:
       selected={audience}
       onSelect={(value) => onChange(value as ConnectorAudience)}
       width={180}
+      align="center"
+      menuClassName="klide-audience-menu"
     />
   );
 }
@@ -98,24 +101,6 @@ function CardAudience({
     </span>
   );
 }
-
-/** What the page knows about one connector's last check. Per-connector, and
- *  never persisted: a probe is a fact about right now, not about the store. */
-type Check =
-  | { state: "idle" }
-  | { state: "checking" }
-  | { state: "ok"; probe: Probe }
-  | { state: "failed"; error: string };
-
-/** Where a connector came from, in words rather than a badge. A Delegate's
- *  name comes from the one catalog; discovery only ever names a Delegate id. */
-const ORIGIN_LABEL: Record<string, string> = {
-  manual: "Added here",
-  catalog: "Added from the list",
-  preset: "As your GitHub account",
-  ...Object.fromEntries(DELEGATES.map((d) => [d.id, `From ${d.label}`])),
-  workspace: "From this project",
-};
 
 /** `npx -y linear-mcp`, or a remote server's URL — the same thing a config
  *  file would hold. Display only; the split that produced it happened when the
@@ -143,12 +128,6 @@ const SOURCE: Record<string, { name: string; logo?: ProviderId }> = {
   ...Object.fromEntries(DELEGATES.map((d) => [d.id, { name: d.label, logo: d.id as ProviderId }])),
   workspace: { name: "This project" },
 };
-
-/** The names — never the values — of what a connector is handed: a program's
- *  environment, a remote server's headers. */
-function configKeys(server: ServerSpec): string[] {
-  return Object.keys(isRemote(server) ? server.headers : server.env);
-}
 
 /** The GitHub connector, however it arrived — the preset, or an import of
  *  GitHub's own server from another tool. It is the one row that earns a mark. */
@@ -184,34 +163,6 @@ function parseEnv(text: string): Record<string, string> {
   return env;
 }
 
-/** Where the list's single highlight currently sits. `opacity: 0` parks it —
- *  it keeps its last geometry so the next hover glides from there rather than
- *  sliding in from the top of the list. */
-type Glide = { top: number; height: number; opacity: number };
-
-/** One highlight per list, moved to whichever row the pointer or the keyboard
- *  is on. The row is measured against the list, so the list must be the
- *  positioning context (`.klide-glide-list`). */
-function useGlide() {
-  const [glide, setGlide] = useState<Glide>({ top: 0, height: 0, opacity: 0 });
-  const onRow = useCallback((event: { currentTarget: HTMLElement }) => {
-    const row = event.currentTarget;
-    setGlide({ top: row.offsetTop, height: row.offsetHeight, opacity: 1 });
-  }, []);
-  const park = useCallback(() => setGlide((prev) => ({ ...prev, opacity: 0 })), []);
-  return {
-    glide,
-    /** Spread onto the list. */
-    listProps: { className: "klide-glide-list", onMouseLeave: park },
-    /** Spread onto each row. Focus counts, so tabbing lights rows too. */
-    rowProps: { onMouseEnter: onRow, onFocus: onRow },
-  };
-}
-
-function GlideHighlight({ glide }: { glide: Glide }) {
-  return <span aria-hidden className="klide-glide" style={glide} />;
-}
-
 /** `01  Your connectors   2 of 3 on · 14 tools seen        Check all` — the
  *  numbered head, in place of a plain settings heading. */
 function Head({
@@ -236,12 +187,9 @@ function Head({
 }
 
 export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | null }) {
-  const ledger = useGlide();
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [found, setFound] = useState<Discovered[]>([]);
   const [scanning, setScanning] = useState(false);
-  const [checks, setChecks] = useState<Record<string, Check>>({});
-  const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   /** The catalog card whose keys are being filled in, if any. */
   const [setup, setSetup] = useState<CatalogEntry | null>(null);
@@ -253,9 +201,6 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
   /** Who "Connect GitHub" will sign in as — the pinned account, else gh's
    *  active one. `undefined` while loading, `null` when gh has no login. */
   const [githubLogin, setGithubLogin] = useState<string | null | undefined>(undefined);
-  /** A check in flight owns its row; a second click is ignored rather than
-   *  spawning the same server twice. */
-  const inFlight = useRef(new Set<string>());
 
   const rescan = useCallback(async () => {
     setScanning(true);
@@ -285,29 +230,15 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
     })();
   }, [rescan]);
 
-  /** A probe is a process spawn — only ever on an explicit click. */
-  const check = useCallback(async (connector: Connector) => {
-    if (inFlight.current.has(connector.id)) return;
-    inFlight.current.add(connector.id);
-    setChecks((prev) => ({ ...prev, [connector.id]: { state: "checking" } }));
+  /** A probe is a process spawn — only ever on an explicit click. Its answer
+   *  is a toast: there is no list left on the page to hold it. */
+  async function check(connector: Connector) {
     try {
       const probe = await probeConnector(connector.server, workspaceRoot);
-      setChecks((prev) => ({ ...prev, [connector.id]: { state: "ok", probe } }));
+      const tools = probe.tools.length;
+      notify(`${connector.label} connected · ${tools} tool${tools === 1 ? "" : "s"}`, { tone: "success" });
     } catch (e) {
-      setChecks((prev) => ({
-        ...prev,
-        [connector.id]: { state: "failed", error: errMessage(e) },
-      }));
-    } finally {
-      inFlight.current.delete(connector.id);
-    }
-  }, [workspaceRoot]);
-
-  /** One at a time: each check may be an `npx` that downloads a package, and
-   *  five of those at once is a stalled machine, not a faster page. */
-  async function checkAll() {
-    for (const connector of connectors) {
-      if (connector.enabled) await check(connector);
+      notify(`${connector.label}: ${errMessage(e)}`, { tone: "error" });
     }
   }
 
@@ -327,19 +258,7 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
     const connector = catalogConnector(entry, values);
     if (!(await save(connector))) return;
     setSetup(null);
-    setOpen(connector.id);
     void check(connector);
-  }
-
-  async function drop(connector: Connector) {
-    try {
-      setConnectors(await removeConnector(connector.id));
-      // The offer comes back in the import list, so removing is reversible
-      // without retyping anything.
-      await rescan();
-    } catch (e) {
-      notify(errMessage(e), { tone: "error" });
-    }
   }
 
   /** Rust connects before it saves, so the one failure worth explaining — no
@@ -363,21 +282,11 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
     try {
       setConnectors(await signInConnector(connector));
       notify(`${connector.label} connected`, { tone: "success" });
-      setChecks((prev) => ({ ...prev, [connector.id]: { state: "idle" } }));
     } catch (e) {
       const message = errMessage(e);
       if (message !== "Sign-in cancelled") notify(message, { tone: "error" });
     } finally {
       setSigningIn((prev) => (prev === connector.id ? null : prev));
-    }
-  }
-
-  async function signOut(connector: Connector) {
-    try {
-      setConnectors(await signOutConnector(connector.id));
-      setChecks((prev) => ({ ...prev, [connector.id]: { state: "idle" } }));
-    } catch (e) {
-      notify(errMessage(e), { tone: "error" });
     }
   }
 
@@ -394,88 +303,18 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
   }
 
   const importable = useMemo(() => found.filter((f) => !f.alreadyAdded), [found]);
-  const busy = connectors.some((c) => checks[c.id]?.state === "checking");
-
-  // "2 of 3 on · 14 tools seen" — the facts worth knowing before reading rows.
-  const summary = useMemo(() => {
-    if (connectors.length === 0) return null;
-    const on = connectors.filter((c) => c.enabled).length;
-    const tools = connectors.reduce((sum, c) => {
-      const check = checks[c.id];
-      return sum + (check?.state === "ok" ? check.probe.tools.length : 0);
-    }, 0);
-    const parts = [`${on} of ${connectors.length} on`];
-    if (tools > 0) parts.push(`${tools} tools seen`);
-    return parts.join(" · ");
-  }, [connectors, checks]);
+  // Added connectors no card above stands for (imported, or added by hand):
+  // their card lives here, switched on or off like any other.
+  const imported = useMemo(
+    () => connectors.filter((c) => !isGithub(c) && !CONNECTOR_CATALOG.some((entry) => catalogMatch(entry, [c]))),
+    [connectors],
+  );
 
   return (
     <>
       <section className="klide-primitive-section">
         <Head
           index="01"
-          title="Your connectors"
-          note={summary ?? "The services the assistant can reach."}
-          action={
-            connectors.length > 0 ? (
-              <Verb onClick={() => void checkAll()} disabled={busy}>
-                {busy ? "Checking…" : "Check all"}
-              </Verb>
-            ) : null
-          }
-        />
-        <Panel>
-          <div {...ledger.listProps} data-bleed>
-            <GlideHighlight glide={ledger.glide} />
-            {connectors.length === 0 && (
-              <Empty>Nothing connected yet. Pick a service below, or import one you already use.</Empty>
-            )}
-            {connectors.map((connector, i) => (
-                <ConnectorRow
-                  key={connector.id}
-                  connector={connector}
-                  index={i}
-                  check={checks[connector.id] ?? { state: "idle" }}
-                  open={open === connector.id}
-                  onToggleOpen={() =>
-                    setOpen((prev) => (prev === connector.id ? null : connector.id))
-                  }
-                  onCheck={() => {
-                    setOpen(connector.id);
-                    void check(connector);
-                  }}
-                  onEnabledChange={(enabled) => void save({ ...connector, enabled })}
-                  onAudienceChange={(audience) => void save({ ...connector, audience })}
-                  onRemove={() => void drop(connector)}
-                  signIn={
-                    usesSignIn(connector.server)
-                      ? {
-                          busy: signingIn === connector.id,
-                          onSignIn: () => void signIn(connector),
-                          onSignOut: () => void signOut(connector),
-                        }
-                      : undefined
-                  }
-                  rowProps={ledger.rowProps}
-                />
-            ))}
-          </div>
-        </Panel>
-        <FootNote>
-          In Plan and Goal, Kit can use every enabled connector set to All agents
-          or Kit only; CLI agents get the ones set to All agents or CLI agents
-          only. Tools
-          need approval on first use, even when a server marks them read-only.
-          You can approve a tool for the Run or Workspace. Imported connectors
-          stay off until you enable them. Klide's
-          own <InlineCode>klide mcp coordination</InlineCode> server is the opposite
-          direction: what delegate CLIs use to reach back into Klide.
-        </FootNote>
-      </section>
-
-      <section className="klide-primitive-section">
-        <Head
-          index="02"
           title="Popular servers"
           note="Sign in once; the token stays in your Keychain."
           action={
@@ -529,7 +368,7 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
 
       <section className="klide-primitive-section">
         <Head
-          index="03"
+          index="02"
           title="Available to import"
           note="Read from your other tools' own config. Klide never edits them."
           action={
@@ -538,7 +377,20 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
             </Verb>
           }
         />
-        {importable.length === 0 ? (
+        {imported.length > 0 && (
+          <div className="klide-connector-grid">
+            {imported.map((connector, i) => (
+              <AddedCard
+                key={connector.id}
+                connector={connector}
+                index={i}
+                onEnabledChange={(c, enabled) => void save({ ...c, enabled })}
+                onAudienceChange={(c, audience) => void save({ ...c, audience })}
+              />
+            ))}
+          </div>
+        )}
+        {importable.length === 0 && imported.length > 0 ? null : importable.length === 0 ? (
           <Empty flush>
             {scanning
               ? "Looking…"
@@ -562,7 +414,7 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
 
       <section className="klide-primitive-section">
         <Head
-          index="04"
+          index="03"
           title="Add a connector"
           note="A command Klide starts, or a remote server's URL."
           action={
@@ -581,133 +433,6 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
       </section>
     </>
   );
-}
-
-function ConnectorRow({
-  connector,
-  index,
-  check,
-  open,
-  onToggleOpen,
-  onCheck,
-  onEnabledChange,
-  onAudienceChange,
-  onRemove,
-  signIn,
-  rowProps,
-}: {
-  connector: Connector;
-  index: number;
-  check: Check;
-  open: boolean;
-  onToggleOpen: () => void;
-  onCheck: () => void;
-  onEnabledChange: (enabled: boolean) => void;
-  onAudienceChange: (audience: ConnectorAudience) => void;
-  onRemove: () => void;
-  /** For a connector signed in through the browser. */
-  signIn?: { busy: boolean; onSignIn: () => void; onSignOut: () => void };
-  /** Hover/focus handlers from the list's glide. */
-  rowProps: { onMouseEnter: (e: { currentTarget: HTMLElement }) => void; onFocus: (e: { currentTarget: HTMLElement }) => void };
-}) {
-  const env = configKeys(connector.server);
-  const scope = isGithub(connector) ? githubScope(connector.server) : null;
-  return (
-    <div>
-      <div
-        className="klide-connector-row"
-        data-off={!connector.enabled}
-        data-open={open}
-        // A short stagger on first paint, capped so a long list doesn't crawl.
-        style={{ animationDelay: `${Math.min(index, 8) * 22}ms` }}
-        {...rowProps}
-      >
-        <button
-          type="button"
-          onClick={onToggleOpen}
-          aria-expanded={open}
-          style={{
-            minWidth: 0,
-            textAlign: "left",
-            background: "none",
-            border: "none",
-            padding: 0,
-            cursor: "pointer",
-            font: "inherit",
-          }}
-        >
-          <RowTitle connector={connector}>{connector.label}</RowTitle>
-          <div className="klide-connector-command">{commandLine(connector.server)}</div>
-          <div className="klide-connector-meta">
-            <span>{ORIGIN_LABEL[connector.origin] ?? connector.origin}</span>
-            {scope ? (
-              <span style={{ opacity: 0.75 }}>{scope}</span>
-            ) : signIn ? (
-              <span style={{ opacity: 0.75 }}>Signed in through your browser</span>
-            ) : (
-              env.length > 0 && <span style={{ opacity: 0.75 }}>{env.join(" · ")}</span>
-            )}
-          </div>
-        </button>
-        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <Status check={check} />
-          <div className="klide-connector-verbs">
-            <Verb onClick={onCheck} disabled={check.state === "checking"}>
-              Check
-            </Verb>
-            {signIn && (
-              <>
-                <Verb onClick={signIn.onSignIn} disabled={signIn.busy}>
-                  {signIn.busy ? "Waiting for browser…" : "Sign in again"}
-                </Verb>
-                <Verb onClick={signIn.onSignOut}>Sign out</Verb>
-              </>
-            )}
-            <Verb onClick={onRemove} danger>
-              Remove
-            </Verb>
-          </div>
-          {connector.enabled && (
-            <AudienceMenu connector={connector} onChange={onAudienceChange} />
-          )}
-          <Toggle
-            checked={connector.enabled}
-            onChange={onEnabledChange}
-            label={`Use ${connector.label}`}
-          />
-        </div>
-      </div>
-      {open && check.state !== "idle" && (
-        <div className="klide-connector-detail">
-          <CheckDetail check={check} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** A row's title, with the GitHub mark in front of it when it earns one. The
- *  mark sits inside the title's line, so every row's text below still starts at
- *  the same x — a marked row is never indented past its neighbours. */
-/** A connector's name behind its logo — the brand its names point at, or the
- *  plug when none does. */
-function RowTitle({ connector, children }: { connector: { id: string; label: string; server?: ServerSpec }; children: ReactNode }) {
-  return (
-    <div className="klide-row-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-      <span className="klide-connector-mark">
-        <ConnectorMark connector={connector.id} label={connector.label} server={connector.server} size={14} tone="brand" />
-      </span>
-      {children}
-    </div>
-  );
-}
-
-/** `repos · issues · pull requests · actions` — what a GitHub connector was
- *  scoped to, which says more on its row than the names of its headers. */
-function githubScope(server: ServerSpec): string | null {
-  if (!isRemote(server)) return null;
-  const toolsets = Object.entries(server.headers).find(([k]) => k.toLowerCase() === "x-mcp-toolsets")?.[1];
-  return toolsets ? toolsets.split(",").map((s) => s.trim().replace(/_/g, " ")).join(" · ") : null;
 }
 
 /* ---------------------------------------------------------- catalog cards --*/
@@ -893,6 +618,46 @@ function ImportCard({
   );
 }
 
+/** An added connector with no catalog card: its switch, its logo, its name,
+ *  and who uses it once it is on. */
+function AddedCard({
+  connector,
+  index,
+  onEnabledChange,
+  onAudienceChange,
+}: {
+  connector: Connector;
+  index: number;
+  onEnabledChange: (connector: Connector, enabled: boolean) => void;
+  onAudienceChange: (connector: Connector, audience: ConnectorAudience) => void;
+}) {
+  const source = SOURCE[connector.origin ?? ""];
+  return (
+    <CardShell added={connector} index={index} label={connector.label} onPick={() => {}}>
+      <CardTop
+        word={source ? (
+          <span className="klide-connector-card-source">
+            {source.logo && <ProviderLogo id={source.logo} size={11} />}
+            {source.name}
+          </span>
+        ) : transportWord(connector.server)}
+        added={connector}
+        verb=""
+        onEnabledChange={onEnabledChange}
+      />
+      <CardTile id={connector.id} label={connector.label} server={connector.server} monogram={monogramOf(connector.label)} />
+      <span className="klide-connector-card-title" title={connector.label}>{connector.label}</span>
+      {connector.enabled ? (
+        <CardAudience connector={connector} onChange={onAudienceChange} />
+      ) : (
+        <span className="klide-connector-card-blurb klide-connector-card-command" title={commandLine(connector.server)}>
+          {shortCommand(connector.server)}
+        </span>
+      )}
+    </CardShell>
+  );
+}
+
 /** `obsidian-mcp-tools` → `OMT`; `pencil` → `PEN`. */
 function monogramOf(label: string): string {
   const words = label.split(/[^A-Za-z0-9]+/).filter(Boolean);
@@ -989,106 +754,6 @@ function CatalogSetup({
           </div>
         </div>
       </Panel>
-    </div>
-  );
-}
-
-/** The one line that says how the last check went. A word in the right colour
- *  rather than a badge: sage only for a real success, brick for a failure,
- *  muted for everything else. */
-function Status({ check }: { check: Check }) {
-  if (check.state === "checking") return <Note>Checking…</Note>;
-  if (check.state === "failed") return <Note tone="var(--danger)">Didn't start</Note>;
-  if (check.state === "ok") {
-    const n = check.probe.tools.length;
-    return (
-      <Note tone={n > 0 ? "var(--success)" : undefined}>
-        {n} {n === 1 ? "tool" : "tools"}
-      </Note>
-    );
-  }
-  return null;
-}
-
-/** What the last check found: the server's own identity and its tools, or the
- *  reason it didn't start. The failure text is the server's own — a missing
- *  key, a 404 from npm — because that is what tells you how to fix it. */
-function CheckDetail({ check }: { check: Check }) {
-  if (check.state === "checking") {
-    return <Quiet>Starting the server and asking what it can do…</Quiet>;
-  }
-  if (check.state === "failed") {
-    return (
-      <div className="klide-paper" style={{ padding: "13px 15px" }}>
-        <div style={{ fontSize: 12.5, color: "var(--danger)", lineHeight: 1.55 }}>
-          {check.error}
-        </div>
-      </div>
-    );
-  }
-  if (check.state !== "ok") return null;
-  const { probe } = check;
-  return (
-    <div className="klide-paper" style={{ padding: "14px 16px", display: "grid", gap: 12 }}>
-      <div className="klide-connector-meta">
-        <span>
-          {probe.serverName}
-          {probe.serverVersion && ` ${probe.serverVersion}`}
-        </span>
-        <span>MCP {probe.protocolVersion || "unknown"}</span>
-        <span>ready in {(probe.elapsedMs / 1000).toFixed(1)}s</span>
-      </div>
-      {probe.tools.length === 0 ? (
-        <Quiet>It started, but advertises no tools.</Quiet>
-      ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
-            gap: "12px 24px",
-          }}
-        >
-          {probe.tools.map((tool) => (
-            <div key={tool.name} style={{ minWidth: 0 }}>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                <span
-                  style={{
-                    fontFamily: "var(--font-mono)",
-                    fontSize: 11.5,
-                    color: "var(--fg-strong)",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {tool.name}
-                </span>
-                {/* Only the annotation the server actually sent. Silence is not
-                    "read-only", so an unannotated tool says nothing at all. */}
-                {tool.readOnly === true && (
-                  <span style={{ fontSize: 11, color: "var(--fg-dim)" }}>reads</span>
-                )}
-              </div>
-              {tool.description && (
-                <div
-                  style={{
-                    marginTop: 2,
-                    fontSize: 12,
-                    color: "var(--fg-subtle)",
-                    lineHeight: 1.45,
-                    overflow: "hidden",
-                    display: "-webkit-box",
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: "vertical",
-                  }}
-                >
-                  {tool.description}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
@@ -1250,20 +915,6 @@ function Input({
   );
 }
 
-function Note({ children, tone }: { children: ReactNode; tone?: string }) {
-  return (
-    <span style={{ fontSize: 12, color: tone ?? "var(--fg-subtle)", whiteSpace: "nowrap" }}>
-      {children}
-    </span>
-  );
-}
-
-function Quiet({ children }: { children: ReactNode }) {
-  return (
-    <span style={{ fontSize: 12, color: "var(--fg-subtle)", lineHeight: 1.5 }}>{children}</span>
-  );
-}
-
 /** An empty state is a sentence, not a grey box. `flush` drops the card's
  *  padding for the borderless import list. */
 function Empty({ children, flush }: { children: ReactNode; flush?: boolean }) {
@@ -1275,28 +926,6 @@ function Empty({ children, flush }: { children: ReactNode; flush?: boolean }) {
         color: "var(--fg-subtle)",
         lineHeight: 1.55,
         maxWidth: 560,
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-/** A command name inside prose, at the prose's own size — a mono face reads
- *  larger than Atkinson at the same pixel size, so it steps down a half. */
-function InlineCode({ children }: { children: ReactNode }) {
-  return <span style={{ fontFamily: "var(--font-mono)", fontSize: "0.92em", color: "var(--fg-subtle)" }}>{children}</span>;
-}
-
-function FootNote({ children }: { children: ReactNode }) {
-  return (
-    <div
-      style={{
-        marginTop: 12,
-        fontSize: 12,
-        color: "var(--fg-dim)",
-        lineHeight: 1.6,
-        maxWidth: 620,
       }}
     >
       {children}
