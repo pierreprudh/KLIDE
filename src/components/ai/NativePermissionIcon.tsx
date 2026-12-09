@@ -19,6 +19,8 @@ const CLAUDE_MODE_MARKS: Readonly<Record<string, { symbol: string; color: string
   auto: { symbol: "⏵⏵", color: "var(--warning)" },
   dontAsk: { symbol: "⏵⏵", color: "var(--danger)" },
   bypassPermissions: { symbol: "⏵⏵", color: "var(--danger)" },
+  // KLIDE's full-auto rung: one step past accept edits, so one more arrow.
+  "klide-full-auto": { symbol: "⏵⏵⏵", color: "var(--warning)" },
 };
 
 /** Native mode marks, with the agent logo as the fallback. */
