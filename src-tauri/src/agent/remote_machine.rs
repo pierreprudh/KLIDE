@@ -1,6 +1,7 @@
 //! Native conversations whose sole writer lives on an SSH machine. The Mac
 //! stores placement, never an authoritative copy of the remote transcript.
 use super::*;
+use crate::machine_connection::MachineConnection;
 use crate::pty_wire::{ChatControl, Event, Request, Response};
 use std::io::BufRead;
 use std::sync::OnceLock;
@@ -43,7 +44,12 @@ fn transport(binding: &Binding) -> crate::pty_transport::Ssh<'_> {
 }
 
 fn query(binding: &Binding, request: &Request) -> Result<Response, String> {
-    match crate::pty_client::request_on(&transport(binding), request)? {
+    query_on(crate::machine_connection::live(), binding, request)
+}
+
+/// One Run host request through `conn`; a host's `Err` reply is an `Err`.
+fn query_on(conn: &dyn MachineConnection, binding: &Binding, request: &Request) -> Result<Response, String> {
+    match conn.request(&binding.ssh_host, binding.os, request)? {
         Response::Err { message } => Err(message),
         response => Ok(response),
     }
@@ -74,8 +80,13 @@ fn watched() -> &'static Mutex<HashMap<String, u64>> {
 }
 
 fn fetch(binding: &Binding, id: &str, from: u64) -> Result<Vec<AgentEvent>, String> {
+    fetch_on(crate::machine_connection::live(), binding, id, from)
+}
+
+fn fetch_on(conn: &dyn MachineConnection, binding: &Binding, id: &str, from: u64) -> Result<Vec<AgentEvent>, String> {
     fetch_pages(from, |sequence| {
-        query(
+        query_on(
+            conn,
             binding,
             &Request::RemoteRead {
                 run_id: id.into(),
@@ -198,7 +209,7 @@ pub(super) async fn start(
                     || daemon_client::statuses(&app)?.contains_key(&id) { return Err(run_host::busy(&id)); }
                 let machine = crate::machines::get(machine_id.as_deref().ok_or("No remote machine selected")?).ok_or("Remote machine is no longer configured")?;
                 let root = request.workspace_root.as_deref().ok_or("Open a project before starting a remote task")?;
-                let binding = Binding { os: crate::machine_install::detect_target(&machine.ssh_host)?.os, machine_id: machine.id.clone(), ssh_host: machine.ssh_host.clone(), checkout: machine.remote_checkout(root), inference: None };
+                let binding = Binding { os: crate::machine_connection::target(&machine.ssh_host)?.os, machine_id: machine.id.clone(), ssh_host: machine.ssh_host.clone(), checkout: machine.remote_checkout(root), inference: None };
                 // Persist before sending: a dropped start response must never
                 // allow a later retry to silently create a local writer.
                 crate::durable::write_atomic_private(&binding_path(&base, &id)?, &serde_json::to_vec(&binding).map_err(|e| e.to_string())?)?;
@@ -1004,19 +1015,6 @@ pub(crate) fn import_on_host(
     Ok(())
 }
 
-/// The machine's checkout as a git URL over the same SSH alias.
-fn checkout_url(host: &str, checkout: &str) -> Result<String, String> {
-    crate::machines::validate_ssh_host(host)?;
-    if checkout.chars().any(|c| c.is_whitespace() || c.is_control() || "'\"\\$`;#?".contains(c)) {
-        return Err("Moving needs a checkout path without spaces or special characters".into());
-    }
-    match checkout.strip_prefix("~/") {
-        Some(rest) => Ok(format!("ssh://{host}/~/{rest}")),
-        None if checkout.starts_with('/') => Ok(format!("ssh://{host}{checkout}")),
-        None => Err("The machine's checkout must be an absolute or ~/ path".into()),
-    }
-}
-
 fn git_text(output: std::process::Output, what: &str) -> Result<String, String> {
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
@@ -1122,14 +1120,33 @@ pub async fn agent_move_conversation(
         .await?
     };
     crate::blocking::run(move || {
+        move_to_machine(crate::machine_connection::live(), &base, &machine_id, &|id| crate::machines::get(id), &run_id, &workspace_root, events)
+    })
+    .await
+}
+
+/// The Mac side of a move, once no turn runs: everything after the dispatch
+/// fence and the Transcript read, through `conn`.
+fn move_to_machine(
+    conn: &dyn MachineConnection,
+    base: &Path,
+    machine_id: &str,
+    machines: &dyn Fn(&str) -> Option<crate::machines::Machine>,
+    run_id: &str,
+    workspace_root: &str,
+    events: Vec<AgentEvent>,
+) -> Result<(), String> {
+    let (base, run_id, workspace_root) = (base.to_path_buf(), run_id.to_string(), workspace_root.to_string());
+    let query = |binding: &Binding, request: &Request| query_on(conn, binding, request);
+    {
         let lock_dir = base.join("remote-runs");
         std::fs::create_dir_all(&lock_dir).map_err(|e| e.to_string())?;
         let _lock = crate::process_lock::exclusive(&lock_dir.join(format!("{run_id}.lock")))?;
         if binding(&base, &run_id)?.is_some() {
             return Err("This conversation already runs on a machine".into());
         }
-        let machine = crate::machines::get(&machine_id).ok_or("Remote machine is no longer configured")?;
-        let os = crate::machine_install::detect_target(&machine.ssh_host)?.os;
+        let machine = machines(machine_id).ok_or("Remote machine is no longer configured")?;
+        let os = conn.target(&machine.ssh_host)?.os;
         if os == crate::remote_platform::HostOs::Windows {
             return Err("Moving a conversation to a Windows machine isn't supported yet".into());
         }
@@ -1141,16 +1158,15 @@ pub async fn agent_move_conversation(
         if matches!(query(&binding, &Request::ChatStatus { run_id: run_id.clone() })?, Response::ChatStatus { status: Some(_), .. }) {
             return Err(run_host::busy(&run_id));
         }
-        settle_pending_release(&base, &run_id, &machine.id)?;
+        settle_pending_release(conn, &base, &run_id, &machine.id)?;
 
         let root = PathBuf::from(&workspace_root);
         let (start, head) = snapshot_commit(&root, &lock_dir.join(format!("{run_id}.index")))?;
-        let url = checkout_url(&binding.ssh_host, &binding.checkout)?;
+        let remote = conn.git_remote(&binding.ssh_host, &binding.checkout)?;
         let refspec = format!("+{start}:refs/klide/moves/{run_id}");
-        let pushed = crate::git::cmd::git_action(&root, &["push", "--no-verify", "--quiet", &url, &refspec])?
-            .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes")
-            .output()
-            .map_err(|e| e.to_string())?;
+        let mut push = crate::git::cmd::git_action(&root, &["push", "--no-verify", "--quiet", &remote.url, &refspec])?;
+        remote.apply(&mut push);
+        let pushed = push.output().map_err(|e| e.to_string())?;
         git_text(pushed, &format!("Could not send this project's files to {}", machine.label()))?;
 
         // The CLI's own session first: the Transcript's last page publishes
@@ -1208,8 +1224,7 @@ pub async fn agent_move_conversation(
             cache.remove(&run_id);
         }
         Ok(())
-    })
-    .await
+    }
 }
 
 // ── Bringing a conversation back to the Mac ─────────────────────────────────
@@ -1344,14 +1359,14 @@ fn pending_release_path(base: &Path, id: &str) -> Result<PathBuf, String> {
 
 /// Finish a release an earlier bring-back couldn't, before the conversation
 /// goes back to that machine.
-fn settle_pending_release(base: &Path, id: &str, machine_id: &str) -> Result<(), String> {
+fn settle_pending_release(conn: &dyn MachineConnection, base: &Path, id: &str, machine_id: &str) -> Result<(), String> {
     let path = pending_release_path(base, id)?;
     let Ok(bytes) = std::fs::read(&path) else { return Ok(()) };
     let earlier: Binding = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     if earlier.machine_id != machine_id {
         return Ok(());
     }
-    match query(&earlier, &Request::RemoteRelease { run_id: id.to_string() }) {
+    match query_on(conn, &earlier, &Request::RemoteRelease { run_id: id.to_string() }) {
         Ok(_) => {}
         // Already archived (or never arrived): nothing left to let go of.
         Err(error) if error.contains("isn't on this machine") => {}
@@ -1415,11 +1430,28 @@ pub async fn agent_bring_back_conversation(app: tauri::AppHandle, run_id: String
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let runs = app_runs_dir(&app)?;
     crate::blocking::run(move || {
+        bring_back_from_machine(crate::machine_connection::live(), &base, &runs, &|id| crate::machines::get(id).map(|m| m.label().to_string()), &run_id, &workspace_root)
+    })
+    .await
+}
+
+/// The Mac side of a bring-back, once no turn runs here, through `conn`.
+fn bring_back_from_machine(
+    conn: &dyn MachineConnection,
+    base: &Path,
+    runs: &Path,
+    labels: &dyn Fn(&str) -> Option<String>,
+    run_id: &str,
+    workspace_root: &str,
+) -> Result<BroughtBack, String> {
+    let (base, runs, run_id, workspace_root) = (base.to_path_buf(), runs.to_path_buf(), run_id.to_string(), workspace_root.to_string());
+    let query = |binding: &Binding, request: &Request| query_on(conn, binding, request);
+    {
         let lock_dir = base.join("remote-runs");
         std::fs::create_dir_all(&lock_dir).map_err(|e| e.to_string())?;
         let _lock = crate::process_lock::exclusive(&lock_dir.join(format!("{run_id}.lock")))?;
         let binding = binding(&base, &run_id)?.ok_or("This conversation already runs on this Mac")?;
-        let label = crate::machines::get(&binding.machine_id).map(|m| m.label().to_string()).unwrap_or_else(|| binding.ssh_host.clone());
+        let label = labels(&binding.machine_id).unwrap_or_else(|| binding.ssh_host.clone());
         if matches!(query(&binding, &Request::ChatStatus { run_id: run_id.clone() })?, Response::ChatStatus { status: Some(_), .. }) {
             return Err("Wait for this turn to finish, then bring the conversation back".into());
         }
@@ -1436,13 +1468,12 @@ pub async fn agent_bring_back_conversation(app: tauri::AppHandle, run_id: String
         // 1. Everything comes here first; nothing local changes yet.
         let root = PathBuf::from(&workspace_root);
         let branch = format!("klide/returned/{run_id}");
-        let url = checkout_url(&binding.ssh_host, &binding.checkout)?;
-        let fetched = crate::git::cmd::git_action(&root, &["fetch", "--no-tags", "--quiet", &url, &format!("+refs/klide/returns/{run_id}:refs/heads/{branch}")])?
-            .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes")
-            .output()
-            .map_err(|e| e.to_string())?;
+        let remote = conn.git_remote(&binding.ssh_host, &binding.checkout)?;
+        let mut fetch_files = crate::git::cmd::git_action(&root, &["fetch", "--no-tags", "--quiet", &remote.url, &format!("+refs/klide/returns/{run_id}:refs/heads/{branch}")])?;
+        remote.apply(&mut fetch_files);
+        let fetched = fetch_files.output().map_err(|e| e.to_string())?;
         git_text(fetched, &format!("Could not fetch this conversation's files from {label}"))?;
-        let events = fetch(&binding, &run_id, 0)?
+        let events = fetch_on(conn, &binding, &run_id, 0)?
             .into_iter()
             .map(|event| rewrite_back(event, &exported, &workspace_root))
             .collect::<Result<Vec<_>, _>>()?;
@@ -1516,8 +1547,7 @@ pub async fn agent_bring_back_conversation(app: tauri::AppHandle, run_id: String
             Err(error) => Some(error),
         };
         Ok(BroughtBack { applied: reason.is_none(), branch, reason })
-    })
-    .await
+    }
 }
 
 pub(crate) fn read_on_host(
@@ -1791,15 +1821,6 @@ mod tests {
     }
 
     #[test]
-    fn a_move_reaches_the_checkout_over_the_same_ssh_alias() {
-        assert_eq!(checkout_url("klide-vps", "~/code/KLIDE").unwrap(), "ssh://klide-vps/~/code/KLIDE");
-        assert_eq!(checkout_url("klide-vps", "/srv/app").unwrap(), "ssh://klide-vps/srv/app");
-        assert!(checkout_url("-oProxyCommand=x", "~/code/a").is_err());
-        assert!(checkout_url("klide-vps", "~/code/a b").is_err());
-        assert!(checkout_url("klide-vps", "code/a").is_err());
-    }
-
-    #[test]
     fn completion_between_snapshot_and_owner_check_is_replayed_as_success() {
         let seen = Mutex::new(Vec::new());
         let deliver = |event, seq| seen.lock().unwrap().push((seq, event));
@@ -2010,5 +2031,189 @@ mod tests {
         assert_eq!(remote_api(&request).unwrap(), None);
         request.parent_id = Some("parent".into());
         assert!(validate_request(&request).is_err());
+    }
+
+    // ── The Mac side of a move and a bring-back, against a fake machine ────
+    //
+    // `Fake` stands in for SSH: wire requests go through JSON to an
+    // in-process Run host (as `pty_daemon` would hand them), git goes to a
+    // local checkout. `answer` may take over any request first.
+
+    type Answer = fn(&Request) -> Option<Result<Response, String>>;
+
+    fn on_machine(host: &Arc<daemon::RunHost>, data: &Path, checkout: &Path, answer: Answer) -> crate::machine_connection::Fake {
+        let (host, data) = (host.clone(), data.to_path_buf());
+        let mut fake = crate::machine_connection::Fake::new(move |request| {
+            if let Some(reply) = answer(request) {
+                return reply;
+            }
+            // Cross the wire as JSON, the way the real request does.
+            let request: Request = serde_json::from_value(serde_json::to_value(request).unwrap()).unwrap();
+            let reply = |result: Result<(), String>| Ok(result.map_or_else(|message| Response::Err { message }, |()| Response::Ok));
+            match request {
+                Request::Ping => Ok(Response::Pong { version: env!("CARGO_PKG_VERSION").into(), pid: 1, protocol: crate::pty_wire::PROTOCOL_VERSION, build: String::new() }),
+                Request::ChatStatus { run_id } => { let (status, from_seq) = host.status(&run_id); Ok(Response::ChatStatus { status, from_seq }) }
+                Request::RemoteImport { run_id, checkout, start, base, local_root, from_seq, events, last } => {
+                    reply(import_on_host(&host, &data, &run_id, ImportPage { checkout: &checkout, start: &start, base: &base, local_root: &local_root, from_seq, events, last }))
+                }
+                Request::RemoteExportPrepare { run_id } => Ok(match export_on_host(&host, &data, &run_id) {
+                    Ok(e) => Response::RemoteExported { commit: e.commit, head: e.head, base: e.base, worktree: e.worktree, worktree_real: e.worktree_real, session: e.session },
+                    Err(message) => Response::Err { message },
+                }),
+                Request::RemoteRead { run_id, from_seq, limit } => Ok(match read_on_host(&data, &run_id, from_seq, limit) {
+                    Ok((events, next_seq, more)) => Response::RemoteEvents { events, next_seq, more },
+                    Err(message) => Response::Err { message },
+                }),
+                Request::RemoteRelease { run_id } => reply(release_on_host(&host, &data, &run_id)),
+                other => Err(format!("the fake machine does not answer {other:?}")),
+            }
+        });
+        fake.git_url = Some(checkout.to_string_lossy().into_owned());
+        fake
+    }
+
+    struct Swap {
+        dir: PathBuf,
+        mac: PathBuf,
+        checkout: PathBuf,
+        data: PathBuf,
+        base: PathBuf,
+        runs: PathBuf,
+        host: Arc<daemon::RunHost>,
+        id: String,
+    }
+
+    impl Swap {
+        /// A Mac checkout with one commit, the machine's clone of it, and
+        /// empty app data on both sides.
+        fn new(label: &str) -> Self {
+            let dir = directory(label);
+            let mac = dir.join("mac");
+            std::fs::create_dir_all(&mac).unwrap();
+            git(&mac, &["init", "-q"]);
+            git(&mac, &["config", "core.autocrlf", "false"]);
+            std::fs::write(mac.join("a.txt"), "one\n").unwrap();
+            git(&mac, &["add", "-A"]);
+            git(&mac, &["commit", "-q", "-m", "first"]);
+            let checkout = dir.join("checkout");
+            git(&dir, &["clone", "-q", mac.to_str().unwrap(), checkout.to_str().unwrap()]);
+            git(&checkout, &["config", "core.autocrlf", "false"]);
+            let data = dir.join("host");
+            let host = daemon::RunHost::new(data.clone(), Arc::new(|_, _, _| {}));
+            let (base, runs) = (dir.join("app"), dir.join("app").join("runs"));
+            std::fs::create_dir_all(&runs).unwrap();
+            Swap { mac, checkout, data, base, runs, host, id: run_id(), dir }
+        }
+
+        fn root(&self) -> String {
+            self.mac.to_string_lossy().into_owned()
+        }
+
+        fn machine(&self) -> crate::machines::Machine {
+            serde_json::from_value(serde_json::json!({ "id": "box", "sshHost": "klide-box", "checkouts": { self.root(): self.checkout.to_string_lossy() } })).unwrap()
+        }
+
+        fn move_with(&self, conn: &dyn MachineConnection, events: Vec<AgentEvent>) -> Result<(), String> {
+            let machine = self.machine();
+            move_to_machine(conn, &self.base, "box", &move |id| (id == "box").then(|| machine.clone()), &self.id, &self.root(), events)
+        }
+
+        fn bring_back_with(&self, conn: &dyn MachineConnection) -> Result<BroughtBack, String> {
+            bring_back_from_machine(conn, &self.base, &self.runs, &|_| Some("Box".into()), &self.id, &self.root())
+        }
+    }
+
+    impl Drop for Swap {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_move_sends_the_files_then_the_history_and_only_then_places_the_conversation() {
+        let swap = Swap::new("move-fake");
+        std::fs::write(swap.mac.join("a.txt"), "one\nuncommitted\n").unwrap();
+        let fake = on_machine(&swap.host, &swap.data, &swap.checkout, |_| None);
+        swap.move_with(&fake, vec![delta("hello"), delta("there")]).unwrap();
+
+        let placed = binding(&swap.base, &swap.id).unwrap().expect("placed on the machine");
+        assert_eq!((placed.machine_id.as_str(), placed.ssh_host.as_str()), ("box", "klide-box"));
+        assert_eq!(placed.checkout, swap.checkout.to_string_lossy());
+        let worktree = swap.data.join("worktrees").join(&swap.id);
+        assert_eq!(std::fs::read_to_string(worktree.join("a.txt")).unwrap(), "one\nuncommitted\n", "uncommitted work travels");
+        assert_eq!(read_events(&swap.data.join("runs"), &swap.id).unwrap().len(), 2);
+
+        let calls = fake.calls();
+        let at = |prefix: &str| calls.iter().position(|c| c.starts_with(prefix)).unwrap_or_else(|| panic!("{prefix} in {calls:?}"));
+        assert!(at("target klide-box") < at("request klide-box ping"));
+        assert!(at("request klide-box chat_status") < at("git_remote klide-box"));
+        assert!(at("git_remote klide-box") < at("request klide-box remote_import"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_move_to_an_outdated_host_or_one_that_refuses_the_history_leaves_the_conversation_here() {
+        let swap = Swap::new("move-refused");
+        let outdated = on_machine(&swap.host, &swap.data, &swap.checkout, |request| {
+            matches!(request, Request::Ping).then(|| Ok(Response::Pong { version: "0.0.1".into(), pid: 1, protocol: 0, build: String::new() }))
+        });
+        assert!(swap.move_with(&outdated, vec![delta("hello")]).unwrap_err().contains("Install the matching Run host"));
+        assert!(!outdated.calls().iter().any(|c| c.starts_with("git_remote")), "no files sent to a host that can't take them");
+        assert!(binding(&swap.base, &swap.id).unwrap().is_none());
+
+        let refusing = on_machine(&swap.host, &swap.data, &swap.checkout, |request| {
+            matches!(request, Request::RemoteImport { .. }).then(|| Err("disk full".into()))
+        });
+        assert_eq!(swap.move_with(&refusing, vec![delta("hello")]).unwrap_err(), "disk full");
+        assert!(binding(&swap.base, &swap.id).unwrap().is_none(), "a failed move keeps the conversation on this Mac");
+
+        let unreachable = on_machine(&swap.host, &swap.data, &swap.checkout, |_| None);
+        let unreachable = crate::machine_connection::Fake { target: Err("ssh: Could not resolve hostname klide-box".into()), ..unreachable };
+        assert!(swap.move_with(&unreachable, vec![]).unwrap_err().contains("Could not resolve"));
+        assert_eq!(unreachable.calls(), ["target klide-box"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_bring_back_takes_the_machines_work_and_history_then_lets_the_machine_go() {
+        let swap = Swap::new("return-fake");
+        let fake = on_machine(&swap.host, &swap.data, &swap.checkout, |_| None);
+        swap.move_with(&fake, vec![delta("hello")]).unwrap();
+        // A turn on the machine: a commit, uncommitted work, one more event.
+        let worktree = swap.data.join("worktrees").join(&swap.id);
+        std::fs::write(worktree.join("b.txt"), "committed\n").unwrap();
+        git(&worktree, &["add", "b.txt"]);
+        git(&worktree, &["commit", "-q", "-m", "machine work"]);
+        std::fs::write(worktree.join("a.txt"), "one\nmachine\n").unwrap();
+        append_event(&swap.data.join("runs"), &swap.id, 1, &delta(&format!("edited {}/a.txt", worktree.to_string_lossy()))).unwrap();
+
+        let back = swap.bring_back_with(&fake).unwrap();
+        assert!(back.applied, "{:?}", back.reason);
+        assert_eq!(back.branch, format!("klide/returned/{}", swap.id));
+        assert_eq!(std::fs::read_to_string(swap.mac.join("a.txt")).unwrap(), "one\nmachine\n");
+        assert_eq!(std::fs::read_to_string(swap.mac.join("b.txt")).unwrap(), "committed\n");
+        let events = read_events(&swap.runs, &swap.id).unwrap();
+        assert_eq!(events.len(), 2);
+        let AgentEvent::AssistantDelta { text, .. } = &events[1] else { panic!() };
+        assert_eq!(text, &format!("edited {}/a.txt", swap.root()), "paths point at this Mac again");
+        assert!(binding(&swap.base, &swap.id).unwrap().is_none(), "the conversation is this Mac's");
+        assert!(!pending_release_path(&swap.base, &swap.id).unwrap().exists(), "the machine let go");
+        assert!(!transcript_path(&swap.data.join("runs"), &swap.id).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_bring_back_during_a_turn_on_the_machine_changes_nothing() {
+        let swap = Swap::new("return-busy");
+        let fake = on_machine(&swap.host, &swap.data, &swap.checkout, |_| None);
+        swap.move_with(&fake, vec![delta("hello")]).unwrap();
+        let busy = on_machine(&swap.host, &swap.data, &swap.checkout, |request| {
+            matches!(request, Request::ChatStatus { .. }).then(|| Ok(Response::ChatStatus { status: Some("running".into()), from_seq: 0 }))
+        });
+        assert!(swap.bring_back_with(&busy).err().unwrap().contains("Wait for this turn to finish"));
+        assert!(!busy.calls().iter().any(|c| c.contains("remote_export_prepare") || c.starts_with("git_remote")));
+        assert!(binding(&swap.base, &swap.id).unwrap().is_some(), "still the machine's");
+        assert!(transcript_path(&swap.data.join("runs"), &swap.id).exists());
     }
 }

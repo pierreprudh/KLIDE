@@ -280,6 +280,7 @@ Klide/
     │   ├── hermes_settings.rs    Hermes's configured default source (~/.klide/hermes.json), the `hermes-source:` selection, source support
     │   ├── custom_cli.rs         User-defined CLI agents via command templates
     │   ├── machines.rs           Remote machines — ~/.klide/machines.json, Remote checkout mapping, SSH readiness probe, the `ssh -t … tmux new-session -A` spawn command
+    │   ├── machine_connection.rs Machine connection — the one SSH option policy (batch / attached / setup), the cached host target, one-shot ssh/scp/git/wire calls behind a seam (OpenSsh + test Fake)
     │   ├── models.rs             Model discovery — list models; reads the Codex manifest + OpenAI-wire `/models` listings
     │   ├── model_capabilities.rs The one answer to what a model can do — window, tools, vision, reasoning levels, price class, maker; one order, one memo
     │   ├── pricing.rs            Hand-curated per-model list prices (the price class is the Provider's call)

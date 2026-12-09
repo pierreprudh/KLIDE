@@ -231,22 +231,11 @@ pub async fn machine_setup_spawn(
             let key = ssh_key::local_public_key(&home.join(".ssh"))?;
             os.command(&ssh_key::authorization_script(&key)?)
         } else {
-            let os = crate::machine_install::detect_target(&machine.ssh_host)?.os;
+            let os = crate::machine_connection::target(&machine.ssh_host)?.os;
             os.command(&script(&action, &machine, workspace_root.as_deref(), os)?)
         };
         let mut command = CommandBuilder::new("ssh");
-        command.args([
-            "-tt",
-            "-o",
-            "StrictHostKeyChecking=ask",
-            "-o",
-            "AddKeysToAgent=yes",
-            "-o",
-            "ConnectTimeout=10",
-            "--",
-            &machine.ssh_host,
-            &remote,
-        ]);
+        command.args(crate::machine_connection::ssh_args(crate::machine_connection::Mode::Setup, &machine.ssh_host, &remote));
         command.env("TERM", "xterm-256color");
         crate::pty::spawn_machine_setup(app.clone(), &state, terminal_id, command, rows, cols)
     })

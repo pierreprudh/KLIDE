@@ -3,110 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-fn run(command: &mut Command) -> Result<Output, String> { run_input(command, None) }
-
-fn run_input(command: &mut Command, input: Option<Vec<u8>>) -> Result<Output, String> {
-    use std::io::Read;
-    use std::process::Stdio;
-    if input.is_some() { command.stdin(std::process::Stdio::piped()); }
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let writer = input.map(|bytes| {
-        let mut pipe = child.stdin.take().expect("piped SSH stdin");
-        std::thread::spawn(move || { use std::io::Write; pipe.write_all(&bytes) })
-    });
-    let mut stdout = child.stdout.take().ok_or("No setup stdout")?;
-    let mut stderr = child.stderr.take().ok_or("No setup stderr")?;
-    let output = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout.read_to_end(&mut bytes).map(|_| bytes)
-    });
-    let errors = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stderr.read_to_end(&mut bytes).map(|_| bytes)
-    });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            break status;
-        }
-        if std::time::Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(
-                "Machine setup timed out. Check SSH and GitHub connectivity, then retry.".into(),
-            );
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    };
-    let out = Output {
-        status,
-        stdout: output
-            .join()
-            .map_err(|_| "Setup output reader stopped")?
-            .map_err(|e| e.to_string())?,
-        stderr: errors
-            .join()
-            .map_err(|_| "Setup error reader stopped")?
-            .map_err(|e| e.to_string())?,
-    };
-    if let Some(writer) = writer { writer.join().map_err(|_| "SSH input writer stopped")?.map_err(|_| "Could not send the selected API key over SSH")?; }
-    if out.status.success() {
-        Ok(out)
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-    }
-}
-
-pub(crate) fn ssh(host: &str, script: &str) -> Result<Output, String> {
-    crate::machines::validate_ssh_host(host)?;
-    run(Command::new("ssh").args(crate::machines::SSH_OPTS).args([
-        "-o",
-        "StrictHostKeyChecking=yes",
-        "-T",
-        "--",
-        host,
-        script,
-    ]))
-}
-
-pub(crate) fn ssh_input(host: &str, script: &str, input: Vec<u8>) -> Result<Output, String> {
-    crate::machines::validate_ssh_host(host)?;
-    run_input(Command::new("ssh").args(crate::machines::SSH_OPTS).args(["-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-T", "--", host, script]), Some(input))
-}
-
-pub(crate) fn detect_target(host: &str) -> Result<crate::remote_platform::HostTarget, String> {
-    // A Unix probe also works when Windows has a POSIX default shell. Fall
-    // back to native PowerShell for OpenSSH's default cmd.exe configuration.
-    let first = ssh(host, "uname -sm");
-    match &first {
-        Ok(out) => {
-            let system = String::from_utf8_lossy(&out.stdout);
-            if matches!(system.split_whitespace().next(), Some("Linux" | "Darwin")) {
-                return crate::remote_platform::parse_system(&system);
-            }
-        }
-        Err(error)
-            if error.contains("Permission denied")
-                || error.contains("Host key")
-                || error.contains("IDENTIFICATION HAS CHANGED")
-                || error.contains("timed out")
-                || error.contains("Could not resolve")
-                || error.contains("Connection refused") =>
-        {
-            return Err(error.clone())
-        }
-        _ => {}
-    }
-    let out = ssh(
-        host,
-        &crate::remote_platform::powershell(crate::remote_platform::WINDOWS_SYSTEM_PROBE),
-    )?;
-    crate::remote_platform::parse_system(&String::from_utf8_lossy(&out.stdout))
-}
+fn run(command: &mut Command) -> Result<Output, String> { crate::machine_connection::run_process(command, None) }
 
 /// The helper to send, and whether it is a copy made for this install alone
 /// (the caller removes it once sent).
@@ -381,7 +278,9 @@ pub async fn machine_install_host(
             let Some(file) = app.dialog().file().set_title("Choose the matching native Klide host binary").blocking_pick_file() else { return Ok(false) };
             Some(file.into_path().map_err(|e| e.to_string())?)
         } else { None };
-        let target = detect_target(&machine.ssh_host)?;
+        use crate::machine_connection::MachineConnection;
+        let ssh = crate::machine_connection::live();
+        let target = ssh.target(&machine.ssh_host)?;
         let (binary, staged_copy) = match chosen {
             Some(path) => {
                 let staged = stage_chosen_binary(&cache, target, &path)?;
@@ -404,12 +303,11 @@ pub async fn machine_install_host(
             let mkdir = if target.os == crate::remote_platform::HostOs::Windows {
                 target.os.command("$ErrorActionPreference='Stop'; New-Item -ItemType Directory -Force -Path (Join-Path $HOME '.klide/bin') | Out-Null")
             } else { "umask 077; mkdir -p \"$HOME/.klide/bin\"".into() };
-            ssh(&machine.ssh_host, &mkdir)?;
+            ssh.run(&machine.ssh_host, &mkdir)?;
             // SFTP copies bytes without a PowerShell text pipeline. Keep the
             // destination relative to the OpenSSH user's home on every platform.
-            let host = scp_host(&machine.ssh_host);
-            run(Command::new("scp").args(crate::machines::SSH_OPTS).args(["-o", "StrictHostKeyChecking=yes", "--"]).arg(&binary).arg(format!("{host}:{relative}")))?;
-            ssh(&machine.ssh_host, &install_script(&staged, target.os))?;
+            ssh.copy_to(&machine.ssh_host, &binary, &relative)?;
+            ssh.run(&machine.ssh_host, &install_script(&staged, target.os))?;
             // `ptyd install` copies itself byte for byte, so these are the
             // bytes now at ~/.klide/bin/klide. Key sync sends keys only to a
             // helper that still matches this pin.
@@ -426,17 +324,6 @@ fn sha256_file(path: &Path) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     let bytes = std::fs::read(path).map_err(|e| format!("Could not read the host binary to pin it: {e}"))?;
     Ok(Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect())
-}
-
-fn scp_host(host: &str) -> String {
-    let (user, address) = host
-        .rsplit_once('@')
-        .map_or((String::new(), host), |(u, h)| (format!("{u}@"), h));
-    if address.contains(':') && !address.starts_with('[') {
-        format!("{user}[{address}]")
-    } else {
-        host.to_string()
-    }
 }
 
 /// Executed by the staged native helper. A kernel lease replaces the Linux
@@ -591,12 +478,5 @@ mod tests {
         let linux = HostTarget { os: HostOs::Linux, ..mac };
         assert_eq!(checked_local_artifact(linux, linux, &executable, expected), None);
         std::fs::remove_dir_all(directory).unwrap();
-    }
-    #[test]
-    fn scp_addresses_preserve_usernames_and_bracket_ipv6() {
-        assert_eq!(scp_host("dev@100.64.0.2"), "dev@100.64.0.2");
-        assert_eq!(scp_host("dev@fd7a:115c:a1e0::1"), "dev@[fd7a:115c:a1e0::1]");
-        assert_eq!(scp_host("[::1]"), "[::1]");
-        assert_eq!(scp_host("my-mini"), "my-mini");
     }
 }

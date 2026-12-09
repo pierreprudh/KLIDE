@@ -59,14 +59,7 @@ impl Ssh<'_> {
             format!("export PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; exec {} ptyd connect --ensure --data-dir {}",crate::machines::remote_path_word(self.binary),crate::machines::remote_path_word(self.data_dir))
         };
         let mut command = Command::new("ssh");
-        command.args(crate::machines::SSH_OPTS).args([
-            "-o",
-            "StrictHostKeyChecking=yes",
-            "-T",
-            "--",
-            self.host,
-            &remote,
-        ]);
+        command.args(crate::machine_connection::ssh_args(crate::machine_connection::Mode::Batch, self.host, &remote));
         Ok(command)
     }
 }
