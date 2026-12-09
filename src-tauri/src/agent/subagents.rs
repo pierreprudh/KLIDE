@@ -142,6 +142,19 @@ pub fn is_model_selectable(def: &Subagent) -> bool {
     def.mode == AgentMode::Plan
 }
 
+/// Whether a `spawn_subagent` call can lead to edits, so the completion
+/// contract must come first. A read-only role on the parent's own model (the
+/// explorer mapping a folder) changes nothing, like a `read_file`. A worker
+/// edits in its worktree, and an editing role with no worker gets one on its
+/// dispatch card. An unknown role is refused by the handler, so it needs no gate.
+pub fn spawn_may_edit(input: &serde_json::Value) -> bool {
+    let named = |key: &str| input.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty());
+    if named("worker").is_some() {
+        return true;
+    }
+    resolve(named("subagent").unwrap_or("explorer")).is_some_and(|def| !is_model_selectable(def))
+}
+
 /// Who a task may be handed to as a Run of its own: a Delegate CLI running
 /// as itself, or a hosted API provider running Klide's own Harness on a model
 /// of that house. Both edit in a worktree; they differ in whose tools they
@@ -473,6 +486,19 @@ mod tests {
         assert!(!prompt.contains("Kit"));
         let plain = build_worker_prompt(def, "Codex", None);
         assert!(plain.contains("not a Git repository"));
+    }
+
+    #[test]
+    fn only_a_spawn_that_can_edit_needs_the_contract() {
+        use serde_json::json;
+        assert!(!spawn_may_edit(&json!({ "subagent": "explorer", "task": "map" })));
+        assert!(!spawn_may_edit(&json!({ "subagent": "reviewer", "task": "critique" })));
+        assert!(!spawn_may_edit(&json!({ "task": "map" })));
+        assert!(!spawn_may_edit(&json!({ "subagent": "explorer", "worker": " " })));
+        assert!(spawn_may_edit(&json!({ "subagent": "explorer", "worker": "codex" })));
+        assert!(spawn_may_edit(&json!({ "subagent": "implementer", "task": "add" })));
+        assert!(spawn_may_edit(&json!({ "subagent": "tester", "task": "test" })));
+        assert!(!spawn_may_edit(&json!({ "subagent": "nobody" })));
     }
 
     #[test]

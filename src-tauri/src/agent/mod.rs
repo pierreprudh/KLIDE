@@ -3929,7 +3929,8 @@ async fn loop_body(
 
             if completion_state.prepared.is_none()
                 && completion::needs_contract(completion_policy, kind,
-                    matches!(tools::pause_flavor(&call.name), Some(tools::PauseFlavor::Subagent))) {
+                    matches!(tools::pause_flavor(&call.name), Some(tools::PauseFlavor::Subagent))
+                        && subagents::spawn_may_edit(&call.input)) {
                 let result = ToolResult { ok:false, content:format!("Register the completion contract before changing files. {}", completion::instruction(completion_policy)), metadata:None };
                 turn_observations.push(steering::CallObservation { signature:steering::call_signature(&call), failed:true });
                 emit(AgentEvent::ToolCallFinished { run_id:id.clone(), tool_call_id:call.id.clone(), result:result.clone(), ts:now_ms() })?;
