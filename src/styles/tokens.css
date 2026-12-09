@@ -11716,49 +11716,72 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 
 /* The conversation on screen is the top of the card, grown into the strip:
-   same white, square at the foot, two inverted corners flowing into it. */
+   same white, square at the foot, two inverted corners flowing into it. The
+   shape is its own layer (.klide-ws-shape) so a tab switch can slide it from
+   the old tab to the new one while the titles stay put. */
 .klide-ws-run.klide-ws-current {
   position: relative;
-  z-index: 3;
   align-self: stretch;
   height: auto;
   /* Down through the group's foot margin to the strip's bottom edge, which
      overlaps the card by its hairline. */
   margin: 3px 0 -4px;
   padding-bottom: 4px;
-  border-radius: 10px 10px 0 0;
   font-weight: 500;
   color: var(--fg-strong);
-  background: var(--bg-elevated);
   overflow: visible;
+}
+.klide-ws-run.klide-ws-current:hover,
+.klide-ws-run.klide-ws-current:focus-visible {
+  background: transparent;
+}
+/* While the shape slides it passes under the other tabs, folders and "+"s:
+   they sit a layer above it (their own fills are clear at rest). */
+.klide-ws-run:not(.klide-ws-current),
+.klide-ws-folder,
+.klide-ws-icon,
+.klide-ws-group:not(:has(.klide-ws-current)) {
+  position: relative;
+  z-index: 1;
+}
+/* Its own layer, so the shape's z-index stays inside the tab. */
+.klide-ws-run.klide-ws-current {
+  isolation: isolate;
+}
+.klide-ws-close,
+.klide-ws-tab-close {
+  z-index: 2;
+}
+.klide-ws-shape {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 10px 10px 0 0;
+  background: var(--bg-elevated);
   /* The card's own hairline traced up and around the tab, so the open
-     conversation reads as a cut-out of the card in every theme — not just a
-     fill that can sit a shade off the strip's grey. The clip drops the
-     outline's foot (the tab opens into the card there) and its last pixel,
-     which hangs below the card's top edge. */
+     conversation reads as a cut-out of the card in every theme. The clip
+     drops the outline's foot (the tab opens into the card there) and its
+     last pixel, which hangs below the card's top edge. */
   box-shadow: 0 0 0 0.5px var(--panel-border);
   clip-path: inset(-2px -12px 1px -12px);
-}
-.klide-ws-run.klide-ws-current:hover {
-  background: var(--bg-elevated);
 }
 /* The inverted corners carry the same hairline along their curve, ending
    on the card's top edge. 11.5px wide so each one also covers the tab's side
    line where the curve takes over from it. */
-.klide-ws-run.klide-ws-current::before,
-.klide-ws-run.klide-ws-current::after {
+.klide-ws-shape::before,
+.klide-ws-shape::after {
   content: "";
   position: absolute;
   bottom: 1px;
   width: 11.5px;
   height: 11px;
-  pointer-events: none;
 }
-.klide-ws-run.klide-ws-current::before {
+.klide-ws-shape::before {
   left: -11px;
   background: radial-gradient(circle at 0 0, transparent 10.25px, var(--panel-border) 10.5px, var(--panel-border) 11px, var(--bg-elevated) 11.25px);
 }
-.klide-ws-run.klide-ws-current::after {
+.klide-ws-shape::after {
   right: -11px;
   background: radial-gradient(circle at 100% 0, transparent 10.25px, var(--panel-border) 10.5px, var(--panel-border) 11px, var(--bg-elevated) 11.25px);
 }
