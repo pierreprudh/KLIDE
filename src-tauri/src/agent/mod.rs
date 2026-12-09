@@ -3137,6 +3137,10 @@ async fn loop_body(
                                 ts: now_ms(),
                             }
                         }
+                        crate::providers::ObservedToolActivity::TurnEnded => AgentEvent::ObservedTurnEnded {
+                            run_id: stream_run_id.clone(),
+                            ts: now_ms(),
+                        },
                     });
                     return Ok(());
                 }

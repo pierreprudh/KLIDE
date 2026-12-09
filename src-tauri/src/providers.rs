@@ -2643,6 +2643,11 @@ pub(crate) enum ObservedToolActivity {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         item: Option<u32>,
     },
+    /// The CLI finished its answer (Claude Code's `result` line). Usually
+    /// the process exits right after; when it does not, it is waiting on
+    /// background work it started (a `run_in_background` shell, a background
+    /// sub-agent) and will answer again when that work ends.
+    TurnEnded,
 }
 
 // Anthropic requires this header on every Messages API call; pinning a known

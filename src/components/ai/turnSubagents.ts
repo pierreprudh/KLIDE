@@ -10,7 +10,7 @@
 // Pure: which calls, what each one's state reads as. The component draws it.
 
 import type { AgentEvent, ObservedSubagentState } from "../../agent/types";
-import { isObservedSubagent, liveWorkLine } from "./toolRuns";
+import { isBackgroundShell, isObservedSubagent, liveWorkLine } from "./toolRuns";
 import type { Msg } from "./types";
 
 export type TrayStatus = ObservedSubagentState["status"] | "ended";
@@ -42,8 +42,10 @@ export type TraySubagent = {
  * and no word claims how.
  */
 export function turnSubagents(msgs: Msg[], live: boolean): TraySubagent[] {
+  // A message still queued behind the Run is not a new turn yet: the work
+  // it waits on stays in view.
   let from = msgs.length;
-  while (from > 0 && msgs[from - 1].role !== "user") from--;
+  while (from > 0 && !(msgs[from - 1].role === "user" && (msgs[from - 1] as { queueState?: string }).queueState !== "queued")) from--;
   const results = new Map<string, string>();
   for (let i = from; i < msgs.length; i++) {
     const m = msgs[i];
@@ -54,7 +56,23 @@ export function turnSubagents(msgs: Msg[], live: boolean): TraySubagent[] {
     const m = msgs[i];
     if (m.role !== "assistant") continue;
     for (const call of m.toolCalls ?? []) {
-      if (!call.id || !call.observedBy || !isObservedSubagent(call)) continue;
+      if (!call.id || !call.observedBy) continue;
+      if (isBackgroundShell(call)) {
+        const args = (call.args ?? {}) as Record<string, unknown>;
+        const brief = [args.description, args.command].find((v): v is string => typeof v === "string" && !!v.trim()) ?? "";
+        out.push({
+          id: call.id,
+          provider: call.observedBy,
+          kind: "shell",
+          task: brief.replace(/\s+/g, " ").trim(),
+          // Its call returns at launch ("Command running in background"), so
+          // only the CLI's own reports say where it is.
+          status: statusOf(call.subagent, undefined, undefined, live),
+          state: call.subagent,
+        });
+        continue;
+      }
+      if (!isObservedSubagent(call)) continue;
       const args = (call.args ?? {}) as Record<string, unknown>;
       // Claude Code names the type `subagent_type`, OpenCode and omp `agent`,
       // Copilot `agent_type`.

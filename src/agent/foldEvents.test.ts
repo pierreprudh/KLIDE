@@ -541,6 +541,27 @@ describe("foldAgentEvents", () => {
       expect(assistant.toolCalls?.[0].subagent?.status).toBe("completed");
     });
 
+    it("marks an answer the CLI ended while its Run waits on background work, until it speaks again", () => {
+      // Seen 2026-12-09: Claude Code left `gh pr checks --watch` running in
+      // the background, said its piece, and held the Run open on the watch.
+      const events: AgentEvent[] = [
+        { type: "observed_tool_call", runId: RUN, toolCallId: "S", provider: "claude-code", name: "Bash", input: { command: "gh pr checks 791 --watch", run_in_background: true }, summary: "Bash", ts: 1000 },
+        { type: "observed_subagent", runId: RUN, toolCallId: "S", status: "running", ts: 1100 },
+        { type: "observed_tool_result", runId: RUN, toolCallId: "S", ok: true, content: "Command running in background with ID: b6.", ts: 1200 },
+        { type: "assistant_delta", runId: RUN, messageId: "m", text: "PR #791 is open; I'll merge when CI is green.", ts: 1300 },
+        { type: "observed_turn_ended", runId: RUN, ts: 1400 },
+      ];
+      const waiting = foldedToMsgs(foldAgentEvents(events)).filter((m) => m.role === "assistant" && m.answerEnded);
+      expect(waiting).toHaveLength(1);
+      // The watch ends and the CLI answers again: nothing waits any more.
+      const woke = foldedToMsgs(foldAgentEvents([
+        ...events,
+        { type: "observed_subagent", runId: RUN, toolCallId: "S", status: "completed", ts: 5000 },
+        { type: "assistant_delta", runId: RUN, messageId: "m", text: " Merged.", ts: 5100 },
+      ]));
+      expect(woke.some((m) => m.role === "assistant" && m.answerEnded)).toBe(false);
+    });
+
     it("keeps each sub-agent of a call that starts several apart, by its index", () => {
       // omp's `task` takes a list; one call, two sub-agents.
       const rows = foldAgentEvents([

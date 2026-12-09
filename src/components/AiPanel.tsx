@@ -1038,6 +1038,20 @@ export function AiPanel({
   }, [msgs]);
   const streaming = conversationSession.run.active;
   const turnSubagentRows = useMemo(() => turnSubagents(msgs, streaming), [msgs, streaming]);
+  // A Delegate CLI that finished its answer but keeps its Run open on
+  // background work it started (Claude Code watching a PR's checks): a queued
+  // message waits for that work, so say what it waits on and offer to end it.
+  const backgroundWait = useMemo(() => {
+    if (!streaming) return null;
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i];
+      if (m.role === "user" && m.queueState === "queued") continue;
+      if (m.role !== "assistant" || !m.answerEnded) return null;
+      const shell = turnSubagentRows.find((row) => row.status === "running" && row.kind === "shell");
+      return { on: shell?.task ? `“${shell.task}”` : "the background work" };
+    }
+    return null;
+  }, [msgs, streaming, turnSubagentRows]);
   const missionReceipt = useMemo(() => {
     for (const msg of [...msgs].reverse()) {
       if (msg.role !== "tool" || msg.toolName !== "plan_mission") continue;
@@ -4915,6 +4929,19 @@ This user request requires workspace inspection. Before answering, you MUST call
                     )}
                   </>
                 )}
+                {queued && backgroundWait && (
+                  <div style={{ paddingRight: askerGutter, marginTop: 6, display: "flex", justifyContent: "flex-end", alignItems: "baseline", gap: 10, fontSize: 12, color: "var(--fg-subtle)" }}>
+                    <span>Sends when {backgroundWait.on} finishes</span>
+                    <button
+                      type="button"
+                      title="Stop the background work and send this now"
+                      onClick={() => controller.interrupt()}
+                      style={{ background: "none", border: "none", padding: 0, font: "inherit", color: "var(--fg-muted)", cursor: "pointer" }}
+                    >
+                      Send now
+                    </button>
+                  </div>
+                )}
                 {!queued && !running && hasText && !isEditing && (
                   <div style={{ paddingRight: askerGutter }}>
                     <MessageActions
@@ -5639,7 +5666,7 @@ This user request requires workspace inspection. Before answering, you MUST call
             onPaste={onComposerPaste}
             onDrop={onComposerDrop}
             onDragOver={(e) => { if (canAttachFiles && Array.from(e.dataTransfer?.items ?? []).some((i) => i.kind === "file")) e.preventDefault(); }}
-            placeholder={serverStarting ? `Starting ${providerName(provider)}...` : terminalTurn === "running" ? "Working in the terminal — your turn when it finishes…" : pendingPermission ? "↵ runs the command, Esc denies it — or queue a message…" : streaming ? "Queue another message…" : canAttachFiles ? "Ask anything, @ to attach a file, drop a photo or document…" : "Ask anything, @ to attach a file…"}
+            placeholder={serverStarting ? `Starting ${providerName(provider)}...` : terminalTurn === "running" ? "Working in the terminal — your turn when it finishes…" : pendingPermission ? "↵ runs the command, Esc denies it — or queue a message…" : backgroundWait ? `Queue a message — it sends when ${backgroundWait.on} finishes…` : streaming ? "Queue another message…" : canAttachFiles ? "Ask anything, @ to attach a file, drop a photo or document…" : "Ask anything, @ to attach a file…"}
             rows={1}
             data-ai-composer
             style={{ width: "100%", minHeight: 40, maxHeight: "max(168px, 40vh)", resize: "none", background: "transparent", border: "none", color: highlighted ? "transparent" : "var(--fg-strong)", caretColor: "var(--fg-strong)", position: "relative", font: "inherit", fontSize: 14, lineHeight: 1.58, padding: "12px 14px 8px", outline: "none", display: "block", textIndent: skillToken ? ledeIndent : undefined }}

@@ -32,6 +32,21 @@ describe("the sub-agents of the turn in hand", () => {
     expect(traySummary(rows)).toBe("1 running · 1 done");
   });
 
+  it("lists a shell the CLI left running in the background, even behind a queued message", () => {
+    const msgs: Msg[] = [
+      { role: "user", content: "open a PR" },
+      { role: "assistant", content: "I'll merge when CI is green.", toolCalls: [
+        { id: "S", name: "Bash", observedBy: "claude-code", args: { command: "gh pr checks 791 --watch", description: "Wait for PR #791 checks", run_in_background: true }, subagent: { status: "running", startedMs: 1 } },
+        // A foreground shell is a step, not something the Run waits on.
+        { id: "F", name: "Bash", observedBy: "claude-code", args: { command: "git status" } },
+      ] },
+      { role: "tool", content: "Command running in background with ID: b6.", toolName: "Bash", toolCallId: "S", observedBy: "claude-code" },
+      { role: "user", content: "done ?", queueState: "queued" },
+    ];
+    const rows = turnSubagents(msgs, true);
+    expect(rows.map((r) => [r.id, r.kind, r.task, r.status])).toEqual([["S", "shell", "Wait for PR #791 checks", "running"]]);
+  });
+
   it("claims no outcome it was not told once the Run is over", () => {
     const msgs: Msg[] = [
       { role: "user", content: "fan out" },

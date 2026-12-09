@@ -792,8 +792,15 @@ impl<'a> Emitter<'a> {
             StreamItem::Commands(commands) => {
                 super::cli_commands::remember(self.provider_id, self.cwd, commands);
             }
-            // Cost is not shown here; the harness reports run cost.
-            StreamItem::Finished { .. } => {}
+            // Cost is not shown here; the harness reports run cost. The
+            // answer is over, though: say so, because a CLI that still holds
+            // background work keeps running long after it.
+            StreamItem::Finished { .. } => {
+                let _ = self.on_chunk.send(StreamChunk {
+                    observed: Some(ObservedToolActivity::TurnEnded),
+                    ..Default::default()
+                });
+            }
         }
     }
 }
@@ -1276,6 +1283,28 @@ mod tests {
         assert!((usage["costUsd"].as_f64().unwrap() - 0.3).abs() < 1e-9);
         assert!(emitted.load(Ordering::Relaxed));
         assert_eq!(emitter.finish().unwrap(), "");
+    }
+
+    #[test]
+    fn a_finished_answer_is_reported_while_the_cli_keeps_running() {
+        // Claude Code writes `result` when its answer ends, then stays up
+        // while a background shell it started is still working. The panel
+        // needs to know the answer is over, not only that the process lives.
+        use super::super::chat_stream::StreamItem;
+        let emitted = AtomicBool::new(false);
+        let chunks = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let sink = chunks.clone();
+        let channel = Channel::new(move |body| {
+            if let tauri::ipc::InvokeResponseBody::Json(json) = body {
+                sink.lock().unwrap().push(json);
+            }
+            Ok(())
+        });
+        let mut emitter = Emitter::new(&super::super::ClaudeCode, "/tmp", None, &emitted, &channel);
+        emitter.handle(StreamItem::Finished { cost_usd: None, turns: Some(2) });
+        let chunks = chunks.lock().unwrap();
+        assert_eq!(chunks.len(), 1);
+        assert!(chunks[0].contains("turnEnded") || chunks[0].contains("TurnEnded"), "{}", chunks[0]);
     }
 
     #[test]

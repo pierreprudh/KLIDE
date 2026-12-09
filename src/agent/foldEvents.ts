@@ -133,6 +133,10 @@ export type FoldedRow =
        *  transcripts written before the fold read `run_started`. */
       provider?: ProviderId;
       model?: string;
+      /** The delegate CLI finished this answer but its Run goes on, waiting
+       *  on background work it started (`observed_turn_ended`). Cleared the
+       *  moment the CLI speaks or acts again. */
+      answerEnded?: boolean;
     }
   | {
       kind: "compaction";
@@ -365,7 +369,29 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
     return [host.idx];
   };
 
+  // The row whose answer a delegate CLI ended while its Run went on.
+  let endedAnswer: { row: AssistantRow; idx: number } | null = null;
   const apply = (event: AgentEvent, live?: FoldLiveTiming): FoldStep => {
+    if (event.type === "observed_turn_ended") {
+      const host = open ?? lastAssistant();
+      if (!host) return { changed: [] };
+      host.row.answerEnded = true;
+      endedAnswer = host;
+      return { changed: [host.idx] };
+    }
+    // The CLI woke (its background work ended), the Run ended, or a new
+    // turn began: nothing is waiting behind that answer any more.
+    const resumed = endedAnswer && (event.type === "assistant_delta" || event.type === "observed_tool_call" || event.type === "user_message" || event.type === "run_started" || event.type === "run_result" || event.type === "run_error")
+      ? endedAnswer
+      : null;
+    if (resumed) {
+      resumed.row.answerEnded = undefined;
+      endedAnswer = null;
+    }
+    const step = applyEvent(event, live);
+    return resumed && !step.changed.includes(resumed.idx) ? { ...step, changed: [resumed.idx, ...step.changed] } : step;
+  };
+  const applyEvent = (event: AgentEvent, live?: FoldLiveTiming): FoldStep => {
     // Legacy markers count raw events, not rendered message rows.
     const before = eventTokenTotals.length - 1;
     let tokens = 0;
@@ -1124,6 +1150,7 @@ export function foldedRowToMsgs(row: FoldedRow, view: FoldedMsgView = {}): Msg[]
             ...(t.subagentItems ? { subagentItems: t.subagentItems } : {}),
           }))
         : undefined,
+      ...(row.answerEnded ? { answerEnded: true as const } : {}),
       meta: row.meta
         ? {
             ms: row.meta.ms,

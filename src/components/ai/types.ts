@@ -43,6 +43,9 @@ export type Msg =
        *  event timestamps (see foldEvents). Absent when nothing measured it;
        *  the header then says "Thought process" instead of a duration. */
       thinkingMs?: number;
+      /** A Delegate CLI finished this answer while its Run went on, waiting
+       *  on background work it started (see `observed_turn_ended`). */
+      answerEnded?: true;
       delegateConsole?: boolean;
       delegateProvider?: string;
       /** A Delegate CLI answering through the Harness in one piece (the Focus
