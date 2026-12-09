@@ -1964,6 +1964,11 @@ pub(crate) async fn start_subagent_run(
     start_run(app, request, on_event, done, None).await
 }
 
+/// A child Run whose dispatch the parent's `spawn_subagent` already holds.
+fn inherits_dispatch(request: &StartRunRequest, id: &str) -> bool {
+    request.parent_id.is_some() && dispatch_cancel::token(id).is_some()
+}
+
 fn validate_subagent_parent(request: &StartRunRequest) -> Result<(), String> {
     let parent = request.parent_id.as_deref().filter(|id| !id.trim().is_empty())
         .ok_or("A subagent must have a parent Run.")?;
@@ -2198,7 +2203,14 @@ async fn start_run(
     // Register the cancel token before any setup work, so a Stop landing in
     // this pre-admission window fences at `run_host::admit` instead of
     // erroring and letting the run start anyway.
-    let _dispatch = dispatch_cancel::Dispatch::register(&id).map_err(|_| run_host::busy(&id))?;
+    // A subagent's dispatch registered this id before its setup (the
+    // spawn_subagent handler holds it until the child settles); its token is
+    // the one admission must fence on, so it is reused, not registered again.
+    let _dispatch = if inherits_dispatch(&request, &id) {
+        None
+    } else {
+        Some(dispatch_cancel::Dispatch::register(&id).map_err(|_| run_host::busy(&id))?)
+    };
     if let Some(history) = request.conversation_history.take() {
         let root = request.workspace_root.clone().ok_or("A workspace is required for imported conversation retrieval.")?;
         let archive_runs = runs_dir.clone();
@@ -11274,6 +11286,20 @@ mod worker_dispatch_tests {
         assert!(validate_subagent_parent(&request).is_err());
         request.parent_id = Some("run-planner".into());
         assert!(validate_subagent_parent(&request).is_ok());
+    }
+
+    #[test]
+    fn a_child_reuses_the_dispatch_its_parent_registered() {
+        let mut request = test_request("/tmp", &[]);
+        request.parent_id = Some("run-parent".into());
+        // Before the handler registers it, a child registers its own.
+        assert!(!inherits_dispatch(&request, "sub_run-parent_inherit"));
+        let held = dispatch_cancel::Dispatch::register("sub_run-parent_inherit").unwrap();
+        assert!(inherits_dispatch(&request, "sub_run-parent_inherit"));
+        // A top-level Run never borrows another's token.
+        request.parent_id = None;
+        assert!(!inherits_dispatch(&request, "sub_run-parent_inherit"));
+        drop(held);
     }
 
     fn plain_folder(name: &str) -> String {
