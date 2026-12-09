@@ -31,16 +31,20 @@ export type ConversationDeletedDetail = { conversationId: string };
 let conversationStorageFailureNotified = false;
 let conversationStoragePressureNotified = false;
 
+/** The title a conversation shows when it has none — the one fallback every
+ *  surface uses (rail, strip, Focus, App; see src/conversationView.ts). */
+export const UNTITLED_CONVERSATION = "Untitled chat";
+
 /** The one title rule for a Conversation, everywhere it surfaces (history
  *  list, Mission Control row, memory note): the first user message,
  *  whitespace-collapsed, capped at 80 characters, falling back to
- *  "Untitled chat". Three surfaces used to each derive their own — 42, 80,
+ *  `UNTITLED_CONVERSATION`. Three surfaces used to each derive their own — 42, 80,
  *  and 120 characters with three different fallbacks — so one conversation
  *  showed three different titles. */
 export function deriveTitle(msgs: Msg[]): string {
   const firstUser = msgs.find((m) => m.role === "user");
   const text = (firstUser?.content ?? "").replace(/\s+/g, " ").trim();
-  if (!text) return "Untitled chat";
+  if (!text) return UNTITLED_CONVERSATION;
   return text.length > 80 ? `${text.slice(0, 79)}…` : text;
 }
 

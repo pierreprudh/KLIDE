@@ -4,7 +4,7 @@ import type { ToastOptions } from "./toast";
 const toasts: Array<{ id: number; message: string } & ToastOptions> = [];
 const dismissed: number[] = [];
 const answers: unknown[] = [];
-const macNotes: Array<{ title: string; body: string }> = [];
+const macNotes: Array<{ title: string; subtitle?: string; body: string }> = [];
 vi.mock("./toast", () => ({
   notify: (message: string, opts: ToastOptions = {}) => { toasts.push({ id: toasts.length + 1, message, ...opts }); return toasts.length; },
   dismissToast: (id: number) => { dismissed.push(id); },
@@ -13,7 +13,7 @@ vi.mock("./conversationNavigation", () => ({ canOpenConversation: () => true, op
 const rust: { status: string | null; events: unknown[] } = { status: null, events: [] };
 vi.mock("./agent/client", () => ({
   resolvePermission: async (input: unknown) => { answers.push(input); },
-  notifyMac: async (input: { title: string; body: string }) => { macNotes.push(input); },
+  notifyMac: async (input: { title: string; subtitle?: string; body: string }) => { macNotes.push(input); },
   getAgentRunStatus: async () => rust.status,
   readAgentRunEvents: async () => rust.events,
 }));
@@ -30,7 +30,7 @@ vi.mock("./runningConversations", () => ({
 }));
 
 import { playSound } from "./sound";
-import { applyRunAttention, finishedUnseenNow, markNeedsYou, needsYouNow, needsYouSummary, resetRunAttention, showConversation, watchRunAttention } from "./runAttention";
+import { applyRunAttention, commandLine, finishedUnseenNow, macNotice, markNeedsYou, needsYouNow, needsYouSummary, resetRunAttention, showConversation, watchRunAttention } from "./runAttention";
 
 const ask = { runId: "convo-1", state: "asking" as const, kind: "permission" as const, requestId: "perm_1", summary: "Run npm test" };
 
@@ -237,10 +237,10 @@ it("posts one macOS notification per ask while Klide is not in front, none while
   try {
     applyRunAttention(diffAsk);
     applyRunAttention(diffAsk);
-    expect(macNotes).toEqual([{ title: "Fix the login needs you", body: "An edit to review: Edit src/session.ts" }]);
+    expect(macNotes).toEqual([{ title: "Kit has an edit to review", subtitle: "Fix the login", body: "Edit src/session.ts" }]);
     applyRunAttention({ runId: "convo-1", state: "clear" });
     applyRunAttention(ask);
-    expect(macNotes[1]).toEqual({ title: "Fix the login needs you", body: "Approval: Run npm test" });
+    expect(macNotes[1]).toEqual({ title: "Kit needs your approval", subtitle: "Fix the login", body: "Run npm test" });
   } finally { vi.unstubAllGlobals(); }
   vi.stubGlobal("document", { hasFocus: () => true, visibilityState: "visible" });
   try {
@@ -248,4 +248,22 @@ it("posts one macOS notification per ask while Klide is not in front, none while
     applyRunAttention({ ...ask, requestId: "perm_2" });
     expect(macNotes).toHaveLength(2);
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("reads a relayed command as it would be typed, and names the agent", () => {
+  // Dogfood 2026-12-09: the body was "Approval: The agent asks to run Bash
+  // cd /Users/…/KIDE-scope/src-tauri/src && python3 - <<'EOF'", cut mid-path.
+  expect(commandLine("The agent asks to run Bash cd /Users/p/Code/KIDE-scope/src-tauri/src && python3 - <<'EOF'\nprint(1)\nEOF"))
+    .toBe("python3 - <<'EOF' · in KIDE-scope/src-tauri/src");
+  expect(commandLine("› npm test")).toBe("npm test");
+  expect(commandLine("run_command: $ git status")).toBe("git status");
+  expect(commandLine("web_fetch example.com")).toBe("web_fetch example.com");
+  expect(macNotice("permission", "claude-code", "rate the hygiene of my harness /6: 1. one worker per scoped task and round, 2. precise briefs", "The agent asks to run Bash cd /a/KIDE-card && sed -n 50,80p x.rs", true))
+    .toEqual({
+      title: "Claude Code needs your approval",
+      subtitle: "rate the hygiene of my harness /6: 1. one worker per scoped…",
+      body: "sed -n 50,80p x.rs · in a/KIDE-card · outside its folder",
+    });
+  expect(macNotice("question", "codex", "Plan", "Which  branch?", false))
+    .toEqual({ title: "Codex has a question", subtitle: "Plan", body: "Which branch?" });
 });

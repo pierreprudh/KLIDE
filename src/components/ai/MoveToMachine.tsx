@@ -12,31 +12,22 @@ import { errMessage } from "../../errors";
 import { lastKnownStatus, machineStatusCheck, machineStatusVersion, refreshMachineStatus, subscribeMachineStatus } from "../../machineStatus";
 import { InlineMenu } from "../InlineMenu";
 import { pushToast } from "../../toast";
-import { providerLabel } from "../../agent/providerCatalog";
-import { isDelegateId } from "../../delegates";
+import { remoteRunBlocked } from "../../machineReadiness";
 
 
-/** Why `provider` can't continue on the machine right now, or null. */
-export function moveBlockedReason(status: MachineStatus | null, failed: string | null, provider: string): string | null {
+/** Why `provider` (on `model`) can't continue on the machine right now, or
+ *  null — the same rule the Focus picker reads (`remoteRunBlocked`). */
+export function moveBlockedReason(status: MachineStatus | null, failed: string | null, provider: string, model?: string | null): string | null {
   if (failed) return failed;
   if (!status) return "Checking the connection…";
   if (!status.ready) return status.caption;
-  const label = providerLabel(provider) ?? provider;
-  if (isDelegateId(provider)) {
-    const agent = status.setup.agents?.find((a) => a.id === provider);
-    // No row: the machine doesn't report this agent, so it can't run it.
-    if (!agent) return `${label} can't run there yet`;
-    if (!agent.version) return `${label} isn't installed there`;
-    if (!agent.signedIn) return `${label} isn't signed in there`;
-  } else if (status.setup.apiKeys && !status.setup.apiKeys.includes(provider)) {
-    return `Authorize a ${label} key for this machine`;
-  }
-  return null;
+  return remoteRunBlocked(status.setup, provider, model)?.why ?? null;
 }
 
 export function MoveToMachine({
   workspaceRoot,
   provider,
+  model,
   current,
   pending,
   moving,
@@ -45,6 +36,8 @@ export function MoveToMachine({
 }: {
   workspaceRoot: string;
   provider: string;
+  /** The conversation's model: a routed one runs on a key, not the CLI's login. */
+  model?: string | null;
   /** The machine this conversation runs on now, or null for this Mac. */
   current: string | null;
   /** Where this conversation goes when its turn ends: a machine id, or
@@ -67,7 +60,7 @@ export function MoveToMachine({
 
   const reason = (m: Machine) => {
     const check = machineStatusCheck(m.id, workspaceRoot);
-    return moveBlockedReason(lastKnownStatus(check), check?.state === "failed" ? check.error : null, provider);
+    return moveBlockedReason(lastKnownStatus(check), check?.state === "failed" ? check.error : null, provider, model);
   };
   const away = machines.find((m) => m.id === current);
   if (current && away) {

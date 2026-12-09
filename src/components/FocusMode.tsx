@@ -96,20 +96,17 @@ import {
   EXPLAIN_PREFIX,
   GOAL_PREFIX,
   MISSION_PREFIX,
-  SLASH_DESC,
-  skillSlashCommands,
   SLASH_PROMPTS,
-  currentModeText,
-  filterSlashCommands,
   replaceSlashWord,
   slashKeyAction,
   slashQueryAt,
   stepSlashIndex,
-  type SlashCommand,
   type SlashQuery,
 } from "./ai/slashCommands";
+import { admitDraft, builtinSlashCommands, composeSlashMenu, loadAgentMode, modePeekText, saveAgentMode, workModeFor } from "./ai/composerCommands";
+import { nativePermissionMode } from "../agent/nativePermissions";
 import { notify } from "../toast";
-import { GOAL_POLICIES, MODE_CHOICES, effectiveMode as effectiveModeFor, goalPolicyOf, initialMode } from "./ai/autonomyLadder";
+import { GOAL_POLICIES, MODE_CHOICES, effectiveMode as effectiveModeFor, goalPolicyOf } from "./ai/autonomyLadder";
 import {
   PROVIDER_GROUPS,
   defaultModelForProvider,
@@ -129,8 +126,10 @@ import {
 } from "../projectPaths";
 import { listWorkspaceFiles } from "./ai/workspaceFiles";
 import { FocusGitIsland } from "./FocusGitIsland";
-import { isRemoteProvider, REMOTE_AGENTS } from "../ipc/machines";
+import { isRemoteProvider } from "../ipc/machines";
+import { remoteRunBlocked } from "../machineReadiness";
 import { InlineMenu, type MenuOption } from "./InlineMenu";
+import { conversationTitle } from "../conversationView";
 
 type Props = {
   workspaceRoot: string | null;
@@ -529,8 +528,10 @@ export function buildProviderOptions(
   llamaSetupMode: LlamaSetupMode = "klide",
   missingClis: ReadonlySet<string> = new Set(),
   // A Remote machine is chosen: offer only what runs there (Claude Code, Kit on
-  // a hosted API), and judge a key by the machine's, not this Mac's.
-  remote?: { apiKeys: readonly string[] | null; agents: readonly string[] | null; onAuthorize: () => void },
+  // a hosted API), judged by the machine's last check through the same rule
+  // Move and a remote start use (`remoteRunBlocked`). `provider` + `model` are
+  // the composer's: a routed model runs its CLI on a key, not the CLI's login.
+  remote?: { setup: Parameters<typeof remoteRunBlocked>[0]; provider?: string; model?: string | null; onAuthorize: () => void },
   // Missing CLIs Klide has an official installer for: the row opens the
   // install window instead of only dimming.
   install?: { installable: ReadonlySet<string>; run: (id: string) => void },
@@ -547,10 +548,11 @@ export function buildProviderOptions(
     const rows: MenuOption[] = items.map((item) => {
       // A delegate is exempt by construction, not by luck: it authenticates
       // through its own CLI login, so "no API key" is not a statement about it.
-      // On a machine: a CLI agent needs installing there, an API needs its key synced there.
-      const remoteAgent = !!remote && (REMOTE_AGENTS as readonly string[]).includes(item.id);
+      // On a machine: a CLI agent needs installing (and its login, unless
+      // routed to a key) there, an API needs its key synced there.
+      const remoteBlock = remote ? remoteRunBlocked(remote.setup, item.id, item.id === remote.provider ? remote.model : undefined) : null;
       const missingKey = remote
-        ? remoteAgent ? !!remote.agents && !remote.agents.includes(item.id) : !!remote.apiKeys && !remote.apiKeys.includes(item.id)
+        ? !!remoteBlock
         : keyless.has(item.id) && !isCustomProvider(item.id) && !isDelegateProvider(item.id);
       const installCli = !remote && !!install && missingClis.has(item.id) && install.installable.has(item.id);
       return {
@@ -563,7 +565,7 @@ export function buildProviderOptions(
         // turn a glance into a read.
         resolve: missingKey
           ? remote
-            ? { title: remoteAgent ? `Install ${item.name} on this machine — open Machines` : `Sync a ${item.name} key to this machine — open Machines`, run: remote.onAuthorize }
+            ? { title: `${remoteBlock?.why ?? item.name} — open Machines`, run: remote.onAuthorize }
             : { title: `${item.name} has no API key — open Settings`, run: onOpenKeySettings }
           : installCli
             ? { title: `Install ${item.name}`, run: () => install!.run(item.id) }
@@ -1132,9 +1134,10 @@ export function FocusComposer({
   const [eyes, setEyes] = useState<Eyes | null>(null);
   const [harnessSettings] = useSetting(SETTINGS.harnessSettings);
   const [pasteLongTextAsFile] = useSetting(SETTINGS.pasteLongTextAsFile);
-  const [agentMode, setAgentMode] = useState<AgentMode>(
-    () => initialMode(localStorage.getItem("klide.agentMode"))
-  );
+  const [agentMode, setAgentMode] = useState<AgentMode>(loadAgentMode);
+  // The native permission the panel will run a delegate under — /mode reports
+  // it, as the panel's /mode does.
+  const [nativePermissions] = useSetting(SETTINGS.nativePermissions);
   const [supportsTools, setSupportsTools] = useState(true);
   // The reasoning efforts this provider+model accepts. Empty means the pair
   // has no such dial, and the control stays off the composer entirely rather
@@ -1370,12 +1373,21 @@ export function FocusComposer({
   }, [taEl, draftBody]);
 
   function submit() {
-    if (provider === "ollama" && !model) return;
     const text = draft.trim();
-    // An attachment-only first turn is valid: a dropped screenshot is a task.
-    if (!text && attachments.length === 0) return;
-    // A lede on its own is not a task — the skill still needs something to do.
-    if (skillToken && !draftBody.trim() && attachments.length === 0) return;
+    // The panel's admission rule, so a first turn the panel would refuse (a
+    // bare `/goal`, a lone skill lede) never leaves the start stage. An
+    // attachment-only first turn is valid: a dropped screenshot is a task. A
+    // `/btw` goes through as typed; the panel opens the side question.
+    if (admitDraft({
+      draft,
+      text,
+      attachments: attachments.length,
+      loneSkillLede: !!skillToken && !draftBody.trim(),
+      isSideQuestion: false,
+      busy: false,
+      missingModel: provider === "ollama" && !model,
+      textOnly: false,
+    }).kind === "reject") return;
     const mode = nextSendMode ?? undefined;
     setDraft("");
     setAttachments([]);
@@ -1439,16 +1451,16 @@ export function FocusComposer({
 
   function selectAgentMode(next: AgentMode) {
     setAgentMode(next);
-    localStorage.setItem("klide.agentMode", next);
+    saveAgentMode(next);
   }
 
-  // The start-stage `/` menu. Same vocabulary as the AI panel's, minus the
-  // commands that need a conversation to act on (/clear, /compact, /handoff):
-  // nothing exists yet to clear, compact, or hand off. A command that sends
-  // leaves through `onSubmit` like a typed task, so the handoff into the
-  // panel is the one path a first turn takes.
+  // The start-stage `/` menu. Same vocabulary as the AI panel's, from the
+  // same `builtinSlashCommands`: with no conversation yet, the commands that
+  // need one (/clear, /compact, /handoff, /design) are left out. A command
+  // that sends leaves through `onSubmit` like a typed task, so the handoff
+  // into the panel is the one path a first turn takes.
   const providerDelegatesWork = isDelegateProvider(provider);
-  const goalOrPlan = (): AgentMode => (supportsTools || providerDelegatesWork ? "goal" : "plan");
+  const goalOrPlan = (): AgentMode => workModeFor({ modelSupportsTools: supportsTools, delegatesWork: providerDelegatesWork });
   const clearDraft = () => { setDraft(""); setSlash(null); setMention(null); };
   // A command that stays in the draft (`/goal`, a Skill) lands where it was
   // typed — see `replaceSlashWord`.
@@ -1464,31 +1476,41 @@ export function FocusComposer({
     const body = next.caret - (skillTokenOf(next.value, ledes)?.prefix.length ?? 0);
     requestAnimationFrame(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(body, body); } });
   };
-  const SLASH_COMMANDS: SlashCommand[] = [
-    { name: "btw", desc: "Ask on the side without interrupting this agent", run: () => {
+  const SLASH_COMMANDS = builtinSlashCommands({
+    isSideQuestion: false,
+    hasConversation: false,
+    delegatesWork: providerDelegatesWork,
+    uiConversation: false,
+  }, {
+    btw: () => {
       const text = draft.trim();
       clearDraft();
       onSubmit(sideQuestionDirective(text) !== null ? text : "/btw", []);
-    } },
-    { name: "plan", desc: SLASH_DESC.plan, run: () => { selectAgentMode("plan"); clearDraft(); } },
-    { name: "work", desc: SLASH_DESC.work, run: () => { selectAgentMode(goalOrPlan()); clearDraft(); } },
-    { name: "goal", desc: SLASH_DESC.goal, run: () => insertSlashPrefix(GOAL_PREFIX) },
-    { name: "mission", desc: SLASH_DESC.mission, run: () => insertSlashPrefix(MISSION_PREFIX) },
-    { name: "mode", desc: SLASH_DESC.mode, run: () => {
+    },
+    plan: () => { selectAgentMode("plan"); clearDraft(); },
+    work: () => { selectAgentMode(goalOrPlan()); clearDraft(); },
+    goal: () => insertSlashPrefix(GOAL_PREFIX),
+    mission: () => insertSlashPrefix(MISSION_PREFIX),
+    mode: () => {
       clearDraft();
-      notify(currentModeText({
+      notify(modePeekText({
+        provider,
+        providerLabel: providerName(provider),
+        // Focus runs a delegate headless, never in its terminal.
+        liveTerminal: false,
+        nativePermission: nativePermissionMode(provider, nativePermissions[provider]),
         effectiveMode: effectiveModeFor({ mode: agentMode, modelSupportsTools: supportsTools, providerDelegatesWork }),
         requireDiffReview,
         autoApproveCommands,
       }));
-    } },
-    { name: "auto-mode", desc: SLASH_DESC.autoMode, run: () => {
+    },
+    autoMode: () => {
       clearDraft(); selectAgentMode(goalOrPlan()); onRequireDiffReviewChange(false); onAutoApproveCommandsChange(false);
-    } },
-    { name: "review-mode", desc: SLASH_DESC.reviewMode, run: () => {
+    },
+    reviewMode: () => {
       clearDraft(); selectAgentMode(goalOrPlan()); onRequireDiffReviewChange(true); onAutoApproveCommandsChange(false);
-    } },
-    { name: "start", desc: SLASH_DESC.start, run: async () => {
+    },
+    start: async () => {
       clearDraft();
       if (!isManagedLocalProvider(provider)) {
         notify(`${providerName(provider)} runs in the cloud — there's no local server to start.`);
@@ -1511,35 +1533,37 @@ export function FocusComposer({
       } catch (e) {
         notify(String(e), { tone: "error" });
       }
-    } },
-    { name: "explain", desc: SLASH_DESC.explain, run: () => {
+    },
+    explain: () => {
       setSlash(null);
       setDraft(EXPLAIN_PREFIX);
       setNextSendMode("plan");
       setOpenFilesRequest((n) => n + 1);
-    } },
-    { name: "init", desc: SLASH_DESC.init, run: () => {
+    },
+    init: () => {
       clearDraft();
       onSubmit(SLASH_PROMPTS.init.text, [], { mode: SLASH_PROMPTS.init.mode });
-    } },
-    { name: "interview", desc: SLASH_DESC.interview, run: () => {
+    },
+    interview: () => {
       clearDraft();
       onSubmit(SLASH_PROMPTS.interview.text, [], { mode: SLASH_PROMPTS.interview.mode });
-    } },
-  ];
-  const SKILL_COMMANDS = skillSlashCommands(skills, SLASH_COMMANDS, insertSlashPrefix);
-  SLASH_COMMANDS.push(...SKILL_COMMANDS);
-  // On Claude Code the CLI's own commands join the head of the list; the
-  // message goes out as typed and the CLI answers it (`cliSlashCommands.ts`).
-  const HEAD_COMMANDS = withCliCommands(SLASH_COMMANDS, cliCommandNames, providerName(provider), (prefix) => {
-    setSlash(null);
-    setDraft(prefix);
-    requestAnimationFrame(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(prefix.length, prefix.length); } });
+    },
   });
-  // Mid-sentence the built-ins stay out of the list: each of them clears the
-  // draft, so offering one under a half-written task offers to delete it.
-  const slashVocabulary = slash === null ? [] : slash.head ? HEAD_COMMANDS : SKILL_COMMANDS;
-  const slashMatches = slash !== null ? filterSlashCommands(slashVocabulary, slash.query) : [];
+  // Skills follow the built-ins; on Claude Code the CLI's own commands join
+  // the head of the list — the message goes out as typed and the CLI answers
+  // it (`cliSlashCommands.ts`). Mid-sentence only Skills show
+  // (`composeSlashMenu`).
+  const slashMatches = composeSlashMenu({
+    slash,
+    builtins: SLASH_COMMANDS,
+    skills,
+    insert: insertSlashPrefix,
+    withCli: (commands) => withCliCommands(commands, cliCommandNames, providerName(provider), (prefix) => {
+      setSlash(null);
+      setDraft(prefix);
+      requestAnimationFrame(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(prefix.length, prefix.length); } });
+    }),
+  });
   function acceptSlash(idx: number) {
     const cmd = slashMatches[idx];
     setSlash(null);
@@ -1571,14 +1595,13 @@ export function FocusComposer({
   const canSend = (provider !== "ollama" || !!model) &&
     ((skillToken ? draftBody.trim().length > 0 : draft.trim().length > 0) || attachments.length > 0);
   const remoteMachine = whereItRuns.remote;
-  const remoteApiKeys = whereItRuns.apiKeys;
-  const remoteAgents = whereItRuns.agents;
+  const remoteSetup = whereItRuns.setup;
   const agentMenuOptions = useMemo(
     () => remoteMachine
       ? buildProviderOptions(customProviders, keylessProviders, () => onOpenSettingsSection("api"), llamaSetupMode, missingDelegateClis,
-          { apiKeys: remoteApiKeys, agents: remoteAgents, onAuthorize: () => onOpenSettingsSection("machines") })
+          { setup: remoteSetup, provider, model, onAuthorize: () => onOpenSettingsSection("machines") })
       : providerMenuOptions,
-    [remoteMachine, remoteApiKeys, remoteAgents, providerMenuOptions, customProviders, keylessProviders, onOpenSettingsSection, llamaSetupMode, missingDelegateClis],
+    [remoteMachine, remoteSetup, provider, model, providerMenuOptions, customProviders, keylessProviders, onOpenSettingsSection, llamaSetupMode, missingDelegateClis],
   );
 
   // The persistent task dock combines Codex's context ribbon with Claude's
@@ -1952,7 +1975,7 @@ function FocusHome({
               {recent.map((c, index) => (
                 <HomeCard
                   key={c.id}
-                  title={c.title || "Untitled conversation"}
+                  title={conversationTitle(c)}
                   sub={relativeTime(c.updatedAt)}
                   kind="resume"
                   model={c.model}

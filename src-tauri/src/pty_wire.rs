@@ -27,11 +27,8 @@ pub(crate) fn remote_host_identity_compatible(identity: &str) -> bool {
 /// but without what changed in the host since (a capability, a fix). Worth an
 /// update, never a reason to refuse it. An app that could not name its own
 /// source (no git at build time) never calls a helper behind.
-pub(crate) fn remote_host_identity_behind(identity: &str) -> bool {
-    host_source_behind(identity, env!("KLIDE_HOST_SOURCE"))
-}
-
-fn host_source_behind(identity: &str, ours: &str) -> bool {
+/// `machines::helper_verdict` reads it against `KLIDE_HOST_SOURCE`.
+pub(crate) fn host_source_behind(identity: &str, ours: &str) -> bool {
     ours != "unknown" && remote_host_identity_compatible(identity)
         && identity.split_whitespace().nth(2).is_some_and(|theirs| theirs != ours)
 }

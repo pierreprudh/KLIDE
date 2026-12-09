@@ -2444,6 +2444,15 @@ fn diff_decision_via(raw: &str) -> Option<String> {
         .get("via")?.as_str().map(str::to_string)
 }
 
+/// Appended to an applied edit's tool result when its checkpoint could not be
+/// saved: the change stands, but nothing can roll it back.
+pub(super) fn checkpoint_missing_note(path: &str, error: &str) -> String {
+    format!(
+        "\n\nWarning: the change to {path} was applied, but no checkpoint was saved \
+({error}), so it cannot be reverted from Klide."
+    )
+}
+
 pub(super) async fn process_write_tool<E>(
     ctx: &ToolCtx<'_>,
     call: &NormalizedToolCall,
@@ -2483,8 +2492,10 @@ Do not propose it again — take a different approach or ask the user what they'
     // Auto-accept — the run started with review off, or "Validate all" was
     // chosen at an earlier diff this run: apply without pausing. Still emit
     // the proposed diff so the edit stays visible in the conversation, and
-    // the checkpoint written below keeps it revertable — which is what makes
-    // auto-accept safe. Otherwise pause for diff review.
+    // the checkpoint saved below keeps it revertable — which is what makes
+    // auto-accept safe. If that save fails, the tool result says the edit
+    // has no checkpoint rather than implying it can be undone. Otherwise
+    // pause for diff review.
     // Read once: whether this edit is answered by policy rather than a person.
     let auto_applied = permission::edits_auto_applied(ctx);
     let decision =
@@ -2552,16 +2563,11 @@ Do not propose it again — take a different approach or ask the user what they'
         match apply_write(root, &proposal) {
             Ok(result) => {
                 let mut tool_result = result;
-                // Save checkpoint for rollback. Serialize through
-                // CheckpointEntry so the saved shape always matches what
-                // agent_list_checkpoints deserializes.
-                // Through the same two helpers the readers use. The writer used
-                // to rebuild both paths by hand, 1130 lines from the functions
-                // that define them, so the checkpoint format had two spellers.
-                let checkpoint_dir = checkpoint_dir(ctx.runs_dir, ctx.id);
-                let _ = std::fs::create_dir_all(&checkpoint_dir);
-                let checkpoint_file = checkpoint_file(ctx.runs_dir, ctx.id, &proposal.tool_call_id);
-                let entry = CheckpointEntry {
+                // Save the rollback snapshot. The edit already landed, so a
+                // failed save cannot undo it — but it must not pass silently:
+                // without a checkpoint the edit cannot be reverted, and both
+                // the model and the user (who reads this result) are told so.
+                let entry = checkpoints::CheckpointEntry {
                     binary: proposal.binary.clone(),
                     tool_call_id: proposal.tool_call_id.clone(),
                     path: proposal.path.clone(),
@@ -2571,8 +2577,8 @@ Do not propose it again — take a different approach or ask the user what they'
                     workspace_root: root.to_string(),
                     ts: now_ms(),
                 };
-                if let Ok(json) = serde_json::to_string(&entry) {
-                    let _ = std::fs::write(&checkpoint_file, json);
+                if let Err(e) = checkpoints::save(ctx.runs_dir, ctx.id, &entry) {
+                    tool_result.content.push_str(&checkpoint_missing_note(&proposal.path, &e));
                 }
                 let timeout_secs = ctx.request.bounded_command_timeout();
                 run_test_after_edit(

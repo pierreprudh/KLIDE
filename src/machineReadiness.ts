@@ -1,0 +1,59 @@
+// "Can this provider run on that Machine?" — one rule for the Focus picker
+// and Move. Rust owns it (`machines::remote_need`, which a remote start is
+// admitted by); `machineReadiness.cases.json` is read by a Rust test and by
+// `machineReadiness.test.ts`, so the two can't drift. This file adds the half
+// only the frontend has: the machine's last checked status.
+import { providerLabel } from "./agent/providerCatalog";
+import { HARNESS_SOURCE_PREFIX, HERMES_SOURCE_PREFIX, routedSelection } from "./agent/harnessSource";
+import { REMOTE_AGENTS, isRemoteApiProvider, type MachineStatus } from "./ipc/machines";
+
+/** What a run needs from the machine (Rust `machines::RemoteNeed`). */
+export type RemoteNeed =
+  /** A CLI agent on its own login: installed and signed in there. */
+  | { kind: "agentLogin"; agent: string }
+  /** A CLI agent routed to a hosted API: installed there and that API's key — no login. */
+  | { kind: "routedAgent"; agent: string; api: string }
+  /** Kit on a hosted API: that API's key there. */
+  | { kind: "kit"; api: string }
+  | { kind: "unsupported" };
+
+export function remoteNeed(provider: string, model?: string | null): RemoteNeed {
+  if ((REMOTE_AGENTS as readonly string[]).includes(provider)) {
+    const routed = !!model && [HARNESS_SOURCE_PREFIX, HERMES_SOURCE_PREFIX].some((p) => model.startsWith(p));
+    if (!routed) return { kind: "agentLogin", agent: provider };
+    const source = routedSelection(model);
+    // Rust refuses an unreadable selection, and "default" or no model.
+    if (!source || !source.model.trim() || source.model === "default" || !isRemoteApiProvider(source.provider)) return { kind: "unsupported" };
+    return { kind: "routedAgent", agent: provider, api: source.provider };
+  }
+  return isRemoteApiProvider(provider) ? { kind: "kit", api: provider } : { kind: "unsupported" };
+}
+
+/** Why it can't run there, and what fixes it. */
+export type RemoteBlock = { why: string; fix: "install" | "signIn" | "key" | "unsupported" };
+
+/** Why `provider` (with `model`, when known) can't run on a machine whose
+ *  last check found `setup`, or null. No status yet → null: the caller says
+ *  "checking". Without a model, a CLI agent is judged on its own login, the
+ *  route a start takes without one. */
+export function remoteRunBlocked(
+  setup: Pick<MachineStatus["setup"], "agents" | "apiKeys"> | null | undefined,
+  provider: string,
+  model?: string | null,
+): RemoteBlock | null {
+  if (!setup) return null;
+  const label = providerLabel(provider) ?? provider;
+  const need = remoteNeed(provider, model);
+  if (need.kind === "unsupported") return { why: `${label} can't run there yet`, fix: "unsupported" };
+  if (need.kind !== "kit") {
+    const agent = setup.agents?.find((a) => a.id === need.agent);
+    // No row: the machine doesn't report this agent, so it can't run it.
+    if (!agent) return { why: `${label} can't run there yet`, fix: "install" };
+    if (!agent.version) return { why: `${label} isn't installed there`, fix: "install" };
+    if (need.kind === "agentLogin" && !agent.signedIn) return { why: `${label} isn't signed in there`, fix: "signIn" };
+  }
+  if (need.kind !== "agentLogin" && setup.apiKeys && !setup.apiKeys.includes(need.api)) {
+    return { why: `Authorize a ${providerLabel(need.api) ?? need.api} key for this machine`, fix: "key" };
+  }
+  return null;
+}

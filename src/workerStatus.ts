@@ -143,6 +143,17 @@ export function hasLiveWorker(conversationId: string): boolean {
   return liveParents.has(conversationId);
 }
 
+/** Every conversation with a live background worker, as one set. A new set
+ *  on every change, so it can serve `useSyncExternalStore`. */
+export function getLiveWorkerParentIds(): ReadonlySet<string> {
+  return liveParents;
+}
+
+export function subscribeWorkerStatus(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
 /** `hasLiveWorker`, kept current for a component. */
 export function useHasLiveWorker(conversationId: string): boolean {
   return useSyncExternalStore(

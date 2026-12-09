@@ -824,8 +824,9 @@ pub fn sync_main() -> i32 {
 pub(crate) fn status_probe(repo: Option<&Repo>) -> String {
     let arg = repo.map(|r| format!(" --repo {}", crate::delegate::shell_quote(&r.slug()))).unwrap_or_default();
     format!(
-        "if \"$HOME/.klide/bin/klide\" ptyd capabilities 2>/dev/null | grep -qw {CAPABILITY}; then \
-         printf 'githubBot=%s\\n' \"$(\"$HOME/.klide/bin/klide\" ptyd github-status{arg} 2>/dev/null)\"; fi; "
+        "if {helper} ptyd capabilities 2>/dev/null | grep -qw {CAPABILITY}; then \
+         printf 'githubBot=%s\\n' \"$({helper} ptyd github-status{arg} 2>/dev/null)\"; fi; ",
+        helper = crate::remote_platform::UNIX_HELPER,
     )
 }
 
@@ -906,7 +907,7 @@ static PUSH_LOCK: Mutex<()> = Mutex::new(());
 
 fn push(ssh_host: &str, app: Option<&AppKey>, repo: Option<&Repo>) -> Result<BotStatus, String> {
     let bundle = Bundle { version: BUNDLE_VERSION, app_id: app.map_or(DEFAULT_APP_ID, |a| a.app_id), key: app.map(|a| a.pem.clone()), repo: repo.map(Repo::slug) };
-    let out = crate::machine_install::ssh_input(ssh_host, r#""$HOME/.klide/bin/klide" ptyd github-app"#, serde_json::to_vec(&bundle).map_err(|e| e.to_string())?)?;
+    let out = crate::machine_install::ssh_input(ssh_host, &format!("{} ptyd github-app", crate::remote_platform::UNIX_HELPER), serde_json::to_vec(&bundle).map_err(|e| e.to_string())?)?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     let last = stdout.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
     serde_json::from_str(last.trim()).map_err(|_| "The machine did not confirm GitHub access".into())
