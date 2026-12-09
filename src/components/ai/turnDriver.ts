@@ -259,6 +259,12 @@ export function createTurnDriver(opts: TurnDriverOptions): TurnDriver {
       case "subagent_requested":
       case "subagent_resolved":
       case "observed_tool_result":
+      // Where a Delegate's own sub-agent or background shell is, and that its
+      // answer ended while the Run waits on that work. Missing here, the tray,
+      // the GitHub watch card and the queued "Sends when…" line only learned
+      // either on a reload.
+      case "observed_subagent":
+      case "observed_turn_ended":
       case "tool_call_started":
       case "tool_call_finished":
       case "observer_completed":

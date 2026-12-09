@@ -110,6 +110,18 @@ describe("createTurnDriver", () => {
     expect(msgs[3]).toMatchObject({ role: "assistant", content: "final answer" });
   });
 
+  it("shows a Delegate's background shell and its ended answer live, not only after a reload", () => {
+    const h = harness([{ role: "user", content: "q" }, { role: "assistant", content: "" }]);
+    h.driver.handleEvent({ type: "observed_tool_call", runId: "r", toolCallId: "S", provider: "claude-code", name: "Bash", input: { command: "sleep 120; gh pr checks 797", run_in_background: true }, summary: "Bash", ts: 0 });
+    expect(h.driver.handleEvent({ type: "observed_subagent", runId: "r", toolCallId: "S", status: "running", ts: 1 })).toBe(true);
+    h.driver.handleEvent(delta("It's running in the background."));
+    h.tick(50);
+    expect(h.driver.handleEvent({ type: "observed_turn_ended", runId: "r", ts: 2 })).toBe(true);
+    const assistants = h.ref.current.filter((m) => m.role === "assistant");
+    expect(assistants.some((m) => m.toolCalls?.some((c) => c.id === "S" && c.subagent?.status === "running"))).toBe(true);
+    expect(assistants[assistants.length - 1]).toMatchObject({ answerEnded: true });
+  });
+
   it("resets per-turn timing after each assistant message (multi-turn runs)", () => {
     const h = harness([{ role: "assistant", content: "" }]);
     h.setClock(1500);
