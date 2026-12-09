@@ -3,16 +3,17 @@
 // sub-agent while they work, one line once they have all settled, and a
 // row's own steps one click away.
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { foldAgentEvents, foldedToMsgs } from "../../agent/foldEvents";
 import type { ProviderId } from "../../agent/types";
 import { ChevronIcon } from "../../icons";
 import { renderMessageBody } from "./ChatMessage";
 import { ProviderLogo } from "./icons";
 import "./subagentTray.css";
-import { childTranscriptRows } from "./subagentWatch";
+import { childTranscriptRows, isWatchable } from "./subagentWatch";
 import { traySummary, type TraySubagent } from "./turnSubagents";
 import { useElapsed } from "./WorkingRow";
+import { SubagentPermissionCard, WorkerCancelButton, useSubagentWatch } from "./SubagentWatcher";
 
 export function SubagentTray({ subagents, onOpenRun }: { subagents: TraySubagent[]; onOpenRun?: (id: string) => void }) {
   const running = subagents.some((s) => s.status === "running");
@@ -53,7 +54,7 @@ export function SubagentTray({ subagents, onOpenRun }: { subagents: TraySubagent
         <div style={{ minHeight: 0, overflow: "hidden" }}>
           <div style={{ maxHeight: 260, overflowY: "auto", padding: "0 0 6px" }}>
             {subagents.map((s) => (
-              <TrayRow key={s.id} subagent={s} showKind={mixedKinds} open={opened === s.id} onToggle={() => setOpened((was) => (was === s.id ? null : s.id))} onOpenRun={onOpenRun ? () => onOpenRun(s.id) : undefined} />
+              <TrayRowFor key={s.id} subagent={s} showKind={mixedKinds} open={opened === s.id} onToggle={() => setOpened((was) => (was === s.id ? null : s.id))} onOpenRun={onOpenRun ? () => onOpenRun(s.id) : undefined} />
             ))}
           </div>
         </div>
@@ -62,7 +63,40 @@ export function SubagentTray({ subagents, onOpenRun }: { subagents: TraySubagent
   );
 }
 
-function TrayRow({ subagent: s, showKind, open, onToggle, onOpenRun }: { subagent: TraySubagent; showKind: boolean; open: boolean; onToggle: () => void; onOpenRun?: () => void }) {
+type TrayRowProps = { subagent: TraySubagent; showKind: boolean; open: boolean; onToggle: () => void; onOpenRun?: () => void };
+
+function TrayRowFor(props: TrayRowProps) {
+  return props.subagent.childRunId !== undefined || !props.subagent.provider ? <KitTrayRow {...props} /> : <TrayRow {...props} />;
+}
+
+/** Kit's own sub-agent: its child Run is the only source of where it is, so
+ *  the row follows that Run — its step, its clock, its steps when opened, and
+ *  a gate it raises, which nothing else is listening for. */
+function KitTrayRow(props: TrayRowProps) {
+  const s = props.subagent;
+  const running = s.status === "running";
+  const watch = useSubagentWatch(s.childRunId, !!s.childRunId && (running || props.open));
+  const step = watch.activity.current;
+  const followed: TraySubagent = {
+    ...s,
+    state: { status: running ? "running" : s.status === "failed" ? "failed" : "completed", startedMs: watch.activity.startedMs },
+    activity: step ? [step.name, step.detail].filter(Boolean).join(" ") : undefined,
+    nested: watch.events,
+  };
+  const live = running && isWatchable(watch.activity);
+  return (
+    <>
+      <TrayRow {...props} subagent={followed} trailing={<WorkerCancelButton key={s.childRunId} runId={live ? s.childRunId : undefined} />} />
+      {s.childRunId && live && watch.activity.pendingPermission && (
+        <div style={{ margin: "2px 12px 8px 36px" }}>
+          <SubagentPermissionCard runId={s.childRunId} request={watch.activity.pendingPermission} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function TrayRow({ subagent: s, showKind, open, onToggle, onOpenRun, trailing }: TrayRowProps & { trailing?: ReactNode }) {
   const working = s.status === "running";
   const done = s.status === "completed";
   const rows = useMemo(
@@ -71,11 +105,12 @@ function TrayRow({ subagent: s, showKind, open, onToggle, onOpenRun }: { subagen
   );
   return (
     <div style={{ minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", minWidth: 0, paddingRight: trailing ? 8 : 0 }}>
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        style={{ display: "grid", gridTemplateColumns: "14px minmax(0, max-content) minmax(0, 1fr) auto", alignItems: "center", columnGap: 10, width: "100%", padding: "4px 12px", border: "none", background: "transparent", font: "inherit", textAlign: "left", cursor: "pointer", minWidth: 0 }}
+        style={{ display: "grid", gridTemplateColumns: "14px minmax(0, max-content) minmax(0, 1fr) auto", alignItems: "center", columnGap: 10, flex: "1 1 auto", width: "100%", padding: "4px 12px", border: "none", background: "transparent", font: "inherit", textAlign: "left", cursor: "pointer", minWidth: 0 }}
       >
         <SubagentMark status={s.status} />
         {/* One sweep across the name and the brief while it works — the
@@ -99,6 +134,8 @@ function TrayRow({ subagent: s, showKind, open, onToggle, onOpenRun }: { subagen
         </span>
         <TrayStatusWord subagent={s} />
       </button>
+      {trailing}
+      </div>
       {open && (
         <div style={{ margin: "2px 12px 8px 36px", padding: "0 0 0 12px", borderLeft: "1px solid var(--border)", minWidth: 0 }}>
           {onOpenRun && <button type="button" className="klide-button" onClick={onOpenRun}>Open worker</button>}

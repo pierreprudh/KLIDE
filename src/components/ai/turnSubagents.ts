@@ -30,7 +30,23 @@ export type TraySubagent = {
   activity?: string;
   /** Its own steps, folded when a row is opened. */
   nested?: AgentEvent[];
+  /** Kit's own sub-agent: a child Run of the Harness, followed by its id
+   *  rather than by a CLI's reports. */
+  childRunId?: string;
 };
+
+/**
+ * Kit's own `spawn_subagent` call that waits in the tray like a Delegate's.
+ * A worker or a background dispatch keeps its card in the conversation: it
+ * outlives the turn and carries a branch to merge.
+ */
+export function isTraySubagentCall(call: { name: string; args?: unknown; observedBy?: string }, result?: string): boolean {
+  if (call.name !== "spawn_subagent" || call.observedBy) return false;
+  // The Harness's own receipt for a background dispatch (agent/tool_handlers.rs).
+  if (result !== undefined && /^Dispatched /.test(result)) return false;
+  const args = (call.args ?? {}) as Record<string, unknown>;
+  return !(typeof args.worker === "string" && args.worker.trim()) && args.background !== true;
+}
 
 /**
  * The sub-agents started since the person last sent something, oldest first.
@@ -56,6 +72,21 @@ export function turnSubagents(msgs: Msg[], live: boolean): TraySubagent[] {
     const m = msgs[i];
     if (m.role !== "assistant") continue;
     for (const call of m.toolCalls ?? []) {
+      if (call.id && isTraySubagentCall(call, results.get(call.id))) {
+        const args = (call.args ?? {}) as Record<string, unknown>;
+        const result = results.get(call.id);
+        const reported = result !== undefined && !/^Running /.test(result);
+        const failed = !!call.failed || (reported && /^(Tool error from|Error:)/.test(result));
+        out.push({
+          id: call.id,
+          provider: "",
+          kind: typeof args.subagent === "string" && args.subagent.trim() ? args.subagent.trim() : "sub-agent",
+          task: (typeof args.task === "string" ? args.task : "").replace(/\s+/g, " ").trim(),
+          status: reported ? (failed ? "failed" : "completed") : live ? "running" : "ended",
+          childRunId: call.childRunId,
+        });
+        continue;
+      }
       if (!call.id || !call.observedBy) continue;
       if (isBackgroundShell(call)) {
         const args = (call.args ?? {}) as Record<string, unknown>;
