@@ -4462,9 +4462,9 @@ pub async fn agent_set_edit_policy(
 /// window is not in front (runAttention.ts decides that and dedupes per ask).
 /// Through the same helper the CI watch posts with; a refusal is logged there.
 #[tauri::command]
-pub async fn agent_notify_mac(title: String, body: String) -> Result<(), String> {
+pub async fn agent_notify_mac(title: String, subtitle: Option<String>, body: String) -> Result<(), String> {
     crate::blocking::run(move || {
-        ci_watch::notify_mac(&title, "", &body);
+        ci_watch::notify_mac(&title, subtitle.as_deref().unwrap_or(""), &body);
         Ok(())
     })
     .await
