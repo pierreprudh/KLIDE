@@ -109,9 +109,11 @@ export function slashKeyAction(key: string): SlashKeyAction | null {
 
 /** Descriptions shared word-for-word by both menus. */
 export const SLASH_DESC = {
+  btw: "Ask on the side without interrupting this agent",
   plan: "Switch to Plan mode (read-only, proposes a plan)",
   work: "Switch to Work mode (edits and commands)",
   goal: "Set a goal — the run works at it until it's done",
+  design: "Edit the running UI directly, then send the changes to Kit",
   mission: "Plan a Mission — tasks you approve here, run by workers",
   mode: "Show the current mode",
   autoMode: "Auto-accept edits — apply without a prompt",
