@@ -74,7 +74,7 @@ impl Catalog {
         }
         let workspace = workspace_root.map(str::to_string);
         let connectors = crate::blocking::run(move || {
-            Ok(connector_pool::ready(READY_WAIT, workspace.as_deref().map(Path::new)))
+            Ok(connector_pool::ready(READY_WAIT, workspace.as_deref().map(Path::new), crate::connectors::Audience::Kit))
         })
         .await
         .unwrap_or_default();
@@ -337,7 +337,7 @@ fn failed(content: String) -> ToolResult {
 async fn execute(connector: String, tool: String, arguments: Value, workspace: Option<String>) -> ToolResult {
     let metadata = json!({ "connector": connector, "tool": tool });
     let outcome = crate::blocking::run(move || {
-        connector_pool::call(&connector, &tool, arguments, CALL_TIMEOUT, workspace.as_deref().map(Path::new))
+        connector_pool::call(&connector, &tool, arguments, CALL_TIMEOUT, workspace.as_deref().map(Path::new), crate::connectors::Audience::Kit)
     })
     .await;
     match outcome {

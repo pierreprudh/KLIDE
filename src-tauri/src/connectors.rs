@@ -69,6 +69,31 @@ pub struct Connector {
     /// user "you already have this" instead of silently duplicating it.
     #[serde(default)]
     pub origin: String,
+    /// Which agents may use it: every Run, only Kit (the Harness), or only
+    /// the Delegate CLIs served through `klide mcp connectors`. A CLI that
+    /// already reaches the same service another way (`gh` for GitHub) can be
+    /// left out without taking the structured tools away from a small model.
+    #[serde(default)]
+    pub audience: Audience,
+}
+
+/// Who a connector serves. `All` is the default, and what an older store
+/// without the field reads as.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Audience {
+    #[default]
+    All,
+    Kit,
+    Cli,
+}
+
+impl Audience {
+    /// Whether a connector with this audience serves `who`. Asking for `All`
+    /// means "every connector", the pool's own view when it warms up.
+    pub fn serves(self, who: Audience) -> bool {
+        who == Audience::All || self == Audience::All || self == who
+    }
 }
 
 fn yes() -> bool {
@@ -589,6 +614,7 @@ pub fn github_preset() -> Connector {
             ]),
         }),
         enabled: true,
+        audience: Audience::All,
         origin: "preset".to_string(),
     }
 }
@@ -962,8 +988,22 @@ web_search = true
             server: ServerSpec::default(),
             enabled: true,
             origin: "manual".to_string(),
+            audience: Audience::All,
         })
         .is_err());
+    }
+
+    #[test]
+    fn an_older_store_serves_everyone_and_an_audience_narrows_it() {
+        let old: Connector = serde_json::from_str(r#"{"id":"gh","label":"GitHub","server":{"url":"https://x"},"enabled":true}"#).unwrap();
+        assert_eq!(old.audience, Audience::All);
+        assert!(old.audience.serves(Audience::Kit) && old.audience.serves(Audience::Cli));
+        assert!(Audience::Kit.serves(Audience::Kit) && !Audience::Kit.serves(Audience::Cli));
+        assert!(Audience::Cli.serves(Audience::Cli) && !Audience::Cli.serves(Audience::Kit));
+        // The pool warming every connector asks for All and sees each one.
+        assert!(Audience::Kit.serves(Audience::All) && Audience::Cli.serves(Audience::All));
+        let kit: Connector = serde_json::from_str(r#"{"id":"gh","label":"GitHub","server":{"url":"https://x"},"audience":"kit"}"#).unwrap();
+        assert_eq!(kit.audience, Audience::Kit);
     }
 
     #[test]

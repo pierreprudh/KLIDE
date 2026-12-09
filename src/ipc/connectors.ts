@@ -47,7 +47,12 @@ export type Connector = {
   /** `manual`, or the tool this was imported from (`claude-code`, `codex`,
    *  `opencode`, `workspace`). */
   origin: string;
+  /** Which agents may use it: every Run (`all`, also what an absent field
+   *  means), only Kit, or only the Delegate CLIs. */
+  audience?: ConnectorAudience;
 };
+
+export type ConnectorAudience = "all" | "kit" | "cli";
 
 /** A server found in another tool's config that Klide can offer to import. */
 export type Discovered = {
