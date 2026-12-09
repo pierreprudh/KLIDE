@@ -233,9 +233,12 @@ fn authenticated(request: &tiny_http::Request, token: &str) -> bool {
         return false;
     }
     request.headers().iter().any(|h| {
-        (h.field.equiv("x-api-key") && h.value.as_str() == token)
+        (h.field.equiv("x-api-key")
+            && crate::coordination_bridge::same_token(h.value.as_str(), token))
             || (h.field.equiv("Authorization")
-                && h.value.as_str().strip_prefix("Bearer ") == Some(token))
+                && h.value.as_str().strip_prefix("Bearer ").is_some_and(|t| {
+                    crate::coordination_bridge::same_token(t, token)
+                }))
     })
 }
 #[cfg(test)]
