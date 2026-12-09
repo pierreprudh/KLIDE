@@ -66,6 +66,7 @@ export function InlineMenu({
   variant = "text",
   ringRatio = 0,
   menuClassName,
+  align = "start",
 }: {
   label: string;
   display: string;
@@ -100,6 +101,9 @@ export function InlineMenu({
   ringRatio?: number;
   /** An extra class on the open menu, for a picker that shapes its own card. */
   menuClassName?: string;
+  /** Where the menu sits along its trigger: flush with its left edge, or
+   *  centred under it (a trigger centred in a card). */
+  align?: "start" | "center";
 }) {
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState(false);
@@ -125,7 +129,8 @@ export function InlineMenu({
     }
     const r = rootRef.current?.getBoundingClientRect();
     if (!r) return;
-    const left = Math.max(8, Math.min(Math.round(r.left), window.innerWidth - width - 8));
+    const anchor = align === "center" ? r.left + r.width / 2 - width / 2 : r.left;
+    const left = Math.max(8, Math.min(Math.round(anchor), window.innerWidth - width - 8));
     const estimate = Math.min(340, options.length * 32 + 12 + (header ? 46 : 0));
     setMenuPos(r.top - 8 < estimate + 8
       ? { top: Math.round(r.bottom + 8), left }
@@ -305,7 +310,7 @@ export function InlineMenu({
           className={menuClassName ? `picker-menu menu-glass ${menuClassName}` : "picker-menu menu-glass"}
           data-leaving={presence.leaving}
           style={{
-            transformOrigin: menuPos.top !== undefined ? "top left" : "bottom left",
+            transformOrigin: `${menuPos.top !== undefined ? "top" : "bottom"} ${align === "center" ? "center" : "left"}`,
             position: "fixed",
             bottom: menuPos.bottom,
             top: menuPos.top,
