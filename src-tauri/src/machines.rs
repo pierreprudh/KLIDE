@@ -170,6 +170,9 @@ fn update_store(path: &Path, change: impl FnOnce(&mut Store) -> Result<(), Strin
 pub async fn machine_save(machine: Machine, creating: bool) -> Result<Vec<Machine>, String> {
     crate::blocking::run(move || {
         validate_machine(&machine)?;
+        // Its alias may point somewhere else now.
+        crate::machine_connection::forget(&machine.ssh_host);
+        if let Some(old) = get(&machine.id) { crate::machine_connection::forget(&old.ssh_host); }
         let path = store_path().ok_or("Home directory unavailable")?;
         update_store(&path, |store| {
             let existing = store.machines.iter().position(|m| m.id == machine.id);
@@ -237,6 +240,7 @@ pub async fn machine_remove(id: String) -> Result<Vec<Machine>, String> {
             crate::machine_github::revoke(&machine.ssh_host)
                 .map_err(|e| format!("Could not remove the klide-bot key on {} ({e}). Connect to it and remove it again, or turn off “Opens PRs as klide-bot” first.", machine.label()))?;
         }
+        if let Some(machine) = get(&id) { crate::machine_connection::forget(&machine.ssh_host); }
         let path = store_path().ok_or("Home directory unavailable")?;
         update_store(&path, |store| {
             store.machines.retain(|m| m.id != id);
@@ -276,15 +280,6 @@ pub(crate) fn remote_path_word(path: &str) -> String {
     }
 }
 
-/// The SSH options every call shares. BatchMode: never stop at a password
-/// prompt inside a PTY nobody is watching yet.
-pub(crate) const SSH_OPTS: &[&str] = &[
-    "-o", "BatchMode=yes",
-    "-o", "ConnectTimeout=10",
-    "-o", "ServerAliveInterval=30",
-    "-o", "ServerAliveCountMax=3",
-];
-
 /// The command a Delegate PTY runs to put `inner` on `machine`: SSH in, then
 /// attach to the conversation's tmux session in the Remote checkout, or start
 /// it running `inner`. `env` rides inline on the remote side — the local PTY's
@@ -313,8 +308,12 @@ pub fn remote_spawn_command(
         remote_path_word(&checkout),
         shell_quote(&program),
     );
-    // `--` so even an unvalidated host can't be read as an ssh option.
-    format!("ssh -t {} -- {} {}", SSH_OPTS.join(" "), shell_quote(&machine.ssh_host), shell_quote(&remote))
+    // `Attached`: a TTY, the batch policy (`machine_connection`), and `--`
+    // so even an unvalidated host can't be read as an ssh option.
+    // Options are plain words; the host and the remote command are quoted.
+    let args = crate::machine_connection::ssh_args(crate::machine_connection::Mode::Attached, &machine.ssh_host, &remote);
+    let (options, _) = args.split_at(args.len() - 2);
+    format!("ssh {} {} {}", options.join(" "), shell_quote(&machine.ssh_host), shell_quote(&remote))
 }
 
 /* ------------------------------------------------------------- readiness */
@@ -642,14 +641,14 @@ fn base_status(machine: &Machine, checkout: Option<String>) -> MachineStatus {
 fn probe(machine: &Machine, workspace_root: Option<&str>, checkout: Option<&str>, bot_repo: Option<&crate::machine_github::Repo>) -> Result<Reached, (Option<crate::remote_platform::HostTarget>, String)> {
     use crate::remote_platform::HostOs;
     let started = Instant::now();
-    let target = crate::machine_install::detect_target(&machine.ssh_host).map_err(|e| (None, e))?;
+    let target = crate::machine_connection::target(&machine.ssh_host).map_err(|e| (None, e))?;
     let mut body = if target.os == HostOs::Windows {
         windows_probe(checkout).trim_end_matches("; exit 0").to_string()
     } else { probe_script(checkout) };
     if let Some(root) = workspace_root { body.push_str(&crate::machine_repository::access_probe(root, target.os)); }
     if machine.github_bot && target.os != HostOs::Windows { body.push_str(&crate::machine_github::status_probe(bot_repo)); }
     let script = if target.os == HostOs::Windows { crate::remote_platform::powershell(&format!("{body}; exit 0")) } else { body };
-    let output = crate::machine_install::ssh(&machine.ssh_host, &script).map_err(|e| (Some(target), e))?;
+    let output = crate::machine_connection::run(&machine.ssh_host, &script).map_err(|e| (Some(target), e))?;
     Ok(Reached { target, out: String::from_utf8_lossy(&output.stdout).into_owned(), elapsed: started.elapsed() })
 }
 
@@ -1075,7 +1074,7 @@ mod tests {
         // Strip `ssh … 'host' ` locally exactly as the local shell would: ask sh.
         let words = Command::new("sh")
             .arg("-c")
-            .arg(format!("set -- {}; shift 11; printf '%s' \"$1\"", cmd.trim_start_matches("ssh ")))
+            .arg(format!("set -- {}; shift $(($# - 1)); printf '%s' \"$1\"", cmd.trim_start_matches("ssh ")))
             .output()
             .unwrap();
         let remote = String::from_utf8(words.stdout).unwrap();

@@ -907,7 +907,7 @@ static PUSH_LOCK: Mutex<()> = Mutex::new(());
 
 fn push(ssh_host: &str, app: Option<&AppKey>, repo: Option<&Repo>) -> Result<BotStatus, String> {
     let bundle = Bundle { version: BUNDLE_VERSION, app_id: app.map_or(DEFAULT_APP_ID, |a| a.app_id), key: app.map(|a| a.pem.clone()), repo: repo.map(Repo::slug) };
-    let out = crate::machine_install::ssh_input(ssh_host, &format!("{} ptyd github-app", crate::remote_platform::UNIX_HELPER), serde_json::to_vec(&bundle).map_err(|e| e.to_string())?)?;
+    let out = crate::machine_connection::run_input(ssh_host, &format!("{} ptyd github-app", crate::remote_platform::UNIX_HELPER), serde_json::to_vec(&bundle).map_err(|e| e.to_string())?)?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     let last = stdout.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
     serde_json::from_str(last.trim()).map_err(|_| "The machine did not confirm GitHub access".into())
@@ -944,7 +944,7 @@ pub async fn machine_github_bot(id: String, enabled: bool, workspace_root: Optio
         crate::machines::validate_machine(&machine)?;
         let app = if enabled { Some(mac_app().ok_or("Add the klide-bot App key in Settings → Machines first.")?) } else { None };
         // The secret wall that keeps the key from agents exists on Linux only.
-        if enabled && crate::machine_install::detect_target(&machine.ssh_host)?.os != crate::remote_platform::HostOs::Linux {
+        if enabled && crate::machine_connection::target(&machine.ssh_host)?.os != crate::remote_platform::HostOs::Linux {
             return Err("GitHub as klide-bot is available on Linux machines for now.".into());
         }
         let repo = workspace_root.as_deref().and_then(workspace_repo);

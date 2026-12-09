@@ -338,7 +338,7 @@ pub(crate) fn push(ssh_host: &str, keys: BTreeMap<String, String>, helper_sha256
         verified_sync_command(pinned)?
     };
     let bundle = serde_json::to_vec(&Bundle { version: BUNDLE_VERSION, keys }).map_err(|e| e.to_string())?;
-    let out = crate::machine_install::ssh_input(ssh_host, &command, bundle).map_err(|error| {
+    let out = crate::machine_connection::run_input(ssh_host, &command, bundle).map_err(|error| {
         if error.contains(HELPER_MISMATCH) {
             "The helper on this machine (~/.klide/bin/klide) isn't the one Klide installed — no keys were sent. Reinstall the host, then sync again".to_string()
         } else { error }
@@ -376,9 +376,9 @@ pub async fn machine_key_sync(app: tauri::AppHandle, id: String, enabled: bool) 
         crate::machines::validate_machine(&machine)?;
         // Keys go where an agent's commands can't read them: behind Linux's
         // wall, or a macOS Run host's memory (its helper must say it can).
-        let os = crate::machine_install::detect_target(&machine.ssh_host)?.os;
+        let os = crate::machine_connection::target(&machine.ssh_host)?.os;
         let capabilities = if os == crate::remote_platform::HostOs::Macos {
-            crate::machine_install::ssh(&machine.ssh_host, &format!("{} ptyd capabilities 2>/dev/null", os.helper_word()))
+            crate::machine_connection::run(&machine.ssh_host, &format!("{} ptyd capabilities 2>/dev/null", os.helper_word()))
                 .map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default()
         } else { String::new() };
         sync_supported(os, &capabilities)?;

@@ -39,7 +39,7 @@ fn binding_path(base: &Path, id: &str) -> Result<PathBuf, String> {
     Ok(dir(base).join(format!("{id}.json")))
 }
 
-fn pending_release_path(base: &Path, id: &str) -> Result<PathBuf, String> {
+pub(crate) fn pending_release_path(base: &Path, id: &str) -> Result<PathBuf, String> {
     validate_run_id(id)?;
     Ok(dir(base).join(format!("{id}.release.json")))
 }

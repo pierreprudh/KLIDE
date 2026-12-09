@@ -36,6 +36,7 @@ mod coordination_bridge;
 mod loopback_server;
 mod custom_cli;
 mod machines;
+mod machine_connection;
 pub mod machine_credentials;
 pub mod machine_inference;
 pub mod machine_github;
