@@ -20,7 +20,7 @@ import { useLlamaSetupMode, isSelectedLlamaProvider } from "../hooks/useLlamaSet
 import { assistantPlaceholder } from "./ai/assistantPlaceholder";
 import { ObserverConnections } from "./ai/ObserverConnections";
 import { TranscriptSkeleton, isHeavyTranscript } from "./ai/TranscriptSkeleton";
-import { DelegateGithubWatches, delegateGithubWatches } from "./ai/DelegateGithubWatches";
+import { DelegateGithubWatches, turnGithubWatches } from "./ai/DelegateGithubWatches";
 import { ConversationObservers } from "./ai/ConversationObservers";
 import { SharedNotesControl, type SharedNotesSeed } from "./ai/SharedNotesControl";
 import { sharedNotesTerminalPrompt } from "../sharedNotes";
@@ -1052,7 +1052,7 @@ export function AiPanel({
       const m = msgs[i];
       if (m.role === "user" && m.queueState === "queued") continue;
       if (m.role !== "assistant" || !m.answerEnded) return null;
-      const watch = delegateGithubWatches(msgs, workspaceRoot, true).find((w) => w.running);
+      const watch = turnGithubWatches(msgs, workspaceRoot, streaming).find((w) => w.running);
       if (watch) return { on: watch.target.kind === "pr" ? `the PR #${watch.target.id} watch` : `the run #${watch.target.id} watch` };
       const shell = turnSubagentRows.find((row) => row.status === "running" && row.kind === "shell");
       return { on: shell?.task ? `“${shell.task}”` : "the background work" };

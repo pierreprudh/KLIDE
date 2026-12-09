@@ -33,6 +33,15 @@ export type TraySubagent = {
   nested?: AgentEvent[];
 };
 
+/** Where the turn in hand starts: just after the last message the person
+ *  sent. A message still queued behind the Run is not a new turn yet, so the
+ *  work it waits on stays in view. */
+export function turnStart(msgs: Msg[]): number {
+  let from = msgs.length;
+  while (from > 0 && !(msgs[from - 1].role === "user" && (msgs[from - 1] as { queueState?: string }).queueState !== "queued")) from--;
+  return from;
+}
+
 /**
  * The sub-agents started since the person last sent something, oldest first.
  *
@@ -43,10 +52,7 @@ export type TraySubagent = {
  * and no word claims how.
  */
 export function turnSubagents(msgs: Msg[], live: boolean, cwd?: string | null): TraySubagent[] {
-  // A message still queued behind the Run is not a new turn yet: the work
-  // it waits on stays in view.
-  let from = msgs.length;
-  while (from > 0 && !(msgs[from - 1].role === "user" && (msgs[from - 1] as { queueState?: string }).queueState !== "queued")) from--;
+  const from = turnStart(msgs);
   const results = new Map<string, string>();
   for (let i = from; i < msgs.length; i++) {
     const m = msgs[i];
@@ -61,7 +67,7 @@ export function turnSubagents(msgs: Msg[], live: boolean, cwd?: string | null): 
       if (isBackgroundShell(call)) {
         const args = (call.args ?? {}) as Record<string, unknown>;
         // A GitHub watch is drawn as the GitHub card under its message.
-        if (typeof args.command === "string" && delegateWatchTarget(args.command, cwd ?? null)) continue;
+        if (cwd && typeof args.command === "string" && delegateWatchTarget(args.command, cwd)) continue;
         const brief = [args.description, args.command].find((v): v is string => typeof v === "string" && !!v.trim()) ?? "";
         out.push({
           id: call.id,

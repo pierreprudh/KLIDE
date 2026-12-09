@@ -45,7 +45,9 @@ describe("the sub-agents of the turn in hand", () => {
       { role: "tool", content: "Command running in background with ID: b6.", toolName: "Bash", toolCallId: "S", observedBy: "claude-code" },
       { role: "user", content: "done ?", queueState: "queued" },
     ];
-    const rows = turnSubagents(msgs, true);
+    const rows = turnSubagents(msgs, true, "/w");
+    // With no workspace there is no card to draw, so the watch stays a row.
+    expect(turnSubagents(msgs, true, null).map((r) => r.id)).toEqual(["S", "G"]);
     expect(rows.map((r) => [r.id, r.kind, r.task, r.status])).toEqual([["S", "shell", "Build the app", "running"]]);
   });
 

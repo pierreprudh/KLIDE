@@ -12,6 +12,7 @@ import { useMemo } from "react";
 import { delegateWatchTarget, githubObserverNeedsRefresh, readDelegateWatch, type DelegateWatchTarget, type GithubObserver } from "../../agent/githubObserver";
 import { GithubWatchCard } from "./GithubObserverCard";
 import { isBackgroundShell } from "./toolRuns";
+import { turnStart } from "./turnSubagents";
 import type { Msg } from "./types";
 
 type Watch = { callId: string; target: DelegateWatchTarget; running: boolean; anchor: number };
@@ -20,8 +21,17 @@ const key = (callId: string) => `klide.delegate-watch.${callId}`;
 function readKept(callId: string): GithubObserver | null {
   try { return JSON.parse(localStorage.getItem(key(callId)) ?? "null"); } catch { return null; }
 }
+/** The most recent watches keep their status; older ones are let go. */
+const KEPT_MAX = 50;
+const INDEX = "klide.delegate-watch.index";
 function keep(callId: string, watch: GithubObserver) {
-  try { localStorage.setItem(key(callId), JSON.stringify(watch)); } catch { /* Storage may be unavailable. */ }
+  try {
+    localStorage.setItem(key(callId), JSON.stringify(watch));
+    const ids: string[] = JSON.parse(localStorage.getItem(INDEX) ?? "[]");
+    const next = [...ids.filter((id) => id !== callId), callId];
+    for (const old of next.slice(0, Math.max(0, next.length - KEPT_MAX))) localStorage.removeItem(key(old));
+    localStorage.setItem(INDEX, JSON.stringify(next.slice(-KEPT_MAX)));
+  } catch { /* Storage may be unavailable. */ }
 }
 
 /** Every background GitHub watch a Delegate CLI started in `msgs`, and the
@@ -46,15 +56,16 @@ export function delegateGithubWatches(msgs: Msg[], cwd: string | null, live: boo
   return out;
 }
 
+/** The turn in hand's watches (see `turnStart`). */
+export function turnGithubWatches(msgs: Msg[], cwd: string | null, live: boolean): Watch[] {
+  return delegateGithubWatches(msgs.slice(turnStart(msgs)), cwd, live);
+}
+
 /** The watches of the turn in hand — since the person last sent something
  *  (a message still queued behind the Run does not count) — drawn right above
  *  the composer, where the turn's sub-agents wait too. */
 export function DelegateGithubWatches({ msgs, cwd, live }: { msgs: Msg[]; cwd: string | null; live: boolean }) {
-  const watches = useMemo(() => {
-    let from = msgs.length;
-    while (from > 0 && !(msgs[from - 1].role === "user" && (msgs[from - 1] as { queueState?: string }).queueState !== "queued")) from--;
-    return delegateGithubWatches(msgs.slice(from), cwd, live);
-  }, [msgs, cwd, live]);
+  const watches = useMemo(() => turnGithubWatches(msgs, cwd, live), [msgs, cwd, live]);
   if (!cwd || watches.length === 0) return null;
   return <div className="klide-delegate-watches">{watches.map((w) => {
     const kept = readKept(w.callId);

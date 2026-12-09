@@ -1373,7 +1373,10 @@ pub fn pr_watch_status(cwd: &str, pr: u64, repo: Option<String>) -> Result<serde
 /// All of a commit's check runs as one run's status: completed once every
 /// one is, failed if any failed, cancelled if any was, else passed.
 fn checks_outcome(runs: &[&serde_json::Value]) -> (&'static str, Option<&'static str>) {
-    if runs.is_empty() || runs.iter().any(|r| r["status"].as_str() != Some("completed")) { return ("in_progress", None); }
+    // No check runs at all: GitHub reports none (`gh pr checks` says the
+    // same), which is settled, not running.
+    if runs.is_empty() { return ("completed", Some("neutral")); }
+    if runs.iter().any(|r| r["status"].as_str() != Some("completed")) { return ("in_progress", None); }
     let conclusions: Vec<&str> = runs.iter().filter_map(|r| r["conclusion"].as_str()).collect();
     let conclusion = if conclusions.iter().any(|c| matches!(*c, "failure" | "timed_out" | "startup_failure" | "action_required")) { "failure" }
         else if conclusions.iter().any(|c| *c == "cancelled") { "cancelled" }
@@ -1401,7 +1404,7 @@ mod ci_watch_tests {
     fn a_pull_requests_checks_read_as_one_run() {
         let done = |c: &str| serde_json::json!({"status":"completed","conclusion":c});
         let (a, b, c, d) = (done("success"), done("skipped"), done("failure"), serde_json::json!({"status":"in_progress","conclusion":null}));
-        assert_eq!(checks_outcome(&[]), ("in_progress", None));
+        assert_eq!(checks_outcome(&[]), ("completed", Some("neutral")));
         assert_eq!(checks_outcome(&[&a, &b]), ("completed", Some("success")));
         assert_eq!(checks_outcome(&[&a, &c]), ("completed", Some("failure")));
         assert_eq!(checks_outcome(&[&a, &d]), ("in_progress", None));

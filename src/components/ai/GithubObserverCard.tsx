@@ -70,8 +70,7 @@ export function GithubWatchCard({ cached, read, onRead, running, stopped, restor
     if (!stopped && !restored) void refresh();
     return () => { alive = false; clearTimeout(timer); };
   }, [running, stopped, restored]);
-  const observer = { restored };
-  const label = stopped ? "Watching stopped" : stale ? "Status unavailable" : watch ? githubObserverLabel(watch) : observer.restored ? "Status unavailable" : "Checking GitHub…";
+  const label = stopped ? "Watching stopped" : stale ? "Status unavailable" : watch ? githubObserverLabel(watch) : restored ? "Status unavailable" : "Checking GitHub…";
   const prLabel = watch?.prNumber ? `PR #${watch.prNumber}` : fallbackLabel;
   const detail = watch && !stale && !stopped ? githubObserverDetail(watch) : "";
   const duration = watch && !stale && !stopped ? githubObserverDuration(watch) : null;
@@ -86,12 +85,12 @@ export function GithubWatchCard({ cached, read, onRead, running, stopped, restor
       <span className="github-observer-pr">{prLabel}</span>
     </div>
     <div className="github-observer-content">
-      {watch?.status !== "completed" && !stopped && !observer.restored
+      {watch?.status !== "completed" && !stopped && !restored
         ? <DotGridLoader size={18} label="Checking GitHub" />
         : <span className="github-observer-indicator" aria-hidden="true">{tone === "passed" ? "✓" : tone === "failed" ? "!" : ""}</span>}
       <div className="github-observer-line" role="status" aria-live="polite">
         <span className="github-observer-status">{label}{detail && <small className="github-observer-detail">{detail}</small>}</span>
-        <span className="github-observer-state">{state && <span>{state}</span>}{observer.restored && <small className="github-observer-detail" title="Saved GitHub status; the original watcher is no longer running">Last known</small>}{duration && <small className="github-observer-detail" title="Checks duration, from first job started to last job finished" aria-label={`Checks took ${duration}`}>{duration}</small>}</span>
+        <span className="github-observer-state">{state && <span>{state}</span>}{restored && <small className="github-observer-detail" title="Saved GitHub status; the original watcher is no longer running">Last known</small>}{duration && <small className="github-observer-detail" title="Checks duration, from first job started to last job finished" aria-label={`Checks took ${duration}`}>{duration}</small>}</span>
       {running && onStop && <button onClick={onStop} className="github-observer-action github-observer-stop">Stop</button>}
       </div>
     </div>

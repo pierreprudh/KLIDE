@@ -24,6 +24,7 @@ export function githubObserverDuration(watch: GithubObserver): string | null {
 }
 export function githubObserverLabel(watch: GithubObserver): string {
   if (watch.status !== "completed") return "Checks running";
+  if (Array.isArray(watch.jobs) && watch.jobs.length === 0) return "No checks";
   switch (watch.conclusion) {
     case "success": return "Checks passed";
     case "cancelled": return "Checks cancelled";
