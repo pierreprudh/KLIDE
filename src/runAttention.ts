@@ -107,6 +107,17 @@ export function useFinishedUnseen(conversationId: string): boolean {
   );
 }
 
+/** Every conversation that finished while you were elsewhere, as one set. A
+ *  new set on every change, so it can serve `useSyncExternalStore`. */
+export function getFinishedUnseenIds(): ReadonlySet<string> {
+  return finishedUnseen;
+}
+
+export function subscribeRunAttention(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
 export function finishedUnseenNow(conversationId: string): boolean {
   return finishedUnseen.has(conversationId);
 }

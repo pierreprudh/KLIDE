@@ -1,14 +1,19 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Conversation } from "../ai/types";
 import {
   CONVERSATIONS_CHANGED_EVENT,
   loadConversations,
 } from "../ai/storedConversations";
 import { KlideMark } from "../ai/icons";
-import { conversationMark } from "../../modelIdentity";
 import { linkedProjectForPath, normalizeProjectPath } from "../../projectPaths";
 import { useNeedsYouIds } from "../../runAttention";
-import { getRunningConversationIds, subscribeRunningConversations } from "../../runningConversations";
+import {
+  conversationStatusWord,
+  conversationTitle,
+  conversationViewMark,
+  useConversationStatusOf,
+  type ConversationStatus,
+} from "../../conversationView";
 import { morph } from "../../morph";
 import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
 import { CloseIcon, FolderIcon, FolderOpenIcon, NewTaskIcon } from "../../icons";
@@ -79,10 +84,6 @@ function useStoredConversations(): Conversation[] {
     };
   }, []);
   return convos;
-}
-
-function useRunningIds(): ReadonlySet<string> {
-  return useSyncExternalStore(subscribeRunningConversations, getRunningConversationIds);
 }
 
 /** The widest a conversation may be, and the narrowest (its logo). */
@@ -157,7 +158,7 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
 }
 
 function Mark({ convo, size = 15 }: { convo: Conversation; size?: number }) {
-  return conversationMark(convo.model, convo.provider, size)?.node ?? <KlideMark size={size} />;
+  return conversationViewMark(convo, "agent", size)?.node ?? <KlideMark size={size} />;
 }
 
 /** The conversations an open group shows: newest first, capped, with the ones
@@ -202,12 +203,12 @@ function stripButtons(strip: HTMLElement): HTMLButtonElement[] {
 }
 
 /** What a screen reader hears after a conversation's title and agent. */
-export function runStatus(s: { current: boolean; split: boolean; needsYou: boolean; running: boolean }): string[] {
+export function runStatus(s: { current: boolean; split: boolean; status: ConversationStatus }): string[] {
   const out: string[] = [];
   if (s.current) out.push("open");
   else if (s.split) out.push("open beside");
-  if (s.needsYou) out.push("needs you");
-  else if (s.running) out.push("working");
+  const word = conversationStatusWord(s.status);
+  if (word) out.push(word);
   return out;
 }
 
@@ -227,7 +228,9 @@ export function WorkspaceStrip({
 }: WorkspaceStripProps) {
   const convos = useStoredConversations();
   const needsYou = useNeedsYouIds();
-  const running = useRunningIds();
+  // needs you > running (its own run or a live background worker) > finished
+  // unseen > idle — the one precedence (src/conversationView.ts).
+  const statusOf = useConversationStatusOf();
   const stripRef = useRef<HTMLElement>(null);
   const [pinnedFold, setPinnedFold] = useState<Record<string, boolean>>({});
   /** Groups mid-fold: their drawer clips while it slides, then lets the
@@ -255,7 +258,7 @@ export function WorkspaceStrip({
     const waiting = list.filter((c) => needsYou.has(c.id));
     const visible = groupConversations(
       list,
-      (id) => shownIds.has(id) || needsYou.has(id) || running.has(id),
+      (id) => shownIds.has(id) || needsYou.has(id) || statusOf(id) === "running",
     );
     return { rawRoot, root, list, folded, waiting, visible };
   });
@@ -315,7 +318,7 @@ export function WorkspaceStrip({
                 <>
                   <span className="klide-ws-waiting" aria-hidden>
                     {waiting.map((c) => (
-                      <span key={c.id} className="klide-ws-waiting-mark" title={`${c.title || "A conversation"} needs you`}>
+                      <span key={c.id} className="klide-ws-waiting-mark" title={`${conversationTitle(c)} needs you`}>
                         <Mark convo={c} size={14} />
                       </span>
                     ))}
@@ -343,9 +346,9 @@ export function WorkspaceStrip({
                 {visible.map((c, i) => {
                   const current = c.id === primaryId;
                   const split = !current && c.id === splitId;
-                  const title = c.title || "Untitled conversation";
-                  const label = conversationMark(c.model, c.provider)?.label;
-                  const status = runStatus({ current, split, needsYou: needsYou.has(c.id), running: running.has(c.id) });
+                  const title = conversationTitle(c);
+                  const label = conversationViewMark(c)?.label;
+                  const status = runStatus({ current, split, status: statusOf(c.id) });
                   return (
                     <button
                       key={c.id}
