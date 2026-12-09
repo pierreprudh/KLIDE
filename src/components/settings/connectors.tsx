@@ -58,7 +58,8 @@ import { DELEGATES } from "../../delegates";
 import type { ProviderId } from "../../agent/types";
 import { errMessage } from "../../errors";
 import { notify } from "../../toast";
-import { GhostButton, LinkButton, Panel, Select, Toggle } from "./controls";
+import { GhostButton, LinkButton, Panel, Toggle } from "./controls";
+import { InlineMenu } from "../InlineMenu";
 
 /** Who a connector serves, as the row's picker says it. */
 const AUDIENCE_LABEL: Record<ConnectorAudience, string> = {
@@ -66,9 +67,21 @@ const AUDIENCE_LABEL: Record<ConnectorAudience, string> = {
   kit: "Kit only",
   cli: "CLI agents only",
 };
-const AUDIENCE_BY_LABEL = Object.fromEntries(
-  Object.entries(AUDIENCE_LABEL).map(([k, v]) => [v, k as ConnectorAudience]),
-) as Record<string, ConnectorAudience>;
+
+/** Who uses a connector, in Klide's own menu (not the native popup). */
+function AudienceMenu({ connector, onChange }: { connector: Connector; onChange: (audience: ConnectorAudience) => void }) {
+  const audience = connector.audience ?? "all";
+  return (
+    <InlineMenu
+      label={`Who uses ${connector.label}`}
+      display={AUDIENCE_LABEL[audience]}
+      options={(Object.keys(AUDIENCE_LABEL) as ConnectorAudience[]).map((a) => ({ label: AUDIENCE_LABEL[a], value: a }))}
+      selected={audience}
+      onSelect={(value) => onChange(value as ConnectorAudience)}
+      width={180}
+    />
+  );
+}
 
 /** An added, switched-on card's "who uses it" — in the blurb's place, so the
  *  card keeps its height and its neighbours' alignment. */
@@ -81,18 +94,7 @@ function CardAudience({
 }) {
   return (
     <span className="klide-connector-card-audience">
-      <select
-        aria-label={`Who uses ${connector.label}`}
-        value={connector.audience ?? "all"}
-        onChange={(e) => onChange(connector, e.target.value as ConnectorAudience)}
-        className="klide-field"
-      >
-        {(Object.keys(AUDIENCE_LABEL) as ConnectorAudience[]).map((a) => (
-          <option key={a} value={a}>
-            {AUDIENCE_LABEL[a]}
-          </option>
-        ))}
-      </select>
+      <AudienceMenu connector={connector} onChange={(audience) => onChange(connector, audience)} />
     </span>
   );
 }
@@ -666,12 +668,7 @@ function ConnectorRow({
             </Verb>
           </div>
           {connector.enabled && (
-            <Select
-              label={`Who uses ${connector.label}`}
-              value={AUDIENCE_LABEL[connector.audience ?? "all"]}
-              options={Object.values(AUDIENCE_LABEL)}
-              onChange={(label) => onAudienceChange(AUDIENCE_BY_LABEL[label] ?? "all")}
-            />
+            <AudienceMenu connector={connector} onChange={onAudienceChange} />
           )}
           <Toggle
             checked={connector.enabled}
