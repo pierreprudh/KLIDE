@@ -70,6 +70,33 @@ const AUDIENCE_BY_LABEL = Object.fromEntries(
   Object.entries(AUDIENCE_LABEL).map(([k, v]) => [v, k as ConnectorAudience]),
 ) as Record<string, ConnectorAudience>;
 
+/** An added, switched-on card's "who uses it" — in the blurb's place, so the
+ *  card keeps its height and its neighbours' alignment. */
+function CardAudience({
+  connector,
+  onChange,
+}: {
+  connector: Connector;
+  onChange: (connector: Connector, audience: ConnectorAudience) => void;
+}) {
+  return (
+    <span className="klide-connector-card-audience">
+      <select
+        aria-label={`Who uses ${connector.label}`}
+        value={connector.audience ?? "all"}
+        onChange={(e) => onChange(connector, e.target.value as ConnectorAudience)}
+        className="klide-field"
+      >
+        {(Object.keys(AUDIENCE_LABEL) as ConnectorAudience[]).map((a) => (
+          <option key={a} value={a}>
+            {AUDIENCE_LABEL[a]}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
 /** What the page knows about one connector's last check. Per-connector, and
  *  never persisted: a probe is a fact about right now, not about the store. */
 type Check =
@@ -467,6 +494,7 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
             connecting={connectingGithub}
             onConnect={() => void connectGithub()}
             onEnabledChange={(c, enabled) => void save({ ...c, enabled })}
+            onAudienceChange={(c, audience) => void save({ ...c, audience })}
           />}
           {CONNECTOR_CATALOG.filter((entry) => matchesFilter(entry, filter)).map((entry, i) => (
             <CatalogCard
@@ -483,6 +511,7 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
                 else setSetup((prev) => (prev?.id === entry.id ? null : entry));
               }}
               onEnabledChange={(c, enabled) => void save({ ...c, enabled })}
+              onAudienceChange={(c, audience) => void save({ ...c, audience })}
             />
           ))}
         </div>
@@ -793,6 +822,7 @@ function CatalogCard({
   signingIn,
   onPick,
   onEnabledChange,
+  onAudienceChange,
 }: {
   entry: CatalogEntry;
   index: number;
@@ -801,6 +831,7 @@ function CatalogCard({
   signingIn: boolean;
   onPick: () => void;
   onEnabledChange: (connector: Connector, enabled: boolean) => void;
+  onAudienceChange: (connector: Connector, audience: ConnectorAudience) => void;
 }) {
   return (
     <CardShell added={added} selected={selected || signingIn} index={index} label={entry.label} onPick={onPick}>
@@ -814,9 +845,13 @@ function CatalogCard({
       />
       <CardTile id={entry.id} label={entry.label} server={entry.server} monogram={entry.monogram} />
       <span className="klide-connector-card-title">{entry.label}</span>
-      <span className="klide-connector-card-blurb" title={entry.blurb}>
-        {signingIn ? "Finish signing in in your browser" : entry.blurb}
-      </span>
+      {added?.enabled && !signingIn ? (
+        <CardAudience connector={added} onChange={onAudienceChange} />
+      ) : (
+        <span className="klide-connector-card-blurb" title={entry.blurb}>
+          {signingIn ? "Finish signing in in your browser" : entry.blurb}
+        </span>
+      )}
     </CardShell>
   );
 }
@@ -876,12 +911,14 @@ function GithubCard({
   connecting,
   onConnect,
   onEnabledChange,
+  onAudienceChange,
 }: {
   added: Connector | null;
   login: string | null | undefined;
   connecting: boolean;
   onConnect: () => void;
   onEnabledChange: (connector: Connector, enabled: boolean) => void;
+  onAudienceChange: (connector: Connector, audience: ConnectorAudience) => void;
 }) {
   const blurb = added
     ? "Repositories, issues and pull requests"
@@ -898,7 +935,11 @@ function GithubCard({
       />
       <CardTile id="github" label="GitHub" monogram="GH" />
       <span className="klide-connector-card-title">GitHub</span>
-      <span className="klide-connector-card-blurb" title={blurb}>{blurb}</span>
+      {added?.enabled ? (
+        <CardAudience connector={added} onChange={onAudienceChange} />
+      ) : (
+        <span className="klide-connector-card-blurb" title={blurb}>{blurb}</span>
+      )}
     </CardShell>
   );
 }
