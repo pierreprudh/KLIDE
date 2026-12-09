@@ -126,7 +126,8 @@ import {
 } from "../projectPaths";
 import { listWorkspaceFiles } from "./ai/workspaceFiles";
 import { FocusGitIsland } from "./FocusGitIsland";
-import { isRemoteProvider, REMOTE_AGENTS } from "../ipc/machines";
+import { isRemoteProvider } from "../ipc/machines";
+import { remoteRunBlocked } from "../machineReadiness";
 import { InlineMenu, type MenuOption } from "./InlineMenu";
 import { conversationTitle } from "../conversationView";
 
@@ -527,8 +528,10 @@ export function buildProviderOptions(
   llamaSetupMode: LlamaSetupMode = "klide",
   missingClis: ReadonlySet<string> = new Set(),
   // A Remote machine is chosen: offer only what runs there (Claude Code, Kit on
-  // a hosted API), and judge a key by the machine's, not this Mac's.
-  remote?: { apiKeys: readonly string[] | null; agents: readonly string[] | null; onAuthorize: () => void },
+  // a hosted API), judged by the machine's last check through the same rule
+  // Move and a remote start use (`remoteRunBlocked`). `provider` + `model` are
+  // the composer's: a routed model runs its CLI on a key, not the CLI's login.
+  remote?: { setup: Parameters<typeof remoteRunBlocked>[0]; provider?: string; model?: string | null; onAuthorize: () => void },
   // Missing CLIs Klide has an official installer for: the row opens the
   // install window instead of only dimming.
   install?: { installable: ReadonlySet<string>; run: (id: string) => void },
@@ -545,10 +548,11 @@ export function buildProviderOptions(
     const rows: MenuOption[] = items.map((item) => {
       // A delegate is exempt by construction, not by luck: it authenticates
       // through its own CLI login, so "no API key" is not a statement about it.
-      // On a machine: a CLI agent needs installing there, an API needs its key synced there.
-      const remoteAgent = !!remote && (REMOTE_AGENTS as readonly string[]).includes(item.id);
+      // On a machine: a CLI agent needs installing (and its login, unless
+      // routed to a key) there, an API needs its key synced there.
+      const remoteBlock = remote ? remoteRunBlocked(remote.setup, item.id, item.id === remote.provider ? remote.model : undefined) : null;
       const missingKey = remote
-        ? remoteAgent ? !!remote.agents && !remote.agents.includes(item.id) : !!remote.apiKeys && !remote.apiKeys.includes(item.id)
+        ? !!remoteBlock
         : keyless.has(item.id) && !isCustomProvider(item.id) && !isDelegateProvider(item.id);
       const installCli = !remote && !!install && missingClis.has(item.id) && install.installable.has(item.id);
       return {
@@ -561,7 +565,7 @@ export function buildProviderOptions(
         // turn a glance into a read.
         resolve: missingKey
           ? remote
-            ? { title: remoteAgent ? `Install ${item.name} on this machine — open Machines` : `Sync a ${item.name} key to this machine — open Machines`, run: remote.onAuthorize }
+            ? { title: `${remoteBlock?.why ?? item.name} — open Machines`, run: remote.onAuthorize }
             : { title: `${item.name} has no API key — open Settings`, run: onOpenKeySettings }
           : installCli
             ? { title: `Install ${item.name}`, run: () => install!.run(item.id) }
@@ -1591,14 +1595,13 @@ export function FocusComposer({
   const canSend = (provider !== "ollama" || !!model) &&
     ((skillToken ? draftBody.trim().length > 0 : draft.trim().length > 0) || attachments.length > 0);
   const remoteMachine = whereItRuns.remote;
-  const remoteApiKeys = whereItRuns.apiKeys;
-  const remoteAgents = whereItRuns.agents;
+  const remoteSetup = whereItRuns.setup;
   const agentMenuOptions = useMemo(
     () => remoteMachine
       ? buildProviderOptions(customProviders, keylessProviders, () => onOpenSettingsSection("api"), llamaSetupMode, missingDelegateClis,
-          { apiKeys: remoteApiKeys, agents: remoteAgents, onAuthorize: () => onOpenSettingsSection("machines") })
+          { setup: remoteSetup, provider, model, onAuthorize: () => onOpenSettingsSection("machines") })
       : providerMenuOptions,
-    [remoteMachine, remoteApiKeys, remoteAgents, providerMenuOptions, customProviders, keylessProviders, onOpenSettingsSection, llamaSetupMode, missingDelegateClis],
+    [remoteMachine, remoteSetup, provider, model, providerMenuOptions, customProviders, keylessProviders, onOpenSettingsSection, llamaSetupMode, missingDelegateClis],
   );
 
   // The persistent task dock combines Codex's context ribbon with Claude's

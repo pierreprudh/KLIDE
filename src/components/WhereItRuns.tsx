@@ -17,7 +17,7 @@
 // the first slice runs there.
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MachineIcon, NewTaskIcon, ThisMacIcon } from "../icons";
-import { isRemoteProvider, machineLabel, machinesList, subscribeMachines, REMOTE_PROVIDER, type Machine } from "../ipc/machines";
+import { isRemoteProvider, machineLabel, machinesList, subscribeMachines, REMOTE_PROVIDER, type Machine, type MachineStatus } from "../ipc/machines";
 import { restoreStartStageMachine, setStartStageMachine, startStageMachine, subscribeStartStageMachine } from "../conversationMachines";
 import { lastKnownStatus, machineStatusCheck, machineStatusVersion, machineUnreachable, refreshMachineStatus, subscribeMachineStatus } from "../machineStatus";
 import { pushToast } from "../toast";
@@ -37,10 +37,9 @@ export function useStartStageMachine(): string | null {
 export type WhereItRunsMenu = {
   /** A Remote machine is chosen: the agent menu offers only what runs there. */
   remote: boolean;
-  /** Providers whose key the chosen machine holds; null when unknown yet. */
-  apiKeys: string[] | null;
-  /** CLI agents installed on the chosen machine; null when unknown yet. */
-  agents: string[] | null;
+  /** The chosen machine's last checked setup (agents, keys); null when unknown
+   *  yet. The agent menu reads it through `remoteRunBlocked`. */
+  setup: MachineStatus["setup"] | null;
   display: string;
   leading: ReactNode;
   options: { label: string; value: string; icon: ReactNode; dimmed?: boolean; resolve?: { title: string; run: () => void; showArrow?: boolean } }[];
@@ -192,8 +191,7 @@ export function useWhereItRuns({
 
   return {
     remote: !!chosen,
-    apiKeys: chosen ? lastKnownStatus(machineStatusCheck(chosen.id, workspaceRoot))?.setup.apiKeys ?? null : null,
-    agents: chosen ? lastKnownStatus(machineStatusCheck(chosen.id, workspaceRoot))?.setup.agents?.filter((agent) => agent.version).map((agent) => agent.id) ?? null : null,
+    setup: chosen ? lastKnownStatus(machineStatusCheck(chosen.id, workspaceRoot))?.setup ?? null : null,
     display: chosen ? machineLabel(chosen) : "This Mac",
     leading: chosen ? <MachineIcon size={13} /> : <ThisMacIcon size={13} />,
     options: [

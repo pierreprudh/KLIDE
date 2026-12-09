@@ -44,6 +44,16 @@ impl HostOs {
             "~/.klide/bin/klide"
         }
     }
+    /// [`Self::binary`] as one word of this host's shell, ready to run:
+    /// `~` does not expand inside quotes, so sh names it through `$HOME`, and
+    /// PowerShell through `Join-Path` (call it with `& `).
+    pub fn helper_word(self) -> &'static str {
+        if self == Self::Windows {
+            "(Join-Path $HOME '.klide/bin/klide.exe')"
+        } else {
+            UNIX_HELPER
+        }
+    }
     pub fn command(self, script: &str) -> String {
         if self == Self::Windows {
             powershell(script)
@@ -90,6 +100,10 @@ pub fn powershell(script: &str) -> String {
     )
 }
 pub const WINDOWS_SYSTEM_PROBE: &str = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $a=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString(); Write-Output ('Windows '+$a)";
+/// The installed helper as a quoted sh word (`HostOs::helper_word` on Linux
+/// and macOS); a const so `format!` and `concat!`-style scripts can share it.
+pub const UNIX_HELPER: &str = "\"$HOME/.klide/bin/klide\"";
+
 pub const WINDOWS_PATH: &str = "$env:PATH=\"$HOME\\.local\\bin;$env:ProgramFiles\\Git\\cmd;$env:ProgramFiles\\GitHub CLI;$env:PATH\"; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $OutputEncoding=[Console]::OutputEncoding;";
 
 #[cfg(test)]

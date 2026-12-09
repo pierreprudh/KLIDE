@@ -322,7 +322,8 @@ fn verified_sync_command(expected_sha256: &str) -> Result<String, String> {
     }
     let expected = expected_sha256.to_ascii_lowercase();
     Ok(format!(
-        r#"bin="$HOME/.klide/bin/klide"; sum=$(sha256sum "$bin" 2>/dev/null || shasum -a 256 "$bin" 2>/dev/null); [ "${{sum%% *}}" = "{expected}" ] || {{ echo {HELPER_MISMATCH} >&2; exit 97; }}; exec "$bin" ptyd sync-keys"#
+        r#"bin={helper}; sum=$(sha256sum "$bin" 2>/dev/null || shasum -a 256 "$bin" 2>/dev/null); [ "${{sum%% *}}" = "{expected}" ] || {{ echo {HELPER_MISMATCH} >&2; exit 97; }}; exec "$bin" ptyd sync-keys"#,
+        helper = crate::remote_platform::UNIX_HELPER,
     ))
 }
 
@@ -331,7 +332,7 @@ fn verified_sync_command(expected_sha256: &str) -> Result<String, String> {
 /// fingerprint recorded when Klide installed it; without one it isn't sent.
 pub(crate) fn push(ssh_host: &str, keys: BTreeMap<String, String>, helper_sha256: Option<&str>) -> Result<Manifest, String> {
     let command = if keys.is_empty() {
-        r#""$HOME/.klide/bin/klide" ptyd sync-keys"#.to_string()
+        format!("{} ptyd sync-keys", crate::remote_platform::UNIX_HELPER)
     } else {
         let pinned = helper_sha256.ok_or("This machine's helper isn't pinned yet — reinstall the host on it (Settings → Machines), then sync again")?;
         verified_sync_command(pinned)?
@@ -377,7 +378,7 @@ pub async fn machine_key_sync(app: tauri::AppHandle, id: String, enabled: bool) 
         // wall, or a macOS Run host's memory (its helper must say it can).
         let os = crate::machine_install::detect_target(&machine.ssh_host)?.os;
         let capabilities = if os == crate::remote_platform::HostOs::Macos {
-            crate::machine_install::ssh(&machine.ssh_host, r#""$HOME/.klide/bin/klide" ptyd capabilities 2>/dev/null"#)
+            crate::machine_install::ssh(&machine.ssh_host, &format!("{} ptyd capabilities 2>/dev/null", os.helper_word()))
                 .map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default()
         } else { String::new() };
         sync_supported(os, &capabilities)?;
