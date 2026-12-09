@@ -114,7 +114,9 @@ export function InlineMenu({
   // Portalled to <body> (fixed, measured from the trigger) so it escapes the
   // composer card's `overflow: hidden` clip — the same reason the AI panel
   // portals its ModelPicker and mode menus.
-  const [menuPos, setMenuPos] = useState<{ bottom: number; left: number } | null>(null);
+  // Opens above its trigger (the composer sits at the bottom of the window);
+  // a trigger too near the top for the menu to fit above opens it below.
+  const [menuPos, setMenuPos] = useState<{ bottom?: number; top?: number; left: number } | null>(null);
 
   function toggleMenu() {
     if (open) {
@@ -124,7 +126,10 @@ export function InlineMenu({
     const r = rootRef.current?.getBoundingClientRect();
     if (!r) return;
     const left = Math.max(8, Math.min(Math.round(r.left), window.innerWidth - width - 8));
-    setMenuPos({ bottom: Math.round(window.innerHeight - r.top + 8), left });
+    const estimate = Math.min(340, options.length * 32 + 12 + (header ? 46 : 0));
+    setMenuPos(r.top - 8 < estimate + 8
+      ? { top: Math.round(r.bottom + 8), left }
+      : { bottom: Math.round(window.innerHeight - r.top + 8), left });
     setFocusIdx(-1);
     onOpen?.();
     setOpen(true);
@@ -287,8 +292,8 @@ export function InlineMenu({
       </button>
       )}
       {presence.mounted && menuPos && stacked && createPortal(
-        <div ref={menuRef} style={{ position: "fixed", bottom: menuPos.bottom, left: menuPos.left, zIndex: Z.popover }}>
-          <StackSideMenu stacks={stacks} leaving={presence.leaving} origin="bottom left" />
+        <div ref={menuRef} style={{ position: "fixed", bottom: menuPos.bottom, top: menuPos.top, left: menuPos.left, zIndex: Z.popover }}>
+          <StackSideMenu stacks={stacks} leaving={presence.leaving} origin={menuPos.top !== undefined ? "top left" : "bottom left"} />
         </div>,
         document.body
       )}
@@ -300,9 +305,10 @@ export function InlineMenu({
           className={menuClassName ? `picker-menu menu-glass ${menuClassName}` : "picker-menu menu-glass"}
           data-leaving={presence.leaving}
           style={{
-            transformOrigin: "bottom left",
+            transformOrigin: menuPos.top !== undefined ? "top left" : "bottom left",
             position: "fixed",
             bottom: menuPos.bottom,
+            top: menuPos.top,
             left: menuPos.left,
             width,
             maxHeight: 340,
