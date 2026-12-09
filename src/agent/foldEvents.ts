@@ -1145,7 +1145,7 @@ export function foldedRowToMsgs(row: FoldedRow, view: FoldedMsgView = {}): Msg[]
             childRunId: t.childRunId,
             ...(t.observedBy ? { observedBy: t.observedBy } : {}),
             ...(t.nested ? { nested: t.nested } : {}),
-            ...(t.observedBy && t.result?.ok === false ? { failed: true } : {}),
+            ...((t.observedBy || t.name === "spawn_subagent") && t.result?.ok === false ? { failed: true } : {}),
             ...(t.subagent ? { subagent: t.subagent } : {}),
             ...(t.subagentItems ? { subagentItems: t.subagentItems } : {}),
           }))

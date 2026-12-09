@@ -63,6 +63,15 @@ describe("the sub-agents of the turn in hand", () => {
     expect(turnSubagents(msgs, false)[0].status).toBe("ended");
   });
 
+  it("reads a spawn the Harness refused as failed, not done", () => {
+    const msgs: Msg[] = [
+      { role: "user", content: "look around" },
+      { role: "assistant", content: "", toolCalls: [{ id: "R", name: "spawn_subagent", args: { subagent: "explorer", task: "Map." }, failed: true }] },
+      { role: "tool", content: "Register the completion contract before changing files.", toolName: "spawn_subagent", toolCallId: "R" },
+    ];
+    expect(turnSubagents(msgs, true).map((r) => r.status)).toEqual(["failed"]);
+  });
+
   it("claims no outcome it was not told once the Run is over", () => {
     const msgs: Msg[] = [
       { role: "user", content: "fan out" },
