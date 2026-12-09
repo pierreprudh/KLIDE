@@ -11731,26 +11731,36 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   color: var(--fg-strong);
   background: var(--bg-elevated);
   overflow: visible;
+  /* The card's own hairline traced up and around the tab, so the open
+     conversation reads as a cut-out of the card in every theme — not just a
+     fill that can sit a shade off the strip's grey. The clip drops the
+     outline's foot (the tab opens into the card there) and its last pixel,
+     which hangs below the card's top edge. */
+  box-shadow: 0 0 0 0.5px var(--panel-border);
+  clip-path: inset(-2px -12px 1px -12px);
 }
 .klide-ws-run.klide-ws-current:hover {
   background: var(--bg-elevated);
 }
+/* The inverted corners carry the same hairline along their curve, ending
+   on the card's top edge. 11.5px wide so each one also covers the tab's side
+   line where the curve takes over from it. */
 .klide-ws-run.klide-ws-current::before,
 .klide-ws-run.klide-ws-current::after {
   content: "";
   position: absolute;
-  bottom: 0;
-  width: 11px;
+  bottom: 1px;
+  width: 11.5px;
   height: 11px;
   pointer-events: none;
 }
 .klide-ws-run.klide-ws-current::before {
   left: -11px;
-  background: radial-gradient(circle at 0 0, transparent 10.5px, var(--bg-elevated) 11px);
+  background: radial-gradient(circle at 0 0, transparent 10.25px, var(--panel-border) 10.5px, var(--panel-border) 11px, var(--bg-elevated) 11.25px);
 }
 .klide-ws-run.klide-ws-current::after {
   right: -11px;
-  background: radial-gradient(circle at 100% 0, transparent 10.5px, var(--bg-elevated) 11px);
+  background: radial-gradient(circle at 100% 0, transparent 10.25px, var(--panel-border) 10.5px, var(--panel-border) 11px, var(--bg-elevated) 11.25px);
 }
 
 .klide-ws-icon {
