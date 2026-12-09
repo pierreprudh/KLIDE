@@ -6137,6 +6137,7 @@ This user request requires workspace inspection. Before answering, you MUST call
             <MoveToMachine
               workspaceRoot={workspaceRoot}
               provider={provider}
+              model={model}
               current={canBringBack ? nativeRemoteMachine : null}
               pending={pendingMove?.id === currentId ? pendingMove.machineId : null}
               moving={moving}

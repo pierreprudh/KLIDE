@@ -210,9 +210,8 @@ pub(super) async fn start(
         if let Some(inference) = &binding.inference {
             request.model = inference.selected_model()?;
         }
-        match query(&binding, &Request::Ping)? {
-            Response::Pong { version, protocol, .. } if crate::pty_wire::remote_host_compatible(&version, protocol) => {},
-            _ => return Err("Install the matching Run host in Settings → Machines before launching this task".into()),
+        if !helper_runs(&binding)? {
+            return Err("Install the matching Run host in Settings → Machines before launching this task".into());
         }
         if matches!(query(&binding, &Request::ChatStatus { run_id: id.clone() })?, Response::ChatStatus { status: Some(_), .. }) { return Err(run_host::busy(&id)); }
         let reader = crate::pty_client::subscribe_on(&transport(&binding))?;
@@ -408,35 +407,36 @@ fn ensure_no_local_history(runs: &Path, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// What a Remote machine runs: a standalone conversation, either Claude Code
+/// What a Remote machine runs: a standalone conversation, either a CLI agent
 /// (on the machine's login, or routed to an API source) or Kit on a hosted
-/// API. Either way the API must be one a key can be authorized for.
-fn validate_request(request: &StartRunRequest) -> Result<(), String> {
+/// API — `machines::remote_need`, the one rule the picker and Move mirror.
+fn validate_request(request: &StartRunRequest) -> Result<crate::machines::RemoteNeed, String> {
     let standalone = request.parent_id.is_none()
         && request.mission_id.is_none()
         && request.mission_task_id.is_none()
         && request.side_question_of.is_none();
-    if !standalone || remote_api(request)?.is_none() && !crate::machines::is_remote_agent(&request.provider) {
+    if !standalone {
         return Err("Remote tasks support standalone conversations with Claude Code, Codex, OpenCode, Vibe, or Kit on an API".into());
     }
-    if let Some(provider) = remote_api(request)? {
-        if !crate::machine_inference::remote_api_provider(&provider) {
-            return Err(format!("{provider} can't run on a remote machine yet — choose a hosted API like OpenRouter, Anthropic or DeepSeek"));
-        }
-    }
-    Ok(())
+    crate::machines::remote_need(&request.provider, &request.model)
 }
 
 /// The hosted API whose key this run reads on the machine: Kit's own
-/// Provider, or the source a Claude Code run is routed to. None for Claude
-/// Code on its login.
+/// Provider, or the source a CLI agent's run is routed to. None for a CLI
+/// agent on its login.
+#[cfg(test)]
 fn remote_api(request: &StartRunRequest) -> Result<Option<String>, String> {
-    if crate::machines::is_remote_agent(&request.provider) {
-        return Ok(crate::harness_source::intelligence(&request.model)?.map(|source| source.provider));
-    }
-    Ok(crate::providers::lookup(&request.provider)
-        .filter(|entry| entry.group == crate::providers::ProviderGroup::Hosted)
-        .map(|entry| entry.id.to_string()))
+    Ok(crate::machines::remote_need(&request.provider, &request.model)?.api().map(String::from))
+}
+
+/// Whether the machine's helper can run a conversation: the readiness check's
+/// verdict, read from a Pong (`machines::pong_verdict` says what a Pong can't
+/// show and why a start or a move doesn't need it).
+fn helper_runs(binding: &Binding) -> Result<bool, String> {
+    Ok(match query(binding, &Request::Ping)? {
+        Response::Pong { version, protocol, .. } => crate::machines::pong_verdict(&version, protocol).runs(),
+        _ => false,
+    })
 }
 
 /// Host-owned paths: the client cannot supply a transcript directory or make
@@ -447,10 +447,9 @@ pub(crate) fn start_on_host(
     mut request: StartRunRequest,
     checkout: &str,
 ) -> Result<u64, String> {
-    validate_request(&request)?;
-    if let Some(provider) = remote_api(&request)? {
-        if crate::machine_inference::configured_key_for(&provider)?.is_none() {
-            let label = crate::providers::lookup(&provider).map_or(provider.as_str(), |e| e.label);
+    if let Some(provider) = validate_request(&request)?.api() {
+        if crate::machine_inference::configured_key_for(provider)?.is_none() {
+            let label = crate::providers::lookup(provider).map_or(provider, |e| e.label);
             return Err(format!("Authorize a {label} API key for this machine in Settings → Machines"));
         }
     }
@@ -1134,9 +1133,8 @@ pub async fn agent_move_conversation(
             return Err("Moving a conversation to a Windows machine isn't supported yet".into());
         }
         let binding = Binding { os, machine_id: machine.id.clone(), ssh_host: machine.ssh_host.clone(), checkout: machine.remote_checkout(&workspace_root), inference: None };
-        match query(&binding, &Request::Ping)? {
-            Response::Pong { version, protocol, .. } if crate::pty_wire::remote_host_compatible(&version, protocol) => {}
-            _ => return Err("Install the matching Run host in Settings → Machines before moving this conversation".into()),
+        if !helper_runs(&binding)? {
+            return Err("Install the matching Run host in Settings → Machines before moving this conversation".into());
         }
         if matches!(query(&binding, &Request::ChatStatus { run_id: run_id.clone() })?, Response::ChatStatus { status: Some(_), .. }) {
             return Err(run_host::busy(&run_id));
