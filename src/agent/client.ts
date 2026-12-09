@@ -166,7 +166,7 @@ export async function setRunEditPolicy(input: {
 
 /** Post one macOS notification as Klide — for a Run that needs you while the
  *  window is behind another app. A no-op off macOS. */
-export async function notifyMac(input: { title: string; body: string }): Promise<void> {
+export async function notifyMac(input: { title: string; subtitle?: string; body: string }): Promise<void> {
   await invoke("agent_notify_mac", input);
 }
 

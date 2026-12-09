@@ -22,6 +22,7 @@ import type { AgentEvent } from "./agent/types";
 import { getRunningConversationIds, subscribeRunningConversations, subscribeRunOutcomes } from "./runningConversations";
 import { getKlideConvos } from "./klideConvos";
 import { errMessage } from "./errors";
+import { delegateLabel, isDelegateId } from "./delegates";
 import { playSound } from "./sound";
 
 export type RunAttention =
@@ -168,7 +169,7 @@ export function applyRunAttention(attention: RunAttention): void {
   // Klide is not the window you are in: say so where you are, once per ask.
   if (!windowFocused() && notifiedFor.get(runId) !== attention.requestId) {
     notifiedFor.set(runId, attention.requestId);
-    void notifyMac({ title: `${title} needs you`, body: macReason(attention.kind, summary) }).catch(() => {});
+    void notifyMac(macNotice(attention.kind, convo?.provider ?? undefined, title, attention.summary, !!attention.externalPaths?.length)).catch(() => {});
   }
   if (isOnScreen(conversationId) || toastFor.has(runId)) return;
   playSound("attention");
@@ -213,11 +214,50 @@ function windowFocused(): boolean {
   return typeof document === "undefined" || (document.hasFocus() && document.visibilityState !== "hidden");
 }
 
-/** The notification's second line: what it waits on, short. */
-function macReason(kind: "permission" | "question" | "diff", summary: string | undefined): string {
-  const lead = kind === "permission" ? "Approval" : kind === "question" ? "A question" : "An edit to review";
-  const text = summary && summary.length > 120 ? `${summary.slice(0, 119)}…` : summary;
-  return text ? `${lead}: ${text}` : lead;
+/** A macOS notification is read in a glance, so each line has one job: who
+ *  wants what (title), which conversation (subtitle), and the thing itself
+ *  (body) — the bare command, not the card's sentence around it. */
+export function macNotice(
+  kind: "permission" | "question" | "diff",
+  provider: string | undefined,
+  conversation: string,
+  summary: string | undefined,
+  outside: boolean,
+): { title: string; subtitle: string; body: string } {
+  const agent = provider && isDelegateId(provider) ? delegateLabel(provider) : "Kit";
+  const title = kind === "permission"
+    ? `${agent} needs your approval`
+    : kind === "question" ? `${agent} has a question` : `${agent} has an edit to review`;
+  const subtitle = clip(conversation.split("\n")[0], 60);
+  let body = kind === "permission" ? commandLine(summary ?? "") : (summary ?? "").replace(/\s+/g, " ").trim();
+  if (outside) body = body ? `${body} · outside its folder` : "Outside its folder";
+  return { title, subtitle, body: clip(body, 140) };
+}
+
+/** The command a permission card is about, as it would be typed: the card's
+ *  wording ("The agent asks to run Bash …", "› …", "tool: $ …") and leading
+ *  `cd <dir> &&` hops dropped, only its first line, and the folder it runs in
+ *  said once at the end, by its last three parts, when it moved there. */
+export function commandLine(summary: string): string {
+  let text = summary.trim()
+    .replace(/^The agent asks to run (Bash )?/, "")
+    .replace(/^› /, "")
+    .replace(/^[\w.-]+: \$ /, "");
+  text = text.split("\n")[0].trim();
+  let dir: string | undefined;
+  for (let hop = text.match(/^cd\s+("[^"]+"|'[^']+'|\S+)\s*&&\s*/); hop; hop = text.match(/^cd\s+("[^"]+"|'[^']+'|\S+)\s*&&\s*/)) {
+    dir = hop[1].replace(/^["']|["']$/g, "");
+    text = text.slice(hop[0].length);
+  }
+  text = text.replace(/\s+/g, " ").trim();
+  // The tail of the path, enough to tell one checkout from another
+  // (KIDE-scope/src-tauri/src), never the home-folder prefix.
+  const where = dir?.replace(/\/+$/, "").split("/").filter(Boolean).slice(-3).join("/");
+  return where ? `${text} · in ${where}` : text;
+}
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
 /** What a transcript says its run is asking right now, if anything — a
