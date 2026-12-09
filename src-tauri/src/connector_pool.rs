@@ -14,7 +14,7 @@
 //!
 //! Everything here blocks; callers come through [`crate::blocking::run`].
 
-use crate::connectors::{self, Connector};
+use crate::connectors::{self, Audience, Connector};
 use crate::mcp_client::{CallResult, McpTool, Session};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -143,7 +143,7 @@ fn enabled() -> Vec<Connector> {
 /// of every connector that is connected by then. A connector still starting
 /// when the wait ends keeps starting in the background and is there for the
 /// next Run; one that failed is left out, its reason kept for the page.
-pub fn ready(wait: Duration, workspace: Option<&Path>) -> Vec<ConnectorTools> {
+pub fn ready(wait: Duration, workspace: Option<&Path>, who: Audience) -> Vec<ConnectorTools> {
     let connectors = enabled();
     // Forget sessions for connectors that were removed or switched off.
     {
@@ -177,6 +177,7 @@ pub fn ready(wait: Duration, workspace: Option<&Path>) -> Vec<ConnectorTools> {
     let catalog = catalog().lock().unwrap_or_else(|p| p.into_inner());
     connectors
         .into_iter()
+        .filter(|connector| connector.audience.serves(who))
         .filter_map(|connector| {
             let (instructions, tools) = catalog.get(&connector.id)?.clone();
             Some(ConnectorTools { id: connector.id, label: connector.label, instructions, tools })
@@ -188,7 +189,7 @@ pub fn ready(wait: Duration, workspace: Option<&Path>) -> Vec<ConnectorTools> {
 /// connector is saved, so the first Run doesn't pay for the cold start.
 pub fn warm() {
     std::thread::spawn(|| {
-        ready(Duration::ZERO, None);
+        ready(Duration::ZERO, None, Audience::All);
     });
 }
 
@@ -202,10 +203,11 @@ pub fn call(
     arguments: serde_json::Value,
     timeout: Duration,
     workspace: Option<&Path>,
+    who: Audience,
 ) -> Result<CallResult, String> {
     let connector = enabled()
         .into_iter()
-        .find(|c| c.id == id)
+        .find(|c| c.id == id && c.audience.serves(who))
         .ok_or_else(|| format!("The connector `{id}` is not enabled"))?;
     let slot = slot(id);
     let mut slot = slot.lock().unwrap_or_else(|p| p.into_inner());

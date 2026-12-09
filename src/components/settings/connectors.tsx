@@ -41,7 +41,7 @@
 
 import { connectorPicture } from "../../connectorMarksMore";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {addGithubConnector, discoverConnectors, isRemote, listConnectors, probeConnector, removeConnector, upsertConnector, type Connector, type Discovered, type Probe, type ServerSpec} from "../../ipc/connectors";
+import {addGithubConnector, discoverConnectors, isRemote, listConnectors, probeConnector, removeConnector, upsertConnector, type Connector, type ConnectorAudience, type Discovered, type Probe, type ServerSpec} from "../../ipc/connectors";
 import { cancelConnectorSignIn, signInConnector, signOutConnector, usesSignIn } from "../../ipc/connectorSignIn";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { githubAccounts } from "../../ipc/git";
@@ -58,7 +58,17 @@ import { DELEGATES } from "../../delegates";
 import type { ProviderId } from "../../agent/types";
 import { errMessage } from "../../errors";
 import { notify } from "../../toast";
-import { GhostButton, LinkButton, Panel, Toggle } from "./controls";
+import { GhostButton, LinkButton, Panel, Select, Toggle } from "./controls";
+
+/** Who a connector serves, as the row's picker says it. */
+const AUDIENCE_LABEL: Record<ConnectorAudience, string> = {
+  all: "All agents",
+  kit: "Kit only",
+  cli: "CLI agents only",
+};
+const AUDIENCE_BY_LABEL = Object.fromEntries(
+  Object.entries(AUDIENCE_LABEL).map(([k, v]) => [v, k as ConnectorAudience]),
+) as Record<string, ConnectorAudience>;
 
 /** What the page knows about one connector's last check. Per-connector, and
  *  never persisted: a probe is a fact about right now, not about the store. */
@@ -406,6 +416,7 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
                     void check(connector);
                   }}
                   onEnabledChange={(enabled) => void save({ ...connector, enabled })}
+                  onAudienceChange={(audience) => void save({ ...connector, audience })}
                   onRemove={() => void drop(connector)}
                   signIn={
                     usesSignIn(connector.server)
@@ -422,7 +433,9 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
           </div>
         </Panel>
         <FootNote>
-          In Plan and Goal, the assistant can use every enabled connector. Tools
+          In Plan and Goal, Kit can use every enabled connector set to All agents
+          or Kit only; CLI agents get the ones set to All agents or CLI agents
+          only. Tools
           need approval on first use, even when a server marks them read-only.
           You can approve a tool for the Run or Workspace. Imported connectors
           stay off until you enable them. Klide's
@@ -547,6 +560,7 @@ function ConnectorRow({
   onToggleOpen,
   onCheck,
   onEnabledChange,
+  onAudienceChange,
   onRemove,
   signIn,
   rowProps,
@@ -558,6 +572,7 @@ function ConnectorRow({
   onToggleOpen: () => void;
   onCheck: () => void;
   onEnabledChange: (enabled: boolean) => void;
+  onAudienceChange: (audience: ConnectorAudience) => void;
   onRemove: () => void;
   /** For a connector signed in through the browser. */
   signIn?: { busy: boolean; onSignIn: () => void; onSignOut: () => void };
@@ -621,6 +636,14 @@ function ConnectorRow({
               Remove
             </Verb>
           </div>
+          {connector.enabled && (
+            <Select
+              label={`Who uses ${connector.label}`}
+              value={AUDIENCE_LABEL[connector.audience ?? "all"]}
+              options={Object.values(AUDIENCE_LABEL)}
+              onChange={(label) => onAudienceChange(AUDIENCE_BY_LABEL[label] ?? "all")}
+            />
+          )}
           <Toggle
             checked={connector.enabled}
             onChange={onEnabledChange}

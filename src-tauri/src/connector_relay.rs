@@ -21,6 +21,7 @@
 //! the server's `readOnlyHint`, for a CLI that reads it.
 
 use crate::connector_pool::{self, ConnectorTools};
+use crate::connectors::Audience;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -106,19 +107,19 @@ pub fn resolve(connectors: &[ConnectorTools], name: &str) -> Option<(String, Str
 
 /// `tools/list`, answered in the app for the bridge.
 pub fn list(workspace: &str) -> Value {
-    tools(&connector_pool::ready(READY_WAIT, Some(Path::new(workspace))))
+    tools(&connector_pool::ready(READY_WAIT, Some(Path::new(workspace)), Audience::Cli))
 }
 
 /// `tools/call`, answered in the app for the bridge. The tool's own failure is
 /// an error, so the MCP child marks the result `isError`.
 pub fn call(workspace: &str, name: &str, arguments: Value) -> Result<Value, String> {
     // The catalog as it stands: a call needs no new handshake to be resolved.
-    let connectors = connector_pool::ready(Duration::ZERO, Some(Path::new(workspace)));
+    let connectors = connector_pool::ready(Duration::ZERO, Some(Path::new(workspace)), Audience::Cli);
     let (connector, tool) = resolve(&connectors, name).ok_or_else(|| {
         format!("`{name}` is not a tool of a connector that is on in Klide right now. List the tools again.")
     })?;
     let arguments = if arguments.is_object() { arguments } else { json!({}) };
-    let result = connector_pool::call(&connector, &tool, arguments, CALL_TIMEOUT, Some(Path::new(workspace)))?;
+    let result = connector_pool::call(&connector, &tool, arguments, CALL_TIMEOUT, Some(Path::new(workspace)), Audience::Cli)?;
     let mut text = result.text;
     if text.chars().count() > MAX_RESULT_CHARS {
         text = text.chars().take(MAX_RESULT_CHARS).collect();
@@ -136,7 +137,7 @@ pub fn call(workspace: &str, name: &str, arguments: Value) -> Result<Value, Stri
 /// Whether a Delegate session should be handed this server at all: only when
 /// something is switched on, so a CLI without connectors sees no empty server.
 pub fn any_enabled() -> bool {
-    crate::connectors::list().iter().any(|c| c.enabled)
+    crate::connectors::list().iter().any(|c| c.enabled && c.audience.serves(Audience::Cli))
 }
 
 #[cfg(test)]
