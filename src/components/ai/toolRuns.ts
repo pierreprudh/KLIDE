@@ -77,6 +77,15 @@ export const SPEAKING_TOOLS: ReadonlySet<string> = new Set([PLAN_MISSION_TOOL, "
  *  so a fan-out never pushes the answer off the screen. */
 const OBSERVED_SUBAGENT_TOOLS: ReadonlySet<string> = new Set(["Agent", "Task", "subagent", "task"]);
 
+/** A shell a Delegate CLI left running in the background (Claude Code's
+ *  `Bash` with `run_in_background`, e.g. a `gh pr checks --watch`). Known by
+ *  the lifecycle reports the CLI sends for it; the tray shows it beside the
+ *  sub-agents, since the Run waits on it all the same. */
+export function isBackgroundShell(call: { name: string; observedBy?: string; subagent?: unknown; args?: unknown }): boolean {
+  if (!call.observedBy || call.name !== "Bash") return false;
+  return call.subagent !== undefined || (call.args as { run_in_background?: unknown } | undefined)?.run_in_background === true;
+}
+
 export function isObservedSubagent(call: { name: string; observedBy?: string }): boolean {
   return !!call.observedBy && OBSERVED_SUBAGENT_TOOLS.has(call.name);
 }

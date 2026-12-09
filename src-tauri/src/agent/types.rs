@@ -666,6 +666,7 @@ impl AgentEvent {
             | AgentEvent::ObservedToolCall { ts, .. }
             | AgentEvent::ObservedToolResult { ts, .. }
             | AgentEvent::ObservedSubagent { ts, .. }
+            | AgentEvent::ObservedTurnEnded { ts, .. }
             | AgentEvent::ConversationTitled { ts, .. }
             | AgentEvent::PermissionRequested { ts, .. }
             | AgentEvent::PermissionResolved { ts, .. }
@@ -868,6 +869,14 @@ pub enum AgentEvent {
         /// (omp's `task` list): its index there.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         item: Option<u32>,
+        ts: i64,
+    },
+    /// The delegate CLI finished its answer. When the Run does not end right
+    /// after, the CLI is waiting on background work it started itself (a
+    /// background shell watching CI, say) and will answer again when that
+    /// work ends; a message sent meanwhile waits for it.
+    ObservedTurnEnded {
+        run_id: String,
         ts: i64,
     },
     /// The delegate CLI named the conversation's session itself (OpenCode

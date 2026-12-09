@@ -318,6 +318,11 @@ export type RunController = {
   send(turn: QueuedTurn): void;
   /** Stop the Run this panel started, retire the turn, clear every card. */
   stop(): void;
+  /** End the Run now and let the queue go on: the next queued turn starts as
+   *  soon as it settles. For a Delegate CLI that finished its answer but
+   *  holds its Run open on background work, so a queued message need not
+   *  wait for it. */
+  interrupt(): void;
   /** Leave the conversation: retire the turn, drop the queue and any
    *  follower, clear every card, settle the session. The Run itself keeps
    *  going in Rust. One recipe for every reason. */
@@ -1005,6 +1010,11 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
         }
       }
       retire({ abort: true, clearQueue: false });
+    },
+    interrupt() {
+      // Not a retire: the drain loop is still awaiting this Run, and its
+      // ordinary end (a silent stop) hands over to the next queued turn.
+      if (activeRunId) void deps().client.stopAgentRun(activeRunId).catch((e) => console.error("Failed to stop harness run:", e));
     },
     // The reason is for the caller's clarity and the tests' — new chat,
     // another thread, a deletion, an unmount all take the one recipe.

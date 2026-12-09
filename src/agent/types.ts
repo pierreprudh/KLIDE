@@ -330,6 +330,10 @@ export type AgentEvent =
    *  step, how it ended — keyed by the observed `Agent` call that started it.
    *  A background sub-agent's call settles the moment it launches; this is
    *  what says when it finishes. */
+  /** The delegate CLI finished its answer. When the Run does not end right
+   *  after, the CLI is waiting on background work it started itself (a
+   *  background shell watching CI) and answers again when that work ends. */
+  | { type: "observed_turn_ended"; runId: string; ts: number }
   | {
       type: "observed_subagent";
       runId: string;
