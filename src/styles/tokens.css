@@ -12012,6 +12012,25 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   align-items: center;
   align-self: stretch;
 }
+/* Where a dragged tab will land: a short hairline in the 2px gap. */
+.klide-ws-tab[data-drop]::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  width: 2px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 1px;
+  background: var(--fg-subtle);
+  pointer-events: none;
+}
+.klide-ws-tab[data-drop="before"]::after {
+  left: -2px;
+}
+.klide-ws-tab[data-drop="after"]::after {
+  right: -2px;
+}
 .klide-ws-tab > .klide-ws-run {
   transition:
     background var(--motion-fast) var(--ease-out),
