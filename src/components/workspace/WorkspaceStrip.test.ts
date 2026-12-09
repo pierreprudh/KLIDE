@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Conversation } from "../ai/types";
-import { groupConversations, moveKey, runStatus, stepIndex, waitingPhrase } from "./WorkspaceStrip";
+import { closeLanding, groupConversations, moveKey, runStatus, stepIndex, waitingPhrase } from "./WorkspaceStrip";
 
 const convo = (id: string, updatedAt: number) => ({ id, updatedAt }) as Conversation;
 
@@ -47,5 +47,15 @@ describe("what a screen reader hears", () => {
   it("counts waiting conversations in words", () => {
     expect(waitingPhrase(1)).toBe("1 conversation needs you");
     expect(waitingPhrase(3)).toBe("3 conversations need you");
+  });
+});
+
+describe("closeLanding", () => {
+  const tabs = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  it("lands on the tab to the right, else the left, else nowhere", () => {
+    expect(closeLanding(tabs, "b")?.id).toBe("c");
+    expect(closeLanding(tabs, "c")?.id).toBe("b");
+    expect(closeLanding([{ id: "a" }], "a")).toBeNull();
+    expect(closeLanding(tabs, "missing")).toBeNull();
   });
 });

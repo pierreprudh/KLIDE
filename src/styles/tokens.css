@@ -11952,6 +11952,74 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   flex-shrink: 0;
 }
 
+/* A conversation's tab: the run button plus its ×, which sits over the logo
+   (Safari-style) so revealing it never changes the tab's width — it works
+   even when the strip has squeezed every tab down to its logo. */
+.klide-ws-tab {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+}
+.klide-ws-tab > .klide-ws-run {
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    max-width 520ms var(--ease-soft);
+}
+.klide-ws-tab-close {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  position: absolute;
+  /* Centred on the 15px logo, which starts 9.5px in. */
+  left: 7px;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--fg-subtle);
+  background: transparent;
+  cursor: default;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-fast) var(--ease-out),
+    background var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
+/* The open tab's content sits 1.5px lower: it reaches down into the card. */
+.klide-ws-tab[data-current] > .klide-ws-tab-close {
+  top: calc(50% + 1.5px);
+}
+.klide-ws-tab:hover > .klide-ws-tab-close,
+.klide-ws-tab-close:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.klide-ws-tab-close:hover {
+  color: var(--fg-strong);
+  background: var(--bg-hover);
+}
+.klide-ws-run-mark {
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+.klide-ws-tab:hover .klide-ws-run-mark,
+.klide-ws-tab:has(> .klide-ws-tab-close:focus-visible) .klide-ws-run-mark {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .klide-ws-tab-close,
+  .klide-ws-run-mark {
+    transition: none;
+  }
+}
+
 /* Icon-only buttons need 3:1 against the grey (WCAG 1.4.11); --fg-dim is
    about 2.6:1 there, so the strip's "+" buttons take --fg-subtle. */
 .klide-ws-icon {

@@ -176,6 +176,36 @@ export function groupConversations(
   return newest.filter((c) => ids.has(c.id));
 }
 
+/** Conversations closed from the strip. The strip fills itself from each
+ *  project's newest conversations, so a close is remembered: the conversation
+ *  stays out until it is opened again (or needs you). History is untouched. */
+const HIDDEN_KEY = "klide.workspaceStrip.hidden";
+
+function loadHidden(): ReadonlySet<string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]");
+    return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveHidden(ids: ReadonlySet<string>) {
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...ids]));
+  } catch {
+    // Storage full or unavailable: the close still holds for this session.
+  }
+}
+
+/** Where the view lands when the open conversation's tab is closed: the tab
+ *  to its right, else the one to its left, else nothing (the new-task screen). */
+export function closeLanding<T extends { id: string }>(visible: readonly T[], id: string): T | null {
+  const at = visible.findIndex((c) => c.id === id);
+  if (at < 0) return null;
+  return visible[at + 1] ?? visible[at - 1] ?? null;
+}
+
 /** Arrow keys move along the strip like a toolbar (Tab still visits each). */
 export function moveKey(key: string): "prev" | "next" | "first" | "last" | null {
   if (key === "ArrowLeft") return "prev";
@@ -195,10 +225,11 @@ export function stepIndex(at: number, count: number, move: "prev" | "next" | "fi
   return (at + (move === "next" ? 1 : -1) + count) % count;
 }
 
-/** The strip's reachable buttons, in order — not those in a folded drawer. */
+/** The strip's reachable buttons, in order — not those in a folded drawer,
+ *  nor a tab's ×: arrows walk the tabs, and Delete closes the focused one. */
 function stripButtons(strip: HTMLElement): HTMLButtonElement[] {
   return [...strip.querySelectorAll<HTMLButtonElement>("button")].filter(
-    (b) => !b.closest("[inert]") && !b.disabled,
+    (b) => !b.closest("[inert]") && !b.disabled && !b.classList.contains("klide-ws-tab-close"),
   );
 }
 
@@ -236,6 +267,19 @@ export function WorkspaceStrip({
   /** Groups mid-fold: their drawer clips while it slides, then lets the
    *  current tab's flares out again once it has settled. */
   const [sliding, setSliding] = useState<Record<string, boolean>>({});
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(loadHidden);
+
+  // Opening a closed conversation — from here, the rail or anywhere — brings
+  // its tab back.
+  useEffect(() => {
+    const opened = [primaryId, splitId].filter((id): id is string => !!id && hidden.has(id));
+    if (opened.length === 0) return;
+    const next = new Set(hidden);
+    for (const id of opened) next.delete(id);
+    saveHidden(next);
+    setHidden(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [primaryId, splitId]);
 
   const byProject = useMemo(() => {
     const map = new Map<string, Conversation[]>();
@@ -256,8 +300,11 @@ export function WorkspaceStrip({
     const onScreen = root === active || list.some((c) => shownIds.has(c.id));
     const folded = pinnedFold[root] ?? !onScreen;
     const waiting = list.filter((c) => needsYou.has(c.id));
+    // A closed conversation stays out unless it needs you, or is still the
+    // one on screen for the moment its close hands the view to a neighbour.
+    const listed = list.filter((c) => !hidden.has(c.id) || needsYou.has(c.id) || c.id === primaryId);
     const visible = groupConversations(
-      list,
+      listed,
       (id) => shownIds.has(id) || needsYou.has(id) || statusOf(id) === "running",
     );
     return { rawRoot, root, list, folded, waiting, visible };
@@ -349,15 +396,31 @@ export function WorkspaceStrip({
                   const title = conversationTitle(c);
                   const label = conversationViewMark(c)?.label;
                   const status = runStatus({ current, split, status: statusOf(c.id) });
+                  const close = () => {
+                    const known = new Set(convos.map((x) => x.id));
+                    const next = new Set([...hidden].filter((id) => known.has(id)));
+                    next.add(c.id);
+                    saveHidden(next);
+                    setHidden(next);
+                    if (!current) return;
+                    const landing = closeLanding(visible, c.id);
+                    if (landing) onOpenConversation(landing, false);
+                    else morph(() => onNewTask(rawRoot));
+                  };
                   return (
-                    <button
+                    <div
                       key={c.id}
+                      className="klide-ws-tab"
+                      data-current={current || undefined}
+                      style={{ "--i": i } as CSSProperties}
+                    >
+                    <button
                       type="button"
                       aria-current={current ? "page" : undefined}
                       className={current ? "klide-ws-run klide-ws-current" : "klide-ws-run"}
                       data-raised={split || undefined}
                       title={[title, label, ...status].filter(Boolean).join(" · ") + (current ? "" : " — ⌘-click to open beside")}
-                      style={{ ...vt(current ? "ws-current" : transitionName("ws-run", c.id)), "--i": i } as CSSProperties}
+                      style={vt(current ? "ws-current" : transitionName("ws-run", c.id))}
                       onClick={(e) => {
                         // A tab switch swaps in place, like a browser tab: no
                         // snapshot morph, which would hold input for its whole
@@ -378,6 +441,18 @@ export function WorkspaceStrip({
                           e.preventDefault();
                           onOpenConversation(c, true);
                         }
+                        // Delete or Backspace closes the focused tab, as in the editor strip.
+                        if (e.key === "Delete" || e.key === "Backspace") {
+                          e.preventDefault();
+                          close();
+                        }
+                      }}
+                      onAuxClick={(e) => {
+                        // A middle click closes, as in a browser.
+                        if (e.button === 1) {
+                          e.preventDefault();
+                          close();
+                        }
                       }}
                     >
                       <span className="klide-ws-run-mark" aria-hidden>
@@ -390,6 +465,20 @@ export function WorkspaceStrip({
                         </span>
                       )}
                     </button>
+                    {/* Over the logo, Safari-style: the tab never changes width. */}
+                    <button
+                      type="button"
+                      className="klide-ws-tab-close"
+                      aria-label={`Close ${title}`}
+                      title="Close — it comes back when you open it again"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        close();
+                      }}
+                    >
+                      <CloseIcon size={10} />
+                    </button>
+                    </div>
                   );
                 })}
 
