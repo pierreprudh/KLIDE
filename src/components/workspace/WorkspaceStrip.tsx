@@ -16,6 +16,7 @@ import {
 } from "../../conversationView";
 import { morph } from "../../morph";
 import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
+import { setConversationDrag } from "../../conversationDrag";
 import { CloseIcon, FolderIcon, FolderOpenIcon, NewTaskIcon } from "../../icons";
 
 /**
@@ -252,6 +253,47 @@ function saveHidden(ids: ReadonlySet<string>) {
   }
 }
 
+/** The order you dragged each project's tabs into, by project root. A
+ *  conversation you never placed (a new one) leads, newest first, so fresh
+ *  work still shows up at the front. */
+const ORDER_KEY = "klide.workspaceStrip.order";
+
+function loadOrder(): Record<string, string[]> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ORDER_KEY) ?? "{}");
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveOrder(order: Record<string, string[]>) {
+  try {
+    localStorage.setItem(ORDER_KEY, JSON.stringify(order));
+  } catch {
+    // Storage full or unavailable: the order still holds for this session.
+  }
+}
+
+/** `visible` (newest first) laid out in the saved order: unplaced ones first. */
+export function applyOrder<T extends { id: string }>(visible: readonly T[], saved: readonly string[] | undefined): T[] {
+  if (!saved || saved.length === 0) return [...visible];
+  const at = new Map(saved.map((id, i) => [id, i]));
+  const unplaced = visible.filter((c) => !at.has(c.id));
+  const placed = visible.filter((c) => at.has(c.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!);
+  return [...unplaced, ...placed];
+}
+
+/** `ids` with `moved` taken out and put back in front of slot `index`
+ *  (a slot counted in the list as it was, before the move). */
+export function moveTo(ids: readonly string[], moved: string, index: number): string[] {
+  const from = ids.indexOf(moved);
+  const rest = ids.filter((id) => id !== moved);
+  const to = from >= 0 && from < index ? index - 1 : index;
+  rest.splice(Math.max(0, Math.min(rest.length, to)), 0, moved);
+  return rest;
+}
+
 /** Where the view lands when the open conversation's tab is closed: the tab
  *  to its right, else the one to its left, else nothing (the new-task screen). */
 export function closeLanding<T extends { id: string }>(visible: readonly T[], id: string): T | null {
@@ -322,6 +364,11 @@ export function WorkspaceStrip({
    *  current tab's flares out again once it has settled. */
   const [sliding, setSliding] = useState<Record<string, boolean>>({});
   const [hidden, setHidden] = useState<ReadonlySet<string>>(loadHidden);
+  const [order, setOrder] = useState<Record<string, string[]>>(loadOrder);
+  /** The tab being dragged — `dragover` can't read the payload, only we can. */
+  const dragging = useRef<{ id: string; root: string } | null>(null);
+  /** Where a dragged tab would land: before tab `index` of `root`'s group. */
+  const [slot, setSlot] = useState<{ root: string; index: number } | null>(null);
 
   // Opening a closed conversation — from here, the rail or anywhere — brings
   // its tab back.
@@ -357,9 +404,12 @@ export function WorkspaceStrip({
     // A closed conversation stays out unless it needs you, or is still the
     // one on screen for the moment its close hands the view to a neighbour.
     const listed = list.filter((c) => !hidden.has(c.id) || needsYou.has(c.id) || c.id === primaryId);
-    const visible = groupConversations(
-      listed,
-      (id) => shownIds.has(id) || needsYou.has(id) || statusOf(id) === "running",
+    const visible = applyOrder(
+      groupConversations(
+        listed,
+        (id) => shownIds.has(id) || needsYou.has(id) || statusOf(id) === "running",
+      ),
+      order[root],
     );
     return { rawRoot, root, list, folded, waiting, visible };
   });
@@ -377,6 +427,10 @@ export function WorkspaceStrip({
       className="klide-ws-strip"
       aria-label="Open projects"
       data-tauri-drag-region
+      onDragLeave={(e) => {
+        // Off the strip (towards the canvas, to open beside): no landing line.
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSlot(null);
+      }}
       onKeyDown={(e) => {
         const target = moveKey(e.key);
         if (!target || !stripRef.current) return;
@@ -467,13 +521,56 @@ export function WorkspaceStrip({
                       key={c.id}
                       className="klide-ws-tab"
                       data-current={current || undefined}
+                      data-drop={
+                        slot?.root === root && slot.index === i
+                          ? "before"
+                          : slot?.root === root && slot.index === i + 1 && i === visible.length - 1
+                            ? "after"
+                            : undefined
+                      }
                       style={{ "--i": i } as CSSProperties}
+                      onDragOver={(e) => {
+                        // Only a tab of this same project reorders here; any
+                        // other drag passes through untouched.
+                        if (dragging.current?.root !== root) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "copy";
+                        const box = e.currentTarget.getBoundingClientRect();
+                        const index = e.clientX < box.left + box.width / 2 ? i : i + 1;
+                        setSlot((s) => (s?.root === root && s.index === index ? s : { root, index }));
+                      }}
+                      onDrop={(e) => {
+                        const drag = dragging.current;
+                        const at = slot;
+                        setSlot(null);
+                        if (!drag || drag.root !== root || at?.root !== root) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const ids = moveTo(visible.map((x) => x.id), drag.id, at.index);
+                        if (ids.join() === visible.map((x) => x.id).join()) return;
+                        const next = { ...order, [root]: ids };
+                        saveOrder(next);
+                        // The tabs carry view-transition names: they glide to
+                        // their new places.
+                        morph(() => setOrder(next));
+                      }}
                     >
                     <button
                       type="button"
                       aria-current={current ? "page" : undefined}
                       className={current ? "klide-ws-run klide-ws-current" : "klide-ws-run"}
                       data-raised={split || undefined}
+                      draggable
+                      onDragStart={(e) => {
+                        // One drag, two meanings: along the strip it reorders,
+                        // onto the canvas it opens beside (App's drop halves).
+                        setConversationDrag(e.dataTransfer, c.id);
+                        dragging.current = { id: c.id, root };
+                      }}
+                      onDragEnd={() => {
+                        dragging.current = null;
+                        setSlot(null);
+                      }}
                       title={[title, label, ...status].filter(Boolean).join(" · ") + (current ? "" : " — ⌘-click to open beside")}
                       style={vt(current ? "ws-current" : transitionName("ws-run", c.id))}
                       onClick={(e) => {

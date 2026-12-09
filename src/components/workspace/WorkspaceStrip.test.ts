@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Conversation } from "../ai/types";
-import { closeLanding, groupConversations, moveKey, runStatus, stepIndex, waitingPhrase } from "./WorkspaceStrip";
+import { applyOrder, closeLanding, groupConversations, moveTo, moveKey, runStatus, stepIndex, waitingPhrase } from "./WorkspaceStrip";
 
 const convo = (id: string, updatedAt: number) => ({ id, updatedAt }) as Conversation;
 
@@ -13,6 +13,23 @@ describe("groupConversations", () => {
     const all = [convo("a", 5), convo("b", 4), convo("c", 3), convo("d", 2), convo("old", 1)];
     const shown = groupConversations(all, (id) => id === "old", 3).map((c) => c.id);
     expect(shown).toEqual(["a", "b", "old"]);
+  });
+});
+
+describe("tab order", () => {
+  const ids = (list: { id: string }[]) => list.map((c) => c.id);
+
+  it("lays tabs out in the dragged order, new ones first", () => {
+    const visible = [{ id: "new" }, { id: "a" }, { id: "b" }, { id: "c" }];
+    expect(ids(applyOrder(visible, ["c", "a", "b"]))).toEqual(["new", "c", "a", "b"]);
+    expect(ids(applyOrder(visible, undefined))).toEqual(["new", "a", "b", "c"]);
+  });
+
+  it("moves a tab to the slot it was dropped on", () => {
+    expect(moveTo(["a", "b", "c", "d"], "a", 3)).toEqual(["b", "c", "a", "d"]);
+    expect(moveTo(["a", "b", "c", "d"], "d", 0)).toEqual(["d", "a", "b", "c"]);
+    expect(moveTo(["a", "b", "c", "d"], "b", 4)).toEqual(["a", "c", "d", "b"]);
+    expect(moveTo(["a", "b", "c", "d"], "b", 2)).toEqual(["a", "b", "c", "d"]);
   });
 });
 
