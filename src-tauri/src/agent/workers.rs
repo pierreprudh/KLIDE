@@ -245,7 +245,7 @@ pub fn state_for(event: &super::types::AgentEvent) -> Option<WorkerChange> {
     match event {
         AgentEvent::RunStarted { provider, .. } => change(WorkerState::Working, None, Some(provider.clone()), None),
         AgentEvent::PermissionResolved { .. } => change(WorkerState::Working, None, None, None),
-        AgentEvent::PermissionRequested { request, .. } => {
+        AgentEvent::PermissionRequested { request, auto_answered: false, .. } => {
             let mut asking = change(WorkerState::Asking, Some(request.summary.clone()), None, Some(request.id.clone()))?;
             asking.external_paths = super::attention::external_paths(request);
             Some(asking)
@@ -394,7 +394,7 @@ mod tests {
         register("parent-s", "child-s", "Claude Code", "implementer", Some("klide/w"), Some("/wt"));
         assert_eq!(identity("child-s"), Some(("parent-s".into(), "Claude Code".into(), "implementer".into())));
         assert_eq!(identity("nobody"), None);
-        let ask = AgentEvent::PermissionRequested {
+        let ask = AgentEvent::PermissionRequested { auto_answered: false,
             run_id: "child-s".into(),
             request: PermissionRequest { id: "p".into(), run_id: "child-s".into(), tool_call_id: "t".into(), tool_name: "Bash".into(), input: serde_json::json!({}), summary: "Run sh test.sh".into(), reason: String::new(), options: vec![] },
             ts: 0,

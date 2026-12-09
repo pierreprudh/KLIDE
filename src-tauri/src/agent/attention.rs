@@ -22,7 +22,10 @@ pub enum Attention {
 
 pub fn attention_for(event: &AgentEvent) -> Option<Attention> {
     match event {
-        AgentEvent::PermissionRequested { request, .. } => Some(Attention::Asking {
+        // Only a card that pauses asks. One the full-auto rung answered is
+        // requested and resolved back to back; raising it posted a Mac
+        // notification for a command that had already run.
+        AgentEvent::PermissionRequested { request, auto_answered: false, .. } => Some(Attention::Asking {
             kind: "permission",
             request_id: request.id.clone(),
             summary: request.summary.clone(),
@@ -113,7 +116,7 @@ mod tests {
             tool_name: "Edit".into(), input: serde_json::json!({"externalPaths":["/other/test.sh"]}),
             summary: "Edit test.sh".into(), reason: "Outside its working folder".into(), options: vec![],
         };
-        let event = AgentEvent::PermissionRequested { run_id: "remote-run".into(), request, ts: 0 };
+        let event = AgentEvent::PermissionRequested { run_id: "remote-run".into(), request, auto_answered: false, ts: 0 };
         let (name, payload) = notifications_for("remote-run", 3, &event).unwrap();
         assert_eq!(name, "run:attention");
         assert_eq!(payload["runId"], "remote-run");
@@ -155,7 +158,7 @@ mod tests {
         let start = AgentEvent::RunStarted { run_id: child.into(), cwd: None,
             mode: AgentMode::Goal, provider: "claude-code".into(), model: "default".into(), ts: 0 };
         assert_eq!(notifications_for(child, 0, &start).unwrap().0, "worker:status");
-        let ask = AgentEvent::PermissionRequested { run_id: child.into(), request: PermissionRequest {
+        let ask = AgentEvent::PermissionRequested { auto_answered: false, run_id: child.into(), request: PermissionRequest {
             id: "worker-perm".into(), run_id: child.into(), tool_call_id: "t".into(), tool_name: "Edit".into(),
             input: serde_json::json!({"externalPaths":["/other/test.sh"]}), summary: "Edit test.sh".into(),
             reason: String::new(), options: vec![],
@@ -177,7 +180,7 @@ mod tests {
     fn a_foreground_childs_asking_names_its_parent_until_it_ends() {
         let child = "foreground-child";
         note_parent(child, "parent-convo");
-        let ask = AgentEvent::PermissionRequested { run_id: child.into(), request: PermissionRequest {
+        let ask = AgentEvent::PermissionRequested { auto_answered: false, run_id: child.into(), request: PermissionRequest {
             id: "p".into(), run_id: child.into(), tool_call_id: "t".into(), tool_name: "Bash".into(),
             input: serde_json::json!({}), summary: "Run sh slug.sh".into(), reason: String::new(), options: vec![],
         }, ts: 0 };
@@ -192,7 +195,7 @@ mod tests {
 
     #[test]
     fn a_card_or_a_question_asks_and_an_answer_or_an_end_clears() {
-        let ask = AgentEvent::PermissionRequested {
+        let ask = AgentEvent::PermissionRequested { auto_answered: false,
             run_id: "c".into(),
             request: PermissionRequest { id: "p1".into(), run_id: "c".into(), tool_call_id: "t".into(), tool_name: "run_command".into(), input: serde_json::json!({}), summary: "Run npm test".into(), reason: String::new(), options: vec![] },
             ts: 0,
@@ -203,5 +206,18 @@ mod tests {
         let end = AgentEvent::RunError { run_id: "c".into(), error: AgentError { code: "cancelled".into(), message: "x".into(), detail: None, retryable: false }, ts: 0 };
         assert_eq!(attention_for(&end), Some(Attention::Clear));
         assert_eq!(serde_json::to_value(Attention::Clear).unwrap(), serde_json::json!({ "state": "clear" }));
+    }
+
+    #[test]
+    fn a_command_full_auto_answered_never_asks() {
+        // Dogfood 2026-12-09: a Claude Code turn on the full-auto rung posted
+        // "needs you" to macOS for a command that ran without anyone approving.
+        let request = PermissionRequest::for_command("perm_c_1", "t1", "gh pr list");
+        let ask = |auto_answered| AgentEvent::PermissionRequested { run_id: "c".into(), request: request.clone(), auto_answered, ts: 0 };
+        assert_eq!(attention_for(&ask(true)), None);
+        assert!(notifications_for("c", 0, &ask(true)).is_none());
+        assert!(matches!(attention_for(&ask(false)), Some(Attention::Asking { kind: "permission", .. })));
+        let wire = serde_json::to_value(ask(false)).unwrap();
+        assert!(wire.get("autoAnswered").is_none(), "a waiting card keeps its old wire shape");
     }
 }

@@ -693,7 +693,7 @@ mod tests {
     }
 
     fn permission_requested(id: &str, request_id: &str, tool_call_id: &str) -> AgentEvent {
-        AgentEvent::PermissionRequested {
+        AgentEvent::PermissionRequested { auto_answered: false,
             run_id: id.to_string(),
             request: PermissionRequest::for_command(request_id, tool_call_id, "npm test"),
             ts: 1,

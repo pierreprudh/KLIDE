@@ -527,7 +527,7 @@ mod tests {
     fn permission_rows_pair_request_with_decision() {
         let id = "r3";
         let events = vec![
-            AgentEvent::PermissionRequested {
+            AgentEvent::PermissionRequested { auto_answered: false,
                 run_id: id.into(),
                 request: PermissionRequest::for_command("p1", "tc1", "npm test"),
                 ts: 1_000,

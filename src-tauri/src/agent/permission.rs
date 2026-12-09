@@ -627,6 +627,7 @@ where
     emit(AgentEvent::PermissionRequested {
         run_id: ctx.id.to_string(),
         request,
+        auto_answered: true,
         ts: now_ms(),
     })?;
     emit(AgentEvent::PermissionResolved {
@@ -657,7 +658,7 @@ where
         ctx.sup,
         ctx.id,
         AgentRunStatus::WaitingForPermission,
-        AgentEvent::PermissionRequested {
+        AgentEvent::PermissionRequested { auto_answered: false,
             run_id: ctx.id.to_string(),
             request,
             ts: now_ms(),

@@ -160,7 +160,7 @@ pub(crate) fn answer(
         Standing::FullAuto => {
             // Same pair the Harness writes when the rung answers before a card.
             let request = card(run_id, &request_id, workspace_root, &ask, command.as_deref());
-            port.emit(sup, run_id, AgentEvent::PermissionRequested { run_id: run_id.to_string(), request, ts })?;
+            port.emit(sup, run_id, AgentEvent::PermissionRequested { run_id: run_id.to_string(), request, auto_answered: true, ts })?;
             let decision: Value = serde_json::from_str(FULL_AUTO_DECISION).unwrap_or(Value::Null);
             port.emit(sup, run_id, AgentEvent::PermissionResolved { run_id: run_id.to_string(), request_id, decision, ts: now_ms() })?;
             return Ok(allow(&ask.input));
@@ -192,7 +192,7 @@ pub(crate) fn answer(
         }
     });
     sup.set_status(run_id, AgentRunStatus::WaitingForPermission);
-    port.emit(sup, run_id, AgentEvent::PermissionRequested { run_id: run_id.to_string(), request, ts })?;
+    port.emit(sup, run_id, AgentEvent::PermissionRequested { run_id: run_id.to_string(), request, auto_answered: false, ts })?;
 
     // The bridge runs each request on its own plain thread, so a blocking wait
     // is the right shape here. A stopped run retires its handle, which drops
