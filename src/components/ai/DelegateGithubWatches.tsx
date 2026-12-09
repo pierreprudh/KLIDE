@@ -1,6 +1,6 @@
 // A Delegate CLI's own background GitHub watch — Claude Code's
 // `gh pr checks 791 --watch` in a `run_in_background` shell — drawn as the
-// same GitHub card Kit's observers get, under the message that started it.
+// same GitHub card Kit's observers get, right above the composer.
 //
 // Klide does not own that shell (it runs inside the CLI), so the card reads
 // GitHub itself from the PR or run number in the command; the command is never
@@ -9,7 +9,6 @@
 // PR can still change.
 
 import { useMemo } from "react";
-import { createPortal } from "react-dom";
 import { delegateWatchTarget, githubObserverNeedsRefresh, readDelegateWatch, type DelegateWatchTarget, type GithubObserver } from "../../agent/githubObserver";
 import { GithubWatchCard } from "./GithubObserverCard";
 import { isBackgroundShell } from "./toolRuns";
@@ -47,14 +46,19 @@ export function delegateGithubWatches(msgs: Msg[], cwd: string | null, live: boo
   return out;
 }
 
-export function DelegateGithubWatches({ msgs, cwd, live, messageRoot }: { msgs: Msg[]; cwd: string | null; live: boolean; messageRoot: HTMLElement | null }) {
-  const watches = useMemo(() => delegateGithubWatches(msgs, cwd, live), [msgs, cwd, live]);
+/** The watches of the turn in hand — since the person last sent something
+ *  (a message still queued behind the Run does not count) — drawn right above
+ *  the composer, where the turn's sub-agents wait too. */
+export function DelegateGithubWatches({ msgs, cwd, live }: { msgs: Msg[]; cwd: string | null; live: boolean }) {
+  const watches = useMemo(() => {
+    let from = msgs.length;
+    while (from > 0 && !(msgs[from - 1].role === "user" && (msgs[from - 1] as { queueState?: string }).queueState !== "queued")) from--;
+    return delegateGithubWatches(msgs.slice(from), cwd, live);
+  }, [msgs, cwd, live]);
   if (!cwd || watches.length === 0) return null;
-  return <>{watches.map((w) => {
-    const target = messageRoot?.querySelector<HTMLElement>(`[data-observer-slot="${w.anchor}"]`);
-    if (!target) return null;
+  return <div className="klide-delegate-watches">{watches.map((w) => {
     const kept = readKept(w.callId);
-    const card = <GithubWatchCard
+    return <GithubWatchCard
       key={w.callId}
       cached={kept}
       read={() => readDelegateWatch(cwd, w.target)}
@@ -65,6 +69,5 @@ export function DelegateGithubWatches({ msgs, cwd, live, messageRoot }: { msgs: 
       restored={!w.running && kept !== null && !githubObserverNeedsRefresh(kept)}
       fallbackLabel={w.target.kind === "pr" ? `PR #${w.target.id}` : `Run #${w.target.id}`}
     />;
-    return createPortal(card, target, w.callId);
-  })}</>;
+  })}</div>;
 }

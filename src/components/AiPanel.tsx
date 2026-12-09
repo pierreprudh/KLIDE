@@ -5180,7 +5180,6 @@ This user request requires workspace inspection. Before answering, you MUST call
             if (scrollRef.current) scrollRef.current.scrollTop = 0;
           }}>Show later messages</button>
         </div>}
-        <DelegateGithubWatches msgs={msgs} cwd={workspaceRoot} live={streaming} messageRoot={scrollRef.current} />
         <ConversationObservers key={currentId} runId={currentId} msgs={msgs} messageRoot={scrollRef.current}
           onGithubPresence={onGithubPresence}
           sidebar={variant === "focus" ? { target: observerSidebarTarget, folded: column.planFolded, onUnfold: () => setSidePanelHidden(false) } : undefined}
@@ -5558,6 +5557,9 @@ This user request requires workspace inspection. Before answering, you MUST call
             on, and as cards it pushed the answer off the screen. Keyed by
             them so a new turn's tray opens fresh. */}
         {missionReceipt && <MissionWorkerTray key={missionReceipt.missionId} workspaceRoot={workspaceRoot} missionId={missionReceipt.missionId} />}
+        {/* A Delegate's background GitHub watch: the GitHub card Kit's
+            observers get, right above the composer while the turn is in hand. */}
+        <DelegateGithubWatches msgs={msgs} cwd={workspaceRoot} live={streaming} />
         {turnSubagentRows.length > 0 && (
           <SubagentTray key={turnSubagentRows[0].id} subagents={turnSubagentRows} />
         )}

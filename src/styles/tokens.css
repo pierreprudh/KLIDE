@@ -11050,6 +11050,21 @@ input.klide-rail-search:focus-visible {
    or three places, each given room. On the Design.md scales: the card at the
    12px card radius, rows at 8px, labels at --fs-base, and the chosen row
    marked by its fill alone (emphasis by color, never weight). */
+/* A Delegate's GitHub watch cards, stacked right above the composer. */
+.klide-delegate-watches {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.klide-delegate-watches .github-observer {
+  /* As wide as the composer it sits on, a little quieter than in a thread. */
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 12px 18px;
+  border-radius: 20px;
+}
+
 /* Who uses a connector: a softer card centred under its trigger, rows on
    the neutral grey lift (Design.md: selection is a grey lift, not a colour). */
 .klide-audience-menu {
