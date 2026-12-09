@@ -1977,8 +1977,10 @@ mod tests {
     // in-process Run host (as `pty_daemon` would hand them), git goes to a
     // local checkout. `answer` may take over any request first.
 
+    #[cfg(unix)]
     type Answer = fn(&Request) -> Option<Result<Response, String>>;
 
+    #[cfg(unix)]
     fn on_machine(host: &Arc<daemon::RunHost>, data: &Path, checkout: &Path, answer: Answer) -> crate::machine_connection::Fake {
         let (host, data) = (host.clone(), data.to_path_buf());
         let mut fake = crate::machine_connection::Fake::new(move |request| {
@@ -2010,6 +2012,7 @@ mod tests {
         fake
     }
 
+    #[cfg(unix)]
     struct Swap {
         dir: PathBuf,
         mac: PathBuf,
@@ -2021,6 +2024,7 @@ mod tests {
         id: String,
     }
 
+    #[cfg(unix)]
     impl Swap {
         /// A Mac checkout with one commit, the machine's clone of it, and
         /// empty app data on both sides.
@@ -2061,6 +2065,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl Drop for Swap {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.dir);
