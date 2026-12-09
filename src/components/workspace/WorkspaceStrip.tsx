@@ -72,6 +72,60 @@ function vt(name: string): CSSProperties {
   return { viewTransitionName: name } as CSSProperties;
 }
 
+/** Where the current tab sits, in the strip's scrolled content. */
+function currentTabBox(strip: HTMLElement): { left: number; right: number } | null {
+  const tab = strip.querySelector<HTMLElement>(".klide-ws-current");
+  if (!tab) return null;
+  const s = strip.getBoundingClientRect();
+  const r = tab.getBoundingClientRect();
+  return { left: r.left - s.left + strip.scrollLeft, right: r.right - s.left + strip.scrollLeft };
+}
+
+/**
+ * Switching conversations slides the card's cut-out (`.klide-ws-shape`) from
+ * the old tab to the new one, stretching to its width — the titles stay put.
+ * A Web Animation on the shape's insets alone: no snapshot, so input is never
+ * held, and a quick second switch just starts from wherever it is.
+ */
+function useShapeSlide(stripRef: React.RefObject<HTMLElement | null>, currentId: string | null) {
+  const last = useRef<{ id: string | null; box: { left: number; right: number } | null }>({ id: null, box: null });
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const box = currentTabBox(strip);
+    const prev = last.current;
+    last.current = { id: currentId, box };
+    if (!box || !prev.box || prev.id === currentId || !prev.id) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const shape = strip.querySelector<HTMLElement>(".klide-ws-current .klide-ws-shape");
+    if (!shape?.animate) return;
+    const left = prev.box.left - box.left;
+    const right = box.right - prev.box.right;
+    if (Math.abs(left) < 1 && Math.abs(right) < 1) return;
+    shape.animate(
+      [
+        { left: `${left}px`, right: `${right}px` },
+        { left: "0px", right: "0px" },
+      ],
+      { duration: 320, easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
+    );
+  });
+  // Keep the remembered box true as the strip refits or scrolls between switches.
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const remeasure = () => {
+      if (last.current.id === currentId) last.current.box = currentTabBox(strip);
+    };
+    strip.addEventListener("scroll", remeasure, { passive: true });
+    window.addEventListener("resize", remeasure);
+    return () => {
+      strip.removeEventListener("scroll", remeasure);
+      window.removeEventListener("resize", remeasure);
+    };
+  }, [stripRef, currentId]);
+}
+
 function useStoredConversations(): Conversation[] {
   const [convos, setConvos] = useState<Conversation[]>(() => loadConversations<Conversation>());
   useEffect(() => {
@@ -315,6 +369,7 @@ export function WorkspaceStrip({
       .map((g) => `${g.root}|${g.folded ? 1 : 0}|${g.waiting.length}|${g.visible.map((c) => `${c.id}:${c.title}`).join(",")}`)
       .join("\n"),
   );
+  useShapeSlide(stripRef, primaryId);
 
   return (
     <nav
@@ -459,6 +514,7 @@ export function WorkspaceStrip({
                         <Mark convo={c} />
                       </span>
                       <span className="klide-ws-run-title">{title}</span>
+                      {current && <span className="klide-ws-shape" aria-hidden />}
                       {(label || status.length > 0) && (
                         <span className="visual-sr-only">
                           {[label, ...status].filter(Boolean).map((part) => `, ${part}`).join("")}
