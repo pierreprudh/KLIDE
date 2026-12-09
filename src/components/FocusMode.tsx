@@ -1604,8 +1604,13 @@ export function FocusComposer({
       {((branch && onPingGit) || artifactOutput || whereItRuns) && (
         // The chosen output stands beside the branch tab, not inside it: the
         // tab carries the one git fact, the output is this turn's own. Where
-        // it runs is the last item, as in a started conversation's status row.
+        // it runs takes the opposite corner.
         <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 12, minHeight: 34 }}>
+          {whereItRuns && (
+            <div className="klide-where-it-runs">
+              <InlineMenu label="Where it runs" width={220} menuClassName="klide-where-menu" {...whereItRuns} />
+            </div>
+          )}
           <ArtifactOutputSelection value={artifactOutput} onClear={() => setArtifactOutput(null)} />
           {branch && onPingGit && (
             <div className="klide-focus-context-strip" role="group" aria-label="Task context">
@@ -1617,11 +1622,6 @@ export function FocusComposer({
                 <GitIcon size={13} />
                 {branch}
               </button>
-            </div>
-          )}
-          {whereItRuns && (
-            <div className="klide-where-it-runs">
-              <InlineMenu label="Where it runs" width={220} menuClassName="klide-where-menu" {...whereItRuns} />
             </div>
           )}
         </div>
