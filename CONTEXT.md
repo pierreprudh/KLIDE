@@ -141,7 +141,8 @@ execution and supplies remote changes. Existing tmux Conversations retain their
 terminal attachment. Remote Missions remain unsupported. See
 `docs/REMOTE_MACHINES.md`, setup in `scripts/remote-host/`.
 `agent/daemon_client.rs` is the local daemon client; `agent/remote_machine.rs`
-owns native SSH Conversation placement and replay.
+owns native SSH Conversation moves and replay; `agent/placement.rs` alone
+answers where a Conversation runs (the UI only caches it).
 Remote GitHub project access uses a repository-specific SSH deploy key. The
 personal GitHub account used to register it stays on this Mac. Commit author
 name/email and Git access configuration are written to the remote checkout's

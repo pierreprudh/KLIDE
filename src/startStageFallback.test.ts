@@ -5,7 +5,7 @@ import type { ToastOptions } from "./toast";
 const pushToast = vi.fn<(message: string, opts?: ToastOptions) => number>(() => 1);
 vi.mock("./toast", () => ({ pushToast: (message: string, opts?: ToastOptions) => pushToast(message, opts) }));
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn(async () => ({ runId: "started" })),
+  invoke: vi.fn(async (command: string) => command === "agent_conversation_placements" ? {} : { runId: "started" }),
   Channel: class { onmessage?: (event: unknown) => void },
 }));
 
@@ -86,7 +86,8 @@ describe("a conversation that already started on a machine", () => {
 
   it("never moves to This Mac when the machine stops answering", async () => {
     const { machines, fallback } = await fresh();
-    machines.setConversationMachine("started", BOX.id);
+    // Its first start never reached the machine, so Rust hasn't placed it yet.
+    machines.requestConversationMachine("started", BOX.id);
     // The stage falls back for the next new conversation…
     fallback.unreachable(BOX);
     expect(machines.startStageMachine()).toBeNull();
@@ -95,6 +96,6 @@ describe("a conversation that already started on a machine", () => {
     const { invoke } = await import("@tauri-apps/api/core");
     const { startAgentRun } = await import("./agent/client");
     await startAgentRun({ runId: "started", workspaceRoot: ROOT, mode: "goal", provider: "claude-code", model: "default", text: "next", attachments: [] }, () => {});
-    expect(invoke).toHaveBeenLastCalledWith("agent_start_run", expect.objectContaining({ machineId: BOX.id }));
+    expect(invoke).toHaveBeenCalledWith("agent_start_run", expect.objectContaining({ machineId: BOX.id }));
   });
 });

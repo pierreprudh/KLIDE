@@ -1,36 +1,18 @@
 //! Native conversations whose sole writer lives on an SSH machine. The Mac
 //! stores placement, never an authoritative copy of the remote transcript.
 use super::*;
+use super::placement;
 use crate::pty_wire::{ChatControl, Event, Request, Response};
 use std::io::BufRead;
 use std::sync::OnceLock;
 
 pub(crate) const HOST_DATA: &str = "~/.klide/run-host";
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Binding {
-    pub machine_id: String,
-    pub ssh_host: String,
-    pub checkout: String,
-    #[serde(default)]
-    pub inference: Option<crate::machine_inference::RemoteInference>,
-    #[serde(default)]
-    pub os: crate::remote_platform::HostOs,
-}
-
-fn binding_path(base: &Path, id: &str) -> Result<PathBuf, String> {
-    validate_run_id(id)?;
-    Ok(base.join("remote-runs").join(format!("{id}.json")))
-}
+// Placement (this Mac or which Machine) is owned by `placement.rs`.
+pub(crate) use super::placement::Binding;
 
 pub(crate) fn binding(base: &Path, id: &str) -> Result<Option<Binding>, String> {
-    match std::fs::read(binding_path(base, id)?) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|e| format!("Remote Run placement cannot be read: {e}")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
+    placement::get(base, id)
 }
 
 fn transport(binding: &Binding) -> crate::pty_transport::Ssh<'_> {
@@ -184,9 +166,7 @@ pub(super) async fn start(
         validate_run_id(&id)?;
         validate_request(&request)?;
         if cancel.is_cancelled() { return Err("Cancelled before remote setup".into()); }
-        let lock_dir = base.join("remote-runs");
-        std::fs::create_dir_all(&lock_dir).map_err(|e| e.to_string())?;
-        let _lock = crate::process_lock::exclusive(&lock_dir.join(format!("{id}.lock")))?;
+        let _lock = placement::lock(&base, &id)?;
         let binding = match binding(&base, &id)? {
             Some(binding) => {
                 if machine_id.as_deref().is_some_and(|m| m != binding.machine_id) { return Err("This conversation already belongs to another machine".into()); }
@@ -201,7 +181,7 @@ pub(super) async fn start(
                 let binding = Binding { os: crate::machine_install::detect_target(&machine.ssh_host)?.os, machine_id: machine.id.clone(), ssh_host: machine.ssh_host.clone(), checkout: machine.remote_checkout(root), inference: None };
                 // Persist before sending: a dropped start response must never
                 // allow a later retry to silently create a local writer.
-                crate::durable::write_atomic_private(&binding_path(&base, &id)?, &serde_json::to_vec(&binding).map_err(|e| e.to_string())?)?;
+                placement::place(&base, &id, &binding)?;
                 binding
             }
         };
@@ -1121,9 +1101,7 @@ pub async fn agent_move_conversation(
         .await?
     };
     crate::blocking::run(move || {
-        let lock_dir = base.join("remote-runs");
-        std::fs::create_dir_all(&lock_dir).map_err(|e| e.to_string())?;
-        let _lock = crate::process_lock::exclusive(&lock_dir.join(format!("{run_id}.lock")))?;
+        let _lock = placement::lock(&base, &run_id)?;
         if binding(&base, &run_id)?.is_some() {
             return Err("This conversation already runs on a machine".into());
         }
@@ -1142,7 +1120,7 @@ pub async fn agent_move_conversation(
         settle_pending_release(&base, &run_id, &machine.id)?;
 
         let root = PathBuf::from(&workspace_root);
-        let (start, head) = snapshot_commit(&root, &lock_dir.join(format!("{run_id}.index")))?;
+        let (start, head) = snapshot_commit(&root, &base.join("remote-runs").join(format!("{run_id}.index")))?;
         let url = checkout_url(&binding.ssh_host, &binding.checkout)?;
         let refspec = format!("+{start}:refs/klide/moves/{run_id}");
         let pushed = crate::git::cmd::git_action(&root, &["push", "--no-verify", "--quiet", &url, &refspec])?
@@ -1201,7 +1179,7 @@ pub async fn agent_move_conversation(
         }
         // Published only now: a move that failed partway leaves the
         // conversation on this Mac, where it was.
-        crate::durable::write_atomic_private(&binding_path(&base, &run_id)?, &serde_json::to_vec(&binding).map_err(|e| e.to_string())?)?;
+        placement::place(&base, &run_id, &binding)?;
         if let Ok(mut cache) = cache().lock() {
             cache.remove(&run_id);
         }
@@ -1333,30 +1311,17 @@ pub struct BroughtBack {
     pub reason: Option<String>,
 }
 
-/// A conversation this Mac took back whose machine hasn't archived its copy
-/// yet: `remote-runs/<id>.release.json`, holding that machine's binding.
-fn pending_release_path(base: &Path, id: &str) -> Result<PathBuf, String> {
-    validate_run_id(id)?;
-    Ok(base.join("remote-runs").join(format!("{id}.release.json")))
-}
-
 /// Finish a release an earlier bring-back couldn't, before the conversation
 /// goes back to that machine.
 fn settle_pending_release(base: &Path, id: &str, machine_id: &str) -> Result<(), String> {
-    let path = pending_release_path(base, id)?;
-    let Ok(bytes) = std::fs::read(&path) else { return Ok(()) };
-    let earlier: Binding = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    if earlier.machine_id != machine_id {
-        return Ok(());
-    }
+    let Some(earlier) = placement::pending_release(base, id, machine_id)? else { return Ok(()) };
     match query(&earlier, &Request::RemoteRelease { run_id: id.to_string() }) {
         Ok(_) => {}
         // Already archived (or never arrived): nothing left to let go of.
         Err(error) if error.contains("isn't on this machine") => {}
         Err(error) => return Err(format!("The machine still holds an earlier copy of this conversation: {error}")),
     }
-    let _ = std::fs::remove_file(path);
-    Ok(())
+    placement::released(base, id)
 }
 
 /// Rewrite the machine's worktree paths, as given and as resolved, to the Mac's root.
@@ -1413,9 +1378,7 @@ pub async fn agent_bring_back_conversation(app: tauri::AppHandle, run_id: String
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let runs = app_runs_dir(&app)?;
     crate::blocking::run(move || {
-        let lock_dir = base.join("remote-runs");
-        std::fs::create_dir_all(&lock_dir).map_err(|e| e.to_string())?;
-        let _lock = crate::process_lock::exclusive(&lock_dir.join(format!("{run_id}.lock")))?;
+        let _lock = placement::lock(&base, &run_id)?;
         let binding = binding(&base, &run_id)?.ok_or("This conversation already runs on this Mac")?;
         let label = crate::machines::get(&binding.machine_id).map(|m| m.label().to_string()).unwrap_or_else(|| binding.ssh_host.clone());
         if matches!(query(&binding, &Request::ChatStatus { run_id: run_id.clone() })?, Response::ChatStatus { status: Some(_), .. }) {
@@ -1495,9 +1458,7 @@ pub async fn agent_bring_back_conversation(app: tauri::AppHandle, run_id: String
             }
         }
         // The machine still has to let go; remembered until it has.
-        let pending = pending_release_path(&base, &run_id)?;
-        crate::durable::write_atomic_private(&pending, &serde_json::to_vec(&binding).map_err(|e| e.to_string())?)?;
-        std::fs::remove_file(binding_path(&base, &run_id)?).map_err(|e| e.to_string())?;
+        placement::bring_back(&base, &run_id, &binding)?;
         if let Ok(mut cache) = cache().lock() {
             cache.remove(&run_id);
         }
@@ -1505,7 +1466,7 @@ pub async fn agent_bring_back_conversation(app: tauri::AppHandle, run_id: String
         // 3. The machine lets go (archived there, never deleted). A failure
         // only delays it: the next move to that machine sends it first.
         if query(&binding, &Request::RemoteRelease { run_id: run_id.clone() }).is_ok() {
-            let _ = std::fs::remove_file(&pending);
+            placement::released(&base, &run_id)?;
         }
 
         // 4. The files, when nothing here can be lost.
@@ -1849,27 +1810,6 @@ mod tests {
         std::fs::write(transcript_path(&runs, "convo"), "existing transcript").unwrap();
         assert!(ensure_no_local_history(&runs, "convo").is_err());
         std::fs::remove_dir_all(runs).unwrap();
-    }
-
-    #[test]
-    fn placement_survives_restart_and_corruption_is_not_a_local_fallback() {
-        let base = directory("binding");
-        let path = binding_path(&base, "convo").unwrap();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let placed = Binding {
-            os: crate::remote_platform::HostOs::Linux,
-            machine_id: "box".into(),
-            ssh_host: "my-box".into(),
-            checkout: "~/code/project".into(),
-            inference: None,
-        };
-        crate::durable::write_atomic_private(&path, &serde_json::to_vec(&placed).unwrap()).unwrap();
-        assert_eq!(binding(&base, "convo").unwrap().unwrap().ssh_host, "my-box");
-        std::fs::write(path, "bad json").unwrap();
-        assert!(binding(&base, "convo").is_err());
-        assert!(binding(&base, "../convo").is_err());
-        assert!(binding(&base, "absent").unwrap().is_none());
-        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
