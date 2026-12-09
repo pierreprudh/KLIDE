@@ -38,9 +38,10 @@ describe("strip keyboard", () => {
 
 describe("what a screen reader hears", () => {
   it("names where a conversation is and what it waits on", () => {
-    expect(runStatus({ current: true, split: false, needsYou: true, running: true })).toEqual(["open", "needs you"]);
-    expect(runStatus({ current: false, split: true, needsYou: false, running: true })).toEqual(["open beside", "working"]);
-    expect(runStatus({ current: false, split: false, needsYou: false, running: false })).toEqual([]);
+    expect(runStatus({ current: true, split: false, status: "needs-you" })).toEqual(["open", "needs you"]);
+    expect(runStatus({ current: false, split: true, status: "running" })).toEqual(["open beside", "running"]);
+    expect(runStatus({ current: false, split: false, status: "finished-unseen" })).toEqual(["finished"]);
+    expect(runStatus({ current: false, split: false, status: "idle" })).toEqual([]);
   });
 
   it("counts waiting conversations in words", () => {

@@ -131,6 +131,7 @@ import { listWorkspaceFiles } from "./ai/workspaceFiles";
 import { FocusGitIsland } from "./FocusGitIsland";
 import { isRemoteProvider, REMOTE_AGENTS } from "../ipc/machines";
 import { InlineMenu, type MenuOption } from "./InlineMenu";
+import { conversationTitle } from "../conversationView";
 
 type Props = {
   workspaceRoot: string | null;
@@ -1952,7 +1953,7 @@ function FocusHome({
               {recent.map((c, index) => (
                 <HomeCard
                   key={c.id}
-                  title={c.title || "Untitled conversation"}
+                  title={conversationTitle(c)}
                   sub={relativeTime(c.updatedAt)}
                   kind="resume"
                   model={c.model}

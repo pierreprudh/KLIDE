@@ -170,6 +170,7 @@ import {
 } from "./projectPaths";
 import { promoteWorkedFolder, rememberOpenedFolder } from "./recentFolders";
 import { klideBotNotifyOpened } from "./ipc/klideBot";
+import { conversationTitle } from "./conversationView";
 import "./styles/tokens.css";
 
 const MissionControl = lazy(() => import("./components/MissionControl").then((m) => ({ default: m.MissionControl })));
@@ -652,7 +653,7 @@ function App() {
           // A session pointing at a pruned conversation is not something to
           // show — the panel is showing an empty chat, and so should the rail.
           if (!convo) return [];
-          return [{ panelId, convoId, title: convo.title || "Untitled" }];
+          return [{ panelId, convoId, title: conversationTitle(convo) }];
         }),
       );
     };
@@ -3875,7 +3876,7 @@ function App() {
                   // Focus swaps its canvas for a plain apology rather than
                   // silently reopening whatever was up.
                   setFocusSelectedConvoId(convo.id);
-                  setFocusConvoError({ title: convo.title || "Untitled conversation" });
+                  setFocusConvoError({ title: conversationTitle(convo) });
                   return;
                 }
                 setWorkbenchPickedConvoId((current) => (current === convo.id ? null : current));
@@ -4040,7 +4041,7 @@ function App() {
                   conversationOpenError={focusConvoError}
                   onConversationUnavailable={(convo) => {
                     setFocusSelectedConvoId(convo.id);
-                    setFocusConvoError({ title: convo.title || "Untitled conversation" });
+                    setFocusConvoError({ title: conversationTitle(convo) });
                   }}
                   onClearConversationNavigation={clearFocusConvoNavigation}
                   onNewChat={() => startFocusTask()}

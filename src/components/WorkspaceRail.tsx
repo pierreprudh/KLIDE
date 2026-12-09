@@ -72,18 +72,15 @@ import {
   type ConversationChangedDetail,
 } from "./ai/storedConversations";
 import { deleteKlideConvo, renameKlideConvo } from "../klideConvos";
-import { useConversationMachine } from "../conversationMachines";
 import { InlineNameInput } from "./InlineNameInput";
-import { relativeTime, isSubsequence } from "./ai/utils";
+import { isSubsequence } from "./ai/utils";
 import type { Conversation } from "./ai/types";
 import type { ProviderId } from "../agent/types";
 import { providerName } from "../agent/providers";
 import { DotGridLoader, KlideMark, ProviderLogo } from "./ai/icons";
-import { conversationMark, makerMark, modelIdentity, type ConversationMark } from "../modelIdentity";
 import { setConversationDrag } from "../conversationDrag";
-import { useIsConversationRunning } from "../runningConversations";
-import { useHasLiveWorker } from "../workerStatus";
-import { needsYouSummary, useFinishedUnseen, useNeedsYou, useNeedsYouIds } from "../runAttention";
+import { needsYouSummary, useNeedsYouIds } from "../runAttention";
+import { conversationStatusWord, conversationViewMark, useConversationView } from "../conversationView";
 import { orderProviderHistory } from "../focusHistory";
 import { canonicalWorkspaceRoot, linkedProjectForPath } from "../projectPaths";
 import { errMessage } from "../errors";
@@ -610,16 +607,8 @@ function FolderCard({
    while you were away is an accent point where the age goes. A row waiting on
    you is bold and takes a second line saying what it waits on. */
 
-export function railConversationMark(
-  convo: Pick<Conversation, "model" | "provider">,
-  markBy: "agent" | "model" = "agent",
-  size = 15,
-): ConversationMark | null {
-  const maker = markBy === "model" ? makerMark(convo.model, convo.provider, size) : null;
-  if (!maker) return conversationMark(convo.model, convo.provider, size);
-  const name = modelIdentity(convo.model)?.name ?? convo.model ?? undefined;
-  return { node: maker, label: name && name !== "default" ? name : "Default model" };
-}
+/** The rail's name for the one conversation mark rule (src/conversationView.ts). */
+export const railConversationMark = conversationViewMark;
 
 function ConvoRow({
   convo,
@@ -668,15 +657,15 @@ function ConvoRow({
   // What ran this thread: the CLI if a delegate ran it, else the model's
   // maker, else the provider that hosted it — its first run's, always.
   const mark = railConversationMark(convo, markBy);
-  // A background worker it dispatched counts: the conversation is still
-  // getting work done, and may be waiting on you (src/workerStatus.ts).
-  const hasLiveWorker = useHasLiveWorker(convo.id);
-  const machineId = useConversationMachine(convo.id);
+  // Title, Machine and status come from the one conversation view
+  // (src/conversationView.ts): needs you > running (a live background worker
+  // counts) > finished unseen > idle.
+  const view = useConversationView(convo);
+  const { machineId } = view;
   const [entranceDelay] = useState(revealDelay);
-  const running = useIsConversationRunning(convo.id) || hasLiveWorker;
-  // Waiting on you outranks working: it is the one row state you act on.
-  const needsYou = useNeedsYou(convo.id);
-  const finishedUnseen = useFinishedUnseen(convo.id) && !running && !needsYou;
+  const needsYou = view.status === "needs-you";
+  const running = view.status === "running";
+  const finishedUnseen = view.status === "finished-unseen";
   // A name giving way to another — the CLI naming the session a few seconds
   // into the first turn, or a rename — cross-fades at reading speed. The
   // first render is not a change, and an outgoing layer that finished is
@@ -704,8 +693,9 @@ function ConvoRow({
     menuItems.push({ type: "item", label: "Delete", danger: true, onSelect: onDelete });
   }
   const hasMenu = menuItems.length > 0 && !running && !renaming;
-  const displayTitle = convo.title || "Untitled";
+  const displayTitle = view.title;
   const asked = needsYou ? needsYouSummary(convo.id) : undefined;
+  const statusWord = conversationStatusWord(view.status);
   // The folder first: in a narrow rail the end of the line is what gets cut.
   const detail = needsYou
     ? [where, asked ?? "Waiting for you"].filter(Boolean).join(" — ")
@@ -787,22 +777,13 @@ function ConvoRow({
           /* One line, most urgent fact first — what the lead says in a glyph,
              said in words for a screen reader and a hovering pointer. */
           title={
-            needsYou
-              ? `${displayTitle} — needs you`
-              : finishedUnseen
-              ? `${displayTitle} — finished`
-              : running
-              ? `${displayTitle} — running`
+            statusWord
+              ? `${displayTitle} — ${statusWord}`
               : open && !selected
                 ? `${displayTitle} — open in a panel`
                 : displayTitle
           }
-          aria-label={
-            needsYou ? `${displayTitle}, needs you`
-            : finishedUnseen ? `${displayTitle}, finished`
-            : running ? `${displayTitle}, running`
-            : undefined
-          }
+          aria-label={statusWord ? `${displayTitle}, ${statusWord}` : undefined}
           aria-current={selected ? "page" : undefined}
         >
           {machine}
@@ -844,7 +825,7 @@ function ConvoRow({
                   <PinIcon size={11} />
                 </span>
               ) : (
-                <span className="klide-focus-convo-time">{relativeTime(convo.updatedAt)}</span>
+                <span className="klide-focus-convo-time">{view.age}</span>
               )}
             </span>
             {detail ? <span className="klide-rail-convo-detail">{detail}</span> : null}
