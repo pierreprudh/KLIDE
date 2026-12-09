@@ -882,6 +882,11 @@ pub enum AgentEvent {
     PermissionRequested {
         run_id: String,
         request: PermissionRequest,
+        /// The full-auto rung answered this before it went up; the
+        /// `PermissionResolved` follows at once. Absent (false) on a card that
+        /// waits for a person, which is the only kind that asks for attention.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        auto_answered: bool,
         ts: i64,
     },
     PermissionResolved {
