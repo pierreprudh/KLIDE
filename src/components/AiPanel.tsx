@@ -1053,7 +1053,7 @@ export function AiPanel({
       if (m.role === "user" && m.queueState === "queued") continue;
       if (m.role !== "assistant" || !m.answerEnded) return null;
       const watch = delegateGithubWatches(msgs, workspaceRoot, true).find((w) => w.running);
-      if (watch) return { on: watch.target.kind === "pr" ? `the PR #${watch.target.id} checks` : `run #${watch.target.id}` };
+      if (watch) return { on: watch.target.kind === "pr" ? `the PR #${watch.target.id} watch` : `the run #${watch.target.id} watch` };
       const shell = turnSubagentRows.find((row) => row.status === "running" && row.kind === "shell");
       return { on: shell?.task ? `“${shell.task}”` : "the background work" };
     }
