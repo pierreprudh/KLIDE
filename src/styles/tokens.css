@@ -11192,6 +11192,28 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   color: var(--fg-dim);
 }
 
+/* An added card's "who uses it" stands where the blurb was, at the blurb's
+   height, so a row of cards still ends level. */
+.klide-connector-card-audience {
+  align-self: stretch;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: calc(2 * 1.4 * 12px);
+  margin-top: 3px;
+}
+
+.klide-connector-card-audience select {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 26px 0 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  color: var(--fg-dim);
+  cursor: pointer;
+}
+
 /* Added and switched off: the card recedes, as a disabled ledger row does. */
 .klide-connector-card[data-off="true"] :is(.klide-connector-tile, .klide-connector-card-title) {
   opacity: 0.55;

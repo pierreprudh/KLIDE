@@ -319,7 +319,7 @@ pub(super) async fn control(
                 // Start holds this lease through the remote reply. A Stop
                 // racing dispatch cancels setup first, then waits until an
                 // admitted remote owner can receive the Stop reliably.
-                let _lease = crate::process_lock::exclusive(&base.join("remote-runs").join(format!("{id}.lock")))?;
+                let _lease = super::placement::lock(&base, &id)?;
                 match remote_machine::control(&binding, &id, control) {
                     Err(error) if cancelled_setup && error.starts_with("No known run with id") => Ok(true),
                     result => result,

@@ -71,7 +71,7 @@ Klide/
 │   ├── focusHistory.ts          Rail order memory — agent groups hold their place while rows follow recency
 │   ├── railSelection.ts         Which rail row is 'you are here' — the click wins until the panel binding knows it
 │   ├── pinnedConversations.ts   Rail pins — a persisted id list, pinned rows lead their provider group
-│   ├── conversationMachines.ts  Where a conversation runs — this Mac or a Remote machine id, fixed at the first message; plus the start stage's choice
+│   ├── conversationMachines.ts  Cache of where a conversation runs (Rust owns it: agent/placement.rs) plus legacy tmux entries; plus the start stage's choice
 │   ├── railDestinations.tsx     Foot-of-rail destinations shared by both rails
 │   ├── modelIdentity.tsx        Model → display name + logo (modelBrand.tsx: maker mark + link)
 │   ├── favModels.ts             Shared starred-model list
@@ -347,6 +347,7 @@ Klide/
     │       ├── compaction.rs      Summary compaction — the cut, the notes, what a marker keeps (`effective_events`)
 │       ├── retained.rs        Retained tool outputs — a huge result becomes addressable, not inlined
     │       ├── tool_handlers.rs   Per-capability call ceremony — permission gates, pauses, checkpoints
+    │       ├── checkpoints.rs     Rollback snapshots for applied edits — format, atomic save (a failed save is reported in the tool result), list, revert, accept, and their commands
     │       ├── connector_tools.rs `connector_tools` / `connector_call` — the enabled connectors as two Tools, gated by the target tool's read-only hint
     │       ├── delivery.rs        Everything the operator didn't type (peer mail, observer completions) — one nonce-fenced renderer
     │       ├── conversation_search.rs Workspace-scoped search over prior Harness transcripts

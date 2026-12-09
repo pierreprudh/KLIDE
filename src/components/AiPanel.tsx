@@ -30,7 +30,7 @@ import { useConversationReveal } from "./ai/useConversationReveal";
 import { wakeTurnMode } from "./ai/wake";
 import { ArtifactOutputRows, ArtifactOutputSelection } from "./ai/ArtifactOutputPicker";
 import { NativePermissionSelector } from "./ai/NativePermissionSelector";
-import { nativePermissionMode, nativePermissionModes } from "../agent/nativePermissions";
+import { nativePermissionMode } from "../agent/nativePermissions";
 import { artifactPrompt, type ArtifactOutput } from "./ai/artifactOutput";
 import {
   Fragment,
@@ -207,7 +207,8 @@ import { SkillTokenLede } from "./ai/SkillTokenLede";
 import { draftSpans, joinSkillToken, skillTokenCaret, skillTokenOf, splitSkillToken } from "./ai/skillToken";
 import { ComposerHighlight } from "./ai/ComposerHighlight";
 import { skillLedes, useSkillAppearances } from "../skillAppearance";
-import { EXPLAIN_PREFIX, GOAL_PREFIX, MISSION_PREFIX, SLASH_DESC, SLASH_PROMPTS, currentModeText as modeText, goalDirectiveOf, missionDirectiveOf, filterSlashCommands, replaceSlashWord, skillSlashCommands, slashKeyAction, slashQueryAt, stepSlashIndex, type SlashCommand, type SlashQuery } from "./ai/slashCommands";
+import { EXPLAIN_PREFIX, GOAL_PREFIX, MISSION_PREFIX, SLASH_PROMPTS, replaceSlashWord, slashKeyAction, slashQueryAt, stepSlashIndex, type SlashQuery } from "./ai/slashCommands";
+import { admitDraft, asksForWorkspaceInspection, builtinSlashCommands, composeSlashMenu, loadAgentMode, modePeekText, saveAgentMode, turnModeFor, workModeFor } from "./ai/composerCommands";
 import { navigatePromptHistory, promptHistoryEntries } from "./ai/promptHistory";
 import { summarizeAndHandoff, generateMemoryLessons, detectAndGenerateSkill } from "./ai/summarize";
 import { listMemory } from "../memory";
@@ -246,7 +247,7 @@ import {
 } from "./ai/utils";
 
 import type { Msg, QueuedTurn, Conversation } from "./ai/types";
-import { MODE_CHOICES, effectiveMode as effectiveModeFor, goalPolicyOf, initialMode as initialAgentMode, nextGoalPolicy } from "./ai/autonomyLadder";
+import { MODE_CHOICES, effectiveMode as effectiveModeFor, goalPolicyOf, nextGoalPolicy } from "./ai/autonomyLadder";
 import {
   canCompactConversation,
   computeContextBudget,
@@ -265,7 +266,7 @@ import {
 import { Z } from "../zLayers";
 import { notify } from "../toast";
 import { delegateSessionId, stopDelegatePty, writeDelegatePty } from "../ipc/delegatePty";
-import { conversationMachine, conversationMachineIsNative, setConversationMachine, subscribeConversationMachines } from "../conversationMachines";
+import { cancelConversationMachineRequest, conversationMachine, conversationMachineIsNative, refreshConversationMachines, requestConversationMachine, requestedConversationMachine, subscribeConversationMachines } from "../conversationMachines";
 import { THIS_MAC, isRemoteProvider } from "../ipc/machines";
 import { openSettingsSection } from "../settingsNavigation";
 import { initialsOf, useUserInfo } from "../hooks/useUserInfo";
@@ -369,18 +370,6 @@ const AskerMark = memo(function AskerMark({
     </div>
   );
 });
-
-function asksForWorkspaceInspection(text: string): boolean {
-  const normalized = text.toLowerCase();
-  const mentionsWorkspace =
-    /\b(current|this|project|workspace|repo|repository|root)\b/.test(normalized) ||
-    /\b(folder|folders|directory|directories|dir|files|tree)\b/.test(normalized) ||
-    /(^|\s)\.(\s|$)/.test(normalized);
-  const asksToInspect =
-    /\b(what|which|show|list|ls|read|open|inspect|look|scan|contents?)\b/.test(normalized) ||
-    /\b(folder|folders|directory|directories|files)\b/.test(normalized);
-  return mentionsWorkspace && asksToInspect;
-}
 
 type AiHarnessSettings = {
   chatPrompt?: string;
@@ -1285,7 +1274,7 @@ export function AiPanel({
     return () => window.removeEventListener(LOCAL_MODEL_CHANGED_EVENT, refresh);
   }, []);
   const [agentMode, setAgentMode] = useState<AgentMode>(
-    () => initialAgentMode(localStorage.getItem("klide.agentMode"))
+    loadAgentMode
   );
   const agentModeRef = useRef(agentMode);
   const [modelSupportsTools, setModelSupportsTools] = useState(true);
@@ -1436,7 +1425,7 @@ export function AiPanel({
       const order: AgentMode[] = modelSupportsTools || providerDelegatesWork ? ["plan", "goal"] : ["plan"];
       const next = order[(order.indexOf(m) + 1) % order.length] ?? "goal";
       agentModeRef.current = next;
-      localStorage.setItem("klide.agentMode", next);
+      saveAgentMode(next);
       return next;
     });
   };
@@ -1445,7 +1434,7 @@ export function AiPanel({
     setNextSendMode(null);
     agentModeRef.current = mode;
     setAgentMode(mode);
-    localStorage.setItem("klide.agentMode", mode);
+    saveAgentMode(mode);
     if (closeMenu) closeModeMenu();
   }
   useEffect(() => { agentModeRef.current = agentMode; }, [agentMode]);
@@ -1478,6 +1467,8 @@ export function AiPanel({
   // on a Remote machine uses the native Run host stream in every surface.
   const [, setMachineTick] = useState(0);
   useEffect(() => subscribeConversationMachines(() => setMachineTick((t) => t + 1)), []);
+  // Rust owns where it runs; opening a conversation re-reads it.
+  useEffect(() => { if (currentId) void refreshConversationMachines(); }, [currentId]);
   const remoteMachine = isRemoteProvider(provider) ? conversationMachine(currentId) : null;
   const nativeRemoteMachine = remoteMachine && conversationMachineIsNative(currentId) ? remoteMachine : null;
   const delegateSession = providerDelegatesWork && (remoteMachine ? !nativeRemoteMachine : variant !== "focus");
@@ -1496,10 +1487,18 @@ export function AiPanel({
       // The move's wire and toasts load with the menu, off first paint.
       const { runConversationMove, runConversationBringBack } = await import("./ai/MoveToMachine");
       if (machineId === THIS_MAC) {
-        const away = conversationMachine(id);
-        if (away && await runConversationBringBack(id, away, workspaceRoot)) setConversationMachine(id, null);
-      } else if (await runConversationMove(id, machineId, workspaceRoot)) setConversationMachine(id, machineId);
+        // A first message Rust never placed has nothing to bring back.
+        await refreshConversationMachines();
+        if (requestedConversationMachine(id)) cancelConversationMachineRequest(id);
+        else {
+          const away = conversationMachine(id);
+          if (away) await runConversationBringBack(id, away, workspaceRoot);
+        }
+      } else await runConversationMove(id, machineId, workspaceRoot);
     } finally {
+      // Rust owns placement: the cache follows it whatever the reply said, so
+      // a lost reply can't leave Move offered for a conversation already moved.
+      await refreshConversationMachines();
       setMoving(false);
       setPendingMove((current) => (current?.id === id ? null : current));
     }
@@ -1886,16 +1885,13 @@ export function AiPanel({
   // bar's standing note are the state, and a transient line above the
   // composer proved to be chrome nobody needed.
   function currentModeText(): string {
-    if (isDelegateId(provider)) {
-      if (delegateSession) return `${providerName(provider)} uses its native terminal permission controls.`;
-      const choices = nativePermissionModes(provider);
-      const choice = choices.find(item => item.id === (selectedNativePermission ?? "")) ?? choices[0];
-      return `${providerName(provider)} permissions: ${choice.label}. ${choice.description}`;
-    }
-    return modeText({ effectiveMode, requireDiffReview, autoApproveCommands });
+    return modePeekText({
+      provider, providerLabel: providerName(provider), liveTerminal: !!delegateSession,
+      nativePermission: selectedNativePermission, effectiveMode, requireDiffReview, autoApproveCommands,
+    });
   }
   // /auto-mode and /review-mode imply Work mode (edits only happen there).
-  const goalOrPlan = () => (modelSupportsTools || providerDelegatesWork ? "goal" : "plan") as AgentMode;
+  const goalOrPlan = () => workModeFor({ modelSupportsTools, delegatesWork: providerDelegatesWork });
   // A command that stays in the draft (`/goal`, a Skill) lands where it was
   // typed, with the caret after it — see `replaceSlashWord`.
   const insertSlashPrefix = (prefix: string) => {
@@ -1911,27 +1907,32 @@ export function AiPanel({
     requestAnimationFrame(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(body, body); } });
   };
 
-  const SLASH_COMMANDS: SlashCommand[] = [
-    ...(!sideQuestionParent ? [{ name: "btw", desc: "Ask on the side without interrupting this agent", run: () => { openSideQuestion(sideQuestionDirective(input) ?? ""); setInput(""); setSlash(null); } }] : []),
-    { name: "plan", desc: SLASH_DESC.plan, run: () => { selectMode("plan"); setInput(""); } },
-    { name: "work", desc: SLASH_DESC.work, run: () => { selectMode(goalOrPlan()); setInput(""); } },
-    { name: "goal", desc: SLASH_DESC.goal, run: () => insertSlashPrefix(GOAL_PREFIX) },
-    ...(uiConversation ? [{ name: "design", desc: "Edit the running UI directly, then send the changes to Kit", run: () => { setInput(""); setSlash(null); openDesign(); } }] : []),
-    { name: "mission", desc: SLASH_DESC.mission, run: () => insertSlashPrefix(MISSION_PREFIX) },
-    { name: "mode", desc: SLASH_DESC.mode, run: () => { setInput(""); setSlash(null); notify(currentModeText()); } },
-    ...(!providerDelegatesWork ? [
-      { name: "auto-mode", desc: SLASH_DESC.autoMode, run: () => { setInput(""); setSlash(null); selectMode(goalOrPlan()); onRequireDiffReviewChange?.(false); onAutoApproveCommandsChange?.(false); } },
-      { name: "review-mode", desc: SLASH_DESC.reviewMode, run: () => { setInput(""); setSlash(null); selectMode(goalOrPlan()); onRequireDiffReviewChange?.(true); onAutoApproveCommandsChange?.(false); } },
-    ] : []),
-    { name: "clear", desc: SLASH_DESC.clear, run: () => {
+  // The built-in `/` list is decided by `builtinSlashCommands` from what this
+  // surface can do; the closures below are only what each command does here.
+  const SLASH_COMMANDS = builtinSlashCommands({
+    isSideQuestion: !!sideQuestionParent,
+    hasConversation: true,
+    delegatesWork: providerDelegatesWork,
+    uiConversation,
+  }, {
+    btw: () => { openSideQuestion(sideQuestionDirective(input) ?? ""); setInput(""); setSlash(null); },
+    plan: () => { selectMode("plan"); setInput(""); },
+    work: () => { selectMode(goalOrPlan()); setInput(""); },
+    goal: () => insertSlashPrefix(GOAL_PREFIX),
+    design: () => { setInput(""); setSlash(null); openDesign(); },
+    mission: () => insertSlashPrefix(MISSION_PREFIX),
+    mode: () => { setInput(""); setSlash(null); notify(currentModeText()); },
+    autoMode: () => { setInput(""); setSlash(null); selectMode(goalOrPlan()); onRequireDiffReviewChange?.(false); onAutoApproveCommandsChange?.(false); },
+    reviewMode: () => { setInput(""); setSlash(null); selectMode(goalOrPlan()); onRequireDiffReviewChange?.(true); onAutoApproveCommandsChange?.(false); },
+    clear: () => {
       // One launching screen per surface: where the host owns it (Focus's
       // start stage), leave to it — the same door as "New task". The next
       // submit starts the fresh conversation; the Run, if any, keeps going
       // in Rust and the unmount lets go of it like any other exit.
       if (onNewChat) { setInput(""); setSlash(null); onNewChat(); return; }
       newConversation();
-    } },
-    { name: "compact", desc: SLASH_DESC.compact, run: () => {
+    },
+    compact: () => {
       setInput(""); setSlash(null);
       if (!canCompact) {
         const why = providerDelegatesWork
@@ -1945,9 +1946,9 @@ export function AiPanel({
         return;
       }
       void compactConversation();
-    } },
-    { name: "handoff", desc: SLASH_DESC.handoff, run: () => saveHandoffToProjectMemory() },
-    { name: "start", desc: SLASH_DESC.start, run: async () => {
+    },
+    handoff: () => saveHandoffToProjectMemory(),
+    start: async () => {
       setInput(""); setSlash(null);
       if (!isLocalProvider) {
         const note: Msg = { role: "system", content: `${providerName(provider)} runs in the cloud — there's no local server to start.` };
@@ -1961,41 +1962,37 @@ export function AiPanel({
       // failure the `serverError` banner surfaces the reason — so no extra
       // mode-flash is needed here (that's reserved for /auto-mode etc.).
       await ensureLocalServerReady();
-    } },
-    { name: "explain", desc: SLASH_DESC.explain, run: () => {
+    },
+    explain: () => {
       setInput(`${EXPLAIN_PREFIX}@`);
       setNextSendMode("plan");
       setMention(mentionQueryAt(`${EXPLAIN_PREFIX}@`)); setMentionIdx(0);
       void ensureFileList();
       requestAnimationFrame(() => taRef.current?.focus());
-    }},
-    { name: "init", desc: SLASH_DESC.init, run: () => void send({ ...SLASH_PROMPTS.init }) },
-    { name: "interview", desc: SLASH_DESC.interview, run: () => {
+    },
+    init: () => void send({ ...SLASH_PROMPTS.init }),
+    interview: () => {
       // /interview starts a structured code interview in Plan mode (read-only)
       // so the agent can't edit while it reads. The mode rides on the prompt,
       // not on the picker — see SLASH_PROMPTS.
       if (!modelSupportsTools && !providerDelegatesWork) selectMode("plan");
       void send({ ...SLASH_PROMPTS.interview });
-    } },
-  ];
-  // The enabled Skills follow the built-ins. Accepting one leaves its command
-  // where it was typed, with the cursor after it — at the head of the draft
-  // that is a lede, mid-sentence it is the command as text, which is what the
-  // model is sent either way.
-  const SKILL_COMMANDS = skillSlashCommands(skills, SLASH_COMMANDS, insertSlashPrefix);
-  SLASH_COMMANDS.push(...SKILL_COMMANDS);
-  // A Claude Code conversation also offers the CLI's own commands, head only:
-  // the CLI reads one only when it opens the message.
-  const HEAD_COMMANDS = withCliCommands(SLASH_COMMANDS, cliCommandNames, providerName(provider), (prefix) => {
-    setInput(prefix);
-    setSlash(null);
-    requestAnimationFrame(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(prefix.length, prefix.length); } });
+    },
   });
-  // Mid-sentence, only the Skills are on offer. A built-in owns the whole
-  // draft (`/clear` empties it, `/plan` flips a mode and clears), so listing
-  // one under a half-written sentence would offer to delete the sentence.
-  const slashVocabulary = slash === null ? [] : slash.head ? HEAD_COMMANDS : SKILL_COMMANDS;
-  const slashMatches = slash !== null ? filterSlashCommands(slashVocabulary, slash.query) : [];
+  // Skills follow the built-ins; a Claude Code conversation also offers the
+  // CLI's own commands, head only (the CLI reads one only when it opens the
+  // message). Which rows show where is `composeSlashMenu`'s rule.
+  const slashMatches = composeSlashMenu({
+    slash,
+    builtins: SLASH_COMMANDS,
+    skills,
+    insert: insertSlashPrefix,
+    withCli: (commands) => withCliCommands(commands, cliCommandNames, providerName(provider), (prefix) => {
+      setInput(prefix);
+      setSlash(null);
+      requestAnimationFrame(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(prefix.length, prefix.length); } });
+    }),
+  });
 
   function acceptSlash(idx: number) { const cmd = slashMatches[idx]; setSlash(null); if (cmd) cmd.run(); }
 
@@ -2958,12 +2955,13 @@ This user request requires workspace inspection. Before answering, you MUST call
     if (pendingHeroSend === null) return;
     const turn = pendingHeroSend;
     setPendingHeroSend(null);
-    // A first message for a Remote machine: place the new conversation there,
-    // where its Run host runs Claude Code or Kit with the message as its task.
-    // The user line is kept so the conversation is saved and named like any other.
+    // A first message for a Remote machine: ask for the new conversation to be
+    // placed there; Rust places it when the start reaches it, and its Run host
+    // runs Claude Code or Kit with the message as its task. The user line is
+    // kept so the conversation is saved and named like any other.
     const session = conversationSessionRef.current;
     if (hostMachine && isRemoteProvider(session.provider) && turn.text.trim()) {
-      setConversationMachine(session.conversationId, hostMachine);
+      requestConversationMachine(session.conversationId, hostMachine);
     }
     void send({ text: turn.text, attachments: turn.attachments, mode: turn.mode });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3943,35 +3941,34 @@ This user request requires workspace inspection. Before answering, you MUST call
   }
 
   async function send(opts?: { text?: string; mode?: AgentMode; attachments?: Attachment[] }) {
-    const sideText = sideQuestionDirective(opts?.text ?? input);
-    if (sideText !== null && !sideQuestionParent) {
-      openSideQuestion(sideText);
-      setInput(""); setSlash(null);
-      return;
-    }
-    // The terminal is mid-turn in this session; a headless turn now would
-    // drive it from two sides. The composer says so in its placeholder.
-    if (terminalTurn === "running") return;
     const rawText = opts?.text ?? input;
     const stagedFiles = opts?.attachments ?? pendingAttachments;
     const selectedOutput = opts?.text === undefined ? artifactOutput : null;
     const text = rawText.trim() || stagedFiles.length
       ? artifactPrompt(rawText, selectedOutput, skills)
       : rawText;
-    if (serverStarting || (provider === "ollama" && !model)) return;
-    // An attachment-only turn (no text) is valid; a bare empty turn is not.
-    if (!text.trim() && stagedFiles.length === 0) return;
-    // A skill lede on its own is not a turn either — the skill still needs
-    // something to apply itself to.
-    if (opts?.text === undefined && skillToken && !draftBody.trim() && stagedFiles.length === 0) return;
-    // Nor is `/goal` with no objective after it.
-    const goal = goalDirectiveOf(text);
-    if (goal && !goal.objective && stagedFiles.length === 0) return;
-    // Nor is `/mission` with nothing to plan.
-    const mission = missionDirectiveOf(text);
-    if (mission && !mission.objective && stagedFiles.length === 0) return;
-    // Delegate TUIs do not accept image-only turns.
-    if (delegateSession && !text.trim()) return;
+    // Whether this draft is a turn is `admitDraft`'s call, shared with Focus:
+    // `/btw` goes to the side; a busy composer (server warming, or the
+    // terminal mid-turn — a headless turn now would drive it from two sides),
+    // an empty draft, a lone skill lede, a bare `/goal` or `/mission`, or a
+    // text-less turn for a delegate TUI is not a turn.
+    const admission = admitDraft({
+      draft: rawText,
+      text,
+      attachments: stagedFiles.length,
+      loneSkillLede: opts?.text === undefined && !!skillToken && !draftBody.trim(),
+      isSideQuestion: !!sideQuestionParent,
+      busy: terminalTurn === "running" || serverStarting,
+      missingModel: provider === "ollama" && !model,
+      textOnly: !!delegateSession,
+    });
+    if (admission.kind === "side-question") {
+      openSideQuestion(admission.question);
+      setInput(""); setSlash(null);
+      return;
+    }
+    if (admission.kind === "reject") return;
+    const { goal, mission } = admission;
     if (delegateSession) {
       // Delegate TUIs take text only — attachments aren't wired to their stdin.
       if (terminalSendPending.current) return;
@@ -4012,17 +4009,16 @@ This user request requires workspace inspection. Before answering, you MUST call
     // A `/goal` lede rides in Work whatever the picker says — reaching an
     // objective takes edits. The text goes out as typed; the system prompt
     // names what the lede asks (`buildSystemPrompt`).
-    const requestedMode = sideQuestionParent ? "plan" : directive
-      ? directive.subagent.mode
-      : goal || mission
-        ? "goal"
-        : opts?.mode ?? nextSendMode ?? agentModeRef.current;
-    const availableMode: AgentMode =
-      !supportsToolsForTurn && !providerDelegatesWork && requestedMode === "goal" ? "chat" : requestedMode;
-    const mode: AgentMode =
-      availableMode === "chat" && supportsToolsForTurn && asksForWorkspaceInspection(effectiveText)
-        ? "plan"
-        : availableMode;
+    const mode = turnModeFor({
+      isSideQuestion: !!sideQuestionParent,
+      subagentMode: directive?.subagent.mode,
+      goalOrMission: !!(goal || mission),
+      pinned: opts?.mode ?? nextSendMode,
+      picked: agentModeRef.current,
+      modelSupportsTools: supportsToolsForTurn,
+      delegatesWork: providerDelegatesWork,
+      text: effectiveText,
+    });
     setInput(""); setMention(null); setSlash(null); setNextSendMode(null);
     historyIndexRef.current = null; historyDraftRef.current = "";
     if (selectedOutput) setArtifactOutput(null);
@@ -6137,6 +6133,7 @@ This user request requires workspace inspection. Before answering, you MUST call
             <MoveToMachine
               workspaceRoot={workspaceRoot}
               provider={provider}
+              model={model}
               current={canBringBack ? nativeRemoteMachine : null}
               pending={pendingMove?.id === currentId ? pendingMove.machineId : null}
               moving={moving}

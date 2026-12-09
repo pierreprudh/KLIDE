@@ -2,36 +2,18 @@
 //! stores placement, never an authoritative copy of the remote transcript.
 use super::*;
 use crate::machine_connection::MachineConnection;
+use super::placement;
 use crate::pty_wire::{ChatControl, Event, Request, Response};
 use std::io::BufRead;
 use std::sync::OnceLock;
 
 pub(crate) const HOST_DATA: &str = "~/.klide/run-host";
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Binding {
-    pub machine_id: String,
-    pub ssh_host: String,
-    pub checkout: String,
-    #[serde(default)]
-    pub inference: Option<crate::machine_inference::RemoteInference>,
-    #[serde(default)]
-    pub os: crate::remote_platform::HostOs,
-}
-
-fn binding_path(base: &Path, id: &str) -> Result<PathBuf, String> {
-    validate_run_id(id)?;
-    Ok(base.join("remote-runs").join(format!("{id}.json")))
-}
+// Placement (this Mac or which Machine) is owned by `placement.rs`.
+pub(crate) use super::placement::Binding;
 
 pub(crate) fn binding(base: &Path, id: &str) -> Result<Option<Binding>, String> {
-    match std::fs::read(binding_path(base, id)?) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|e| format!("Remote Run placement cannot be read: {e}")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
+    placement::get(base, id)
 }
 
 fn transport(binding: &Binding) -> crate::pty_transport::Ssh<'_> {
@@ -195,9 +177,7 @@ pub(super) async fn start(
         validate_run_id(&id)?;
         validate_request(&request)?;
         if cancel.is_cancelled() { return Err("Cancelled before remote setup".into()); }
-        let lock_dir = base.join("remote-runs");
-        std::fs::create_dir_all(&lock_dir).map_err(|e| e.to_string())?;
-        let _lock = crate::process_lock::exclusive(&lock_dir.join(format!("{id}.lock")))?;
+        let _lock = placement::lock(&base, &id)?;
         let binding = match binding(&base, &id)? {
             Some(binding) => {
                 if machine_id.as_deref().is_some_and(|m| m != binding.machine_id) { return Err("This conversation already belongs to another machine".into()); }
@@ -212,7 +192,7 @@ pub(super) async fn start(
                 let binding = Binding { os: crate::machine_connection::target(&machine.ssh_host)?.os, machine_id: machine.id.clone(), ssh_host: machine.ssh_host.clone(), checkout: machine.remote_checkout(root), inference: None };
                 // Persist before sending: a dropped start response must never
                 // allow a later retry to silently create a local writer.
-                crate::durable::write_atomic_private(&binding_path(&base, &id)?, &serde_json::to_vec(&binding).map_err(|e| e.to_string())?)?;
+                placement::place(&base, &id, &binding)?;
                 binding
             }
         };
@@ -221,9 +201,8 @@ pub(super) async fn start(
         if let Some(inference) = &binding.inference {
             request.model = inference.selected_model()?;
         }
-        match query(&binding, &Request::Ping)? {
-            Response::Pong { version, protocol, .. } if crate::pty_wire::remote_host_compatible(&version, protocol) => {},
-            _ => return Err("Install the matching Run host in Settings → Machines before launching this task".into()),
+        if !helper_runs(crate::machine_connection::live(), &binding)? {
+            return Err("Install the matching Run host in Settings → Machines before launching this task".into());
         }
         if matches!(query(&binding, &Request::ChatStatus { run_id: id.clone() })?, Response::ChatStatus { status: Some(_), .. }) { return Err(run_host::busy(&id)); }
         let reader = crate::pty_client::subscribe_on(&transport(&binding))?;
@@ -419,35 +398,36 @@ fn ensure_no_local_history(runs: &Path, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// What a Remote machine runs: a standalone conversation, either Claude Code
+/// What a Remote machine runs: a standalone conversation, either a CLI agent
 /// (on the machine's login, or routed to an API source) or Kit on a hosted
-/// API. Either way the API must be one a key can be authorized for.
-fn validate_request(request: &StartRunRequest) -> Result<(), String> {
+/// API — `machines::remote_need`, the one rule the picker and Move mirror.
+fn validate_request(request: &StartRunRequest) -> Result<crate::machines::RemoteNeed, String> {
     let standalone = request.parent_id.is_none()
         && request.mission_id.is_none()
         && request.mission_task_id.is_none()
         && request.side_question_of.is_none();
-    if !standalone || remote_api(request)?.is_none() && !crate::machines::is_remote_agent(&request.provider) {
+    if !standalone {
         return Err("Remote tasks support standalone conversations with Claude Code, Codex, OpenCode, Vibe, or Kit on an API".into());
     }
-    if let Some(provider) = remote_api(request)? {
-        if !crate::machine_inference::remote_api_provider(&provider) {
-            return Err(format!("{provider} can't run on a remote machine yet — choose a hosted API like OpenRouter, Anthropic or DeepSeek"));
-        }
-    }
-    Ok(())
+    crate::machines::remote_need(&request.provider, &request.model)
 }
 
 /// The hosted API whose key this run reads on the machine: Kit's own
-/// Provider, or the source a Claude Code run is routed to. None for Claude
-/// Code on its login.
+/// Provider, or the source a CLI agent's run is routed to. None for a CLI
+/// agent on its login.
+#[cfg(test)]
 fn remote_api(request: &StartRunRequest) -> Result<Option<String>, String> {
-    if crate::machines::is_remote_agent(&request.provider) {
-        return Ok(crate::harness_source::intelligence(&request.model)?.map(|source| source.provider));
-    }
-    Ok(crate::providers::lookup(&request.provider)
-        .filter(|entry| entry.group == crate::providers::ProviderGroup::Hosted)
-        .map(|entry| entry.id.to_string()))
+    Ok(crate::machines::remote_need(&request.provider, &request.model)?.api().map(String::from))
+}
+
+/// Whether the machine's helper can run a conversation: the readiness check's
+/// verdict, read from a Pong (`machines::pong_verdict` says what a Pong can't
+/// show and why a start or a move doesn't need it).
+fn helper_runs(conn: &dyn MachineConnection, binding: &Binding) -> Result<bool, String> {
+    Ok(match query_on(conn, binding, &Request::Ping)? {
+        Response::Pong { version, protocol, .. } => crate::machines::pong_verdict(&version, protocol).runs(),
+        _ => false,
+    })
 }
 
 /// Host-owned paths: the client cannot supply a transcript directory or make
@@ -458,10 +438,9 @@ pub(crate) fn start_on_host(
     mut request: StartRunRequest,
     checkout: &str,
 ) -> Result<u64, String> {
-    validate_request(&request)?;
-    if let Some(provider) = remote_api(&request)? {
-        if crate::machine_inference::configured_key_for(&provider)?.is_none() {
-            let label = crate::providers::lookup(&provider).map_or(provider.as_str(), |e| e.label);
+    if let Some(provider) = validate_request(&request)?.api() {
+        if crate::machine_inference::configured_key_for(provider)?.is_none() {
+            let label = crate::providers::lookup(provider).map_or(provider, |e| e.label);
             return Err(format!("Authorize a {label} API key for this machine in Settings → Machines"));
         }
     }
@@ -1139,9 +1118,7 @@ fn move_to_machine(
     let (base, run_id, workspace_root) = (base.to_path_buf(), run_id.to_string(), workspace_root.to_string());
     let query = |binding: &Binding, request: &Request| query_on(conn, binding, request);
     {
-        let lock_dir = base.join("remote-runs");
-        std::fs::create_dir_all(&lock_dir).map_err(|e| e.to_string())?;
-        let _lock = crate::process_lock::exclusive(&lock_dir.join(format!("{run_id}.lock")))?;
+        let _lock = placement::lock(&base, &run_id)?;
         if binding(&base, &run_id)?.is_some() {
             return Err("This conversation already runs on a machine".into());
         }
@@ -1151,9 +1128,8 @@ fn move_to_machine(
             return Err("Moving a conversation to a Windows machine isn't supported yet".into());
         }
         let binding = Binding { os, machine_id: machine.id.clone(), ssh_host: machine.ssh_host.clone(), checkout: machine.remote_checkout(&workspace_root), inference: None };
-        match query(&binding, &Request::Ping)? {
-            Response::Pong { version, protocol, .. } if crate::pty_wire::remote_host_compatible(&version, protocol) => {}
-            _ => return Err("Install the matching Run host in Settings → Machines before moving this conversation".into()),
+        if !helper_runs(conn, &binding)? {
+            return Err("Install the matching Run host in Settings → Machines before moving this conversation".into());
         }
         if matches!(query(&binding, &Request::ChatStatus { run_id: run_id.clone() })?, Response::ChatStatus { status: Some(_), .. }) {
             return Err(run_host::busy(&run_id));
@@ -1161,7 +1137,7 @@ fn move_to_machine(
         settle_pending_release(conn, &base, &run_id, &machine.id)?;
 
         let root = PathBuf::from(&workspace_root);
-        let (start, head) = snapshot_commit(&root, &lock_dir.join(format!("{run_id}.index")))?;
+        let (start, head) = snapshot_commit(&root, &base.join("remote-runs").join(format!("{run_id}.index")))?;
         let remote = conn.git_remote(&binding.ssh_host, &binding.checkout)?;
         let refspec = format!("+{start}:refs/klide/moves/{run_id}");
         let mut push = crate::git::cmd::git_action(&root, &["push", "--no-verify", "--quiet", &remote.url, &refspec])?;
@@ -1219,7 +1195,7 @@ fn move_to_machine(
         }
         // Published only now: a move that failed partway leaves the
         // conversation on this Mac, where it was.
-        crate::durable::write_atomic_private(&binding_path(&base, &run_id)?, &serde_json::to_vec(&binding).map_err(|e| e.to_string())?)?;
+        placement::place(&base, &run_id, &binding)?;
         if let Ok(mut cache) = cache().lock() {
             cache.remove(&run_id);
         }
@@ -1350,30 +1326,17 @@ pub struct BroughtBack {
     pub reason: Option<String>,
 }
 
-/// A conversation this Mac took back whose machine hasn't archived its copy
-/// yet: `remote-runs/<id>.release.json`, holding that machine's binding.
-fn pending_release_path(base: &Path, id: &str) -> Result<PathBuf, String> {
-    validate_run_id(id)?;
-    Ok(base.join("remote-runs").join(format!("{id}.release.json")))
-}
-
 /// Finish a release an earlier bring-back couldn't, before the conversation
 /// goes back to that machine.
 fn settle_pending_release(conn: &dyn MachineConnection, base: &Path, id: &str, machine_id: &str) -> Result<(), String> {
-    let path = pending_release_path(base, id)?;
-    let Ok(bytes) = std::fs::read(&path) else { return Ok(()) };
-    let earlier: Binding = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    if earlier.machine_id != machine_id {
-        return Ok(());
-    }
+    let Some(earlier) = placement::pending_release(base, id, machine_id)? else { return Ok(()) };
     match query_on(conn, &earlier, &Request::RemoteRelease { run_id: id.to_string() }) {
         Ok(_) => {}
         // Already archived (or never arrived): nothing left to let go of.
         Err(error) if error.contains("isn't on this machine") => {}
         Err(error) => return Err(format!("The machine still holds an earlier copy of this conversation: {error}")),
     }
-    let _ = std::fs::remove_file(path);
-    Ok(())
+    placement::released(base, id)
 }
 
 /// Rewrite the machine's worktree paths, as given and as resolved, to the Mac's root.
@@ -1447,9 +1410,7 @@ fn bring_back_from_machine(
     let (base, runs, run_id, workspace_root) = (base.to_path_buf(), runs.to_path_buf(), run_id.to_string(), workspace_root.to_string());
     let query = |binding: &Binding, request: &Request| query_on(conn, binding, request);
     {
-        let lock_dir = base.join("remote-runs");
-        std::fs::create_dir_all(&lock_dir).map_err(|e| e.to_string())?;
-        let _lock = crate::process_lock::exclusive(&lock_dir.join(format!("{run_id}.lock")))?;
+        let _lock = placement::lock(&base, &run_id)?;
         let binding = binding(&base, &run_id)?.ok_or("This conversation already runs on this Mac")?;
         let label = labels(&binding.machine_id).unwrap_or_else(|| binding.ssh_host.clone());
         if matches!(query(&binding, &Request::ChatStatus { run_id: run_id.clone() })?, Response::ChatStatus { status: Some(_), .. }) {
@@ -1528,9 +1489,7 @@ fn bring_back_from_machine(
             }
         }
         // The machine still has to let go; remembered until it has.
-        let pending = pending_release_path(&base, &run_id)?;
-        crate::durable::write_atomic_private(&pending, &serde_json::to_vec(&binding).map_err(|e| e.to_string())?)?;
-        std::fs::remove_file(binding_path(&base, &run_id)?).map_err(|e| e.to_string())?;
+        placement::bring_back(&base, &run_id, &binding)?;
         if let Ok(mut cache) = cache().lock() {
             cache.remove(&run_id);
         }
@@ -1538,7 +1497,7 @@ fn bring_back_from_machine(
         // 3. The machine lets go (archived there, never deleted). A failure
         // only delays it: the next move to that machine sends it first.
         if query(&binding, &Request::RemoteRelease { run_id: run_id.clone() }).is_ok() {
-            let _ = std::fs::remove_file(&pending);
+            placement::released(&base, &run_id)?;
         }
 
         // 4. The files, when nothing here can be lost.
@@ -1875,27 +1834,6 @@ mod tests {
     }
 
     #[test]
-    fn placement_survives_restart_and_corruption_is_not_a_local_fallback() {
-        let base = directory("binding");
-        let path = binding_path(&base, "convo").unwrap();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let placed = Binding {
-            os: crate::remote_platform::HostOs::Linux,
-            machine_id: "box".into(),
-            ssh_host: "my-box".into(),
-            checkout: "~/code/project".into(),
-            inference: None,
-        };
-        crate::durable::write_atomic_private(&path, &serde_json::to_vec(&placed).unwrap()).unwrap();
-        assert_eq!(binding(&base, "convo").unwrap().unwrap().ssh_host, "my-box");
-        std::fs::write(path, "bad json").unwrap();
-        assert!(binding(&base, "convo").is_err());
-        assert!(binding(&base, "../convo").is_err());
-        assert!(binding(&base, "absent").unwrap().is_none());
-        std::fs::remove_dir_all(base).unwrap();
-    }
-
-    #[test]
     fn replay_pages_are_bounded_and_do_not_accept_paths() {
         let data = directory("replay");
         std::fs::create_dir_all(data.join("runs")).unwrap();
@@ -2198,7 +2136,7 @@ mod tests {
         let AgentEvent::AssistantDelta { text, .. } = &events[1] else { panic!() };
         assert_eq!(text, &format!("edited {}/a.txt", swap.root()), "paths point at this Mac again");
         assert!(binding(&swap.base, &swap.id).unwrap().is_none(), "the conversation is this Mac's");
-        assert!(!pending_release_path(&swap.base, &swap.id).unwrap().exists(), "the machine let go");
+        assert!(!placement::pending_release_path(&swap.base, &swap.id).unwrap().exists(), "the machine let go");
         assert!(!transcript_path(&swap.data.join("runs"), &swap.id).exists());
     }
 

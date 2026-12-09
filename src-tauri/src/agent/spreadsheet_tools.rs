@@ -445,10 +445,10 @@ mod tests {
             "$#,##0.00"
         );
         let runs = dir.join("runs");
-        let file = super::super::super::checkpoint_file(&runs, "test", "edit");
+        let file = crate::agent::checkpoints::checkpoint_file(&runs, "test", "edit");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file,serde_json::to_vec(&json!({"toolCallId":"edit","path":proposal.path,"oldContent":proposal.old_content,"newContent":proposal.new_content,"isCreate":false,"workspaceRoot":dir,"ts":0,"binary":proposal.binary})).unwrap()).unwrap();
-        super::super::super::revert_checkpoint_at(&runs, "test", "edit").unwrap();
+        crate::agent::checkpoints::revert_checkpoint_at(&runs, "test", "edit").unwrap();
         assert_eq!(
             std::fs::read(dir.join("out/budget.xlsx")).unwrap(),
             original,

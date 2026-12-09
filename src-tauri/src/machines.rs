@@ -386,14 +386,14 @@ fn fact(label: &str, value: impl Into<String>, tone: &'static str, fix: Option<S
 /// prints a secret (`claude auth status` reports a method, not a token).
 fn probe_script(checkout: Option<&str>) -> String {
     let mut s = String::from(r#"export PATH="$HOME/.local/bin:$HOME/.opencode/bin:/opt/homebrew/bin:/usr/local/bin:$PATH";
-         echo host=$("$HOME/.klide/bin/klide" ptyd version 2>/dev/null);
-         echo hostApi=$("$HOME/.klide/bin/klide" ptyd capabilities 2>/dev/null);
-         if "$HOME/.klide/bin/klide" ptyd capabilities 2>/dev/null | grep -qw agent-credentials-v1; then
-           printf 'agentStatus=%s\n' "$("$HOME/.klide/bin/klide" ptyd agent-status 2>/dev/null)";
+         echo host=$({helper} ptyd version 2>/dev/null);
+         echo hostApi=$({helper} ptyd capabilities 2>/dev/null);
+         if {helper} ptyd capabilities 2>/dev/null | grep -qw {credentials}; then
+           printf 'agentStatus=%s\n' "$({helper} ptyd agent-status 2>/dev/null)";
          fi;
-         echo apiKeys=$("$HOME/.klide/bin/klide" ptyd api-status 2>/dev/null);
-         echo apiManifest=$("$HOME/.klide/bin/klide" ptyd api-manifest 2>/dev/null);
-         echo wall=$("$HOME/.klide/bin/klide" ptyd wall-check 2>/dev/null);
+         echo apiKeys=$({helper} ptyd api-status 2>/dev/null);
+         echo apiManifest=$({helper} ptyd api-manifest 2>/dev/null);
+         echo wall=$({helper} ptyd wall-check 2>/dev/null);
          echo claude=$(claude --version 2>/dev/null | head -n1);
          echo login=$(claude auth status 2>/dev/null | tr -d ' \n' | grep -o '"loggedIn":[a-z]*' | cut -d: -f2);
          echo codex=$(codex --version 2>/dev/null | head -n1);
@@ -406,7 +406,9 @@ fn probe_script(checkout: Option<&str>) -> String {
          if gh_status=$(gh auth status 2>&1); then
            gh_account=$(printf '%s' "$gh_status" | grep -o 'account [^ ]*' | head -n1 | cut -d' ' -f2);
            echo gh=${gh_account:-authenticated};
-         fi; "#);
+         fi; "#
+        .replace("{helper}", crate::remote_platform::UNIX_HELPER)
+        .replace("{credentials}", crate::machine_credentials::CAPABILITY));
     s.push_str("\n(\n");
     s.push_str(&crate::machine_setup::vibe_login_script(true));
     s.push_str(") 2>/dev/null\n");
@@ -424,9 +426,11 @@ fn probe_script(checkout: Option<&str>) -> String {
 
 fn windows_probe(checkout: Option<&str>) -> String {
     use crate::remote_platform::{WINDOWS_PATH, ps_path};
-    let mut script = format!("{WINDOWS_PATH} $ErrorActionPreference='Continue'; if (Test-Path -LiteralPath (Join-Path $HOME '.klide/bin/klide.exe')) {{ Write-Output ('host='+(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd version)) }}; if (Get-Command claude -ErrorAction SilentlyContinue) {{ Write-Output ('claude='+(& claude --version | Select-Object -First 1)); try {{ $auth=(& claude auth status 2>$null | Out-String | ConvertFrom-Json); Write-Output ('login='+$auth.loggedIn.ToString().ToLowerInvariant()) }} catch {{}} }}; if (Get-Command gh -ErrorAction SilentlyContinue) {{ Write-Output ('ghVersion='+(& gh --version | Select-Object -First 1)); & gh auth status *> $null; if ($LASTEXITCODE -eq 0) {{ Write-Output 'gh=authenticated' }} }};");
-    script.push_str("if (Test-Path -LiteralPath (Join-Path $HOME '.klide/bin/klide.exe')) { Write-Output ('hostApi='+(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd capabilities 2>$null)); Write-Output ('apiKeys='+(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd api-status 2>$null)) }; ");
-    script.push_str(r"if (Test-Path -LiteralPath (Join-Path $HOME '.klide/bin/klide.exe')) { $caps=(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd capabilities 2>$null); if ($caps -match '\bagent-credentials-v1\b') { Write-Output ('agentStatus='+(& (Join-Path $HOME '.klide/bin/klide.exe') ptyd agent-status 2>$null)) } }; ");
+    let helper = crate::remote_platform::HostOs::Windows.helper_word();
+    let mut script = format!("{WINDOWS_PATH} $ErrorActionPreference='Continue'; if (Test-Path -LiteralPath {helper}) {{ Write-Output ('host='+(& {helper} ptyd version)) }}; if (Get-Command claude -ErrorAction SilentlyContinue) {{ Write-Output ('claude='+(& claude --version | Select-Object -First 1)); try {{ $auth=(& claude auth status 2>$null | Out-String | ConvertFrom-Json); Write-Output ('login='+$auth.loggedIn.ToString().ToLowerInvariant()) }} catch {{}} }}; if (Get-Command gh -ErrorAction SilentlyContinue) {{ Write-Output ('ghVersion='+(& gh --version | Select-Object -First 1)); & gh auth status *> $null; if ($LASTEXITCODE -eq 0) {{ Write-Output 'gh=authenticated' }} }};");
+    script.push_str(&r"if (Test-Path -LiteralPath {helper}) { Write-Output ('hostApi='+(& {helper} ptyd capabilities 2>$null)); Write-Output ('apiKeys='+(& {helper} ptyd api-status 2>$null)) }; if (Test-Path -LiteralPath {helper}) { $caps=(& {helper} ptyd capabilities 2>$null); if ($caps -match '\b{credentials}\b') { Write-Output ('agentStatus='+(& {helper} ptyd agent-status 2>$null)) } }; "
+        .replace("{helper}", helper)
+        .replace("{credentials}", crate::machine_credentials::CAPABILITY));
     if let Some(checkout)=checkout {
         script.push_str(&format!("$p={}; if (Test-Path -LiteralPath (Join-Path $p '.git')) {{ & git -C $p rev-parse --is-inside-work-tree *> $null; if ($LASTEXITCODE -eq 0) {{ Write-Output 'checkout=yes'; Write-Output ('branch='+(& git -C $p branch --show-current)); Write-Output ('dirty='+(@(& git -C $p status --porcelain).Count)) }} else {{ Write-Output 'checkout=no' }} }} else {{ Write-Output 'checkout=no' }}",ps_path(checkout)));
     }
@@ -440,24 +444,150 @@ fn parse_probe(out: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// How the installed helper (`klide ptyd`) stands against this app — the one
+/// verdict the readiness check, a start and a move all read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelperVerdict {
+    /// Same release and wire protocol, built from this app's host source.
+    Current,
+    /// Compatible, but built from older host source: it runs, and the app
+    /// updates it when a conversation goes there.
+    Behind,
+    /// Installed, but another release or protocol, or missing a capability
+    /// the machine needs (`remote-api` for its keys, `remote-vibe` for Vibe).
+    Outdated,
+    /// Nothing answers at the helper's path.
+    Missing,
+}
+
+impl HelperVerdict {
+    /// Whether a conversation can run on it as it is.
+    pub fn runs(self) -> bool {
+        matches!(self, Self::Current | Self::Behind)
+    }
+    /// The `SetupFacts::host` word.
+    fn word(self) -> &'static str {
+        match self {
+            Self::Current | Self::Behind => "ready",
+            Self::Outdated => "outdated",
+            Self::Missing => "missing",
+        }
+    }
+}
+
+/// The verdict from `ptyd version` (`<release> <protocol> <source>`) and
+/// `ptyd capabilities`, given the capabilities this machine needs.
+pub(crate) fn helper_verdict(identity: Option<&str>, capabilities: &str, needs: &[&str]) -> HelperVerdict {
+    helper_verdict_against(identity, capabilities, needs, env!("KLIDE_HOST_SOURCE"))
+}
+
+fn helper_verdict_against(identity: Option<&str>, capabilities: &str, needs: &[&str], ours: &str) -> HelperVerdict {
+    let Some(identity) = identity else { return HelperVerdict::Missing };
+    if !crate::pty_wire::remote_host_identity_compatible(identity) || !needs.iter().all(|need| has_capability(capabilities, need)) {
+        return HelperVerdict::Outdated;
+    }
+    if crate::pty_wire::host_source_behind(identity, ours) { HelperVerdict::Behind } else { HelperVerdict::Current }
+}
+
+/// The verdict a live helper's `Ping` allows. A Pong carries release and
+/// protocol only, so it can tell Outdated from running but not Behind from
+/// Current, and it names no capabilities: a start or a move needs none up
+/// front, because the host itself refuses a provider it can't run (`RemoteStart`
+/// answers "standalone Claude Code conversations only" / "Remote tasks
+/// support…", which `remote_machine::start` turns into "Update the Run host").
+pub(crate) fn pong_verdict(version: &str, protocol: u32) -> HelperVerdict {
+    if crate::pty_wire::remote_host_compatible(version, protocol) { HelperVerdict::Current } else { HelperVerdict::Outdated }
+}
+
+fn has_capability(capabilities: &str, name: &str) -> bool {
+    capabilities.split_whitespace().any(|c| c == name)
+}
+
+/// What a run needs from the Remote machine it runs on — the one rule for
+/// "can this provider run there". `remote_machine::validate_request` admits a
+/// run by it and `start_on_host` checks its key; the picker and Move read the
+/// same rule in `src/machineReadiness.ts` (`machineReadiness.cases.json` pins
+/// the two together).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RemoteNeed {
+    /// A CLI agent on its own subscription login: installed and signed in there.
+    AgentLogin { agent: String },
+    /// A CLI agent routed to a hosted API: installed there and that API's key.
+    /// No login — the CLI never reaches its own account.
+    RoutedAgent { agent: String, api: String },
+    /// Kit on a hosted API: that API's key there.
+    Kit { api: String },
+}
+
+impl RemoteNeed {
+    /// The hosted API whose key the run reads on the machine.
+    pub fn api(&self) -> Option<&str> {
+        match self {
+            Self::AgentLogin { .. } => None,
+            Self::RoutedAgent { api, .. } | Self::Kit { api } => Some(api),
+        }
+    }
+}
+
+/// [`RemoteNeed`] for `provider` with `model`, or why it can't run on a
+/// machine at all.
+pub fn remote_need(provider: &str, model: &str) -> Result<RemoteNeed, String> {
+    let need = if is_remote_agent(provider) {
+        match crate::harness_source::intelligence(model)? {
+            Some(source) => RemoteNeed::RoutedAgent { agent: provider.into(), api: source.provider },
+            None => RemoteNeed::AgentLogin { agent: provider.into() },
+        }
+    } else {
+        match crate::providers::lookup(provider).filter(|entry| entry.group == crate::providers::ProviderGroup::Hosted) {
+            Some(entry) => RemoteNeed::Kit { api: entry.id.to_string() },
+            None => return Err("Remote tasks support standalone conversations with Claude Code, Codex, OpenCode, Vibe, or Kit on an API".into()),
+        }
+    };
+    if let Some(api) = need.api() {
+        if !crate::machine_inference::remote_api_provider(api) {
+            return Err(format!("{api} can't run on a remote machine yet — choose a hosted API like OpenRouter, Anthropic or DeepSeek"));
+        }
+    }
+    Ok(need)
+}
+
+/// What one SSH round trip brought back.
+struct Reached {
+    target: crate::remote_platform::HostTarget,
+    out: String,
+    elapsed: Duration,
+}
+
+/// Everything [`interpret`] reads: the probe's `key=value` lines plus what
+/// this Mac knows, and what the check's own writes changed.
+struct Seen {
+    probe: BTreeMap<String, String>,
+    target: Option<crate::remote_platform::HostTarget>,
+    elapsed: Duration,
+    /// This Mac's keys for the machine, when it syncs them.
+    local_keys: Option<Result<BTreeMap<String, String>, String>>,
+    /// This Mac's klide-bot key fingerprint, when the machine opens PRs as it.
+    mac_bot: Option<String>,
+    /// The workspace's `origin`, read only when the Remote checkout is missing.
+    origin: Option<String>,
+    /// The manifest a resync just left on the machine.
+    held_manifest: Option<crate::machine_inference::Manifest>,
+    /// The klide-bot status a push just left on the machine.
+    pushed_bot: Option<crate::machine_github::BotStatus>,
+    key_sync_warning: Option<String>,
+    github_bot_warning: Option<String>,
+}
+
 /// Read the machine's facts as they stand. `workspace_root` picks the Remote
 /// checkout to look at; without one, only the machine itself is checked.
+///
+/// Three steps: the SSH round trip ([`probe`]), the writes a check makes
+/// ([`settle`]: keys back to a host whose memory lost them, this Mac's
+/// klide-bot key), then [`interpret`], which is pure — probe text in, status out.
 pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
     let checkout = workspace_root.map(|root| machine.remote_checkout(root));
     let bot_repo = workspace_root.filter(|_| machine.github_bot).and_then(crate::machine_github::workspace_repo);
-    let started = Instant::now();
-
-    let mut status = MachineStatus {
-        id: machine.id.clone(),
-        label: machine.label().to_string(),
-        ssh_host: machine.ssh_host.clone(),
-        ready: false,
-        caption: String::new(),
-        facts: Vec::new(),
-        target: None,
-        checkout: checkout.clone(),
-        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
-    };
+    let mut status = base_status(machine, checkout.clone());
     // Re-validate at the point of use: the store is plain JSON, and a host
     // starting with `-` would be read as an ssh option (e.g. ProxyCommand).
     if let Err(e) = validate_ssh_host(&machine.ssh_host) {
@@ -465,72 +595,150 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         status.facts.push(fact("Reached", e, "bad", None));
         return status;
     }
-    let target = crate::machine_connection::target(&machine.ssh_host);
-    status.target = target.as_ref().ok().copied();
-    let output = target.as_ref().map_err(Clone::clone).and_then(|target| {
-        let mut body = if target.os == crate::remote_platform::HostOs::Windows {
-            windows_probe(checkout.as_deref()).trim_end_matches("; exit 0").to_string()
-        } else { probe_script(checkout.as_deref()) };
-        if let Some(root) = workspace_root { body.push_str(&crate::machine_repository::access_probe(root, target.os)); }
-        if machine.github_bot && target.os != crate::remote_platform::HostOs::Windows { body.push_str(&crate::machine_github::status_probe(bot_repo.as_ref())); }
-        let script = if target.os == crate::remote_platform::HostOs::Windows { crate::remote_platform::powershell(&format!("{body}; exit 0")) } else { body };
-        crate::machine_connection::run(&machine.ssh_host, &script)
-    });
-    let elapsed = started.elapsed();
-    let out = match output {
-        Ok(out) => String::from_utf8_lossy(&out.stdout).into_owned(),
-        Err(err) => {
-            let why = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no answer").trim().to_string();
-            if err.starts_with("Unsupported remote") || err.starts_with("This remote architecture") {
-                status.setup.connection="unsupported".into(); status.caption=err.clone();
-                status.facts.push(fact("System",err,"bad",None)); return status;
-            }
-            status.setup.connection = if err.contains("Host key verification failed") || err.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") { "needsTrust" } else if err.contains("Permission denied") { "needsAuthentication" } else { "offline" }.into();
-            status.caption = match status.setup.connection.as_str() { "needsTrust" => "Confirm SSH connection", "needsAuthentication" => "SSH sign-in needed", _ => "Offline" }.into();
-            status.facts.push(fact("Reached", why, "bad", Some(format!("ssh {}", machine.ssh_host))));
-            return status;
+    let reached = match probe(machine, workspace_root, checkout.as_deref(), bot_repo.as_ref()) {
+        Ok(reached) => reached,
+        Err((target, err)) => {
+            status.target = target;
+            return unreachable(status, machine, &err);
         }
     };
-    let p = parse_probe(&out);
+    let mut seen = Seen {
+        probe: parse_probe(&reached.out),
+        target: Some(reached.target),
+        elapsed: reached.elapsed,
+        local_keys: machine.sync_keys.then(crate::machine_inference::local_keys),
+        mac_bot: if machine.github_bot { crate::machine_github::mac_app().map(|m| m.fingerprint()) } else { None },
+        origin: None,
+        held_manifest: None,
+        pushed_bot: None,
+        key_sync_warning: None,
+        github_bot_warning: None,
+    };
+    settle(machine, bot_repo.as_ref(), &mut seen);
+    if checkout.is_some() && seen.probe.get("checkout").map(String::as_str) != Some("yes") {
+        seen.origin = workspace_root.and_then(origin_repo);
+    }
+    interpret(status, machine, bot_repo.as_ref(), &seen)
+}
+
+/// The status before anything is known: offline, every fact unknown.
+fn base_status(machine: &Machine, checkout: Option<String>) -> MachineStatus {
+    MachineStatus {
+        id: machine.id.clone(),
+        label: machine.label().to_string(),
+        ssh_host: machine.ssh_host.clone(),
+        ready: false,
+        caption: String::new(),
+        facts: Vec::new(),
+        target: None,
+        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
+        checkout,
+    }
+}
+
+/// The SSH round trip: detect the host's system, then run its probe. An
+/// error carries the target when detection got that far.
+fn probe(machine: &Machine, workspace_root: Option<&str>, checkout: Option<&str>, bot_repo: Option<&crate::machine_github::Repo>) -> Result<Reached, (Option<crate::remote_platform::HostTarget>, String)> {
+    use crate::remote_platform::HostOs;
+    let started = Instant::now();
+    let target = crate::machine_connection::target(&machine.ssh_host).map_err(|e| (None, e))?;
+    let mut body = if target.os == HostOs::Windows {
+        windows_probe(checkout).trim_end_matches("; exit 0").to_string()
+    } else { probe_script(checkout) };
+    if let Some(root) = workspace_root { body.push_str(&crate::machine_repository::access_probe(root, target.os)); }
+    if machine.github_bot && target.os != HostOs::Windows { body.push_str(&crate::machine_github::status_probe(bot_repo)); }
+    let script = if target.os == HostOs::Windows { crate::remote_platform::powershell(&format!("{body}; exit 0")) } else { body };
+    let output = crate::machine_connection::run(&machine.ssh_host, &script).map_err(|e| (Some(target), e))?;
+    Ok(Reached { target, out: String::from_utf8_lossy(&output.stdout).into_owned(), elapsed: started.elapsed() })
+}
+
+/// A round trip that failed, read into the connection word and one fact.
+fn unreachable(mut status: MachineStatus, machine: &Machine, err: &str) -> MachineStatus {
+    if err.starts_with("Unsupported remote") || err.starts_with("This remote architecture") {
+        status.setup.connection = "unsupported".into();
+        status.caption = err.to_string();
+        status.facts.push(fact("System", err, "bad", None));
+        return status;
+    }
+    let why = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no answer").trim().to_string();
+    status.setup.connection = if err.contains("Host key verification failed") || err.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") { "needsTrust" } else if err.contains("Permission denied") { "needsAuthentication" } else { "offline" }.into();
+    status.caption = match status.setup.connection.as_str() { "needsTrust" => "Confirm SSH connection", "needsAuthentication" => "SSH sign-in needed", _ => "Offline" }.into();
+    status.facts.push(fact("Reached", why, "bad", Some(format!("ssh {}", machine.ssh_host))));
+    status
+}
+
+fn wall_word(probe: Option<&str>) -> &'static str {
+    match probe { Some("ready") => "ready", Some("unsupported") => "unsupported", Some(_) => "needsSetup", None => "unknown" }
+}
+
+fn probe_value<'a>(probe: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
+    probe.get(key).map(String::as_str).filter(|v| !v.is_empty())
+}
+
+/// The writes a check makes, each behind a confirmation the person already
+/// gave: the key set back to a macOS host whose memory lost it on a restart,
+/// and this Mac's klide-bot key to a machine that holds another (or none).
+fn settle(machine: &Machine, bot_repo: Option<&crate::machine_github::Repo>, seen: &mut Seen) {
+    use crate::machine_inference as inference;
+    let capabilities = probe_value(&seen.probe, "hostApi").unwrap_or("").to_string();
+    if let Some(Ok(keys)) = &seen.local_keys {
+        let memory_host = seen.target.is_some_and(|t| t.os == crate::remote_platform::HostOs::Macos) && has_capability(&capabilities, inference::MEMORY_CAPABILITY);
+        let remote: inference::Manifest = probe_value(&seen.probe, "apiManifest").and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
+        if has_capability(&capabilities, inference::SYNC_CAPABILITY) && memory_host && inference::should_resync(&remote, keys, machine.synced_fingerprints.as_ref()) {
+            match inference::resync(&machine.id, keys.clone()) {
+                Ok(held) => seen.held_manifest = Some(held),
+                Err(error) => seen.key_sync_warning = Some(format!("Could not send the keys again: {error}")),
+            }
+        }
+    }
+    if machine.github_bot && seen.mac_bot.is_some() && has_capability(&capabilities, crate::machine_github::CAPABILITY) {
+        let answer: Option<crate::machine_github::BotStatus> = probe_value(&seen.probe, "githubBot").and_then(|v| serde_json::from_str(v).ok());
+        let stale = answer.map(|a| a.fingerprint) != Some(seen.mac_bot.clone());
+        if stale && wall_word(probe_value(&seen.probe, "wall")) == "ready" {
+            match crate::machine_github::push_if_still_on(&machine.id, bot_repo) {
+                Ok(pushed) => seen.pushed_bot = pushed,
+                Err(error) => seen.github_bot_warning = Some(error),
+            }
+        }
+    }
+}
+
+/// Probe facts → status: pure, so every status word is testable from text.
+fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&crate::machine_github::Repo>, seen: &Seen) -> MachineStatus {
+    let p = &seen.probe;
+    let got = |k: &str| probe_value(p, k);
+    let capabilities = got("hostApi").unwrap_or("");
+    status.target = seen.target;
     status.setup.connection = "connected".into();
-    let got = |k: &str| p.get(k).map(String::as_str).filter(|v| !v.is_empty());
-    status.facts.push(fact("Reached", format!("in {} ms", elapsed_ms(elapsed)), "ok", None));
+    status.facts.push(fact("Reached", format!("in {} ms", elapsed_ms(seen.elapsed)), "ok", None));
 
     let mut problems: Vec<&str> = Vec::new();
     status.setup.api_keys = got("apiKeys").map(|v| v.split_whitespace().filter(|p| crate::machine_inference::remote_api_provider(p)).map(String::from).collect()).unwrap_or_default();
-    status.setup.wall = match got("wall") { Some("ready") => "ready", Some("unsupported") => "unsupported", Some(_) => "needsSetup", None => "unknown" }.into();
-    if machine.sync_keys {
+    status.setup.wall = wall_word(got("wall")).into();
+    if let Some(local) = &seen.local_keys {
         // A key changed on this Mac shows as "pending" until the person sends
-        // it (`machine_key_sync`, behind its own confirmation). The one push a
-        // check makes is the set the person already confirmed for this
-        // machine, back to a macOS host whose memory lost it on a restart.
-        let capable = |name: &str| got("hostApi").is_some_and(|v| v.split_whitespace().any(|c| c == name));
-        let can_sync = capable(crate::machine_inference::SYNC_CAPABILITY);
-        let mut remote: crate::machine_inference::Manifest = got("apiManifest").and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
-        let local = crate::machine_inference::local_keys();
-        let memory_host = status.target.is_some_and(|t| t.os == crate::remote_platform::HostOs::Macos) && capable(crate::machine_inference::MEMORY_CAPABILITY);
-        if let (true, true, Ok(keys)) = (can_sync, memory_host, &local) {
-            if crate::machine_inference::should_resync(&remote, keys, machine.synced_fingerprints.as_ref()) {
-                match crate::machine_inference::resync(&machine.id, keys.clone()) {
-                    Ok(held) => remote = held,
-                    Err(error) => status.facts.push(fact("Key sync", format!("Could not send the keys again: {error}"), "warn", None)),
-                }
-            }
-        }
+        // it (`machine_key_sync`, behind its own confirmation).
+        if let Some(warning) = &seen.key_sync_warning { status.facts.push(fact("Key sync", warning.clone(), "warn", None)); }
+        let can_sync = has_capability(capabilities, crate::machine_inference::SYNC_CAPABILITY);
+        let remote: crate::machine_inference::Manifest = seen.held_manifest.clone()
+            .unwrap_or_else(|| got("apiManifest").and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default());
         let differs = local.as_ref().map_or(true, |keys| !crate::machine_inference::pending(keys, &remote).is_empty());
         status.setup.key_sync = if !can_sync { "unavailable".into() }
             else if !differs { "inSync".into() }
             else {
-                if let Err(error) = &local { status.facts.push(fact("Key sync", error.clone(), "warn", None)); }
+                if let Err(error) = local { status.facts.push(fact("Key sync", error.clone(), "warn", None)); }
                 "pending".into()
             };
     }
     // A host older than `remote-api` runs only Claude Code on its login, so
     // keys authorized for it would be unusable until it is updated.
-    let api_host = got("hostApi").is_some_and(|value| value.split_whitespace().any(|v| v == crate::machine_inference::API_CAPABILITY));
-    let vibe_host = got("hostApi").is_some_and(|value| value.split_whitespace().any(|v| v == crate::machine_inference::VIBE_CAPABILITY));
-    status.setup.host = match got("host") { Some(version) if crate::pty_wire::remote_host_identity_compatible(version) && (status.setup.api_keys.is_empty() || api_host) && (got("vibe").is_none() || vibe_host) => "ready", Some(_) => "outdated", None => "missing" }.into();
-    status.setup.host_behind = status.setup.host == "ready" && got("host").is_some_and(crate::pty_wire::remote_host_identity_behind);
+    let needs: Vec<&str> = [
+        (!status.setup.api_keys.is_empty()).then_some(crate::machine_inference::API_CAPABILITY),
+        got("vibe").map(|_| crate::machine_inference::VIBE_CAPABILITY),
+    ].into_iter().flatten().collect();
+    let helper = helper_verdict(got("host"), capabilities, &needs);
+    status.setup.host = helper.word().into();
+    status.setup.host_behind = helper == HelperVerdict::Behind;
     status.setup.agents = [("claude-code", "claude", got("login") == Some("true")), ("codex", "codex", got("codexLogin") == Some("true")), ("opencode", "opencode", got("opencodeLogin") == Some("true")), ("vibe", "vibe", got("vibeLogin") == Some("true"))]
         .into_iter().map(|(id, key, signed_in)| AgentFact { id: id.into(), version: got(key).map(String::from), signed_in: got(key).is_some() && signed_in, state: None }).collect();
     if let Some(agents) = got("agentStatus").and_then(crate::machine_credentials::parse_inventory) {
@@ -543,14 +751,14 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
     if status.setup.github_scope == "repository" {
         status.setup.github = if got("repositoryAccess") == Some("ready") { "ready" } else { "needsLogin" }.into();
     }
-    if checkout.is_some() { status.setup.project = if got("checkout") == Some("yes") { "ready" } else { "missing" }.into(); }
-    match got("host") {
-        Some(_version) if status.setup.host == "ready" => status.facts.push(fact("Run host", if status.setup.host_behind { "Installed · an update is ready" } else { "Installed · compatible with this app" }, "ok", None)),
-        Some(version) => {
+    if status.checkout.is_some() { status.setup.project = if got("checkout") == Some("yes") { "ready" } else { "missing" }.into(); }
+    match helper {
+        HelperVerdict::Current | HelperVerdict::Behind => status.facts.push(fact("Run host", if helper == HelperVerdict::Behind { "Installed · an update is ready" } else { "Installed · compatible with this app" }, "ok", None)),
+        HelperVerdict::Outdated => {
             problems.push("Run host needs updating in Settings → Machines");
-            status.facts.push(fact("Run host", format!("{version} · update required"), "warn", None));
+            status.facts.push(fact("Run host", format!("{} · update required", got("host").unwrap_or_default()), "warn", None));
         }
-        None => {
+        HelperVerdict::Missing => {
             problems.push("Install Run host in Settings → Machines");
             status.facts.push(fact("Run host", "Not installed or prerequisites missing", "warn", None));
         }
@@ -592,9 +800,9 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         None => status.facts.push(fact("GitHub", got("ghVersion").map(|version| format!("{version} · not signed in")).unwrap_or_else(|| "GitHub CLI not installed".into()), "quiet", Some(format!("ssh -t {} 'gh auth login && gh auth setup-git'", machine.ssh_host)))),
     } }
     if machine.github_bot {
-        github_bot_fact(&mut status, machine, got("githubBot"), got("hostApi"), bot_repo.as_ref());
+        github_bot_fact(&mut status, seen, bot_repo);
     }
-    if let Some(path) = checkout.as_deref() {
+    if let Some(path) = status.checkout.clone() {
         if got("checkout") == Some("yes") {
             let branch = got("branch").unwrap_or("detached");
             let dirty: usize = got("dirty").and_then(|d| d.parse().ok()).unwrap_or(0);
@@ -602,10 +810,9 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
             status.facts.push(fact("Checkout", format!("{path} · {branch} · {state}"), "ok", None));
         } else {
             problems.push("no checkout of this project");
-            let repo = workspace_root.and_then(origin_repo);
             // The origin URL comes from the repository's own config, so it is
             // quoted like any untrusted string before it lands in a shell line.
-            let fix = repo.map(|r| clone_fix_command(&machine.ssh_host, &r, path));
+            let fix = seen.origin.as_deref().map(|r| clone_fix_command(&machine.ssh_host, r, &path));
             status.facts.push(fact("Checkout", format!("{path} not found"), "warn", fix));
         }
     }
@@ -618,24 +825,15 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
     status
 }
 
-/// "Opens PRs as klide-bot": read the machine's answer, push this Mac's key
-/// when the machine holds another (or none) — this check writes, as key sync's
-/// does — and say it in one quiet line.
-fn github_bot_fact(status: &mut MachineStatus, machine: &Machine, probe: Option<&str>, capabilities: Option<&str>, repo: Option<&crate::machine_github::Repo>) {
+/// "Opens PRs as klide-bot", in one quiet line, from the machine's answer (or
+/// the one a push in [`settle`] just left there).
+fn github_bot_fact(status: &mut MachineStatus, seen: &Seen, repo: Option<&crate::machine_github::Repo>) {
     use crate::machine_github::BotStatus;
-    let capable = capabilities.is_some_and(|v| v.split_whitespace().any(|c| c == crate::machine_github::CAPABILITY));
-    let mac = crate::machine_github::mac_app();
-    let mut answer: Option<BotStatus> = probe.and_then(|v| serde_json::from_str(v).ok());
-    let stale = answer.as_ref().map(|a| a.fingerprint.clone()) != Some(mac.as_ref().map(|m| m.fingerprint()));
-    if capable && mac.is_some() && stale && status.setup.wall == "ready" {
-        match crate::machine_github::push_if_still_on(&machine.id, repo) {
-            Ok(Some(pushed)) => answer = Some(pushed),
-            Ok(None) => {}
-            Err(error) => status.facts.push(fact("GitHub as klide-bot", error, "warn", None)),
-        }
-    }
+    let capable = has_capability(probe_value(&seen.probe, "hostApi").unwrap_or(""), crate::machine_github::CAPABILITY);
+    let answer: Option<BotStatus> = seen.pushed_bot.clone().or_else(|| probe_value(&seen.probe, "githubBot").and_then(|v| serde_json::from_str(v).ok()));
+    if let Some(error) = &seen.github_bot_warning { status.facts.push(fact("GitHub as klide-bot", error.clone(), "warn", None)); }
     status.setup.github_bot_repo = answer.as_ref().and_then(|a| a.repo.clone()).or_else(|| repo.map(|r| r.slug()));
-    status.setup.github_bot = github_bot_state(capable, status.target.map(|t| t.os), mac.is_some(), answer.as_ref()).into();
+    status.setup.github_bot = github_bot_state(capable, status.target.map(|t| t.os), seen.mac_bot.is_some(), answer.as_ref()).into();
     let repo = status.setup.github_bot_repo.clone().unwrap_or_else(|| "this repository".into());
     let (value, tone) = match status.setup.github_bot.as_str() {
         "ready" => ("Opens PRs as klide-bot".to_string(), "ok"),
@@ -954,5 +1152,177 @@ mod tests {
         let p = parse_probe("tmux=tmux 3.6\nclaude=2.1.319 (Claude Code)\nlogin=true\ngh=\n");
         assert_eq!(p.get("login").map(String::as_str), Some("true"));
         assert_eq!(p.get("gh").map(String::as_str), Some(""));
+    }
+
+    /* ---------------------------------------- the pure readiness interpreter */
+
+    fn current_host() -> String {
+        format!("{} {} {}", env!("CARGO_PKG_VERSION"), crate::pty_wire::PROTOCOL_VERSION, env!("KLIDE_HOST_SOURCE"))
+    }
+
+    fn seen(text: &str) -> Seen {
+        let target = crate::remote_platform::HostTarget { os: crate::remote_platform::HostOs::Linux, arch: crate::remote_platform::HostArch::X86_64 };
+        Seen { probe: parse_probe(text), target: Some(target), elapsed: Duration::from_millis(7), local_keys: None, mac_bot: None, origin: None, held_manifest: None, pushed_bot: None, key_sync_warning: None, github_bot_warning: None }
+    }
+
+    fn read_with(machine: &Machine, checkout: Option<&str>, seen: &Seen) -> MachineStatus {
+        interpret(base_status(machine, checkout.map(String::from)), machine, None, seen)
+    }
+
+    fn read(text: &str) -> MachineStatus {
+        read_with(&box_machine(), Some("/srv/app"), &seen(text))
+    }
+
+    /// A machine with everything in place, as one probe answer.
+    fn healthy() -> String {
+        format!("host={}\nhostApi=remote-api remote-vibe key-sync\napiKeys=openrouter\nwall=ready\nclaude=2.1 (Claude Code)\nlogin=true\nrepositoryAccess=ready\ncheckout=yes\nbranch=main\ndirty=0\n", current_host())
+    }
+
+    #[test]
+    fn probe_text_reads_into_each_status_word() {
+        let host = current_host();
+        type Field = fn(&MachineStatus) -> String;
+        let cases: &[(&str, String, Field, &str)] = &[
+            ("helper missing", String::new(), |s| s.setup.host.clone(), "missing"),
+            ("helper current", format!("host={host}"), |s| s.setup.host.clone(), "ready"),
+            ("helper of another release", "host=0.0.1 3 abc".into(), |s| s.setup.host.clone(), "outdated"),
+            ("keys need remote-api", format!("host={host}\napiKeys=openrouter\nhostApi="), |s| s.setup.host.clone(), "outdated"),
+            ("keys with remote-api", format!("host={host}\napiKeys=openrouter\nhostApi=remote-api"), |s| s.setup.host.clone(), "ready"),
+            ("vibe needs remote-vibe", format!("host={host}\nvibe=1.0"), |s| s.setup.host.clone(), "outdated"),
+            ("an unsupported key is ignored", format!("host={host}\napiKeys=ollama"), |s| s.setup.api_keys.join(","), ""),
+            ("claude ready", "claude=2.1\nlogin=true".into(), |s| s.setup.claude.clone(), "ready"),
+            ("claude signed out", "claude=2.1\nlogin=false".into(), |s| s.setup.claude.clone(), "needsLogin"),
+            ("claude missing", String::new(), |s| s.setup.claude.clone(), "missing"),
+            ("credentials from a key", "apiKeys=deepseek".into(), |s| s.setup.credentials.clone(), "ready"),
+            ("credentials from another agent", "codex=0.9\ncodexLogin=true".into(), |s| s.setup.credentials.clone(), "ready"),
+            ("credentials missing", "claude=2.1".into(), |s| s.setup.credentials.clone(), "needsLogin"),
+            ("wall ready", "wall=ready".into(), |s| s.setup.wall.clone(), "ready"),
+            ("wall unsupported", "wall=unsupported".into(), |s| s.setup.wall.clone(), "unsupported"),
+            ("wall not set up", "wall=open".into(), |s| s.setup.wall.clone(), "needsSetup"),
+            ("wall unknown", String::new(), |s| s.setup.wall.clone(), "unknown"),
+            ("repository access", "repositoryAccess=ready".into(), |s| s.setup.github.clone(), "ready"),
+            ("no repository access", "gh=someone".into(), |s| s.setup.github.clone(), "needsLogin"),
+            ("checkout there", "checkout=yes".into(), |s| s.setup.project.clone(), "ready"),
+            ("checkout missing", "checkout=no".into(), |s| s.setup.project.clone(), "missing"),
+            ("connected", String::new(), |s| s.setup.connection.clone(), "connected"),
+            ("key sync off", String::new(), |s| s.setup.key_sync.clone(), "off"),
+            ("bot off", String::new(), |s| s.setup.github_bot.clone(), "off"),
+            ("agent signed in", "opencode=1.2\nopencodeLogin=true".into(), |s| s.setup.agents.iter().filter(|a| a.signed_in).map(|a| a.id.clone()).collect(), "opencode"),
+            ("login without the CLI", "login=true".into(), |s| s.setup.agents.iter().filter(|a| a.signed_in).map(|a| a.id.clone()).collect(), ""),
+        ];
+        for (name, text, field, expected) in cases {
+            assert_eq!(field(&read(text)), *expected, "{name}");
+        }
+        assert_eq!(read_with(&box_machine(), None, &seen("")).setup.project, "notSelected");
+    }
+
+    #[test]
+    fn readiness_and_caption_follow_the_problems() {
+        let status = read(&healthy());
+        assert!(status.ready, "{:?}", status.facts);
+        assert_eq!(status.caption, "Keeps going when this Mac sleeps");
+        let status = read("claude=2.1\nlogin=false\ncheckout=no");
+        assert!(!status.ready);
+        assert_eq!(status.caption, "Install Run host in Settings → Machines · Claude Code not logged in · no checkout of this project");
+        // An API key is enough: Claude Code signed out is then not a problem.
+        let status = read(&healthy().replace("login=true", "login=false"));
+        assert!(status.ready, "{}", status.caption);
+        // Keys with no wall on Linux block the machine.
+        let status = read(&healthy().replace("wall=ready", "wall=open"));
+        assert_eq!(status.caption, "Protect the API keys in Settings → Machines");
+    }
+
+    #[test]
+    fn a_missing_checkout_offers_the_clone_from_origin() {
+        let mut facts = seen("checkout=no");
+        facts.origin = Some("git@github.com:me/app.git".into());
+        let status = read_with(&box_machine(), Some("/srv/app"), &facts);
+        let checkout = status.facts.iter().find(|f| f.label == "Checkout").unwrap();
+        assert_eq!(checkout.fix.as_deref(), Some(clone_fix_command("klide-box", "git@github.com:me/app.git", "/srv/app").as_str()));
+    }
+
+    #[test]
+    fn key_sync_words_come_from_the_capability_and_the_manifests() {
+        let mut machine = box_machine();
+        machine.sync_keys = true;
+        let keys: BTreeMap<String, String> = [("openrouter".to_string(), "sk-or".to_string())].into();
+        let mut facts = seen("hostApi=remote-api");
+        facts.local_keys = Some(Ok(keys.clone()));
+        assert_eq!(read_with(&machine, None, &facts).setup.key_sync, "unavailable");
+        facts.probe.insert("hostApi".into(), "remote-api key-sync".into());
+        assert_eq!(read_with(&machine, None, &facts).setup.key_sync, "pending");
+        // What a resync just left there counts, not the stale probe line.
+        facts.held_manifest = Some(keys.iter().map(|(k, v)| (k.clone(), crate::machine_inference::fingerprint(v))).collect());
+        let pending = crate::machine_inference::pending(&keys, facts.held_manifest.as_ref().unwrap());
+        assert_eq!(read_with(&machine, None, &facts).setup.key_sync, if pending.is_empty() { "inSync" } else { "pending" });
+        facts.local_keys = Some(Err("Keychain locked".into()));
+        let status = read_with(&machine, None, &facts);
+        assert_eq!(status.setup.key_sync, "pending");
+        assert!(status.facts.iter().any(|f| f.label == "Key sync" && f.value == "Keychain locked"));
+    }
+
+    #[test]
+    fn unreachable_machines_name_why() {
+        let machine = box_machine();
+        for (err, word, caption) in [
+            ("Host key verification failed.", "needsTrust", "Confirm SSH connection"),
+            ("me@box: Permission denied (publickey).", "needsAuthentication", "SSH sign-in needed"),
+            ("ssh: connect to host box port 22: Operation timed out", "offline", "Offline"),
+            ("Unsupported remote system: Plan9", "unsupported", "Unsupported remote system: Plan9"),
+        ] {
+            let status = unreachable(base_status(&machine, None), &machine, err);
+            assert_eq!((status.setup.connection.as_str(), status.caption.as_str(), status.ready), (word, caption, false), "{err}");
+        }
+    }
+
+    #[test]
+    fn the_helper_verdict_is_current_behind_outdated_or_missing() {
+        let ours = "abc123";
+        let same = format!("{} {} {ours}", env!("CARGO_PKG_VERSION"), crate::pty_wire::PROTOCOL_VERSION);
+        let older = format!("{} {} 000000", env!("CARGO_PKG_VERSION"), crate::pty_wire::PROTOCOL_VERSION);
+        assert_eq!(helper_verdict_against(None, "", &[], ours), HelperVerdict::Missing);
+        assert_eq!(helper_verdict_against(Some(&same), "", &[], ours), HelperVerdict::Current);
+        assert_eq!(helper_verdict_against(Some(&older), "", &[], ours), HelperVerdict::Behind);
+        assert_eq!(helper_verdict_against(Some(&older), "", &[], "unknown"), HelperVerdict::Current, "an app with no source never calls a helper behind");
+        assert_eq!(helper_verdict_against(Some("0.0.1 3 abc123"), "", &[], ours), HelperVerdict::Outdated);
+        assert_eq!(helper_verdict_against(Some(&same), "remote-api", &["remote-api", "remote-vibe"], ours), HelperVerdict::Outdated);
+        assert_eq!(helper_verdict_against(Some(&same), "remote-vibe remote-api", &["remote-api", "remote-vibe"], ours), HelperVerdict::Current);
+        assert!(HelperVerdict::Current.runs() && HelperVerdict::Behind.runs());
+        assert!(!HelperVerdict::Outdated.runs() && !HelperVerdict::Missing.runs());
+        // A Pong tells the same release apart from another, nothing finer.
+        assert_eq!(pong_verdict(env!("CARGO_PKG_VERSION"), crate::pty_wire::PROTOCOL_VERSION), HelperVerdict::Current);
+        assert_eq!(pong_verdict("0.0.1", crate::pty_wire::PROTOCOL_VERSION), HelperVerdict::Outdated);
+        assert_eq!(pong_verdict(env!("CARGO_PKG_VERSION"), 0), HelperVerdict::Outdated);
+    }
+
+    #[test]
+    fn probes_name_the_installed_helper_and_the_credentials_capability() {
+        let unix = probe_script(None);
+        assert!(unix.contains(&format!("{} ptyd version", crate::remote_platform::UNIX_HELPER)));
+        assert!(unix.contains(&format!("grep -qw {}", crate::machine_credentials::CAPABILITY)));
+        assert!(!unix.contains("{helper}") && !unix.contains("{credentials}"));
+        let windows = windows_probe(None);
+        assert!(windows.contains("& (Join-Path $HOME '.klide/bin/klide.exe') ptyd version"));
+        assert!(windows.contains(&format!(r"'\b{}\b'", crate::machine_credentials::CAPABILITY)));
+        assert!(!windows.contains("{helper}") && !windows.contains("{credentials}"));
+    }
+
+    /// `src/machineReadiness.cases.json` is read by `machineReadiness.test.ts`
+    /// too, so the picker and Move can't drift from what a start accepts.
+    #[test]
+    fn remote_need_matches_the_frontend_cases() {
+        #[derive(Deserialize)]
+        struct Case { provider: String, model: String, need: String, #[serde(default)] api: Option<String> }
+        let cases: Vec<Case> = serde_json::from_str(include_str!("../../src/machineReadiness.cases.json")).unwrap();
+        assert!(cases.len() >= 6);
+        for case in cases {
+            let (need, api) = match remote_need(&case.provider, &case.model) {
+                Ok(RemoteNeed::AgentLogin { .. }) => ("agentLogin", None),
+                Ok(RemoteNeed::RoutedAgent { api, .. }) => ("routedAgent", Some(api)),
+                Ok(RemoteNeed::Kit { api }) => ("kit", Some(api)),
+                Err(_) => ("unsupported", None),
+            };
+            assert_eq!((need, api), (case.need.as_str(), case.api.clone()), "{} / {}", case.provider, case.model);
+        }
     }
 }

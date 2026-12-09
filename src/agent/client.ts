@@ -1,4 +1,4 @@
-import { conversationMachine } from "../conversationMachines";
+import { refreshConversationMachines, requestedConversationMachine } from "../conversationMachines";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { LiveWorkerUsage } from "./capacityPlanner";
@@ -120,12 +120,20 @@ export async function startAgentRun(
   };
   // The Rust command spawns the run loop and returns the id immediately;
   // progress streams through the channel until run_result / run_error.
-  const response = await invoke<StartRunResponse>("agent_start_run", {
-    machineId: conversationMachine(input.runId),
-    request: toStartRunRequest(input),
-    onEvent: onEventChannel,
-  });
-  return { runId: response.runId, done };
+  // Rust owns placement: only a first message's requested Machine is sent; a
+  // placed conversation runs where Rust's binding says.
+  const machineId = requestedConversationMachine(input.runId);
+  try {
+    const response = await invoke<StartRunResponse>("agent_start_run", {
+      machineId,
+      request: toStartRunRequest(input),
+      onEvent: onEventChannel,
+    });
+    return { runId: response.runId, done };
+  } finally {
+    // Placed or not, the cache learns from Rust — even when the reply was lost.
+    if (machineId) void refreshConversationMachines();
+  }
 }
 
 export async function stopAgentRun(runId: string): Promise<void> {
@@ -166,7 +174,7 @@ export async function setRunEditPolicy(input: {
 
 /** Post one macOS notification as Klide — for a Run that needs you while the
  *  window is behind another app. A no-op off macOS. */
-export async function notifyMac(input: { title: string; body: string }): Promise<void> {
+export async function notifyMac(input: { title: string; subtitle?: string; body: string }): Promise<void> {
   await invoke("agent_notify_mac", input);
 }
 
