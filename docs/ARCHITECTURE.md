@@ -469,7 +469,14 @@ behind is a separate question, answered by bracketing the workspace's dirty set
 around the command (`agent/artifacts.rs`). `documents.rs` decides Open / Reveal
 / Refuse; the webview only picks a surface.
 
-### Where the product is (v0.8.0 released 2026-12-08)
+### Where the product is (v0.8.1 released 2026-12-10)
+
+0.8.1 (2026-12-10) let Claude Code's background tasks wait in the composer
+tray (with Send now and a live GitHub card), gave Claude Code Full auto,
+finished the Workspace strip (close, drag, outline), gave each connector an
+audience, moved Kit's sub-agents into the tray, gave frontier models a lean
+Kit prompt, and split placement, machine readiness and machine connection
+into one module each.
 
 0.8.0 (2026-12-08) brought the Workspace style (every open project across
 the top, in Focus and the anchored workbench), klide-bot's night shift
