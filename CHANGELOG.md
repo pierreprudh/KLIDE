@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.8.1 (2026-12-10) — Steadier machines, Claude Code that waits well
+
+- **Claude Code waits well.** When it leaves a background task running (`gh pr checks --watch`, a sub-agent), its answer ends where it ends: the shell or sub-agent waits in the tray above the composer, live, a watched PR gets Kit's GitHub card, and a message you send meanwhile says when it will go, with **Send now** to interrupt. Claude Code's permission menu gains **Full auto**, and keeps it; a command it already answered no longer posts "needs you".
+- **Notifications you can read at a glance.** A Mac notification says which agent wants what, in which conversation, with the bare command.
+- **The Workspace strip, finished.** Close a conversation's tab (it stays closed until it needs you), drag tabs to reorder or open beside, and the open tab is outlined into its card, sliding when you switch.
+- **Connectors choose their audience.** Each connector is a card with a **Who uses it** menu: all agents, Kit only, or CLI agents only.
+- **Kit's sub-agents sit in the tray** like a Delegate's, start reliably, and a read-only one no longer asks for a completion contract. Frontier models get a lean Kit prompt (7% cheaper on the bench, same pass rate).
+- **Smaller things.** The system theme follows macOS; install Claude Code and OpenCode from the model pickers; a Linux ARM64 helper; `klide run --timeout-secs`.
+- **Under the hood.** Where a conversation runs, whether a machine is ready, and how Klide reaches it each have one module now, so the picker, Focus and Move agree; a checkpoint that fails to save says so; both loopback bridges compare tokens in constant time; two flaky CI tests fixed or instrumented.
+
 ## 0.8.0 (2026-12-08) — Workspace, Night shift, Machines that move
 
 - **The Workspace style.** Every open project sits across the top of Focus and the anchored workbench, window buttons on the same line like Apple's apps. A tab switch paints in one frame with a push motion, a big thread shows a skeleton instead of a stall, and the workbench wears the same grey chrome and white panes: tabs shrink before they scroll, the AI pane shares the editor's top edge, and the sidebar toggle sits beside the traffic lights. The strip has proper semantics, keyboard focus, labels, targets and contrast.
