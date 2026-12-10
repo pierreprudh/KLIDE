@@ -249,7 +249,6 @@ export function commandLine(summary: string): string {
     dir = hop[1].replace(/^["']|["']$/g, "");
     text = text.slice(hop[0].length);
   }
-  text = text.replace(/\s+/g, " ").trim();
   // The tail of the path, enough to tell one checkout from another
   // (KIDE-scope/src-tauri/src), never the home-folder prefix.
   const where = dir?.replace(/\/+$/, "").split("/").filter(Boolean).slice(-3).join("/");

@@ -48,6 +48,8 @@ export type WorkspaceStripProps = {
   splitId: string | null;
   /** Open a conversation; `split` when ⌘ was held. */
   onOpenConversation: (convo: Conversation, split: boolean) => void;
+  /** Close the split pane when its conversation tab is closed. */
+  onCloseSplit: () => void;
   /** "+" at the end of a group: the new-task screen, in that project. */
   onNewTask: (root: string) => void;
   /** The trailing "+": open another project. */
@@ -349,6 +351,7 @@ export function WorkspaceStrip({
   primaryId,
   splitId,
   onOpenConversation,
+  onCloseSplit,
   onNewTask,
   onOpenProject,
   onCloseProject,
@@ -511,6 +514,7 @@ export function WorkspaceStrip({
                     next.add(c.id);
                     saveHidden(next);
                     setHidden(next);
+                    if (split) onCloseSplit();
                     if (!current) return;
                     const landing = closeLanding(visible, c.id);
                     if (landing) onOpenConversation(landing, false);
