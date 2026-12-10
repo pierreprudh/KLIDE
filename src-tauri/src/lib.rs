@@ -1524,6 +1524,7 @@ pub fn run() {
             agent::ci_watch::ci_watch_fix_prepare,
             agent::schedules::agent_schedule_update,
             agent::schedules::agent_schedule_list,
+            agent::schedules::agent_schedule_list_machine,
             agent::schedules::agent_schedule_history,
             scheduled_service::agent_schedule_service_status,
             scheduled_service::agent_schedule_service_enable,

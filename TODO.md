@@ -20,7 +20,7 @@ is owned by it (clock, storage, Runs); the Mac edits and reads.
 - [x] Slice 1 (#817) — the machine's Run host keeps the clock; systemd user unit +
   `loginctl enable-linger` from Prepare this server (root command for older
   machines); readiness reports the scheduler.
-- [ ] Slice 2 — schedule requests over the host wire; Scheduled lists each
+- [x] Slice 2 — schedule requests over SSH (`ptyd schedules`); Scheduled lists each
   machine's schedules; the Machine field becomes a real choice.
 - [ ] Slice 3 — occurrences use the machine's checkout, fresh upstream and
   credentials; "Runs commands without asking" allowed on machines only.

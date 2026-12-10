@@ -192,13 +192,18 @@ Machines, like the old protect-keys step. Readiness reports the clock
 (`scheduler: running | needsLinger | unsupported`). macOS machines keep using
 their own launchd service; Windows stays unsupported.
 
-**Slice 2 — schedules over the host wire.** New `Request`s on the
-authenticated host protocol: list, save, pause, resume, remove, run now, and an
-occurrence history page. `Scheduled.tsx` lists This Mac's schedules and each
-machine's under the machine's name; the Machine field in Advanced becomes a
-real choice. An unreachable machine shows its last read, dimmed, with no
-controls. Changing a schedule's machine is remove + create on the new owner
-(no migration in v1). A protocol bump; older hosts answer "update the helper".
+**Slice 2 — the Mac edits a machine's schedules** (built). One SSH round
+trip per operation runs `klide ptyd schedules --data-dir ~/.klide` on the
+machine: an op on stdin (list, history, create, update, pause/resume/run
+now/cancel/remove), one reply line on stdout. No Run host protocol bump; an
+older helper answers with its usage line and the Mac says to update it. The
+machine stores the schedule as its own (`Local`), refuses one its clock isn't
+running for, and turns `~/` checkouts into its own paths; the Mac maps a local
+workspace to the machine's checkout (`Machine::remote_checkout`) and shows the
+rows as `Remote { machine_id }`. `Scheduled.tsx` reads each machine once a
+minute; an unreachable machine keeps its last read, dimmed. **Run on** lists
+the machines; it is fixed once saved (to move, remove and recreate). A
+machine's Runs can't be opened or stopped from here until slice 4.
 
 **Slice 3 — what a machine's occurrence runs with.** The Workspace resolves to
 that machine's checkout for it (`machines.json` mapping, carried in the saved

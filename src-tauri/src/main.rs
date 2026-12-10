@@ -56,6 +56,12 @@ fn main() {
                 }
                 return;
             }
+            if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("schedules") {
+                // A Mac editing the schedules this machine's clock owns.
+                let dir = args.iter().position(|a| a == "--data-dir").and_then(|i| args.get(i + 1));
+                let Some(dir) = dir else { eprintln!("usage: klide ptyd schedules --data-dir <dir>"); std::process::exit(2) };
+                std::process::exit(klide_lib::machine_clock::schedules_main(std::path::Path::new(dir)));
+            }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("clock-status") {
                 println!("{}", klide_lib::machine_clock::status());
                 return;
@@ -98,6 +104,7 @@ fn main() {
                 let mut capabilities = vec![klide_lib::machine_inference::CAPABILITY, klide_lib::machine_inference::API_CAPABILITY, klide_lib::machine_inference::SYNC_CAPABILITY, klide_lib::machine_inference::VIBE_CAPABILITY, klide_lib::machine_credentials::CAPABILITY, klide_lib::machine_github::CAPABILITY];
                 // A macOS helper holds synced keys in its Run host's memory.
                 if cfg!(target_os = "macos") { capabilities.push(klide_lib::machine_inference::MEMORY_CAPABILITY); }
+                if cfg!(target_os = "linux") { capabilities.push(klide_lib::machine_clock::CAPABILITY); }
                 println!("{}", capabilities.join(" "));
                 return;
             }
