@@ -431,13 +431,16 @@ fn helper_runs(conn: &dyn MachineConnection, binding: &Binding) -> Result<bool, 
 }
 
 /// How long a new conversation waits for `git fetch` before starting from
-/// what the checkout already has.
-const FRESH_FETCH: std::time::Duration = std::time::Duration::from_secs(15);
+/// what the checkout already has. The Mac's `RemoteStart` hears nothing until
+/// `start_on_host` returns and gives up after 15 s (`pty_transport.rs`), so
+/// fetch + `worktree add` must stay well inside that.
+const FRESH_FETCH: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// A new conversation starts from the checkout's upstream as it is now, not as
 /// it was when the checkout was last pulled (a machine's checkout is rarely
 /// pulled by hand). Local commits the upstream lacks, a detached checkout, no
-/// upstream, or a fetch that fails or takes too long all keep HEAD.
+/// upstream, or a fetch that fails or takes too long all keep HEAD — as does a
+/// checkout whose Git the machine's trust rules pause (`git::cmd`), silently.
 fn fresh_base(checkout: &Path) -> String {
     if let Ok(mut fetch) = crate::git::cmd::git_in(checkout) {
         fetch
@@ -452,7 +455,7 @@ fn fresh_base(checkout: &Path) -> String {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
             if matches!(child.try_wait(), Ok(None)) {
-                let _ = child.kill();
+                stop_fetch(&mut child);
             }
             let _ = child.wait();
         }
@@ -470,6 +473,24 @@ fn fresh_base(checkout: &Path) -> String {
         Some(upstream) if git(&["merge-base", "--is-ancestor", "HEAD", &upstream]).is_some() => upstream,
         _ => "HEAD".into(),
     }
+}
+
+/// SIGTERM first, so git rolls back its ref locks: a SIGKILLed fetch can
+/// leave `packed-refs.lock` behind and break every later fetch in that
+/// checkout. Windows has no such signal; TerminateProcess can't clean up.
+fn stop_fetch(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+        let grace = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < grace {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+    }
+    let _ = child.kill();
 }
 
 /// Host-owned paths: the client cannot supply a transcript directory or make
@@ -1630,6 +1651,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     fn git(dir: &Path, args: &[&str]) -> String {
         let out = std::process::Command::new("git")
             .arg("-C").arg(dir)
