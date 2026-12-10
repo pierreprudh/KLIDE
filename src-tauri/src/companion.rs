@@ -93,7 +93,6 @@ struct Offer {
 struct Session {
     host: String,
     login: String,
-    instance: String,
     run: String,
     from: u64,
     runs_dir: PathBuf,
@@ -136,13 +135,6 @@ impl Session {
                 StatusCode::FORBIDDEN,
                 "Open Klide from your Tailscale account.",
             );
-        }
-        // The Mac's own TLS probe may arrive without a peer identity. Its
-        // random path returns only an empty readiness response.
-        if method == Method::HEAD
-            && uri.path().strip_prefix("/_ready/") == Some(self.instance.as_str())
-        {
-            return reply(StatusCode::NO_CONTENT, "text/plain", String::new());
         }
         if single_header(headers, "tailscale-user-login") != Some(self.login.as_str()) {
             return error(
@@ -545,27 +537,61 @@ async fn http_server(
     }
 }
 
-async fn wait_for_serve(origin: &str, instance: &str) -> Result<(), String> {
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(3))
-        .build()
-        .map_err(|error| error.to_string())?;
-    let url = format!("{origin}/_ready/{instance}");
+fn foreground_proxy_is_ready(config: &Value, host: &str, target: &str) -> bool {
+    if config
+        .get("AllowFunnel")
+        .and_then(|routes| routes.get(host))
+        .is_some()
+    {
+        return false;
+    }
+    config
+        .get("Foreground")
+        .and_then(Value::as_object)
+        .is_some_and(|routes| {
+            routes.values().any(|route| {
+                route
+                    .get("AllowFunnel")
+                    .and_then(|routes| routes.get(host))
+                    .is_none()
+                    && route
+                        .get("Web")
+                        .and_then(|web| web.get(host))
+                        .and_then(|service| service.get("Handlers"))
+                        .and_then(|handlers| handlers.get("/"))
+                        .and_then(|handler| handler.get("Proxy"))
+                        .and_then(Value::as_str)
+                        == Some(target)
+            })
+        })
+}
+
+async fn wait_for_serve(cli: &str, host: &str, target: &str) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
-        if client
-            .head(&url)
-            .send()
-            .await
-            .is_ok_and(|response| response.status() == StatusCode::NO_CONTENT)
-        {
-            return Ok(());
+        let path = cli.to_owned();
+        // Confirm the exact mapping through the local Tailscale daemon. The
+        // host may be unable to connect to its own tailnet IP through the VPN.
+        let status = async {
+            tokio::process::Command::new(path)
+                .env("TAILSCALE_BE_CLI", "1")
+                .args(["serve", "status", "--json"])
+                .stdin(Stdio::null())
+                .kill_on_drop(true)
+                .output()
+                .await
+        };
+        if let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(3), status).await {
+            if output.status.success()
+                && serde_json::from_slice::<Value>(&output.stdout)
+                    .is_ok_and(|config| foreground_proxy_is_ready(&config, host, target))
+            {
+                return Ok(());
+            }
         }
         tokio::time::sleep(Duration::from_millis(350)).await;
     }
-    Err("Could not reach Klide over Tailscale HTTPS. Check the Tailscale CLI output above and make sure Serve and HTTPS certificates are enabled.".into())
+    Err("Tailscale did not register the private companion route. Check the Tailscale CLI output above.".into())
 }
 
 async fn serve(data: &Path, run: &str, from: u64, runs_dir: PathBuf) -> Result<(), String> {
@@ -591,11 +617,9 @@ async fn serve(data: &Path, run: &str, from: u64, runs_dir: PathBuf) -> Result<(
     .await
     .map_err(|error| error.to_string())?;
     let addr = listener.local_addr().map_err(|error| error.to_string())?;
-    let instance = random::<16>()?;
     let session = Arc::new(Session {
         host: host.clone(),
         login,
-        instance: instance.clone(),
         run: run.to_owned(),
         from,
         runs_dir,
@@ -603,13 +627,10 @@ async fn serve(data: &Path, run: &str, from: u64, runs_dir: PathBuf) -> Result<(
         offer: Mutex::new(None),
     });
 
-    let mut proxy = tokio::process::Command::new(cli)
+    let target = format!("http://{addr}");
+    let mut proxy = tokio::process::Command::new(&cli)
         .env("TAILSCALE_BE_CLI", "1")
-        .args([
-            "serve",
-            &format!("--https={PORT}"),
-            &format!("http://{addr}"),
-        ])
+        .args(["serve", &format!("--https={PORT}"), &target])
         .stdin(Stdio::null())
         .kill_on_drop(true)
         .spawn()
@@ -624,7 +645,7 @@ async fn serve(data: &Path, run: &str, from: u64, runs_dir: PathBuf) -> Result<(
             Err(format!("Tailscale Serve exited ({status}). Check Tailscale HTTPS setup."))
         }
         result = async {
-            wait_for_serve(&origin, &instance).await?;
+            wait_for_serve(&cli, &host, &target).await?;
             let code = random::<24>()?;
             *offer_session.offer.lock().map_err(|_| "Pairing is unavailable")? = Some(Offer {
                 digest: digest(&code), expires: Instant::now() + OFFER_LIFETIME,
@@ -698,10 +719,7 @@ pub fn cli_main(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{
-        transcripts::{append_event, run_id},
-        types::AgentMode,
-    };
+    use crate::agent::{transcripts::append_event, types::AgentMode};
     use http_body_util::BodyExt;
 
     struct Fixture {
@@ -711,12 +729,12 @@ mod tests {
 
     impl Fixture {
         fn new() -> Self {
-            let root = std::env::temp_dir().join(format!("klide-companion-{}", run_id()));
+            let root =
+                std::env::temp_dir().join(format!("klide-companion-{}", random::<12>().unwrap()));
             std::fs::create_dir(&root).unwrap();
             let session = Session {
                 host: "mac.example.ts.net:8443".into(),
                 login: "owner@example.test".into(),
-                instance: "test-instance".into(),
                 run: "conversation".into(),
                 from: 0,
                 runs_dir: root.clone(),
@@ -842,7 +860,6 @@ mod tests {
         let serving = Arc::new(Session {
             host: fixture.session.host.clone(),
             login: fixture.session.login.clone(),
-            instance: fixture.session.instance.clone(),
             run: fixture.session.run.clone(),
             from: 0,
             runs_dir: fixture.root.clone(),
@@ -850,13 +867,6 @@ mod tests {
             offer: Mutex::new(fixture.session.offer.lock().unwrap().take()),
         });
         let server = tokio::spawn(http_server(listener, serving));
-        let probe = client
-            .head(format!("{base}/_ready/test-instance"))
-            .header("host", &fixture.session.host)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(probe.status(), StatusCode::NO_CONTENT);
         let redeem = || {
             client
                 .post(format!("{base}/api/pair"))
@@ -937,6 +947,33 @@ mod tests {
         assert!(!page.to_string().contains("private"));
         assert_eq!(session.turn_page(3).unwrap()["events"], json!([]));
         assert!(session.turn_page(4).is_err());
+    }
+
+    #[test]
+    fn readiness_requires_exact_foreground_proxy_and_excludes_funnel() {
+        let host = "mac.example.ts.net:8443";
+        let target = "http://127.0.0.1:12345";
+        let web = json!({ (host): {"Handlers": {"/": {"Proxy": target}}} });
+        let config = json!({"Foreground":{"session":{"Web":web.clone()}}});
+        assert!(foreground_proxy_is_ready(&config, host, target));
+        assert!(!foreground_proxy_is_ready(
+            &config,
+            host,
+            "http://127.0.0.1:9"
+        ));
+        assert!(!foreground_proxy_is_ready(
+            &json!({"Web": web.clone()}),
+            host,
+            target
+        ));
+        assert!(!foreground_proxy_is_ready(
+            &json!({
+                "AllowFunnel": {(host): true},
+                "Foreground":{"session":{"Web": web}}
+            }),
+            host,
+            target
+        ));
     }
 
     #[test]
