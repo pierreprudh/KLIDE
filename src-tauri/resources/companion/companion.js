@@ -19,7 +19,6 @@ let cursor = 0;
 let reading = false;
 let finished = false;
 let currentStatus = "";
-let hasTitle = false;
 let retry;
 let token = sessionStorage.getItem("klide-device");
 let code = new URLSearchParams(location.hash.slice(1)).get("pair");
@@ -45,14 +44,9 @@ function render(event) {
   }
   if (event.type === "title") {
     title.textContent = event.text;
-    hasTitle = true;
     return;
   }
   const user = event.type === "user";
-  if (user && !hasTitle && event.text?.trim()) {
-    title.textContent = event.text.trim().replace(/\s+/g, " ").slice(0, 100);
-    hasTitle = true;
-  }
   let paragraph = messages.get(event.id);
   if (!paragraph) {
     if (!event.text) return;
@@ -82,6 +76,7 @@ function showReplyStatus(text) {
 async function submit(card, reply, form) {
   const controls = [...form.elements];
   controls.forEach(control => { control.disabled = true; });
+  let settled = false;
   showReplyStatus("Sending to your Mac…");
   try {
     const response = await fetch("/api/answer", {
@@ -92,17 +87,17 @@ async function submit(card, reply, form) {
       signal: AbortSignal.timeout(8000),
     });
     const result = await response.json();
-    if (response.ok || response.status === 409) {
+    settled = response.ok || response.status === 409;
+    if (settled) {
       pending.delete(card.id);
-      syncCards();
     }
-    showReplyStatus(response.ok ? "Answer sent." : result.error);
+    showReplyStatus(response.ok ? (reply.type === "deny" ? "Request denied." : "Answer sent.") : result.error);
     void read();
   } catch {
     showReplyStatus("Delivery could not be confirmed. Refreshing the card…");
     void read();
   } finally {
-    controls.forEach(control => { control.disabled = false; });
+    if (!settled) controls.forEach(control => { control.disabled = false; });
   }
 }
 
@@ -120,13 +115,6 @@ function requestCard(card) {
   if (card.type === "permission") {
     const { command, externalPaths, ...details } = card.details ?? {};
     article.append(make("h2", typeof command === "string" ? "Command approval" : "Approval requested"));
-    if (typeof command === "string") {
-      const preview = make("pre", command);
-      preview.className = "command";
-      article.append(preview);
-    } else {
-      article.append(make("p", card.summary));
-    }
     const outside = card.sandbox === "outside_requested";
     if (outside) article.classList.add("card-outside");
     const sandbox = make("p", outside
@@ -134,6 +122,13 @@ function requestCard(card) {
       : "Sandbox status unverified. Approve on your Mac.");
     sandbox.className = "sandbox-note";
     article.append(sandbox);
+    if (typeof command === "string") {
+      const preview = make("pre", command);
+      preview.className = "command";
+      article.append(preview);
+    } else {
+      article.append(make("p", card.summary));
+    }
     if (Array.isArray(externalPaths) && externalPaths.length) {
       article.append(make("p", `Outside the workspace: ${externalPaths.join(", ")}`));
     }
@@ -151,11 +146,11 @@ function requestCard(card) {
     form.append(actions);
   } else {
     form.className = "question-form";
-    article.append(make("h2", "Claude Code has a question"), make("p", card.text));
+    article.append(make("h2", card.text));
     const input = make("textarea");
     input.setAttribute("aria-label", "Your answer");
     input.placeholder = "Your answer";
-    input.rows = 3;
+    input.rows = 2;
     input.maxLength = 1000;
     input.required = true;
     if (card.options.length) {
@@ -189,8 +184,16 @@ function requestCard(card) {
 function syncCards() {
   for (const [id, element] of cards) {
     if (!pending.has(id)) {
-      element.remove();
       cards.delete(id);
+      element.inert = true;
+      element.dataset.state = "settled";
+      const retire = () => element.remove();
+      const timer = setTimeout(retire, 200);
+      element.addEventListener("animationend", event => {
+        if (event.animationName !== "surface-out") return;
+        clearTimeout(timer);
+        retire();
+      });
     }
   }
   for (const [id, card] of pending) {
@@ -207,12 +210,15 @@ function nearEnd() {
   return page.scrollHeight - page.scrollTop - page.clientHeight < 72;
 }
 
-function jumpToLatest() {
-  window.scrollTo(0, document.scrollingElement.scrollHeight);
+function jumpToLatest(behavior = "auto") {
+  window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior });
   latest.hidden = true;
 }
 
-latest.addEventListener("click", jumpToLatest);
+latest.addEventListener("click", () => {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  jumpToLatest(reduced ? "auto" : "smooth");
+});
 window.addEventListener("scroll", () => {
   if (nearEnd()) latest.hidden = true;
 }, { passive: true });
@@ -260,7 +266,8 @@ async function read() {
         }
         return;
       }
-      const follow = nearEnd();
+      const editing = document.activeElement?.matches(".question-form textarea");
+      const follow = nearEnd() && !editing;
       page.events.forEach(render);
       cursor = page.next;
       more = page.more;

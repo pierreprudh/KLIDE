@@ -11,14 +11,15 @@
 </head>
 <body>
   <main id="pairing" class="pairing">
-    <img class="pairing-film" src="/moonsea.png" alt="">
+    <div class="pairing-brand">
+      <picture>
+        <source srcset="/klide-dark.svg" media="(prefers-color-scheme: dark)">
+        <img src="/klide-light.svg" alt="" width="19" height="19">
+      </picture>
+      <span>Klide</span>
+    </div>
+    <div class="pairing-art" aria-hidden="true"><img class="pairing-film" src="/moonsea.png" alt=""></div>
     <section class="pairing-sheet" aria-labelledby="pairing-title">
-      <span class="pairing-glyph" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16" />
-        </svg>
-      </span>
       <h1 id="pairing-title">Pair with your Mac</h1>
       <p id="pair-host" class="pair-host" hidden></p>
       <p id="pair-status" class="pair-status" role="status">Scan the QR code shown on your Mac to connect.</p>
@@ -34,13 +35,13 @@
           <img src="/klide-light.svg" alt="" width="20" height="20">
         </picture>
         <div class="conversation-heading">
-          <h1 id="conversation-title" tabindex="-1">Conversation</h1>
+          <h1 id="conversation-title" tabindex="-1">Claude Code</h1>
           <div class="conversation-meta">
             <span id="turn-context" hidden></span>
             <span id="status" role="status">Connecting to your Mac…</span>
           </div>
         </div>
-        <span class="header-mark"><img src="/claude-code.png" alt="Claude Code" width="20" height="20"></span>
+        <span class="header-mark provider-mark"><img src="/claude-code.png" alt="Claude Code" width="18" height="18"></span>
       </div>
     </header>
     <div class="conversation-body">
