@@ -22,8 +22,13 @@ struct Daemon {
     _serial: MutexGuard<'static, ()>,
 }
 impl Daemon {
+    /// The daemon's log and stderr. A `chat_start` once went unanswered for
+    /// 15 s on the CI Mac (2026-12-07) with only "listening" in ptyd.log, and
+    /// it never reproduces locally (≤ 0.7 s under full CPU + disk load): the
+    /// stderr is the part that can say where it stalled.
     fn log(&self) -> String {
-        std::fs::read_to_string(self.dir.join("ptyd.log")).unwrap_or_default()
+        let read = |name| std::fs::read_to_string(self.dir.join(name)).unwrap_or_default();
+        format!("{}\nstderr: {}", read("ptyd.log"), read("ptyd.stderr"))
     }
     fn connect(&self) -> BufReader<UnixStream> {
         let stream = UnixStream::connect(klide_lib::pty_daemon::socket_path(&self.dir)).unwrap();
@@ -133,7 +138,9 @@ printf '%s\n' '{"type":"text","sessionID":"ses_background_fixture","part":{"id":
         .current_dir(&dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::from(
+            std::fs::File::create(dir.join("ptyd.stderr")).unwrap(),
+        ))
         .process_group(0)
         .spawn()
         .unwrap();
