@@ -34,6 +34,18 @@ approvals wait for an answer, and reopening replays the transcript
 permission, diff, question and command-policy answers (`pty_wire::ChatControl`).
 The app is one observer of that host. The phone becomes a second one.
 
+## First iPhone build
+
+Start with one iPhone paired to one Mac over Tailscale and an existing
+daemon-hosted Claude Code conversation. Pair, open the transcript, reconnect
+from the last received event, and answer a pending question or approve or deny
+a requested action. The existing background host is enough for this first build.
+
+The acceptance run starts on the Mac. Quit Klide, disconnect and reopen the
+phone app, resolve the same pending card once, then reopen Klide and confirm
+both surfaces show the answer. Starting new turns, broader provider support,
+share-sheet intake and notifications follow this milestone.
+
 ## Slices
 
 Each slice is usable on its own and is verified before the next starts.

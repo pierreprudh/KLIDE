@@ -1515,32 +1515,7 @@ pub(crate) fn read_on_host(
     from: u64,
     limit: usize,
 ) -> Result<(Vec<AgentEvent>, u64, bool), String> {
-    validate_run_id(id)?;
-    let events = read_events(&data.join("runs"), id)?;
-    let start = usize::try_from(from).map_err(|_| "Invalid remote sequence")?;
-    if start > events.len() {
-        return Err("Remote transcript is shorter than the requested sequence".into());
-    }
-    let total = events.len();
-    let mut page = Vec::new();
-    let mut bytes = 0;
-    // Reserve framing space, including the response tag, cursor and newline.
-    let maximum = crate::pty_wire::MAX_WIRE_LINE.saturating_sub(1024);
-    let budget = maximum / 2;
-    for event in events.into_iter().skip(start).take(limit.clamp(1, 256)) {
-        let size = serde_json::to_vec(&event).map_err(|e| e.to_string())?.len() + 1;
-        if size > maximum {
-            return Err("A remote transcript record exceeds the replay transport limit".into());
-        }
-        if !page.is_empty() && bytes + size > budget {
-            break;
-        }
-        bytes += size;
-        page.push(event);
-    }
-    let events = page;
-    let next = from + events.len() as u64;
-    Ok((events, next, next < total as u64))
+    transcripts::read_event_page(&data.join("runs"), id, from, limit)
 }
 
 #[cfg(test)]

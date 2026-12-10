@@ -728,6 +728,20 @@ fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
         Request::ChatOperations { run_id } => Response::ChatOperations { operations: state.chats.operations(&run_id) },
         Request::ChatOperationReply { operation_id, result } => { state.chats.reply(&operation_id, result); Response::Ok },
         Request::ChatList => Response::ChatList { runs: state.chats.statuses() },
+        Request::ChatRead { run_id, from_seq, limit } => {
+            // The alternate local chat host lives one level below app data.
+            let app_data = match state.data_dir.file_name().and_then(|name| name.to_str()) {
+                Some("chat-host" | "scheduled-host") => state.data_dir.parent().unwrap_or(&state.data_dir),
+                _ => &state.data_dir,
+            };
+            let page = crate::storage::runs_dir_for_data(app_data).and_then(|runs_dir| {
+                crate::agent::transcripts::read_event_page(&runs_dir, &run_id, from_seq, limit)
+            });
+            match page {
+                Ok((events, next_seq, more)) => Response::ChatEvents { events, next_seq, more },
+                Err(message) => Response::Err { message },
+            }
+        }
         Request::ChatControl { run_id, control } => match state.chats.control(&run_id, control) {
             Ok(answered) => Response::ChatControlled { answered },
             Err(message) => Response::Err { message },

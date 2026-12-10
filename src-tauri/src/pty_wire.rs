@@ -177,6 +177,8 @@ pub enum Request {
     RemoteChanges { run_id: String },
     ChatStatus { run_id: String },
     ChatList,
+    /// Read a page from the desktop conversation store on this machine.
+    ChatRead { run_id: String, from_seq: u64, limit: usize },
     ChatOperations { run_id: String },
     ChatOperationReply { operation_id: String, result: Result<serde_json::Value, String> },
     ChatControl { run_id: String, control: ChatControl },
@@ -220,6 +222,7 @@ pub enum Response {
     RemoteSessionLines { lines: Vec<String>, next_line: u64, more: bool },
     RemoteEvents { events: Vec<crate::agent::types::AgentEvent>, next_seq: u64, #[serde(default)] more: bool },
     ChatStarted { from_seq: u64 },
+    ChatEvents { events: Vec<crate::agent::types::AgentEvent>, next_seq: u64, more: bool },
     ChatOperations { operations: Vec<ChatOperation> },
     Pong {
         version: String,

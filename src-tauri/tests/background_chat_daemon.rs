@@ -135,6 +135,7 @@ printf '%s\n' '{"type":"text","sessionID":"ses_background_fixture","part":{"id":
             "PATH",
             format!("{}:/usr/bin:/bin", dir.join("bin").display()),
         )
+        .env("HOME", &dir)
         .current_dir(&dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -187,6 +188,13 @@ fn background_chat_survives_all_clients_disconnecting_and_finishes_once() {
     let transcript = runs.join("conversation.jsonl");
     daemon.wait(|| std::fs::read_to_string(&transcript).is_ok_and(|s| s.contains("Started.")));
     drop(observer); // no request channel, event observer, or GUI remains
+    let first_page = daemon.request(json!({
+        "type":"chat_read","run_id":"conversation","from_seq":0,"limit":1
+    }));
+    assert_eq!(first_page["type"], "chat_events");
+    assert_eq!(first_page["events"].as_array().unwrap().len(), 1);
+    assert_eq!(first_page["next_seq"], 1);
+    assert_eq!(first_page["more"], true);
     assert_eq!(
         daemon.request(json!({"type":"chat_status","run_id":"conversation"}))["status"],
         "running"
@@ -220,6 +228,18 @@ fn background_chat_survives_all_clients_disconnecting_and_finishes_once() {
     for (seq, event) in events.iter().enumerate() {
         assert_eq!(event["seq"], seq);
     }
+    let replay = daemon.request(json!({
+        "type":"chat_read","run_id":"conversation","from_seq":first_page["next_seq"],"limit":256
+    }));
+    assert_eq!(replay["type"], "chat_events");
+    let expected: Vec<_> = events.iter().skip(1).map(|row| row["event"].clone()).collect();
+    assert_eq!(replay["events"], json!(expected));
+    assert_eq!(replay["next_seq"], events.len());
+    assert_eq!(replay["more"], false);
+    assert_eq!(
+        daemon.request(json!({"type":"chat_read","run_id":"../private","from_seq":0,"limit":1}))["type"],
+        "err"
+    );
     // A follow-up starts after the previous terminal event, even if it finishes
     // before the start response reaches the UI. It resumes the CLI session.
     let response = daemon.start_chat(start);
