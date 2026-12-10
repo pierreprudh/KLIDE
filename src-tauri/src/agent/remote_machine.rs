@@ -826,10 +826,12 @@ fn replace_whole_path(text: &str, from: &str, to: &str) -> String {
 // Vibe's session is a folder (`logs/session/unified/<id>/`) whose files
 // are checksummed, so it travels byte for byte as a zip, base64 in chunks
 // ([`folder_session_lines`]) over the same pages, and never has its paths
-// rewritten; Vibe resumes it from any working directory. Other agents keep
-// the folded history.
+// rewritten; Vibe resumes it from any working directory. Codex keeps one
+// jsonl per thread, `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`, found
+// by its id, with paths rewritten like Claude Code's. Other agents keep the
+// folded history.
 
-const CARRIED_SESSION_PROVIDERS: &[&str] = &["claude-code", "vibe"];
+const CARRIED_SESSION_PROVIDERS: &[&str] = &["claude-code", "vibe", "codex"];
 
 /// A CLI whose session is a folder named by its id, not one jsonl file.
 fn folder_session(provider: &str) -> bool {
@@ -838,6 +840,9 @@ fn folder_session(provider: &str) -> bool {
 
 /// The session on this side, in the CLI's own layout.
 fn find_session(provider: &str, sessions: &Path, session: &str) -> Option<PathBuf> {
+    if provider == "codex" {
+        return find_codex_rollout(sessions, session);
+    }
     if !folder_session(provider) {
         return find_session_file(sessions, session);
     }
@@ -856,6 +861,57 @@ fn session_lines(provider: &str, path: &Path) -> Result<Vec<String>, String> {
     }
     let text = std::fs::read_to_string(path).map_err(|e| format!("Could not read the agent's session: {e}"))?;
     Ok(text.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect())
+}
+
+/// `<sessions>/YYYY/MM/DD/rollout-<time>-<id>.jsonl`, by id. The newest
+/// match wins should a thread somehow appear twice.
+fn find_codex_rollout(sessions: &Path, session: &str) -> Option<PathBuf> {
+    if !crate::delegate::run_sessions::plain_id(session) {
+        return None;
+    }
+    let suffix = format!("-{session}.jsonl");
+    let mut found: Option<(std::time::SystemTime, PathBuf)> = None;
+    let mut stack = vec![(sessions.to_path_buf(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).ok()?.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() && depth < 3 {
+                stack.push((path, depth + 1));
+            } else if kind.is_file() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.starts_with("rollout-") && name.ends_with(&suffix) {
+                    let modified = entry.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+                    if found.as_ref().is_none_or(|(t, _)| modified > *t) {
+                        found = Some((modified, path));
+                    }
+                }
+            }
+        }
+    }
+    found.map(|(_, path)| path)
+}
+
+/// Where a carried session file lands. Claude Code reads a session only
+/// from its working directory's project folder, so it always goes there.
+/// Codex finds a thread anywhere by id: it lands over this side's own copy
+/// when there is one (a round trip, so no stale twin is left), else in the
+/// day folder of the thread's first timestamp.
+fn session_file_target(provider: &str, sessions: &Path, root: &str, session: &str, text: &str) -> Result<PathBuf, String> {
+    if provider != "codex" {
+        return Ok(sessions.join(claude_project_dir_name(root)).join(format!("{session}.jsonl")));
+    }
+    if let Some(existing) = find_codex_rollout(sessions, session) {
+        return Ok(existing);
+    }
+    let stamp = text.lines().next()
+        .and_then(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .and_then(|v| v.get("timestamp").and_then(|t| t.as_str()).map(str::to_string))
+        .filter(|t| t.len() >= 19 && t.is_char_boundary(19) && t[..19].chars().all(|c| c.is_ascii_digit() || "-T:".contains(c)))
+        .ok_or("The Codex session has no start time to file it under")?;
+    let (date, time) = (&stamp[..10], stamp[11..19].replace(':', "-"));
+    let day: PathBuf = date.split('-').collect();
+    Ok(sessions.join(day).join(format!("rollout-{date}T{time}-{session}.jsonl")))
 }
 
 /// Base64 chunk size: well under a page, so a page always holds one.
@@ -976,12 +1032,6 @@ pub(crate) struct SessionPage<'a> {
     pub last: bool,
 }
 
-/// Where a carried session lands on this machine, for a conversation whose
-/// worktree is `root`.
-fn carried_session_target(projects: &Path, root: &Path, session: &str) -> PathBuf {
-    projects.join(claude_project_dir_name(&root.to_string_lossy())).join(format!("{session}.jsonl"))
-}
-
 pub(crate) fn import_session_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str, page: SessionPage<'_>) -> Result<(), String> {
     let projects = cli_sessions_dir(page.provider).ok_or("This machine has no home for the agent's sessions")?;
     import_session_into(host, data, &projects, id, page)
@@ -1041,7 +1091,8 @@ fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path
         let _ = std::fs::remove_file(&staged);
         crate::delegate::run_sessions::record(id, page.provider, page.session);
     } else if page.last {
-        let target = carried_session_target(projects, &root, page.session);
+        let staged_text = std::fs::read_to_string(&staged).map_err(|e| e.to_string())?;
+        let target = session_file_target(page.provider, projects, &root.to_string_lossy(), page.session, &staged_text)?;
         if let Some(dir) = target.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
@@ -1649,7 +1700,7 @@ fn bring_back_from_machine(
                     crate::delegate::adopt_session(&run_id, &provider, &session);
                 }
             } else if let Some(projects) = cli_sessions_dir(&provider) {
-                let target = projects.join(claude_project_dir_name(&workspace_root)).join(format!("{session}.jsonl"));
+                let target = session_file_target(&provider, &projects, &workspace_root, &session, &text)?;
                 if let Some(dir) = target.parent() {
                     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 }
@@ -1984,6 +2035,45 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_moved_codex_thread_lands_in_its_day_folder_with_paths_rewritten() {
+        let dir = directory("codex-session");
+        let data = dir.join("host");
+        let sessions = dir.join("codex-sessions");
+        crate::delegate::run_sessions::use_test_dir(Some(dir.join("run-sessions")));
+        let host = daemon::RunHost::new(data.clone(), Arc::new(|_, _, _| {}));
+        let mac = "/Users/me/proj";
+        let id = "01a24d4e-2eee-7972-b9fa-c52ffad91e81";
+        let lines = vec![
+            format!(r#"{{"timestamp":"2026-12-06T21:41:39.288Z","type":"session_meta","payload":{{"id":"{id}","cwd":"{mac}"}}}}"#),
+            format!(r#"{{"timestamp":"2026-12-06T21:42:00.000Z","type":"response_item","payload":{{"text":"edited {mac}/a.txt"}}}}"#),
+        ];
+        let page = SessionPage { provider: "codex", session: id, local_root: mac, from_line: 0, lines, last: true };
+        import_session_into(&host, &data, &sessions, "convo", page).unwrap();
+
+        let file = sessions.join(format!("2026/12/06/rollout-2026-12-06T21-41-39-{id}.jsonl"));
+        let text = std::fs::read_to_string(&file).unwrap();
+        let root = std::fs::canonicalize(data.join("worktrees")).unwrap().join("convo");
+        let root = root.to_string_lossy();
+        assert!(text.contains(&format!(r#""cwd":"{root}""#)) && text.contains(&format!("edited {root}/a.txt")), "{text}");
+        assert_eq!(find_session("codex", &sessions, id), Some(file.clone()));
+        assert_eq!(crate::delegate::run_sessions::get("convo", "codex").as_deref(), Some(id));
+
+        // A round trip lands over this side's own copy, wherever it sits, so
+        // no stale twin of the thread is left for Codex to find.
+        let own = sessions.join(format!("2026/12/07/rollout-2026-12-07T09-00-00-{id}.jsonl"));
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::write(&own, "old\n").unwrap();
+        assert_eq!(session_file_target("codex", &sessions, "/x", id, "").unwrap(), own);
+        // Without a start time there is nowhere honest to file it.
+        assert!(session_file_target("codex", &dir.join("empty"), "/x", id, "not json").is_err());
+        assert!(find_session("codex", &sessions, "../x").is_none());
+        crate::delegate::run_sessions::use_test_dir(None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     // Moves leave from and land on Unix machines only.
     #[cfg(unix)]
     #[test]
@@ -2004,7 +2094,7 @@ mod tests {
         import_session_into(&host, &data, &projects, "convo", page(1, lines[1..].to_vec(), true)).unwrap();
 
         let root = std::fs::canonicalize(data.join("worktrees")).unwrap().join("convo");
-        let file = carried_session_target(&projects, &root, "sess-1");
+        let file = session_file_target("claude-code", &projects, &root.to_string_lossy(), "sess-1", "").unwrap();
         assert!(file.parent().unwrap().file_name().unwrap().to_string_lossy().starts_with('-'));
         let text = std::fs::read_to_string(&file).unwrap();
         let root = root.to_string_lossy();
@@ -2013,7 +2103,7 @@ mod tests {
         assert_eq!(crate::delegate::run_sessions::get("convo", "claude-code").as_deref(), Some("sess-1"));
         // Never another agent's session, never an id a CLI would read as a flag.
         let bad = |provider, session| SessionPage { provider, session, local_root: mac, from_line: 0, lines: vec![], last: true };
-        assert!(import_session_into(&host, &data, &projects, "convo", bad("codex", "sess-1")).is_err());
+        assert!(import_session_into(&host, &data, &projects, "convo", bad("opencode", "sess-1")).is_err());
         assert!(import_session_into(&host, &data, &projects, "convo", bad("claude-code", "--x")).is_err());
         assert_eq!(claude_project_dir_name("/Users/a.b/c_d"), "-Users-a-b-c-d");
         crate::delegate::run_sessions::use_test_dir(None);
