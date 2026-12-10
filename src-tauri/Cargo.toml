@@ -80,6 +80,10 @@ libc = "0.2"
 # provides, so nothing else in the crate changes with the target.
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
+# The companion uses the HTTP stack already present through reqwest.
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 
 # Windows Credential Manager.
 [target.'cfg(target_os = "windows")'.dependencies]

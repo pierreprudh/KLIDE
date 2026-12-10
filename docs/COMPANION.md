@@ -46,6 +46,31 @@ phone app, resolve the same pending card once, then reopen Klide and confirm
 both surfaces show the answer. Starting new turns, broader provider support,
 share-sheet intake and notifications follow this milestone.
 
+## Try pairing from the companion branch
+
+The Mac-side preview pairs Safari with one explicitly selected, live Claude
+Code turn. Put the Mac and iPhone on Tailscale under the same account. The
+tailnet needs MagicDNS, HTTPS certificates, and Tailscale Serve enabled. Start a Claude Code
+turn in Klide, then run these from the companion build's terminal:
+
+```sh
+klide companion runs
+klide companion serve <run-id>
+```
+
+Scan the terminal QR with the iPhone camera and tap **Pair this device** in
+Safari. The code works once and expires in five minutes. Leave
+`companion serve` running while you use the phone. The desktop window can
+close. Safari catches up from its last received event when it reconnects, and
+the preview stops at the selected turn's end.
+
+Tailscale Serve handles HTTPS on port 8443 for the foreground session, and
+Klide listens on loopback. Ctrl-C ends the Serve session. Run
+`klide companion devices` or `klide companion revoke <device-id>` on the Mac
+to manage pairing. The Safari tab stores its credential for that origin and
+the Mac stores its digest. The native iPhone client and card responses are
+separate milestones.
+
 ## Slices
 
 Each slice is usable on its own and is verified before the next starts.

@@ -24,21 +24,18 @@ fn main() {
         println!("cargo:rustc-env=TAURI_CONFIG={compact}");
         println!("cargo:rerun-if-changed=tauri.design-parity.conf.json");
     }
-    notification_helper();
+    swift_helper("resources/notifications.swift", "klide-notifier");
+    swift_helper("resources/companion_qr.swift", "klide-companion-qr");
     tauri_build::build()
 }
 
-/// Compile the Swift notification helper (`resources/notifications.swift`)
-/// into `OUT_DIR/klide-notifier`. `agent/mac_notifications.rs` embeds it and
-/// wraps it in a small app bundle at runtime, so macOS asks permission and
-/// shows the notification under Klide's name and icon. macOS targets only.
-fn notification_helper() {
-    const SOURCE: &str = "resources/notifications.swift";
-    println!("cargo:rerun-if-changed={SOURCE}");
+/// Compile the macOS helpers that the Rust binary embeds at build time.
+fn swift_helper(source: &str, name: &str) {
+    println!("cargo:rerun-if-changed={source}");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return;
     }
-    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("klide-notifier");
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join(name);
     let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
         "aarch64" => "arm64".to_owned(),
         other => other.to_owned(),
@@ -48,10 +45,10 @@ fn notification_helper() {
     let status = std::process::Command::new("xcrun")
         .args(["swiftc", "-O", "-target", &format!("{arch}-apple-macos13.0"), "-o"])
         .arg(&out)
-        .arg(SOURCE)
+        .arg(source)
         .status()
-        .expect("xcrun swiftc (Xcode Command Line Tools) builds the notification helper");
-    assert!(status.success(), "compiling {SOURCE} failed");
+        .expect("xcrun swiftc (Xcode Command Line Tools) builds the macOS helpers");
+    assert!(status.success(), "compiling {source} failed");
 }
 
 /// `git ls-tree HEAD -- <source-paths> | git hash-object --stdin`, the same

@@ -1,0 +1,957 @@
+//! An opt-in, read-only companion for one live desktop conversation.
+//! Tailscale Serve terminates HTTPS. The local listener accepts requests only
+//! for that hostname and from the Mac owner's Tailscale login.
+use crate::agent::{
+    transcripts::{read_event_page, validate_run_id},
+    types::{AgentContentBlock, AgentEvent},
+};
+use crate::pty_wire::{Request as DaemonRequest, Response as DaemonResponse};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use http_body_util::Full;
+use hyper::{
+    body::{Bytes, Incoming},
+    header,
+    service::service_fn,
+    HeaderMap, Method, Request, Response, StatusCode,
+};
+use hyper_util::rt::{TokioIo, TokioTimer};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    convert::Infallible,
+    io::{IsTerminal, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+const PORT: u16 = 8443;
+const OFFER_LIFETIME: Duration = Duration::from_secs(5 * 60);
+const DEVICE_LIFETIME: u64 = 30 * 24 * 60 * 60;
+const MAX_DEVICES: usize = 16;
+const PAGE_SIZE: usize = 32;
+const PAGE: &str = include_str!("../resources/companion/index.html");
+const SCRIPT: &str = include_str!("../resources/companion/companion.js");
+
+type HttpResponse = Response<Full<Bytes>>;
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Device {
+    id: String,
+    run: String,
+    from: u64,
+    expires_at: u64,
+    digest: [u8; 32],
+}
+
+#[derive(Clone)]
+struct DeviceStore(PathBuf);
+
+impl DeviceStore {
+    fn read(&self) -> Result<Vec<Device>, String> {
+        match std::fs::read(self.0.join("companion-devices.json")) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| error.to_string()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    fn update(
+        &self,
+        edit: impl FnOnce(&mut Vec<Device>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let _lease = crate::process_lock::exclusive(&self.0.join("companion-devices.lock"))?;
+        let mut devices = self.read()?;
+        devices.retain(|device| device.expires_at > unix_time());
+        edit(&mut devices)?;
+        let bytes = serde_json::to_vec(&devices).map_err(|error| error.to_string())?;
+        crate::durable::write_atomic_private(&self.0.join("companion-devices.json"), &bytes)
+    }
+
+    fn authorize(&self, token: &str, run: &str, from: u64) -> Result<bool, String> {
+        let Some((id, secret)) = token.split_once('.') else {
+            return Ok(false);
+        };
+        let presented = digest(secret);
+        Ok(self.read()?.iter().any(|device| {
+            device.id == id
+                && device.run == run
+                && device.from == from
+                && device.expires_at > unix_time()
+                && matches_digest(&device.digest, &presented)
+        }))
+    }
+}
+
+struct Offer {
+    digest: [u8; 32],
+    expires: Instant,
+}
+
+struct Session {
+    host: String,
+    login: String,
+    instance: String,
+    run: String,
+    from: u64,
+    runs_dir: PathBuf,
+    devices: DeviceStore,
+    offer: Mutex<Option<Offer>>,
+}
+
+impl Session {
+    fn redeem(&self, code: &str) -> Result<Option<String>, String> {
+        let mut offer = self.offer.lock().map_err(|_| "Pairing is unavailable")?;
+        if !offer.as_ref().is_some_and(|offer| {
+            Instant::now() < offer.expires && matches_digest(&offer.digest, &digest(code))
+        }) {
+            return Ok(None);
+        }
+        let id = random::<12>()?;
+        let secret = random::<32>()?;
+        self.devices.update(|devices| {
+            if devices.len() >= MAX_DEVICES {
+                return Err("Revoke an existing companion device first".into());
+            }
+            devices.push(Device {
+                id: id.clone(),
+                run: self.run.clone(),
+                from: self.from,
+                expires_at: unix_time() + DEVICE_LIFETIME,
+                digest: digest(&secret),
+            });
+            Ok(())
+        })?;
+        *offer = None;
+        Ok(Some(format!("{id}.{secret}")))
+    }
+
+    fn response(&self, method: &Method, uri: &hyper::Uri, headers: &HeaderMap) -> HttpResponse {
+        if single_header(headers, "host") != Some(self.host.as_str())
+            || headers.contains_key("tailscale-funnel-request")
+        {
+            return error(
+                StatusCode::FORBIDDEN,
+                "Open Klide from your Tailscale account.",
+            );
+        }
+        // The Mac's own TLS probe may arrive without a peer identity. Its
+        // random path returns only an empty readiness response.
+        if method == Method::HEAD
+            && uri.path().strip_prefix("/_ready/") == Some(self.instance.as_str())
+        {
+            return reply(StatusCode::NO_CONTENT, "text/plain", String::new());
+        }
+        if single_header(headers, "tailscale-user-login") != Some(self.login.as_str()) {
+            return error(
+                StatusCode::FORBIDDEN,
+                "Open Klide from your Tailscale account.",
+            );
+        }
+        if headers.contains_key(header::TRANSFER_ENCODING)
+            || headers
+                .get_all(header::CONTENT_LENGTH)
+                .iter()
+                .any(|value| value != "0")
+        {
+            return error(StatusCode::BAD_REQUEST, "Request bodies are unsupported.");
+        }
+        match (method, uri.path()) {
+            (&Method::GET, "/") => {
+                reply(StatusCode::OK, "text/html; charset=utf-8", PAGE.to_owned())
+            }
+            (&Method::GET, "/companion.js") => reply(
+                StatusCode::OK,
+                "text/javascript; charset=utf-8",
+                SCRIPT.to_owned(),
+            ),
+            (&Method::POST, "/api/pair") => {
+                let origin = format!("https://{}", self.host);
+                if single_header(headers, "origin") != Some(origin.as_str()) {
+                    return error(StatusCode::FORBIDDEN, "Open the pairing link directly.");
+                }
+                let code = single_header(headers, "authorization")
+                    .and_then(|value| value.strip_prefix("Pair "))
+                    .unwrap_or_default();
+                match self.redeem(code) {
+                    Ok(Some(token)) => json_response(StatusCode::OK, json!({"token": token})),
+                    Ok(None) => error(
+                        StatusCode::UNAUTHORIZED,
+                        "This pairing offer expired or was already used.",
+                    ),
+                    Err(_) => error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Could not save the companion device.",
+                    ),
+                }
+            }
+            (&Method::GET, "/api/run") => {
+                let token = single_header(headers, "authorization")
+                    .and_then(|value| value.strip_prefix("Bearer "))
+                    .unwrap_or_default();
+                match self.devices.authorize(token, &self.run, self.from) {
+                    Ok(true) => self.read_page(uri.query()),
+                    Ok(false) => error(
+                        StatusCode::UNAUTHORIZED,
+                        "Scan a new pairing code on the Mac.",
+                    ),
+                    Err(_) => error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Device storage is unavailable.",
+                    ),
+                }
+            }
+            _ => error(StatusCode::NOT_FOUND, "Page not found."),
+        }
+    }
+
+    fn read_page(&self, query: Option<&str>) -> HttpResponse {
+        let from = match query {
+            None => 0,
+            Some(query) => match query
+                .strip_prefix("from=")
+                .and_then(|value| value.parse::<u64>().ok())
+            {
+                Some(cursor) => cursor,
+                None => return error(StatusCode::BAD_REQUEST, "Invalid transcript position."),
+            },
+        };
+        match self.turn_page(from) {
+            Ok(page) => json_response(StatusCode::OK, page),
+            Err(_) => error(
+                StatusCode::GONE,
+                "The Mac could not replay this conversation.",
+            ),
+        }
+    }
+
+    fn turn_page(&self, from: u64) -> Result<Value, String> {
+        let events = crate::agent::transcripts::read_events(&self.runs_dir, &self.run)?;
+        let start = usize::try_from(self.from).map_err(|error| error.to_string())?;
+        let turn = events.get(start..).ok_or("The transcript changed")?;
+        if !matches!(turn.first(), Some(AgentEvent::RunStarted { provider, .. }) if provider == "claude-code")
+        {
+            return Err("The selected turn is unavailable".into());
+        }
+        let (mut length, mut done) = (0, false);
+        for event in turn {
+            if length > 0 && matches!(event, AgentEvent::RunStarted { .. }) {
+                done = true;
+                break;
+            }
+            length += 1;
+            if matches!(
+                event,
+                AgentEvent::RunResult { .. } | AgentEvent::RunError { .. }
+            ) {
+                done = true;
+                break;
+            }
+        }
+        let from = usize::try_from(from).map_err(|error| error.to_string())?;
+        if from > length {
+            return Err("Position is outside the selected turn".into());
+        }
+        let next = length.min(from + PAGE_SIZE);
+        let visible: Vec<_> = events
+            .into_iter()
+            .skip(start + from)
+            .take(next - from)
+            .filter_map(public_event)
+            .collect();
+        Ok(
+            json!({"events": visible, "next": next, "more": next < length, "done": done && next == length}),
+        )
+    }
+}
+
+fn public_event(event: AgentEvent) -> Option<Value> {
+    match event {
+        AgentEvent::RunStarted { .. } => Some(json!({"type": "status", "text": "Running"})),
+        AgentEvent::UserMessage { text, .. } => Some(json!({"type": "user", "text": text})),
+        AgentEvent::AssistantDelta {
+            message_id, text, ..
+        } if !text.is_empty() => Some(json!({"type": "delta", "id": message_id, "text": text})),
+        AgentEvent::AssistantMessage {
+            message_id,
+            content,
+            ..
+        } => {
+            let text: Vec<_> = content
+                .into_iter()
+                .filter_map(|block| match block {
+                    AgentContentBlock::Text { text } => Some(text),
+                    _ => None,
+                })
+                .collect();
+            Some(json!({"type": "assistant", "id": message_id, "text": text.join("\n\n")}))
+        }
+        AgentEvent::RunResult { .. } => Some(json!({"type": "status", "text": "Finished"})),
+        AgentEvent::RunError { .. } => {
+            Some(json!({"type": "status", "text": "Ended with an error"}))
+        }
+        _ => None,
+    }
+}
+
+fn reply(status: StatusCode, content_type: &str, body: String) -> HttpResponse {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("referrer-policy", "no-referrer")
+        .header("x-content-type-options", "nosniff")
+        .header("content-security-policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+        .body(Full::new(Bytes::from(body))).expect("valid companion response")
+}
+
+fn json_response(status: StatusCode, value: Value) -> HttpResponse {
+    reply(status, "application/json", value.to_string())
+}
+
+fn error(status: StatusCode, message: &str) -> HttpResponse {
+    json_response(status, json!({"error": message}))
+}
+
+fn single_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?.to_str().ok()?;
+    values.next().is_none().then_some(value)
+}
+
+fn unix_time() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn random<const N: usize>() -> Result<String, String> {
+    let mut bytes = [0; N];
+    getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn digest(secret: &str) -> [u8; 32] {
+    Sha256::digest(secret.as_bytes()).into()
+}
+
+#[allow(deprecated)]
+fn matches_digest(stored: &[u8; 32], presented: &[u8; 32]) -> bool {
+    ring::constant_time::verify_slices_are_equal(stored, presented).is_ok()
+}
+
+fn data_dir() -> Result<PathBuf, String> {
+    let home = crate::cli::home_dir_path().ok_or("Could not locate the Klide data directory")?;
+    Ok(home.join("Library/Application Support/com.pierre.klide"))
+}
+
+fn desktop_hosts(data: &Path) -> [PathBuf; 2] {
+    [data.to_path_buf(), data.join("chat-host")]
+}
+
+fn run_sequence(data: &Path, run: &str) -> Option<u64> {
+    desktop_hosts(data).iter().find_map(|dir| {
+        let request = DaemonRequest::ChatStatus {
+            run_id: run.to_owned(),
+        };
+        match crate::pty_client::request(dir, &request) {
+            Ok(DaemonResponse::ChatStatus {
+                status: Some(_),
+                from_seq,
+            }) => Some(from_seq),
+            _ => None,
+        }
+    })
+}
+
+fn claude_turn(runs: &Path, id: &str, from: u64) -> bool {
+    read_event_page(runs, id, from, 1).is_ok_and(|(events, _, _)| {
+        matches!(events.first(), Some(AgentEvent::RunStarted { provider, .. }) if provider == "claude-code")
+    })
+}
+
+fn list_runs(data: &Path) -> Result<(), String> {
+    let runs = crate::storage::runs_dir_for_data(data)?;
+    let mut ids = std::collections::BTreeSet::new();
+    for dir in desktop_hosts(data) {
+        if let Ok(DaemonResponse::ChatList { runs }) =
+            crate::pty_client::request(&dir, &DaemonRequest::ChatList)
+        {
+            ids.extend(runs.into_keys());
+        }
+    }
+    for id in ids {
+        if let Some(from) = run_sequence(data, &id) {
+            if claude_turn(&runs, &id, from) {
+                println!("{id}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Tailnet {
+    backend_state: String,
+    #[serde(rename = "Self")]
+    node: Node,
+    user: std::collections::HashMap<String, User>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Node {
+    #[serde(rename = "DNSName")]
+    dns_name: String,
+    #[serde(rename = "UserID")]
+    user_id: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct User {
+    login_name: String,
+}
+
+fn tailscale_cli() -> Result<String, String> {
+    // The macOS installer can place a shell wrapper on PATH. Use the actual
+    // app binary so stopping the foreground proxy also closes its route.
+    const APP_CLI: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+    crate::cli::resolve_command(APP_CLI).or_else(|_| crate::cli::resolve_command("tailscale"))
+}
+
+fn tailscale_json(cli: &str, args: &[&str]) -> Result<Value, String> {
+    let output = Command::new(cli)
+        .env("TAILSCALE_BE_CLI", "1")
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(format!(
+            "Tailscale: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("Could not read Tailscale status: {error}"))
+}
+
+fn tailnet_identity(cli: &str) -> Result<(String, String), String> {
+    let status: Tailnet = serde_json::from_value(tailscale_json(cli, &["status", "--json"])?)
+        .map_err(|_| "Sign in to Tailscale on the Mac and enable MagicDNS.")?;
+    if status.backend_state != "Running" {
+        return Err("Turn on Tailscale on the Mac first.".into());
+    }
+    let hostname = status.node.dns_name.trim_end_matches('.');
+    if !hostname.ends_with(".ts.net")
+        || !hostname
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-')
+    {
+        return Err("Enable Tailscale MagicDNS to use the companion.".into());
+    }
+    let user = status
+        .user
+        .get(&status.node.user_id.to_string())
+        .filter(|user| !user.login_name.is_empty())
+        .ok_or("Tailscale did not report the Mac owner's login.")?;
+    Ok((format!("{hostname}:{PORT}"), user.login_name.clone()))
+}
+
+fn serve_port_in_use(value: &Value, host: &str) -> bool {
+    let Some(map) = value.as_object() else {
+        return false;
+    };
+    map.get("TCP")
+        .and_then(|tcp| tcp.get(PORT.to_string()))
+        .is_some()
+        || ["Web", "AllowFunnel"]
+            .iter()
+            .any(|key| map.get(*key).and_then(|routes| routes.get(host)).is_some())
+        || map
+            .get("Foreground")
+            .and_then(Value::as_object)
+            .is_some_and(|routes| routes.values().any(|route| serve_port_in_use(route, host)))
+}
+
+fn print_qr(url: &str, state_dir: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let helper = state_dir.join("qr");
+    let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/klide-companion-qr"));
+    crate::durable::write_atomic_private(&helper, bytes)?;
+    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700))
+        .map_err(|error| error.to_string())?;
+    let result = (|| {
+        let mut process = Command::new(&helper)
+            .stdin(Stdio::piped())
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        let mut input = process
+            .stdin
+            .take()
+            .ok_or("QR encoder input is unavailable")?;
+        let sent = writeln!(input, "{url}");
+        drop(input);
+        let status = process.wait().map_err(|error| error.to_string())?;
+        sent.map_err(|error| error.to_string())?;
+        status
+            .success()
+            .then_some(())
+            .ok_or("Could not render the pairing QR code".into())
+    })();
+    let _ = std::fs::remove_file(helper);
+    result
+}
+
+async fn http_server(
+    listener: tokio::net::TcpListener,
+    session: Arc<Session>,
+) -> Result<(), String> {
+    let slots = Arc::new(tokio::sync::Semaphore::new(12));
+    loop {
+        let (socket, _) = listener.accept().await.map_err(|error| error.to_string())?;
+        let Ok(slot) = slots.clone().try_acquire_owned() else {
+            continue;
+        };
+        let session = session.clone();
+        tokio::spawn(async move {
+            let _slot = slot;
+            let serve = service_fn(move |request: Request<Incoming>| {
+                let session = session.clone();
+                async move {
+                    let (parts, _body) = request.into_parts();
+                    let response = tokio::task::spawn_blocking(move || {
+                        session.response(&parts.method, &parts.uri, &parts.headers)
+                    })
+                    .await
+                    .unwrap_or_else(|_| {
+                        error(StatusCode::SERVICE_UNAVAILABLE, "The Mac could not answer.")
+                    });
+                    Ok::<_, Infallible>(response)
+                }
+            });
+            let serving = hyper::server::conn::http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(Duration::from_secs(5))
+                .keep_alive(false)
+                .serve_connection(TokioIo::new(socket), serve);
+            let _ = tokio::time::timeout(Duration::from_secs(15), serving).await;
+        });
+    }
+}
+
+async fn wait_for_serve(origin: &str, instance: &str) -> Result<(), String> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(3))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let url = format!("{origin}/_ready/{instance}");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        if client
+            .head(&url)
+            .send()
+            .await
+            .is_ok_and(|response| response.status() == StatusCode::NO_CONTENT)
+        {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(350)).await;
+    }
+    Err("Could not reach Klide over Tailscale HTTPS. Check the Tailscale CLI output above and make sure Serve and HTTPS certificates are enabled.".into())
+}
+
+async fn serve(data: &Path, run: &str, from: u64, runs_dir: PathBuf) -> Result<(), String> {
+    if !std::io::stdout().is_terminal() {
+        return Err("Run companion serve in a terminal to display the QR code.".into());
+    }
+    let cli = tailscale_cli()?;
+    let (host, login) = tailnet_identity(&cli)?;
+    if serve_port_in_use(
+        &tailscale_json(&cli, &["serve", "status", "--json"])?,
+        &host,
+    ) {
+        return Err(format!("Tailscale port {PORT} is already in use."));
+    }
+
+    let state_dir = data.join("companion");
+    let _lease = crate::process_lock::try_exclusive(&state_dir.join("serve.lock"))?
+        .ok_or("A Klide companion session is already running.")?;
+    let listener = tokio::net::TcpListener::bind(std::net::SocketAddrV4::new(
+        std::net::Ipv4Addr::LOCALHOST,
+        0,
+    ))
+    .await
+    .map_err(|error| error.to_string())?;
+    let addr = listener.local_addr().map_err(|error| error.to_string())?;
+    let instance = random::<16>()?;
+    let session = Arc::new(Session {
+        host: host.clone(),
+        login,
+        instance: instance.clone(),
+        run: run.to_owned(),
+        from,
+        runs_dir,
+        devices: DeviceStore(state_dir.clone()),
+        offer: Mutex::new(None),
+    });
+
+    let mut proxy = tokio::process::Command::new(cli)
+        .env("TAILSCALE_BE_CLI", "1")
+        .args([
+            "serve",
+            &format!("--https={PORT}"),
+            &format!("http://{addr}"),
+        ])
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let origin = format!("https://{host}");
+    let offer_session = session.clone();
+    tokio::select! {
+        result = http_server(listener, session) => result,
+        result = tokio::signal::ctrl_c() => result.map_err(|error| error.to_string()),
+        result = proxy.wait() => {
+            let status = result.map_err(|error| error.to_string())?;
+            Err(format!("Tailscale Serve exited ({status}). Check Tailscale HTTPS setup."))
+        }
+        result = async {
+            wait_for_serve(&origin, &instance).await?;
+            let code = random::<24>()?;
+            *offer_session.offer.lock().map_err(|_| "Pairing is unavailable")? = Some(Offer {
+                digest: digest(&code), expires: Instant::now() + OFFER_LIFETIME,
+            });
+            let url = format!("{origin}/#pair={code}");
+            println!("Scan with your iPhone on Tailscale. The offer expires in five minutes.");
+            print_qr(&url, &state_dir)?;
+            println!("Press Ctrl-C to disconnect.");
+            std::future::pending::<Result<(), String>>().await
+        } => result,
+    }
+}
+
+fn run_cli(args: &[String]) -> Result<(), String> {
+    let data = data_dir()?;
+    let store = DeviceStore(data.join("companion"));
+    match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["runs"] => list_runs(&data),
+        ["serve", run] => {
+            validate_run_id(run)?;
+            let from = run_sequence(&data, run).ok_or("Start a local Claude Code run first.")?;
+            let runs_dir = crate::storage::runs_dir_for_data(&data)?;
+            if !claude_turn(&runs_dir, run, from) {
+                return Err("Choose a live Claude Code turn from `klide companion runs`.".into());
+            }
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(serve(&data, run, from, runs_dir))
+        }
+        ["devices"] => {
+            for device in store
+                .read()?
+                .iter()
+                .filter(|device| device.expires_at > unix_time())
+            {
+                println!("{}", device.id);
+            }
+            Ok(())
+        }
+        ["revoke", id] => store.update(|devices| {
+            let before = devices.len();
+            devices.retain(|device| device.id != *id);
+            if devices.len() == before {
+                return Err("No paired device with that ID.".into());
+            }
+            Ok(())
+        }),
+        _ => Err(
+            "Usage: klide companion runs | serve <run-id> | devices | revoke <device-id>".into(),
+        ),
+    }
+}
+
+pub fn cli_main(args: &[String]) -> i32 {
+    match run_cli(args) {
+        Ok(()) => 0,
+        Err(message) => {
+            eprintln!("{message}");
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::{
+        transcripts::{append_event, run_id},
+        types::AgentMode,
+    };
+    use http_body_util::BodyExt;
+
+    struct Fixture {
+        root: PathBuf,
+        session: Session,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let root = std::env::temp_dir().join(format!("klide-companion-{}", run_id()));
+            std::fs::create_dir(&root).unwrap();
+            let session = Session {
+                host: "mac.example.ts.net:8443".into(),
+                login: "owner@example.test".into(),
+                instance: "test-instance".into(),
+                run: "conversation".into(),
+                from: 0,
+                runs_dir: root.clone(),
+                devices: DeviceStore(root.clone()),
+                offer: Mutex::new(Some(Offer {
+                    digest: digest("offer"),
+                    expires: Instant::now() + OFFER_LIFETIME,
+                })),
+            };
+            Self { root, session }
+        }
+
+        fn headers(&self) -> HeaderMap {
+            let mut headers = HeaderMap::new();
+            headers.insert("host", self.session.host.parse().unwrap());
+            headers.insert("tailscale-user-login", self.session.login.parse().unwrap());
+            headers.insert(
+                "origin",
+                format!("https://{}", self.session.host).parse().unwrap(),
+            );
+            headers
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn start(provider: &str) -> AgentEvent {
+        AgentEvent::RunStarted {
+            run_id: "conversation".into(),
+            cwd: None,
+            mode: AgentMode::Chat,
+            provider: provider.into(),
+            model: "default".into(),
+            ts: 1,
+        }
+    }
+
+    #[tokio::test]
+    async fn pair_respects_tailnet_identity_origin_and_device_revocation() {
+        let fixture = Fixture::new();
+        let session = &fixture.session;
+        append_event(&fixture.root, &session.run, 0, &start("claude-code")).unwrap();
+        let pairing = "/api/pair".parse().unwrap();
+        let transcript = "/api/run".parse().unwrap();
+        let mut headers = fixture.headers();
+        assert_eq!(
+            session
+                .response(&Method::GET, &transcript, &headers)
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        headers.insert("authorization", "Pair offer".parse().unwrap());
+        headers.remove("tailscale-user-login");
+        assert_eq!(
+            session.response(&Method::POST, &pairing, &headers).status(),
+            StatusCode::FORBIDDEN
+        );
+        headers.insert("tailscale-user-login", session.login.parse().unwrap());
+        headers.insert("origin", "https://unrelated.example".parse().unwrap());
+        assert_eq!(
+            session.response(&Method::POST, &pairing, &headers).status(),
+            StatusCode::FORBIDDEN
+        );
+        headers.insert(
+            "origin",
+            format!("https://{}", session.host).parse().unwrap(),
+        );
+
+        let response = session.response(&Method::POST, &pairing, &headers);
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let pairing_response: Value = serde_json::from_slice(&body).unwrap();
+        let token = pairing_response["token"].as_str().unwrap();
+        let persisted =
+            std::fs::read_to_string(fixture.root.join("companion-devices.json")).unwrap();
+        assert!(!persisted.contains(token.split_once('.').unwrap().1));
+
+        assert_eq!(
+            session.response(&Method::POST, &pairing, &headers).status(),
+            StatusCode::UNAUTHORIZED
+        );
+        headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        let response = session.response(&Method::GET, &transcript, &headers);
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(String::from_utf8_lossy(&body).contains("Running"));
+        assert!(!session.devices.authorize(token, &session.run, 1).unwrap());
+
+        session
+            .devices
+            .update(|devices| {
+                devices.clear();
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            session
+                .response(&Method::GET, &transcript, &headers)
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn http_listener_allows_only_one_redemption_and_replays_over_http() {
+        let fixture = Fixture::new();
+        append_event(
+            &fixture.root,
+            &fixture.session.run,
+            0,
+            &start("claude-code"),
+        )
+        .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let headers = fixture.headers();
+        let serving = Arc::new(Session {
+            host: fixture.session.host.clone(),
+            login: fixture.session.login.clone(),
+            instance: fixture.session.instance.clone(),
+            run: fixture.session.run.clone(),
+            from: 0,
+            runs_dir: fixture.root.clone(),
+            devices: fixture.session.devices.clone(),
+            offer: Mutex::new(fixture.session.offer.lock().unwrap().take()),
+        });
+        let server = tokio::spawn(http_server(listener, serving));
+        let probe = client
+            .head(format!("{base}/_ready/test-instance"))
+            .header("host", &fixture.session.host)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(probe.status(), StatusCode::NO_CONTENT);
+        let redeem = || {
+            client
+                .post(format!("{base}/api/pair"))
+                .headers(headers.clone())
+                .header("authorization", "Pair offer")
+                .send()
+        };
+        let (first, second) = tokio::join!(redeem(), redeem());
+        let mut responses = [first.unwrap(), second.unwrap()];
+        responses.sort_by_key(|response| response.status());
+        assert_eq!(responses[0].status(), StatusCode::OK);
+        assert_eq!(responses[1].status(), StatusCode::UNAUTHORIZED);
+
+        let paired: Value = responses.into_iter().next().unwrap().json().await.unwrap();
+        let replay = client
+            .get(format!("{base}/api/run?from=0"))
+            .headers(headers)
+            .bearer_auth(paired["token"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(replay.status(), StatusCode::OK);
+        let replay: Value = replay.json().await.unwrap();
+        assert_eq!(replay["next"], 1);
+        assert_eq!(replay["events"][0]["text"], "Running");
+        server.abort();
+    }
+
+    #[test]
+    fn expired_offer_cannot_create_a_device() {
+        let fixture = Fixture::new();
+        fixture
+            .session
+            .offer
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .expires = Instant::now();
+        assert!(fixture.session.redeem("offer").unwrap().is_none());
+        assert!(fixture.session.devices.read().unwrap().is_empty());
+    }
+
+    #[test]
+    fn transcript_cursor_cannot_cross_the_paired_turn_boundary() {
+        let fixture = Fixture::new();
+        let session = &fixture.session;
+        let events = [
+            start("claude-code"),
+            AgentEvent::AssistantDelta {
+                run_id: session.run.clone(),
+                message_id: "message".into(),
+                text: "Visible".into(),
+                thinking: Some("private reasoning".into()),
+                ts: 2,
+            },
+            AgentEvent::RunResult {
+                run_id: session.run.clone(),
+                result: json!({}),
+                ts: 3,
+            },
+            start("claude-code"),
+            AgentEvent::UserMessage {
+                run_id: session.run.clone(),
+                message_id: "next".into(),
+                text: "private next turn".into(),
+                attachments: Vec::new(),
+                ts: 4,
+            },
+        ];
+        for (index, event) in events.iter().enumerate() {
+            append_event(&fixture.root, &session.run, index as u64, event).unwrap();
+        }
+        let page = session.turn_page(0).unwrap();
+        assert_eq!(page["done"], true);
+        assert_eq!(page["next"], 3);
+        assert!(page.to_string().contains("Visible"));
+        assert!(!page.to_string().contains("private"));
+        assert_eq!(session.turn_page(3).unwrap()["events"], json!([]));
+        assert!(session.turn_page(4).is_err());
+    }
+
+    #[test]
+    fn detect_port_conflicts_and_public_funnel_routes() {
+        let host = "mac.example.ts.net:8443";
+        assert!(!serve_port_in_use(&json!(null), host));
+        assert!(!serve_port_in_use(&json!({"TCP":{"443":{}}}), host));
+        assert!(serve_port_in_use(&json!({"TCP":{"8443":{}}}), host));
+        assert!(serve_port_in_use(
+            &json!({"AllowFunnel":{(host):true}}),
+            host
+        ));
+        assert!(serve_port_in_use(
+            &json!({"Foreground":{"active":{"Web":{(host):{}}}}}),
+            host
+        ));
+    }
+}

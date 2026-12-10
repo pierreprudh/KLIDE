@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Klide Companion</title>
+  <style>
+    :root { font: 16px system-ui, sans-serif; color-scheme: light dark; }
+    body { margin: 0; }
+    main { max-width: 46rem; margin: auto; padding: 1.5rem; }
+    h1 { font-size: 1.4rem; }
+    button { font: inherit; border-radius: .5rem; padding: .6rem 1rem; }
+    #status { color: GrayText; }
+    article { margin: 1.5rem 0; overflow-wrap: anywhere; }
+    article p { white-space: pre-wrap; line-height: 1.5; margin: .35rem 0 0; }
+  </style>
+  <script defer src="/companion.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Klide Companion</h1>
+    <p id="status" role="status">Connecting to your Mac…</p>
+    <button id="pair" hidden>Pair this device</button>
+    <section id="transcript" aria-label="Conversation transcript"></section>
+  </main>
+</body>
+</html>

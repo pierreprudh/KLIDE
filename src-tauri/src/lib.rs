@@ -29,6 +29,8 @@ mod coordination;
 mod connectors;
 mod conversation_export;
 mod conversation_store;
+#[cfg(target_os = "macos")]
+pub mod companion;
 mod connector_pool;
 pub mod connector_relay;
 mod connector_oauth;
