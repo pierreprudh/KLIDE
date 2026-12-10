@@ -75,6 +75,11 @@ pub fn install(_binary: &Path, _app_data: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// `klide ptyd schedules`: the Mac editing the schedules this clock owns.
+pub fn schedules_main(data: &Path) -> i32 {
+    crate::agent::schedules::machine_main(data)
+}
+
 pub fn status() -> &'static str {
     #[cfg(target_os = "linux")]
     {

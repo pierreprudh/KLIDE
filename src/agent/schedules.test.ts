@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { createSchedule, localScheduleTime, mergeScheduleRows, type Schedule } from "./schedules";
+import { createSchedule, localScheduleTime, mergeScheduleRows, withMachineRows, type Schedule } from "./schedules";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue({}), Channel: class {} }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
@@ -33,4 +33,11 @@ it("keeps the user's local wall-clock time in the datetime input", () => {
   const local = new Date(2026, 10, 4, 9, 15);
   expect(localScheduleTime(local)).toBe("2026-11-04T09:15");
   expect(new Date(localScheduleTime(local)).getTime()).toBe(local.getTime());
+});
+
+it("a machine's read replaces only that machine's rows", () => {
+  const mac = { id: "a", target: { kind: "local" } } as Schedule;
+  const vps = (id: string) => ({ id, target: { kind: "remote", machine_id: "vps" } }) as Schedule;
+  const other = { id: "o", target: { kind: "remote", machine_id: "box" } } as Schedule;
+  expect(withMachineRows([mac, vps("old"), other], "vps", [vps("new")]).map(row => row.id)).toEqual(["a", "o", "new"]);
 });

@@ -56,6 +56,12 @@ fn main() {
                 }
                 return;
             }
+            if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("schedules") {
+                // A Mac editing the schedules this machine's clock owns.
+                let dir = args.iter().position(|a| a == "--data-dir").and_then(|i| args.get(i + 1));
+                let Some(dir) = dir else { eprintln!("usage: klide ptyd schedules --data-dir <dir>"); std::process::exit(2) };
+                std::process::exit(klide_lib::machine_clock::schedules_main(std::path::Path::new(dir)));
+            }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("clock-status") {
                 println!("{}", klide_lib::machine_clock::status());
                 return;

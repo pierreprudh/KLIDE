@@ -40,16 +40,31 @@ export type ScheduledRun = {
   target: ExecutionTarget;
 };
 
-export function scheduleHistory(id: string): Promise<ScheduledRun[]> {
-  return invoke("agent_schedule_history", { id });
+/** The machine that owns a schedule; null when this Mac's clock runs it. */
+export function scheduleMachine(row: { target: ExecutionTarget }): string | null {
+  return row.target.kind === "remote" ? row.target.machine_id : null;
+}
+
+export function scheduleHistory(id: string, machineId: string | null = null): Promise<ScheduledRun[]> {
+  return invoke("agent_schedule_history", { id, machineId });
+}
+
+/** One SSH round trip to the machine that owns these schedules. */
+export function listMachineSchedules(machineId: string): Promise<Schedule[]> {
+  return invoke("agent_schedule_list_machine", { machineId });
+}
+
+/** Replace one machine's rows; rows of this Mac and other machines stay. */
+export function withMachineRows(current: Schedule[], machineId: string, rows: Schedule[]): Schedule[] {
+  return [...current.filter(row => scheduleMachine(row) !== machineId), ...rows];
 }
 
 export function listSchedules(runId?: string): Promise<Schedule[]> {
   return invoke("agent_schedule_list", { runId });
 }
 
-export function scheduleAction(id: string, action: "pause" | "resume" | "run_now" | "cancel" | "remove"): Promise<void> {
-  return invoke("agent_schedule_action", { id, action });
+export function scheduleAction(id: string, action: "pause" | "resume" | "run_now" | "cancel" | "remove", machineId: string | null = null): Promise<void> {
+  return invoke("agent_schedule_action", { id, action, machineId });
 }
 
 export function scheduleServiceStatus(): Promise<ScheduleService> { return invoke("agent_schedule_service_status"); }

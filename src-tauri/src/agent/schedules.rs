@@ -32,7 +32,7 @@ impl ExecutionTarget {
         match self {
             Self::Local => Ok(()),
             Self::Remote { .. } => {
-                Err("Remote machines are not available yet. Choose This Mac.".into())
+                Err("This schedule belongs to a machine, not available to this Mac's clock".into())
             }
         }
     }
@@ -87,7 +87,7 @@ pub struct ScheduledRun {
     runs_dir: Option<PathBuf>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduleInfo {
     id: String,
@@ -437,11 +437,230 @@ fn finish_occurrence(schedule: &mut Schedule, result: Result<(), String>, now: i
     }
 }
 
+/// Replace a schedule's settings (Edit schedule), here or on a machine.
+fn edit(
+    path: &Path,
+    id: &str,
+    name: String,
+    request: StartRunRequest,
+    due_at: i64,
+    interval_ms: Option<i64>,
+    target: ExecutionTarget,
+) -> Result<Schedule, String> {
+    let request = prepare_request(request, due_at, interval_ms, transcripts::now_ms())?;
+    update(path, id, |s| {
+        if s.active().is_some() {
+            return Err("Wait for or stop the active Run before editing".into());
+        }
+        s.name = name;
+        s.target = target;
+        s.request = request;
+        s.due_at = due_at;
+        s.interval_ms = interval_ms;
+        s.status = Status::Pending;
+        s.error = None;
+        s.run_now = false;
+        Ok(())
+    })
+}
+
+/// Pause, resume, run now, cancel or remove. `None` once removed. The caller
+/// holds the dispatch lease.
+fn apply_action(path: &Path, id: &str, action: &str) -> Result<Option<Schedule>, String> {
+    if action == "remove" {
+        // Active occurrences must be stopped through the normal Run door.
+        update(path, id, |s| {
+            if s.active().is_some() {
+                Err("Stop the active Run before removing its schedule".into())
+            } else {
+                Ok(())
+            }
+        })?;
+        open(path)?
+            .execute("DELETE FROM schedules WHERE id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        return Ok(None);
+    }
+    update(path, id, |s| {
+        match action {
+            "cancel" => {
+                s.status = Status::Cancelled;
+                s.error = None;
+            }
+            "pause"
+                if matches!(
+                    s.status,
+                    Status::Pending | Status::Running | Status::Dispatching
+                ) =>
+            {
+                s.status = Status::Paused
+            }
+            "resume" | "run_now" if s.active().is_none() => {
+                s.status = Status::Pending;
+                s.error = None;
+                // Resume is explicit retry authority; do not backfill missed runs.
+                s.run_now = true;
+            }
+            _ => return Err("This schedule cannot perform that action".into()),
+        }
+        Ok(())
+    })
+    .map(Some)
+}
+
+/// What a Mac asks a machine about the schedules it owns
+/// (`klide ptyd schedules`, one SSH round trip; docs/SCHEDULED_RUNS.md ›
+/// Remote machine target). The machine stores them as its own (`Local`): its
+/// clock runs them; the Mac only edits and reads.
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub(crate) enum MachineOp {
+    List,
+    History { id: String },
+    Create { request: StartRunRequest, name: String, due_at: i64, interval_ms: Option<i64> },
+    Update { id: String, name: String, request: StartRunRequest, due_at: i64, interval_ms: Option<i64> },
+    Action { id: String, action: String },
+}
+
+#[derive(Serialize, Deserialize)]
+enum MachineReply {
+    Ok(serde_json::Value),
+    Err(String),
+}
+
+/// A schedule a machine's clock can't keep would wait forever: refuse it.
+fn machine_clock_ready() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if crate::machine_clock::status() != crate::machine_clock::RUNNING {
+        return Err("Scheduled runs aren't running on this machine yet. Check it in Settings › Machines".into());
+    }
+    Ok(())
+}
+
+/// `~/code/x` (a mapped checkout) is a path on this machine.
+fn machine_root(mut request: StartRunRequest) -> StartRunRequest {
+    if let (Some(root), Some(home)) = (request.workspace_root.as_deref(), crate::cli::home_dir_path()) {
+        if let Some(rest) = root.strip_prefix("~/") {
+            request.workspace_root = Some(home.join(rest).to_string_lossy().into_owned());
+        }
+    }
+    request
+}
+
+fn machine_op(data: &Path, op: MachineOp) -> Result<serde_json::Value, String> {
+    let path = data.join("schedules.sqlite3");
+    let lease = || crate::process_lock::exclusive(&data.join("schedule-dispatch.lock"));
+    let value = match op {
+        MachineOp::List => serde_json::to_value(list(&path)?.iter().map(Schedule::info).collect::<Vec<_>>()),
+        MachineOp::History { id } => serde_json::to_value(
+            list(&path)?.into_iter().find(|s| s.id == id).map(|s| s.history).ok_or("Schedule not found")?,
+        ),
+        MachineOp::Create { request, name, due_at, interval_ms } => {
+            machine_clock_ready()?;
+            let schedule = create_at_target(&path, machine_root(request), name, due_at, interval_ms, transcripts::now_ms(), ExecutionTarget::Local)?;
+            serde_json::to_value(schedule.info())
+        }
+        MachineOp::Update { id, name, request, due_at, interval_ms } => {
+            machine_clock_ready()?;
+            let _lease = lease()?;
+            serde_json::to_value(edit(&path, &id, name, machine_root(request), due_at, interval_ms, ExecutionTarget::Local)?.info())
+        }
+        MachineOp::Action { id, action } => {
+            if matches!(action.as_str(), "resume" | "run_now") {
+                machine_clock_ready()?;
+            }
+            let _lease = lease()?;
+            serde_json::to_value(apply_action(&path, &id, &action)?.map(|s| s.info()))
+        }
+    };
+    value.map_err(|e| e.to_string())
+}
+
+/// `klide ptyd schedules --data-dir <dir>`: one [`MachineOp`] on stdin, one
+/// [`MachineReply`] line on stdout. Always exits 0 once it has read the op,
+/// so an SSH failure and a refused op stay apart.
+pub(crate) fn machine_main(data: &Path) -> i32 {
+    use std::io::Read;
+    let mut input = Vec::new();
+    if std::io::stdin().take(4 << 20).read_to_end(&mut input).is_err() {
+        return 1;
+    }
+    let reply = match serde_json::from_slice::<MachineOp>(&input) {
+        Ok(op) => match machine_op(data, op) {
+            Ok(value) => MachineReply::Ok(value),
+            Err(error) => MachineReply::Err(error),
+        },
+        Err(error) => MachineReply::Err(format!("This machine's helper can't read the request ({error}); update it in Settings › Machines")),
+    };
+    println!("{}", serde_json::to_string(&reply).unwrap_or_default());
+    0
+}
+
+/// Send `op` to the machine that owns the schedule. Workspace roots of this
+/// Mac become that machine's checkout (`Machine::remote_checkout`).
+fn on_machine(machine_id: &str, mut op: MachineOp) -> Result<serde_json::Value, String> {
+    let machine = crate::machines::get(machine_id).ok_or("This machine was removed")?;
+    if let MachineOp::Create { request, .. } | MachineOp::Update { request, .. } = &mut op {
+        if let Some(root) = request.workspace_root.clone() {
+            if machine.checkouts.contains_key(root.trim_end_matches('/')) || Path::new(&root).is_dir() {
+                request.workspace_root = Some(machine.remote_checkout(&root));
+            }
+        }
+    }
+    let command = format!("{} ptyd schedules --data-dir \"$HOME/.klide\"", crate::remote_platform::UNIX_HELPER);
+    let input = serde_json::to_vec(&op).map_err(|e| e.to_string())?;
+    let out = crate::machine_connection::run_input(&machine.ssh_host, &command, input).map_err(|error| {
+        if error.contains("usage: klide") {
+            format!("Update the helper on {} to schedule runs there (Settings › Machines)", machine.label())
+        } else {
+            format!("Couldn't reach {}: {error}", machine.label())
+        }
+    })?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let last = stdout.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
+    match serde_json::from_str::<MachineReply>(last.trim()) {
+        Ok(MachineReply::Ok(value)) => Ok(value),
+        Ok(MachineReply::Err(error)) => Err(error),
+        Err(_) => Err(format!("{} did not answer about its schedules", machine.label())),
+    }
+}
+
+/// A machine's rows as this Mac shows them: owned by that machine.
+fn owned_by(machine_id: &str, value: serde_json::Value) -> Result<Vec<ScheduleInfo>, String> {
+    let mut rows: Vec<ScheduleInfo> = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    for row in &mut rows {
+        row.target = ExecutionTarget::Remote { machine_id: machine_id.to_string() };
+    }
+    Ok(rows)
+}
+
+fn one_owned_by(machine_id: &str, value: serde_json::Value) -> Result<ScheduleInfo, String> {
+    owned_by(machine_id, serde_json::Value::Array(vec![value]))?.pop().ok_or("No schedule".into())
+}
+
+#[tauri::command]
+pub async fn agent_schedule_list_machine(machine_id: String) -> Result<Vec<ScheduleInfo>, String> {
+    crate::blocking::run(move || owned_by(&machine_id, on_machine(&machine_id, MachineOp::List)?)).await
+}
+
 #[tauri::command]
 pub async fn agent_schedule_history(
     app: tauri::AppHandle,
     id: String,
+    machine_id: Option<String>,
 ) -> Result<Vec<ScheduledRun>, String> {
+    if let Some(machine_id) = machine_id {
+        return crate::blocking::run(move || {
+            let value = on_machine(&machine_id, MachineOp::History { id })?;
+            let mut runs: Vec<ScheduledRun> = serde_json::from_value(value).map_err(|e| e.to_string())?;
+            for run in &mut runs {
+                run.target = ExecutionTarget::Remote { machine_id: machine_id.clone() };
+                run.runs_dir = None;
+            }
+            Ok(runs)
+        })
+        .await;
+    }
     let path = db_path(&app)?;
     crate::blocking::run(move || {
         list(&path)?
@@ -467,6 +686,12 @@ pub async fn agent_schedule_create(
     target: Option<ExecutionTarget>,
 ) -> Result<ScheduleInfo, String> {
     let target = target.unwrap_or_default();
+    if let ExecutionTarget::Remote { machine_id } = target {
+        let op = MachineOp::Create { request, name: name.unwrap_or_default(), due_at, interval_ms };
+        let row = crate::blocking::run(move || one_owned_by(&machine_id, on_machine(&machine_id, op)?)).await?;
+        let _ = app.emit("schedule:changed", &row);
+        return Ok(row);
+    }
     target.available()?;
     let checked = request.clone();
     crate::blocking::run(move || {
@@ -502,27 +727,19 @@ pub async fn agent_schedule_update(
     target: Option<ExecutionTarget>,
 ) -> Result<ScheduleInfo, String> {
     let target = target.unwrap_or_default();
+    if let ExecutionTarget::Remote { machine_id } = target {
+        let op = MachineOp::Update { id, name, request, due_at, interval_ms };
+        let row = crate::blocking::run(move || one_owned_by(&machine_id, on_machine(&machine_id, op)?)).await?;
+        let _ = app.emit("schedule:changed", &row);
+        return Ok(row);
+    }
     target.available()?;
     crate::scheduled_service::ensure_for_app(&app).await?;
     let _gate = DISPATCH_GATE.lock().await;
     let path = db_path(&app)?;
     let _lease = dispatch_lease(path.parent().unwrap().to_path_buf()).await?;
     let schedule = crate::blocking::run(move || {
-        let request = prepare_request(request, due_at, interval_ms, transcripts::now_ms())?;
-        update(&path, &id, |s| {
-            if s.active().is_some() {
-                return Err("Wait for or stop the active Run before editing".into());
-            }
-            s.name = name;
-            s.target = target;
-            s.request = request;
-            s.due_at = due_at;
-            s.interval_ms = interval_ms;
-            s.status = Status::Pending;
-            s.error = None;
-            s.run_now = false;
-            Ok(())
-        })
+        edit(&path, &id, name, request, due_at, interval_ms, target)
     })
     .await?;
     changed(&app, &schedule);
@@ -554,60 +771,45 @@ pub async fn agent_schedule_action(
     app: tauri::AppHandle,
     id: String,
     action: String,
+    machine_id: Option<String>,
 ) -> Result<(), String> {
+    if let Some(machine_id) = machine_id {
+        let removed = action == "remove";
+        let op = MachineOp::Action { id, action };
+        let row = crate::blocking::run(move || {
+            let value = on_machine(&machine_id, op)?;
+            if value.is_null() {
+                return Ok(None);
+            }
+            one_owned_by(&machine_id, value).map(Some)
+        })
+        .await?;
+        match row {
+            Some(row) if removed => { let _ = app.emit("schedule:removed", &row); }
+            Some(row) => { let _ = app.emit("schedule:changed", &row); }
+            None => {}
+        }
+        return Ok(());
+    }
     if matches!(action.as_str(), "resume" | "run_now") {
         crate::scheduled_service::ensure_for_app(&app).await?;
     }
     let _gate = DISPATCH_GATE.lock().await;
     let path = db_path(&app)?;
     let _lease = dispatch_lease(path.parent().unwrap().to_path_buf()).await?;
-    if action == "remove" {
-        let removed = crate::blocking::run(move || {
-            // Active occurrences must be stopped through the normal Run door.
-            let removed = update(&path, &id, |s| {
-                if s.active().is_some() {
-                    Err("Stop the active Run before removing its schedule".into())
-                } else {
-                    Ok(())
-                }
-            })?;
-            open(&path)?
-                .execute("DELETE FROM schedules WHERE id=?1", [id])
-                .map_err(|e| e.to_string())?;
-            Ok(removed)
-        })
-        .await?;
-        let _ = app.emit("schedule:removed", removed.info());
-        return Ok(());
+    let removing = action == "remove";
+    let before = if removing {
+        let (path, id) = (path.clone(), id.clone());
+        crate::blocking::run(move || Ok(list(&path)?.into_iter().find(|s| s.id == id))).await?
+    } else {
+        None
+    };
+    let schedule = crate::blocking::run(move || apply_action(&path, &id, &action)).await?;
+    match (schedule, before) {
+        (Some(schedule), _) => changed(&app, &schedule),
+        (None, Some(removed)) => { let _ = app.emit("schedule:removed", removed.info()); }
+        (None, None) => {}
     }
-    let schedule = crate::blocking::run(move || {
-        update(&path, &id, |s| {
-            match action.as_str() {
-                "cancel" => {
-                    s.status = Status::Cancelled;
-                    s.error = None;
-                }
-                "pause"
-                    if matches!(
-                        s.status,
-                        Status::Pending | Status::Running | Status::Dispatching
-                    ) =>
-                {
-                    s.status = Status::Paused
-                }
-                "resume" | "run_now" if s.active().is_none() => {
-                    s.status = Status::Pending;
-                    s.error = None;
-                    // Resume is explicit retry authority; do not backfill missed runs.
-                    s.run_now = true;
-                }
-                _ => return Err("This schedule cannot perform that action".into()),
-            }
-            Ok(())
-        })
-    })
-    .await?;
-    changed(&app, &schedule);
     Ok(())
 }
 
@@ -1076,6 +1278,36 @@ mod tests {
         assert_eq!(completed.due_at, 100_000);
         assert_eq!(completed.status, Status::Pending);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_mac_edits_the_schedules_a_machine_owns_and_they_stay_the_machines() {
+        let (path, request) = setup();
+        let data = path.parent().unwrap().to_path_buf();
+        let due = transcripts::now_ms() + 3_600_000;
+        let ask = |op: MachineOp| machine_op(&data, serde_json::from_value(serde_json::to_value(op).unwrap()).unwrap());
+        let made: ScheduleInfo = serde_json::from_value(ask(MachineOp::Create { request: request.clone(), name: "Nightly".into(), due_at: due, interval_ms: Some(86_400_000) }).unwrap()).unwrap();
+        assert_eq!(made.target, ExecutionTarget::Local, "the machine's own clock runs it");
+        let rows = owned_by("vps", ask(MachineOp::List).unwrap()).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].target, ExecutionTarget::Remote { machine_id: "vps".into() }, "shown here as the machine's");
+        let paused: ScheduleInfo = serde_json::from_value(ask(MachineOp::Action { id: made.id.clone(), action: "pause".into() }).unwrap()).unwrap();
+        assert_eq!(paused.status, Status::Paused);
+        let edited: ScheduleInfo = serde_json::from_value(ask(MachineOp::Update { id: made.id.clone(), name: "Renamed".into(), request, due_at: due, interval_ms: None }).unwrap()).unwrap();
+        assert_eq!((edited.name.as_str(), edited.status, edited.interval_ms), ("Renamed", Status::Pending, None));
+        assert!(ask(MachineOp::History { id: made.id.clone() }).unwrap().as_array().unwrap().is_empty());
+        assert!(ask(MachineOp::Action { id: made.id.clone(), action: "remove".into() }).unwrap().is_null());
+        assert!(ask(MachineOp::List).unwrap().as_array().unwrap().is_empty());
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn a_mapped_home_checkout_is_a_path_on_the_machine() {
+        let request: StartRunRequest = serde_json::from_value(serde_json::json!({
+            "workspaceRoot": "~/code/app", "mode": "plan", "provider": "ollama", "model": "m", "initialText": "x"
+        })).unwrap();
+        let root = machine_root(request).workspace_root.unwrap();
+        assert!(!root.starts_with('~') && root.ends_with("/code/app"), "{root}");
     }
 
     #[test]
