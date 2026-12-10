@@ -29,6 +29,8 @@ export const THIS_MAC = "__this-mac__";
 
 /** How often an unreachable machine is asked again while the stage waits on it. */
 const RETRY_MS = 10_000;
+/** How often a reachable chosen machine is asked again while the stage shows it. */
+const WATCH_MS = 30_000;
 
 export function useStartStageMachine(): string | null {
   return useSyncExternalStore(subscribeStartStageMachine, startStageMachine, startStageMachine);
@@ -144,6 +146,24 @@ export function useWhereItRuns({
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [fallbackFrom, workspaceRoot]);
+
+  // The chosen machine keeps being asked while the stage shows it, so one that
+  // drops after the pick falls back before the next send instead of failing
+  // it. Same visibility rule as the retry above; an unforced refresh reuses a
+  // check younger than FRESH_MS.
+  const watchedId = !fallbackFrom ? chosen?.id : undefined;
+  useEffect(() => {
+    if (!watchedId) return;
+    const probe = () => { if (!document.hidden) refreshMachineStatus(watchedId, workspaceRoot); };
+    const timer = setInterval(probe, WATCH_MS);
+    window.addEventListener("focus", probe);
+    document.addEventListener("visibilitychange", probe);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", probe);
+      document.removeEventListener("visibilitychange", probe);
+    };
+  }, [watchedId, workspaceRoot]);
 
   // Leaving a Remote agent ends the fallback and any wait; the stage moving
   // some other way only stops asking the machine it left.
