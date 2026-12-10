@@ -11,7 +11,7 @@ import { GhostButton } from "./controls";
 import { CheckIcon } from "../../icons";
 
 const DetailsTerminal = lazy(() => import("./MachineSetupTerminal"));
-const progress: Record<MachineSetupAction, string> = { connect: "Connecting to your machine", authorize: "Enabling background access", prepare: "Installing requirements", prepareServer: "Preparing the server", signIn: "Waiting for Claude sign-in", gitHub: "Waiting for GitHub sign-in", clone: "Cloning your project", protectKeys: "Protecting the API keys", installCodex: "Installing Codex", signInCodex: "Waiting for Codex sign-in", installOpencode: "Installing OpenCode", signInOpencode: "Waiting for OpenCode sign-in", installVibe: "Installing Vibe", signInVibe: "Waiting for Vibe sign-in" };
+const progress: Record<MachineSetupAction, string> = { connect: "Connecting to your machine", authorize: "Enabling background access", prepare: "Installing requirements", prepareServer: "Preparing the server", prepareServerPrivate: "Preparing the server", closePublicSsh: "Closing public SSH", signIn: "Waiting for Claude sign-in", gitHub: "Waiting for GitHub sign-in", clone: "Cloning your project", protectKeys: "Protecting the API keys", installCodex: "Installing Codex", signInCodex: "Waiting for Codex sign-in", installOpencode: "Installing OpenCode", signInOpencode: "Waiting for OpenCode sign-in", installVibe: "Installing Vibe", signInVibe: "Waiting for Vibe sign-in" };
 
 export default function MachineSetupSession({ machineId, workspaceRoot, action, target, onDone }: {
   machineId: string; workspaceRoot: string | null; action: MachineSetupAction; target?: HostTarget;
@@ -121,7 +121,7 @@ export default function MachineSetupSession({ machineId, workspaceRoot, action, 
         {signIn.deviceCode && <output className="klide-machine-code" aria-label="Sign-in code" aria-live="polite"><span className="klide-machine-code-readable">{signIn.deviceCode}</span><span className="klide-machine-code-tiles" aria-hidden="true">{[...signIn.deviceCode].map((character, index) => <span className={character === "-" ? "klide-machine-code-separator" : "klide-machine-code-character"} key={index}>{character}</span>)}</span></output>}
         <div className="klide-machine-code-actions">
           {signIn.deviceCode && <GhostButton disabled={verified} onClick={() => { void copyCode(); }}>{copiedCode === signIn.deviceCode ? "Copied" : "Copy code"}</GhostButton>}
-          {signIn.url && <GhostButton disabled={submitting || finished} onClick={() => { void openSignIn(); }}>{action === "gitHub" ? "Open GitHub" : "Open sign-in page"}</GhostButton>}
+          {signIn.url && <GhostButton disabled={submitting || finished} onClick={() => { void openSignIn(); }}>{action === "gitHub" ? "Open GitHub" : action === "prepareServerPrivate" ? "Approve in Tailscale" : "Open sign-in page"}</GhostButton>}
         </div>
         </div>
       </div>

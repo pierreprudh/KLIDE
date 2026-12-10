@@ -203,12 +203,24 @@ fn tailscale_status(binary: &str) -> Result<serde_json::Value, String> {
     })
 }
 
+fn tailscale_binary() -> Option<String> {
+    [Some(std::path::PathBuf::from("/Applications/Tailscale.app/Contents/MacOS/Tailscale")), crate::cli::home_dir_path().map(|home| home.join("Applications/Tailscale.app/Contents/MacOS/Tailscale"))].into_iter().flatten().find(|path| path.is_file()).map(|path| path.to_string_lossy().into_owned()).or_else(|| crate::cli::resolve_command("tailscale").ok())
+}
+
+/// This Mac is signed in to a running Tailscale, so a server can join its network.
+#[tauri::command]
+pub async fn machine_tailscale_ready() -> bool {
+    crate::blocking::run(|| Ok::<_, String>(tailscale_binary().and_then(|binary| tailscale_status(&binary).ok()).is_some_and(|value| value["BackendState"] == "Running")))
+        .await
+        .unwrap_or(false)
+}
+
 #[tauri::command]
 pub async fn machine_discover(method: ConnectionMethod) -> Result<Discovery, String> {
     crate::blocking::run(move || {
         let saved = crate::machines::list();
         if matches!(method, ConnectionMethod::Tailscale) {
-            let binary = [Some(std::path::PathBuf::from("/Applications/Tailscale.app/Contents/MacOS/Tailscale")), crate::cli::home_dir_path().map(|home| home.join("Applications/Tailscale.app/Contents/MacOS/Tailscale"))].into_iter().flatten().find(|path| path.is_file()).map(|path| path.to_string_lossy().into_owned()).or_else(|| crate::cli::resolve_command("tailscale").ok());
+            let binary = tailscale_binary();
             let Some(binary) = binary else { return Ok(Discovery { machines: vec![], message: "Install Tailscale and connect this Mac to your network, then refresh. You can also add a Tailscale address manually.".into() }); };
             return Ok(match tailscale_status(&binary).and_then(|value| tailscale_peers(&value, &saved)) {
                 Ok(machines) => Discovery { machines, message: "Choose a device on your Tailscale network. The remote machine still needs SSH and a supported OS and architecture.".into() },

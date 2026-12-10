@@ -1,6 +1,8 @@
 # Runs as root in an interactive SSH terminal on a fresh Linux server, never on
 # the Mac. Klide prepends KLIDE_KEY (this Mac's public key) and, when this Mac
-# has them, KLIDE_GIT_NAME / KLIDE_GIT_EMAIL. Root is used this once: Klide then
+# has them, KLIDE_GIT_NAME / KLIDE_GIT_EMAIL; KLIDE_TAILSCALE=1 also joins the
+# person's Tailscale network (close-public-ssh.sh shuts the public port once
+# this Mac has reached the server that way). Root is used this once: Klide then
 # connects as the `klide` account, which has no sudo.
 # Safe to run again: every step checks before it changes anything.
 set -eu
@@ -62,6 +64,20 @@ if test -n "${KLIDE_GIT_NAME:-}" && test -n "${KLIDE_GIT_EMAIL:-}"; then
   step 'Setting the git author'
   runuser -u "$user" -- git config --global user.name "$KLIDE_GIT_NAME"
   runuser -u "$user" -- git config --global user.email "$KLIDE_GIT_EMAIL"
+fi
+
+if test "${KLIDE_TAILSCALE:-}" = 1; then
+  step 'Joining your Tailscale network'
+  if ! command -v tailscale >/dev/null 2>&1; then
+    installer=$(mktemp)
+    curl --fail --silent --show-error --location https://tailscale.com/install.sh -o "$installer"
+    sh "$installer"; rm -f "$installer"
+  fi
+  # Prints a login.tailscale.com link and waits until it is approved. Plain
+  # sshd over the tailnet, not Tailscale SSH: no periodic re-approval.
+  tailscale status >/dev/null 2>&1 || tailscale up --ssh=false
+  ufw allow in on tailscale0 >/dev/null
+  printf 'KLIDE_TAILNET_IP=%s\n' "$(tailscale ip -4 | head -n 1)"
 fi
 
 printf '\nServer ready. Klide now connects as %s.\n' "$user"

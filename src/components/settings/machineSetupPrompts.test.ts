@@ -73,3 +73,14 @@ describe("Codex machine sign-in", () => {
     }
   });
 });
+
+describe("joining Tailscale while preparing a server", () => {
+  it("offers only Tailscale's approval link", async () => {
+    const { setupSignIn } = await import("./machineSetupPrompts");
+    const output = "\r\nTo authenticate, visit:\r\n\r\n\thttps://login.tailscale.com/a/1a2b3c4d5e\r\n\r\n";
+    expect(setupSignIn(output, "prepareServerPrivate").url).toBe("https://login.tailscale.com/a/1a2b3c4d5e");
+    expect(setupSignIn(output, "prepareServer").url).toBeNull();
+    expect(setupSignIn("visit https://evil.example/a/123 \r\n", "prepareServerPrivate").url).toBeNull();
+    expect(setupSignIn("visit https://login.tailscale.com/admin/machines \r\n", "prepareServerPrivate").url).toBeNull();
+  });
+});

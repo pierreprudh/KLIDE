@@ -156,7 +156,7 @@ export async function machineRemove(id: string): Promise<Machine[]> {
   return machines;
 }
 
-export type MachineSetupAction = "connect" | "authorize" | "prepare" | "prepareServer" | "signIn" | "gitHub" | "clone" | "protectKeys"
+export type MachineSetupAction = "connect" | "authorize" | "prepare" | "prepareServer" | "prepareServerPrivate" | "closePublicSsh" | "signIn" | "gitHub" | "clone" | "protectKeys"
   | "installVibe" | "signInVibe"
   | "installCodex" | "signInCodex" | "installOpencode" | "signInOpencode";
 
@@ -182,6 +182,11 @@ export async function machineInstallHost(id: string, { chooseBinary = false }: {
   const installed = await invoke<boolean>("machine_install_host", { id, chooseBinary });
   if (installed) for (const listener of listeners) listener();
   return installed;
+}
+
+/** This Mac runs a signed-in Tailscale, so a prepared server can join its network. */
+export function machineTailscaleReady(): Promise<boolean> {
+  return invoke("machine_tailscale_ready");
 }
 
 export type MachineConnectionMethod = "tailscale" | "vpn" | "ssh";

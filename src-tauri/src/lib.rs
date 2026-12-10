@@ -1448,6 +1448,7 @@ pub fn run() {
             machines::machine_remove,
             machines::machine_check,
             machine_discovery::machine_discover,
+            machine_discovery::machine_tailscale_ready,
             machine_install::machine_install_host,
             machine_install::machine_prepare_host,
             machine_setup::machine_setup_spawn,

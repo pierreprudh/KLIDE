@@ -26,6 +26,12 @@ export function serverAccountHost(value: string): string {
   return joinSshAddress(splitSshAddress(value.trim()).address, SERVER_ACCOUNT);
 }
 
+/** The server's Tailscale address, as `prepare-server.sh` reports it once it joins. */
+export function tailnetAddress(output: string): string | null {
+  const found = [...output.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").matchAll(/KLIDE_TAILNET_IP=(100\.\d{1,3}\.\d{1,3}\.\d{1,3})\b/g)].pop()?.[1];
+  return found ?? null;
+}
+
 export function canConnectSshAddress(value: string): boolean {
   return !!splitSshAddress(value.trim()).address.trim() && !needsSshUsername(value);
 }

@@ -54,6 +54,10 @@ pub enum SetupAction {
     /// As root on a fresh Linux server: a `klide` account, key-only SSH, a
     /// firewall, the secret wall's AppArmor profile and the git author.
     PrepareServer,
+    /// `PrepareServer`, then joins the person's Tailscale network.
+    PrepareServerPrivate,
+    /// As root over the tailnet: shut the SSH port to the internet.
+    ClosePublicSsh,
     SignIn,
     GitHub,
     Clone,
@@ -123,7 +127,9 @@ fn script(
         SetupAction::Connect => "echo SSH connected".into(),
         SetupAction::Authorize => return Err("SSH authorization must use a local public key".into()),
         SetupAction::Prepare => include_str!("../../scripts/remote-host/prepare-machine.sh").into(),
-        SetupAction::PrepareServer => prepare_server_script(os, &local_identity()?)?,
+        SetupAction::PrepareServer => prepare_server_script(os, &local_identity()?, false)?,
+        SetupAction::PrepareServerPrivate => prepare_server_script(os, &local_identity()?, true)?,
+        SetupAction::ClosePublicSsh => include_str!("../../scripts/remote-host/close-public-ssh.sh").into(),
         SetupAction::SignIn => "exec claude auth login".into(),
         SetupAction::ProtectKeys => include_str!("../../scripts/remote-host/protect-keys.sh").into(),
         SetupAction::InstallCodex => INSTALL_CODEX.into(),
@@ -162,7 +168,7 @@ fn windows_script(
         SetupAction::Connect => "Write-Output 'SSH connected'".into(),
         SetupAction::Authorize => return Err("Use an existing authorized SSH key for Windows machines".into()),
         SetupAction::Prepare => include_str!("../../scripts/remote-host/prepare-machine.ps1").into(),
-        SetupAction::PrepareServer => return Err("Server preparation supports Ubuntu and Debian".into()),
+        SetupAction::PrepareServer | SetupAction::PrepareServerPrivate | SetupAction::ClosePublicSsh => return Err("Server preparation supports Ubuntu and Debian".into()),
         SetupAction::SignIn => "& claude auth login; exit $LASTEXITCODE".into(),
         SetupAction::ProtectKeys => return Err("Key sync is available on Linux and macOS machines".into()),
         SetupAction::InstallCodex | SetupAction::SignInCodex | SetupAction::InstallOpencode | SetupAction::SignInOpencode | SetupAction::InstallVibe | SetupAction::SignInVibe =>
@@ -204,12 +210,15 @@ fn local_identity() -> Result<LocalIdentity, String> {
     Ok(LocalIdentity { key, git_name: global("user.name"), git_email: global("user.email") })
 }
 
-fn prepare_server_script(os: crate::remote_platform::HostOs, identity: &LocalIdentity) -> Result<String, String> {
+fn prepare_server_script(os: crate::remote_platform::HostOs, identity: &LocalIdentity, private: bool) -> Result<String, String> {
     if os != crate::remote_platform::HostOs::Linux {
         return Err("Server preparation supports Ubuntu and Debian".into());
     }
     let quote = crate::delegate::shell_quote;
     let mut vars = format!("KLIDE_KEY={}\n", quote(&identity.key));
+    if private {
+        vars.push_str("KLIDE_TAILSCALE=1\n");
+    }
     // A line break in a git value would end the assignment early.
     fn clean(value: &Option<String>) -> Option<&str> {
         value.as_deref().filter(|v| !v.contains(['\n', '\r', '\0']))
@@ -218,6 +227,21 @@ fn prepare_server_script(os: crate::remote_platform::HostOs, identity: &LocalIde
         vars.push_str(&format!("KLIDE_GIT_NAME={}\nKLIDE_GIT_EMAIL={}\n", quote(name), quote(email)));
     }
     Ok(format!("{vars}{}", include_str!("../../scripts/remote-host/prepare-server.sh")))
+}
+
+/// Closing public SSH signs in as root (by key; passwords are off by then),
+/// and only to a Tailscale address — never the public one it is about to shut.
+fn root_over_tailnet(ssh_host: &str) -> Result<String, String> {
+    let address = ssh_host.rsplit_once('@').map_or(ssh_host, |(_, address)| address);
+    let tailnet = match address.trim_matches(['[', ']']).parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(ip)) => ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]),
+        Ok(std::net::IpAddr::V6(ip)) => ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
+        Err(_) => false,
+    };
+    if !tailnet {
+        return Err("Reconnect over Tailscale before closing public SSH".into());
+    }
+    Ok(format!("root@{address}"))
 }
 
 fn safe_origin(repo: &str) -> Result<(), String> {
@@ -279,7 +303,8 @@ pub async fn machine_setup_spawn(
             os.command(&script(&action, &machine, workspace_root.as_deref(), os)?)
         };
         let mut command = CommandBuilder::new("ssh");
-        command.args(crate::machine_connection::ssh_args(crate::machine_connection::Mode::Setup, &machine.ssh_host, &remote));
+        let ssh_host = if matches!(action, SetupAction::ClosePublicSsh) { root_over_tailnet(&machine.ssh_host)? } else { machine.ssh_host.clone() };
+        command.args(crate::machine_connection::ssh_args(crate::machine_connection::Mode::Setup, &ssh_host, &remote));
         command.env("TERM", "xterm-256color");
         crate::pty::spawn_machine_setup(app.clone(), &state, terminal_id, command, rows, cols)
     })
@@ -370,14 +395,25 @@ mod tests {
             git_name: Some("Ada O'Neil".into()),
             git_email: Some("ada@example.com".into()),
         };
-        let linux = prepare_server_script(crate::remote_platform::HostOs::Linux, &identity).unwrap();
+        let linux = prepare_server_script(crate::remote_platform::HostOs::Linux, &identity, false).unwrap();
+        assert!(!linux.contains("\nKLIDE_TAILSCALE=1\n"));
+        assert!(prepare_server_script(crate::remote_platform::HostOs::Linux, &identity, true).unwrap().contains("\nKLIDE_TAILSCALE=1\n"));
         assert!(linux.starts_with("KLIDE_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA'\n"));
         assert!(linux.contains("KLIDE_GIT_NAME='Ada O'\\''Neil'\n"));
         assert!(linux.contains("PermitRootLogin prohibit-password"));
         let split = LocalIdentity { git_name: Some("Ada\nrm -rf /".into()), ..identity };
-        assert!(!prepare_server_script(crate::remote_platform::HostOs::Linux, &split).unwrap().contains("KLIDE_GIT_NAME="));
+        assert!(!prepare_server_script(crate::remote_platform::HostOs::Linux, &split, false).unwrap().contains("KLIDE_GIT_NAME="));
         for os in [crate::remote_platform::HostOs::Macos, crate::remote_platform::HostOs::Windows] {
-            assert!(prepare_server_script(os, &split).is_err());
+            assert!(prepare_server_script(os, &split, true).is_err());
+        }
+    }
+
+    #[test]
+    fn public_ssh_is_closed_only_from_a_tailscale_address() {
+        assert_eq!(root_over_tailnet("klide@100.110.60.12").unwrap(), "root@100.110.60.12");
+        assert_eq!(root_over_tailnet("klide@fd7a:115c:a1e0::1").unwrap(), "root@fd7a:115c:a1e0::1");
+        for host in ["klide@203.0.113.24", "klide@100.200.0.1", "klide-vps", "klide@10.0.0.2"] {
+            assert!(root_over_tailnet(host).is_err(), "{host}");
         }
     }
 

@@ -10,7 +10,7 @@ import type { MachineStatus } from "../src/ipc/machines";
 
 const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = params.get("theme") ?? "klide-light";
-(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { transformCallback: (cb: unknown) => cb, invoke: async () => null };
+(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { transformCallback: (cb: unknown) => cb, invoke: async (cmd: string) => (cmd === "machine_tailscale_ready" ? true : null) };
 
 const host = "root@203.0.113.24";
 const status: MachineStatus | null = params.get("step") === "connection" ? null : {
