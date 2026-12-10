@@ -3,7 +3,7 @@
 //! for that hostname and from the Mac owner's Tailscale login.
 use crate::agent::{
     transcripts::{read_event_page, validate_run_id},
-    types::{AgentContentBlock, AgentEvent},
+    types::{AgentContentBlock, AgentEvent, AgentMode},
 };
 use crate::pty_wire::{
     CompanionReply, Request as DaemonRequest, Response as DaemonResponse,
@@ -38,6 +38,12 @@ const PAGE_SIZE: usize = 32;
 const MAX_ANSWER_BODY: usize = 8192;
 const PAGE: &str = include_str!("../resources/companion/index.html");
 const SCRIPT: &str = include_str!("../resources/companion/companion.js");
+const STYLE: &str = include_str!("../resources/companion/companion.css");
+// Still from the Moonsea scene used by the v1 pairing prototype.
+const MOONSEA: &[u8] = include_bytes!("../resources/companion/moonsea.png");
+const KLIDE_LIGHT: &[u8] = include_bytes!("../../public/klide-logo-light.svg");
+const KLIDE_DARK: &[u8] = include_bytes!("../../public/klide-logo-dark.svg");
+const CLAUDE_MARK: &[u8] = include_bytes!("../../public/claude-code-logo.png");
 
 type HttpResponse = Response<Full<Bytes>>;
 
@@ -152,14 +158,19 @@ impl Session {
             return error(StatusCode::BAD_REQUEST, "Request bodies are unsupported.");
         }
         match (method, uri.path()) {
-            (&Method::GET, "/") => {
-                reply(StatusCode::OK, "text/html; charset=utf-8", PAGE.to_owned())
+            (&Method::GET, "/") => reply(StatusCode::OK, "text/html; charset=utf-8", PAGE),
+            (&Method::GET, "/companion.js") => {
+                reply(StatusCode::OK, "text/javascript; charset=utf-8", SCRIPT)
             }
-            (&Method::GET, "/companion.js") => reply(
-                StatusCode::OK,
-                "text/javascript; charset=utf-8",
-                SCRIPT.to_owned(),
-            ),
+            (&Method::GET, "/companion.css") => {
+                reply(StatusCode::OK, "text/css; charset=utf-8", STYLE)
+            }
+            (&Method::GET, "/moonsea.png") => reply(StatusCode::OK, "image/png", MOONSEA),
+            (&Method::GET, "/klide-light.svg") => {
+                reply(StatusCode::OK, "image/svg+xml", KLIDE_LIGHT)
+            }
+            (&Method::GET, "/klide-dark.svg") => reply(StatusCode::OK, "image/svg+xml", KLIDE_DARK),
+            (&Method::GET, "/claude-code.png") => reply(StatusCode::OK, "image/png", CLAUDE_MARK),
             (&Method::POST, "/api/pair") => {
                 let origin = format!("https://{}", self.host);
                 if single_header(headers, "origin") != Some(origin.as_str()) {
@@ -339,7 +350,20 @@ impl Session {
 
 fn public_event(event: AgentEvent) -> Option<Value> {
     match event {
-        AgentEvent::RunStarted { .. } => Some(json!({"type": "status", "text": "Running"})),
+        AgentEvent::RunStarted { cwd, mode, .. } => {
+            let mode = match mode {
+                AgentMode::Chat => "Chat",
+                AgentMode::Plan => "Plan",
+                AgentMode::Goal => "Work",
+            };
+            let workspace = cwd.as_deref().and_then(|path| Path::new(path).file_name());
+            Some(
+                json!({"type":"status", "text":"Running", "mode":mode, "workspace":workspace.and_then(|name| name.to_str())}),
+            )
+        }
+        AgentEvent::ConversationTitled { title, .. } if !title.trim().is_empty() => {
+            Some(json!({"type":"title", "text":title}))
+        }
         AgentEvent::UserMessage { text, .. } => Some(json!({"type": "user", "text": text})),
         AgentEvent::AssistantDelta {
             message_id, text, ..
@@ -407,15 +431,15 @@ fn public_event(event: AgentEvent) -> Option<Value> {
     }
 }
 
-fn reply(status: StatusCode, content_type: &str, body: String) -> HttpResponse {
+fn reply(status: StatusCode, content_type: &str, body: impl Into<Bytes>) -> HttpResponse {
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, content_type)
         .header(header::CACHE_CONTROL, "no-store")
         .header("referrer-policy", "no-referrer")
         .header("x-content-type-options", "nosniff")
-        .header("content-security-policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
-        .body(Full::new(Bytes::from(body))).expect("valid companion response")
+        .header("content-security-policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        .body(Full::new(body.into())).expect("valid companion response")
 }
 
 fn json_response(status: StatusCode, value: Value) -> HttpResponse {
@@ -1018,6 +1042,23 @@ mod tests {
             offer: Mutex::new(fixture.session.offer.lock().unwrap().take()),
         });
         let server = tokio::spawn(http_server(listener, serving));
+        for (path, content_type) in [
+            ("/companion.css", "text/css; charset=utf-8"),
+            ("/moonsea.png", "image/png"),
+            ("/klide-light.svg", "image/svg+xml"),
+            ("/klide-dark.svg", "image/svg+xml"),
+            ("/claude-code.png", "image/png"),
+        ] {
+            let asset = client
+                .get(format!("{base}{path}"))
+                .headers(headers.clone())
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(asset.status(), StatusCode::OK);
+            assert_eq!(asset.headers()[header::CONTENT_TYPE], content_type);
+            assert!(!asset.bytes().await.unwrap().is_empty());
+        }
         let redeem = || {
             client
                 .post(format!("{base}/api/pair"))

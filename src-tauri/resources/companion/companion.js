@@ -1,10 +1,17 @@
 "use strict";
 
-const status = document.querySelector("#status");
+const pairing = document.querySelector("#pairing");
 const pair = document.querySelector("#pair");
+const pairHost = document.querySelector("#pair-host");
+const pairStatus = document.querySelector("#pair-status");
+const conversation = document.querySelector("#conversation");
+const title = document.querySelector("#conversation-title");
+const turnContext = document.querySelector("#turn-context");
+const status = document.querySelector("#status");
 const transcript = document.querySelector("#transcript");
 const requests = document.querySelector("#requests");
 const replyStatus = document.querySelector("#reply-status");
+const latest = document.querySelector("#latest");
 const pending = new Map();
 const cards = new Map();
 const messages = new Map();
@@ -12,6 +19,7 @@ let cursor = 0;
 let reading = false;
 let finished = false;
 let currentStatus = "";
+let hasTitle = false;
 let retry;
 let token = sessionStorage.getItem("klide-device");
 let code = new URLSearchParams(location.hash.slice(1)).get("pair");
@@ -29,16 +37,30 @@ function render(event) {
   }
   if (event.type === "status") {
     currentStatus = event.text;
+    if (event.mode) {
+      turnContext.textContent = [event.workspace, event.mode].filter(Boolean).join(" · ");
+      turnContext.hidden = false;
+    }
     return;
+  }
+  if (event.type === "title") {
+    title.textContent = event.text;
+    hasTitle = true;
+    return;
+  }
+  const user = event.type === "user";
+  if (user && !hasTitle && event.text?.trim()) {
+    title.textContent = event.text.trim().replace(/\s+/g, " ").slice(0, 100);
+    hasTitle = true;
   }
   let paragraph = messages.get(event.id);
   if (!paragraph) {
     if (!event.text) return;
-    const article = document.createElement("article");
-    const label = document.createElement("strong");
-    label.textContent = event.type === "user" ? "You" : "Claude Code";
-    paragraph = document.createElement("p");
-    article.append(label, paragraph);
+    const article = make("article");
+    article.className = user ? "message message-user" : "message";
+    article.setAttribute("aria-label", user ? "You" : "Claude Code");
+    paragraph = make("p");
+    article.append(paragraph);
     transcript.append(article);
     if (event.id) messages.set(event.id, paragraph);
   }
@@ -84,9 +106,10 @@ async function submit(card, reply, form) {
   }
 }
 
-function button(label, type = "button") {
+function button(label, type = "button", emphasis = "quiet") {
   const control = make("button", label);
   control.type = type;
+  control.className = `pill ${emphasis}`;
   return control;
 }
 
@@ -94,32 +117,65 @@ function requestCard(card) {
   const article = make("article");
   article.className = "card";
   const form = make("form");
-  const actions = make("div");
-  actions.className = "actions";
   if (card.type === "permission") {
-    article.append(make("h2", "Approval requested"), make("p", card.summary));
-    const sandbox = card.sandbox === "outside_requested"
-      ? "Claude Code requests execution outside the sandbox."
-      : "Sandbox status unverified.";
-    article.append(make("p", `${sandbox} Approve on your Mac.`));
-    article.append(make("pre", JSON.stringify(card.details, null, 2)));
+    const { command, externalPaths, ...details } = card.details ?? {};
+    article.append(make("h2", typeof command === "string" ? "Command approval" : "Approval requested"));
+    if (typeof command === "string") {
+      const preview = make("pre", command);
+      preview.className = "command";
+      article.append(preview);
+    } else {
+      article.append(make("p", card.summary));
+    }
+    const outside = card.sandbox === "outside_requested";
+    if (outside) article.classList.add("card-outside");
+    const sandbox = make("p", outside
+      ? "Claude Code requests execution outside the sandbox. Approve on your Mac."
+      : "Sandbox status unverified. Approve on your Mac.");
+    sandbox.className = "sandbox-note";
+    article.append(sandbox);
+    if (Array.isArray(externalPaths) && externalPaths.length) {
+      article.append(make("p", `Outside the workspace: ${externalPaths.join(", ")}`));
+    }
+    if (Object.keys(details).length) {
+      const disclosure = make("details");
+      disclosure.className = "action-details";
+      disclosure.append(make("summary", "Action details"), make("pre", JSON.stringify(details, null, 2)));
+      article.append(disclosure);
+    }
+    const actions = make("div");
+    actions.className = "actions";
     const deny = button("Deny");
     deny.addEventListener("click", () => void submit(card, { type: "deny" }, form));
     actions.append(deny);
     form.append(actions);
   } else {
+    form.className = "question-form";
     article.append(make("h2", "Claude Code has a question"), make("p", card.text));
     const input = make("textarea");
     input.setAttribute("aria-label", "Your answer");
+    input.placeholder = "Your answer";
     input.rows = 3;
     input.maxLength = 1000;
     input.required = true;
-    for (const option of card.options) {
-      const control = button(option);
-      control.addEventListener("click", () => { input.value = option; input.focus(); });
-      actions.append(control);
+    if (card.options.length) {
+      const options = make("div");
+      options.className = "options";
+      const choices = card.options.map(option => {
+        const control = button(option);
+        const update = () => control.setAttribute("aria-pressed", String(input.value === option));
+        control.addEventListener("click", () => {
+          input.value = option;
+          choices.forEach(refresh => refresh());
+        });
+        options.append(control);
+        return update;
+      });
+      input.addEventListener("input", () => choices.forEach(refresh => refresh()));
+      choices.forEach(refresh => refresh());
+      form.append(options);
     }
-    form.append(actions, input, button("Send answer", "submit"));
+    form.append(input, button("Send answer", "submit", "primary"));
     form.addEventListener("submit", event => {
       event.preventDefault();
       const text = input.value.trim();
@@ -146,8 +202,37 @@ function syncCards() {
   }
 }
 
+function nearEnd() {
+  const page = document.scrollingElement;
+  return page.scrollHeight - page.scrollTop - page.clientHeight < 72;
+}
+
+function jumpToLatest() {
+  window.scrollTo(0, document.scrollingElement.scrollHeight);
+  latest.hidden = true;
+}
+
+latest.addEventListener("click", jumpToLatest);
+window.addEventListener("scroll", () => {
+  if (nearEnd()) latest.hidden = true;
+}, { passive: true });
+
+function showPairing(message, canPair) {
+  pairing.hidden = false;
+  conversation.hidden = true;
+  pairStatus.textContent = message;
+  pairHost.textContent = canPair ? location.hostname : "";
+  pairHost.hidden = !canPair;
+  pair.hidden = !canPair;
+}
+
+function showConversation() {
+  pairing.hidden = true;
+  conversation.hidden = false;
+}
+
 async function read() {
-  if (reading || finished || document.hidden) return;
+  if (!token || reading || finished || document.hidden) return;
   clearTimeout(retry);
   reading = true;
   try {
@@ -156,30 +241,38 @@ async function read() {
       const response = await fetch(`/api/run?from=${cursor}`, {
         cache: "no-store",
         credentials: "omit",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        headers: { Authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(8000),
       });
       const page = await response.json();
       if (!response.ok) {
         status.textContent = page.error;
         finished = [401, 403, 410].includes(response.status);
+        if (finished) {
+          pending.clear();
+          syncCards();
+        }
         if (response.status === 401 || response.status === 403) {
           sessionStorage.removeItem("klide-device");
           token = null;
           transcript.replaceChildren();
-          pending.clear();
-          syncCards();
+          showPairing(page.error, false);
         }
         return;
       }
+      const follow = nearEnd();
       page.events.forEach(render);
       cursor = page.next;
       more = page.more;
       finished = page.done;
       status.textContent = finished && currentStatus === "Running" ? "Turn ended" : currentStatus;
+      if (finished) pending.clear();
+      if (!more || finished) syncCards();
+      if (page.events.length) {
+        if (follow) jumpToLatest();
+        else if (!nearEnd()) latest.hidden = false;
+      }
     } while (more && !document.hidden);
-    if (finished) pending.clear();
-    if (!more || finished) syncCards();
   } catch {
     status.textContent = "Reconnecting to your Mac…";
   } finally {
@@ -189,8 +282,7 @@ async function read() {
 }
 
 if (code) {
-  status.textContent = "Pair with the Claude Code run on your Mac.";
-  pair.hidden = false;
+  showPairing("Confirm this Mac to open its Claude Code conversation.", true);
   pair.addEventListener("click", async () => {
     pair.disabled = true;
     try {
@@ -202,23 +294,23 @@ if (code) {
       });
       const result = await response.json();
       if (!response.ok) {
-        status.textContent = result.error;
-        pair.hidden = response.status === 401;
+        showPairing(result.error, response.status !== 401);
         return;
       }
       token = result.token;
       sessionStorage.setItem("klide-device", token);
       code = null;
-      pair.hidden = true;
-      status.textContent = "Connected";
+      showConversation();
+      title.focus({ preventScroll: true });
       void read();
     } catch {
-      status.textContent = "Could not connect to your Mac. Try again.";
+      pairStatus.textContent = "Could not connect to your Mac. Try again.";
     } finally {
       pair.disabled = false;
     }
   });
-} else {
+} else if (token) {
+  showConversation();
   void read();
 }
 
