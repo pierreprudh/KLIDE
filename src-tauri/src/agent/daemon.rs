@@ -136,6 +136,21 @@ impl RunHost {
         run_host::answer(handle, control)
     }
 
+    pub fn companion_answer(
+        &self,
+        id: &str,
+        from_seq: u64,
+        card_id: &str,
+        reply: crate::pty_wire::CompanionReply,
+    ) -> Result<bool, String> {
+        let runs = self.runs.lock().map_err(|_| "Agent state is unavailable")?;
+        let handle = runs.get(id).ok_or("The paired turn has ended.")?;
+        if self.starts.lock().map_err(|_| "Agent state is unavailable")?.get(id) != Some(&from_seq) {
+            return Err("The paired turn has ended.".into());
+        }
+        run_host::answer_from_companion(handle, card_id, reply)
+    }
+
     /// A journal cancel request reaching a Run this host executes: trip its
     /// token, as the app does for its own Harness Runs. `false` when this
     /// host holds no such Run — the durable request still stands.

@@ -1,13 +1,13 @@
-//! An opt-in, read-only companion for one live desktop conversation.
+//! An opt-in companion for one live desktop conversation.
 //! Tailscale Serve terminates HTTPS. The local listener accepts requests only
 //! for that hostname and from the Mac owner's Tailscale login.
 use crate::agent::{
     transcripts::{read_event_page, validate_run_id},
     types::{AgentContentBlock, AgentEvent},
 };
-use crate::pty_wire::{Request as DaemonRequest, Response as DaemonResponse};
+use crate::pty_wire::{CompanionReply, Request as DaemonRequest, Response as DaemonResponse};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use http_body_util::Full;
+use http_body_util::{BodyExt, Full, Limited};
 use hyper::{
     body::{Bytes, Incoming},
     header,
@@ -32,6 +32,7 @@ const OFFER_LIFETIME: Duration = Duration::from_secs(5 * 60);
 const DEVICE_LIFETIME: u64 = 30 * 24 * 60 * 60;
 const MAX_DEVICES: usize = 16;
 const PAGE_SIZE: usize = 32;
+const MAX_ANSWER_BODY: usize = 8192;
 const PAGE: &str = include_str!("../resources/companion/index.html");
 const SCRIPT: &str = include_str!("../resources/companion/companion.js");
 
@@ -96,8 +97,16 @@ struct Session {
     run: String,
     from: u64,
     runs_dir: PathBuf,
+    daemon_dir: PathBuf,
     devices: DeviceStore,
     offer: Mutex<Option<Offer>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnswerRequest {
+    card_id: String,
+    reply: CompanionReply,
 }
 
 impl Session {
@@ -128,19 +137,8 @@ impl Session {
     }
 
     fn response(&self, method: &Method, uri: &hyper::Uri, headers: &HeaderMap) -> HttpResponse {
-        if single_header(headers, "host") != Some(self.host.as_str())
-            || headers.contains_key("tailscale-funnel-request")
-        {
-            return error(
-                StatusCode::FORBIDDEN,
-                "Open Klide from your Tailscale account.",
-            );
-        }
-        if single_header(headers, "tailscale-user-login") != Some(self.login.as_str()) {
-            return error(
-                StatusCode::FORBIDDEN,
-                "Open Klide from your Tailscale account.",
-            );
+        if let Some(response) = self.peer_error(headers) {
+            return response;
         }
         if headers.contains_key(header::TRANSFER_ENCODING)
             || headers
@@ -196,6 +194,78 @@ impl Session {
                 }
             }
             _ => error(StatusCode::NOT_FOUND, "Page not found."),
+        }
+    }
+
+    fn peer_error(&self, headers: &HeaderMap) -> Option<HttpResponse> {
+        (single_header(headers, "host") != Some(self.host.as_str())
+            || headers.contains_key("tailscale-funnel-request")
+            || single_header(headers, "tailscale-user-login") != Some(self.login.as_str()))
+        .then(|| {
+            error(
+                StatusCode::FORBIDDEN,
+                "Open Klide from your Tailscale account.",
+            )
+        })
+    }
+
+    fn answer_card(&self, headers: &HeaderMap, body: &[u8]) -> HttpResponse {
+        if let Some(response) = self.peer_error(headers) {
+            return response;
+        }
+        let origin = format!("https://{}", self.host);
+        if single_header(headers, "origin") != Some(origin.as_str()) {
+            return error(StatusCode::FORBIDDEN, "Open the companion directly.");
+        }
+        if single_header(headers, "content-type") != Some("application/json") {
+            return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Send a JSON answer.");
+        }
+        let Ok(answer) = serde_json::from_slice::<AnswerRequest>(body) else {
+            return error(StatusCode::BAD_REQUEST, "Invalid card answer.");
+        };
+        if !answer.card_id.starts_with("delegate-") || answer.card_id.len() > 128 {
+            return error(StatusCode::BAD_REQUEST, "Invalid card.");
+        }
+        let token = single_header(headers, "authorization")
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .unwrap_or_default();
+        let unavailable = || {
+            error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Could not reach the active run on the Mac.",
+            )
+        };
+        // Revoke and submit are ordered across the two CLI processes.
+        let Ok(_lease) =
+            crate::process_lock::exclusive(&self.devices.0.join("companion-devices.lock"))
+        else {
+            return unavailable();
+        };
+        match self.devices.authorize(token, &self.run, self.from) {
+            Ok(true) => {}
+            Ok(false) => {
+                return error(
+                    StatusCode::UNAUTHORIZED,
+                    "Scan a new pairing code on the Mac.",
+                )
+            }
+            Err(_) => return unavailable(),
+        }
+        let request = DaemonRequest::CompanionAnswer {
+            run_id: self.run.clone(),
+            from_seq: self.from,
+            card_id: answer.card_id,
+            reply: answer.reply,
+        };
+        match crate::pty_client::request(&self.daemon_dir, &request) {
+            Ok(DaemonResponse::ChatControlled { answered: true }) => {
+                json_response(StatusCode::OK, json!({"accepted":true}))
+            }
+            Ok(DaemonResponse::Err { .. }) => error(
+                StatusCode::CONFLICT,
+                "That card has changed or already been answered.",
+            ),
+            _ => unavailable(),
         }
     }
 
@@ -280,6 +350,35 @@ fn public_event(event: AgentEvent) -> Option<Value> {
                 .collect();
             Some(json!({"type": "assistant", "id": message_id, "text": text.join("\n\n")}))
         }
+        AgentEvent::PermissionRequested {
+            request,
+            auto_answered: false,
+            ..
+        } if request.id.starts_with("delegate-permission-") => Some(json!({
+            "type":"permission", "id":request.id, "tool":request.tool_name,
+            "summary":request.summary, "details":request.input,
+        })),
+        AgentEvent::UserQuestionRequested {
+            request_id,
+            question,
+            choices,
+            ..
+        } if request_id.starts_with("delegate-question-") => Some(json!({
+            "type":"question", "id":request_id, "text":question,
+            "options":choices.map(|choices| choices.options).unwrap_or_default(),
+        })),
+        AgentEvent::PermissionResolved {
+            request_id,
+            decision,
+            ..
+        } if request_id.starts_with("delegate-permission-") => {
+            Some(json!({"type":"resolved","id":request_id,"via":decision.get("via")}))
+        }
+        AgentEvent::UserQuestionResolved {
+            request_id, via, ..
+        } if request_id.starts_with("delegate-question-") => {
+            Some(json!({"type":"resolved","id":request_id,"via":via}))
+        }
         AgentEvent::RunResult { .. } => Some(json!({"type": "status", "text": "Finished"})),
         AgentEvent::RunError { .. } => {
             Some(json!({"type": "status", "text": "Ended with an error"}))
@@ -344,7 +443,7 @@ fn desktop_hosts(data: &Path) -> [PathBuf; 2] {
     [data.to_path_buf(), data.join("chat-host")]
 }
 
-fn run_sequence(data: &Path, run: &str) -> Option<u64> {
+fn run_location(data: &Path, run: &str) -> Option<(PathBuf, u64)> {
     desktop_hosts(data).iter().find_map(|dir| {
         let request = DaemonRequest::ChatStatus {
             run_id: run.to_owned(),
@@ -353,7 +452,7 @@ fn run_sequence(data: &Path, run: &str) -> Option<u64> {
             Ok(DaemonResponse::ChatStatus {
                 status: Some(_),
                 from_seq,
-            }) => Some(from_seq),
+            }) => Some((dir.clone(), from_seq)),
             _ => None,
         }
     })
@@ -376,7 +475,7 @@ fn list_runs(data: &Path) -> Result<(), String> {
         }
     }
     for id in ids {
-        if let Some(from) = run_sequence(data, &id) {
+        if let Some((_, from)) = run_location(data, &id) {
             if claude_turn(&runs, &id, from) {
                 println!("{id}");
             }
@@ -516,9 +615,31 @@ async fn http_server(
             let serve = service_fn(move |request: Request<Incoming>| {
                 let session = session.clone();
                 async move {
-                    let (parts, _body) = request.into_parts();
+                    let (parts, body) = request.into_parts();
+                    let answering =
+                        parts.method == Method::POST && parts.uri.path() == "/api/answer";
+                    let body = if answering {
+                        if let Some(response) = session.peer_error(&parts.headers) {
+                            return Ok::<_, Infallible>(response);
+                        }
+                        match Limited::new(body, MAX_ANSWER_BODY).collect().await {
+                            Ok(body) => body.to_bytes(),
+                            Err(_) => {
+                                return Ok(error(
+                                    StatusCode::PAYLOAD_TOO_LARGE,
+                                    "Answer is too large.",
+                                ))
+                            }
+                        }
+                    } else {
+                        Bytes::new()
+                    };
                     let response = tokio::task::spawn_blocking(move || {
-                        session.response(&parts.method, &parts.uri, &parts.headers)
+                        if answering {
+                            session.answer_card(&parts.headers, &body)
+                        } else {
+                            session.response(&parts.method, &parts.uri, &parts.headers)
+                        }
                     })
                     .await
                     .unwrap_or_else(|_| {
@@ -594,7 +715,13 @@ async fn wait_for_serve(cli: &str, host: &str, target: &str) -> Result<(), Strin
     Err("Tailscale did not register the private companion route. Check the Tailscale CLI output above.".into())
 }
 
-async fn serve(data: &Path, run: &str, from: u64, runs_dir: PathBuf) -> Result<(), String> {
+async fn serve(
+    data: &Path,
+    run: &str,
+    from: u64,
+    runs_dir: PathBuf,
+    daemon_dir: PathBuf,
+) -> Result<(), String> {
     if !std::io::stdout().is_terminal() {
         return Err("Run companion serve in a terminal to display the QR code.".into());
     }
@@ -623,6 +750,7 @@ async fn serve(data: &Path, run: &str, from: u64, runs_dir: PathBuf) -> Result<(
         run: run.to_owned(),
         from,
         runs_dir,
+        daemon_dir,
         devices: DeviceStore(state_dir.clone()),
         offer: Mutex::new(None),
     });
@@ -671,7 +799,8 @@ fn run_cli(args: &[String]) -> Result<(), String> {
         ["runs"] => list_runs(&data),
         ["serve", run] => {
             validate_run_id(run)?;
-            let from = run_sequence(&data, run).ok_or("Start a local Claude Code run first.")?;
+            let (daemon_dir, from) =
+                run_location(&data, run).ok_or("Start a local Claude Code run first.")?;
             let runs_dir = crate::storage::runs_dir_for_data(&data)?;
             if !claude_turn(&runs_dir, run, from) {
                 return Err("Choose a live Claude Code turn from `klide companion runs`.".into());
@@ -680,7 +809,7 @@ fn run_cli(args: &[String]) -> Result<(), String> {
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(serve(&data, run, from, runs_dir))
+                .block_on(serve(&data, run, from, runs_dir, daemon_dir))
         }
         ["devices"] => {
             for device in store
@@ -738,6 +867,7 @@ mod tests {
                 run: "conversation".into(),
                 from: 0,
                 runs_dir: root.clone(),
+                daemon_dir: root.clone(),
                 devices: DeviceStore(root.clone()),
                 offer: Mutex::new(Some(Offer {
                     digest: digest("offer"),
@@ -863,6 +993,7 @@ mod tests {
             run: fixture.session.run.clone(),
             from: 0,
             runs_dir: fixture.root.clone(),
+            daemon_dir: fixture.root.clone(),
             devices: fixture.session.devices.clone(),
             offer: Mutex::new(fixture.session.offer.lock().unwrap().take()),
         });
@@ -892,6 +1023,47 @@ mod tests {
         let replay: Value = replay.json().await.unwrap();
         assert_eq!(replay["next"], 1);
         assert_eq!(replay["events"][0]["text"], "Running");
+        let answer_url = format!("{base}/api/answer");
+        let approval = json!({"card_id":"delegate-permission-example","reply":{"type":"approve"}});
+        let without_token = client
+            .post(&answer_url)
+            .headers(fixture.headers())
+            .json(&approval)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(without_token.status(), StatusCode::UNAUTHORIZED);
+        let mut wrong_origin = fixture.headers();
+        wrong_origin.insert("origin", "https://unrelated.example".parse().unwrap());
+        let cross_origin = client
+            .post(&answer_url)
+            .headers(wrong_origin)
+            .bearer_auth(paired["token"].as_str().unwrap())
+            .json(&approval)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cross_origin.status(), StatusCode::FORBIDDEN);
+        let oversized = client
+            .post(&answer_url)
+            .headers(fixture.headers())
+            .header("content-type", "application/json")
+            .body("x".repeat(MAX_ANSWER_BODY + 1))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(oversized.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let standing_approval = client
+            .post(&answer_url)
+            .headers(fixture.headers())
+            .bearer_auth(paired["token"].as_str().unwrap())
+            .json(&json!({"card_id":"delegate-permission-example","reply":{
+                "type":"approve","scope":"project"
+            }}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(standing_approval.status(), StatusCode::BAD_REQUEST);
         server.abort();
     }
 

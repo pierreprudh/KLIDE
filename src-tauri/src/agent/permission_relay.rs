@@ -37,8 +37,8 @@ use tauri::ipc::Channel;
 
 use super::permission::{Capability, FULL_AUTO_DECISION};
 use super::transcripts::now_ms;
-use super::types::{AgentEvent, PermissionRequest};
-use super::{AgentRunStatus, RunSupervisor};
+use super::types::{AgentEvent, PermissionRequest, QuestionChoices};
+use super::{AgentRunHandle, AgentRunStatus, CardAnswer, PendingReply, RunSupervisor};
 
 /// The MCP tool's name on Klide's server. Claude Code addresses it as
 /// `mcp__klide__permission`.
@@ -58,13 +58,25 @@ pub struct DelegatePermissionAsk {
 /// the loop's own sequence counter (shared with its stream log, so indices
 /// never collide), its event channel, and the runs dir its transcript lives in.
 /// Installed by the loop for the span of a Delegate turn, removed after.
+#[derive(Clone)]
 pub struct OutOfBandPort {
     pub sequence: Arc<Mutex<u64>>,
     pub on_event: Channel<AgentEvent>,
     pub runs_dir: PathBuf,
+    gate: Arc<Mutex<()>>,
 }
 
 impl OutOfBandPort {
+    pub fn new(sequence: Arc<Mutex<u64>>, on_event: Channel<AgentEvent>, runs_dir: PathBuf) -> Self {
+        Self { sequence, on_event, runs_dir, gate: Arc::new(Mutex::new(())) }
+    }
+
+    fn still_installed(&self, handle: &AgentRunHandle) -> bool {
+        handle.out_of_band.lock().is_ok_and(|port| {
+            port.as_ref().is_some_and(|port| Arc::ptr_eq(&self.gate, &port.gate))
+        })
+    }
+
     /// Append, broadcast, advance — the loop's `emit`, verbatim in order.
     fn emit(&self, sup: &dyn RunSupervisor, run_id: &str, event: AgentEvent) -> Result<(), String> {
         let mut seq = self.sequence.lock().map_err(|_| "Transcript sequence unavailable")?;
@@ -118,16 +130,23 @@ pub(crate) fn answer(
         .map(str::to_string);
     let cap = command.as_ref().map(|_| Capability::Command);
 
-    let mut port: Option<OutOfBandPort> = None;
-    let mut standing = Standing::Ask;
+    let mut port = None;
     let found = sup.with_handle(run_id, &mut |h| {
-        port = h.out_of_band.lock().ok().and_then(|p| {
-            p.as_ref().map(|p| OutOfBandPort {
-                sequence: p.sequence.clone(),
-                on_event: p.on_event.clone(),
-                runs_dir: p.runs_dir.clone(),
-            })
-        });
+        port = h.out_of_band.lock().ok().and_then(|port| port.clone());
+    });
+    if !found {
+        return Ok(deny("Klide has no live Run for this session, so nobody can answer."));
+    }
+    let Some(port) = port else {
+        return Ok(deny("Klide is not driving this turn; answer the prompt in the CLI."));
+    };
+    // Claude may submit prompts in parallel. Each card owns its reply
+    // slot until it settles, and the next prompt then gets a fresh ID.
+    let _gate = port.gate.lock().map_err(|_| "The delegate prompt queue is unavailable")?;
+    let mut standing = Standing::Ask;
+    let mut active = false;
+    sup.with_handle(run_id, &mut |h| {
+        active = !h.cancel.is_cancelled() && port.still_installed(h);
         if let Some(cmd) = command.as_deref() {
             standing = if h.subject.full_auto(h.trust.commands_policy()) && h.subject.rung_covers(Capability::Command) {
                 Standing::FullAuto
@@ -140,19 +159,14 @@ pub(crate) fn answer(
             };
         }
     });
-    if !found {
-        return Ok(deny("Klide has no live Run for this session, so nobody can answer."));
+    if !active {
+        return Ok(deny("Klide has no active turn for this session."));
     }
-    let Some(port) = port else {
-        // A session the Harness is not turning right now (a Workbench TUI
-        // panel, say): the CLI's own prompt is the one to answer.
-        return Ok(deny("Klide is not driving this turn; answer the prompt in the CLI."));
-    };
+    if ask.tool_name == "AskUserQuestion" {
+        return answer_questions(sup, &port, run_id, &ask.input);
+    }
     let ts = now_ms();
-    let request_id = format!(
-        "perm_{run_id}_{}",
-        ask.tool_use_id.clone().filter(|id| !id.is_empty()).unwrap_or_else(|| format!("delegate-{ts}"))
-    );
+    let request_id = delegate_card_id("permission")?;
 
     match standing {
         Standing::Approved => return Ok(allow(&ask.input)),
@@ -178,31 +192,14 @@ pub(crate) fn answer(
         }
     }
 
-    // The card. Sender in place before the event, so a fast answer cannot
-    // race past it — the order `pause_for_user` keeps.
     let request = card(run_id, &request_id, workspace_root, &ask, command.as_deref());
-    let (tx, rx) = tokio::sync::oneshot::channel::<String>();
-    let mut tx = Some(tx);
-    sup.with_handle(run_id, &mut |h| {
-        if let Some(tx) = tx.take() {
-            if let Ok(mut slot) = h.pending_permission.lock() {
-                *slot = Some(tx);
-            }
-            h.trust.note_pending_capability(cap);
-        }
-    });
-    sup.set_status(run_id, AgentRunStatus::WaitingForPermission);
-    port.emit(sup, run_id, AgentEvent::PermissionRequested { run_id: run_id.to_string(), request, auto_answered: false, ts })?;
-
-    // The bridge runs each request on its own plain thread, so a blocking wait
-    // is the right shape here. A stopped run retires its handle, which drops
-    // the sender: that reads as a deny, never as a hang.
-    let reply = rx.blocking_recv();
-    sup.set_status(run_id, AgentRunStatus::Running);
-    sup.with_handle(run_id, &mut |h| h.trust.note_pending_capability(None));
+    let reply = wait_for_reply(
+        sup, &port, run_id, &request_id,
+        AgentEvent::PermissionRequested { run_id: run_id.to_string(), request, auto_answered: false, ts },
+        |handle| &handle.pending_permission, cap,
+    )?;
     let decision: Value = reply
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
+        .and_then(|reply| serde_json::from_str(&reply.text).ok())
         .unwrap_or_else(|| json!({ "behavior": "deny" }));
     // Best effort: after a Stop the transcript may already be sealed.
     let _ = port.emit(
@@ -212,8 +209,10 @@ pub(crate) fn answer(
     );
 
     if decision.get("behavior").and_then(Value::as_str) != Some("allow") {
-        if let Some(cmd) = command.as_deref() {
-            sup.with_handle(run_id, &mut |h| h.trust.remember_rejected(Capability::Command, cmd));
+        if decision.get("via").and_then(Value::as_str) != Some("companion") {
+            if let Some(cmd) = command.as_deref() {
+                sup.with_handle(run_id, &mut |h| h.trust.remember_rejected(Capability::Command, cmd));
+            }
         }
         let message = decision
             .get("message")
@@ -237,6 +236,112 @@ pub(crate) fn answer(
         }
     }
     Ok(allow(&ask.input))
+}
+
+fn delegate_card_id(kind: &str) -> Result<String, String> {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    let mut nonce = [0; 16];
+    getrandom::fill(&mut nonce).map_err(|error| error.to_string())?;
+    Ok(format!("delegate-{kind}-{}", URL_SAFE_NO_PAD.encode(nonce)))
+}
+
+fn wait_for_reply(
+    sup: &dyn RunSupervisor,
+    port: &OutOfBandPort,
+    run_id: &str,
+    card_id: &str,
+    event: AgentEvent,
+    slot: fn(&AgentRunHandle) -> &Mutex<Option<PendingReply>>,
+    cap: Option<Capability>,
+) -> Result<Option<CardAnswer>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut pending = Some(PendingReply::delegate(card_id.to_owned(), tx));
+    sup.with_handle(run_id, &mut |handle| {
+        if !port.still_installed(handle) {
+            return;
+        }
+        if let Ok(mut current) = slot(handle).lock() {
+            if current.is_none() && !handle.cancel.is_cancelled() {
+                *current = pending.take();
+                handle.trust.note_pending_capability(cap);
+            }
+        }
+    });
+    if pending.is_some() {
+        return Ok(None);
+    }
+    sup.set_status(run_id, AgentRunStatus::WaitingForPermission);
+    let result = port.emit(sup, run_id, event).map(|()| rx.blocking_recv().ok());
+    sup.with_handle(run_id, &mut |handle| {
+        if !port.still_installed(handle) {
+            return;
+        }
+        if let Ok(mut current) = slot(handle).lock() {
+            if current.as_ref().is_some_and(|pending| pending.id == card_id) {
+                current.take();
+            }
+        }
+        handle.trust.note_pending_capability(None);
+    });
+    sup.set_status(run_id, AgentRunStatus::Running);
+    result
+}
+
+fn answer_questions(
+    sup: &dyn RunSupervisor,
+    port: &OutOfBandPort,
+    run_id: &str,
+    input: &Value,
+) -> Result<Value, String> {
+    let Some(questions) = input.get("questions").and_then(Value::as_array)
+        .filter(|questions| (1..=4).contains(&questions.len())) else {
+        return Ok(deny("Claude did not send a valid question."));
+    };
+    let mut answers = serde_json::Map::new();
+    for question in questions {
+        let Some(text) = question.get("question").and_then(Value::as_str)
+            .filter(|text| !text.trim().is_empty() && !answers.contains_key(*text)) else {
+            return Ok(deny("Claude did not send a valid question."));
+        };
+        let multiple = question.get("multiSelect").and_then(Value::as_bool).unwrap_or(false);
+        let mut display = text.to_owned();
+        let options: Vec<_> = question.get("options").and_then(Value::as_array)
+            .into_iter().flatten().filter_map(|option| {
+                let label = option.get("label")?.as_str()?;
+                if let Some(description) = option.get("description").and_then(Value::as_str) {
+                    display.push_str(&format!("\n{label} — {description}"));
+                } else if multiple {
+                    display.push_str(&format!("\n{label}"));
+                }
+                Some(label.to_owned())
+            }).collect();
+        if multiple {
+            display.push_str("\nEnter multiple choices separated by commas.");
+        }
+        let choices = (!multiple && !options.is_empty()).then_some(QuestionChoices {
+            options, more_models_from: None, kind: None, preselected: None, preselected_model: None,
+        });
+        let card_id = delegate_card_id("question")?;
+        let event = AgentEvent::UserQuestionRequested {
+            run_id: run_id.to_owned(), request_id: card_id.clone(), question: display, choices, ts: now_ms(),
+        };
+        let Some(reply) = wait_for_reply(sup, port, run_id, &card_id, event, |handle| &handle.pending_question, None)? else {
+            return Ok(deny("The question was cancelled."));
+        };
+        let skipped = reply.text.trim().is_empty() || reply.text == "(skipped)";
+        let _ = port.emit(sup, run_id, AgentEvent::UserQuestionResolved {
+            run_id: run_id.to_owned(), request_id: card_id,
+            answer: if skipped { "(skipped)".into() } else { reply.text.clone() },
+            via: reply.from_companion.then(|| "companion".into()), ts: now_ms(),
+        });
+        if skipped {
+            return Ok(deny("The operator skipped the question."));
+        }
+        answers.insert(text.to_owned(), Value::String(reply.text));
+    }
+    let mut updated = input.clone();
+    updated["answers"] = Value::Object(answers);
+    Ok(allow(&updated))
 }
 
 /// Absolute paths the ask reaches outside the Run's folder: a file tool's
@@ -343,7 +448,7 @@ mod tests {
             }
             Ok(())
         });
-        (OutOfBandPort { sequence: Arc::new(Mutex::new(7)), on_event, runs_dir: runs_dir.to_path_buf() }, rx)
+        (OutOfBandPort::new(Arc::new(Mutex::new(7)), on_event, runs_dir.to_path_buf()), rx)
     }
 
     fn runs_dir(name: &str) -> PathBuf {
@@ -361,9 +466,7 @@ mod tests {
     /// once it is up — the operator, as `agent_resolve_permission` would be.
     fn relay_with_answer(sup: Arc<FakeSupervisor>, runs_dir: &std::path::Path, ask: DelegatePermissionAsk, reply: &str) -> (Value, Vec<AgentEvent>) {
         let (port, events) = port(runs_dir);
-        sup.with_handle("run-1", &mut |h| *h.out_of_band.lock().unwrap() = Some(OutOfBandPort {
-            sequence: port.sequence.clone(), on_event: port.on_event.clone(), runs_dir: port.runs_dir.clone(),
-        }));
+        sup.with_handle("run-1", &mut |h| *h.out_of_band.lock().unwrap() = Some(port.clone()));
         let worker = {
             let sup = sup.clone();
             std::thread::spawn(move || answer(&*sup, "run-1", "/ws", ask))
@@ -403,14 +506,16 @@ mod tests {
         // CLI's tool named beside it, and the pair of events in the transcript.
         match &events[0] {
             AgentEvent::PermissionRequested { request, .. } => {
-                assert_eq!(request.id, "perm_run-1_toolu_1");
+                assert!(request.id.starts_with("delegate-permission-"));
                 assert_eq!(request.input["command"], "gh pr list");
                 assert_eq!(request.input["delegateTool"], "Bash");
                 assert!(request.options.iter().any(|o| o.option_id == "allow_project"));
             }
             other => panic!("{other:?}"),
         }
-        assert!(matches!(&events[1], AgentEvent::PermissionResolved { request_id, .. } if request_id == "perm_run-1_toolu_1"));
+        assert!(matches!((&events[0], &events[1]),
+            (AgentEvent::PermissionRequested { request, .. }, AgentEvent::PermissionResolved { request_id, .. })
+                if request_id == &request.id));
         // Both lines are on disk, at the loop's own sequence numbers.
         let transcript = std::fs::read_to_string(dir.join("run-1.jsonl")).unwrap_or_default();
         assert!(transcript.contains("permission_requested") || transcript.contains("PermissionRequested"), "{transcript}");
@@ -488,7 +593,7 @@ mod tests {
                 assert!(request.input.get("command").is_none());
                 assert_eq!(request.input["delegateInput"]["url"], "https://docs.rs");
                 assert!(request.options.iter().all(|o| o.option_id != "allow_project"));
-                assert!(request.id.starts_with("perm_run-1_delegate-"));
+                assert!(request.id.starts_with("delegate-permission-"));
             }
             other => panic!("{other:?}"),
         }

@@ -365,7 +365,7 @@ export type AgentEvent =
    *  answers with the row's text. `moreModelsFrom` names a provider whose whole
    *  catalogue the card also offers through the model picker. */
   | { type: "user_question_requested"; runId: string; requestId: string; question: string; choices?: QuestionChoices; ts: number }
-  | { type: "user_question_resolved"; runId: string; requestId: string; answer: string; ts: number }
+  | { type: "user_question_resolved"; runId: string; requestId: string; answer: string; via?: string; ts: number }
   /** `worker` and `branch` are set when the call handed the task to a Delegate
    *  CLI: the worker id, and the worktree branch it edits on (absent when the
    *  project is not a Git repository and it works in the folder directly). */

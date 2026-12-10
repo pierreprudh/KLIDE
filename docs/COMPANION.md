@@ -62,14 +62,16 @@ Scan the terminal QR with the iPhone camera and tap **Pair this device** in
 Safari. The code works once and expires in five minutes. Leave
 `companion serve` running while you use the phone. The desktop window can
 close. Safari catches up from its last received event when it reconnects, and
-the preview stops at the selected turn's end.
+the preview stops at the selected turn's end. For Claude Code turns in Plan or
+Work that raise a card, Safari shows the question or the exact action being
+requested. Choose an answer or type your own, or tap **Approve once** or
+**Deny**. The first reply to that card wins across the Mac and iPhone.
 
 Tailscale Serve handles HTTPS on port 8443 for the foreground session, and
 Klide listens on loopback. Ctrl-C ends the Serve session. Run
 `klide companion devices` or `klide companion revoke <device-id>` on the Mac
 to manage pairing. The Safari tab stores its credential for that origin and
-the Mac stores its digest. The native iPhone client and card responses are
-separate milestones.
+the Mac stores its digest. The native iPhone client is a separate milestone.
 
 ## Slices
 

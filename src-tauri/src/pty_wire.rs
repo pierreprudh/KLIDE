@@ -182,6 +182,7 @@ pub enum Request {
     ChatOperations { run_id: String },
     ChatOperationReply { operation_id: String, result: Result<serde_json::Value, String> },
     ChatControl { run_id: String, control: ChatControl },
+    CompanionAnswer { run_id: String, from_seq: u64, card_id: String, reply: CompanionReply },
     // NOTE: there is deliberately no `Recent` here. It existed, and was served,
     // but `pty.rs` never sent it — `delegate_pty_recent_sessions` scans the
     // shared scrollback dir directly, which is identical from either host. It
@@ -204,13 +205,22 @@ pub struct ChatOperation {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ChatControl {
     Stop,
-    Permission { decision: serde_json::Value },
-    Diff { decision: serde_json::Value },
-    Question { answer: String },
+    Permission { #[serde(default, skip_serializing_if = "Option::is_none")] request_id: Option<String>, decision: serde_json::Value },
+    Diff { #[serde(default, skip_serializing_if = "Option::is_none")] request_id: Option<String>, decision: serde_json::Value },
+    Question { #[serde(default, skip_serializing_if = "Option::is_none")] request_id: Option<String>, answer: String },
     CommandPolicy { auto_approve: bool },
     /// The edit half of the Goal policy. A host older than this variant
     /// answers "bad request"; the client treats that as nothing applied.
     EditPolicy { auto_apply: bool },
+}
+
+/// Choices a paired device can make on a single, live delegate card.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CompanionReply {
+    Approve {},
+    Deny {},
+    Answer { text: String },
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]

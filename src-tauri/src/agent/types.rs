@@ -1104,6 +1104,8 @@ pub enum AgentEvent {
         run_id: String,
         request_id: String,
         answer: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        via: Option<String>,
         ts: i64,
     },
     /// The model called `spawn_subagent` and is paused waiting for a child

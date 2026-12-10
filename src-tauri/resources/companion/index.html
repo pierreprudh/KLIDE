@@ -10,7 +10,13 @@
     body { margin: 0; }
     main { max-width: 46rem; margin: auto; padding: 1.5rem; }
     h1 { font-size: 1.4rem; }
-    button { font: inherit; border-radius: .5rem; padding: .6rem 1rem; }
+    button, textarea { font: inherit; border-radius: .5rem; padding: .6rem 1rem; }
+    button { min-height: 44px; }
+    textarea { box-sizing: border-box; width: 100%; margin: .75rem 0; resize: vertical; }
+    .card { padding: 1rem; border: 1px solid GrayText; border-radius: .75rem; }
+    .card h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
+    .card pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
     #status { color: GrayText; }
     article { margin: 1.5rem 0; overflow-wrap: anywhere; }
     article p { white-space: pre-wrap; line-height: 1.5; margin: .35rem 0 0; }
@@ -22,6 +28,8 @@
     <h1>Klide Companion</h1>
     <p id="status" role="status">Connecting to your Mac…</p>
     <button id="pair" hidden>Pair this device</button>
+    <p id="reply-status" role="status" hidden></p>
+    <section id="requests" aria-label="Pending requests"></section>
     <section id="transcript" aria-label="Conversation transcript"></section>
   </main>
 </body>

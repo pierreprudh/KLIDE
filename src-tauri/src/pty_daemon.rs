@@ -742,6 +742,12 @@ fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
                 Err(message) => Response::Err { message },
             }
         }
+        Request::CompanionAnswer { run_id, from_seq, card_id, reply } => {
+            match state.chats.companion_answer(&run_id, from_seq, &card_id, reply) {
+                Ok(answered) => Response::ChatControlled { answered },
+                Err(message) => Response::Err { message },
+            }
+        }
         Request::ChatControl { run_id, control } => match state.chats.control(&run_id, control) {
             Ok(answered) => Response::ChatControlled { answered },
             Err(message) => Response::Err { message },
