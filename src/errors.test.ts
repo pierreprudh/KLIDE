@@ -55,6 +55,11 @@ describe("providerFailureMessage", () => {
     expect(errMessage("spawn codex ENOENT")).toBe("spawn codex ENOENT");
   });
 
+  it("names an unreachable machine instead of blaming the provider", () => {
+    const err = "Can't reach klide-vps: is it on, and on this network? (recv: connection closed before a response)";
+    expect(providerFailureMessage(err, "OpenRouter")).toBe(`${err}.`);
+  });
+
   it("does not double the full stop the provider already wrote", () => {
     expect(providerFailureMessage(new Error("Stream closed."), "Ollama")).toBe(
       "Stream closed. Check Ollama connection and credentials.",

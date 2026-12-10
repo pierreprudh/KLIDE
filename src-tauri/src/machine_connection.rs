@@ -245,7 +245,19 @@ impl MachineConnection for OpenSsh {
             os,
             data_dir: crate::agent::remote_machine::HOST_DATA,
         };
-        crate::pty_client::request_on(&transport, request)
+        crate::pty_client::request_on(&transport, request).map_err(|e| unreachable_message(host, e))
+    }
+}
+
+/// A Run host request that never got an answer is the machine being out of
+/// reach, not the provider: SSH exits without a reply when the host is down or
+/// off this tailnet, and the bare "recv: connection closed" sent people to
+/// check their provider's credentials. A reply that doesn't parse stays as is.
+fn unreachable_message(host: &str, error: String) -> String {
+    if error.starts_with("connect:") || error.starts_with("send:") || error.starts_with("recv:") {
+        format!("Can't reach {host}: is it on, and on this network? ({error})")
+    } else {
+        error
     }
 }
 
@@ -414,6 +426,14 @@ impl MachineConnection for Fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_without_an_answer_names_the_machine() {
+        let message = unreachable_message("klide-vps", "recv: connection closed before a response".into());
+        assert!(message.starts_with("Can't reach klide-vps: is it on"), "{message}");
+        assert!(message.contains("recv: connection closed"), "{message}");
+        assert_eq!(unreachable_message("klide-vps", "bad response: eof".into()), "bad response: eof");
+    }
 
     #[test]
     fn every_unwatched_call_refuses_prompts_and_unknown_hosts_and_gives_up_on_a_dead_link() {
