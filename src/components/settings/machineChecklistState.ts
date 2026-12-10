@@ -25,10 +25,10 @@ export function machineSetupChecklist(status: MachineStatus | null, hasWorkspace
   return rows.map((row) => {
     const active = (row.step === "connection" && (action === "connect" || action === "authorize")) ||
       (row.step === "software" && action === "host") ||
-      (action === "prepare" && ((row.step === "software" && row.state !== "done") || (row.step === "signIn" && setup?.claude === "missing") || (row.step === "github" && github === "missing"))) ||
+      ((action === "prepare" || action === "prepareServer") && ((row.step === "software" && row.state !== "done") || (row.step === "signIn" && setup?.claude === "missing") || (row.step === "github" && github === "missing"))) ||
       (row.step === "signIn" && (action === "signIn" || action?.startsWith("signIn") || action?.startsWith("install")) && row.state !== "done") ||
       (row.step === "github" && action === "gitHub" && row.state !== "done") || (row.step === "project" && action === "clone") || (row.step === "ready" && !!action);
-    return active ? { ...row, state: "active", caption: row.step === "ready" ? "Finishing…" : row.step === "connection" ? "Connecting…" : action === "prepare" || action === "host" ? "Installing…" : action === "clone" ? "Cloning…" : "Signing in…" } : row;
+    return active ? { ...row, state: "active", caption: row.step === "ready" ? "Finishing…" : row.step === "connection" ? "Connecting…" : action === "prepare" || action === "prepareServer" || action === "host" ? "Installing…" : action === "clone" ? "Cloning…" : "Signing in…" } : row;
   });
 }
 

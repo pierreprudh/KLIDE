@@ -51,6 +51,9 @@ pub enum SetupAction {
     Connect,
     Authorize,
     Prepare,
+    /// As root on a fresh Linux server: a `klide` account, key-only SSH, a
+    /// firewall, the secret wall's AppArmor profile and the git author.
+    PrepareServer,
     SignIn,
     GitHub,
     Clone,
@@ -120,6 +123,7 @@ fn script(
         SetupAction::Connect => "echo SSH connected".into(),
         SetupAction::Authorize => return Err("SSH authorization must use a local public key".into()),
         SetupAction::Prepare => include_str!("../../scripts/remote-host/prepare-machine.sh").into(),
+        SetupAction::PrepareServer => prepare_server_script(os, &local_identity()?)?,
         SetupAction::SignIn => "exec claude auth login".into(),
         SetupAction::ProtectKeys => include_str!("../../scripts/remote-host/protect-keys.sh").into(),
         SetupAction::InstallCodex => INSTALL_CODEX.into(),
@@ -158,6 +162,7 @@ fn windows_script(
         SetupAction::Connect => "Write-Output 'SSH connected'".into(),
         SetupAction::Authorize => return Err("Use an existing authorized SSH key for Windows machines".into()),
         SetupAction::Prepare => include_str!("../../scripts/remote-host/prepare-machine.ps1").into(),
+        SetupAction::PrepareServer => return Err("Server preparation supports Ubuntu and Debian".into()),
         SetupAction::SignIn => "& claude auth login; exit $LASTEXITCODE".into(),
         SetupAction::ProtectKeys => return Err("Key sync is available on Linux and macOS machines".into()),
         SetupAction::InstallCodex | SetupAction::SignInCodex | SetupAction::InstallOpencode | SetupAction::SignInOpencode | SetupAction::InstallVibe | SetupAction::SignInVibe =>
@@ -174,6 +179,45 @@ fn windows_script(
     Ok(format!(
         "$ErrorActionPreference='Stop'; {WINDOWS_PATH} {body}"
     ))
+}
+
+/// What a prepared server takes from this Mac: its public key and git author.
+struct LocalIdentity {
+    key: String,
+    git_name: Option<String>,
+    git_email: Option<String>,
+}
+
+fn local_identity() -> Result<LocalIdentity, String> {
+    let home = crate::cli::home_dir_path().ok_or("Could not find your SSH directory")?;
+    let key = ssh_key::local_public_key(&home.join(".ssh"))?;
+    let global = |name: &str| {
+        crate::git::cmd::git_in(&home)
+            .ok()?
+            .args(["config", "--global", "--get", name])
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    Ok(LocalIdentity { key, git_name: global("user.name"), git_email: global("user.email") })
+}
+
+fn prepare_server_script(os: crate::remote_platform::HostOs, identity: &LocalIdentity) -> Result<String, String> {
+    if os != crate::remote_platform::HostOs::Linux {
+        return Err("Server preparation supports Ubuntu and Debian".into());
+    }
+    let quote = crate::delegate::shell_quote;
+    let mut vars = format!("KLIDE_KEY={}\n", quote(&identity.key));
+    // A line break in a git value would end the assignment early.
+    fn clean(value: &Option<String>) -> Option<&str> {
+        value.as_deref().filter(|v| !v.contains(['\n', '\r', '\0']))
+    }
+    if let (Some(name), Some(email)) = (clean(&identity.git_name), clean(&identity.git_email)) {
+        vars.push_str(&format!("KLIDE_GIT_NAME={}\nKLIDE_GIT_EMAIL={}\n", quote(name), quote(email)));
+    }
+    Ok(format!("{vars}{}", include_str!("../../scripts/remote-host/prepare-server.sh")))
 }
 
 fn safe_origin(repo: &str) -> Result<(), String> {
@@ -317,6 +361,24 @@ mod tests {
         .unwrap();
         assert!(mac.contains("Darwin)"));
         assert!(!mac.contains("requires x86_64 Linux"));
+    }
+
+    #[test]
+    fn preparing_a_server_carries_only_the_public_key_and_a_one_line_git_author() {
+        let identity = LocalIdentity {
+            key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA".into(),
+            git_name: Some("Ada O'Neil".into()),
+            git_email: Some("ada@example.com".into()),
+        };
+        let linux = prepare_server_script(crate::remote_platform::HostOs::Linux, &identity).unwrap();
+        assert!(linux.starts_with("KLIDE_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA'\n"));
+        assert!(linux.contains("KLIDE_GIT_NAME='Ada O'\\''Neil'\n"));
+        assert!(linux.contains("PermitRootLogin prohibit-password"));
+        let split = LocalIdentity { git_name: Some("Ada\nrm -rf /".into()), ..identity };
+        assert!(!prepare_server_script(crate::remote_platform::HostOs::Linux, &split).unwrap().contains("KLIDE_GIT_NAME="));
+        for os in [crate::remote_platform::HostOs::Macos, crate::remote_platform::HostOs::Windows] {
+            assert!(prepare_server_script(os, &split).is_err());
+        }
     }
 
     #[test]

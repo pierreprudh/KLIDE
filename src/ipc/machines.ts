@@ -156,7 +156,7 @@ export async function machineRemove(id: string): Promise<Machine[]> {
   return machines;
 }
 
-export type MachineSetupAction = "connect" | "authorize" | "prepare" | "signIn" | "gitHub" | "clone" | "protectKeys"
+export type MachineSetupAction = "connect" | "authorize" | "prepare" | "prepareServer" | "signIn" | "gitHub" | "clone" | "protectKeys"
   | "installVibe" | "signInVibe"
   | "installCodex" | "signInCodex" | "installOpencode" | "signInOpencode";
 

@@ -14,6 +14,18 @@ export function needsSshUsername(value: string): boolean {
   return ip && !username.trim();
 }
 
+/** The account `prepare-server.sh` creates; a prepared server's Runs never use root. */
+export const SERVER_ACCOUNT = "klide";
+
+/** Root on a fresh server: Klide prepares it once, then signs in as its own account. */
+export function isRootLogin(value: string): boolean {
+  return splitSshAddress(value.trim()).username === "root";
+}
+
+export function serverAccountHost(value: string): string {
+  return joinSshAddress(splitSshAddress(value.trim()).address, SERVER_ACCOUNT);
+}
+
 export function canConnectSshAddress(value: string): boolean {
   return !!splitSshAddress(value.trim()).address.trim() && !needsSshUsername(value);
 }
