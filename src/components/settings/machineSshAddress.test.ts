@@ -29,3 +29,12 @@ describe("preparing a fresh server", () => {
     expect(serverAccountHost("root@[2001:db8::1]")).toBe("klide@[2001:db8::1]");
   });
 });
+
+describe("a server that joined Tailscale", () => {
+  it("reads the address the script reports, ignoring terminal colour codes", async () => {
+    const { tailnetAddress } = await import("./machineSshAddress");
+    expect(tailnetAddress("→ Joining\r\n\x1b[0mKLIDE_TAILNET_IP=100.101.2.3\r\nServer ready")).toBe("100.101.2.3");
+    expect(tailnetAddress("Server ready. Klide now connects as klide.")).toBeNull();
+    expect(tailnetAddress("KLIDE_TAILNET_IP=203.0.113.24")).toBeNull();
+  });
+});

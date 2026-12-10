@@ -1,6 +1,8 @@
 # Runs as root in an interactive SSH terminal on a fresh Linux server, never on
 # the Mac. Klide prepends KLIDE_KEY (this Mac's public key) and, when this Mac
-# has them, KLIDE_GIT_NAME / KLIDE_GIT_EMAIL. Root is used this once: Klide then
+# has them, KLIDE_GIT_NAME / KLIDE_GIT_EMAIL; KLIDE_TAILSCALE=1 also joins the
+# person's Tailscale network (close-public-ssh.sh shuts the public port once
+# this Mac has reached the server that way). Root is used this once: Klide then
 # connects as the `klide` account, which has no sudo.
 # Safe to run again: every step checks before it changes anything.
 set -eu
@@ -14,7 +16,11 @@ step() { printf '\n→ %s\n' "$1"; }
 step 'Installing system packages'
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q git curl ca-certificates ufw gh libwebkit2gtk-4.1-0
+apt-get install -y -q git curl ca-certificates ufw gh libwebkit2gtk-4.1-0 unattended-upgrades
+
+step 'Turning on automatic security updates'
+# Ubuntu ships this on; Debian often doesn't. Security updates only (its default).
+printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' > /etc/apt/apt.conf.d/20auto-upgrades
 
 step "Creating the $user account"
 id -u "$user" >/dev/null 2>&1 || useradd --create-home --shell /bin/bash "$user"
@@ -62,6 +68,23 @@ if test -n "${KLIDE_GIT_NAME:-}" && test -n "${KLIDE_GIT_EMAIL:-}"; then
   step 'Setting the git author'
   runuser -u "$user" -- git config --global user.name "$KLIDE_GIT_NAME"
   runuser -u "$user" -- git config --global user.email "$KLIDE_GIT_EMAIL"
+fi
+
+if test "${KLIDE_TAILSCALE:-}" = 1; then
+  step 'Joining your Tailscale network'
+  if ! command -v tailscale >/dev/null 2>&1; then
+    installer=$(mktemp)
+    curl --fail --silent --show-error --location https://tailscale.com/install.sh -o "$installer"
+    sh "$installer"; rm -f "$installer"
+  fi
+  # Prints a login.tailscale.com link and waits until it is approved. Plain
+  # sshd over the tailnet, not Tailscale SSH: no periodic re-approval.
+  tailscale status >/dev/null 2>&1 || tailscale up --ssh=false
+  # SSH only, even from the tailnet: devices shared into it reach nothing else.
+  for port in $("${sshd:-/usr/sbin/sshd}" -T 2>/dev/null | awk '$1 == "port" { print $2 }'); do
+    ufw allow in on tailscale0 to any port "$port" proto tcp >/dev/null
+  done
+  printf 'KLIDE_TAILNET_IP=%s\n' "$(tailscale ip -4 | head -n 1)"
 fi
 
 printf '\nServer ready. Klide now connects as %s.\n' "$user"

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { type Machine, type MachineStatus, type MachineSetupAction, type HostTarget, machineRepositoryConfigure, machineRepositoryContext } from "../../ipc/machines";
+import { type Machine, type MachineStatus, type MachineSetupAction, type HostTarget, machineRepositoryConfigure, machineRepositoryContext, machineTailscaleReady } from "../../ipc/machines";
 import { errMessage } from "../../errors";
 import { useFadeWhileMoreBelow } from "../useFadeWhileMoreBelow";
 import { canVisitMachineSetupStep, machineAgentInstalled, machineSetupStep, type SetupStep } from "./machineSetupSteps";
@@ -8,10 +8,10 @@ import { MachineSetupWaiting } from "./MachineSetupWaiting";
 import { machineSetupFailure } from "./machineSetupFailure";
 import { machineProjectClonePath } from "./machineProjectPath";
 import { MachineSshFields } from "./MachineSshFields";
-import { canConnectSshAddress, isRootLogin, serverAccountHost } from "./machineSshAddress";
+import { canConnectSshAddress, isRootLogin, serverAccountHost, tailnetAddress } from "./machineSshAddress";
 import { machineGithubState } from "./machineChecklistState";
 import { MachineSetupChecklist } from "./MachineSetupChecklist";
-import { GhostButton } from "./controls";
+import { GhostButton, Toggle } from "./controls";
 const SetupSession = lazy(() => import("./MachineSetupSession"));
 const FolderExplorer = lazy(() => import("./RemoteFolderExplorer"));
 const Credentials = lazy(() => import("./MachineCredentials").then((module) => ({ default: module.MachineCredentials })));
@@ -67,6 +67,17 @@ export function MachineSetup({ machine, status, checking, workspaceRoot, onCheck
   const system = target?.os === "macos" ? "macOS" : target?.os === "windows" ? "Windows" : "Linux";
   const busy = checking || running || working;
   const preparesServer = isRootLogin(machine.sshHost) && target?.os === "linux";
+  // Offered only when this Mac is on Tailscale: the server joins that network.
+  const [tailscale, setTailscale] = useState(false);
+  const [privateServer, setPrivateServer] = useState(true);
+  useEffect(() => {
+    if (!preparesServer) return;
+    let disposed = false;
+    void machineTailscaleReady().then((ready) => { if (!disposed) setTailscale(ready); }).catch(() => {});
+    return () => { disposed = true; };
+  }, [preparesServer]);
+  /** Set while Klide checks the server over Tailscale: the public address to fall back to. */
+  const publicFallback = useRef<string | null>(null);
   useEffect(() => { setAction(null); setRunning(false); setNote(""); }, [step]);
   useEffect(() => {
     if ((!running && !working) || checking || status?.setup.connection !== "connected") return;
@@ -85,13 +96,26 @@ export function MachineSetup({ machine, status, checking, workspaceRoot, onCheck
   }
   async function complete(success: boolean, output: string) {
     setRunning(false);
-    if (!success) { setNote(machineSetupFailure(action!, output)); return; }
+    if (!success && action === "connect" && publicFallback.current) {
+      // The tailnet didn't answer: keep the public (key-only) address, never close it.
+      const back = publicFallback.current; publicFallback.current = null; setHost(back);
+      await onConnection(back).catch(() => {});
+      setNote("Klide couldn’t reach the server over Tailscale, so public SSH stays open. Check this Mac is on the same Tailscale network, then prepare the server again.");
+      return;
+    }
+    if (!success) { setNote(action === "closePublicSsh" ? "Public SSH is still open; the server works over Tailscale either way. Retry, or open Details for the reason." : machineSetupFailure(action!, output)); return; }
+    if (action === "connect" && publicFallback.current) { publicFallback.current = null; start("closePublicSsh"); return; }
+    if (action === "closePublicSsh") { setNote("Public SSH is closed. Only devices on your Tailscale network reach this server."); setSelectedStep(null); onCheck(); return; }
     if (action === "authorize") { start("connect"); return; }
     if (action === "connect") setNote("SSH connected. Background tasks also require an unlocked SSH key accepted by this account.");
-    if (action === "prepareServer") {
-      // From here on Klide signs in as the account the script made, never root.
-      setProgress("Switching to the klide account"); setWorking(true);
-      try { const next = serverAccountHost(machine.sshHost); setHost(next); await onConnection(next); start("connect"); }
+    if (action === "prepareServer" || action === "prepareServerPrivate") {
+      // From here on Klide signs in as the account the script made, never root —
+      // over Tailscale when the server joined it, and public SSH closes only
+      // once that connection has worked.
+      const publicHost = serverAccountHost(machine.sshHost);
+      const ip = action === "prepareServerPrivate" ? tailnetAddress(output) : null;
+      setProgress(ip ? "Connecting over Tailscale" : "Switching to the klide account"); setWorking(true);
+      try { const next = ip ? serverAccountHost(ip) : publicHost; publicFallback.current = ip ? publicHost : null; setHost(next); await onConnection(next); start("connect"); }
       catch (reason) { setNote(errMessage(reason)); }
       finally { setWorking(false); }
       return;
@@ -159,7 +183,7 @@ export function MachineSetup({ machine, status, checking, workspaceRoot, onCheck
       {step === "connection" && status?.setup.connection === "unsupported" && <><h3>Machine not supported yet</h3><p role="alert">{status.caption}</p><p>Available hosts: Linux on Intel / AMD, macOS on Apple silicon or Intel, and Windows on Intel / AMD.</p></>}
       {step === "connection" && status?.setup.connection !== "unsupported" && <><h3>Connect to your machine</h3><p>Use the account you sign in with on this machine. For a new server, use <strong>root</strong> and the password from your provider; Klide sets up its own account.</p><MachineSshFields value={host} onChange={setHost} disabled={busy} />{!action && advanced && <label className="klide-machine-project">Machine system<select className="klide-field" value={target ? `${target.os}:${target.arch}` : offlineTarget} disabled={busy || !!target} onChange={(e) => setOfflineTarget(e.target.value)}><option value="linux:x86_64">Linux · Intel / AMD</option><option value="linux:aarch64">Linux · ARM64</option><option value="macos:aarch64">macOS · Apple silicon</option><option value="macos:x86_64">macOS · Intel</option><option value="windows:x86_64">Windows · Intel / AMD</option></select></label>}<div className="klide-machine-actions" hidden={running}><GhostButton disabled={busy || !canConnectSshAddress(host)} onClick={() => { void connect(); }}>Connect with SSH</GhostButton>{selectedTarget.os !== "windows" && <GhostButton disabled={busy || !canConnectSshAddress(host)} onClick={() => { void connect("authorize"); }}>Enable background access</GhostButton>}{!action && advanced && <GhostButton disabled={busy} onClick={() => { void download(); }}>Prepare setup files on this Mac</GhostButton>}</div>{!action && <GhostButton disabled={busy} onClick={() => setAdvanced((open) => !open)}>{advanced ? "Hide advanced options" : "Advanced options"}</GhostButton>}</>}
       {step === "software" && status?.setup.host === "outdated" && machineAgentInstalled(status) && <><h3>Update the Klide helper</h3><p>{machine.label ?? "This machine"} has an older Klide helper than this app. Updating takes a few seconds; your work and logins stay on the machine.</p><div className="klide-machine-actions" hidden={running}><GhostButton disabled={busy} onClick={() => { void installHost(); }}>Update helper</GhostButton></div></>}
-      {step === "software" && preparesServer && <><h3>Prepare this server</h3><p>You signed in as root. Klide uses it this once to make the server ready, then works as its own account.</p><ul className="klide-machine-server-steps"><li>A <strong>klide</strong> account for your agents, without administrator rights</li><li>Sign-in with this Mac’s key only; password sign-in off</li><li>A firewall that lets only SSH in</li><li>Git, GitHub CLI and what Klide needs to protect your API keys</li><li>Your git author from this Mac</li></ul><p>Ubuntu 24.04+ / Debian 13+. Safe to run again.</p><div className="klide-machine-actions" hidden={running}><GhostButton disabled={busy} onClick={() => start("prepareServer")}>Prepare server</GhostButton></div></>}
+      {step === "software" && preparesServer && <><h3>Prepare this server</h3><p>You signed in as root. Klide uses it this once to make the server ready, then works as its own account.</p><ul className="klide-machine-server-steps"><li>A <strong>klide</strong> account for your agents, without administrator rights</li><li>Sign-in with this Mac’s key only; password sign-in off</li><li>{tailscale && privateServer ? "Joins your Tailscale network, then closes SSH to the internet" : "A firewall that lets only SSH in"}</li><li>Git, GitHub CLI and what Klide needs to protect your API keys</li><li>Your git author from this Mac</li></ul>{tailscale && <div className="klide-machine-private"><span><strong>Keep it private</strong><span>Only your devices on Tailscale can reach it. You approve it once in the browser.</span></span><Toggle checked={privateServer} onChange={setPrivateServer} label="Keep it private" /></div>}<p>Ubuntu 24.04+ / Debian 13+. Safe to run again.</p><div className="klide-machine-actions" hidden={running}><GhostButton disabled={busy} onClick={() => start(tailscale && privateServer ? "prepareServerPrivate" : "prepareServer")}>Prepare server</GhostButton></div></>}
       {step === "software" && !preparesServer && !(status?.setup.host === "outdated" && machineAgentInstalled(status)) && <><h3>Prepare this machine</h3><p>Install missing components on {system}. Your work and logins stay on this machine.</p><p>{target?.os === "macos" ? "Apple silicon and Intel Macs · Git needs Apple Command Line Tools." : target?.os === "windows" ? "Native Windows over OpenSSH · Git and GitHub CLI use winget." : "Ubuntu 24.04+ / Debian 13+ · Intel / AMD."}</p><div className="klide-machine-actions" hidden={running}><GhostButton disabled={busy} onClick={() => start("prepare")}>Install and continue</GhostButton>{machineAgentInstalled(status) && <GhostButton disabled={busy} onClick={() => { void installHost(); }}>Install Klide helper only</GhostButton>}</div></>}
       {step === "signIn" && <Suspense fallback={<MachineSetupWaiting>Loading credential choices</MachineSetupWaiting>}><Credentials machine={machine} status={status} disabled={busy} onAction={start} onCheck={onCheck} /></Suspense>}
       {step === "github" && <><h3>{status?.setup.githubScope === "repository" ? "Repository access" : "Connect GitHub"}</h3>{status?.setup.githubScope === "repository" && workspaceRoot ? <Suspense fallback={<MachineSetupWaiting>Checking repository access</MachineSetupWaiting>}><RepositoryAccess machineId={machine.id} workspaceRoot={workspaceRoot} ready={githubState === "ready"} onChange={onCheck} /></Suspense> : status?.setup.githubScope === "repository" ? <p>Open a project to connect access for that repository only. Personal GitHub login is not stored on this machine.</p> : status?.setup.githubScope == null ? <p>Restart Klide to load repository-only setup. Personal GitHub sign-in is unavailable in this older running app.</p> : <><p>{githubState === "missing" ? "GitHub CLI is not installed. It is optional for running Claude Code." : githubState === "unknown" ? "Check GitHub availability on this machine." : githubState === "ready" ? "GitHub is signed in on this machine. You can reconnect your account here." : "GitHub CLI is already installed. Sign in to use private repositories."}</p><div className="klide-machine-actions" hidden={running}>{githubState === "missing" ? <GhostButton disabled={busy || !canVisitMachineSetupStep("software", status, !!workspaceRoot)} onClick={() => { void changeStep("software"); }}>Installation options</GhostButton> : githubState === "unknown" ? <GhostButton disabled={busy} onClick={onCheck}>Check GitHub</GhostButton> : <GhostButton disabled={busy} onClick={() => start("gitHub")}>Sign in to GitHub</GhostButton>}</div></>}</>}

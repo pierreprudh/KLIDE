@@ -40,9 +40,20 @@ in `CONTEXT.md`.
    create a `klide` account without sudo, authorize this Mac's key on both
    accounts, turn off password sign-in (`sshd_config.d/00-klide.conf`, which
    wins over cloud-init's file), enable `ufw` for the SSH port, install Git,
-   GitHub CLI and WebKitGTK, add the secret wall's AppArmor profile and set
+   GitHub CLI and WebKitGTK, turn on unattended security updates, add the secret wall's AppArmor profile and set
    the git author from this Mac. It then switches the machine to
    `klide@<address>` and continues. Safe to run again.
+   When this Mac runs Tailscale, **Keep it private** (on by default) also
+   joins the server to that network: `tailscale up --ssh=false` prints a
+   login.tailscale.com link the dialog opens as **Approve in Tailscale**, and
+   the script reports `KLIDE_TAILNET_IP`. Klide switches to `klide@<tailnet
+   IP>` and connects; only if that works does it run
+   `close-public-ssh.sh` as root over the tailnet (Rust refuses a non-tailnet
+   address, the script refuses a session that didn't arrive on a Tailscale
+   IP), which allows SSH (only SSH) on `tailscale0` and deletes the public SSH rule. If the
+   tailnet connection fails, the machine returns to its public key-only
+   address and public SSH stays open. Plain sshd over the tailnet, not
+   Tailscale SSH, so there is no periodic re-approval.
 3. Continue through **Install**, **Sign in** and **Project**. Klide detects
    the destination OS and processor, then copies the matching helper with SFTP.
    A Mac destination with the same processor can use this app's own executable
