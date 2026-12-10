@@ -54,9 +54,10 @@ export function listMachineSchedules(machineId: string): Promise<Schedule[]> {
   return invoke("agent_schedule_list_machine", { machineId });
 }
 
-/** Replace one machine's rows; rows of this Mac and other machines stay. */
+/** One machine's fresh read: its rows gone from the read leave, the rest
+ *  merge by revision (a read that started before an action can't undo it). */
 export function withMachineRows(current: Schedule[], machineId: string, rows: Schedule[]): Schedule[] {
-  return [...current.filter(row => scheduleMachine(row) !== machineId), ...rows];
+  return mergeScheduleRows(current.filter(row => scheduleMachine(row) !== machineId || rows.some(found => found.id === row.id)), rows);
 }
 
 export function listSchedules(runId?: string): Promise<Schedule[]> {

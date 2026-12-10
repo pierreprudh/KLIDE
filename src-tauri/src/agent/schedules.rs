@@ -596,7 +596,9 @@ pub(crate) fn machine_main(data: &Path) -> i32 {
         },
         Err(error) => MachineReply::Err(format!("This machine's helper can't read the request ({error}); update it in Settings › Machines")),
     };
-    println!("{}", serde_json::to_string(&reply).unwrap_or_default());
+    let line = serde_json::to_string(&reply)
+        .unwrap_or_else(|error| serde_json::to_string(&MachineReply::Err(format!("This machine couldn't write its answer: {error}"))).unwrap_or_default());
+    println!("{line}");
     0
 }
 

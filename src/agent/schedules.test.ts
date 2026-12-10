@@ -40,4 +40,7 @@ it("a machine's read replaces only that machine's rows", () => {
   const vps = (id: string) => ({ id, target: { kind: "remote", machine_id: "vps" } }) as Schedule;
   const other = { id: "o", target: { kind: "remote", machine_id: "box" } } as Schedule;
   expect(withMachineRows([mac, vps("old"), other], "vps", [vps("new")]).map(row => row.id)).toEqual(["a", "o", "new"]);
+  const paused = { ...vps("s"), revision: 5, status: "paused" } as Schedule;
+  const late = { ...vps("s"), revision: 4, status: "pending" } as Schedule;
+  expect(withMachineRows([paused], "vps", [late])).toEqual([paused]);
 });
