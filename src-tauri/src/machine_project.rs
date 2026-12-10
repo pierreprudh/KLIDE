@@ -18,15 +18,21 @@ pub(crate) const STAGE_FOLDER: &str = "folder";
 pub(crate) const STAGE_COPY: &str = "copy";
 pub(crate) const STAGE_CHECKOUT: &str = "checkout";
 
-/// A remote shell line that makes `checkout` an empty repository, or leaves an
-/// existing one alone. A folder that holds something other than a repository
-/// is refused: it may be the person's own files.
+/// A remote shell line that makes `checkout` an empty repository of its own.
+/// Only a repository whose `.git` sits in the folder itself counts, and only
+/// an empty one (a setup cut short): `git -C` alone would find an enclosing
+/// repository, a dotfiles repo in `$HOME` say, and the checkout below would
+/// then replace that repository's files. A folder that already holds a
+/// project, or other files, is refused: they may be the person's own.
 fn init_script(checkout: &str) -> String {
     let p = remote_path_word(checkout);
     format!(
-        "if git -C {p} rev-parse --git-dir >/dev/null 2>&1; then exit 0; fi; \
+        "if [ -e {p}/.git ]; then \
+           if git -C {p} rev-parse --verify --quiet HEAD >/dev/null; then echo 'that folder already holds a checkout; try the move again' >&2; exit 3; fi; \
+           exit 0; \
+         fi; \
          if [ -e {p} ] && [ -n \"$(ls -A {p} 2>/dev/null)\" ]; then echo 'that folder already holds files that are not a git checkout' >&2; exit 3; fi; \
-         mkdir -p {p} && git -C {p} init -q"
+         mkdir -p {p} && git init -q {p}"
     )
 }
 
@@ -129,6 +135,9 @@ mod tests {
         let init = init_script("~/code/my app");
         assert!(init.contains("\"$HOME\"/'code/my app'"), "{init}");
         assert!(init.contains("not a git checkout"), "{init}");
+        // Its own .git, never an enclosing repository's.
+        assert!(init.contains("[ -e \"$HOME\"/'code/my app'/.git ]"), "{init}");
+        assert!(!init.contains("rev-parse --git-dir"), "{init}");
         let out = checkout_script("~/code/x", Some("feat/a"), Some("git@github.com:o/r.git"));
         assert!(out.contains("checkout -q -B 'feat/a' refs/klide/seed"), "{out}");
         assert!(out.contains("update-ref -d refs/klide/seed"), "{out}");
@@ -156,9 +165,36 @@ mod tests {
         assert_eq!(*stages.lock().unwrap(), [STAGE_FOLDER, STAGE_COPY, STAGE_CHECKOUT]);
         assert_eq!(git(&machine_repo, &["rev-parse", SEED_REF]), git(&mac, &["rev-parse", "HEAD"]));
         let calls = fake.calls();
-        assert!(calls[0].starts_with("run box ") && calls[0].contains("git -C \"$HOME\"/'code/mac' init -q"), "{calls:?}");
+        assert!(calls[0].starts_with("run box ") && calls[0].contains("git init -q \"$HOME\"/'code/mac'"), "{calls:?}");
         assert!(calls.last().unwrap().contains("checkout -q -B 'work' refs/klide/seed"), "{calls:?}");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn init_makes_its_own_repository_even_inside_an_enclosing_one() {
+        let home = std::env::temp_dir().join(format!("klide-prepare-home-{}", crate::agent::transcripts::run_id()));
+        std::fs::create_dir_all(&home).unwrap();
+        // A dotfiles repository at $HOME encloses ~/code/app.
+        git(&home, &["init", "-q"]);
+        let run = |checkout: &str| Command::new("sh").arg("-c").arg(init_script(checkout)).env("HOME", &home).output().unwrap();
+        let app = home.join("code/app");
+
+        assert!(run("~/code/app").status.success());
+        assert!(app.join(".git").is_dir(), "its own repository, not the enclosing one");
+        // A setup cut short (empty repository) goes on.
+        assert!(run("~/code/app").status.success());
+        // A repository with history is a checkout already: refused.
+        git(&app, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"]);
+        let out = run("~/code/app");
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("already holds a checkout"));
+        // A folder of other files is refused.
+        std::fs::create_dir_all(home.join("code/notes")).unwrap();
+        std::fs::write(home.join("code/notes/todo.txt"), "mine").unwrap();
+        let out = run("~/code/notes");
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("not a git checkout"));
+        assert!(!home.join("code/notes/.git").exists());
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
