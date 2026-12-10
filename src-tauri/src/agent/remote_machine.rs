@@ -823,9 +823,100 @@ fn replace_whole_path(text: &str, from: &str, to: &str) -> String {
 // `<claude home>/projects/<encoded root>/<session>.jsonl` to the machine under
 // the worktree's encoded root, and records it for the conversation
 // (`delegate::run_sessions`), so the first turn there runs `claude --resume`.
-// Only Claude Code for now; other agents keep the folded history.
+// Vibe's session is a folder (`logs/session/unified/<id>/`) whose files
+// are checksummed, so it travels byte for byte as a zip, base64 in chunks
+// ([`folder_session_lines`]) over the same pages, and never has its paths
+// rewritten; Vibe resumes it from any working directory. Other agents keep
+// the folded history.
 
-const CARRIED_SESSION_PROVIDERS: &[&str] = &["claude-code"];
+const CARRIED_SESSION_PROVIDERS: &[&str] = &["claude-code", "vibe"];
+
+/// A CLI whose session is a folder named by its id, not one jsonl file.
+fn folder_session(provider: &str) -> bool {
+    provider == "vibe"
+}
+
+/// The session on this side, in the CLI's own layout.
+fn find_session(provider: &str, sessions: &Path, session: &str) -> Option<PathBuf> {
+    if !folder_session(provider) {
+        return find_session_file(sessions, session);
+    }
+    if !crate::delegate::run_sessions::plain_id(session) {
+        return None;
+    }
+    let dir = sessions.join(session);
+    dir.is_dir().then_some(dir)
+}
+
+/// A session as the lines that travel: a file's own lines, or a folder
+/// zipped and cut into base64 chunks.
+fn session_lines(provider: &str, path: &Path) -> Result<Vec<String>, String> {
+    if folder_session(provider) {
+        return folder_session_lines(path);
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Could not read the agent's session: {e}"))?;
+    Ok(text.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect())
+}
+
+/// Base64 chunk size: well under a page, so a page always holds one.
+const FOLDER_CHUNK: usize = 512 * 1024;
+
+fn folder_session_lines(dir: &Path) -> Result<Vec<String>, String> {
+    use base64::Engine;
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(folder) = stack.pop() {
+        let mut entries: Vec<_> = std::fs::read_dir(&folder).map_err(|e| e.to_string())?.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let path = entry.path();
+            let kind = entry.file_type().map_err(|e| e.to_string())?;
+            if kind.is_dir() {
+                stack.push(path);
+            } else if kind.is_file() {
+                let name = path.strip_prefix(dir).map_err(|e| e.to_string())?.components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+                zip.start_file(name, options).map_err(|e| e.to_string())?;
+                zip.write_all(&std::fs::read(&path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    let bytes = zip.finish().map_err(|e| e.to_string())?.into_inner();
+    let text = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(text.as_bytes().chunks(FOLDER_CHUNK).map(|c| String::from_utf8_lossy(c).into_owned()).collect())
+}
+
+/// Unpack [`folder_session_lines`] into `<sessions>/<session>`, replacing a
+/// copy already there only once the new one is complete. Entries that would
+/// land outside the folder are refused.
+fn unpack_folder_session(lines: &[String], sessions: &Path, session: &str) -> Result<(), String> {
+    use base64::Engine;
+    if !crate::delegate::run_sessions::plain_id(session) {
+        return Err("This agent's session can't be moved".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(lines.concat()).map_err(|e| format!("The agent's session arrived damaged: {e}"))?;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| format!("The agent's session arrived damaged: {e}"))?;
+    std::fs::create_dir_all(sessions).map_err(|e| e.to_string())?;
+    let staging = sessions.join(format!(".klide-import-{session}"));
+    let _ = std::fs::remove_dir_all(&staging);
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index).map_err(|e| e.to_string())?;
+        let name = file.enclosed_name().ok_or("The agent's session holds a path outside its folder")?;
+        let target = staging.join(name);
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let mut out = std::fs::File::create(&target).map_err(|e| e.to_string())?;
+        std::io::copy(&mut file, &mut out).map_err(|e| e.to_string())?;
+    }
+    let target = sessions.join(session);
+    if target.exists() {
+        std::fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&staging, &target).map_err(|e| e.to_string())
+}
 
 /// Claude Code's project folder name for a working directory: every
 /// character but ASCII letters and digits becomes `-`.
@@ -842,7 +933,7 @@ fn cli_sessions_dir(provider: &str) -> Option<PathBuf> {
 fn carried_session(run_id: &str) -> Option<(String, String, PathBuf)> {
     CARRIED_SESSION_PROVIDERS.iter().find_map(|provider| {
         let session = crate::delegate::run_sessions::get(run_id, provider)?;
-        let file = find_session_file(&cli_sessions_dir(provider)?, &session)?;
+        let file = find_session(provider, &cli_sessions_dir(provider)?, &session)?;
         Some((provider.to_string(), session, file))
     })
 }
@@ -857,21 +948,21 @@ fn find_session_file(projects: &Path, session: &str) -> Option<PathBuf> {
 }
 
 /// Lines of a session file in pages that fit the wire, like `import_pages`.
-fn session_pages(text: &str) -> Result<Vec<Vec<String>>, String> {
+fn session_pages(lines: Vec<String>) -> Result<Vec<Vec<String>>, String> {
     let budget = crate::pty_wire::MAX_WIRE_LINE.saturating_sub(64 * 1024) / 2;
     let mut pages = vec![Vec::new()];
     let mut bytes = 0;
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let size = serde_json::to_string(line).map_err(|e| e.to_string())?.len() + 1;
+    for line in lines {
+        let size = serde_json::to_string(&line).map_err(|e| e.to_string())?.len() + 1;
         if size > budget {
-            return Err("One entry in this conversation's Claude Code session is too large to move".into());
+            return Err("One entry in this conversation's session is too large to move".into());
         }
         if bytes + size > budget && !pages.last().is_some_and(Vec::is_empty) {
             pages.push(Vec::new());
             bytes = 0;
         }
         bytes += size;
-        pages.last_mut().expect("one page").push(line.to_string());
+        pages.last_mut().expect("one page").push(line);
     }
     Ok(pages)
 }
@@ -933,14 +1024,23 @@ fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path
     std::fs::create_dir_all(&worktrees).map_err(|e| e.to_string())?;
     let root = std::fs::canonicalize(&worktrees).map_err(|e| e.to_string())?.join(id);
     let remote_root = root.to_string_lossy().into_owned();
+    let folder = folder_session(page.provider);
     let mut text = String::new();
     for line in page.lines {
-        text.push_str(&rewrite_root_in_json(&line, page.local_root, &remote_root)?.unwrap_or(line));
+        // A folder's chunks are opaque bytes; only a jsonl names paths.
+        let line = if folder { line } else { rewrite_root_in_json(&line, page.local_root, &remote_root)?.unwrap_or(line) };
+        text.push_str(&line);
         text.push('\n');
     }
     use std::io::Write;
     std::fs::OpenOptions::new().create(true).append(true).open(&staged).and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| e.to_string())?;
-    if page.last {
+    if page.last && folder {
+        let staged_text = std::fs::read_to_string(&staged).map_err(|e| e.to_string())?;
+        let lines: Vec<String> = staged_text.lines().map(str::to_string).collect();
+        unpack_folder_session(&lines, projects, page.session)?;
+        let _ = std::fs::remove_file(&staged);
+        crate::delegate::run_sessions::record(id, page.provider, page.session);
+    } else if page.last {
         let target = carried_session_target(projects, &root, page.session);
         if let Some(dir) = target.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -1211,8 +1311,7 @@ fn move_to_machine(
         // The CLI's own session first: the Transcript's last page publishes
         // the conversation there, so everything it needs is already in place.
         if let Some((provider, session, file)) = carried_session(&run_id) {
-            let text = std::fs::read_to_string(&file).map_err(|e| format!("Could not read the Claude Code session: {e}"))?;
-            let pages = session_pages(&text)?;
+            let pages = session_pages(session_lines(&provider, &file)?)?;
             let count = pages.len();
             let mut from_line = 0u64;
             for (index, lines) in pages.into_iter().enumerate() {
@@ -1309,7 +1408,7 @@ pub(crate) fn export_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str)
     )?;
     let session = CARRIED_SESSION_PROVIDERS.iter().find_map(|provider| {
         let session = crate::delegate::run_sessions::get(id, provider)?;
-        find_session_file(&cli_sessions_dir(provider)?, &session)?;
+        find_session(provider, &cli_sessions_dir(provider)?, &session)?;
         Some((provider.to_string(), session))
     });
     let worktree_real = std::fs::canonicalize(&root).map_err(|e| e.to_string())?.to_string_lossy().into_owned();
@@ -1321,9 +1420,8 @@ pub(crate) fn read_session_on_host(id: &str, provider: &str, session: &str, from
     if !CARRIED_SESSION_PROVIDERS.contains(&provider) || crate::delegate::run_sessions::get(id, provider).as_deref() != Some(session) {
         return Err("That session isn't this conversation's".into());
     }
-    let file = cli_sessions_dir(provider).and_then(|dir| find_session_file(&dir, session)).ok_or("The agent's session is no longer on this machine")?;
-    let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
-    let all: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let file = cli_sessions_dir(provider).and_then(|dir| find_session(provider, &dir, session)).ok_or("The agent's session is no longer on this machine")?;
+    let all = session_lines(provider, &file)?;
     let start = usize::try_from(from_line).map_err(|_| "Invalid session line")?.min(all.len());
     let budget = crate::pty_wire::MAX_WIRE_LINE.saturating_sub(64 * 1024) / 2;
     let (mut lines, mut bytes) = (Vec::new(), 0);
@@ -1511,7 +1609,9 @@ fn bring_back_from_machine(
                         return Err("Unexpected reply from the Run host".into());
                     };
                     for line in lines {
-                        text.push_str(&rewrite_line_back(line, &exported, &workspace_root)?);
+                        // A folder's chunks are opaque bytes; only a jsonl names paths.
+                        let line = if folder_session(provider) { line } else { rewrite_line_back(line, &exported, &workspace_root)? };
+                        text.push_str(&line);
                         text.push('\n');
                     }
                     if !more || next_line == from_line {
@@ -1542,7 +1642,13 @@ fn bring_back_from_machine(
             std::fs::rename(&staged, transcript_path(&runs, &run_id)).map_err(|e| e.to_string())?;
         }
         if let Some((provider, session, text)) = session {
-            if let Some(projects) = cli_sessions_dir(&provider) {
+            if folder_session(&provider) {
+                if let Some(sessions) = cli_sessions_dir(&provider) {
+                    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+                    unpack_folder_session(&lines, &sessions, &session)?;
+                    crate::delegate::adopt_session(&run_id, &provider, &session);
+                }
+            } else if let Some(projects) = cli_sessions_dir(&provider) {
                 let target = projects.join(claude_project_dir_name(&workspace_root)).join(format!("{session}.jsonl"));
                 if let Some(dir) = target.parent() {
                     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -1609,6 +1715,57 @@ pub(crate) fn read_on_host(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_session_travels_byte_for_byte() {
+        let base = std::env::temp_dir().join(format!("klide-folder-session-{}", crate::agent::transcripts::run_id()));
+        let (mac, machine) = (base.join("mac"), base.join("machine"));
+        let session = "b79b0492-697a-cdcb-4d26-9f4d2d987b82";
+        let source = mac.join(session);
+        std::fs::create_dir_all(source.join("chunks")).unwrap();
+        std::fs::create_dir_all(source.join("generations/0050")).unwrap();
+        std::fs::write(source.join("meta.json"), "{\"environment\":{\"working_directory\":\"/Users/me/app\"}}").unwrap();
+        std::fs::write(source.join("CURRENT"), "{\"manifest_sha256\":\"cb01\"}").unwrap();
+        // Incompressible, so the zip needs several chunks.
+        let mut x = 0x9e3779b97f4a7c15u64;
+        let big: Vec<u8> = (0..3_000_000).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x as u8 }).collect();
+        std::fs::write(source.join("chunks/eda9.json"), &big).unwrap();
+        std::fs::write(source.join("generations/0050/manifest.json"), "{}").unwrap();
+
+        let lines = session_lines("vibe", &find_session("vibe", &mac, session).unwrap()).unwrap();
+        assert!(lines.len() > 1 && lines.iter().all(|l| l.len() <= FOLDER_CHUNK), "cut into chunks");
+        let pages = session_pages(lines).unwrap();
+        let carried: Vec<String> = pages.into_iter().flatten().collect();
+        unpack_folder_session(&carried, &machine, session).unwrap();
+
+        let landed = machine.join(session);
+        // Paths untouched: Vibe checksums its files.
+        assert_eq!(std::fs::read_to_string(landed.join("meta.json")).unwrap(), std::fs::read_to_string(source.join("meta.json")).unwrap());
+        assert_eq!(std::fs::read(landed.join("chunks/eda9.json")).unwrap(), big);
+        assert!(landed.join("generations/0050/manifest.json").is_file());
+        assert!(!machine.join(format!(".klide-import-{session}")).exists(), "staging is gone");
+        // A second arrival replaces the first whole.
+        std::fs::write(source.join("CURRENT"), "newer").unwrap();
+        unpack_folder_session(&session_lines("vibe", &source).unwrap(), &machine, session).unwrap();
+        assert_eq!(std::fs::read_to_string(landed.join("CURRENT")).unwrap(), "newer");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_folder_session_never_writes_outside_its_folder() {
+        use base64::Engine;
+        use std::io::Write;
+        let base = std::env::temp_dir().join(format!("klide-folder-escape-{}", crate::agent::transcripts::run_id()));
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("../escaped.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"x").unwrap();
+        let text = base64::engine::general_purpose::STANDARD.encode(zip.finish().unwrap().into_inner());
+        let error = unpack_folder_session(&[text], &base.join("sessions"), "abc-123").unwrap_err();
+        assert!(error.contains("outside"), "{error}");
+        assert!(!base.join("escaped.txt").exists() && !base.join("sessions/escaped.txt").exists());
+        assert!(unpack_folder_session(&[], &base.join("sessions"), "../evil").is_err(), "the id is a plain name");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     fn directory(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
