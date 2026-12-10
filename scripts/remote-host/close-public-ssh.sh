@@ -8,9 +8,9 @@ server=$(printf '%s\n' "${SSH_CONNECTION:-}" | awk '{ print $3 }')
 if ! command -v tailscale >/dev/null 2>&1 || test -z "$server" || ! tailscale ip | grep -qxF "$server"; then
   echo 'Connect over Tailscale before closing public SSH; it was left open.'; exit 1
 fi
-ufw allow in on tailscale0 >/dev/null
 sshd=$(command -v sshd || echo /usr/sbin/sshd)
 for port in $("$sshd" -T 2>/dev/null | awk '$1 == "port" { print $2 }'); do
+  ufw allow in on tailscale0 to any port "$port" proto tcp >/dev/null
   ufw delete allow "$port/tcp" >/dev/null 2>&1 || true
 done
 ufw status | grep -q '^Status: active' || ufw --force enable
