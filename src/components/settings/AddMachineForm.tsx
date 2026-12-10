@@ -7,7 +7,7 @@ import { MachineSetup } from "./MachineSetup";
 import { MachineSetupWaiting } from "./MachineSetupWaiting";
 import { GhostButton } from "./controls";
 import { MachineSshFields } from "./MachineSshFields";
-import { canConnectSshAddress } from "./machineSshAddress";
+import { canConnectSshAddress, withSshHost } from "./machineSshAddress";
 import "./machines.css";
 
 export default function AddMachineForm({ workspaceRoot, onClose, onSaved, initialMethod }: {
@@ -73,7 +73,7 @@ export default function AddMachineForm({ workspaceRoot, onClose, onSaved, initia
   }
   async function connection(sshHost: string) {
     if (!machine) return;
-    const next = { ...machine, sshHost };
+    const next = withSshHost(machine, sshHost);
     const machines = await machineSave(next, false);
     setMachine(next); onSaved?.(machines);
     refreshMachineStatus(next.id, workspaceRoot, { force: true });
