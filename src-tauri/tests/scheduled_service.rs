@@ -72,6 +72,10 @@ impl Drop for Api {
 }
 
 fn respond_api(mut stream: TcpStream, ask_permission: bool, calls: &AtomicUsize) {
+    // macOS hands back accepted sockets non-blocking when the listener is
+    // (Linux doesn't): a request whose bytes land after accept() then reads
+    // WouldBlock and the fixture hung up, which failed this suite on CI Macs.
+    stream.set_nonblocking(false).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
