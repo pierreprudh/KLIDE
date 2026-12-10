@@ -68,38 +68,21 @@ button:focus-visible, textarea:focus-visible, summary:focus-visible {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  align-items: center;
-  gap: clamp(1.25rem, 4.5svh, 2.5rem);
+  align-items: flex-start;
+  gap: 1.75rem;
   min-height: 100vh;
   min-height: 100svh;
-  max-width: 29rem;
+  max-width: 25rem;
   margin: 0 auto;
   padding: max(1.5rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right)) max(1.5rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left));
 }
 
 .pairing-brand { display: flex; align-items: center; gap: .5rem; font-size: .9375rem; font-weight: 600; }
 .pairing-brand img { display: block; }
-.pairing-art {
-  position: relative;
-  width: min(100%, 20rem);
-  height: clamp(8rem, 22svh, 12rem);
-  overflow: hidden;
-  border-radius: 24px;
-  background: #11110f;
-}
-
-.pairing-film {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 42%;
-  image-rendering: pixelated;
-}
-
-.pairing-sheet { width: min(100%, 22rem); text-align: center; animation: surface-in 240ms var(--ease-soft) both; }
+.pairing-sheet { width: 100%; animation: surface-in 240ms var(--ease-soft) both; }
 .pairing-sheet h1 { font-size: clamp(1.65rem, 6vw, 2rem); font-weight: 600; letter-spacing: -.04em; }
 .pair-host { margin-top: .6rem; font-size: .875rem; overflow-wrap: anywhere; }
-.pair-status { max-width: 28ch; margin: .5rem auto 0; color: var(--fg-subtle); font-size: .9375rem; line-height: 1.5; }
+.pair-status { max-width: 28ch; margin: .5rem 0 0; color: var(--fg-subtle); font-size: .9375rem; line-height: 1.5; }
 .pairing-sheet .pill { width: 100%; min-height: 52px; margin-top: 1.5rem; }
 
 .conversation-header {
@@ -114,7 +97,7 @@ button:focus-visible, textarea:focus-visible, summary:focus-visible {
 
 .conversation-bar {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: .75rem;
   max-width: var(--content-width);
@@ -124,9 +107,8 @@ button:focus-visible, textarea:focus-visible, summary:focus-visible {
 
 .header-mark { display: grid; width: 32px; height: 40px; place-items: center; }
 .header-mark img { object-fit: contain; }
-.provider-mark { justify-self: end; }
 
-.conversation-heading { text-align: center; min-width: 0; }
+.conversation-heading { min-width: 0; }
 .conversation-heading h1 {
   font-size: .9375rem;
   line-height: 1.3;
@@ -146,7 +128,7 @@ button:focus-visible, textarea:focus-visible, summary:focus-visible {
 }
 
 .message {
-  margin-bottom: 1rem;
+  margin-bottom: 1.35rem;
   font-size: 1.0625rem;
   line-height: 1.5;
   white-space: pre-wrap;
@@ -166,18 +148,15 @@ button:focus-visible, textarea:focus-visible, summary:focus-visible {
   grid-area: 1 / 1;
   align-self: start;
   margin: .75rem 0;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 22px;
-  background: var(--bg-elevated);
-  box-shadow: var(--float);
+  padding: 1.25rem 0 0;
+  border-top: 1px solid var(--border);
   overflow-wrap: anywhere;
   animation: surface-in 240ms var(--ease-out) both;
 }
 
 .requests { display: grid; }
 .card[data-state="settled"] { pointer-events: none; animation: surface-out 140ms var(--ease-out) both; }
-.card h2 { font-size: 1.0625rem; font-weight: 600; line-height: 1.35; }
+.card h2 { font-size: 1.125rem; font-weight: 600; line-height: 1.35; }
 .card p { margin-top: .4rem; line-height: 1.5; white-space: pre-wrap; }
 .card .sandbox-note { margin-top: .45rem; color: var(--fg-subtle); font-size: .875rem; }
 .card-outside .sandbox-note { color: var(--warning); }
