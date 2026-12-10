@@ -84,6 +84,7 @@ import { StatsSection } from "./settings/stats";
 import { StorageSection } from "./settings/storage";
 import { CommandSandboxRow } from "./settings/commandSandbox";
 import { TrustedFoldersRow } from "./settings/trustedFolders";
+import { PhoneSection } from "./settings/phone";
 import { CodeModeRow } from "./settings/codeMode";
 import {
   ArchiveIcon,
@@ -94,6 +95,7 @@ import {
   GearIcon,
   GridIcon,
   KeyIcon,
+  PhoneIcon,
   PlugIcon,
   SearchIcon,
   ServerIcon,
@@ -231,6 +233,7 @@ const sections: { id: SectionId; label: string; icon: ReactNode }[] = [
   { id: "local-ai", label: "Local AI", icon: <ServerIcon /> },
   { id: "api", label: "API", icon: <KeyIcon /> },
   { id: "machines", label: "Machines", icon: <ServerIcon /> },
+  { id: "phone", label: "Phone", icon: <PhoneIcon /> },
   { id: "connectors", label: "Connectors", icon: <PlugIcon /> },
   { id: "subscription", label: "Subscription", icon: <CloudIcon /> },
   { id: "editor", label: "Editor", icon: <CodeIcon /> },
@@ -249,6 +252,7 @@ const sections: { id: SectionId; label: string; icon: ReactNode }[] = [
 // toggles, key managers, whole panes — stay in the hand list below.
 type SettingIndexEntry = { label: string; section: SectionId; keywords: string };
 const panelOnlyIndex: SettingIndexEntry[] = [
+  { label: "Phone", section: "phone", keywords: "phone iphone companion mobile pair pairing qr code device tailscale revoke" },
   { label: "Machines", section: "machines", keywords: "cloud self-hosted remote ssh server vps checkout connection readiness" },
   { label: "Ask Kit from any app", section: "general", keywords: "services menu right click selection ask kit quick action raycast shortcuts deep link klide:// url scheme" },
   { label: "Panel visibility", section: "general", keywords: "explorer sidebar terminal ai panel show hide toggle" },
@@ -2354,6 +2358,11 @@ export function SettingsPanel({
               </Panel>
             </SettingBlock>
           </Section>
+          {activeSection === "phone" && (
+            <Section id="phone" active={activeSection}>
+              <PhoneSection />
+            </Section>
+          )}
           {activeSection === "stats" && (
             <Section id="stats" active={activeSection}>
               <StatsSection />

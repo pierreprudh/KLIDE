@@ -528,21 +528,8 @@ fn claude_turn(runs: &Path, id: &str, from: u64) -> bool {
 }
 
 fn list_runs(data: &Path) -> Result<(), String> {
-    let runs = crate::storage::runs_dir_for_data(data)?;
-    let mut ids = std::collections::BTreeSet::new();
-    for dir in desktop_hosts(data) {
-        if let Ok(DaemonResponse::ChatList { runs }) =
-            crate::pty_client::request(&dir, &DaemonRequest::ChatList)
-        {
-            ids.extend(runs.into_keys());
-        }
-    }
-    for id in ids {
-        if let Some((_, from)) = run_location(data, &id) {
-            if claude_turn(&runs, &id, from) {
-                println!("{id}");
-            }
-        }
+    for id in live_conversations(data)? {
+        println!("{id}");
     }
     Ok(())
 }
@@ -633,7 +620,9 @@ fn serve_port_in_use(value: &Value, host: &str) -> bool {
             .is_some_and(|routes| routes.values().any(|route| serve_port_in_use(route, host)))
 }
 
-fn print_qr(url: &str, state_dir: &Path) -> Result<(), String> {
+/// Draws the pairing QR in the terminal, or with `matrix` returns its module
+/// rows ("0"/"1" per module) for Settings to draw.
+fn render_qr(url: &str, state_dir: &Path, matrix: bool) -> Result<Vec<String>, String> {
     use std::os::unix::fs::PermissionsExt;
     let helper = state_dir.join("qr");
     let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/klide-companion-qr"));
@@ -641,7 +630,11 @@ fn print_qr(url: &str, state_dir: &Path) -> Result<(), String> {
     std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700))
         .map_err(|error| error.to_string())?;
     let result = (|| {
-        let mut process = Command::new(&helper)
+        let mut command = Command::new(&helper);
+        if matrix {
+            command.arg("--matrix").stdout(Stdio::piped());
+        }
+        let mut process = command
             .stdin(Stdio::piped())
             .spawn()
             .map_err(|error| error.to_string())?;
@@ -651,15 +644,223 @@ fn print_qr(url: &str, state_dir: &Path) -> Result<(), String> {
             .ok_or("QR encoder input is unavailable")?;
         let sent = writeln!(input, "{url}");
         drop(input);
-        let status = process.wait().map_err(|error| error.to_string())?;
+        let output = process
+            .wait_with_output()
+            .map_err(|error| error.to_string())?;
         sent.map_err(|error| error.to_string())?;
-        status
-            .success()
-            .then_some(())
-            .ok_or("Could not render the pairing QR code".into())
+        if !output.status.success() {
+            return Err("Could not render the pairing QR code".into());
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(str::to_owned)
+            .collect())
     })();
     let _ = std::fs::remove_file(helper);
     result
+}
+
+/// `companion/serve.json`: which conversation the running session serves and
+/// its pid, so Settings can show and stop it. Removed when the session ends.
+#[derive(Deserialize, Serialize)]
+struct SessionRecord {
+    run: String,
+    pid: u32,
+}
+
+struct SessionRecordGuard(PathBuf);
+
+impl SessionRecord {
+    fn write(state_dir: &Path, run: &str) -> Result<SessionRecordGuard, String> {
+        let path = state_dir.join("serve.json");
+        let record = SessionRecord { run: run.to_owned(), pid: std::process::id() };
+        let bytes = serde_json::to_vec(&record).map_err(|error| error.to_string())?;
+        crate::durable::write_atomic_private(&path, &bytes)?;
+        Ok(SessionRecordGuard(path))
+    }
+
+    /// The live session, if one holds the serve lock.
+    fn live(state_dir: &Path) -> Option<SessionRecord> {
+        let lock = state_dir.join("serve.lock");
+        if !lock.exists() || crate::process_lock::try_exclusive(&lock).ok()?.is_some() {
+            return None;
+        }
+        serde_json::from_slice(&std::fs::read(state_dir.join("serve.json")).ok()?).ok()
+    }
+}
+
+impl Drop for SessionRecordGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/* ── Settings › Phone ─────────────────────────────────────────────────── */
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionDevice {
+    id: String,
+    expires_at: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionConversation {
+    id: String,
+    title: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionState {
+    devices: Vec<CompanionDevice>,
+    /// The conversation a running session serves.
+    serving: Option<String>,
+    /// Live Claude Code conversations the phone can follow.
+    conversations: Vec<CompanionConversation>,
+}
+
+#[derive(Serialize)]
+pub struct CompanionOffer {
+    url: String,
+    qr: Vec<String>,
+}
+
+fn conversation_title(runs: &Path, id: &str) -> String {
+    crate::agent::transcripts::read_events(runs, id)
+        .ok()
+        .and_then(|events| {
+            events.into_iter().rev().find_map(|event| match event {
+                AgentEvent::ConversationTitled { title, .. } if !title.trim().is_empty() => Some(title),
+                _ => None,
+            })
+        })
+        .unwrap_or_else(|| "Untitled conversation".into())
+}
+
+fn live_conversations(data: &Path) -> Result<Vec<String>, String> {
+    let runs = crate::storage::runs_dir_for_data(data)?;
+    let mut ids = std::collections::BTreeSet::new();
+    for dir in desktop_hosts(data) {
+        if let Ok(DaemonResponse::ChatList { runs }) =
+            crate::pty_client::request(&dir, &DaemonRequest::ChatList)
+        {
+            ids.extend(runs.into_keys());
+        }
+    }
+    Ok(ids
+        .into_iter()
+        .filter(|id| run_location(data, id).is_some_and(|(_, from)| claude_turn(&runs, id, from)))
+        .collect())
+}
+
+fn state() -> Result<CompanionState, String> {
+    let data = data_dir()?;
+    let state_dir = data.join("companion");
+    let runs = crate::storage::runs_dir_for_data(&data)?;
+    let devices = DeviceStore(state_dir.clone())
+        .read()?
+        .into_iter()
+        .filter(|device| device.expires_at > unix_time())
+        .map(|device| CompanionDevice { id: device.id, expires_at: device.expires_at })
+        .collect();
+    let conversations = live_conversations(&data)?
+        .into_iter()
+        .map(|id| CompanionConversation { title: conversation_title(&runs, &id), id })
+        .collect();
+    Ok(CompanionState {
+        devices,
+        serving: SessionRecord::live(&state_dir).map(|record| record.run),
+        conversations,
+    })
+}
+
+fn stop_session(state_dir: &Path) -> Result<(), String> {
+    let Some(record) = SessionRecord::live(state_dir) else {
+        return Ok(());
+    };
+    let pid = libc::pid_t::try_from(record.pid).map_err(|error| error.to_string())?;
+    // SIGINT is the session's own Ctrl-C: it ends Tailscale Serve cleanly.
+    if unsafe { libc::kill(pid, libc::SIGINT) } != 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while SessionRecord::live(state_dir).is_some() {
+        if Instant::now() > deadline {
+            return Err("The phone session did not stop.".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+/// Starts a session for `run` outside the app's process group, so it keeps
+/// serving the phone when Klide quits, and returns its pairing offer.
+fn start_session(run: &str) -> Result<CompanionOffer, String> {
+    use std::io::BufRead;
+    use std::os::unix::process::CommandExt;
+    validate_run_id(run)?;
+    let data = data_dir()?;
+    let state_dir = data.join("companion");
+    std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
+    stop_session(&state_dir)?;
+    let log_path = state_dir.join("serve.log");
+    let log = std::fs::File::create(&log_path).map_err(|error| error.to_string())?;
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let mut child = Command::new(exe)
+        .args(["companion", "serve", run, "--for-app"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(log)
+        .process_group(0)
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let stdout = child.stdout.take().ok_or("The phone session has no output")?;
+    // Reap it whenever it ends, so it never lingers as a zombie.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    let mut line = String::new();
+    std::io::BufReader::new(stdout)
+        .read_line(&mut line)
+        .map_err(|error| error.to_string())?;
+    if line.trim().is_empty() {
+        let reason = std::fs::read_to_string(&log_path).unwrap_or_default();
+        let reason = reason.trim();
+        return Err(if reason.is_empty() { "The phone session ended before it could pair.".into() } else { reason.to_owned() });
+    }
+    let offer: Value = serde_json::from_str(&line).map_err(|error| error.to_string())?;
+    Ok(CompanionOffer {
+        url: offer["url"].as_str().unwrap_or_default().to_owned(),
+        qr: serde_json::from_value(offer["qr"].clone()).map_err(|error| error.to_string())?,
+    })
+}
+
+#[tauri::command]
+pub async fn companion_state() -> Result<CompanionState, String> {
+    crate::blocking::run(state).await
+}
+
+#[tauri::command]
+pub async fn companion_start(run: String) -> Result<CompanionOffer, String> {
+    crate::blocking::run(move || start_session(&run)).await
+}
+
+#[tauri::command]
+pub async fn companion_stop() -> Result<(), String> {
+    crate::blocking::run(|| stop_session(&data_dir()?.join("companion"))).await
+}
+
+#[tauri::command]
+pub async fn companion_revoke(id: String) -> Result<(), String> {
+    crate::blocking::run(move || {
+        DeviceStore(data_dir()?.join("companion")).update(|devices| {
+            devices.retain(|device| device.id != id);
+            Ok(())
+        })
+    })
+    .await
 }
 
 async fn http_server(
@@ -783,8 +984,9 @@ async fn serve(
     run: &str,
     runs_dir: PathBuf,
     daemon_dir: PathBuf,
+    for_app: bool,
 ) -> Result<(), String> {
-    if !std::io::stdout().is_terminal() {
+    if !for_app && !std::io::stdout().is_terminal() {
         return Err("Run companion serve in a terminal to display the QR code.".into());
     }
     let cli = tailscale_cli()?;
@@ -799,6 +1001,7 @@ async fn serve(
     let state_dir = data.join("companion");
     let _lease = crate::process_lock::try_exclusive(&state_dir.join("serve.lock"))?
         .ok_or("A Klide companion session is already running.")?;
+    let _record = SessionRecord::write(&state_dir, run)?;
     let listener = tokio::net::TcpListener::bind(std::net::SocketAddrV4::new(
         std::net::Ipv4Addr::LOCALHOST,
         0,
@@ -840,9 +1043,16 @@ async fn serve(
                 digest: digest(&code), expires: Instant::now() + OFFER_LIFETIME,
             });
             let url = format!("{origin}/#pair={code}");
-            println!("Scan with your iPhone on Tailscale. The offer expires in five minutes.");
-            print_qr(&url, &state_dir)?;
-            println!("Press Ctrl-C to disconnect.");
+            if for_app {
+                // One line for Settings, then silence: the app stops reading.
+                let qr = render_qr(&url, &state_dir, true)?;
+                println!("{}", json!({"url": url, "qr": qr}));
+                std::io::stdout().flush().map_err(|error| error.to_string())?;
+            } else {
+                println!("Scan with your iPhone on Tailscale. The offer expires in five minutes.");
+                render_qr(&url, &state_dir, false)?;
+                println!("Press Ctrl-C to disconnect.");
+            }
             std::future::pending::<Result<(), String>>().await
         } => result,
     }
@@ -858,7 +1068,8 @@ fn run_cli(args: &[String]) -> Result<(), String> {
         .as_slice()
     {
         ["runs"] => list_runs(&data),
-        ["serve", run] => {
+        ["serve", run] | ["serve", run, "--for-app"] => {
+            let for_app = args.len() == 3;
             validate_run_id(run)?;
             let (daemon_dir, from) =
                 run_location(&data, run).ok_or("Start a local Claude Code run first.")?;
@@ -870,7 +1081,7 @@ fn run_cli(args: &[String]) -> Result<(), String> {
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(serve(&data, run, runs_dir, daemon_dir))
+                .block_on(serve(&data, run, runs_dir, daemon_dir, for_app))
         }
         ["devices"] => {
             for device in store

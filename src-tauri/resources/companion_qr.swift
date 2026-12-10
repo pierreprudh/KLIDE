@@ -21,16 +21,26 @@ pixels.withUnsafeMutableBytes { raw in
     graphics.draw(bitmap, in: CGRect(x: 0, y: 0, width: width, height: width))
 }
 
+func isDark(_ x: Int, _ y: Int) -> Bool {
+    guard x >= 0, x < width, y >= 0, y < width else { return false }
+    return pixels[y * width + x] < 128
+}
+
+// `--matrix`: one line of 0/1 per module row, for the app to draw.
+if CommandLine.arguments.contains("--matrix") {
+    for y in 0 ..< width {
+        print((0 ..< width).map { isDark($0, y) ? "1" : "0" }.joined())
+    }
+    exit(0)
+}
+
 // Each module takes one column. Two module rows share one terminal row.
 let white = "\u{001B}[97;107m"
 let black = "\u{001B}[30;40m"
 let top = "\u{001B}[30;107m"
 let bottom = "\u{001B}[97;40m"
 let reset = "\u{001B}[0m"
-func dark(_ x: Int, _ y: Int) -> Bool {
-    guard x >= 0, x < width, y >= 0, y < width else { return false }
-    return pixels[(width - 1 - y) * width + x] < 128
-}
+func dark(_ x: Int, _ y: Int) -> Bool { isDark(x, y) }
 for y in stride(from: -4, to: width + 4, by: 2) {
     var row = ""
     for x in -4 ..< width + 4 {

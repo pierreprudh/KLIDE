@@ -82,6 +82,7 @@ export type SettingsSectionId =
   | "local-ai"
   | "api"
   | "machines"
+  | "phone"
   | "connectors"
   | "subscription"
   | "editor"

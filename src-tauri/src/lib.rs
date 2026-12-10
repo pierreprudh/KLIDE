@@ -1321,6 +1321,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             visual_export::save_visual_png,
+            companion::companion_state,
+            companion::companion_start,
+            companion::companion_stop,
+            companion::companion_revoke,
             pty_spawn,
             pty::pty_restore,
             pty::pty_resume_list,
