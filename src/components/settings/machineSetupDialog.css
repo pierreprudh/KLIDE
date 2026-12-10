@@ -165,5 +165,5 @@
   .klide-machine-methods > button, .klide-machine-candidates > button { padding: 10px 14px; }
   .klide-machine-connections > p { margin-bottom: 10px; }
 }
-.klide-machine-server-steps { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--fg-dim); line-height: 1.45; }
+.klide-machine-server-steps { margin: 0; padding-left: 18px; display: grid; gap: 6px; line-height: 1.45; }
 .klide-machine-server-steps strong { color: var(--fg); font-weight: 500; }
