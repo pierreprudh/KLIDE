@@ -70,6 +70,10 @@ struct Schedule {
     run_now: bool,
     #[serde(default)]
     target: ExecutionTarget,
+    /// On a machine: the Mac workspace it was made from. An edit rebuilds the
+    /// Run's project context there, then maps it to this machine's checkout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_root: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -105,6 +109,8 @@ pub struct ScheduleInfo {
     status: Status,
     error: Option<String>,
     target: ExecutionTarget,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_root: Option<String>,
 }
 
 impl Schedule {
@@ -139,6 +145,7 @@ impl Schedule {
             status: self.status.clone(),
             error: self.error.clone(),
             target: self.target.clone(),
+            source_root: self.source_root.clone(),
         }
     }
 }
@@ -310,6 +317,7 @@ fn create_at_target(
         history: Vec::new(),
         run_now: false,
         target,
+        source_root: None,
     };
     let mut conn = open(path)?;
     let tx = conn
@@ -517,8 +525,8 @@ fn apply_action(path: &Path, id: &str, action: &str) -> Result<Option<Schedule>,
 pub(crate) enum MachineOp {
     List,
     History { id: String },
-    Create { request: StartRunRequest, name: String, due_at: i64, interval_ms: Option<i64> },
-    Update { id: String, name: String, request: StartRunRequest, due_at: i64, interval_ms: Option<i64> },
+    Create { request: StartRunRequest, name: String, due_at: i64, interval_ms: Option<i64>, #[serde(default)] source_root: Option<String> },
+    Update { id: String, name: String, request: StartRunRequest, due_at: i64, interval_ms: Option<i64>, #[serde(default)] source_root: Option<String> },
     Action { id: String, action: String },
 }
 
@@ -550,6 +558,13 @@ fn machine_root(mut request: StartRunRequest) -> StartRunRequest {
     request
 }
 
+fn remember_source(path: &Path, schedule: Schedule, source_root: Option<String>) -> Result<Schedule, String> {
+    match source_root {
+        Some(root) if schedule.source_root.as_deref() != Some(root.as_str()) => update(path, &schedule.id, |s| { s.source_root = Some(root); Ok(()) }),
+        _ => Ok(schedule),
+    }
+}
+
 fn machine_op(data: &Path, op: MachineOp, clock_ready: fn() -> Result<(), String>) -> Result<serde_json::Value, String> {
     let path = data.join("schedules.sqlite3");
     let lease = || crate::process_lock::exclusive(&data.join("schedule-dispatch.lock"));
@@ -558,16 +573,17 @@ fn machine_op(data: &Path, op: MachineOp, clock_ready: fn() -> Result<(), String
         MachineOp::History { id } => serde_json::to_value(
             list(&path)?.into_iter().find(|s| s.id == id).map(|s| s.history).ok_or("Schedule not found")?,
         ),
-        MachineOp::Create { request, name, due_at, interval_ms } => {
+        MachineOp::Create { request, name, due_at, interval_ms, source_root } => {
             clock_ready()?;
             let _lease = lease()?;
             let schedule = create_at_target(&path, machine_root(request), name, due_at, interval_ms, transcripts::now_ms(), ExecutionTarget::Local)?;
-            serde_json::to_value(schedule.info())
+            serde_json::to_value(remember_source(&path, schedule, source_root)?.info())
         }
-        MachineOp::Update { id, name, request, due_at, interval_ms } => {
+        MachineOp::Update { id, name, request, due_at, interval_ms, source_root } => {
             clock_ready()?;
             let _lease = lease()?;
-            serde_json::to_value(edit(&path, &id, name, machine_root(request), due_at, interval_ms, ExecutionTarget::Local)?.info())
+            let schedule = edit(&path, &id, name, machine_root(request), due_at, interval_ms, ExecutionTarget::Local)?;
+            serde_json::to_value(remember_source(&path, schedule, source_root)?.info())
         }
         MachineOp::Action { id, action } => {
             if matches!(action.as_str(), "resume" | "run_now") {
@@ -586,16 +602,19 @@ fn machine_op(data: &Path, op: MachineOp, clock_ready: fn() -> Result<(), String
 pub(crate) fn machine_main(data: &Path) -> i32 {
     use std::io::Read;
     let mut input = Vec::new();
-    if std::io::stdin().take(4 << 20).read_to_end(&mut input).is_err() {
+    const CAP: u64 = 4 << 20;
+    if std::io::stdin().take(CAP + 1).read_to_end(&mut input).is_err() {
         return 1;
     }
-    let reply = match serde_json::from_slice::<MachineOp>(&input) {
+    let reply = if input.len() as u64 > CAP {
+        MachineReply::Err("This schedule is too large to send (over 4 MB); shorten its instructions".into())
+    } else { match serde_json::from_slice::<MachineOp>(&input) {
         Ok(op) => match machine_op(data, op, machine_clock_ready) {
             Ok(value) => MachineReply::Ok(value),
             Err(error) => MachineReply::Err(error),
         },
         Err(error) => MachineReply::Err(format!("This machine's helper can't read the request ({error}); update it in Settings › Machines")),
-    };
+    } };
     let line = serde_json::to_string(&reply)
         .unwrap_or_else(|error| serde_json::to_string(&MachineReply::Err(format!("This machine couldn't write its answer: {error}"))).unwrap_or_default());
     println!("{line}");
@@ -606,10 +625,11 @@ pub(crate) fn machine_main(data: &Path) -> i32 {
 /// Mac become that machine's checkout (`Machine::remote_checkout`).
 fn on_machine(machine_id: &str, mut op: MachineOp) -> Result<serde_json::Value, String> {
     let machine = crate::machines::get(machine_id).ok_or("This machine was removed")?;
-    if let MachineOp::Create { request, .. } | MachineOp::Update { request, .. } = &mut op {
+    if let MachineOp::Create { request, source_root, .. } | MachineOp::Update { request, source_root, .. } = &mut op {
         if let Some(root) = request.workspace_root.clone() {
             if machine.checkouts.contains_key(root.trim_end_matches('/')) || Path::new(&root).is_dir() {
                 request.workspace_root = Some(machine.remote_checkout(&root));
+                *source_root = Some(root);
             }
         }
     }
@@ -705,7 +725,7 @@ pub async fn agent_schedule_create(
 ) -> Result<ScheduleInfo, String> {
     let target = target.unwrap_or_default();
     if let ExecutionTarget::Remote { machine_id } = target {
-        let op = MachineOp::Create { request, name: name.unwrap_or_default(), due_at, interval_ms };
+        let op = MachineOp::Create { request, name: name.unwrap_or_default(), due_at, interval_ms, source_root: None };
         let row = crate::blocking::run(move || one_owned_by(&machine_id, on_machine(&machine_id, op)?)).await?;
         let _ = app.emit("schedule:changed", &row);
         return Ok(row);
@@ -746,7 +766,7 @@ pub async fn agent_schedule_update(
 ) -> Result<ScheduleInfo, String> {
     let target = target.unwrap_or_default();
     if let ExecutionTarget::Remote { machine_id } = target {
-        let op = MachineOp::Update { id, name, request, due_at, interval_ms };
+        let op = MachineOp::Update { id, name, request, due_at, interval_ms, source_root: None };
         let row = crate::blocking::run(move || one_owned_by(&machine_id, on_machine(&machine_id, op)?)).await?;
         let _ = app.emit("schedule:changed", &row);
         return Ok(row);
@@ -1306,15 +1326,17 @@ mod tests {
         let data = path.parent().unwrap().to_path_buf();
         let due = transcripts::now_ms() + 3_600_000;
         let ask = |op: MachineOp| machine_op(&data, serde_json::from_value(serde_json::to_value(op).unwrap()).unwrap(), || Ok(()));
-        let made: ScheduleInfo = serde_json::from_value(ask(MachineOp::Create { request: request.clone(), name: "Nightly".into(), due_at: due, interval_ms: Some(86_400_000) }).unwrap()).unwrap();
+        let made: ScheduleInfo = serde_json::from_value(ask(MachineOp::Create { request: request.clone(), name: "Nightly".into(), due_at: due, interval_ms: Some(86_400_000), source_root: Some("/Users/me/app".into()) }).unwrap()).unwrap();
         assert_eq!(made.target, ExecutionTarget::Local, "the machine's own clock runs it");
+        assert_eq!(made.source_root.as_deref(), Some("/Users/me/app"), "an edit rebuilds from the Mac's workspace");
         let rows = owned_by("vps", ask(MachineOp::List).unwrap()).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].target, ExecutionTarget::Remote { machine_id: "vps".into() }, "shown here as the machine's");
         let paused: ScheduleInfo = serde_json::from_value(ask(MachineOp::Action { id: made.id.clone(), action: "pause".into() }).unwrap()).unwrap();
         assert_eq!(paused.status, Status::Paused);
-        let edited: ScheduleInfo = serde_json::from_value(ask(MachineOp::Update { id: made.id.clone(), name: "Renamed".into(), request, due_at: due, interval_ms: None }).unwrap()).unwrap();
+        let edited: ScheduleInfo = serde_json::from_value(ask(MachineOp::Update { id: made.id.clone(), name: "Renamed".into(), request, due_at: due, interval_ms: None, source_root: None }).unwrap()).unwrap();
         assert_eq!((edited.name.as_str(), edited.status, edited.interval_ms), ("Renamed", Status::Pending, None));
+        assert_eq!(edited.source_root.as_deref(), Some("/Users/me/app"));
         assert!(ask(MachineOp::History { id: made.id.clone() }).unwrap().as_array().unwrap().is_empty());
         assert!(ask(MachineOp::Action { id: made.id.clone(), action: "remove".into() }).unwrap().is_null());
         assert!(ask(MachineOp::List).unwrap().as_array().unwrap().is_empty());

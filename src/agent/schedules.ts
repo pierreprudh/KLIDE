@@ -20,6 +20,8 @@ export type Schedule = {
   model: string;
   mode: StartAgentRunInput["mode"];
   workspaceRoot: string | null;
+  /** On a machine: the Mac workspace it was made from (edits rebuild there). */
+  sourceRoot?: string;
   dueAt: number;
   intervalMs: number | null;
   status: "pending" | "dispatching" | "running" | "completed" | "failed" | "paused" | "cancelled";

@@ -279,7 +279,7 @@ function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFocusTo, 
   const runOnLabel = runOn === "local" ? "This Mac" : machineLabel(machines.find(machine => machine.id === runOn) ?? { id: runOn });
   const [name, setName] = useState(schedule?.name ?? "");
   const [text, setText] = useState(schedule?.text ?? "");
-  const [root, setRoot] = useState(schedule?.workspaceRoot ?? props.workspaceRoot ?? "");
+  const [root, setRoot] = useState(schedule?.sourceRoot ?? schedule?.workspaceRoot ?? props.workspaceRoot ?? "");
   const [provider, setProvider] = useState<ProviderId>(schedule?.provider ?? props.defaultProvider);
   const [model, setModel] = useState(schedule?.model ?? props.defaultModel);
   const [mode, setMode] = useState<AgentMode>(schedule?.mode ?? "plan");
