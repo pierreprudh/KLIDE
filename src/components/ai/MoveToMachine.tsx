@@ -13,6 +13,9 @@ import { lastKnownStatus, machineStatusCheck, machineStatusVersion, recheckMachi
 import { InlineMenu } from "../InlineMenu";
 import { pushToast } from "../../toast";
 import { remoteRunBlocked } from "../../machineReadiness";
+// Its own row styles: before any conversation runs on a machine,
+// RemoteRunChanges (the other importer) never loads, and This Mac sat left.
+import "./remoteRunControls.css";
 
 
 /** Why `provider` (on `model`) can't continue on the machine right now, or
