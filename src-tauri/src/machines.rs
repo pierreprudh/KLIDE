@@ -340,6 +340,9 @@ pub struct MachineStatus {
     pub ready: bool,
     /// One line for the picker: why it can't start, or what it offers.
     pub caption: String,
+    /// The only thing between this machine and a move is the project's
+    /// checkout, which a move can create (`machine_project::prepare`).
+    pub project_only: bool,
     pub facts: Vec<Fact>,
     /// The Remote checkout this workspace maps to.
     pub checkout: Option<String>,
@@ -629,6 +632,7 @@ fn base_status(machine: &Machine, checkout: Option<String>) -> MachineStatus {
         ssh_host: machine.ssh_host.clone(),
         ready: false,
         caption: String::new(),
+        project_only: false,
         facts: Vec::new(),
         target: None,
         setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
@@ -817,6 +821,7 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
         }
     }
     status.ready = problems.is_empty();
+    status.project_only = problems == ["no checkout of this project"];
     status.caption = if status.ready {
         "Keeps going when this Mac sleeps".into()
     } else {
@@ -1224,6 +1229,10 @@ mod tests {
         let status = read("claude=2.1\nlogin=false\ncheckout=no");
         assert!(!status.ready);
         assert_eq!(status.caption, "Install Run host in Settings → Machines · Claude Code not logged in · no checkout of this project");
+        assert!(!status.project_only, "other problems besides the checkout");
+        assert!(!read(&healthy()).project_only);
+        let status = read(&healthy().replace("checkout=yes", "checkout=no"));
+        assert!(!status.ready && status.project_only, "{}", status.caption);
         // An API key is enough: Claude Code signed out is then not a problem.
         let status = read(&healthy().replace("login=true", "login=false"));
         assert!(status.ready, "{}", status.caption);

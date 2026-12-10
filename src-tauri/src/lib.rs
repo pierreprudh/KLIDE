@@ -37,6 +37,7 @@ mod loopback_server;
 mod custom_cli;
 mod machines;
 mod machine_connection;
+mod machine_project;
 pub mod machine_credentials;
 pub mod machine_inference;
 pub mod machine_github;
@@ -1447,6 +1448,7 @@ pub fn run() {
             machines::machine_save,
             machines::machine_remove,
             machines::machine_check,
+            machine_project::machine_prepare_project,
             machine_discovery::machine_discover,
             machine_discovery::machine_tailscale_ready,
             machine_install::machine_install_host,

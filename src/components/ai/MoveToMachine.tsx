@@ -7,9 +7,9 @@
 // as they were.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { MachineIcon, ThisMacIcon } from "../../icons";
-import { THIS_MAC, bringConversationBack, machineLabel, machinesList, moveConversationToMachine, subscribeMachines, type Machine, type MachineStatus } from "../../ipc/machines";
+import { THIS_MAC, bringConversationBack, machineLabel, machinesList, moveConversationToMachine, prepareMachineProject, subscribeMachines, type Machine, type MachineStatus, type ProjectStage } from "../../ipc/machines";
 import { errMessage } from "../../errors";
-import { lastKnownStatus, machineStatusCheck, machineStatusVersion, refreshMachineStatus, subscribeMachineStatus } from "../../machineStatus";
+import { lastKnownStatus, machineStatusCheck, machineStatusVersion, recheckMachineStatus, refreshMachineStatus, subscribeMachineStatus } from "../../machineStatus";
 import { InlineMenu } from "../InlineMenu";
 import { pushToast } from "../../toast";
 import { remoteRunBlocked } from "../../machineReadiness";
@@ -20,8 +20,32 @@ import { remoteRunBlocked } from "../../machineReadiness";
 export function moveBlockedReason(status: MachineStatus | null, failed: string | null, provider: string, model?: string | null): string | null {
   if (failed) return failed;
   if (!status) return "Checking the connection…";
-  if (!status.ready) return status.caption;
+  // A missing checkout alone doesn't block: the move puts the project there.
+  if (!status.ready && !status.projectOnly) return status.caption;
   return remoteRunBlocked(status.setup, provider, model)?.why ?? null;
+}
+
+/** What a move is doing right now, for the status row; null when idle. One
+ *  move runs at a time, so one module-level line is enough. */
+let moveStage: string | null = null;
+const stageListeners = new Set<() => void>();
+function setMoveStage(next: string | null) {
+  moveStage = next;
+  for (const listener of stageListeners) listener();
+}
+function subscribeMoveStage(listener: () => void): () => void {
+  stageListeners.add(listener);
+  return () => stageListeners.delete(listener);
+}
+const currentMoveStage = () => moveStage;
+
+/** The status-row words for each step of putting the project on `label`. */
+export function projectStageText(stage: ProjectStage, label: string): string {
+  switch (stage) {
+    case "folder": return `Setting up ${label}…`;
+    case "copy": return "Copying the project…";
+    case "checkout": return "Checking out the project…";
+  }
 }
 
 export function MoveToMachine({
@@ -49,6 +73,7 @@ export function MoveToMachine({
 }) {
   const [machines, setMachines] = useState<Machine[]>([]);
   useSyncExternalStore(subscribeMachineStatus, machineStatusVersion, machineStatusVersion);
+  const stage = useSyncExternalStore(subscribeMoveStage, currentMoveStage, currentMoveStage);
   useEffect(() => {
     let live = true;
     const reload = () => { void machinesList().then((list) => { if (live) setMachines(list); }).catch(() => {}); };
@@ -75,6 +100,7 @@ export function MoveToMachine({
           width={240}
           menuClassName="klide-where-menu"
           display={display}
+          displayClassName={moving ? "ai-working-label" : undefined}
           leading={returning ? <ThisMacIcon size={13} /> : <MachineIcon size={13} />}
           selected={returning ? THIS_MAC : current}
           options={[
@@ -91,9 +117,9 @@ export function MoveToMachine({
   }
 
   const target = machines.find((m) => m.id === pending);
-  const display = moving && target ? `Moving to ${machineLabel(target)}…`
+  const display = stage ?? (moving && target ? `Moving to ${machineLabel(target)}…`
     : target ? `Moves to ${machineLabel(target)} after this turn`
-    : "This Mac";
+    : "This Mac");
   return (
     <div className="klide-remote-controls" aria-label="Where it runs">
       <InlineMenu
@@ -101,6 +127,7 @@ export function MoveToMachine({
         width={240}
         menuClassName="klide-where-menu"
         display={display}
+        displayClassName={moving ? "ai-working-label" : undefined}
         leading={target ? <MachineIcon size={13} /> : <ThisMacIcon size={13} />}
         selected={pending ?? THIS_MAC}
         onOpen={() => { for (const m of machines) refreshMachineStatus(m.id, workspaceRoot, { force: true }); }}
@@ -165,6 +192,15 @@ export async function runConversationMove(id: string, machineId: string, workspa
     return m ? machineLabel(m) : machineId;
   }).catch(() => machineId);
   try {
+    // A machine that only lacks this project gets it first, step by step.
+    if (lastKnownStatus(machineStatusCheck(machineId, workspaceRoot))?.projectOnly) {
+      try {
+        await prepareMachineProject(machineId, workspaceRoot, (stage) => setMoveStage(projectStageText(stage, label)));
+      } finally {
+        setMoveStage(null);
+      }
+      void recheckMachineStatus(machineId, workspaceRoot);
+    }
     // Rust waits out a turn that is just settling before it refuses.
     await moveConversationToMachine(id, machineId, workspaceRoot);
     pushToast(`Moved to ${label}. It keeps working when this Mac sleeps.`, { tone: "success" });

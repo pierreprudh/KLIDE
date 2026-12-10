@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveBlockedReason } from "./MoveToMachine";
+import { moveBlockedReason, projectStageText } from "./MoveToMachine";
 import type { MachineStatus } from "../../ipc/machines";
 
 function status(setup: Partial<MachineStatus["setup"]>, ready = true): MachineStatus {
@@ -24,5 +24,19 @@ describe("moveBlockedReason", () => {
   it("needs Kit's API key on the machine", () => {
     expect(moveBlockedReason(status({ apiKeys: ["openrouter"] }), null, "openrouter")).toBeNull();
     expect(moveBlockedReason(status({ apiKeys: [] }), null, "anthropic")).toMatch(/^Authorize a/);
+  });
+
+  it("lets a machine that only lacks the project through, still checking the agent", () => {
+    const missing = { ...status({ agents: [{ id: "claude-code", version: "2.1", signedIn: true }] }, false), projectOnly: true };
+    expect(moveBlockedReason(missing, null, "claude-code")).toBeNull();
+    expect(moveBlockedReason({ ...missing, setup: { agents: [] } } as unknown as MachineStatus, null, "claude-code")).toMatch(/can't run there yet/);
+  });
+});
+
+describe("projectStageText", () => {
+  it("names each step of putting the project on the machine", () => {
+    expect(projectStageText("folder", "klide-vps")).toBe("Setting up klide-vps…");
+    expect(projectStageText("copy", "klide-vps")).toBe("Copying the project…");
+    expect(projectStageText("checkout", "klide-vps")).toBe("Checking out the project…");
   });
 });
