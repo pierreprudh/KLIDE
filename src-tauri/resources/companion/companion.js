@@ -1,209 +1,394 @@
 "use strict";
 
-const pairing = document.querySelector("#pairing");
-const pair = document.querySelector("#pair");
-const pairHost = document.querySelector("#pair-host");
-const pairStatus = document.querySelector("#pair-status");
-const conversation = document.querySelector("#conversation");
-const title = document.querySelector("#conversation-title");
-const turnContext = document.querySelector("#turn-context");
-const status = document.querySelector("#status");
-const transcript = document.querySelector("#transcript");
-const requests = document.querySelector("#requests");
-const replyStatus = document.querySelector("#reply-status");
-const latest = document.querySelector("#latest");
-const pending = new Map();
-const cards = new Map();
-const messages = new Map();
+const $ = selector => document.querySelector(selector);
+const pairing = $("#pairing");
+const pair = $("#pair");
+const pairHost = $("#pair-host");
+const pairStatus = $("#pair-status");
+const conversation = $("#conversation");
+const title = $("#conversation-title");
+const status = $("#status");
+const transcript = $("#transcript");
+const latest = $("#latest");
+
+const STORE = "klide-device";
+const messages = new Map(); // message id → { element, text }
+const cards = new Map();    // card id → card controller
+let turn = null;            // the turn being written to
+let context = "";           // "WORKSPACE · Mode"
 let cursor = 0;
 let reading = false;
-let finished = false;
-let currentStatus = "";
+let connected = true;
 let retry;
-let token = sessionStorage.getItem("klide-device");
+let token = localStorage.getItem(STORE);
 let code = new URLSearchParams(location.hash.slice(1)).get("pair");
 if (location.hash) history.replaceState(null, "", "/");
 
-function render(event) {
-  if (event.type === "permission" || event.type === "question") {
-    pending.set(event.id, event);
-    return;
-  }
-  if (event.type === "resolved") {
-    pending.delete(event.id);
-    if (cards.has(event.id)) showReplyStatus(event.via === "companion" ? "Answered from iPhone." : "Answered on the Mac.");
-    return;
-  }
-  if (event.type === "status") {
-    currentStatus = event.text;
-    if (event.mode) {
-      turnContext.textContent = [event.workspace, event.mode].filter(Boolean).join(" · ");
-      turnContext.hidden = false;
-    }
-    return;
-  }
-  if (event.type === "title") {
-    title.textContent = event.text;
-    return;
-  }
-  const user = event.type === "user";
-  let paragraph = messages.get(event.id);
-  if (!paragraph) {
-    if (!event.text) return;
-    const article = make("article");
-    article.className = user ? "message message-user" : "message";
-    article.setAttribute("aria-label", user ? "You" : "Claude Code");
-    paragraph = make("p");
-    article.append(paragraph);
-    transcript.append(article);
-    if (event.id) messages.set(event.id, paragraph);
-  }
-  if (event.type === "delta") paragraph.append(event.text);
-  else if (event.text) paragraph.textContent = event.text;
-}
+/* ── small DOM helpers ───────────────────────────────────────────────── */
 
-function make(tag, text) {
+function make(tag, className, text) {
   const element = document.createElement(tag);
+  if (className) element.className = className;
   if (text) element.textContent = text;
   return element;
 }
 
-function showReplyStatus(text) {
-  replyStatus.textContent = text;
-  replyStatus.hidden = !text;
+const SVG = "http://www.w3.org/2000/svg";
+function glyph(path, size) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("width", size);
+  svg.setAttribute("height", size);
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.6");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const line = document.createElementNS(SVG, "path");
+  line.setAttribute("d", path);
+  svg.append(line);
+  return svg;
+}
+const chevron = () => {
+  const svg = glyph("M4 6l4 4 4-4", 11);
+  svg.classList.add("chevron");
+  return svg;
+};
+const check = () => glyph("M3.5 8.5l3 3 6-7", 14);
+
+function basename(path) {
+  return typeof path === "string" ? path.split("/").filter(Boolean).pop() || path : "";
 }
 
-async function submit(card, reply, form) {
-  const controls = [...form.elements];
-  controls.forEach(control => { control.disabled = true; });
-  let settled = false;
-  showReplyStatus("Sending to your Mac…");
-  try {
-    const response = await fetch("/api/answer", {
-      method: "POST",
-      credentials: "omit",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ card_id: card.id, reply }),
-      signal: AbortSignal.timeout(8000),
-    });
-    const result = await response.json();
-    settled = response.ok || response.status === 409;
-    if (settled) {
-      pending.delete(card.id);
+function duration(ms) {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  return seconds % 60 ? `${minutes}m ${seconds % 60}s` : `${minutes}m`;
+}
+
+/* A small, safe Markdown subset: fenced code, inline code, bold, paragraphs.
+   Everything goes through textContent, never innerHTML. */
+function prose(element, text) {
+  element.replaceChildren();
+  const parts = text.split(/^```[^\n]*\n?/m);
+  parts.forEach((part, index) => {
+    if (index % 2) {
+      const pre = make("pre");
+      pre.append(make("code", "", part.replace(/\n$/, "")));
+      element.append(pre);
+      return;
     }
-    showReplyStatus(response.ok ? (reply.type === "deny" ? "Request denied." : "Answer sent.") : result.error);
-    void read();
-  } catch {
-    showReplyStatus("Delivery could not be confirmed. Refreshing the card…");
-    void read();
-  } finally {
-    if (!settled) controls.forEach(control => { control.disabled = false; });
+    for (const block of part.split(/\n{2,}/)) {
+      if (!block.trim()) continue;
+      const paragraph = make("p");
+      paragraph.style.whiteSpace = "pre-wrap";
+      for (const piece of block.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
+        if (!piece) continue;
+        if (piece.startsWith("`") && piece.endsWith("`") && piece.length > 2) {
+          paragraph.append(make("code", "", piece.slice(1, -1)));
+        } else if (piece.startsWith("**") && piece.endsWith("**") && piece.length > 4) {
+          paragraph.append(make("strong", "", piece.slice(2, -2)));
+        } else {
+          paragraph.append(piece);
+        }
+      }
+      element.append(paragraph);
+    }
+  });
+}
+
+/* ── turns ───────────────────────────────────────────────────────────── */
+
+function newTurn(started) {
+  const element = make("article", "turn");
+  const head = make("div");
+  const worked = make("details", "worked");
+  worked.hidden = true;
+  const label = make("span");
+  const summary = make("summary");
+  summary.append(label, chevron());
+  const steps = make("ul");
+  worked.append(summary, steps);
+  const body = make("div");
+  element.append(head, worked, body);
+  transcript.append(element);
+  turn = { element, head, worked, label, steps, body, started, tools: new Map(), ended: false };
+  // Nothing to unfold until the turn has run a step.
+  summary.addEventListener("click", event => { if (!steps.children.length) event.preventDefault(); });
+  if (started) showWork(turn);
+  return turn;
+}
+
+function currentTurn() {
+  return turn ?? newTurn(undefined);
+}
+
+function showWork(current) {
+  if (current.ended) return;
+  const last = [...current.tools.values()].at(-1);
+  current.worked.hidden = false;
+  current.label.textContent = last ? `Working · ${last.text}` : "Working";
+}
+
+function endTurn(current, event) {
+  current.ended = true;
+  const steps = current.tools.size;
+  const failed = event.text !== "Finished";
+  if (!steps && !failed && !current.started) return;
+  const spent = current.started && event.ts ? `Worked for ${duration(event.ts - current.started)}` : "Worked";
+  const parts = [failed ? "Ended with an error" : spent];
+  if (steps) parts.push(`${steps} ${steps === 1 ? "step" : "steps"}`);
+  current.label.textContent = parts.join(" · ");
+  current.worked.hidden = false;
+  current.worked.querySelector(".chevron").toggleAttribute("hidden", !steps);
+  for (const card of cards.values()) {
+    if (card.turn === current && !card.closed) card.close("No longer waiting", "muted");
   }
 }
 
-function button(label, type = "button", emphasis = "quiet") {
-  const control = make("button", label);
-  control.type = type;
-  control.className = `pill ${emphasis}`;
-  return control;
+/* ── cards ───────────────────────────────────────────────────────────── */
+
+function diffLines(paper, removed, added) {
+  paper.classList.add("code", "diff");
+  const LIMIT = 14;
+  let shown = 0;
+  let hidden = 0;
+  const lines = (text, sign, kind) => {
+    for (const line of String(text ?? "").split("\n")) {
+      if (shown >= LIMIT) { hidden += 1; continue; }
+      paper.append(make("div", kind, `${sign} ${line}`));
+      shown += 1;
+    }
+  };
+  if (removed !== undefined) lines(removed, "−", "remove");
+  lines(added, "+", "add");
+  if (hidden) paper.append(make("div", "more", `${hidden} more ${hidden === 1 ? "line" : "lines"}`));
 }
 
-function requestCard(card) {
-  const article = make("article");
-  article.className = "card";
-  const form = make("form");
-  if (card.type === "permission") {
-    const { command, externalPaths, ...details } = card.details ?? {};
-    article.append(make("h2", typeof command === "string" ? "Command approval" : "Approval requested"));
-    const outside = card.sandbox === "outside_requested";
-    if (outside) article.classList.add("card-outside");
-    const sandbox = make("p", outside
-      ? "Claude Code requests execution outside the sandbox. Approve on your Mac."
-      : "Sandbox status unverified. Approve on your Mac.");
-    sandbox.className = "sandbox-note";
-    article.append(sandbox);
-    if (typeof command === "string") {
-      const preview = make("pre", command);
-      preview.className = "command";
-      article.append(preview);
-    } else {
-      article.append(make("p", card.summary));
-    }
-    if (Array.isArray(externalPaths) && externalPaths.length) {
-      article.append(make("p", `Outside the workspace: ${externalPaths.join(", ")}`));
-    }
-    if (Object.keys(details).length) {
-      const disclosure = make("details");
-      disclosure.className = "action-details";
-      disclosure.append(make("summary", "Action details"), make("pre", JSON.stringify(details, null, 2)));
-      article.append(disclosure);
-    }
-    const actions = make("div");
-    actions.className = "actions";
-    const deny = button("Deny");
-    deny.addEventListener("click", () => void submit(card, { type: "deny" }, form));
-    actions.append(deny);
-    form.append(actions);
+function countLines(text) {
+  return text === undefined || text === "" ? 0 : String(text).split("\n").length;
+}
+
+function permissionCard(card, article, collapse, inner) {
+  const { command, externalPaths, file_path: file, old_string: before, new_string: after, content } = card.details ?? {};
+  const head = make("div", "card-head");
+  const paper = make("div", "paper");
+  if (typeof file === "string" && (after !== undefined || content !== undefined)) {
+    head.append(make("strong", "", basename(file)));
+    const added = after ?? content;
+    const meta = make("span");
+    const plus = countLines(added);
+    const minus = countLines(before);
+    meta.textContent = minus ? `+${plus} −${minus}` : `+${plus}`;
+    head.append(meta);
+    diffLines(paper, before, added);
+  } else if (typeof command === "string") {
+    head.append(make("strong", "", card.tool || "Command"));
+    paper.classList.add("code");
+    paper.textContent = command;
   } else {
-    form.className = "question-form";
-    article.append(make("h2", card.text));
-    const input = make("textarea");
-    input.setAttribute("aria-label", "Your answer");
-    input.placeholder = "Your answer";
-    input.rows = 2;
-    input.maxLength = 1000;
-    input.required = true;
-    if (card.options.length) {
-      const options = make("div");
-      options.className = "options";
-      const choices = card.options.map(option => {
-        const control = button(option);
-        const update = () => control.setAttribute("aria-pressed", String(input.value === option));
-        control.addEventListener("click", () => {
-          input.value = option;
-          choices.forEach(refresh => refresh());
-        });
-        options.append(control);
-        return update;
-      });
-      input.addEventListener("input", () => choices.forEach(refresh => refresh()));
-      choices.forEach(refresh => refresh());
-      form.append(options);
+    head.append(make("strong", "", card.tool || "Approval"));
+    paper.classList.add("summary");
+    paper.textContent = card.summary || "Claude Code is asking to continue.";
+  }
+  if (Array.isArray(externalPaths) && externalPaths.length) {
+    const outside = make("div", "summary", `Outside the workspace: ${externalPaths.join(", ")}`);
+    paper.append(outside);
+  }
+  article.insertBefore(paper, collapse);
+  article.insertBefore(head, paper);
+
+  const actions = make("div", "actions");
+  const outside = card.sandbox === "outside_requested";
+  const note = make("p", "note", outside ? "Wants to run outside the sandbox. Approve on your Mac." : "Approve on your Mac.");
+  if (outside) note.dataset.outside = "";
+  const deny = make("button", "pill quiet", "Deny");
+  deny.type = "button";
+  actions.append(note, deny);
+  inner.append(actions);
+  return { deny };
+}
+
+function questionCard(card, article, collapse, inner) {
+  article.insertBefore(make("p", "card-question", card.text), collapse);
+  const controls = [];
+  if (card.options?.length) {
+    const options = make("div", "paper options");
+    for (const option of card.options) {
+      const choice = make("button", "", option);
+      choice.type = "button";
+      choice.dataset.answer = option;
+      options.append(choice);
+      controls.push(choice);
     }
-    form.append(input, button("Send answer", "submit", "primary"));
+    inner.append(options);
+  }
+  const form = make("form", "reply");
+  const input = make("textarea");
+  input.rows = 1;
+  input.maxLength = 1000;
+  input.placeholder = card.options?.length ? "Or type an answer" : "Your answer";
+  input.setAttribute("aria-label", "Your answer");
+  input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height = `${input.scrollHeight}px`;
+  });
+  const send = make("button", "pill primary", "Send");
+  send.type = "submit";
+  form.append(input, send);
+  inner.append(form);
+  return { controls, form, input };
+}
+
+function addCard(card) {
+  if (cards.has(card.id)) return;
+  const owner = currentTurn();
+  const article = make("article", "card");
+  const collapse = make("div", "collapse");
+  const inner = make("div");
+  collapse.append(inner);
+  article.append(collapse);
+
+  const controller = { turn: owner, closed: false, element: article };
+  const disable = flag => article.querySelectorAll("button, textarea").forEach(control => { control.disabled = flag; });
+  controller.close = (text, tone = "done") => {
+    if (controller.closed) return;
+    controller.closed = true;
+    article.dataset.closed = "";
+    disable(true);
+    article.querySelector(".record")?.remove();
+    const record = make("p", "record");
+    record.dataset.tone = tone;
+    if (tone === "done") record.append(check());
+    record.append(text);
+    article.append(record);
+  };
+  controller.note = (text, tone) => {
+    article.querySelector(".record")?.remove();
+    if (!text) return;
+    const record = make("p", "record", text);
+    record.dataset.tone = tone;
+    article.append(record);
+  };
+
+  const send = async reply => {
+    disable(true);
+    controller.note("Sending to your Mac…", "muted");
+    try {
+      const response = await fetch("/api/answer", {
+        method: "POST",
+        credentials: "omit",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ card_id: card.id, reply }),
+        signal: AbortSignal.timeout(8000),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok) {
+        controller.close(reply.type === "deny" ? "Denied — nothing ran" : "Answered from your phone");
+      } else if (response.status === 409) {
+        controller.close("Already answered", "muted");
+      } else {
+        controller.note(result.error || "Your Mac could not take that answer.", "error");
+        disable(false);
+      }
+    } catch {
+      controller.note("Couldn't reach your Mac. Try again.", "error");
+      disable(false);
+    }
+    void read();
+  };
+
+  if (card.type === "permission") {
+    const { deny } = permissionCard(card, article, collapse, inner);
+    deny.addEventListener("click", () => void send({ type: "deny" }));
+  } else {
+    const { controls, form, input } = questionCard(card, article, collapse, inner);
+    controls.forEach(choice => choice.addEventListener("click", () => void send({ type: "answer", text: choice.dataset.answer })));
     form.addEventListener("submit", event => {
       event.preventDefault();
       const text = input.value.trim();
-      if (text) void submit(card, { type: "answer", text }, form);
+      if (text) void send({ type: "answer", text });
     });
   }
-  article.append(form);
-  return article;
+  owner.body.append(article);
+  cards.set(card.id, controller);
 }
 
-function syncCards() {
-  for (const [id, element] of cards) {
-    if (!pending.has(id)) {
-      cards.delete(id);
-      element.inert = true;
-      element.dataset.state = "settled";
-      const retire = () => element.remove();
-      const timer = setTimeout(retire, 200);
-      element.addEventListener("animationend", event => {
-        if (event.animationName !== "surface-out") return;
-        clearTimeout(timer);
-        retire();
-      });
+function resolveCard(event) {
+  const card = cards.get(event.id);
+  if (!card) return;
+  const phone = event.via === "companion";
+  if (event.allowed === true) card.close(phone ? "Approved from your phone" : "Approved on the Mac");
+  else if (event.allowed === false) card.close(phone ? "Denied — nothing ran" : "Denied on the Mac", phone ? "done" : "muted");
+  else card.close(phone ? "Answered from your phone" : "Answered on the Mac");
+}
+
+/* ── events ──────────────────────────────────────────────────────────── */
+
+function render(event) {
+  switch (event.type) {
+    case "status":
+      if (event.mode) {
+        newTurn(event.ts);
+        context = [event.workspace, event.mode].filter(Boolean).join(" · ");
+      } else if (event.ended) {
+        endTurn(currentTurn(), event);
+      }
+      return;
+    case "title":
+      title.textContent = event.text;
+      document.title = event.text;
+      return;
+    case "tool": {
+      const current = currentTurn();
+      const item = make("li", "", event.text);
+      current.steps.append(item);
+      current.tools.set(event.id, { text: event.text, item });
+      showWork(current);
+      return;
     }
-  }
-  for (const [id, card] of pending) {
-    if (!cards.has(id)) {
-      const element = requestCard(card);
-      cards.set(id, element);
-      requests.append(element);
+    case "tool-done": {
+      const tool = turn?.tools.get(event.id);
+      if (tool && event.ok === false) tool.item.dataset.failed = "";
+      return;
+    }
+    case "permission":
+    case "question":
+      addCard(event);
+      return;
+    case "resolved":
+      resolveCard(event);
+      return;
+    case "user": {
+      if (!event.text) return;
+      const current = currentTurn();
+      current.head.append(make("div", "user", event.text));
+      return;
+    }
+    case "delta":
+    case "assistant": {
+      let message = messages.get(event.id);
+      if (!message) {
+        if (!event.text) return;
+        message = { element: make("div", "prose"), text: "" };
+        currentTurn().body.append(message.element);
+        if (event.id) messages.set(event.id, message);
+      }
+      message.text = event.type === "delta" ? message.text + event.text : event.text || message.text;
+      prose(message.element, message.text);
+      return;
     }
   }
 }
+
+function showStatus() {
+  if (!connected) status.textContent = "Reconnecting to your Mac…";
+  else status.textContent = context || "Claude Code";
+}
+
+/* ── scrolling ───────────────────────────────────────────────────────── */
 
 function nearEnd() {
   const page = document.scrollingElement;
@@ -216,18 +401,20 @@ function jumpToLatest(behavior = "auto") {
 }
 
 latest.addEventListener("click", () => {
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  jumpToLatest(reduced ? "auto" : "smooth");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  jumpToLatest(still ? "auto" : "smooth");
 });
-window.addEventListener("scroll", () => {
-  if (nearEnd()) latest.hidden = true;
-}, { passive: true });
+addEventListener("scroll", () => { if (nearEnd()) latest.hidden = true; }, { passive: true });
+
+/* ── screens ─────────────────────────────────────────────────────────── */
 
 function showPairing(message, canPair) {
   pairing.hidden = false;
   conversation.hidden = true;
-  pairStatus.textContent = message;
-  pairHost.textContent = canPair ? location.hostname : "";
+  pairStatus.replaceChildren();
+  if (message) pairStatus.textContent = message;
+  else pairStatus.append("On your Mac, run ", make("code", "", "klide companion serve"), " and scan its code with the camera.");
+  pairHost.textContent = canPair ? location.hostname.split(".")[0] : "";
   pairHost.hidden = !canPair;
   pair.hidden = !canPair;
 }
@@ -237,8 +424,21 @@ function showConversation() {
   conversation.hidden = false;
 }
 
+function forget(message) {
+  localStorage.removeItem(STORE);
+  token = null;
+  transcript.replaceChildren();
+  messages.clear();
+  cards.clear();
+  turn = null;
+  cursor = 0;
+  showPairing(message, false);
+}
+
+/* ── the transcript poll ─────────────────────────────────────────────── */
+
 async function read() {
-  if (!token || reading || finished || document.hidden) return;
+  if (!token || reading || document.hidden) return;
   clearTimeout(retry);
   reading = true;
   try {
@@ -251,45 +451,42 @@ async function read() {
         signal: AbortSignal.timeout(8000),
       });
       const page = await response.json();
-      if (!response.ok) {
-        status.textContent = page.error;
-        finished = [401, 403, 410].includes(response.status);
-        if (finished) {
-          pending.clear();
-          syncCards();
-        }
-        if (response.status === 401 || response.status === 403) {
-          sessionStorage.removeItem("klide-device");
-          token = null;
-          transcript.replaceChildren();
-          showPairing(page.error, false);
-        }
+      if (response.status === 401 || response.status === 403) {
+        forget(page.error);
         return;
       }
-      const editing = document.activeElement?.matches(".question-form textarea");
+      if (!response.ok) {
+        connected = false;
+        status.textContent = page.error;
+        return;
+      }
+      connected = true;
+      const editing = document.activeElement?.matches(".card textarea");
       const follow = nearEnd() && !editing;
-      page.events.forEach(render);
+      // One malformed event must not stall the stream or replay the page.
+      for (const event of page.events) {
+        try { render(event); } catch (error) { console.error("companion event", event.type, error); }
+      }
       cursor = page.next;
       more = page.more;
-      finished = page.done;
-      status.textContent = finished && currentStatus === "Running" ? "Turn ended" : currentStatus;
-      if (finished) pending.clear();
-      if (!more || finished) syncCards();
+      showStatus();
       if (page.events.length) {
         if (follow) jumpToLatest();
         else if (!nearEnd()) latest.hidden = false;
       }
     } while (more && !document.hidden);
   } catch {
-    status.textContent = "Reconnecting to your Mac…";
+    connected = false;
+    showStatus();
   } finally {
     reading = false;
-    if (!finished) retry = setTimeout(read, 2000);
+    // A finished turn is quiet until the next one starts: poll slower.
+    if (token) retry = setTimeout(read, turn && !turn.ended ? 1500 : 4000);
   }
 }
 
 if (code) {
-  showPairing("Confirm this Mac to open its Claude Code conversation.", true);
+  showPairing("Confirm this is your Mac.", true);
   pair.addEventListener("click", async () => {
     pair.disabled = true;
     try {
@@ -305,13 +502,13 @@ if (code) {
         return;
       }
       token = result.token;
-      sessionStorage.setItem("klide-device", token);
+      localStorage.setItem(STORE, token);
       code = null;
       showConversation();
       title.focus({ preventScroll: true });
       void read();
     } catch {
-      pairStatus.textContent = "Could not connect to your Mac. Try again.";
+      pairStatus.textContent = "Couldn't reach your Mac. Try again.";
     } finally {
       pair.disabled = false;
     }
@@ -319,6 +516,8 @@ if (code) {
 } else if (token) {
   showConversation();
   void read();
+} else {
+  showPairing("", false);
 }
 
 document.addEventListener("visibilitychange", () => {

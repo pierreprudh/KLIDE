@@ -3,7 +3,7 @@
 //! for that hostname and from the Mac owner's Tailscale login.
 use crate::agent::{
     transcripts::{read_event_page, validate_run_id},
-    types::{AgentContentBlock, AgentEvent, AgentMode},
+    types::{AgentContentBlock, AgentEvent, AgentMode, ToolResult},
 };
 use crate::pty_wire::{
     CompanionReply, Request as DaemonRequest, Response as DaemonResponse,
@@ -34,7 +34,7 @@ const PORT: u16 = 8443;
 const OFFER_LIFETIME: Duration = Duration::from_secs(5 * 60);
 const DEVICE_LIFETIME: u64 = 30 * 24 * 60 * 60;
 const MAX_DEVICES: usize = 16;
-const PAGE_SIZE: usize = 32;
+const PAGE_SIZE: usize = 128;
 const MAX_ANSWER_BODY: usize = 8192;
 const PAGE: &str = include_str!("../resources/companion/index.html");
 const SCRIPT: &str = include_str!("../resources/companion/companion.js");
@@ -50,8 +50,6 @@ type HttpResponse = Response<Full<Bytes>>;
 #[derive(Clone, Deserialize, Serialize)]
 struct Device {
     id: String,
-    run: String,
-    from: u64,
     expires_at: u64,
     digest: [u8; 32],
 }
@@ -80,15 +78,15 @@ impl DeviceStore {
         crate::durable::write_atomic_private(&self.0.join("companion-devices.json"), &bytes)
     }
 
-    fn authorize(&self, token: &str, run: &str, from: u64) -> Result<bool, String> {
+    /// A device is paired with this Mac, not with one turn: it follows the
+    /// served conversation across turns until it expires or is revoked.
+    fn authorize(&self, token: &str) -> Result<bool, String> {
         let Some((id, secret)) = token.split_once('.') else {
             return Ok(false);
         };
         let presented = digest(secret);
         Ok(self.read()?.iter().any(|device| {
             device.id == id
-                && device.run == run
-                && device.from == from
                 && device.expires_at > unix_time()
                 && matches_digest(&device.digest, &presented)
         }))
@@ -104,7 +102,6 @@ struct Session {
     host: String,
     login: String,
     run: String,
-    from: u64,
     runs_dir: PathBuf,
     daemon_dir: PathBuf,
     devices: DeviceStore,
@@ -134,8 +131,6 @@ impl Session {
             }
             devices.push(Device {
                 id: id.clone(),
-                run: self.run.clone(),
-                from: self.from,
                 expires_at: unix_time() + DEVICE_LIFETIME,
                 digest: digest(&secret),
             });
@@ -195,7 +190,7 @@ impl Session {
                 let token = single_header(headers, "authorization")
                     .and_then(|value| value.strip_prefix("Bearer "))
                     .unwrap_or_default();
-                match self.devices.authorize(token, &self.run, self.from) {
+                match self.devices.authorize(token) {
                     Ok(true) => self.read_page(uri.query()),
                     Ok(false) => error(
                         StatusCode::UNAUTHORIZED,
@@ -255,7 +250,7 @@ impl Session {
         else {
             return unavailable();
         };
-        match self.devices.authorize(token, &self.run, self.from) {
+        match self.devices.authorize(token) {
             Ok(true) => {}
             Ok(false) => {
                 return error(
@@ -270,9 +265,12 @@ impl Session {
         if matches!(&answer.reply, CompanionReply::Approve {}) {
             return error(StatusCode::FORBIDDEN, COMPANION_APPROVAL_REQUIRES_MAC);
         }
+        let Ok(from_seq) = self.current_turn() else {
+            return unavailable();
+        };
         let request = DaemonRequest::CompanionAnswer {
             run_id: self.run.clone(),
-            from_seq: self.from,
+            from_seq,
             card_id: answer.card_id,
             reply: answer.reply,
         };
@@ -308,58 +306,49 @@ impl Session {
         }
     }
 
+    /// Where the conversation's latest turn starts: the daemon answers a card
+    /// only for the turn it is running.
+    fn current_turn(&self) -> Result<u64, String> {
+        let events = crate::agent::transcripts::read_events(&self.runs_dir, &self.run)?;
+        let start = events
+            .iter()
+            .rposition(|event| matches!(event, AgentEvent::RunStarted { .. }))
+            .ok_or("The conversation has not started")?;
+        u64::try_from(start).map_err(|error| error.to_string())
+    }
+
+    /// One page of the whole conversation, every turn, from `from`.
     fn turn_page(&self, from: u64) -> Result<Value, String> {
         let events = crate::agent::transcripts::read_events(&self.runs_dir, &self.run)?;
-        let start = usize::try_from(self.from).map_err(|error| error.to_string())?;
-        let turn = events.get(start..).ok_or("The transcript changed")?;
-        if !matches!(turn.first(), Some(AgentEvent::RunStarted { provider, .. }) if provider == "claude-code")
-        {
-            return Err("The selected turn is unavailable".into());
-        }
-        let (mut length, mut done) = (0, false);
-        for event in turn {
-            if length > 0 && matches!(event, AgentEvent::RunStarted { .. }) {
-                done = true;
-                break;
-            }
-            length += 1;
-            if matches!(
-                event,
-                AgentEvent::RunResult { .. } | AgentEvent::RunError { .. }
-            ) {
-                done = true;
-                break;
-            }
-        }
+        let length = events.len();
         let from = usize::try_from(from).map_err(|error| error.to_string())?;
         if from > length {
-            return Err("Position is outside the selected turn".into());
+            return Err("Position is outside the conversation".into());
         }
         let next = length.min(from + PAGE_SIZE);
         let visible: Vec<_> = events
             .into_iter()
-            .skip(start + from)
+            .skip(from)
             .take(next - from)
             .filter_map(public_event)
             .collect();
-        Ok(
-            json!({"events": visible, "next": next, "more": next < length, "done": done && next == length}),
-        )
+        Ok(json!({"events": visible, "next": next, "more": next < length}))
     }
 }
 
 fn public_event(event: AgentEvent) -> Option<Value> {
     match event {
-        AgentEvent::RunStarted { cwd, mode, .. } => {
+        AgentEvent::RunStarted { cwd, mode, ts, .. } => {
             let mode = match mode {
                 AgentMode::Chat => "Chat",
                 AgentMode::Plan => "Plan",
                 AgentMode::Goal => "Work",
             };
             let workspace = cwd.as_deref().and_then(|path| Path::new(path).file_name());
-            Some(
-                json!({"type":"status", "text":"Running", "mode":mode, "workspace":workspace.and_then(|name| name.to_str())}),
-            )
+            Some(json!({
+                "type":"status", "text":"Running", "mode":mode, "ts":ts,
+                "workspace":workspace.and_then(|name| name.to_str()),
+            }))
         }
         AgentEvent::ConversationTitled { title, .. } if !title.trim().is_empty() => {
             Some(json!({"type":"title", "text":title}))
@@ -416,17 +405,47 @@ fn public_event(event: AgentEvent) -> Option<Value> {
             decision,
             ..
         } if request_id.starts_with("delegate-permission-") => {
-            Some(json!({"type":"resolved","id":request_id,"via":decision.get("via")}))
+            let allowed = decision.get("behavior").and_then(Value::as_str) == Some("allow");
+            Some(json!({"type":"resolved","id":request_id,"via":decision.get("via"),"allowed":allowed}))
         }
         AgentEvent::UserQuestionResolved {
             request_id, via, ..
         } if request_id.starts_with("delegate-question-") => {
             Some(json!({"type":"resolved","id":request_id,"via":via}))
         }
-        AgentEvent::RunResult { .. } => Some(json!({"type": "status", "text": "Finished"})),
-        AgentEvent::RunError { .. } => {
-            Some(json!({"type": "status", "text": "Ended with an error"}))
+        AgentEvent::ToolCallStarted {
+            tool_call_id,
+            name,
+            summary,
+            ..
         }
+        | AgentEvent::ObservedToolCall {
+            tool_call_id,
+            name,
+            summary,
+            parent_tool_call_id: None,
+            ..
+        } => Some(json!({
+            "type":"tool", "id":tool_call_id,
+            "text": if summary.trim().is_empty() { name } else { summary },
+        })),
+        AgentEvent::ToolCallFinished {
+            tool_call_id,
+            result: ToolResult { ok, .. },
+            ..
+        }
+        | AgentEvent::ObservedToolResult {
+            tool_call_id,
+            ok,
+            parent_tool_call_id: None,
+            ..
+        } => Some(json!({"type":"tool-done", "id":tool_call_id, "ok":ok})),
+        AgentEvent::RunResult { ts, .. } => {
+            Some(json!({"type": "status", "text": "Finished", "ts":ts, "ended":true}))
+        }
+        AgentEvent::RunError { ts, .. } => Some(
+            json!({"type": "status", "text": "Ended with an error", "ts":ts, "ended":true}),
+        ),
         _ => None,
     }
 }
@@ -762,7 +781,6 @@ async fn wait_for_serve(cli: &str, host: &str, target: &str) -> Result<(), Strin
 async fn serve(
     data: &Path,
     run: &str,
-    from: u64,
     runs_dir: PathBuf,
     daemon_dir: PathBuf,
 ) -> Result<(), String> {
@@ -792,7 +810,6 @@ async fn serve(
         host: host.clone(),
         login,
         run: run.to_owned(),
-        from,
         runs_dir,
         daemon_dir,
         devices: DeviceStore(state_dir.clone()),
@@ -853,7 +870,7 @@ fn run_cli(args: &[String]) -> Result<(), String> {
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(serve(&data, run, from, runs_dir, daemon_dir))
+                .block_on(serve(&data, run, runs_dir, daemon_dir))
         }
         ["devices"] => {
             for device in store
@@ -909,7 +926,6 @@ mod tests {
                 host: "mac.example.ts.net:8443".into(),
                 login: "owner@example.test".into(),
                 run: "conversation".into(),
-                from: 0,
                 runs_dir: root.clone(),
                 daemon_dir: root.clone(),
                 devices: DeviceStore(root.clone()),
@@ -1000,7 +1016,8 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let body = response.into_body().collect().await.unwrap().to_bytes();
         assert!(String::from_utf8_lossy(&body).contains("Running"));
-        assert!(!session.devices.authorize(token, &session.run, 1).unwrap());
+        assert!(session.devices.authorize(token).unwrap());
+        assert!(!session.devices.authorize("unknown.secret").unwrap());
 
         session
             .devices
@@ -1035,7 +1052,6 @@ mod tests {
             host: fixture.session.host.clone(),
             login: fixture.session.login.clone(),
             run: fixture.session.run.clone(),
-            from: 0,
             runs_dir: fixture.root.clone(),
             daemon_dir: fixture.root.clone(),
             devices: fixture.session.devices.clone(),
@@ -1181,7 +1197,7 @@ mod tests {
     }
 
     #[test]
-    fn transcript_cursor_cannot_cross_the_paired_turn_boundary() {
+    fn replay_follows_every_turn_and_hides_reasoning() {
         let fixture = Fixture::new();
         let session = &fixture.session;
         let events = [
@@ -1193,6 +1209,26 @@ mod tests {
                 thinking: Some("private reasoning".into()),
                 ts: 2,
             },
+            AgentEvent::ObservedToolCall {
+                run_id: session.run.clone(),
+                tool_call_id: "tool".into(),
+                provider: "claude-code".into(),
+                name: "Bash".into(),
+                input: json!({"command":"cargo test"}),
+                summary: "cargo test".into(),
+                parent_tool_call_id: None,
+                ts: 2,
+            },
+            AgentEvent::ObservedToolCall {
+                run_id: session.run.clone(),
+                tool_call_id: "nested".into(),
+                provider: "claude-code".into(),
+                name: "Read".into(),
+                input: json!({}),
+                summary: "sub-agent step".into(),
+                parent_tool_call_id: Some("tool".into()),
+                ts: 2,
+            },
             AgentEvent::RunResult {
                 run_id: session.run.clone(),
                 result: json!({}),
@@ -1202,7 +1238,7 @@ mod tests {
             AgentEvent::UserMessage {
                 run_id: session.run.clone(),
                 message_id: "next".into(),
-                text: "private next turn".into(),
+                text: "Next turn".into(),
                 attachments: Vec::new(),
                 ts: 4,
             },
@@ -1211,12 +1247,15 @@ mod tests {
             append_event(&fixture.root, &session.run, index as u64, event).unwrap();
         }
         let page = session.turn_page(0).unwrap();
-        assert_eq!(page["done"], true);
-        assert_eq!(page["next"], 3);
-        assert!(page.to_string().contains("Visible"));
-        assert!(!page.to_string().contains("private"));
-        assert_eq!(session.turn_page(3).unwrap()["events"], json!([]));
-        assert!(session.turn_page(4).is_err());
+        assert_eq!(page["next"], 7);
+        assert_eq!(page["more"], false);
+        let text = page.to_string();
+        assert!(text.contains("Visible") && text.contains("Next turn"));
+        assert!(text.contains("cargo test"));
+        assert!(!text.contains("private") && !text.contains("sub-agent step"));
+        assert_eq!(session.current_turn().unwrap(), 5);
+        assert_eq!(session.turn_page(7).unwrap()["events"], json!([]));
+        assert!(session.turn_page(8).is_err());
     }
 
     #[test]

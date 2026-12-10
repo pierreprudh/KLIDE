@@ -50,7 +50,7 @@ share-sheet intake and notifications follow this milestone.
 ## Try pairing from the companion branch
 
 The Mac-side preview pairs Safari with one explicitly selected, live Claude
-Code turn. Put the Mac and iPhone on Tailscale under the same account. The
+Code conversation. Put the Mac and iPhone on Tailscale under the same account. The
 tailnet needs MagicDNS, HTTPS certificates, and Tailscale Serve enabled. Start a Claude Code
 turn in Klide, then run these from the companion build's terminal:
 
@@ -62,8 +62,9 @@ klide companion serve <run-id>
 Scan the terminal QR with the iPhone camera and tap **Pair this device** in
 Safari. The code works once and expires in five minutes. Leave
 `companion serve` running while you use the phone. The desktop window can
-close. Safari catches up from its last received event when it reconnects, and
-the preview stops at the selected turn's end. For Claude Code turns in Plan or
+close. Safari catches up from its last received event when it reconnects and
+follows the conversation across turns: each turn shows its steps as one
+"Worked for …" line, and a card stays in place as the record of its answer. For Claude Code turns in Plan or
 Work that raise a card, Safari shows the question or the action and its sandbox
 status. You can answer a question or deny an action from Safari. Approve on
 the Mac when the sandbox cannot be verified or the action requests execution
@@ -74,8 +75,9 @@ wins across both devices.
 Tailscale Serve handles HTTPS on port 8443 for the foreground session, and
 Klide listens on loopback. Ctrl-C ends the Serve session. Run
 `klide companion devices` or `klide companion revoke <device-id>` on the Mac
-to manage pairing. The Safari tab stores its credential for that origin and
-the Mac stores its digest. The native iPhone client is a separate milestone.
+to manage pairing. A paired device belongs to the Mac, not to one turn: it
+lasts 30 days unless revoked. Safari keeps its credential in local storage for
+that origin and the Mac stores only its digest. The native iPhone client is a separate milestone.
 
 ## Slices
 
