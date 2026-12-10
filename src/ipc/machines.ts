@@ -1,7 +1,7 @@
 // Remote machines wire — `machines_list` / `machine_check` (src-tauri/src/machines.rs).
 // A Remote machine is an SSH host from ~/.klide/machines.json; a Claude Code
 // conversation placed on it streams from its durable Run host.
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { providerEndpointVars, providerGroup, providerRow } from "../agent/providerCatalog";
 import { DELEGATE_IDS, type DelegateId } from "../delegates";
 
@@ -55,6 +55,8 @@ export type MachineStatus = {
   ready: boolean;
   /** One line for the picker: what it offers, or why it can't start. */
   caption: string;
+  /** Only the project's checkout is missing, which a move can create. */
+  projectOnly?: boolean;
   facts: MachineFact[];
   checkout: string | null;
   setup: {
@@ -127,6 +129,18 @@ export function bringConversationBack(runId: string, workspaceRoot: string): Pro
  *  between turns (`remote_machine::agent_move_conversation`). */
 export function moveConversationToMachine(runId: string, machineId: string, workspaceRoot: string): Promise<void> {
   return invoke("agent_move_conversation", { runId, machineId, workspaceRoot });
+}
+
+/** A step of putting this project on a machine (`machine_project.rs`). */
+export type ProjectStage = "folder" | "copy" | "checkout";
+
+/** Put this Mac's project on a machine that doesn't have it yet: an empty
+ *  repository there, this Mac's history pushed over SSH, its branch checked
+ *  out (`machine_project::machine_prepare_project`). */
+export function prepareMachineProject(machineId: string, workspaceRoot: string, onStage: (stage: ProjectStage) => void): Promise<void> {
+  const channel = new Channel<ProjectStage>();
+  channel.onmessage = onStage;
+  return invoke("machine_prepare_project", { machineId, workspaceRoot, onStage: channel });
 }
 
 /** One SSH round trip — ask when a picker opens, not on every render. */
