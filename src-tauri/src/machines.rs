@@ -821,7 +821,9 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
         }
     }
     status.ready = problems.is_empty();
-    status.project_only = problems == ["no checkout of this project"];
+    // Setup speaks POSIX shell, like a move (which refuses Windows hosts).
+    let windows = status.target.is_some_and(|t| t.os == crate::remote_platform::HostOs::Windows);
+    status.project_only = !windows && problems == ["no checkout of this project"];
     status.caption = if status.ready {
         "Keeps going when this Mac sleeps".into()
     } else {

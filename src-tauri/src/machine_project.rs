@@ -73,6 +73,11 @@ pub(crate) fn prepare(conn: &dyn MachineConnection, machine: &Machine, workspace
         .filter(|out| out.status.success())
         .ok_or("This project has no commit yet. Commit once, then move it")?;
 
+    // The scripts below are POSIX shell; a move refuses Windows hosts anyway.
+    if conn.target(&machine.ssh_host)?.os == crate::remote_platform::HostOs::Windows {
+        return Err("Moving a conversation to a Windows machine isn't supported yet".into());
+    }
+
     stage(STAGE_FOLDER);
     conn.run(&machine.ssh_host, &init_script(&checkout))
         .map_err(|e| format!("Could not create {checkout} on {label}: {e}"))?;
@@ -165,7 +170,8 @@ mod tests {
         assert_eq!(*stages.lock().unwrap(), [STAGE_FOLDER, STAGE_COPY, STAGE_CHECKOUT]);
         assert_eq!(git(&machine_repo, &["rev-parse", SEED_REF]), git(&mac, &["rev-parse", "HEAD"]));
         let calls = fake.calls();
-        assert!(calls[0].starts_with("run box ") && calls[0].contains("git init -q \"$HOME\"/'code/mac'"), "{calls:?}");
+        assert_eq!(calls[0], "target box");
+        assert!(calls[1].starts_with("run box ") && calls[1].contains("git init -q \"$HOME\"/'code/mac'"), "{calls:?}");
         assert!(calls.last().unwrap().contains("checkout -q -B 'work' refs/klide/seed"), "{calls:?}");
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -195,6 +201,21 @@ mod tests {
         assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("not a git checkout"));
         assert!(!home.join("code/notes/.git").exists());
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_windows_machine_is_refused_before_any_shell_runs() {
+        let base = std::env::temp_dir().join(format!("klide-prepare-win-{}", crate::agent::transcripts::run_id()));
+        std::fs::create_dir_all(&base).unwrap();
+        git(&base, &["init", "-q"]);
+        git(&base, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one"]);
+        let mut fake = Fake::new(|_| Err("no requests".into()));
+        fake.target = Ok(crate::remote_platform::HostTarget { os: crate::remote_platform::HostOs::Windows, arch: crate::remote_platform::HostArch::X86_64 });
+        let error = prepare(&fake, &box_machine(), base.to_str().unwrap(), &|_| {}).unwrap_err();
+        assert!(error.contains("Windows"), "{error}");
+        assert_eq!(fake.calls(), ["target box"]);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

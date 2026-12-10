@@ -25,8 +25,8 @@ export function moveBlockedReason(status: MachineStatus | null, failed: string |
   return remoteRunBlocked(status.setup, provider, model)?.why ?? null;
 }
 
-/** What a move is doing right now, for the status row; null when idle. One
- *  move runs at a time, so one module-level line is enough. */
+/** What a move is doing right now; null when idle. One move runs at a time,
+ *  and only the moving conversation's row shows it. */
 let moveStage: string | null = null;
 const stageListeners = new Set<() => void>();
 function setMoveStage(next: string | null) {
@@ -117,7 +117,8 @@ export function MoveToMachine({
   }
 
   const target = machines.find((m) => m.id === pending);
-  const display = stage ?? (moving && target ? `Moving to ${machineLabel(target)}…`
+  // The step belongs to the conversation that is moving, not every panel.
+  const display = (moving ? stage : null) ?? (moving && target ? `Moving to ${machineLabel(target)}…`
     : target ? `Moves to ${machineLabel(target)} after this turn`
     : "This Mac");
   return (
@@ -193,13 +194,15 @@ export async function runConversationMove(id: string, machineId: string, workspa
   }).catch(() => machineId);
   try {
     // A machine that only lacks this project gets it first, step by step.
-    if (lastKnownStatus(machineStatusCheck(machineId, workspaceRoot))?.projectOnly) {
+    // Asked fresh: a pick queued behind a turn can be minutes old.
+    const fresh = await recheckMachineStatus(machineId, workspaceRoot);
+    if (lastKnownStatus(fresh)?.projectOnly) {
       try {
         await prepareMachineProject(machineId, workspaceRoot, (stage) => setMoveStage(projectStageText(stage, label)));
       } finally {
         setMoveStage(null);
       }
-      void recheckMachineStatus(machineId, workspaceRoot);
+      refreshMachineStatus(machineId, workspaceRoot, { force: true });
     }
     // Rust waits out a turn that is just settling before it refuses.
     await moveConversationToMachine(id, machineId, workspaceRoot);
