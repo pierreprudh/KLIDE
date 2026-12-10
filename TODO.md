@@ -18,6 +18,14 @@ Live round trip passed 2026-12-02/03 on klide-vps with Vibe: move with
 history, live tool rows (#678), a 4½-minute turn that tested and committed,
 bring back to this Mac (#679, #681). Plan: `docs/MACHINE_SWAP.md`.
 
+- [x] **Fresh server in a few clicks** (#809, #811, 2026-12-10): Direct SSH
+  as root → **Prepare this server** makes a sudo-less `klide` account, key-only
+  SSH, a firewall, the AppArmor key wall, the git author and security updates,
+  then **Keep it private** joins Tailscale and closes public SSH once the
+  tailnet connection is verified. Passed end to end on a fresh Ubuntu 24.04
+  ARM VM.
+- [x] Conversations started on a machine begin from the fetched upstream, not
+  the checkout's stale HEAD (#813).
 - [ ] **GitHub access for the VPS that can open PRs but never merge.** Pierre
   wants an overnight run to push branches and open PRs by itself. Decided
   2026-12-03: as **klide-bot** (the App), the way hosted agents do it, not a
@@ -53,7 +61,9 @@ bring back to this Mac (#679, #681). Plan: `docs/MACHINE_SWAP.md`.
   `KLIDE_MERGE_TOKEN` secret, then one real night — stub filled, a merge, a fix
   that re-reviews.
 - [ ] Machine setup checks git's author identity on the host. klide-vps had
-  none, so Vibe set a repo-local "Mistral Vibe" to commit.
+  none, so Vibe set a repo-local "Mistral Vibe" to commit. Prepared servers
+  get this Mac's author (#809); klide-vps set by hand 2026-12-10; still
+  unchecked for machines added as a regular account.
 - [ ] Publish each host platform as soon as its own checks pass
   (`linux-host.yml`). Today `publish` waits for all four: the Linux helper was
   ready 18 min after the #678 merge but published only after macOS Intel ran
