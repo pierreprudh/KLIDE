@@ -300,10 +300,11 @@ pub(super) fn answer_from_companion(
         return Err("The run has stopped.".into());
     }
     let (pending, text) = match reply {
-        CompanionReply::Approve {} => (
-            &handle.pending_permission,
-            serde_json::json!({"behavior":"allow","scope":"once","via":"companion"}).to_string(),
-        ),
+        // A delegate permission prompt contains tool input, not a trusted
+        // attestation of the sandbox that will execute it.
+        CompanionReply::Approve {} => {
+            return Err(crate::pty_wire::COMPANION_APPROVAL_REQUIRES_MAC.into());
+        }
         CompanionReply::Deny {} => (
             &handle.pending_permission,
             serde_json::json!({"behavior":"deny","scope":"once","via":"companion"}).to_string(),

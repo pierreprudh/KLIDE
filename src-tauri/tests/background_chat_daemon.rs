@@ -394,20 +394,28 @@ fn companion_answers_only_the_current_card_and_bound_turn() {
             "card_id":id, "reply":reply
         }))
     };
-    assert_eq!(answer(1, first_id, json!({"type":"approve"}))["type"], "err");
+    assert_eq!(first["event"]["request"]["input"]["delegateSandbox"], "unverified");
+    assert_eq!(answer(1, first_id, json!({"type":"deny"}))["type"], "err");
     assert_eq!(answer(0, first_id, json!({"type":"answer","text":"wrong card kind"}))["type"], "err");
-    assert_eq!(answer(0, first_id, json!({"type":"approve"}))["answered"], true);
+    let remote_approval = answer(0, first_id, json!({"type":"approve"}));
+    assert_eq!(remote_approval["type"], "err");
+    assert!(remote_approval["message"].as_str().unwrap().contains("Review it on the Mac"));
+    assert_eq!(daemon.request(json!({"type":"chat_control","run_id":"conversation","control":{
+        "type":"permission","request_id":first_id,"decision":{"behavior":"allow","scope":"once"}
+    }}))["answered"], true, "the phone refusal leaves the card active for the Mac");
     let allowed = approved.join().unwrap();
     let decision: Value = serde_json::from_str(allowed["value"]["text"].as_str().unwrap()).unwrap();
     assert_eq!(decision["behavior"], "allow");
 
     let denied = request_permission(&daemon, json!({"op":"permission", "toolName":"Bash",
-        "input":{"command":"printf background-denied"}, "toolUseId":"different-command"}));
+        "input":{"command":"printf background-denied","dangerouslyDisableSandbox":true}, "toolUseId":"different-command"}));
     daemon.wait(|| events(&daemon).iter().filter(|row| row["event"]["type"] == "permission_requested").count() == 2);
     let second = events(&daemon).into_iter().rfind(|row| row["event"]["type"] == "permission_requested").unwrap();
     let second_id = second["event"]["request"]["id"].as_str().unwrap();
     assert_ne!(first_id, second_id);
-    assert_eq!(answer(0, first_id, json!({"type":"approve"}))["type"], "err");
+    assert_eq!(second["event"]["request"]["input"]["delegateSandbox"], "outside_requested");
+    assert_eq!(answer(0, second_id, json!({"type":"approve"}))["type"], "err");
+    assert_eq!(answer(0, first_id, json!({"type":"deny"}))["type"], "err");
     assert_eq!(daemon.request(json!({"type":"chat_control","run_id":"conversation","control":{
         "type":"permission","request_id":first_id,"decision":{"behavior":"allow"}
     }}))["type"], "err");
@@ -415,8 +423,10 @@ fn companion_answers_only_the_current_card_and_bound_turn() {
     let denied = denied.join().unwrap();
     let decision: Value = serde_json::from_str(denied["value"]["text"].as_str().unwrap()).unwrap();
     assert_eq!(decision["behavior"], "deny");
-    assert!(events(&daemon).iter().filter(|row| row["event"]["type"] == "permission_resolved")
-        .all(|row| row["event"]["decision"]["via"] == "companion" && row["event"]["decision"]["scope"] == "once"));
+    assert!(events(&daemon).iter().any(|row| row["event"]["type"] == "permission_resolved"
+        && row["event"]["requestId"] == second_id
+        && row["event"]["decision"]["via"] == "companion"
+        && row["event"]["decision"]["scope"] == "once"));
 
     let question = request_permission(&daemon, json!({"op":"permission", "toolName":"AskUserQuestion",
         "input":{"questions":[

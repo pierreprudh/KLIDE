@@ -223,6 +223,9 @@ pub enum CompanionReply {
     Answer { text: String },
 }
 
+pub(crate) const COMPANION_APPROVAL_REQUIRES_MAC: &str =
+    "Klide cannot verify sandboxed execution for this action. Review it on the Mac to approve.";
+
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {

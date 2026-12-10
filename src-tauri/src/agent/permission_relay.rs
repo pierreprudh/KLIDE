@@ -20,7 +20,7 @@
 //! finally builds one.
 //!
 //! What is deliberately *not* here: the Harness does not run the command — the
-//! CLI does, under its own sandbox, once told yes. Klide answers the question;
+//! CLI does, under its own settings, once told yes. Klide answers the question;
 //! it does not take over the loop.
 //!
 //! The run loop cannot be asked from outside — its event writer (sequence,
@@ -370,7 +370,12 @@ fn card(run_id: &str, request_id: &str, workspace_root: &str, ask: &DelegatePerm
         .filter(|option| command.is_some() || option.option_id != "allow_project")
         .collect();
     let outside = outside_paths(workspace_root, ask, command);
-    let input = match command {
+    // A missing or false flag cannot establish that the sandbox is enabled,
+    // available, or applied to this command. A true flag states the request,
+    // since Claude Code's strict mode can ignore it.
+    let outside_requested = ask.tool_name == "Bash"
+        && ask.input.get("dangerouslyDisableSandbox").and_then(Value::as_bool) == Some(true);
+    let mut input = match command {
         Some(cmd) => json!({
             "command": cmd,
             "cwd": workspace_root,
@@ -383,6 +388,7 @@ fn card(run_id: &str, request_id: &str, workspace_root: &str, ask: &DelegatePerm
             "externalPaths": outside,
         }),
     };
+    input["delegateSandbox"] = json!(if outside_requested { "outside_requested" } else { "unverified" });
     // Said first, so a narrow card that truncates the line still shows it: a
     // worker approved to edit a path outside its worktree changes a file no
     // branch, Merge or Discard will ever hold (dogfood: an Edit of another
@@ -395,6 +401,11 @@ fn card(run_id: &str, request_id: &str, workspace_root: &str, ask: &DelegatePerm
             outside.join(", ")
         )
     };
+    let sandbox_note = if outside_requested {
+        "Claude Code requests execution outside the sandbox. "
+    } else {
+        "Klide cannot verify the sandbox for this action. "
+    };
     PermissionRequest {
         id: request_id.to_string(),
         run_id: run_id.to_string(),
@@ -402,7 +413,7 @@ fn card(run_id: &str, request_id: &str, workspace_root: &str, ask: &DelegatePerm
         tool_name: ask.tool_name.clone(),
         input,
         summary: format!("The agent asks to run {subject}"),
-        reason: outside_note + "The CLI asked before acting. A headless turn has no terminal of its own, so the question comes here; the CLI runs it under its own sandbox once told yes. Approving for this project also lets later turns run it without asking.",
+        reason: outside_note + sandbox_note + "The CLI asked before acting. It runs the action under its own settings if approved. Approving for this project also lets later turns run it without asking.",
         options,
     }
 }
@@ -423,6 +434,23 @@ mod tests {
     }
 
     #[test]
+    fn sandbox_status_does_not_infer_safety_from_the_tool_input() {
+        let mut request = ask("printf fixture");
+        for flag in [Value::Null, json!(false), json!("true"), json!(true)] {
+            request.input["dangerouslyDisableSandbox"] = flag.clone();
+            request.input["sandboxStatus"] = json!("verified");
+            let card = card("run-1", "card-1", "/ws", &request, Some("printf fixture"));
+            if flag == json!(true) {
+                assert_eq!(card.input["delegateSandbox"], "outside_requested");
+                assert!(card.reason.contains("requests execution outside the sandbox"));
+            } else {
+                assert_eq!(card.input["delegateSandbox"], "unverified");
+                assert!(card.reason.contains("cannot verify the sandbox"));
+            }
+        }
+    }
+
+    #[test]
     fn a_path_outside_the_runs_folder_is_named_on_the_card() {
         let edit = |path: &str| DelegatePermissionAsk {
             tool_name: "Edit".into(),
@@ -435,7 +463,7 @@ mod tests {
         assert!(outside.reason.starts_with("Outside its working folder (/Users/p/other/test.sh)"), "{}", outside.reason);
         let inside = card("r", "q", wt, &edit(&format!("{wt}/test.sh")), None);
         assert_eq!(inside.input["externalPaths"], json!([]));
-        assert!(inside.reason.starts_with("The CLI asked before acting."));
+        assert!(inside.reason.starts_with("Klide cannot verify the sandbox for this action."));
     }
 
     fn port(runs_dir: &std::path::Path) -> (OutOfBandPort, mpsc::Receiver<AgentEvent>) {

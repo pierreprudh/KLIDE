@@ -5,7 +5,10 @@ use crate::agent::{
     transcripts::{read_event_page, validate_run_id},
     types::{AgentContentBlock, AgentEvent},
 };
-use crate::pty_wire::{CompanionReply, Request as DaemonRequest, Response as DaemonResponse};
+use crate::pty_wire::{
+    CompanionReply, Request as DaemonRequest, Response as DaemonResponse,
+    COMPANION_APPROVAL_REQUIRES_MAC,
+};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{
@@ -251,6 +254,11 @@ impl Session {
             }
             Err(_) => return unavailable(),
         }
+        // Enforce the policy here too, before forwarding to a daemon that
+        // might have been started by an older build.
+        if matches!(&answer.reply, CompanionReply::Approve {}) {
+            return error(StatusCode::FORBIDDEN, COMPANION_APPROVAL_REQUIRES_MAC);
+        }
         let request = DaemonRequest::CompanionAnswer {
             run_id: self.run.clone(),
             from_seq: self.from,
@@ -354,10 +362,22 @@ fn public_event(event: AgentEvent) -> Option<Value> {
             request,
             auto_answered: false,
             ..
-        } if request.id.starts_with("delegate-permission-") => Some(json!({
-            "type":"permission", "id":request.id, "tool":request.tool_name,
-            "summary":request.summary, "details":request.input,
-        })),
+        } if request.id.starts_with("delegate-permission-") => {
+            let mut details = request.input;
+            let sandbox_status = details
+                .as_object_mut()
+                .and_then(|input| input.remove("delegateSandbox"));
+            let sandbox =
+                if sandbox_status.as_ref().and_then(Value::as_str) == Some("outside_requested") {
+                    "outside_requested"
+                } else {
+                    "unverified"
+                };
+            Some(json!({
+                "type":"permission", "id":request.id, "tool":request.tool_name,
+                "summary":request.summary, "details":details, "sandbox":sandbox,
+            }))
+        }
         AgentEvent::UserQuestionRequested {
             request_id,
             question,
@@ -1044,6 +1064,19 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(cross_origin.status(), StatusCode::FORBIDDEN);
+        let mac_only = client
+            .post(&answer_url)
+            .headers(fixture.headers())
+            .bearer_auth(paired["token"].as_str().unwrap())
+            .json(&approval)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(mac_only.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            mac_only.json::<Value>().await.unwrap()["error"],
+            COMPANION_APPROVAL_REQUIRES_MAC
+        );
         let oversized = client
             .post(&answer_url)
             .headers(fixture.headers())
@@ -1065,6 +1098,30 @@ mod tests {
             .unwrap();
         assert_eq!(standing_approval.status(), StatusCode::BAD_REQUEST);
         server.abort();
+    }
+
+    #[test]
+    fn permission_replay_displays_only_supported_sandbox_status() {
+        for (metadata, expected) in [
+            (json!("outside_requested"), "outside_requested"),
+            (json!("verified"), "unverified"),
+            (Value::Null, "unverified"),
+        ] {
+            let event: AgentEvent = serde_json::from_value(json!({
+                "type":"permission_requested", "runId":"conversation", "ts":1,
+                "request":{
+                    "id":"delegate-permission-example", "runId":"conversation",
+                    "toolCallId":"tool-example", "toolName":"Bash", "summary":"Run command",
+                    "reason":"Permission requested", "options":[], "input":{
+                        "command":"printf fixture", "delegateSandbox":metadata
+                    }
+                }
+            }))
+            .unwrap();
+            let visible = public_event(event).unwrap();
+            assert_eq!(visible["sandbox"], expected);
+            assert_eq!(visible["details"], json!({"command":"printf fixture"}));
+        }
     }
 
     #[test]

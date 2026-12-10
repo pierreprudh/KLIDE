@@ -98,12 +98,14 @@ function requestCard(card) {
   actions.className = "actions";
   if (card.type === "permission") {
     article.append(make("h2", "Approval requested"), make("p", card.summary));
+    const sandbox = card.sandbox === "outside_requested"
+      ? "Claude Code requests execution outside the sandbox."
+      : "Sandbox status unverified.";
+    article.append(make("p", `${sandbox} Approve on your Mac.`));
     article.append(make("pre", JSON.stringify(card.details, null, 2)));
-    for (const [label, type] of [["Approve once", "approve"], ["Deny", "deny"]]) {
-      const control = button(label);
-      control.addEventListener("click", () => void submit(card, { type }, form));
-      actions.append(control);
-    }
+    const deny = button("Deny");
+    deny.addEventListener("click", () => void submit(card, { type: "deny" }, form));
+    actions.append(deny);
     form.append(actions);
   } else {
     article.append(make("h2", "Claude Code has a question"), make("p", card.text));

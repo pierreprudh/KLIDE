@@ -38,8 +38,9 @@ The app is one observer of that host. The phone becomes a second one.
 
 Start with one iPhone paired to one Mac over Tailscale and an existing
 daemon-hosted Claude Code conversation. Pair, open the transcript, reconnect
-from the last received event, and answer a pending question or approve or deny
-a requested action. The existing background host is enough for this first build.
+from the last received event, and answer a pending question or deny an action.
+Phone approvals require verified sandboxed execution. The existing background
+host is enough for this first build.
 
 The acceptance run starts on the Mac. Quit Klide, disconnect and reopen the
 phone app, resolve the same pending card once, then reopen Klide and confirm
@@ -63,9 +64,12 @@ Safari. The code works once and expires in five minutes. Leave
 `companion serve` running while you use the phone. The desktop window can
 close. Safari catches up from its last received event when it reconnects, and
 the preview stops at the selected turn's end. For Claude Code turns in Plan or
-Work that raise a card, Safari shows the question or the exact action being
-requested. Choose an answer or type your own, or tap **Approve once** or
-**Deny**. The first reply to that card wins across the Mac and iPhone.
+Work that raise a card, Safari shows the question or the action and its sandbox
+status. You can answer a question or deny an action from Safari. Approve on
+the Mac when the sandbox cannot be verified or the action requests execution
+outside it. Claude Code's current permission callback supplies no trusted
+sandbox status, so its approvals require the Mac. The first reply to a card
+wins across both devices.
 
 Tailscale Serve handles HTTPS on port 8443 for the foreground session, and
 Klide listens on loopback. Ctrl-C ends the Serve session. Run
