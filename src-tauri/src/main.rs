@@ -56,6 +56,10 @@ fn main() {
                 }
                 return;
             }
+            if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("clock-status") {
+                println!("{}", klide_lib::machine_clock::status());
+                return;
+            }
             if args[0] == "ptyd" && args.get(1).map(String::as_str) == Some("api-manifest") {
                 println!("{}", serde_json::to_string(&klide_lib::machine_inference::reported_manifest()).unwrap_or_default());
                 return;

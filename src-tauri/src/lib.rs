@@ -70,6 +70,7 @@ mod provider_keys;
 mod pty;
 mod pty_client;
 pub mod machine_install;
+pub mod machine_clock;
 mod remote_platform;
 #[cfg(windows)]
 mod windows_detach;

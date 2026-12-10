@@ -180,7 +180,7 @@ that machine**: its clock, its storage and its Runs live there, and the Mac only
 edits and reads them. This is the rule already written here: clock and Run
 ownership move together; no local/remote fallback, no dispatch from both.
 
-**Slice 1 — the machine keeps a clock.** The machine's Run host
+**Slice 1 — the machine keeps a clock** (built, `machine_clock.rs`). The machine's Run host
 (`klide ptyd --data-dir ~/.klide/run-host`) starts with scheduler data
 (`daemon_main_impl(.., Some(app_data))`, as `klide scheduled` does on macOS), so
 one process owns both the clock and the Runs, with `schedules.sqlite3` in the
