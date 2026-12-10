@@ -139,6 +139,7 @@ def main(argv=None):
     parser.add_argument("--engine-version", help="Operator-reported engine/version; unknown when omitted")
     parser.add_argument("--model-revision", help="Operator-reported weights revision or digest")
     parser.add_argument("--recipe-url", help="Optional link to the exact deployment configuration")
+    parser.add_argument("--system-prompt", help="Native only: a file whose text replaces the neutral system prompt ({{WORKSPACE}} is filled in), to compare prompt profiles")
     args = parser.parse_args(argv)
     if args.repeats < 1 or args.timeout < 1:
         parser.error("repeats and timeout must be positive")
@@ -153,6 +154,8 @@ def main(argv=None):
     harnesses = ["native", "hermes"] if args.harness == "both" else [args.harness]
     backend = args.hermes_provider or {"openai": "openai-api"}.get(args.provider, args.provider)
     manifest = {"benchmark": "kide-hermes-synthetic-v2", "provider": args.provider, "hermesProvider": backend, "model": args.model, "repeats": args.repeats, "timeoutSeconds": args.timeout, "seed": args.seed, "suite": args.suite, "tasks": [t["id"] for t in tasks], "limits": ["Synthetic tasks, not a coding quality leaderboard", "Each harness keeps its native tools and prompt", "Hermes CLI metrics unavailable to this runner remain null", "Full-auto native execution; fresh Hermes home per trial; no human answers", "Hermes uses CLI oneshot here; ACP transport is tested separately"]}
+    if args.system_prompt:
+        manifest["systemPrompt"] = {"file": Path(args.system_prompt).name, "sha256": __import__("hashlib").sha256(Path(args.system_prompt).read_bytes()).hexdigest()}
     revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True)
     manifest.update({"benchmark": "klide-native-verification-v1" if args.harness == "native" else manifest["benchmark"],
                      "harnesses": harnesses, "sourceRevision": revision.stdout.strip() if revision.returncode == 0 else None,
@@ -215,6 +218,8 @@ def main(argv=None):
                 workspace = base / "workspace"; workspace.mkdir(parents=True, exist_ok=False)
                 for name, contents in task["files"].items(): (workspace / name).write_text(contents)
                 case = {"provider": args.provider, "model": args.model, "prompt": task["prompt"], "timeoutSeconds": args.timeout}
+                if args.system_prompt:
+                    case["systemPrompt"] = Path(args.system_prompt).read_text()
                 if args.check_and_repair:
                     check = base / "acceptance.py"
                     check.write_text("import sys\nsys.path.insert(0, '.')\n" + ACCEPTANCE_CHECKS[task["id"]])
