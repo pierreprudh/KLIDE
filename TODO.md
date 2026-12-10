@@ -17,7 +17,7 @@ them.
 Plan: `docs/SCHEDULED_RUNS.md` › Remote machine target. A schedule on a machine
 is owned by it (clock, storage, Runs); the Mac edits and reads.
 
-- [ ] Slice 1 — the machine's Run host keeps the clock; systemd user unit +
+- [x] Slice 1 (#817) — the machine's Run host keeps the clock; systemd user unit +
   `loginctl enable-linger` from Prepare this server (root command for older
   machines); readiness reports the scheduler.
 - [ ] Slice 2 — schedule requests over the host wire; Scheduled lists each
