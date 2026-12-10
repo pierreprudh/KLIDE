@@ -170,14 +170,59 @@ work. Closed or merged PRs remain readable on GitHub but cannot start a new
 investigation. The opening turn asks for findings before changes and never
 posts a reply or pushes. This is separate from the bot's public GitHub answer.
 
-## Future Remote machine target
+## Remote machine target — plan (2026-12-10)
 
-Schedules and occurrences persist an explicit execution target. This Mac is the
-available target; the VPS option is visible but disabled. Remote targets are
-rejected by the backend until remote execution exists. Moving to a VPS will
-move clock and Run ownership together, use that Machine's workspace and
-credentials, and reconcile ownership before activating it. There is no automatic
-local/remote fallback or concurrent dispatch to both Machines.
+Today schedules and occurrences persist an explicit execution target, This Mac
+is the only accepted one, and `ExecutionTarget::Remote` is refused
+(`ExecutionTarget::available`). The night shift needs the opposite: work that
+starts while the Mac sleeps. So a schedule that targets a machine is **owned by
+that machine**: its clock, its storage and its Runs live there, and the Mac only
+edits and reads them. This is the rule already written here: clock and Run
+ownership move together; no local/remote fallback, no dispatch from both.
+
+**Slice 1 — the machine keeps a clock.** The machine's Run host
+(`klide ptyd --data-dir ~/.klide/run-host`) starts with scheduler data
+(`daemon_main_impl(.., Some(app_data))`, as `klide scheduled` does on macOS), so
+one process owns both the clock and the Runs, with `schedules.sqlite3` in the
+machine's `~/.klide`. It survives logout and reboot as a systemd **user** unit of
+the worker account, which needs lingering: **Prepare this server** runs
+`loginctl enable-linger klide` while it has root (beside the AppArmor
+profile); a machine set up before that gets the one root command in Settings ›
+Machines, like the old protect-keys step. Readiness reports the clock
+(`scheduler: running | needsLinger | unsupported`). macOS machines keep using
+their own launchd service; Windows stays unsupported.
+
+**Slice 2 — schedules over the host wire.** New `Request`s on the
+authenticated host protocol: list, save, pause, resume, remove, run now, and an
+occurrence history page. `Scheduled.tsx` lists This Mac's schedules and each
+machine's under the machine's name; the Machine field in Advanced becomes a
+real choice. An unreachable machine shows its last read, dimmed, with no
+controls. Changing a schedule's machine is remove + create on the new owner
+(no migration in v1). A protocol bump; older hosts answer "update the helper".
+
+**Slice 3 — what a machine's occurrence runs with.** The Workspace resolves to
+that machine's checkout for it (`machines.json` mapping, carried in the saved
+schedule) and starts from the fetched upstream (#813). Credentials are the
+machine's (CLI logins made there, synced API keys behind the secret wall,
+klide-bot tokens when on). Nobody is there to approve at night, so a schedule
+on a machine may keep **Runs commands without asking** (on by default, shown
+on the schedule; the machine-only rule decided for the night shift). This Mac's
+schedules keep stripping full-auto as today. A permission the Run still asks
+for waits until morning (Open Run).
+
+**Slice 4 — the morning.** History rows and Open Run read the machine's
+transcripts through the existing remote replay. When Klide opens, it reads each
+machine's occurrences finished since it last looked and raises one toast for
+the night (the Night shift tab's notice), not one per Run.
+
+**Out of scope here:** handing over open conversations at a set time
+(`docs/MACHINE_SWAP.md` slice 3), triggers (Watch CI) on machines, more than
+one owner per schedule.
+
+**Acceptance:** on a fresh prepared VM (Lima, as for #809/#811), a schedule
+every hour on the machine runs while Klide is quit and the Mac sleeps; a reboot
+of the machine keeps it; the next morning Scheduled shows the occurrence and
+Open Run replays it; an unreachable machine never makes the Mac run it instead.
 
 Implementation: `agent/schedules.rs` owns persistence, history, claims, recovery
 and the service clock. `scheduled_service.rs` owns launchd registration;
