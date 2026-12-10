@@ -12,6 +12,22 @@ them.
   withdrew GHSA-fc5q-39xc-vjpf on 2026-11-18. The audit now blocks every
   high/critical advisory with no exceptions. See `docs/DEPENDENCY_AUDIT.md`.
 
+## Scheduled runs on a machine — the night shift without the Mac, 2026-12-10
+
+Plan: `docs/SCHEDULED_RUNS.md` › Remote machine target. A schedule on a machine
+is owned by it (clock, storage, Runs); the Mac edits and reads.
+
+- [ ] Slice 1 — the machine's Run host keeps the clock; systemd user unit +
+  `loginctl enable-linger` from Prepare this server (root command for older
+  machines); readiness reports the scheduler.
+- [ ] Slice 2 — schedule requests over the host wire; Scheduled lists each
+  machine's schedules; the Machine field becomes a real choice.
+- [ ] Slice 3 — occurrences use the machine's checkout, fresh upstream and
+  credentials; "Runs commands without asking" allowed on machines only.
+- [ ] Slice 4 — history and Open Run over remote replay; one morning toast.
+- [ ] Acceptance on a prepared Lima VM: runs with Klide quit and the Mac
+  asleep, survives a machine reboot, never falls back to the Mac.
+
 ## Machine swap — follow-ups from the first night shift, 2026-12-03
 
 Live round trip passed 2026-12-02/03 on klide-vps with Vibe: move with
