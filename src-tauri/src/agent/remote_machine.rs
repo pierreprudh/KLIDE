@@ -430,6 +430,48 @@ fn helper_runs(conn: &dyn MachineConnection, binding: &Binding) -> Result<bool, 
     })
 }
 
+/// How long a new conversation waits for `git fetch` before starting from
+/// what the checkout already has.
+const FRESH_FETCH: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// A new conversation starts from the checkout's upstream as it is now, not as
+/// it was when the checkout was last pulled (a machine's checkout is rarely
+/// pulled by hand). Local commits the upstream lacks, a detached checkout, no
+/// upstream, or a fetch that fails or takes too long all keep HEAD.
+fn fresh_base(checkout: &Path) -> String {
+    if let Ok(mut fetch) = crate::git::cmd::git_in(checkout) {
+        fetch
+            .args(["fetch", "--quiet", "--no-tags", "origin"])
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        if let Ok(mut child) = fetch.spawn() {
+            let deadline = std::time::Instant::now() + FRESH_FETCH;
+            while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            if matches!(child.try_wait(), Ok(None)) {
+                let _ = child.kill();
+            }
+            let _ = child.wait();
+        }
+    }
+    let git = |args: &[&str]| {
+        crate::git::cmd::git_in(checkout)
+            .ok()?
+            .args(args)
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    match git(&["rev-parse", "--verify", "--quiet", "@{upstream}^{commit}"]) {
+        Some(upstream) if git(&["merge-base", "--is-ancestor", "HEAD", &upstream]).is_some() => upstream,
+        _ => "HEAD".into(),
+    }
+}
+
 /// Host-owned paths: the client cannot supply a transcript directory or make
 /// a Mac path look local on Linux. Each conversation owns a reusable worktree.
 pub(crate) fn start_on_host(
@@ -509,7 +551,7 @@ pub(crate) fn start_on_host(
             let output = crate::git::cmd::git_in(&checkout)?
                 .args(["worktree", "add", "--detach"])
                 .arg(&root)
-                .arg("HEAD")
+                .arg(fresh_base(&checkout))
                 .output()
                 .map_err(|e| e.to_string())?;
             if !output.status.success() {
@@ -1568,6 +1610,26 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn a_new_conversation_starts_from_the_fetched_upstream_but_keeps_local_work() {
+        let dir = directory("fresh-base");
+        let origin = dir.join("origin");
+        std::fs::create_dir_all(&origin).unwrap();
+        git(&origin, &["init", "-q", "-b", "main"]);
+        git(&origin, &["commit", "-q", "--allow-empty", "-m", "first"]);
+        git(&dir, &["clone", "-q", origin.to_str().unwrap(), "checkout"]);
+        let checkout = dir.join("checkout");
+        let newer = { git(&origin, &["commit", "-q", "--allow-empty", "-m", "pushed later"]); git(&origin, &["rev-parse", "HEAD"]) };
+        assert_eq!(fresh_base(&checkout), newer, "the stale checkout starts from origin's newest commit");
+        assert_ne!(git(&checkout, &["rev-parse", "HEAD"]), newer, "the checkout itself is left alone");
+
+        git(&checkout, &["commit", "-q", "--allow-empty", "-m", "local only"]);
+        assert_eq!(fresh_base(&checkout), "HEAD", "commits the upstream lacks are kept");
+        git(&checkout, &["checkout", "-q", "--detach"]);
+        assert_eq!(fresh_base(&checkout), "HEAD");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn git(dir: &Path, args: &[&str]) -> String {
         let out = std::process::Command::new("git")
             .arg("-C").arg(dir)
