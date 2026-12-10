@@ -529,8 +529,11 @@ enum MachineReply {
 }
 
 /// A schedule a machine's clock can't keep would wait forever: refuse it.
+/// Only Linux machines keep one (`machine_clock.rs`).
 fn machine_clock_ready() -> Result<(), String> {
-    #[cfg(target_os = "linux")]
+    if !cfg!(target_os = "linux") {
+        return Err("Scheduled runs on a machine need Linux for now".into());
+    }
     if crate::machine_clock::status() != crate::machine_clock::RUNNING {
         return Err("Scheduled runs aren't running on this machine yet. Check it in Settings › Machines".into());
     }
@@ -547,7 +550,7 @@ fn machine_root(mut request: StartRunRequest) -> StartRunRequest {
     request
 }
 
-fn machine_op(data: &Path, op: MachineOp) -> Result<serde_json::Value, String> {
+fn machine_op(data: &Path, op: MachineOp, clock_ready: fn() -> Result<(), String>) -> Result<serde_json::Value, String> {
     let path = data.join("schedules.sqlite3");
     let lease = || crate::process_lock::exclusive(&data.join("schedule-dispatch.lock"));
     let value = match op {
@@ -556,18 +559,19 @@ fn machine_op(data: &Path, op: MachineOp) -> Result<serde_json::Value, String> {
             list(&path)?.into_iter().find(|s| s.id == id).map(|s| s.history).ok_or("Schedule not found")?,
         ),
         MachineOp::Create { request, name, due_at, interval_ms } => {
-            machine_clock_ready()?;
+            clock_ready()?;
+            let _lease = lease()?;
             let schedule = create_at_target(&path, machine_root(request), name, due_at, interval_ms, transcripts::now_ms(), ExecutionTarget::Local)?;
             serde_json::to_value(schedule.info())
         }
         MachineOp::Update { id, name, request, due_at, interval_ms } => {
-            machine_clock_ready()?;
+            clock_ready()?;
             let _lease = lease()?;
             serde_json::to_value(edit(&path, &id, name, machine_root(request), due_at, interval_ms, ExecutionTarget::Local)?.info())
         }
         MachineOp::Action { id, action } => {
             if matches!(action.as_str(), "resume" | "run_now") {
-                machine_clock_ready()?;
+                clock_ready()?;
             }
             let _lease = lease()?;
             serde_json::to_value(apply_action(&path, &id, &action)?.map(|s| s.info()))
@@ -586,7 +590,7 @@ pub(crate) fn machine_main(data: &Path) -> i32 {
         return 1;
     }
     let reply = match serde_json::from_slice::<MachineOp>(&input) {
-        Ok(op) => match machine_op(data, op) {
+        Ok(op) => match machine_op(data, op, machine_clock_ready) {
             Ok(value) => MachineReply::Ok(value),
             Err(error) => MachineReply::Err(error),
         },
@@ -607,10 +611,10 @@ fn on_machine(machine_id: &str, mut op: MachineOp) -> Result<serde_json::Value, 
             }
         }
     }
-    let command = format!("{} ptyd schedules --data-dir \"$HOME/.klide\"", crate::remote_platform::UNIX_HELPER);
+    let command = schedules_command();
     let input = serde_json::to_vec(&op).map_err(|e| e.to_string())?;
     let out = crate::machine_connection::run_input(&machine.ssh_host, &command, input).map_err(|error| {
-        if error.contains("usage: klide") {
+        if error.contains(OLD_HELPER) {
             format!("Update the helper on {} to schedule runs there (Settings › Machines)", machine.label())
         } else {
             format!("Couldn't reach {}: {error}", machine.label())
@@ -623,6 +627,18 @@ fn on_machine(machine_id: &str, mut op: MachineOp) -> Result<serde_json::Value, 
         Ok(MachineReply::Err(error)) => Err(error),
         Err(_) => Err(format!("{} did not answer about its schedules", machine.label())),
     }
+}
+
+const OLD_HELPER: &str = "klide-helper-without-schedules";
+
+/// Ask the helper first: an older one would take `ptyd schedules --data-dir`
+/// for `ptyd --data-dir` and start a Run host instead of answering.
+fn schedules_command() -> String {
+    format!(
+        r#"h={helper}; "$h" ptyd capabilities 2>/dev/null | grep -qw {cap} || {{ echo {OLD_HELPER} >&2; exit 98; }}; exec "$h" ptyd schedules --data-dir "$HOME/.klide""#,
+        helper = crate::remote_platform::UNIX_HELPER,
+        cap = crate::machine_clock::CAPABILITY,
+    )
 }
 
 /// A machine's rows as this Mac shows them: owned by that machine.
@@ -775,6 +791,7 @@ pub async fn agent_schedule_action(
 ) -> Result<(), String> {
     if let Some(machine_id) = machine_id {
         let removed = action == "remove";
+        let gone = serde_json::json!({ "id": id, "target": ExecutionTarget::Remote { machine_id: machine_id.clone() } });
         let op = MachineOp::Action { id, action };
         let row = crate::blocking::run(move || {
             let value = on_machine(&machine_id, op)?;
@@ -787,6 +804,7 @@ pub async fn agent_schedule_action(
         match row {
             Some(row) if removed => { let _ = app.emit("schedule:removed", &row); }
             Some(row) => { let _ = app.emit("schedule:changed", &row); }
+            None if removed => { let _ = app.emit("schedule:removed", gone); }
             None => {}
         }
         return Ok(());
@@ -1285,7 +1303,7 @@ mod tests {
         let (path, request) = setup();
         let data = path.parent().unwrap().to_path_buf();
         let due = transcripts::now_ms() + 3_600_000;
-        let ask = |op: MachineOp| machine_op(&data, serde_json::from_value(serde_json::to_value(op).unwrap()).unwrap());
+        let ask = |op: MachineOp| machine_op(&data, serde_json::from_value(serde_json::to_value(op).unwrap()).unwrap(), || Ok(()));
         let made: ScheduleInfo = serde_json::from_value(ask(MachineOp::Create { request: request.clone(), name: "Nightly".into(), due_at: due, interval_ms: Some(86_400_000) }).unwrap()).unwrap();
         assert_eq!(made.target, ExecutionTarget::Local, "the machine's own clock runs it");
         let rows = owned_by("vps", ask(MachineOp::List).unwrap()).unwrap();
@@ -1299,6 +1317,14 @@ mod tests {
         assert!(ask(MachineOp::Action { id: made.id.clone(), action: "remove".into() }).unwrap().is_null());
         assert!(ask(MachineOp::List).unwrap().as_array().unwrap().is_empty());
         std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn an_older_helper_is_asked_before_it_could_start_a_run_host() {
+        let command = schedules_command();
+        let check = command.find("ptyd capabilities").unwrap();
+        assert!(check < command.find("ptyd schedules").unwrap());
+        assert!(command.contains("grep -qw machine-schedules") && command.contains("exec \"$h\" ptyd schedules"));
     }
 
     #[test]

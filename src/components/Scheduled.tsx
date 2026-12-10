@@ -46,11 +46,13 @@ const statusName = (status: Schedule["status"]) => ({ pending: "Scheduled", disp
 const cadence = (ms: number | null) => ms === null ? "Once" : ms === 3_600_000 ? "Every hour" : ms === 86_400_000 ? "Every 24 hours" : ms === 604_800_000 ? "Every 7 days" : `Every ${ms / 60_000} minutes`;
 
 /** Machines this Mac knows, kept fresh when Settings changes them. */
-function useMachines(): Machine[] {
+function useMachines(onError: (message: string) => void): Machine[] {
   const [machines, setMachines] = useState<Machine[]>([]);
+  const report = useRef(onError);
+  report.current = onError;
   useEffect(() => {
     let disposed = false;
-    const load = () => void machinesList().then(list => { if (!disposed) setMachines(list); }).catch(() => {});
+    const load = () => void machinesList().then(list => { if (!disposed) setMachines(list); }).catch(e => { if (!disposed) report.current(`Couldn't read your machines: ${errMessage(e)}`); });
     load();
     const unsubscribe = subscribeMachines(load);
     return () => { disposed = true; unsubscribe(); };
@@ -60,7 +62,8 @@ function useMachines(): Machine[] {
 
 export function Scheduled(props: Props) {
   const [rows, setRows] = useState<Schedule[]>([]);
-  const machines = useMachines();
+  const [error, setError] = useState<string | null>(null);
+  const machines = useMachines(setError);
   /** Machines whose last read failed: their rows are that last read. */
   const [unreachable, setUnreachable] = useState<Record<string, string>>({});
   const [machinesVersion, setMachinesVersion] = useState(0);
@@ -70,7 +73,6 @@ export function Scheduled(props: Props) {
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [service, setService] = useState<ScheduleService | null>(null);
@@ -103,7 +105,7 @@ export function Scheduled(props: Props) {
     });
     scope.add(changes); scope.add(removals);
     void Promise.all([changes, removals]).then(() => listSchedules()).then(saved => {
-      if (!disposed) setRows(current => mergeScheduleRows([...current.filter(row => scheduleMachine(row) !== null), ...saved], [...updates.values()]).filter(row => !removed.has(row.id)));
+      if (!disposed) setRows(current => mergeScheduleRows([...saved, ...current.filter(row => scheduleMachine(row) !== null)], [...updates.values()]).filter(row => !removed.has(row.id)));
     }).catch(e => { if (!disposed) setError(errMessage(e)); }).finally(() => { if (!disposed) setLoading(false); });
     return () => { disposed = true; scope.dispose(); };
   }, []);

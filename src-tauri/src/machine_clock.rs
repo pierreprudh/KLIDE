@@ -7,6 +7,11 @@ use std::path::Path;
 
 pub const UNIT: &str = "klide-scheduled.service";
 
+/// In `ptyd capabilities` when this helper keeps a clock and answers
+/// `ptyd schedules`. An older helper would read that as `ptyd --data-dir`
+/// and start a Run host, so the Mac asks for this word first.
+pub const CAPABILITY: &str = "machine-schedules";
+
 /// What `klide ptyd clock-status` prints and the machine check reads.
 pub const RUNNING: &str = "running";
 pub const NEEDS_LINGER: &str = "needsLinger";

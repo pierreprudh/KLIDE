@@ -104,6 +104,7 @@ fn main() {
                 let mut capabilities = vec![klide_lib::machine_inference::CAPABILITY, klide_lib::machine_inference::API_CAPABILITY, klide_lib::machine_inference::SYNC_CAPABILITY, klide_lib::machine_inference::VIBE_CAPABILITY, klide_lib::machine_credentials::CAPABILITY, klide_lib::machine_github::CAPABILITY];
                 // A macOS helper holds synced keys in its Run host's memory.
                 if cfg!(target_os = "macos") { capabilities.push(klide_lib::machine_inference::MEMORY_CAPABILITY); }
+                if cfg!(target_os = "linux") { capabilities.push(klide_lib::machine_clock::CAPABILITY); }
                 println!("{}", capabilities.join(" "));
                 return;
             }
