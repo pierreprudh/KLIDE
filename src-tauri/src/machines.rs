@@ -362,6 +362,9 @@ pub struct SetupFacts {
     pub key_sync: String,
     /// Whether commands there can't see the keys: `ready` | `needsSetup` | `unknown`.
     pub wall: String,
+    /// The machine's clock for scheduled Runs (`machine_clock.rs`):
+    /// `running` | `needsLinger` | `stopped` | `unsupported` | `unknown`.
+    pub clock: String,
     /// The CLI agents of [`REMOTE_AGENTS`], installed or not.
     pub agents: Vec<AgentFact>,
     pub credentials: String,
@@ -394,6 +397,7 @@ fn probe_script(checkout: Option<&str>) -> String {
          echo apiKeys=$({helper} ptyd api-status 2>/dev/null);
          echo apiManifest=$({helper} ptyd api-manifest 2>/dev/null);
          echo wall=$({helper} ptyd wall-check 2>/dev/null);
+         echo clock=$({helper} ptyd clock-status 2>/dev/null);
          echo claude=$(claude --version 2>/dev/null | head -n1);
          echo login=$(claude auth status 2>/dev/null | tr -d ' \n' | grep -o '"loggedIn":[a-z]*' | cut -d: -f2);
          echo codex=$(codex --version 2>/dev/null | head -n1);
@@ -631,7 +635,7 @@ fn base_status(machine: &Machine, checkout: Option<String>) -> MachineStatus {
         caption: String::new(),
         facts: Vec::new(),
         target: None,
-        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
+        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), clock: "unknown".into(), agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
         checkout,
     }
 }
@@ -669,6 +673,23 @@ fn unreachable(mut status: MachineStatus, machine: &Machine, err: &str) -> Machi
 
 fn wall_word(probe: Option<&str>) -> &'static str {
     match probe { Some("ready") => "ready", Some("unsupported") => "unsupported", Some(_) => "needsSetup", None => "unknown" }
+}
+
+fn clock_word(probe: Option<&str>) -> &'static str {
+    use crate::machine_clock::*;
+    match probe { Some(RUNNING) => RUNNING, Some(NEEDS_LINGER) => NEEDS_LINGER, Some(STOPPED) => STOPPED, Some(UNSUPPORTED) => UNSUPPORTED, _ => "unknown" }
+}
+
+/// One quiet line about scheduled Runs on a Linux machine; none elsewhere.
+fn clock_fact(clock: &str, ssh_host: &str) -> Option<Fact> {
+    let user = ssh_host.rsplit_once('@').map(|(user, _)| user).filter(|u| !u.is_empty()).unwrap_or("klide");
+    match clock {
+        crate::machine_clock::RUNNING => Some(fact("Scheduled runs", "Clock running", "ok", None)),
+        crate::machine_clock::NEEDS_LINGER => Some(fact("Scheduled runs", "Stops when nobody is signed in. Run this once as root on the machine", "warn",
+            Some(format!("loginctl enable-linger {}", crate::delegate::shell_quote(user))))),
+        crate::machine_clock::STOPPED => Some(fact("Scheduled runs", "Clock not running; reinstall the helper to start it", "warn", None)),
+        _ => None,
+    }
 }
 
 fn probe_value<'a>(probe: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
@@ -715,6 +736,8 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
     let mut problems: Vec<&str> = Vec::new();
     status.setup.api_keys = got("apiKeys").map(|v| v.split_whitespace().filter(|p| crate::machine_inference::remote_api_provider(p)).map(String::from).collect()).unwrap_or_default();
     status.setup.wall = wall_word(got("wall")).into();
+    status.setup.clock = clock_word(got("clock")).into();
+    if let Some(fact) = clock_fact(&status.setup.clock, &machine.ssh_host) { status.facts.push(fact); }
     if let Some(local) = &seen.local_keys {
         // A key changed on this Mac shows as "pending" until the person sends
         // it (`machine_key_sync`, behind its own confirmation).

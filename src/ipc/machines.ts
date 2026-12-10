@@ -70,6 +70,8 @@ export type MachineStatus = {
     agents?: { id: string; version: string | null; signedIn: boolean; state?: "ready" | "needsLogin" | "missing" | "unknown" }[];
     /** Whether commands there can't read the keys (Rust `secret_wall`). */
     wall?: "ready" | "needsSetup" | "unsupported" | "unknown";
+    /** The machine's clock for scheduled Runs (Rust `machine_clock`). */
+    clock?: "running" | "needsLinger" | "stopped" | "unsupported" | "unknown";
     credentials?: "ready" | "needsLogin" | "unknown";
     github?: "ready" | "needsLogin" | "missing" | "unknown";
     githubScope?: "repository" | "account";
