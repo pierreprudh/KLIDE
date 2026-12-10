@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSystemPrompt } from "./system-prompt";
+import { buildSystemPrompt, isFrontierModel } from "./system-prompt";
 import type { ProviderId } from "../../agent/types";
 
 function prompt(provider: ProviderId, model = "mistral-test") {
@@ -67,5 +67,35 @@ describe("project reference", () => {
     expect(build("claude-code", "AGENTS.md")).toContain("Use tabs.");
     expect(build("codex", "CLAUDE.md")).toContain("Use tabs.");
     expect(build("mistral", "CLAUDE.md")).toContain("Use tabs.");
+  });
+});
+
+describe("frontier prompt", () => {
+  const work = (model: string, provider: ProviderId = "anthropic") =>
+    buildSystemPrompt("/workspace", true, [], "goal", true, "", undefined, model, provider);
+
+  it("recognises frontier model ids, including OpenRouter's vendor/model form", () => {
+    for (const id of ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-4-5-20250929", "anthropic/claude-opus-4.6", "gpt-5.2", "openai/gpt-5", "gemini-3-pro"]) {
+      expect(isFrontierModel(id), id).toBe(true);
+    }
+    for (const id of ["claude-sonnet-4-20250514", "claude-opus-4-1", "claude-3-5-haiku", "qwen2.5:7b", "lfm2.5", "gpt-4o", "mistral-medium", "{{klide:routed-model}}"]) {
+      expect(isFrontierModel(id), id).toBe(false);
+    }
+  });
+  it("drops the small-model patches but keeps tool facts and required approvals", () => {
+    const lean = work("claude-opus-5-5");
+    expect(lean).not.toContain("check this conversation for a successful write tool result");
+    expect(lean).not.toContain("five reads or so");
+    expect(lean).not.toMatch(/\bSTOP\b|\bONLY\b|\bCANNOT\b|Do NOT/);
+    expect(lean).toContain("don't retry it");
+    expect(lean).toContain("prior authorization");
+    expect(lean).toContain("plan_mission");
+    expect(lean).toContain("--viz-accent");
+    expect(lean.length).toBeLessThan(work("qwen2.5:7b", "ollama").length * 0.75);
+  });
+  it("keeps the standard prompt for small models, Auto and Delegates", () => {
+    expect(work("qwen2.5:7b", "ollama")).toContain("check this conversation for a successful write tool result");
+    expect(work("auto", "auto")).toContain("check this conversation for a successful write tool result");
+    expect(work("claude-opus-5-5", "claude-code")).not.toContain("Background observers: to watch CI");
   });
 });

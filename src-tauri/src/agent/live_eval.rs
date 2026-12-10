@@ -169,7 +169,12 @@ async fn paired_harness_benchmark() {
     } else {
         "File edits are pre-approved. Shell access is disabled. The benchmark runs the checks independently."
     };
-    request.system_prompt = Some(format!("You are Klide's coding agent. Workspace: {}. Complete the requested task and verify the result. {permissions}", workspace.display()));
+    // A driver-supplied prompt (Kit's real one, `{{WORKSPACE}}` filled in)
+    // lets a run compare prompt profiles; without one, the neutral line.
+    request.system_prompt = Some(match case["systemPrompt"].as_str() {
+        Some(prompt) => format!("{}\n\n{permissions}", prompt.replace("{{WORKSPACE}}", &workspace.display().to_string())),
+        None => format!("You are Klide's coding agent. Workspace: {}. Complete the requested task and verify the result. {permissions}", workspace.display()),
+    });
     let id = "paired-benchmark";
     let supervisor = Arc::new(FakeSupervisor::for_request(id, &request));
     let cancel = CancellationToken::new();
