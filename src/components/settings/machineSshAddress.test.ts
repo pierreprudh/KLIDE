@@ -17,3 +17,15 @@ describe("explicit remote SSH accounts", () => {
     expect(canConnectSshAddress("")).toBe(false);
   });
 });
+
+describe("preparing a fresh server", () => {
+  it("prepares only from a root login, then signs in as Klide's account", async () => {
+    const { isRootLogin, serverAccountHost } = await import("./machineSshAddress");
+    expect(isRootLogin("root@203.0.113.24")).toBe(true);
+    expect(isRootLogin(" root@vps ")).toBe(true);
+    expect(isRootLogin("klide@203.0.113.24")).toBe(false);
+    expect(isRootLogin("klide-vps")).toBe(false);
+    expect(serverAccountHost("root@203.0.113.24")).toBe("klide@203.0.113.24");
+    expect(serverAccountHost("root@[2001:db8::1]")).toBe("klide@[2001:db8::1]");
+  });
+});

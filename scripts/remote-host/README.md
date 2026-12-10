@@ -21,6 +21,11 @@ x86_64 over OpenSSH. Windows uses PowerShell and Git for Windows, without WSL.
 Unattended connections use SSH keys. See the native target details in
 [Remote machines](../../docs/REMOTE_MACHINES.md).
 
+A server you just bought needs nothing done by hand: connect as `root` with the
+provider's password, and Klide's **Prepare this server** step
+(`prepare-server.sh`) makes the `klide` account, key-only SSH, the firewall
+and the key protection before it continues as `klide`.
+
 The scripts below are an optional Linux provisioning path for creating a new server.
 
 Provisioning files:

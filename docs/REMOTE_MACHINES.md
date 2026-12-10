@@ -33,6 +33,16 @@ in `CONTEXT.md`.
    existing keys or remote access. It then reconnects; unlock an encrypted
    key if asked. Private keys stay on this Mac; SSH handles the password
    without Klide storing it.
+   **A new server from any provider:** connect as `root` with the password
+   the provider sent and choose **Enable background access**. On Ubuntu or
+   Debian, the next step is **Prepare this server**
+   (`scripts/remote-host/prepare-server.sh`): Klide uses root this once to
+   create a `klide` account without sudo, authorize this Mac's key on both
+   accounts, turn off password sign-in (`sshd_config.d/00-klide.conf`, which
+   wins over cloud-init's file), enable `ufw` for the SSH port, install Git,
+   GitHub CLI and WebKitGTK, add the secret wall's AppArmor profile and set
+   the git author from this Mac. It then switches the machine to
+   `klide@<address>` and continues. Safe to run again.
 3. Continue through **Install**, **Sign in** and **Project**. Klide detects
    the destination OS and processor, then copies the matching helper with SFTP.
    A Mac destination with the same processor can use this app's own executable
