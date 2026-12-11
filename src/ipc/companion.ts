@@ -29,6 +29,16 @@ export function stopCompanion(): Promise<void> {
   return invoke("companion_stop");
 }
 
+/** "Continue on phone": a session on a Remote machine, so the phone reaches
+ *  the conversation there with this Mac asleep. This Mac draws the code. */
+export function startCompanionOnMachine(machineId: string, runId: string): Promise<CompanionOffer> {
+  return invoke<CompanionOffer>("companion_start_on_machine", { machineId, runId });
+}
+
+export function stopCompanionOnMachine(machineId: string): Promise<void> {
+  return invoke("companion_stop_on_machine", { machineId });
+}
+
 export function revokeCompanionDevice(id: string): Promise<void> {
   return invoke("companion_revoke", { id });
 }

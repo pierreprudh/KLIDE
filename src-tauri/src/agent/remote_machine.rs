@@ -435,9 +435,34 @@ fn helper_runs(conn: &dyn MachineConnection, binding: &Binding) -> Result<bool, 
 pub(crate) fn start_on_host(
     host: &Arc<daemon::RunHost>,
     data: &Path,
-    mut request: StartRunRequest,
+    request: StartRunRequest,
     checkout: &str,
 ) -> Result<u64, String> {
+    let (request, runs) = place_on_host(data, request, checkout, true)?;
+    host.start_remote(request, runs)
+}
+
+/// "Continue on phone" right after a move: the conversation's settings, as
+/// its next turn here would run them, so a phone paired with this machine
+/// can send that turn before the Mac has. Only for a conversation placed here.
+pub(crate) fn keep_on_host(
+    host: &Arc<daemon::RunHost>,
+    data: &Path,
+    request: StartRunRequest,
+    checkout: &str,
+) -> Result<(), String> {
+    let (request, runs) = place_on_host(data, request, checkout, false)?;
+    host.keep_remote_for_phone(request, &runs)
+}
+
+/// The request rewritten for this host and its transcript folder. `create`:
+/// a first turn may add the conversation's worktree; otherwise it must exist.
+fn place_on_host(
+    data: &Path,
+    mut request: StartRunRequest,
+    checkout: &str,
+    create: bool,
+) -> Result<(StartRunRequest, PathBuf), String> {
     if let Some(provider) = validate_request(&request)?.api() {
         if crate::machine_inference::configured_key_for(provider)?.is_none() {
             let label = crate::providers::lookup(provider).map_or(provider, |e| e.label);
@@ -480,6 +505,8 @@ pub(crate) fn start_on_host(
                 "The conversation worktree is missing; restore it before continuing".into(),
             );
         }
+    } else if !create {
+        return Err("This conversation is not on this machine.".into());
     } else {
         if root.join(".git").exists() {
             // A prior setup may have created the worktree but failed before
@@ -558,7 +585,15 @@ pub(crate) fn start_on_host(
     if let Some(history) = request.conversation_history.take() {
         conversation_search::store_history(&runs, &root, &id, history)?;
     }
-    host.start_remote(request, runs)
+    Ok((request, runs))
+}
+
+/// Sends the Mac's last settings for a conversation on `binding`'s machine,
+/// for its phone session (`keep_on_host`).
+pub(crate) fn keep_for_phone_on(binding: &Binding, mut request: StartRunRequest) -> Result<(), String> {
+    request.naming = None; request.eyes = None; request.preferred_models.clear();
+    request.delegate_session = None; request.command_allowlist.clear();
+    query(binding, &Request::RemoteKeepForPhone { request: Box::new(request), checkout: binding.checkout.clone() }).map(|_| ())
 }
 
 pub(crate) fn changes_on_host(data: &Path, id: &str) -> Result<(String, String, String), String> {

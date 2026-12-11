@@ -216,7 +216,7 @@ impl Session {
                     .and_then(|value| value.strip_prefix("Bearer "))
                     .unwrap_or_default();
                 match self.devices.authorize(token) {
-                    Ok(true) => match conversation_list(&self.data) {
+                    Ok(true) => match conversation_list(&self.data, &self.runs_dir) {
                         Ok(list) => json_response(StatusCode::OK, json!({"conversations": list})),
                         Err(_) => unavailable(),
                     },
@@ -713,6 +713,17 @@ fn serve_port_in_use(value: &Value, host: &str) -> bool {
 
 /// Draws the pairing QR in the terminal, or with `matrix` returns its module
 /// rows ("0"/"1" per module) for Settings to draw.
+/// Off macOS (a machine's session, `companion start`) there is no encoder:
+/// the Mac that asked draws the code from the link, and a terminal shows the link.
+#[cfg(not(target_os = "macos"))]
+fn render_qr(url: &str, _state_dir: &Path, matrix: bool) -> Result<Vec<String>, String> {
+    if !matrix {
+        println!("{url}");
+    }
+    Ok(Vec::new())
+}
+
+#[cfg(target_os = "macos")]
 fn render_qr(url: &str, state_dir: &Path, matrix: bool) -> Result<Vec<String>, String> {
     use std::os::unix::fs::PermissionsExt;
     let helper = state_dir.join("qr");
@@ -838,8 +849,7 @@ fn live_conversations(data: &Path) -> Result<Vec<String>, String> {
 }
 
 /// The phone's drawer: each conversation it may open, newest first.
-fn conversation_list(data: &Path) -> Result<Vec<Value>, String> {
-    let runs = crate::storage::runs_dir_for_data(data)?;
+fn conversation_list(data: &Path, runs: &Path) -> Result<Vec<Value>, String> {
     let mut statuses = std::collections::HashMap::new();
     for dir in desktop_hosts(data) {
         statuses.extend(host_conversations(&dir));
@@ -901,24 +911,37 @@ fn stop_session(state_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Starts a session for `run` outside the app's process group, so it keeps
-/// serving the phone when Klide quits, and returns its pairing offer.
-fn start_session() -> Result<CompanionOffer, String> {
+/// Starts a session in its own session (`setsid`), so it keeps serving the
+/// phone when Klide quits or the SSH connection that asked for it closes, and
+/// returns its pairing offer. `machine`: a Remote machine's run host, whose
+/// data directory is named on the command line.
+fn start_session(data: &Path, machine: bool) -> Result<CompanionOffer, String> {
     use std::io::BufRead;
     use std::os::unix::process::CommandExt;
-    let data = data_dir()?;
     let state_dir = data.join("companion");
     std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
     stop_session(&state_dir)?;
     let log_path = state_dir.join("serve.log");
     let log = std::fs::File::create(&log_path).map_err(|error| error.to_string())?;
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let mut child = Command::new(exe)
-        .args(["companion", "serve", "--for-app"])
+    let mut command = Command::new(exe);
+    command.args(["companion", "serve", "--for-app"]);
+    if machine {
+        command.arg("--data-dir").arg(data);
+    }
+    // SAFETY: setsid is async-signal-safe and touches no parent state.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(log)
-        .process_group(0)
         .spawn()
         .map_err(|error| error.to_string())?;
     let stdout = child.stdout.take().ok_or("The phone session has no output")?;
@@ -960,7 +983,79 @@ pub async fn companion_state() -> Result<CompanionState, String> {
 
 #[tauri::command]
 pub async fn companion_start() -> Result<CompanionOffer, String> {
-    crate::blocking::run(start_session).await
+    crate::blocking::run(|| start_session(&data_dir()?, false)).await
+}
+
+/// "Continue on phone" for a conversation on a Remote machine: the session
+/// runs on the machine itself, so the phone reaches it with this Mac asleep.
+/// The machine sends only the link; this Mac draws its code. `run`: the
+/// conversation being handed over, whose last settings on this Mac go along,
+/// so the phone can send its next turn before the Mac has sent one there.
+fn start_on_machine(id: &str, run: &str) -> Result<CompanionOffer, String> {
+    let machine = crate::machines::get(id).ok_or("This machine is no longer set up.")?;
+    let host = &machine.ssh_host;
+    if crate::machine_connection::target(host)?.os == crate::remote_platform::HostOs::Windows {
+        return Err("The phone can't reach a Windows machine yet.".into());
+    }
+    let data = data_dir()?;
+    let binding = crate::agent::remote_machine::binding(&data, run)?
+        .filter(|binding| binding.machine_id == machine.id)
+        .ok_or_else(|| format!("This conversation is not on {}.", machine.label()))?;
+    if let Some(request) = desktop_hosts(&data).iter().find_map(|dir| kept_request(dir, run)) {
+        // A machine that already ran a turn of it holds newer settings; this only fills the gap.
+        if let Err(error) = crate::agent::remote_machine::keep_for_phone_on(&binding, request) {
+            eprintln!("[companion] could not hand {run} to {}: {error}", machine.label());
+        }
+    }
+    let script = format!("~/.klide/bin/klide companion start --data-dir {}", crate::agent::remote_machine::HOST_DATA);
+    let output = crate::machine_connection::run(host, &script)?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let offer = stdout
+        .lines()
+        .find(|line| line.trim_start().starts_with('{'))
+        .and_then(|line| serde_json::from_str::<Value>(line).ok());
+    let Some(url) = offer.as_ref().and_then(|offer| offer["url"].as_str()) else {
+        let reason = String::from_utf8_lossy(&output.stderr);
+        let reason = reason.trim();
+        return Err(if reason.contains("Usage: klide companion") {
+            format!("Update the Klide helper on {} first.", machine.label())
+        } else if reason.is_empty() {
+            format!("{} did not start the phone session.", machine.label())
+        } else {
+            reason.to_owned()
+        });
+    };
+    let origin = url.split('/').nth(2).unwrap_or_default();
+    if !url.starts_with("https://") || !origin.split(':').next().unwrap_or_default().ends_with(".ts.net") {
+        return Err(format!("{} offered a link outside your tailnet.", machine.label()));
+    }
+    let state_dir = data_dir()?.join("companion");
+    std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
+    Ok(CompanionOffer { url: url.to_owned(), qr: render_qr(url, &state_dir, true)? })
+}
+
+/// The request a desktop host kept for `run` (`RunHost::keep_for_phone`).
+fn kept_request(host: &Path, run: &str) -> Option<crate::agent::types::StartRunRequest> {
+    validate_run_id(run).ok()?;
+    let bytes = std::fs::read(host.join("companion-turns").join(format!("{run}.json"))).ok()?;
+    let mut kept: Value = serde_json::from_slice(&bytes).ok()?;
+    serde_json::from_value(kept.get_mut("request")?.take()).ok()
+}
+
+#[tauri::command]
+pub async fn companion_start_on_machine(machine_id: String, run_id: String) -> Result<CompanionOffer, String> {
+    crate::blocking::run(move || start_on_machine(&machine_id, &run_id)).await
+}
+
+#[tauri::command]
+pub async fn companion_stop_on_machine(machine_id: String) -> Result<(), String> {
+    crate::blocking::run(move || {
+        let machine = crate::machines::get(&machine_id).ok_or("This machine is no longer set up.")?;
+        let script = format!("~/.klide/bin/klide companion stop --data-dir {}", crate::agent::remote_machine::HOST_DATA);
+        let output = crate::machine_connection::run(&machine.ssh_host, &script)?;
+        if output.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&output.stderr).trim().to_owned()) }
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1173,18 +1268,39 @@ async fn serve(data: &Path, runs_dir: PathBuf, for_app: bool) -> Result<(), Stri
 }
 
 fn run_cli(args: &[String]) -> Result<(), String> {
-    let data = data_dir()?;
+    // `--data-dir`: a Remote machine's run host (`~/.klide/run-host`), whose
+    // transcripts sit in its own `runs/`, not where this Mac's settings say.
+    let mut words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let machine = match words.iter().position(|word| *word == "--data-dir") {
+        Some(at) if at + 1 < words.len() => {
+            let dir = PathBuf::from(words[at + 1]);
+            words.drain(at..at + 2);
+            Some(dir)
+        }
+        Some(_) => return Err("--data-dir needs a folder.".into()),
+        None => None,
+    };
+    let data = match &machine {
+        Some(dir) => dir.clone(),
+        None => data_dir()?,
+    };
+    let runs_dir = || match &machine {
+        Some(dir) => Ok(dir.join("runs")),
+        None => crate::storage::runs_dir_for_data(&data),
+    };
     let store = DeviceStore(data.join("companion"));
-    match args
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
+    match words.as_slice() {
         ["runs"] => list_runs(&data),
+        // Detached, for `ssh <machine> klide companion start`: prints the offer and returns.
+        ["start"] => {
+            let offer = start_session(&data, machine.is_some())?;
+            println!("{}", json!({"url": offer.url}));
+            Ok(())
+        }
+        ["stop"] => stop_session(&data.join("companion")),
         ["serve"] | ["serve", "--for-app"] => {
-            let for_app = args.len() == 2;
-            let runs_dir = crate::storage::runs_dir_for_data(&data)?;
+            let for_app = words.len() == 2;
+            let runs_dir = runs_dir()?;
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()
@@ -1210,7 +1326,7 @@ fn run_cli(args: &[String]) -> Result<(), String> {
             Ok(())
         }),
         _ => Err(
-            "Usage: klide companion runs | serve | devices | revoke <device-id>".into(),
+            "Usage: klide companion runs | serve | start | stop | devices | revoke <device-id> [--data-dir <folder>]".into(),
         ),
     }
 }

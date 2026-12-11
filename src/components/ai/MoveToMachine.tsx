@@ -6,7 +6,8 @@
 // right after it ends. The move is one way for now; this Mac keeps its files
 // as they were.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { MachineIcon, ThisMacIcon } from "../../icons";
+import { MachineIcon, PhoneIcon, ThisMacIcon } from "../../icons";
+import { PhoneHandoff } from "./PhoneHandoff";
 import { THIS_MAC, bringConversationBack, machineLabel, machinesList, moveConversationToMachine, subscribeMachines, type Machine, type MachineStatus } from "../../ipc/machines";
 import { errMessage } from "../../errors";
 import { lastKnownStatus, machineStatusCheck, machineStatusVersion, refreshMachineStatus, subscribeMachineStatus } from "../../machineStatus";
@@ -17,6 +18,8 @@ import { remoteRunBlocked } from "../../machineReadiness";
 
 /** Why `provider` (on `model`) can't continue on the machine right now, or
  *  null — the same rule the Focus picker reads (`remoteRunBlocked`). */
+const PHONE = "__phone";
+
 export function moveBlockedReason(status: MachineStatus | null, failed: string | null, provider: string, model?: string | null): string | null {
   if (failed) return failed;
   if (!status) return "Checking the connection…";
@@ -25,6 +28,7 @@ export function moveBlockedReason(status: MachineStatus | null, failed: string |
 }
 
 export function MoveToMachine({
+  conversationId,
   workspaceRoot,
   provider,
   model,
@@ -34,6 +38,7 @@ export function MoveToMachine({
   onMove,
   onOpenMachineSettings,
 }: {
+  conversationId: string;
   workspaceRoot: string;
   provider: string;
   /** The conversation's model: a routed one runs on a key, not the CLI's login. */
@@ -48,6 +53,7 @@ export function MoveToMachine({
   onOpenMachineSettings?: () => void;
 }) {
   const [machines, setMachines] = useState<Machine[]>([]);
+  const [phone, setPhone] = useState(false);
   useSyncExternalStore(subscribeMachineStatus, machineStatusVersion, machineStatusVersion);
   useEffect(() => {
     let live = true;
@@ -65,6 +71,8 @@ export function MoveToMachine({
   const away = machines.find((m) => m.id === current);
   if (current && away) {
     const returning = pending === THIS_MAC;
+    // The phone opens Claude Code conversations only (companion.rs).
+    const phoneable = provider === "claude-code" && !returning;
     const display = moving && returning ? "Bringing back to this Mac…"
       : returning ? "Comes back after this turn"
       : `On ${machineLabel(away)}`;
@@ -79,13 +87,16 @@ export function MoveToMachine({
           selected={returning ? THIS_MAC : current}
           options={[
             { label: machineLabel(away), value: current, icon: <MachineIcon size={14} /> },
+            ...(phoneable ? [{ label: "Continue on phone", value: PHONE, icon: <PhoneIcon size={14} />, caption: "Your Mac can sleep" }] : []),
             { label: "Bring back to this Mac", value: THIS_MAC, icon: <ThisMacIcon size={14} />, caption: "Files and history follow" },
           ]}
           onSelect={(value) => {
             if (moving) return;
+            if (value === PHONE) { setPhone(true); return; }
             onMove(value === THIS_MAC ? THIS_MAC : null);
           }}
         />
+        {phone && <PhoneHandoff runId={conversationId} machineId={current} machineName={machineLabel(away)} onClose={() => setPhone(false)} />}
       </div>
     );
   }

@@ -170,7 +170,7 @@ impl RunHost {
         let from = self.start_with(request, runs_dir, RealProviderCaller)?;
         if let Some((id, request, runs_dir)) = kept {
             // A phone can only write where the Mac has: never fail the turn over it.
-            if let Err(error) = self.keep_for_phone(&id, &request, &runs_dir) {
+            if let Err(error) = self.keep_for_phone(&id, &request, &runs_dir, false) {
                 eprintln!("[ptyd] could not keep {id} for the phone: {error}");
             }
         }
@@ -183,10 +183,12 @@ impl RunHost {
 
     /// The last request each conversation started here with, on disk, so a
     /// paired phone can send the next turn after the app or this host quits.
-    fn keep_for_phone(&self, id: &str, request: &StartRunRequest, runs_dir: &Path) -> Result<(), String> {
+    /// `remote`: a turn the Mac placed on this machine, whose request already
+    /// names this machine's worktree.
+    fn keep_for_phone(&self, id: &str, request: &StartRunRequest, runs_dir: &Path, remote: bool) -> Result<(), String> {
         let dir = self.phone_dir();
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let kept = serde_json::json!({ "request": request, "runsDir": runs_dir });
+        let kept = serde_json::json!({ "request": request, "runsDir": runs_dir, "remote": remote });
         let bytes = serde_json::to_vec(&kept).map_err(|e| e.to_string())?;
         crate::durable::write_atomic_private(&dir.join(format!("{id}.json")), &bytes)?;
         let mut files: Vec<_> = std::fs::read_dir(&dir)
@@ -203,13 +205,20 @@ impl RunHost {
         Ok(())
     }
 
-    fn kept_for_phone(&self, id: &str) -> Option<(StartRunRequest, PathBuf)> {
+    pub(crate) fn keep_remote_for_phone(&self, request: StartRunRequest, runs_dir: &Path) -> Result<(), String> {
+        let id = request.run_id.clone().ok_or("Missing conversation id")?;
+        validate_run_id(&id)?;
+        self.keep_for_phone(&id, &request, runs_dir, true)
+    }
+
+    fn kept_for_phone(&self, id: &str) -> Option<(StartRunRequest, PathBuf, bool)> {
         validate_run_id(id).ok()?;
         let bytes = std::fs::read(self.phone_dir().join(format!("{id}.json"))).ok()?;
         let mut kept: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
         let request = serde_json::from_value(kept.get_mut("request")?.take()).ok()?;
         let runs_dir = serde_json::from_value(kept.get_mut("runsDir")?.take()).ok()?;
-        Some((request, runs_dir))
+        let remote = kept.get("remote").and_then(serde_json::Value::as_bool).unwrap_or(false);
+        Some((request, runs_dir, remote))
     }
 
     /// Conversations a paired phone may open: every Run held now, and every
@@ -237,7 +246,7 @@ impl RunHost {
         if self.runs.lock().map_err(|_| "Agent state is unavailable")?.contains_key(id) {
             return Err("Wait for this turn to finish.".into());
         }
-        let (mut request, runs_dir) = self
+        let (mut request, runs_dir, remote) = self
             .kept_for_phone(id)
             .ok_or("Send this conversation's next message from the Mac once, then the phone can write to it.")?;
         request.run_id = Some(id.to_owned());
@@ -251,11 +260,20 @@ impl RunHost {
             context.lens_items.clear();
             context.omitted.clear();
         }
-        self.start(request, runs_dir)
+        if remote { self.start_remote(request, runs_dir) } else { self.start(request, runs_dir) }
     }
 
+    /// A turn the Mac placed here (`remote_machine::start_on_host`), kept so a
+    /// phone paired with this machine can send the next one with the Mac away.
     pub(crate) fn start_remote(self: &Arc<Self>, request: StartRunRequest, runs_dir: PathBuf) -> Result<u64, String> {
-        self.start_admitted(request, runs_dir, RealProviderCaller, false, false, true)
+        let kept = request.run_id.clone().map(|id| (id, request.clone(), runs_dir.clone()));
+        let from = self.start_admitted(request, runs_dir, RealProviderCaller, false, false, true)?;
+        if let Some((id, request, runs_dir)) = kept {
+            if let Err(error) = self.keep_for_phone(&id, &request, &runs_dir, true) {
+                eprintln!("[ptyd] could not keep {id} for the phone: {error}");
+            }
+        }
+        Ok(from)
     }
 
     fn start_with(
@@ -848,5 +866,18 @@ mod tests {
         assert!(host.companion_send("chat", "  ").unwrap_err().contains("Write a message"));
         assert!(host.companion_send("chat", "go on").unwrap_err().contains("from the Mac"));
         assert!(host.companion_runs().is_empty());
+    }
+
+    #[test]
+    fn a_moved_conversation_kept_for_the_phone_is_listed_and_remembered_as_remote() {
+        let dir = std::env::temp_dir().join(format!("klide-companion-keep-{}", std::process::id()));
+        let host = RunHost::new(dir.clone(), Arc::new(|_, _, _| {}));
+        let mut request = crate::agent::test_support::test_request("/srv/work", &[]);
+        assert!(host.keep_remote_for_phone(request.clone(), &dir).is_err());
+        request.run_id = Some("moved".into());
+        host.keep_remote_for_phone(request, &dir).unwrap();
+        assert_eq!(host.companion_runs().get("moved").map(String::as_str), Some("idle"));
+        assert!(host.kept_for_phone("moved").is_some_and(|(_, _, remote)| remote));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

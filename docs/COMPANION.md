@@ -84,6 +84,30 @@ to manage pairing. A paired device belongs to the Mac, not to one turn: it
 lasts 30 days unless revoked. Safari keeps its credential in local storage for
 that origin and the Mac stores only its digest. The native iPhone client is a separate milestone.
 
+## Continue on phone, with the Mac asleep
+
+A conversation that runs on a Remote machine can be piloted from the phone
+with the Mac closed: "On <machine> ⌄" › **Continue on phone** in its status
+row (Claude Code conversations). The phone session runs on the machine itself:
+the Mac runs `~/.klide/bin/klide companion start --data-dir ~/.klide/run-host`
+over SSH, which starts `companion serve --for-app` in its own session (it
+outlives the SSH connection) and prints the pairing link. The Mac draws the
+code; the machine has no QR encoder.
+
+- The phone pairs with each machine once. Its address is the machine's
+  MagicDNS name on port 8443, and its own `companion/` holds those devices.
+- The same checks hold there: the machine and the phone must be on the same
+  Tailscale owner (an untagged machine), Funnel is refused.
+- `tailscale serve` on Linux needs root or an operator: once, on the machine,
+  `sudo tailscale set --operator=$USER`.
+- The phone writes the next turn with the conversation's last settings. A turn
+  the Mac sends to the machine keeps them there; right after a move there is
+  none yet, so Continue on phone sends the Mac's own last settings along
+  (`RemoteKeepForPhone`).
+- Approvals still wait for the Mac. Bring the conversation back as usual; the
+  turns written from the phone come with it.
+- Stop it on the machine with `klide companion stop --data-dir ~/.klide/run-host`.
+
 ## Slices
 
 Each slice is usable on its own and is verified before the next starts.

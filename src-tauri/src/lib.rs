@@ -1324,6 +1324,8 @@ pub fn run() {
             companion::companion_state,
             companion::companion_start,
             companion::companion_stop,
+            companion::companion_start_on_machine,
+            companion::companion_stop_on_machine,
             companion::companion_revoke,
             pty_spawn,
             pty::pty_restore,

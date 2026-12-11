@@ -655,7 +655,7 @@ fn respond(writer: &mut HostStream, response: &Response) -> std::io::Result<()> 
 }
 
 fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
-    let mut admission = if matches!(&request, Request::RemoteStart { .. } | Request::RemoteImport { .. } | Request::RemoteImportSession { .. } | Request::RemoteExportPrepare { .. } | Request::RemoteRelease { .. } | Request::ChatStart { .. } | Request::CompanionSend { .. } | Request::Spawn { .. } | Request::PrepareUpgrade) {
+    let mut admission = if matches!(&request, Request::RemoteStart { .. } | Request::RemoteKeepForPhone { .. } | Request::RemoteImport { .. } | Request::RemoteImportSession { .. } | Request::RemoteExportPrepare { .. } | Request::RemoteRelease { .. } | Request::ChatStart { .. } | Request::CompanionSend { .. } | Request::Spawn { .. } | Request::PrepareUpgrade) {
         Some(state.upgrading.lock().unwrap())
     } else { None };
     if admission.as_deref().is_some_and(|upgrading| *upgrading) {
@@ -680,6 +680,12 @@ fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
         Request::RemoteStart { request, checkout } => {
             match crate::agent::remote_machine::start_on_host(&state.chats, &state.data_dir, *request, &checkout) {
                 Ok(from_seq) => Response::ChatStarted { from_seq },
+                Err(message) => Response::Err { message },
+            }
+        }
+        Request::RemoteKeepForPhone { request, checkout } => {
+            match crate::agent::remote_machine::keep_on_host(&state.chats, &state.data_dir, *request, &checkout) {
+                Ok(()) => Response::Ok,
                 Err(message) => Response::Err { message },
             }
         }
