@@ -1760,6 +1760,27 @@ export function SettingsPanel({
                       />
                     }
                   />
+                  <Row
+                    title="Spending cap"
+                    description="Most a single run may spend on a paid model. Default: no cap."
+                    help="Checked between turns: once a run's cost reaches the cap it stops and says so, and you can continue it with another message. Local and subscription models have no per-token price and are never capped. New schedules start from this value."
+                    control={
+                      <Segmented
+                        label="Spending cap"
+                        value={harnessSettings?.runCostCapUsd}
+                        options={[
+                          { label: "None", value: undefined },
+                          { label: "$0.50", value: 0.5 },
+                          { label: "$1", value: 1 },
+                          { label: "$5", value: 5 },
+                          { label: "$20", value: 20 },
+                        ]}
+                        onChange={(v) =>
+                          onHarnessSettingsChange?.({ ...harnessSettings, runCostCapUsd: v === undefined ? undefined : Number(v) })
+                        }
+                      />
+                    }
+                  />
                   <CommandSandboxRow />
                   <TrustedFoldersRow />
                   <CodeModeRow />

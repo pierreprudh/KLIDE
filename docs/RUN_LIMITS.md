@@ -51,9 +51,11 @@ Two caps, both enforced in Rust, both off for interactive chat by default:
   continue") and settles with `RUN_COST_CAP` (retryable). No tools-free wrap-up
   turn: that turn would itself spend past the cap. Overshoot is at most the
   turn that crossed it.
-  - Scheduled Runs get `UNATTENDED_COST_CAP_USD` ($1) at dispatch unless their
-    request sets one; a capped occurrence fails, and the existing breaker stops
-    the schedule.
+  - **Settings → Harness → Spending cap** (None / $0.50 / $1 / $5 / $20) sets
+    it on every native Run started from the panel. Default: none.
+  - **Each schedule** has its own Spending cap (editor → Advanced), starting
+    from the Settings value; the detail pane shows it. A capped occurrence
+    fails, and the existing breaker stops the schedule.
   - `klide run --max-cost-usd <n>` sets it headlessly (night shift, bench).
 - **Daily cap for unattended work** — one setting, e.g. "$5 a day for agents
   running without me". Scheduled occurrences, klide-bot and background workers
@@ -62,8 +64,7 @@ Two caps, both enforced in Rust, both off for interactive chat by default:
   occurrence is a visible failure, which the existing breaker turns into a
   stopped schedule.
 
-Defaults: $1 on scheduled Runs (no per-schedule UI yet); interactive Runs and
-`klide run` uncapped unless set.
+Defaults: no cap anywhere until the user sets one (decided 2026-12-11).
 
 ### Open questions
 
@@ -130,8 +131,8 @@ spend cap, since it is an unattended run by definition.
 
 ## Slices
 
-1. ✓ Per-run cost cap in the native loop + `RUN_COST_CAP` + $1 on scheduled
-   runs + `--max-cost-usd`. Test `a_spend_cap_stops_before_the_next_billed_turn`:
+1. ✓ Per-run cost cap in the native loop + `RUN_COST_CAP` + Settings row +
+   per-schedule cap + `--max-cost-usd`. Test `a_spend_cap_stops_before_the_next_billed_turn`:
    $0.40/turn under a $1 cap stops after the third turn.
 2. Stop everything (local only).
 3. Daily unattended cap at admission.

@@ -26,6 +26,8 @@ export type Schedule = {
   intervalMs: number | null;
   status: "pending" | "dispatching" | "running" | "completed" | "failed" | "paused" | "cancelled";
   error: string | null;
+  /** USD ceiling on each occurrence's model spend; absent = no cap. */
+  runCostCapUsd?: number;
 };
 
 export function createSchedule(input: StartAgentRunInput, dueAt: number, intervalMs: number | null, name?: string, target: ExecutionTarget = { kind: "local" }): Promise<Schedule> {

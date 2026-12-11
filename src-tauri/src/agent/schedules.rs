@@ -111,6 +111,9 @@ pub struct ScheduleInfo {
     target: ExecutionTarget,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_root: Option<String>,
+    /// The spend ceiling each occurrence carries, if the schedule set one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    run_cost_cap_usd: Option<f64>,
 }
 
 impl Schedule {
@@ -146,6 +149,7 @@ impl Schedule {
             error: self.error.clone(),
             target: self.target.clone(),
             source_root: self.source_root.clone(),
+            run_cost_cap_usd: self.request.run_cost_cap_usd,
         }
     }
 }
@@ -232,10 +236,6 @@ fn update(
     tx.commit().map_err(|e| e.to_string())?;
     Ok(schedule)
 }
-
-/// The spend ceiling a scheduled Run gets unless its request sets its own.
-/// Generous for a routine job on a hosted model, small next to a runaway loop.
-pub(crate) const UNATTENDED_COST_CAP_USD: f64 = 1.0;
 
 fn prepare_request(
     mut request: StartRunRequest,
@@ -985,8 +985,6 @@ async fn tick_service(
             request.conversation_history = None;
             request.delegate_session = None;
             request.native_permission_mode = None;
-            // Nobody watches a scheduled Run: it always has a spend ceiling.
-            request.run_cost_cap_usd.get_or_insert(UNATTENDED_COST_CAP_USD);
             let runs = claimed.history.last().unwrap().runs_dir.clone().unwrap();
             let result = match claimed.target.available() {
                 Ok(()) => host.start_scheduled(request, runs).await,
