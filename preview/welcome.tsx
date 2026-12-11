@@ -17,6 +17,15 @@ import { WelcomeScreen } from "../src/components/WelcomeScreen";
 const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = params.get("theme") ?? "klide-light";
 
+// ?spaces=2 seeds that many spaces; ?sweep=90deg freezes the selection ring mid-draw.
+const seed = Number(params.get("spaces") ?? 0);
+if (seed) localStorage.setItem("klide.spaces", JSON.stringify(
+  ["Work", "Personal", "Client", "Lab"].slice(0, seed).map((name, i) => ({ id: String(i), name, github: i === 1 ? "octocat" : "", email: "", folders: [] })),
+));
+const sweep = params.get("sweep");
+if (sweep) document.head.insertAdjacentHTML("beforeend",
+  `<style>.ks-person[data-on] .ks-face::after { --ks-sweep: ${sweep} !important; transition: none !important; }</style>`);
+
 const noop = () => {};
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
