@@ -1599,6 +1599,7 @@ pub fn run() {
             git::github::git_pr_merge,
             git::github::git_pr_open,
             git::github::git_pr_merged,
+            git::outcomes::run_outcomes,
             git::git_worktree_add,
             git::git_worktree_list,
             git::git_worktree_merge,
