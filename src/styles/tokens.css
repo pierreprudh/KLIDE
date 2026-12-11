@@ -1921,17 +1921,27 @@ textarea.klide-diff-comment-input:focus-visible {
   display: flex; flex-wrap: wrap; justify-content: center; column-gap: 36px; row-gap: 28px; }
 .ks-person { all: unset; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px;
   width: 148px; border-radius: 24px; padding: 8px 0 10px; }
-.ks-person:focus-visible { box-shadow: 0 0 0 3px var(--w-ring); }
-.ks-face { position: relative; overflow: hidden; width: 136px; height: 136px; border-radius: 50%; display: grid; place-items: center;
+/* No box around a space: the chosen face's own ring (below) is the indicator. */
+.ks-people .ks-person:focus-visible { outline: none !important; }
+.ks-face { position: relative; width: 136px; height: 136px; border-radius: 50%; display: grid; place-items: center;
   margin-bottom: 10px; font-size: 46px; font-weight: 600; letter-spacing: -0.02em;
   background: var(--w-glass); border: 1px solid var(--w-border); color: var(--w-fg);
   transition: transform var(--motion-med) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out); }
-.ks-face-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ks-face-img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; }
 .ks-person:hover .ks-face { background: var(--w-glass-hover); }
 .ks-person:hover .ks-face, .ks-person:focus-visible .ks-face { transform: scale(1.06); }
 .ks-person:active .ks-face { transform: scale(1.02); }
-.ks-person[data-on] .ks-face { background: var(--w-fg); color: var(--w-primary-fg); border-color: var(--w-fg);
-  box-shadow: 0 0 0 5px var(--bg-elevated), 0 0 0 6px var(--w-border-strong); }
+.ks-person[data-on] .ks-face { background: var(--w-fg); color: var(--w-primary-fg); border-color: var(--w-fg); }
+/* The chosen face's ring draws itself from the top, down both sides, meeting
+   at the bottom: a thin circle (radial) revealed by a conic mask whose angle
+   animates — @property makes that angle transitionable. */
+@property --ks-sweep { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.ks-face::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; pointer-events: none;
+  border: 1.5px solid var(--w-fg);
+  -webkit-mask: conic-gradient(#000 var(--ks-sweep), transparent 0 calc(360deg - var(--ks-sweep)), #000 0);
+  mask: conic-gradient(#000 var(--ks-sweep), transparent 0 calc(360deg - var(--ks-sweep)), #000 0);
+  --ks-sweep: 0deg; transition: --ks-sweep 160ms var(--ease-out); }
+.ks-person[data-on] .ks-face::after, .ks-person:focus-visible .ks-face::after { --ks-sweep: 180deg; transition: --ks-sweep 560ms cubic-bezier(0.55, 0, 0.3, 1); }
 .ks-person[data-on] .ks-face:has(.ks-face-img) { background: var(--w-glass); }
 .ks-person:not([data-on]) .ks-face-img { filter: saturate(0.6); opacity: 0.82; }
 .ks-face-add { background: transparent; border-style: dashed; color: var(--w-dim); }
@@ -2018,7 +2028,7 @@ textarea.klide-diff-comment-input:focus-visible {
 .ks-alt-link:hover { text-decoration: underline; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ks-face { transition: none; }
+  .ks-face, .ks-face::after { transition: none; }
   .ks-person:hover .ks-face, .ks-person:focus-visible .ks-face { transform: none; }
 }
 
