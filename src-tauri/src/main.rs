@@ -5,7 +5,7 @@
 )]
 
 fn main() {
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     if std::env::args().nth(1).as_deref() == Some("companion") {
         std::process::exit(klide_lib::companion::cli_main(
             &std::env::args().skip(2).collect::<Vec<_>>(),
