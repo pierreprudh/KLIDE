@@ -49,21 +49,26 @@ share-sheet intake and notifications follow this milestone.
 
 ## Try pairing from the companion branch
 
-The Mac-side preview pairs Safari with one explicitly selected, live Claude
-Code conversation. Put the Mac and iPhone on Tailscale under the same account. The
-tailnet needs MagicDNS, HTTPS certificates, and Tailscale Serve enabled. Start a Claude Code
-turn in Klide, then run these from the companion build's terminal:
+The Mac-side preview opens this Mac's Claude Code conversations in Safari.
+Put the Mac and iPhone on Tailscale under the same account. The tailnet needs
+MagicDNS, HTTPS certificates, and Tailscale Serve enabled. Open
+**Settings › Phone** and click **Show code**, or run this from the companion
+build's terminal:
 
 ```sh
-klide companion runs
-klide companion serve <run-id>
+klide companion serve
 ```
 
-Scan the terminal QR with the iPhone camera and tap **Pair this device** in
+Scan the QR with the iPhone camera and tap **Pair this device** in
 Safari. The code works once and expires in five minutes. Leave
 `companion serve` running while you use the phone. The desktop window can
-close. Safari catches up from its last received event when it reconnects and
-follows the conversation across turns: each turn shows its steps as one
+close. The menu lists every conversation Claude Code ran in Klide's background
+host, newest first; Safari remembers the one it had open. The composer sends
+the next message as a new turn on the settings of the turn the Mac last started
+there (the host keeps them in `companion-turns/`, the 32 newest). Starting a
+new conversation from the phone waits on the Mac app listing it. Safari catches
+up from its last received event when it reconnects and follows the conversation
+across turns: each turn shows its steps as one
 "Worked for …" line, and a card stays in place as the record of its answer. For Claude Code turns in Plan or
 Work that raise a card, Safari shows the question or the action and its sandbox
 status. You can answer a question or deny an action from Safari. Approve on

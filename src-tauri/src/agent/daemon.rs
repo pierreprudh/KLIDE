@@ -26,9 +26,6 @@ type ChangeSink = Arc<dyn Fn(&str, u64) + Send + Sync>;
 pub(crate) struct RunHost {
     runs: Mutex<HashMap<String, AgentRunHandle>>,
     starts: Mutex<HashMap<String, u64>>,
-    /// The last request each conversation started here with, so a paired
-    /// phone can send the next turn while the app is closed. Newest last.
-    last_requests: Mutex<Vec<(String, StartRunRequest, PathBuf)>>,
     remote_runs: Mutex<std::collections::HashSet<String>>,
     store: CoordinationStoreState,
     bridge: CoordinationBridgeState,
@@ -44,7 +41,6 @@ impl RunHost {
         Arc::new(Self {
             runs: Mutex::new(HashMap::new()),
             starts: Mutex::new(HashMap::new()),
-            last_requests: Mutex::new(Vec::new()),
             remote_runs: Mutex::new(std::collections::HashSet::new()),
             store: CoordinationStoreState::default(),
             bridge: CoordinationBridgeState::default(),
@@ -173,21 +169,60 @@ impl RunHost {
         let kept = request.run_id.clone().map(|id| (id, request.clone(), runs_dir.clone()));
         let from = self.start_with(request, runs_dir, RealProviderCaller)?;
         if let Some((id, request, runs_dir)) = kept {
-            let mut last = self.last_requests.lock().map_err(|_| "Agent state is unavailable")?;
-            last.retain(|(known, _, _)| *known != id);
-            last.push((id, request, runs_dir));
-            let excess = last.len().saturating_sub(MAX_PHONE_CONVERSATIONS);
-            last.drain(..excess);
+            // A phone can only write where the Mac has: never fail the turn over it.
+            if let Err(error) = self.keep_for_phone(&id, &request, &runs_dir) {
+                eprintln!("[ptyd] could not keep {id} for the phone: {error}");
+            }
         }
         Ok(from)
+    }
+
+    fn phone_dir(&self) -> PathBuf {
+        self.data_dir.join("companion-turns")
+    }
+
+    /// The last request each conversation started here with, on disk, so a
+    /// paired phone can send the next turn after the app or this host quits.
+    fn keep_for_phone(&self, id: &str, request: &StartRunRequest, runs_dir: &Path) -> Result<(), String> {
+        let dir = self.phone_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let kept = serde_json::json!({ "request": request, "runsDir": runs_dir });
+        let bytes = serde_json::to_vec(&kept).map_err(|e| e.to_string())?;
+        crate::durable::write_atomic_private(&dir.join(format!("{id}.json")), &bytes)?;
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+            .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+            .collect();
+        files.sort();
+        let excess = files.len().saturating_sub(MAX_PHONE_CONVERSATIONS);
+        for (_, path) in files.into_iter().take(excess) {
+            let _ = std::fs::remove_file(path);
+        }
+        Ok(())
+    }
+
+    fn kept_for_phone(&self, id: &str) -> Option<(StartRunRequest, PathBuf)> {
+        validate_run_id(id).ok()?;
+        let bytes = std::fs::read(self.phone_dir().join(format!("{id}.json"))).ok()?;
+        let mut kept: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        let request = serde_json::from_value(kept.get_mut("request")?.take()).ok()?;
+        let runs_dir = serde_json::from_value(kept.get_mut("runsDir")?.take()).ok()?;
+        Some((request, runs_dir))
     }
 
     /// Conversations a paired phone may open: every Run held now, and every
     /// conversation whose last turn started here.
     pub fn companion_runs(&self) -> HashMap<String, String> {
         let mut runs = self.statuses();
-        for (id, _, _) in self.last_requests.lock().unwrap().iter() {
-            runs.entry(id.clone()).or_insert_with(|| "idle".into());
+        for entry in std::fs::read_dir(self.phone_dir()).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|ext| ext == "json") {
+                if let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) {
+                    runs.entry(id.to_owned()).or_insert_with(|| "idle".into());
+                }
+            }
         }
         runs
     }
@@ -203,13 +238,9 @@ impl RunHost {
             return Err("Wait for this turn to finish.".into());
         }
         let (mut request, runs_dir) = self
-            .last_requests
-            .lock()
-            .map_err(|_| "Agent state is unavailable")?
-            .iter()
-            .find(|(known, _, _)| known == id)
-            .map(|(_, request, runs_dir)| (request.clone(), runs_dir.clone()))
+            .kept_for_phone(id)
             .ok_or("Send this conversation's next message from the Mac once, then the phone can write to it.")?;
+        request.run_id = Some(id.to_owned());
         request.initial_text = text.to_owned();
         request.attachments.clear();
         request.retry = false;

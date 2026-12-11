@@ -101,9 +101,10 @@ struct Offer {
 struct Session {
     host: String,
     login: String,
-    run: String,
+    data: PathBuf,
     runs_dir: PathBuf,
-    daemon_dir: PathBuf,
+    /// Which host holds a conversation (`run_location`; a stub in tests).
+    locate_host: fn(&Path, &str) -> Option<PathBuf>,
     devices: DeviceStore,
     offer: Mutex<Option<Offer>>,
 }
@@ -111,12 +112,14 @@ struct Session {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SendRequest {
+    id: String,
     text: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AnswerRequest {
+    id: String,
     card_id: String,
     reply: CompanionReply,
 }
@@ -208,6 +211,25 @@ impl Session {
                     ),
                 }
             }
+            (&Method::GET, "/api/conversations") => {
+                let token = single_header(headers, "authorization")
+                    .and_then(|value| value.strip_prefix("Bearer "))
+                    .unwrap_or_default();
+                match self.devices.authorize(token) {
+                    Ok(true) => match conversation_list(&self.data) {
+                        Ok(list) => json_response(StatusCode::OK, json!({"conversations": list})),
+                        Err(_) => unavailable(),
+                    },
+                    Ok(false) => error(
+                        StatusCode::UNAUTHORIZED,
+                        "Scan a new pairing code on the Mac.",
+                    ),
+                    Err(_) => error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Device storage is unavailable.",
+                    ),
+                }
+            }
             _ => error(StatusCode::NOT_FOUND, "Page not found."),
         }
     }
@@ -272,16 +294,20 @@ impl Session {
         if matches!(&answer.reply, CompanionReply::Approve {}) {
             return error(StatusCode::FORBIDDEN, COMPANION_APPROVAL_REQUIRES_MAC);
         }
-        let Ok(from_seq) = self.current_turn() else {
+        let daemon_dir = match self.locate(&answer.id) {
+            Ok(dir) => dir,
+            Err(response) => return response,
+        };
+        let Ok(from_seq) = self.current_turn(&answer.id) else {
             return unavailable();
         };
         let request = DaemonRequest::CompanionAnswer {
-            run_id: self.run.clone(),
+            run_id: answer.id,
             from_seq,
             card_id: answer.card_id,
             reply: answer.reply,
         };
-        match crate::pty_client::request(&self.daemon_dir, &request) {
+        match crate::pty_client::request(&daemon_dir, &request) {
             Ok(DaemonResponse::ChatControlled { answered: true }) => {
                 json_response(StatusCode::OK, json!({"accepted":true}))
             }
@@ -305,8 +331,12 @@ impl Session {
         if message.text.trim().is_empty() {
             return error(StatusCode::BAD_REQUEST, "Write a message first.");
         }
-        let request = DaemonRequest::CompanionSend { run_id: self.run.clone(), text: message.text };
-        match crate::pty_client::request(&self.daemon_dir, &request) {
+        let daemon_dir = match self.locate(&message.id) {
+            Ok(dir) => dir,
+            Err(response) => return response,
+        };
+        let request = DaemonRequest::CompanionSend { run_id: message.id, text: message.text };
+        match crate::pty_client::request(&daemon_dir, &request) {
             Ok(DaemonResponse::ChatStarted { .. }) => {
                 json_response(StatusCode::OK, json!({"accepted":true}))
             }
@@ -322,17 +352,21 @@ impl Session {
     }
 
     fn read_page(&self, query: Option<&str>) -> HttpResponse {
-        let from = match query {
-            None => 0,
-            Some(query) => match query
-                .strip_prefix("from=")
-                .and_then(|value| value.parse::<u64>().ok())
-            {
-                Some(cursor) => cursor,
-                None => return error(StatusCode::BAD_REQUEST, "Invalid transcript position."),
-            },
+        let param = |key: &str| {
+            query?.split('&').find_map(|pair| pair.strip_prefix(key)?.strip_prefix('='))
         };
-        match self.turn_page(from) {
+        let Some(id) = param("id") else {
+            return error(StatusCode::BAD_REQUEST, "Choose a conversation.");
+        };
+        let from = match param("from").map(str::parse::<u64>) {
+            None => 0,
+            Some(Ok(cursor)) => cursor,
+            Some(Err(_)) => return error(StatusCode::BAD_REQUEST, "Invalid transcript position."),
+        };
+        if let Err(response) = self.locate(id) {
+            return response;
+        }
+        match self.turn_page(id, from) {
             Ok(page) => json_response(StatusCode::OK, page),
             Err(_) => error(
                 StatusCode::GONE,
@@ -341,10 +375,21 @@ impl Session {
         }
     }
 
+    /// The host that holds a conversation the phone may open, or why not.
+    fn locate(&self, id: &str) -> Result<PathBuf, HttpResponse> {
+        let gone = || error(StatusCode::NOT_FOUND, "This conversation is no longer on the Mac.");
+        validate_run_id(id).map_err(|_| gone())?;
+        let dir = (self.locate_host)(&self.data, id).ok_or_else(gone)?;
+        if !claude_turn(&self.runs_dir, id) {
+            return Err(gone());
+        }
+        Ok(dir)
+    }
+
     /// Where the conversation's latest turn starts: the daemon answers a card
     /// only for the turn it is running.
-    fn current_turn(&self) -> Result<u64, String> {
-        let events = crate::agent::transcripts::read_events(&self.runs_dir, &self.run)?;
+    fn current_turn(&self, id: &str) -> Result<u64, String> {
+        let events = crate::agent::transcripts::read_events(&self.runs_dir, id)?;
         let start = events
             .iter()
             .rposition(|event| matches!(event, AgentEvent::RunStarted { .. }))
@@ -353,8 +398,8 @@ impl Session {
     }
 
     /// One page of the whole conversation, every turn, from `from`.
-    fn turn_page(&self, from: u64) -> Result<Value, String> {
-        let events = crate::agent::transcripts::read_events(&self.runs_dir, &self.run)?;
+    fn turn_page(&self, id: &str, from: u64) -> Result<Value, String> {
+        let events = crate::agent::transcripts::read_events(&self.runs_dir, id)?;
         let length = events.len();
         let from = usize::try_from(from).map_err(|error| error.to_string())?;
         if from > length {
@@ -706,20 +751,18 @@ fn render_qr(url: &str, state_dir: &Path, matrix: bool) -> Result<Vec<String>, S
     result
 }
 
-/// `companion/serve.json`: which conversation the running session serves and
-/// its pid, so Settings can show and stop it. Removed when the session ends.
+/// `companion/serve.json`: the running session's pid, so Settings can show and stop it. Removed when the session ends.
 #[derive(Deserialize, Serialize)]
 struct SessionRecord {
-    run: String,
     pid: u32,
 }
 
 struct SessionRecordGuard(PathBuf);
 
 impl SessionRecord {
-    fn write(state_dir: &Path, run: &str) -> Result<SessionRecordGuard, String> {
+    fn write(state_dir: &Path) -> Result<SessionRecordGuard, String> {
         let path = state_dir.join("serve.json");
-        let record = SessionRecord { run: run.to_owned(), pid: std::process::id() };
+        let record = SessionRecord { pid: std::process::id() };
         let bytes = serde_json::to_vec(&record).map_err(|error| error.to_string())?;
         crate::durable::write_atomic_private(&path, &bytes)?;
         Ok(SessionRecordGuard(path))
@@ -761,8 +804,8 @@ pub struct CompanionConversation {
 #[serde(rename_all = "camelCase")]
 pub struct CompanionState {
     devices: Vec<CompanionDevice>,
-    /// The conversation a running session serves.
-    serving: Option<String>,
+    /// A session is running: the phone can reach this Mac.
+    serving: bool,
     /// Live Claude Code conversations the phone can follow.
     conversations: Vec<CompanionConversation>,
 }
@@ -794,6 +837,30 @@ fn live_conversations(data: &Path) -> Result<Vec<String>, String> {
     Ok(ids.into_iter().filter(|id| claude_turn(&runs, id)).collect())
 }
 
+/// The phone's drawer: each conversation it may open, newest first.
+fn conversation_list(data: &Path) -> Result<Vec<Value>, String> {
+    let runs = crate::storage::runs_dir_for_data(data)?;
+    let mut statuses = std::collections::HashMap::new();
+    for dir in desktop_hosts(data) {
+        statuses.extend(host_conversations(&dir));
+    }
+    let mut list: Vec<(u128, Value)> = statuses
+        .into_iter()
+        .filter(|(id, _)| validate_run_id(id).is_ok() && claude_turn(&runs, id))
+        .map(|(id, status)| {
+            let updated = std::fs::metadata(runs.join(format!("{id}.jsonl")))
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |since| since.as_millis());
+            let title = conversation_title(&runs, &id);
+            (updated, json!({"id": id, "title": title, "updated": updated as u64, "working": status != "idle"}))
+        })
+        .collect();
+    list.sort_by(|a, b| b.0.cmp(&a.0));
+    Ok(list.into_iter().map(|(_, value)| value).collect())
+}
+
 fn state() -> Result<CompanionState, String> {
     let data = data_dir()?;
     let state_dir = data.join("companion");
@@ -810,7 +877,7 @@ fn state() -> Result<CompanionState, String> {
         .collect();
     Ok(CompanionState {
         devices,
-        serving: SessionRecord::live(&state_dir).map(|record| record.run),
+        serving: SessionRecord::live(&state_dir).is_some(),
         conversations,
     })
 }
@@ -836,10 +903,9 @@ fn stop_session(state_dir: &Path) -> Result<(), String> {
 
 /// Starts a session for `run` outside the app's process group, so it keeps
 /// serving the phone when Klide quits, and returns its pairing offer.
-fn start_session(run: &str) -> Result<CompanionOffer, String> {
+fn start_session() -> Result<CompanionOffer, String> {
     use std::io::BufRead;
     use std::os::unix::process::CommandExt;
-    validate_run_id(run)?;
     let data = data_dir()?;
     let state_dir = data.join("companion");
     std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
@@ -848,7 +914,7 @@ fn start_session(run: &str) -> Result<CompanionOffer, String> {
     let log = std::fs::File::create(&log_path).map_err(|error| error.to_string())?;
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let mut child = Command::new(exe)
-        .args(["companion", "serve", run, "--for-app"])
+        .args(["companion", "serve", "--for-app"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(log)
@@ -893,8 +959,8 @@ pub async fn companion_state() -> Result<CompanionState, String> {
 }
 
 #[tauri::command]
-pub async fn companion_start(run: String) -> Result<CompanionOffer, String> {
-    crate::blocking::run(move || start_session(&run)).await
+pub async fn companion_start() -> Result<CompanionOffer, String> {
+    crate::blocking::run(start_session).await
 }
 
 #[tauri::command]
@@ -1031,13 +1097,7 @@ async fn wait_for_serve(cli: &str, host: &str, target: &str) -> Result<(), Strin
     Err("Tailscale did not register the private companion route. Check the Tailscale CLI output above.".into())
 }
 
-async fn serve(
-    data: &Path,
-    run: &str,
-    runs_dir: PathBuf,
-    daemon_dir: PathBuf,
-    for_app: bool,
-) -> Result<(), String> {
+async fn serve(data: &Path, runs_dir: PathBuf, for_app: bool) -> Result<(), String> {
     if !for_app && !std::io::stdout().is_terminal() {
         return Err("Run companion serve in a terminal to display the QR code.".into());
     }
@@ -1053,7 +1113,7 @@ async fn serve(
     let state_dir = data.join("companion");
     let _lease = crate::process_lock::try_exclusive(&state_dir.join("serve.lock"))?
         .ok_or("A Klide companion session is already running.")?;
-    let _record = SessionRecord::write(&state_dir, run)?;
+    let _record = SessionRecord::write(&state_dir)?;
     let listener = tokio::net::TcpListener::bind(std::net::SocketAddrV4::new(
         std::net::Ipv4Addr::LOCALHOST,
         0,
@@ -1064,9 +1124,9 @@ async fn serve(
     let session = Arc::new(Session {
         host: host.clone(),
         login,
-        run: run.to_owned(),
+        data: data.to_path_buf(),
         runs_dir,
-        daemon_dir,
+        locate_host: run_location,
         devices: DeviceStore(state_dir.clone()),
         offer: Mutex::new(None),
     });
@@ -1122,20 +1182,14 @@ fn run_cli(args: &[String]) -> Result<(), String> {
         .as_slice()
     {
         ["runs"] => list_runs(&data),
-        ["serve", run] | ["serve", run, "--for-app"] => {
-            let for_app = args.len() == 3;
-            validate_run_id(run)?;
-            let daemon_dir =
-                run_location(&data, run).ok_or("Start a local Claude Code run first.")?;
+        ["serve"] | ["serve", "--for-app"] => {
+            let for_app = args.len() == 2;
             let runs_dir = crate::storage::runs_dir_for_data(&data)?;
-            if !claude_turn(&runs_dir, run) {
-                return Err("Choose a live Claude Code turn from `klide companion runs`.".into());
-            }
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(serve(&data, run, runs_dir, daemon_dir, for_app))
+                .block_on(serve(&data, runs_dir, for_app))
         }
         ["devices"] => {
             for device in store
@@ -1156,7 +1210,7 @@ fn run_cli(args: &[String]) -> Result<(), String> {
             Ok(())
         }),
         _ => Err(
-            "Usage: klide companion runs | serve <run-id> | devices | revoke <device-id>".into(),
+            "Usage: klide companion runs | serve | devices | revoke <device-id>".into(),
         ),
     }
 }
@@ -1177,6 +1231,8 @@ mod tests {
     use crate::agent::{transcripts::append_event, types::AgentMode};
     use http_body_util::BodyExt;
 
+    const RUN: &str = "conversation";
+
     struct Fixture {
         root: PathBuf,
         session: Session,
@@ -1190,9 +1246,9 @@ mod tests {
             let session = Session {
                 host: "mac.example.ts.net:8443".into(),
                 login: "owner@example.test".into(),
-                run: "conversation".into(),
+                data: root.clone(),
                 runs_dir: root.clone(),
-                daemon_dir: root.clone(),
+                locate_host: |data, _| Some(data.to_path_buf()),
                 devices: DeviceStore(root.clone()),
                 offer: Mutex::new(Some(Offer {
                     digest: digest("offer"),
@@ -1235,9 +1291,9 @@ mod tests {
     async fn pair_respects_tailnet_identity_origin_and_device_revocation() {
         let fixture = Fixture::new();
         let session = &fixture.session;
-        append_event(&fixture.root, &session.run, 0, &start("claude-code")).unwrap();
+        append_event(&fixture.root, RUN, 0, &start("claude-code")).unwrap();
         let pairing = "/api/pair".parse().unwrap();
-        let transcript = "/api/run".parse().unwrap();
+        let transcript = "/api/run?id=conversation".parse().unwrap();
         let mut headers = fixture.headers();
         assert_eq!(
             session
@@ -1304,7 +1360,7 @@ mod tests {
         let fixture = Fixture::new();
         append_event(
             &fixture.root,
-            &fixture.session.run,
+            RUN,
             0,
             &start("claude-code"),
         )
@@ -1316,9 +1372,9 @@ mod tests {
         let serving = Arc::new(Session {
             host: fixture.session.host.clone(),
             login: fixture.session.login.clone(),
-            run: fixture.session.run.clone(),
+            data: fixture.root.clone(),
             runs_dir: fixture.root.clone(),
-            daemon_dir: fixture.root.clone(),
+            locate_host: |data, _| Some(data.to_path_buf()),
             devices: fixture.session.devices.clone(),
             offer: Mutex::new(fixture.session.offer.lock().unwrap().take()),
         });
@@ -1355,7 +1411,7 @@ mod tests {
 
         let paired: Value = responses.into_iter().next().unwrap().json().await.unwrap();
         let replay = client
-            .get(format!("{base}/api/run?from=0"))
+            .get(format!("{base}/api/run?id=conversation&from=0"))
             .headers(headers)
             .bearer_auth(paired["token"].as_str().unwrap())
             .send()
@@ -1366,7 +1422,7 @@ mod tests {
         assert_eq!(replay["next"], 1);
         assert_eq!(replay["events"][0]["text"], "Running");
         let answer_url = format!("{base}/api/answer");
-        let approval = json!({"card_id":"delegate-permission-example","reply":{"type":"approve"}});
+        let approval = json!({"id":"conversation","card_id":"delegate-permission-example","reply":{"type":"approve"}});
         let without_token = client
             .post(&answer_url)
             .headers(fixture.headers())
@@ -1412,7 +1468,7 @@ mod tests {
             .post(&answer_url)
             .headers(fixture.headers())
             .bearer_auth(paired["token"].as_str().unwrap())
-            .json(&json!({"card_id":"delegate-permission-example","reply":{
+            .json(&json!({"id":"conversation","card_id":"delegate-permission-example","reply":{
                 "type":"approve","scope":"project"
             }}))
             .send()
@@ -1468,14 +1524,14 @@ mod tests {
         let events = [
             start("claude-code"),
             AgentEvent::AssistantDelta {
-                run_id: session.run.clone(),
+                run_id: RUN.to_owned(),
                 message_id: "message".into(),
                 text: "Visible".into(),
                 thinking: Some("private reasoning".into()),
                 ts: 2,
             },
             AgentEvent::ObservedToolCall {
-                run_id: session.run.clone(),
+                run_id: RUN.to_owned(),
                 tool_call_id: "tool".into(),
                 provider: "claude-code".into(),
                 name: "Bash".into(),
@@ -1485,7 +1541,7 @@ mod tests {
                 ts: 2,
             },
             AgentEvent::ObservedToolCall {
-                run_id: session.run.clone(),
+                run_id: RUN.to_owned(),
                 tool_call_id: "nested".into(),
                 provider: "claude-code".into(),
                 name: "Read".into(),
@@ -1495,13 +1551,13 @@ mod tests {
                 ts: 2,
             },
             AgentEvent::RunResult {
-                run_id: session.run.clone(),
+                run_id: RUN.to_owned(),
                 result: json!({}),
                 ts: 3,
             },
             start("claude-code"),
             AgentEvent::UserMessage {
-                run_id: session.run.clone(),
+                run_id: RUN.to_owned(),
                 message_id: "next".into(),
                 text: "Next turn".into(),
                 attachments: Vec::new(),
@@ -1509,18 +1565,18 @@ mod tests {
             },
         ];
         for (index, event) in events.iter().enumerate() {
-            append_event(&fixture.root, &session.run, index as u64, event).unwrap();
+            append_event(&fixture.root, RUN, index as u64, event).unwrap();
         }
-        let page = session.turn_page(0).unwrap();
+        let page = session.turn_page(RUN, 0).unwrap();
         assert_eq!(page["next"], 7);
         assert_eq!(page["more"], false);
         let text = page.to_string();
         assert!(text.contains("Visible") && text.contains("Next turn"));
         assert!(text.contains("cargo test"));
         assert!(!text.contains("private") && !text.contains("sub-agent step"));
-        assert_eq!(session.current_turn().unwrap(), 5);
-        assert_eq!(session.turn_page(7).unwrap()["events"], json!([]));
-        assert!(session.turn_page(8).is_err());
+        assert_eq!(session.current_turn(RUN).unwrap(), 5);
+        assert_eq!(session.turn_page(RUN, 7).unwrap()["events"], json!([]));
+        assert!(session.turn_page(RUN, 8).is_err());
     }
 
     #[test]

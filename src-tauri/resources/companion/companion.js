@@ -14,8 +14,16 @@ const composer = $("#composer");
 const message = $("#message");
 const sendButton = $("#send");
 const composerNote = $("#composer-note");
+const menu = $("#menu");
+const drawer = $("#drawer");
+const scrim = $("#scrim");
+const threads = $("#threads");
+const empty = $("#empty");
 
 const STORE = "klide-device";
+const OPEN = "klide-conversation";
+let current = localStorage.getItem(OPEN); // the conversation on screen
+let list = [];                            // [{ id, title, updated, working }]
 const messages = new Map(); // message id → { element, text }
 const cards = new Map();    // card id → card controller
 let turn = null;            // the turn being written to
@@ -118,7 +126,7 @@ function newTurn(started) {
   const body = make("div");
   element.append(head, worked, body);
   transcript.append(element);
-  turn = { element, head, worked, label, steps, body, started, tools: new Map(), ended: false };
+  turn = { element, head, worked, label, steps, body, started, tools: new Map(), replies: [], ended: false };
   // Nothing to unfold until the turn has run a step.
   summary.addEventListener("click", event => { if (!steps.children.length) event.preventDefault(); });
   if (started) showWork(turn);
@@ -136,8 +144,29 @@ function showWork(current) {
   current.label.textContent = last ? `Working · ${last.text}` : "Working";
 }
 
+function copyAction(owner) {
+  const reply = owner.replies.at(-1);
+  if (!reply || owner.element.querySelector(".reply-actions")) return;
+  const row = make("div", "reply-actions");
+  const copy = make("button");
+  copy.type = "button";
+  copy.append(glyph("M6 6V4.5A1.5 1.5 0 0 1 7.5 3h5A1.5 1.5 0 0 1 14 4.5v5a1.5 1.5 0 0 1-1.5 1.5H11M4.5 6h5A1.5 1.5 0 0 1 11 7.5v5A1.5 1.5 0 0 1 9.5 14h-5A1.5 1.5 0 0 1 3 12.5v-5A1.5 1.5 0 0 1 4.5 6Z", 16), make("span", "", "Copy"));
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(reply.text);
+      copy.lastChild.textContent = "Copied";
+      setTimeout(() => { copy.lastChild.textContent = "Copy"; }, 1600);
+    } catch {
+      copy.lastChild.textContent = "Couldn't copy";
+    }
+  });
+  row.append(copy);
+  owner.body.append(row);
+}
+
 function endTurn(current, event) {
   current.ended = true;
+  copyAction(current);
   const steps = current.tools.size;
   const failed = event.text !== "Finished";
   if (!steps && !failed && !current.started) return;
@@ -285,7 +314,7 @@ function addCard(card) {
         method: "POST",
         credentials: "omit",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ card_id: card.id, reply }),
+        body: JSON.stringify({ id: current, card_id: card.id, reply }),
         signal: AbortSignal.timeout(8000),
       });
       const result = await response.json().catch(() => ({}));
@@ -377,7 +406,9 @@ function render(event) {
       if (!message) {
         if (!event.text) return;
         message = { element: make("div", "prose"), text: "" };
-        currentTurn().body.append(message.element);
+        const owner = currentTurn();
+        owner.body.append(message.element);
+        owner.replies.push(message);
         if (event.id) messages.set(event.id, message);
       }
       message.text = event.type === "delta" ? message.text + event.text : event.text || message.text;
@@ -430,7 +461,7 @@ message.addEventListener("keydown", event => {
 composer.addEventListener("submit", async event => {
   event.preventDefault();
   const text = message.value.trim();
-  if (!text || sending || working()) return;
+  if (!text || sending || working() || !current) return;
   sending = true;
   updateComposer();
   noteComposer("Sending to your Mac…");
@@ -439,7 +470,7 @@ composer.addEventListener("submit", async event => {
       method: "POST",
       credentials: "omit",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ id: current, text }),
       signal: AbortSignal.timeout(8000),
     });
     const result = await response.json().catch(() => ({}));
@@ -507,27 +538,133 @@ function showConversation() {
   fitComposer();
 }
 
-function forget(message) {
-  localStorage.removeItem(STORE);
-  token = null;
+function reset() {
   transcript.replaceChildren();
   messages.clear();
   cards.clear();
   turn = null;
   cursor = 0;
+  context = "";
+  message.value = "";
+  noteComposer("");
+}
+
+function forget(message) {
+  localStorage.removeItem(STORE);
+  token = null;
+  list = [];
+  reset();
+  closeDrawer();
   showPairing(message, false);
 }
+
+/* ── conversations ───────────────────────────────────────────────────── */
+
+function ago(ms) {
+  const minutes = Math.round((Date.now() - ms) / 60000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+function drawThreads() {
+  if (!list.length) {
+    threads.replaceChildren(make("p", "threads-empty", "Claude Code conversations from your Mac show up here."));
+    return;
+  }
+  threads.replaceChildren(...list.map(item => {
+    const row = make("button", "thread");
+    row.type = "button";
+    row.setAttribute("aria-current", String(item.id === current));
+    row.toggleAttribute("data-working", item.working);
+    row.append(make("strong", "", item.title || "Claude Code"), make("span", "", item.working ? "Working…" : ago(item.updated)));
+    row.addEventListener("click", () => { closeDrawer(); openConversation(item.id); });
+    return row;
+  }));
+}
+
+async function loadList() {
+  try {
+    const response = await fetch("/api/conversations", {
+      cache: "no-store",
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    const result = await response.json();
+    if (response.status === 401 || response.status === 403) {
+      forget(result.error);
+      return false;
+    }
+    if (!response.ok) return false;
+    list = result.conversations;
+    drawThreads();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function showEmpty(on) {
+  empty.hidden = !on;
+  composer.hidden = on;
+  if (on) {
+    title.textContent = "Claude Code";
+    status.textContent = "No conversation yet";
+  }
+}
+
+function openConversation(id) {
+  if (id === current && cursor) return;
+  current = id;
+  if (id) localStorage.setItem(OPEN, id);
+  reset();
+  showEmpty(!id);
+  if (!id) return;
+  const item = list.find(entry => entry.id === id);
+  title.textContent = item?.title || "Claude Code";
+  document.title = title.textContent;
+  drawThreads();
+  void read();
+}
+
+async function start() {
+  await loadList();
+  if (!token) return;
+  openConversation(list.some(item => item.id === current) ? current : list[0]?.id ?? null);
+}
+
+function openDrawer() {
+  drawer.hidden = false;
+  scrim.hidden = false;
+  menu.setAttribute("aria-expanded", "true");
+  void loadList();
+}
+
+function closeDrawer() {
+  drawer.hidden = true;
+  scrim.hidden = true;
+  menu.setAttribute("aria-expanded", "false");
+}
+
+menu.addEventListener("click", openDrawer);
+scrim.addEventListener("click", closeDrawer);
+addEventListener("keydown", event => { if (event.key === "Escape") closeDrawer(); });
+$("#drawer-host").textContent = `On ${location.hostname.split(".")[0]}`;
 
 /* ── the transcript poll ─────────────────────────────────────────────── */
 
 async function read() {
-  if (!token || reading || document.hidden) return;
+  if (!token || !current || reading || document.hidden) return;
   clearTimeout(retry);
   reading = true;
   try {
     let more;
     do {
-      const response = await fetch(`/api/run?from=${cursor}`, {
+      const reading_id = current;
+      const response = await fetch(`/api/run?id=${encodeURIComponent(current)}&from=${cursor}`, {
         cache: "no-store",
         credentials: "omit",
         headers: { Authorization: `Bearer ${token}` },
@@ -536,6 +673,13 @@ async function read() {
       const page = await response.json();
       if (response.status === 401 || response.status === 403) {
         forget(page.error);
+        return;
+      }
+      if (reading_id !== current) return; // switched while this page was in flight
+      if (response.status === 404) {
+        // The Mac no longer holds it: fall back to what it does hold.
+        await loadList();
+        openConversation(list[0]?.id ?? null);
         return;
       }
       if (!response.ok) {
@@ -565,7 +709,7 @@ async function read() {
   } finally {
     reading = false;
     // A finished turn is quiet until the next one starts: poll slower.
-    if (token) retry = setTimeout(read, turn && !turn.ended ? 1500 : 4000);
+    if (token && current) retry = setTimeout(read, turn && !turn.ended ? 1500 : 4000);
   }
 }
 
@@ -590,7 +734,7 @@ if (code) {
       code = null;
       showConversation();
       title.focus({ preventScroll: true });
-      void read();
+      void start();
     } catch {
       pairStatus.textContent = "Couldn't reach your Mac. Try again.";
     } finally {
@@ -599,11 +743,15 @@ if (code) {
   });
 } else if (token) {
   showConversation();
-  void read();
+  void start();
 } else {
   showPairing("", false);
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (!code && !document.hidden) void read();
+  if (code || document.hidden || !token) return;
+  void loadList();
+  void read();
 });
+// New conversations on the Mac appear without a reload.
+setInterval(() => { if (token && !document.hidden && !code) void loadList(); }, 15000);

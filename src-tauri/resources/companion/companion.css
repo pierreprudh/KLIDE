@@ -92,6 +92,8 @@ button:disabled { cursor: default; opacity: .55; }
   box-shadow: inset 0 0 0 1px var(--border), var(--float);
 }
 .round img { display: block; object-fit: contain; }
+button.round { padding: 0; border: 0; color: var(--fg-strong); }
+button.round:active { transform: scale(.95); }
 
 /* ── pairing ──────────────────────────────────────────────────────────── */
 .pairing {
@@ -291,6 +293,82 @@ button:disabled { cursor: default; opacity: .55; }
 }
 .latest:active:not(:disabled) { transform: translateX(-50%) scale(.97); }
 
+/* ── empty state ──────────────────────────────────────────────────────── */
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 20rem;
+  margin: 28vh auto 0;
+  padding: 0 24px;
+  text-align: center;
+  animation: fade var(--motion-slow) var(--ease-out) both;
+}
+.empty .mark { width: 48px; height: 48px; border-radius: 24px; margin-bottom: 8px; }
+.empty h2 { font-size: 1.125rem; font-weight: 500; letter-spacing: -.01em; }
+.empty p { color: var(--fg-subtle); font-size: .9375rem; line-height: 1.5; }
+
+/* ── conversations drawer ─────────────────────────────────────────────── */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: rgba(17, 17, 15, .28);
+  animation: fade var(--motion-med) var(--ease-out) both;
+}
+.drawer {
+  position: fixed;
+  z-index: 10;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(84vw, 22rem);
+  padding: calc(env(safe-area-inset-top) + 14px) 12px max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: var(--bg);
+  box-shadow: var(--float);
+  animation: drawer-in var(--sheet-enter) var(--ease-soft) both;
+}
+.drawer-head { display: flex; align-items: center; gap: 10px; padding: 6px 8px 18px; font-size: 1.0625rem; font-weight: 600; letter-spacing: -.02em; }
+.drawer-head img { display: block; }
+.drawer-label { padding: 0 8px 6px; color: var(--fg-subtle); font-size: .75rem; font-weight: 500; }
+.threads { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.thread {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  text-align: left;
+}
+.thread + .thread { margin-top: 2px; }
+.thread:active { background: var(--bg-hover); }
+.thread[aria-current="true"] { background: var(--bg-elevated); box-shadow: inset 0 0 0 1px var(--border); }
+.thread strong { display: block; font-size: .9375rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thread span { display: block; margin-top: 2px; color: var(--fg-subtle); font-size: .75rem; }
+.thread[data-working] span { color: var(--accent-strong); }
+.threads-empty { padding: 8px 10px; color: var(--fg-subtle); font-size: .875rem; line-height: 1.5; }
+.drawer-host { padding: 12px 10px 0; color: var(--fg-dim); font-size: .75rem; overflow-wrap: anywhere; }
+
+/* ── reply actions ────────────────────────────────────────────────────── */
+.reply-actions { display: flex; gap: 4px; margin: 10px 0 0 -8px; animation: fade var(--motion-med) var(--ease-out) both; }
+.reply-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--fg-subtle);
+  font-size: .8125rem;
+}
+.reply-actions button:active { background: var(--bg-hover); }
+
 /* The reply capsule floats over the page's foot, as in the drafted design. */
 .composer {
   position: fixed;
@@ -301,6 +379,8 @@ button:disabled { cursor: default; opacity: .55; }
   max-width: var(--content);
   margin: 0 auto;
   padding: 8px max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  /* Solid paper under the capsule: nothing reads through it. */
+  background: var(--bg-elevated);
 }
 .capsule {
   display: flex;
@@ -345,11 +425,12 @@ button:disabled { cursor: default; opacity: .55; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes drawer-in { from { transform: translateX(-100%); } to { transform: none; } }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
 
 /* Reduce Motion is a promise: cross-fade, never travel. */
 @media (prefers-reduced-motion: reduce) {
-  .user, .card, .sheet, .sheet h1, .pair-status, .sheet .pill, .scan, .record svg { animation: fade 120ms linear both; }
+  .drawer, .user, .card, .sheet, .sheet h1, .pair-status, .sheet .pill, .scan, .record svg { animation: fade 120ms linear both; }
   .collapse, .chevron, .pill, .send { transition: none; }
   .pill:active:not(:disabled) { transform: none; }
   .latest:active:not(:disabled) { transform: translateX(-50%); }

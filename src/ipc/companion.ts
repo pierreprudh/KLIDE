@@ -8,9 +8,9 @@ export type CompanionDevice = { id: string; expiresAt: number };
 export type CompanionConversation = { id: string; title: string };
 export type CompanionState = {
   devices: CompanionDevice[];
-  /** The conversation the running session serves, if one runs. */
-  serving: string | null;
-  /** Live Claude Code conversations the phone can follow. */
+  /** A session runs: the phone can reach this Mac. */
+  serving: boolean;
+  /** Claude Code conversations the phone can open. */
   conversations: CompanionConversation[];
 };
 /** A one-time pairing link and its QR modules, one "0"/"1" string per row. */
@@ -20,9 +20,9 @@ export function companionState(): Promise<CompanionState> {
   return invoke<CompanionState>("companion_state");
 }
 
-/** Starts (or restarts) the session for `run` and returns a fresh code. */
-export function startCompanion(run: string): Promise<CompanionOffer> {
-  return invoke<CompanionOffer>("companion_start", { run });
+/** Starts (or restarts) the phone session and returns a fresh code. */
+export function startCompanion(): Promise<CompanionOffer> {
+  return invoke<CompanionOffer>("companion_start");
 }
 
 export function stopCompanion(): Promise<void> {

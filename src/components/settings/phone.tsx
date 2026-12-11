@@ -1,6 +1,6 @@
-// Settings › Phone — pair an iPhone with one live Claude Code conversation.
+// Settings › Phone — open this Mac's Claude Code conversations on an iPhone.
 // The session itself runs as `klide companion serve` outside the app
-// (companion.rs), so the phone keeps following after Klide quits. This pane
+// (companion.rs), so the phone keeps working after Klide quits. This pane
 // starts it, shows its one-time QR code, stops it, and lists paired devices.
 
 import { useCallback, useEffect, useState } from "react";
@@ -49,7 +49,6 @@ function expiry(seconds: number): string {
 
 export function PhoneSection() {
   const [state, setState] = useState<CompanionState | null>(null);
-  const [chosen, setChosen] = useState("");
   const [offer, setOffer] = useState<CompanionOffer | null>(null);
   const [busy, setBusy] = useState<"start" | "stop" | string | null>(null);
 
@@ -57,13 +56,8 @@ export function PhoneSection() {
     try {
       const next = await companionState();
       setState(next);
-      setChosen((current) =>
-        next.conversations.some((c) => c.id === current)
-          ? current
-          : next.serving ?? next.conversations[0]?.id ?? "",
-      );
     } catch (error) {
-      setState({ devices: [], serving: null, conversations: [] });
+      setState({ devices: [], serving: false, conversations: [] });
       notify(`Couldn't read the phone settings: ${errMessage(error)}`, { tone: "error" });
     }
   }, []);
@@ -90,10 +84,9 @@ export function PhoneSection() {
   }, [devices]);
 
   async function start() {
-    if (!chosen) return;
     setBusy("start");
     try {
-      setOffer(await startCompanion(chosen));
+      setOffer(await startCompanion());
       await refresh();
     } catch (error) {
       notify(`Couldn't start the phone session: ${errMessage(error)}`, { tone: "error" });
@@ -127,18 +120,18 @@ export function PhoneSection() {
     }
   }
 
-  const conversations = state?.conversations ?? [];
-  const serving = state?.serving ? conversations.find((c) => c.id === state.serving) : undefined;
+  const conversations = state?.conversations.length ?? 0;
+  const serving = state?.serving ?? false;
   const description =
     state === null
       ? "Loading…"
       : offer
         ? "Scan with your iPhone's camera, then tap Pair this device."
         : serving
-          ? `Your phone follows “${serving.title}”.`
-          : conversations.length === 0
-            ? "Start a Claude Code conversation in Klide, then pair it here."
-            : "Follow a conversation and answer its questions from your phone.";
+          ? conversations === 1
+            ? "Your phone can open 1 Claude Code conversation."
+            : `Your phone can open ${conversations} Claude Code conversations.`
+          : "Read, reply to and answer your Claude Code conversations from your phone.";
 
   return (
     <SettingBlock title="Phone">
@@ -146,23 +139,10 @@ export function PhoneSection() {
         <Row
           title="Pair your iPhone"
           description={description}
-          help="The phone reaches this Mac over your own Tailscale network, never the internet. Both devices need the same Tailscale account, with MagicDNS and HTTPS certificates on. A code works once and expires in five minutes. The phone can answer questions and deny actions; approvals stay on the Mac."
+          help="The phone reaches this Mac over your own Tailscale network, never the internet. Both devices need the same Tailscale account, with MagicDNS and HTTPS certificates on. A code works once and expires in five minutes. The phone can reply, answer questions and deny actions; approvals stay on the Mac."
           controlLayout="wide"
           control={
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {conversations.length > 1 && (
-                <select
-                  aria-label="Conversation"
-                  value={chosen}
-                  onChange={(e) => setChosen(e.target.value)}
-                  className="klide-field klide-settings-select"
-                  style={{ maxWidth: 240 }}
-                >
-                  {conversations.map((c) => (
-                    <option key={c.id} value={c.id}>{c.title}</option>
-                  ))}
-                </select>
-              )}
               {(serving || offer) && (
                 <GhostButton onClick={() => void stop()} disabled={busy !== null}>
                   {busy === "stop" ? "Stopping…" : "Stop"}
@@ -171,7 +151,7 @@ export function PhoneSection() {
               <button
                 type="button"
                 className="klide-button klide-button-primary"
-                disabled={!chosen || busy !== null}
+                disabled={busy !== null}
                 onClick={() => void start()}
               >
                 {busy === "start" ? "Starting…" : offer || serving ? "New code" : "Show code"}
@@ -190,7 +170,7 @@ export function PhoneSection() {
         <Row
           title="Paired devices"
           description={
-            state === null ? "Loading…" : devices === 0 ? "No device is paired yet." : devices === 1 ? "1 device can open this Mac's conversation." : `${devices} devices can open this Mac's conversation.`
+            state === null ? "Loading…" : devices === 0 ? "No device is paired yet." : devices === 1 ? "1 device can open this Mac's conversations." : `${devices} devices can open this Mac's conversations.`
           }
           control={null}
           footer={
