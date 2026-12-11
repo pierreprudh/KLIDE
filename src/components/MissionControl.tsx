@@ -1,4 +1,5 @@
 import { RunActivityTabs, type RunActivityView } from "./missionControl/RunActivityTabs";
+import { runOutcomeLabel, useRunOutcome, type RunOutcome } from "../ipc/runOutcomes";
 import { RunTimeline } from "./missionControl/RunTimeline";
 import { MissionLibrary } from "./missionControl/MissionLibrary";
 import { MissionViewTabs } from "./missionControl/MissionViewTabs";
@@ -1014,7 +1015,7 @@ function EvidenceMeta({ label, value, title }: { label: string; value: string; t
   );
 }
 
-function RunEvidenceStrip({ run, hasMemory }: { run: Run; hasMemory?: boolean }) {
+function RunEvidenceStrip({ run, hasMemory, outcome }: { run: Run; hasMemory?: boolean; outcome?: RunOutcome | null }) {
   const reason = runBoardReason(run);
   const section = boardSectionForRun(run);
   const files = formatFilesTouched(run.filesTouched);
@@ -1025,6 +1026,15 @@ function RunEvidenceStrip({ run, hasMemory }: { run: Run; hasMemory?: boolean })
     <EvidenceMeta key="section" label="Board" value={BOARD_SECTION_LABEL[section]} title={BOARD_SECTION_HINT[section]} />,
   ];
   if (run.branch) meta.push(<EvidenceMeta key="branch" label="Branch" value={run.branch} />);
+  if (outcome)
+    meta.push(
+      <EvidenceMeta
+        key="outcome"
+        label="Outcome"
+        value={runOutcomeLabel(outcome)}
+        title={outcome.settledMs ? `${outcome.state === "merged" ? "Merged" : "Closed"} ${new Date(outcome.settledMs).toLocaleString()}\n${outcome.prUrl}` : outcome.prUrl}
+      />,
+    );
   if (run.forkedFrom)
     meta.push(
       <EvidenceMeta
@@ -2769,6 +2779,8 @@ function RunDetail({
   // runs hand off to one of these with compact task state as the prompt.
   const cliSources: DelegateId[] = handoffTargetsFor(run);
   const [handoffsExpanded, setHandoffsExpanded] = useState(false);
+  // What became of the run's work: the PR from its branch, if any.
+  const outcome = useRunOutcome(run);
   const shownHandoffs = handoffsExpanded ? cliSources : cliSources.slice(0, HANDOFF_PREVIEW);
   const hiddenHandoffs = cliSources.length - HANDOFF_PREVIEW;
   const [activityTab, setActivityTab] = useState<RunActivityView>("conversation");
@@ -2896,7 +2908,7 @@ function RunDetail({
         <RoutineBadge run={run} />
       </div>
 
-      <RunEvidenceStrip run={run} hasMemory={hasMemory} />
+      <RunEvidenceStrip run={run} hasMemory={hasMemory} outcome={outcome} />
 
       {(forkParent || forkChildren.length > 0) && (
         <div

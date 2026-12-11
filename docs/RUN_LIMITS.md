@@ -106,6 +106,14 @@ to each connected machine that owns schedules.
 
 ## 3. Follow-up: outcomes on runs
 
+*Slice 1 built (2026-12-11):* `git/outcomes.rs` (`run_outcomes`) matches a Run
+to the PR opened from its branch — the PR open when the Run happened, or the
+first opened after it — with one cached `gh pr list` per repository. Mission
+Control's run detail shows **Outcome: PR #822 · merged** (or open / closed
+unmerged). Limits: a Run on `main` that never branched has no outcome; a Run
+that switched branch mid-way is matched by the branch it started on. Next:
+reverts, per-model rates, and handing outcomes to memory consolidation.
+
 Attach what happened *after* a run to its transcript: PR merged / closed,
 review comment resolved, branch reverted, user re-ran the same prompt. Klide
 already watches PRs (CI watch, klide-bot activity), so the first outcomes are
