@@ -111,6 +111,9 @@ pub struct ScheduleInfo {
     target: ExecutionTarget,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_root: Option<String>,
+    /// The spend ceiling each occurrence carries, if the schedule set one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    run_cost_cap_usd: Option<f64>,
 }
 
 impl Schedule {
@@ -146,6 +149,7 @@ impl Schedule {
             error: self.error.clone(),
             target: self.target.clone(),
             source_root: self.source_root.clone(),
+            run_cost_cap_usd: self.request.run_cost_cap_usd,
         }
     }
 }

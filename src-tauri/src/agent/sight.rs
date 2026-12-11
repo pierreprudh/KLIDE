@@ -617,6 +617,7 @@ mod tests {
             command_timeout_secs: None,
             run_timeout_secs: None,
             finalization_reserve_secs: None,
+            run_cost_cap_usd: None,
             execution_budget: None,
             test_after_edit_command: None,
             goal: None,

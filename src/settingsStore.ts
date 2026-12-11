@@ -59,6 +59,9 @@ export type HarnessSettings = {
   /** Seconds a run_command may run before it's killed. Absent → 180. Raise it
    *  for slow builds; a hang guard, not a task limit. */
   commandTimeoutSecs?: number;
+  /** USD ceiling on one run's model spend. Absent → no cap. Also the starting
+   *  value for a new schedule. Local and subscription models are unpriced. */
+  runCostCapUsd?: number;
   /** Optional command to run after accepted edits/creates. Empty/absent means off. */
   testAfterEditCommand?: string;
   /** OLLAMA_NUM_PARALLEL for Klide-launched Ollama servers (concurrent
@@ -501,6 +504,7 @@ export const SETTINGS = {
       { label: "Max parallel tools", section: "ai", keywords: "parallel tools concurrency simultaneous" },
       { label: "Max turns", section: "ai", keywords: "max turns loop limit iterations" },
       { label: "Command timeout", section: "ai", keywords: "command timeout shell run seconds" },
+      { label: "Spending cap", section: "ai", keywords: "spending cap cost budget limit dollars money usd" },
       { label: "Sandbox unreviewed commands", section: "ai", keywords: "sandbox full auto contain shell command write disk security" },
       { label: "Network in sandboxed commands", section: "ai", keywords: "sandbox network internet offline install push download full auto" },
       { label: "Test after edit", section: "ai", keywords: "test verify after edit syntax check command" },

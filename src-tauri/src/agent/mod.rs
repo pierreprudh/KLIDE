@@ -848,6 +848,7 @@ async fn run_subagent_to_completion(
         command_timeout_secs: spec.command_timeout_secs,
         run_timeout_secs: None,
         finalization_reserve_secs: None,
+        run_cost_cap_usd: None,
         execution_budget: None,
         test_after_edit_command: None,
         goal: None,
@@ -2871,6 +2872,39 @@ async fn loop_body(
     let mut deadline_notified = false;
     let mut summarized_at: Option<usize> = None;
     for turn in 0..max_turns {
+        // Spend ceiling: checked before anything this turn could bill — the
+        // compaction summary call included. Stops without one more model call,
+        // like the tool-turn limit, so the Run never spends past its last turn.
+        if let Some(cap) = budget::cost_cap_reached(request.run_cost_cap_usd, summary.cost_usd) {
+            let spent = summary.cost_usd.unwrap_or(0.0);
+            emit(AgentEvent::AssistantMessage {
+                run_id: id.clone(),
+                message_id: message_id("assistant"),
+                content: vec![AgentContentBlock::Text {
+                    text: format!(
+                        "I stopped because this run reached its spending cap (${spent:.2} of ${cap:.2}). \
+                         The work above is where I got to — send another message to continue from here."
+                    ),
+                }],
+                usage: None,
+                timing: None,
+                ts: now_ms(),
+            })?;
+            message_count += 1;
+            emit(AgentEvent::RunError {
+                run_id: id.clone(),
+                error: AgentError {
+                    code: error_code::RUN_COST_CAP.to_string(),
+                    message: format!("Run reached its ${cap:.2} spending cap."),
+                    detail: None,
+                    retryable: true,
+                },
+                ts: now_ms(),
+            })?;
+            settle_run(&mut lease, &runs_dir, &summary, message_count, AgentRunStatus::Error)?;
+            completed = true;
+            break;
+        }
         // Auto-compaction: trim verbose tool results from older turns once the
         // prompt approaches the context window. The recency window inside
         // `compact_old_tool_results` keeps the active working set verbatim.
@@ -7349,6 +7383,32 @@ mod run_loop_tests {
         let events = read_events(&runs_dir, "check").unwrap();
         assert!(events.iter().any(|event| matches!(event, AgentEvent::ToolCallFinished {result, ..} if !result.ok && result.content.contains("Command timed out after 1s"))));
         assert_eq!(read_summary(&runs_dir, "check").unwrap().status, "done");
+    }
+
+    /// Each turn bills $0.40 against a $1 cap: turns one to three run (the
+    /// third crosses the cap), the fourth is never requested, and the Run
+    /// settles as `run_cost_cap` with a closing message the user can read.
+    #[tokio::test]
+    async fn a_spend_cap_stops_before_the_next_billed_turn() {
+        let (runs_dir, root) = sandbox("cost-cap");
+        std::fs::write(format!("{root}/a.txt"), "hello").unwrap();
+        let billed = |n: usize| {
+            let mut turn = scripted_turn("Reading.", vec![scripted_tool_call(&format!("r{n}"), "read_file", serde_json::json!({"path":"a.txt"}))]).unwrap();
+            turn.usage = Some(AiUsage { cost_usd: Some(0.40), ..Default::default() });
+            Ok(turn)
+        };
+        let caller = ScriptedProviderCaller::new((0..5).map(billed).collect());
+        let mut request = test_request(&root, &[]);
+        request.run_cost_cap_usd = Some(1.0);
+        drive_loop(Arc::new(FakeSupervisor::with_run("cap")), &runs_dir, "cap", request, caller.clone()).await;
+        assert_eq!(caller.seen_messages.lock().unwrap().len(), 3, "no model call after the cap is reached");
+        let events = read_events(&runs_dir, "cap").unwrap();
+        assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::RunError { error, .. } if error.code == error_code::RUN_COST_CAP)).count(), 1);
+        assert!(events.iter().any(|e| matches!(e, AgentEvent::AssistantMessage { content, .. }
+            if matches!(content.first(), Some(AgentContentBlock::Text { text }) if text.contains("$1.20 of $1.00")))));
+        let summary = read_summary(&runs_dir, "cap").unwrap();
+        assert_eq!(summary.status, "error");
+        assert!((summary.cost_usd.unwrap() - 1.2).abs() < 1e-9);
     }
 
     #[tokio::test]

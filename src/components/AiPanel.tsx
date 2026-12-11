@@ -1,4 +1,5 @@
 import { MissionGateReviews, MissionWorkerTray, parsePlanMissionReceipt } from "./ai/MissionCard";
+import { positiveCap } from "../agent/scheduledRunInput";
 import { playTabSwitch } from "./workspace/tabSwitchMotion";
 import { composerDraftKey, readComposerDraft, useComposerDraft } from "./ai/composerDraft";
 import { playSound } from "../sound";
@@ -383,6 +384,7 @@ type AiHarnessSettings = {
   maxParallelTools?: number;
   maxTurns?: number;
   commandTimeoutSecs?: number;
+  runCostCapUsd?: number;
   testAfterEditCommand?: string;
   serverConcurrency?: number;
   autoMemoryOnRunDone?: boolean;
@@ -3782,6 +3784,7 @@ This user request requires workspace inspection. Before answering, you MUST call
       maxParallelTools: maxParallelTools && maxParallelTools > 1 ? maxParallelTools : undefined,
       maxTurns: maxTurns && maxTurns > 0 ? maxTurns : undefined,
       commandTimeoutSecs: commandTimeoutSecs && commandTimeoutSecs > 0 ? commandTimeoutSecs : undefined,
+      runCostCapUsd: positiveCap(harnessSettings?.runCostCapUsd),
       requireDiffReview,
       autoApproveCommands: launch.autoApproveCommands || undefined,
       nativePermissionMode: launch.nativePermissionMode,

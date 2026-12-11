@@ -240,6 +240,7 @@ export function Scheduled(props: Props) {
               <span>{providerName(selected.provider)}</span>
               <span>{modelLabel(routedSelection(selected.model)?.model ?? selected.model)}</span>
               <span>{selected.mode === "goal" ? "Work" : "Plan"}</span>
+              {selected.runCostCapUsd ? <span>Cap {formatUsd(selected.runCostCapUsd)}</span> : null}
             </div>
             <h3>Instructions</h3>
             <p className="scheduled-instructions">{selected.text}</p>
@@ -285,6 +286,12 @@ function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFocusTo, 
   const [mode, setMode] = useState<AgentMode>(schedule?.mode ?? "plan");
   const [due, setDue] = useState(() => localScheduleTime(new Date(schedule && schedule.dueAt > Date.now() ? schedule.dueAt : Date.now() + 3_600_000)));
   const [interval, setInterval] = useState(String(schedule?.intervalMs ?? 0));
+  const [costCap, setCostCap] = useState(String((schedule ? schedule.runCostCapUsd : props.harnessSettings.runCostCapUsd) ?? 0));
+  const costCapOptions: ScheduleSelectOption[] = [
+    { value: "0", label: "No cap", description: "Runs until done or its turn limit" },
+    ...[0.5, 1, 5, 20].map(usd => ({ value: String(usd), label: formatUsd(usd), description: "Stops once a run's model spend reaches it" })),
+  ];
+  if (!costCapOptions.some(option => option.value === costCap)) costCapOptions.push({ value: costCap, label: formatUsd(Number(costCap)) });
   const [models, setModels] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -326,7 +333,7 @@ function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFocusTo, 
     try {
       const dueAt = new Date(due).getTime();
       if (!Number.isFinite(dueAt) || dueAt <= Date.now()) throw new Error("Choose a future start time");
-      const input = await scheduledRunInput({ root, provider, model, mode, text, settings: props.harnessSettings });
+      const input = await scheduledRunInput({ root, provider, model, mode, text, settings: props.harnessSettings, costCap: Number(costCap) || null });
       const label = name.trim() || text.trim().split("\n")[0].slice(0, 80);
       const saved = schedule ? await updateSchedule(schedule.id, input, dueAt, Number(interval) || null, label, target) : await createSchedule(input, dueAt, Number(interval) || null, label, target);
       if (alive.current) onSaved(saved);
@@ -362,6 +369,7 @@ function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFocusTo, 
               void open({ directory: true, defaultPath: root || undefined }).then(path => { if (typeof path === "string" && alive.current) setRoot(path); }).catch(e => { if (alive.current) setError(errMessage(e)); });
             }}>Choose…</button></div></div>
             <div className="scheduled-task-row"><span>Mode</span><ScheduleSelect label="Mode" value={mode} compact disabled={busy} portalContainer={dialog} onChange={value => setMode(value as AgentMode)} options={[{value:"plan",label:"Plan",description:"Read files and report findings"},{value:"goal",label:"Work",description:"Propose edits for review"},...(mode === "chat" ? [{value:"chat",label:"Chat",description:"Answer without tools"}] : [])]} /></div>
+            <div className="scheduled-task-row"><span>Spending cap<small>Paid models only</small></span><ScheduleSelect label="Spending cap" value={costCap} compact disabled={busy} portalContainer={dialog} onChange={setCostCap} options={costCapOptions} /></div>
             <div className="scheduled-task-row"><span>Run on<small>{runOn === "local" ? "Mac awake and logged in" : "Even with this Mac asleep"}</small></span><ScheduleSelect label="Run on" value={runOn} compact disabled={busy || !!schedule} portalContainer={dialog} onChange={setRunOn} options={[{value:"local",label:"This Mac",description:"Continues with Klide closed"},...machines.map(machine => ({value:machine.id,label:machineLabel(machine),description:"Its own clock runs it"}))]} /></div>
           </div>
           <p className="scheduled-task-hint">{runOn === "local" ? "Runs continue with Klide closed. Approvals wait until you reopen it." : `${runOnLabel} keeps the clock and runs it in its copy of the workspace.`}</p>
@@ -375,4 +383,8 @@ function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFocusTo, 
       </footer>
     </form>
   </dialog>, document.body);
+}
+
+function formatUsd(usd: number): string {
+  return Number.isInteger(usd) ? `$${usd}` : `$${usd.toFixed(2)}`;
 }
