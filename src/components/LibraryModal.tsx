@@ -35,6 +35,8 @@ type Props = {
   workspaceRoot: string | null;
   /** Bumped when the AI panel writes a new entry, to force a refresh. */
   refreshKey?: number;
+  /** The model Memory's Tidy up uses (the app's current default). */
+  tidyModel?: { provider: string; model: string; label: string } | null;
   /** Open a newly proposed lesson directly in the existing review editor. */
   initialDraftId?: string | null;
   /** Open a memory entry's raw markdown as an editor tab. */
@@ -75,6 +77,7 @@ export function LibraryModal({
   conversationId = "",
   sharedNotesSeed = null,
   refreshKey = 0,
+  tidyModel = null,
   initialDraftId,
   onOpenInEditor,
   onOpenTouchedFile,
@@ -230,6 +233,7 @@ export function LibraryModal({
             <MemoryPanel
               workspaceRoot={workspaceRoot}
               refreshKey={refreshKey}
+              tidyModel={tidyModel}
               initialDraftId={lessonDraftId ?? initialDraftId}
               onOpenInEditor={onOpenInEditor}
               onOpenTouchedFile={onOpenTouchedFile}

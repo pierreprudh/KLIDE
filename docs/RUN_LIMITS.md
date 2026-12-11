@@ -123,6 +123,14 @@ need. Design separately.
 
 ## 4. Follow-up: memory consolidation pass
 
+*Step 1 built (2026-12-11): **Tidy up** in Memory.* `memory/tidy.rs`:
+`memory_tidy` returns suggestions (merge duplicate notes, retire stale or
+contradicted ones) from a no-model check (every file a note is about is gone)
+plus one tool-less call to the app's current model; `memory_tidy_apply` carries
+out one the person accepted. Merges write one note and demote the sources to
+`superseded`; retirements mark `stale`. Nothing is deleted, nothing changes
+without a click. Next: run it on a schedule, then feed closed-PR outcomes in.
+
 `MEMORY_ENGINE.md` PR 4 ("local consolidation") already plans this. The
 article's version: a scheduled job reads recent transcripts and proposes
 merges, prunes of stale or contradictory memories, and new lessons — into the

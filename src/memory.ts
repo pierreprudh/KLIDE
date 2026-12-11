@@ -139,3 +139,22 @@ export async function reviewMemoryProposal(
   if (entry) for (const fn of memoryChangeListeners) fn();
   return entry;
 }
+
+/** A Tidy up suggestion (src-tauri/src/memory/tidy.rs). Nothing changes until
+ *  the person applies one. */
+export type TidySuggestion =
+  | { action: "merge"; ids: string[]; title: string; notes: string; why: string }
+  | { action: "retire"; id: string; why: string };
+
+/** Read the workspace's notes and suggest merges and retirements, using one
+ *  call to `provider`/`model`. Changes nothing. */
+export function tidyMemory(workspaceRoot: string, provider: string, model: string): Promise<TidySuggestion[]> {
+  return invoke("memory_tidy", { workspaceRoot, provider, model });
+}
+
+/** Carry out one accepted suggestion. A merge returns the note it wrote. */
+export async function applyTidySuggestion(workspaceRoot: string, suggestion: TidySuggestion): Promise<MemoryEntry | null> {
+  const entry = await invoke<MemoryEntry | null>("memory_tidy_apply", { workspaceRoot, suggestion });
+  for (const fn of memoryChangeListeners) fn();
+  return entry;
+}

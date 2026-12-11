@@ -118,6 +118,9 @@ not the owner and not a loopback dependency.
 
 ### PR 4 — Local consolidation and Skill learning
 
+Started 2026-12-11: Memory → **Tidy up** (`memory/tidy.rs`) proposes duplicate
+merges and stale retirements for review; see `docs/RUN_LIMITS.md` §4.
+
 - propose duplicate merges and stale/superseded transitions;
 - link contradictions to their evidence;
 - distill repeated reviewed patterns into Skill drafts;
