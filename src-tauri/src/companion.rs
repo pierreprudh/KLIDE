@@ -821,10 +821,21 @@ fn start_session(run: &str) -> Result<CompanionOffer, String> {
     std::thread::spawn(move || {
         let _ = child.wait();
     });
+    // The offer is the first JSON line; anything else is skipped.
+    let mut reader = std::io::BufReader::new(stdout);
     let mut line = String::new();
-    std::io::BufReader::new(stdout)
-        .read_line(&mut line)
-        .map_err(|error| error.to_string())?;
+    loop {
+        line.clear();
+        if reader.read_line(&mut line).map_err(|error| error.to_string())? == 0
+            || line.trim_start().starts_with('{')
+        {
+            break;
+        }
+    }
+    // Keep draining, so a later write never meets a closed pipe and ends the session.
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut reader, &mut std::io::sink());
+    });
     if line.trim().is_empty() {
         let reason = std::fs::read_to_string(&log_path).unwrap_or_default();
         let reason = reason.trim();
@@ -1024,6 +1035,8 @@ async fn serve(
         .env("TAILSCALE_BE_CLI", "1")
         .args(["serve", &format!("--https={PORT}"), &target])
         .stdin(Stdio::null())
+        // Settings reads the offer from our stdout: Tailscale's own banner must not land there.
+        .stdout(if for_app { Stdio::null() } else { Stdio::inherit() })
         .kill_on_drop(true)
         .spawn()
         .map_err(|error| error.to_string())?;
