@@ -14,9 +14,13 @@ import {
   readMemory,
   relativeMemoryTime,
   writeMemory,
+  tidyMemory,
+  applyTidySuggestion,
   type MemoryEntry,
   type MemoryKind,
+  type TidySuggestion,
 } from "../memory";
+import { SparkleIcon } from "../icons";
 import {
   subscribeMemoryDrafts,
   getMemoryDrafts,
@@ -59,9 +63,12 @@ type Props = {
   /** Bumped when the AI panel writes a new entry, to force a refresh. */
   refreshKey?: number;
   initialDraftId?: string | null;
+  /** The model Tidy up sends the notes to (the app's current default). */
+  tidyModel?: { provider: string; model: string; label: string } | null;
 };
 
-type View = "saved" | "review";
+type View = "saved" | "review" | "tidy";
+type TidyItem = { key: string; suggestion: TidySuggestion };
 
 /* ------------------------------------------------------------------ icons */
 
@@ -141,6 +148,7 @@ export function MemoryPanel({
   onOpenTouchedFile,
   refreshKey = 0,
   initialDraftId = null,
+  tidyModel = null,
 }: Props) {
   const [view, setView] = useState<View>(initialDraftId ? "review" : "saved");
   const [entries, setEntries] = useState<MemoryEntry[]>([]);
@@ -152,6 +160,13 @@ export function MemoryPanel({
   const [rawView, setRawView] = useState(false);
   const [savingDraftId, setSavingDraftId] = useState<string | null>(null);
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(initialDraftId);
+  // Tidy up: suggestions live only in this panel until applied or skipped.
+  const [tidyItems, setTidyItems] = useState<TidyItem[]>([]);
+  const [tidyRan, setTidyRan] = useState(false);
+  const [tidyRunning, setTidyRunning] = useState(false);
+  const [tidyError, setTidyError] = useState<string | null>(null);
+  const [selectedTidyKey, setSelectedTidyKey] = useState<string | null>(null);
+  const [applyingTidy, setApplyingTidy] = useState(false);
 
   // A lesson proposed while the Library is open lands on its page.
   useEffect(() => {
@@ -268,6 +283,43 @@ export function MemoryPanel({
     }
   }
 
+  async function runTidy() {
+    if (!workspaceRoot || !tidyModel || tidyRunning) return;
+    setView("tidy");
+    setTidyRunning(true);
+    setTidyError(null);
+    try {
+      const found = await tidyMemory(workspaceRoot, tidyModel.provider, tidyModel.model);
+      const stamp = Date.now();
+      const items = found.map((suggestion, i) => ({ key: `tidy-${stamp}-${i}`, suggestion }));
+      setTidyItems(items);
+      setSelectedTidyKey(items[0]?.key ?? null);
+    } catch (err) {
+      setTidyItems([]);
+      setTidyError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTidyRan(true);
+      setTidyRunning(false);
+    }
+  }
+
+  // Apply (possibly edited) or skip one suggestion; the next one opens.
+  async function settleTidy(item: TidyItem, apply: TidySuggestion | null) {
+    if (!workspaceRoot || applyingTidy) return;
+    setApplyingTidy(true);
+    try {
+      if (apply) await applyTidySuggestion(workspaceRoot, apply);
+      const rest = tidyItems.filter((t) => t.key !== item.key);
+      setTidyItems(rest);
+      setSelectedTidyKey(rest[0]?.key ?? null);
+      if (apply) await refresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err), { tone: "warn" });
+    } finally {
+      setApplyingTidy(false);
+    }
+  }
+
   // Load raw markdown on selection (for the "Source" view).
   useEffect(() => {
     let cancelled = false;
@@ -308,7 +360,9 @@ export function MemoryPanel({
   );
   const orderedIds = view === "saved"
     ? groups.flatMap((g) => g.items.map((e) => e.id))
-    : filteredDrafts.map((d) => d.draftId);
+    : view === "tidy"
+      ? tidyItems.map((t) => t.key)
+      : filteredDrafts.map((d) => d.draftId);
 
   // The review page always shows a proposal while there is one.
   useEffect(() => {
@@ -318,14 +372,16 @@ export function MemoryPanel({
 
   const selected = view === "saved" ? entries.find((e) => e.id === selectedId) ?? null : null;
   const selectedDraft = view === "review" ? drafts.find((d) => d.draftId === selectedDraftId) ?? null : null;
+  const selectedTidy = view === "tidy" ? tidyItems.find((t) => t.key === selectedTidyKey) ?? null : null;
 
   function select(id: string) {
     if (view === "saved") { setSelectedId(id); setRawView(false); }
+    else if (view === "tidy") setSelectedTidyKey(id);
     else setSelectedDraftId(id);
   }
   function step(delta: 1 | -1) {
     if (orderedIds.length === 0) return;
-    const current = view === "saved" ? selectedId : selectedDraftId;
+    const current = view === "saved" ? selectedId : view === "tidy" ? selectedTidyKey : selectedDraftId;
     const at = current ? orderedIds.indexOf(current) : -1;
     select(orderedIds[at < 0 ? 0 : Math.max(0, Math.min(orderedIds.length - 1, at + delta))]);
   }
@@ -349,9 +405,14 @@ export function MemoryPanel({
   const navItems: NavItem<View>[] = [
     { id: "saved", label: "Saved", icon: <NavSavedIcon />, count: entries.length },
     { id: "review", label: "To review", icon: <NavReviewIcon />, count: drafts.length },
+    ...(tidyRan || tidyRunning ? [{ id: "tidy" as View, label: "Suggestions", icon: <SparkleIcon size={15} />, count: tidyRunning ? null : tidyItems.length }] : []),
   ];
+  const tidyAction = workspaceRoot && tidyModel
+    ? { label: tidyRunning ? "Tidying…" : "Tidy up", icon: <SparkleIcon size={15} />, onClick: () => void runTidy() }
+    : undefined;
+  const titleOf = (id: string) => entries.find((e) => e.id === id)?.title ?? id;
 
-  const activeKey = view === "saved" ? selectedId : selectedDraftId;
+  const activeKey = view === "saved" ? selectedId : view === "tidy" ? selectedTidyKey : selectedDraftId;
   const hl = useSlidingHighlight(activeKey, `${view}|${orderedIds.join("|")}`);
 
   return (
@@ -377,7 +438,7 @@ export function MemoryPanel({
 
       <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
         <nav aria-label="Sections" className="klide-skills-column" style={{ width: 196 }}>
-          <NavRail navItems={navItems} tab={view} onTabChange={setView} />
+          <NavRail navItems={navItems} tab={view} onTabChange={setView} action={tidyAction} />
         </nav>
 
         <main style={{ flex: 1, minWidth: 0, display: "flex" }} className="skills-tab-in" key={view}>
@@ -386,6 +447,40 @@ export function MemoryPanel({
               <Highlight at={hl.indicator} />
               {!workspaceRoot ? (
                 <ListNote>Open a folder to start a project memory.</ListNote>
+              ) : view === "tidy" ? (
+                tidyRunning ? (
+                  <ListNote>{`Reading your notes with ${tidyModel?.label ?? "the model"}…`}</ListNote>
+                ) : tidyError ? (
+                  <ListNote tone="error">{tidyError}</ListNote>
+                ) : tidyItems.length === 0 ? (
+                  <ListNote>Nothing left to tidy.</ListNote>
+                ) : (
+                  <>
+                    <div className="klide-cmd-heading">Suggested</div>
+                    {tidyItems.map((t) => {
+                      const active = t.key === selectedTidyKey;
+                      const s = t.suggestion;
+                      const label = s.action === "merge" ? `Merge ${s.ids.length} notes` : `Retire: ${titleOf(s.id)}`;
+                      const sub = s.action === "merge" ? s.title : s.why;
+                      return (
+                        <div
+                          key={t.key}
+                          {...hl.row(t.key)}
+                          onClick={() => select(t.key)}
+                          className="klide-cmd-option klide-skill-option"
+                          role="option"
+                          aria-selected={active}
+                          data-active={active || undefined}
+                        >
+                          <div className="klide-skill-text">
+                            <span>{label}</span>
+                            {sub && <small title={sub}>{sub}</small>}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </>
+                )
               ) : shownError ? (
                 <ListNote tone="error">{shownError}</ListNote>
               ) : view === "saved" ? (
@@ -457,8 +552,16 @@ export function MemoryPanel({
             </div>
           </aside>
 
-          <div style={{ flex: 1, minWidth: 0, overflow: "auto" }} className="skills-tab-in" key={selected?.id ?? selectedDraft?.draftId ?? "empty"}>
-            {selectedDraft ? (
+          <div style={{ flex: 1, minWidth: 0, overflow: "auto" }} className="skills-tab-in" key={selected?.id ?? selectedDraft?.draftId ?? selectedTidy?.key ?? "empty"}>
+            {selectedTidy ? (
+              <TidyReview
+                suggestion={selectedTidy.suggestion}
+                notes={entries}
+                busy={applyingTidy}
+                onApply={(edited) => void settleTidy(selectedTidy, edited)}
+                onSkip={() => void settleTidy(selectedTidy, null)}
+              />
+            ) : selectedDraft ? (
               <DraftReview
                 draft={selectedDraft}
                 saving={savingDraftId !== null}
@@ -736,20 +839,102 @@ function DraftReview({
   );
 }
 
+function TidyReview({
+  suggestion,
+  notes,
+  busy,
+  onApply,
+  onSkip,
+}: {
+  suggestion: TidySuggestion;
+  notes: MemoryEntry[];
+  busy: boolean;
+  onApply: (edited: TidySuggestion) => void;
+  onSkip: () => void;
+}) {
+  const [title, setTitle] = useState(suggestion.action === "merge" ? suggestion.title : "");
+  const [merged, setMerged] = useState(suggestion.action === "merge" ? suggestion.notes : "");
+  const ids = suggestion.action === "merge" ? suggestion.ids : [suggestion.id];
+  const sources = ids.map((id) => ({ id, entry: notes.find((e) => e.id === id) ?? null }));
+  const isMerge = suggestion.action === "merge";
+  const canApply = !isMerge || (title.trim().length > 0 && merged.trim().length > 0);
+
+  function apply() {
+    onApply(suggestion.action === "merge" ? { ...suggestion, title: title.trim(), notes: merged.trim() } : suggestion);
+  }
+
+  return (
+    <div style={{ padding: "32px 36px", maxWidth: 720 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <h2 style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 19, fontWeight: 600, color: "var(--fg-strong)", letterSpacing: "-0.014em" }}>
+          {isMerge ? "Merge these notes?" : "Retire this note?"}
+        </h2>
+        <button onClick={onSkip} disabled={busy} className="klide-button klide-button-ghost" style={{ minHeight: 30, padding: "0 12px", color: "var(--fg-subtle)" }}>
+          Skip
+        </button>
+        <button onClick={apply} disabled={busy || !canApply} className={canApply ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"} style={{ minHeight: 30, padding: "0 14px" }}>
+          {busy ? "Applying…" : isMerge ? "Merge" : "Retire"}
+        </button>
+      </div>
+      <p style={{ margin: "10px 0 0", fontSize: 12, color: "var(--fg-subtle)", lineHeight: 1.55 }}>
+        {isMerge
+          ? "Writes one note in their place. The originals are hidden from recall and kept as files."
+          : "Hides it from recall. The file stays, marked stale."}
+      </p>
+      {suggestion.why.trim() && (
+        <blockquote className="klide-quote" style={{ marginTop: 18, fontSize: 13, WebkitLineClamp: 3 }}>
+          {suggestion.why.trim()}
+        </blockquote>
+      )}
+
+      <section style={{ marginTop: 24, marginBottom: 22 }}>
+        <SectionLabel>{isMerge ? `${sources.length} notes` : "Note"}</SectionLabel>
+        <div style={{ marginTop: 10, display: "grid", gap: 10 }}>
+          {sources.map(({ id, entry }) => (
+            <div key={id} className="klide-paper" style={{ padding: "12px 16px" }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--fg-strong)" }}>{entry?.title ?? id}</div>
+              {entry && summaryOf(entry) && (
+                <div style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)" }}>{summaryOf(entry)}</div>
+              )}
+              {entry && <div style={{ marginTop: 6, fontSize: 11, color: "var(--fg-dim)" }}>{KIND_ONE[entry.kind] ?? entry.kind} · {relativeMemoryTime(entry.createdAtMs)}</div>}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {isMerge && (
+        <>
+          <div style={{ marginBottom: 18 }}>
+            <label style={labelStyle} htmlFor="tidy-title">Title</label>
+            <input id="tidy-title" value={title} onChange={(e) => setTitle(e.target.value)} style={fieldStyle} />
+          </div>
+          <div style={{ marginBottom: 18 }}>
+            <label style={labelStyle} htmlFor="tidy-notes">Merged note</label>
+            <textarea id="tidy-notes" value={merged} onChange={(e) => setMerged(e.target.value)} rows={6}
+              style={{ ...fieldStyle, minHeight: 130, resize: "vertical", lineHeight: 1.65 }} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function EmptyDetail({ view }: { view: View }) {
   return (
     <div style={{ height: "100%", display: "grid", placeItems: "center", color: "var(--fg-subtle)", textAlign: "center", padding: 40 }}>
       <div style={{ maxWidth: 320 }}>
         <div style={{ width: 44, height: 44, borderRadius: "var(--radius-md)", background: "var(--bg-elevated)", border: "1px solid var(--border)", display: "grid", placeItems: "center", margin: "0 auto 14px", color: "var(--fg-subtle)" }}>
-          {view === "saved" ? <NavSavedIcon /> : <NavReviewIcon />}
+          {view === "saved" ? <NavSavedIcon /> : view === "tidy" ? <SparkleIcon size={15} /> : <NavReviewIcon />}
         </div>
         <div style={{ color: "var(--fg-strong)", marginBottom: 6, fontSize: 14, fontWeight: 600 }}>
-          {view === "saved" ? "No memory selected" : "Nothing to review"}
+          {view === "saved" ? "No memory selected" : view === "tidy" ? "Tidy up" : "Nothing to review"}
         </div>
         <div style={{ fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)" }}>
           {view === "saved"
             ? "Pick a note from the list to read what Kit remembers about this project."
-            : "When Kit finds a lasting lesson in a run, it waits here for you to keep or dismiss."}
+            : view === "tidy"
+              ? "Suggests merging notes that say the same thing and retiring ones that are out of date. Nothing changes until you apply a suggestion."
+              : "When Kit finds a lasting lesson in a run, it waits here for you to keep or dismiss."}
         </div>
       </div>
     </div>
