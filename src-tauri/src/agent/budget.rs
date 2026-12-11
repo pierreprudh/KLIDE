@@ -45,6 +45,14 @@ pub(super) async fn enforce(
     }
 }
 
+/// The cap, when `spent` has reached it. A cap that is not a positive finite
+/// number is no cap, so a bad wire value can neither stop every Run at once
+/// nor disable the check by being NaN.
+pub(super) fn cost_cap_reached(cap: Option<f64>, spent: Option<f64>) -> Option<f64> {
+    let cap = cap.filter(|cap| cap.is_finite() && *cap > 0.0)?;
+    (spent.unwrap_or(0.0) >= cap).then_some(cap)
+}
+
 impl super::StartRunRequest {
     pub(super) fn bounded_command_timeout(&self) -> u64 {
         let configured = self.command_timeout_secs.unwrap_or(180).clamp(1, 1800);
@@ -67,6 +75,17 @@ mod tests {
         assert!(near.finalizing());
         assert_eq!(near.command_timeout(180), 1);
         assert_eq!(ExecutionBudget::new(2, 600).reserve, Duration::from_secs(1));
+    }
+
+    #[test]
+    fn cost_cap_counts_only_real_positive_caps() {
+        assert_eq!(cost_cap_reached(Some(1.0), Some(1.0)), Some(1.0));
+        assert_eq!(cost_cap_reached(Some(1.0), Some(0.99)), None);
+        assert_eq!(cost_cap_reached(Some(1.0), None), None, "unpriced runs never reach a cap");
+        assert_eq!(cost_cap_reached(None, Some(50.0)), None);
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(cost_cap_reached(Some(bad), Some(50.0)), None);
+        }
     }
 
     #[tokio::test]

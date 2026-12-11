@@ -27,6 +27,8 @@ usage: klide run [options] \"<task>\"
   --timeout-secs <n>           wall-clock deadline for the whole run (default: none)
   --finalization-reserve-secs <n>  with --timeout-secs: seconds kept for the final
                                answer, tools withheld (default 60, at most half)
+  --max-cost-usd <n>           stop once the run's model spend reaches $n
+                               (priced models only; default: none)
   --max-output-tokens <n>      reply token cap per turn, reasoning included
   --context-window <n>         context window to assume (and ask a local model for)
   --runs-dir <dir>             keep the Transcript here (default: discarded)
@@ -60,6 +62,7 @@ pub(crate) struct Args {
     pub runs_dir: Option<PathBuf>,
     pub timeout_secs: Option<u64>,
     pub finalization_reserve_secs: Option<u64>,
+    pub max_cost_usd: Option<f64>,
     pub max_output_tokens: Option<usize>,
     pub context_window: Option<usize>,
 }
@@ -98,6 +101,7 @@ pub(crate) fn parse(args: &[String], stdin: impl FnOnce() -> std::io::Result<Str
         runs_dir: None,
         timeout_secs: None,
         finalization_reserve_secs: None,
+        max_cost_usd: None,
         max_output_tokens: None,
         context_window: None,
     };
@@ -132,6 +136,13 @@ pub(crate) fn parse(args: &[String], stdin: impl FnOnce() -> std::io::Result<Str
             }
             "--timeout-secs" => out.timeout_secs = Some(positive(&value(arg)?, arg, 604_800)?),
             "--finalization-reserve-secs" => out.finalization_reserve_secs = Some(positive(&value(arg)?, arg, 604_800)?),
+            "--max-cost-usd" => {
+                let cap: f64 = value(arg)?.parse().map_err(|_| "--max-cost-usd wants a dollar amount".to_string())?;
+                if !(cap.is_finite() && cap > 0.0) {
+                    return Err("--max-cost-usd must be more than 0".into());
+                }
+                out.max_cost_usd = Some(cap);
+            }
             "--max-output-tokens" => out.max_output_tokens = Some(positive(&value(arg)?, arg, 1_048_576)? as usize),
             "--context-window" => out.context_window = Some(positive(&value(arg)?, arg, 1_048_576)? as usize),
             "--runs-dir" => out.runs_dir = Some(PathBuf::from(value("--runs-dir")?)),
@@ -249,6 +260,7 @@ pub(crate) fn request(args: &Args, root: &Path, run_id: &str) -> Result<StartRun
     }
     request.run_timeout_secs = args.timeout_secs;
     request.finalization_reserve_secs = args.finalization_reserve_secs;
+    request.run_cost_cap_usd = args.max_cost_usd;
     request.num_predict = args.max_output_tokens;
     request.num_ctx = args.context_window;
 
@@ -545,6 +557,11 @@ mod tests {
             }
         }
         assert!(args(&["--finalization-reserve-secs", "30", "task"]).is_err());
+        let capped = request(&args(&["--max-cost-usd", "0.5", "task"]).unwrap(), &std::env::temp_dir(), "cap").unwrap();
+        assert_eq!(capped.run_cost_cap_usd, Some(0.5));
+        for bad in ["0", "-1", "nan", "inf", "five"] {
+            assert!(args(&["--max-cost-usd", bad, "task"]).is_err(), "--max-cost-usd {bad}");
+        }
         let ordinary = request(&args(&["task"]).unwrap(), &std::env::temp_dir(), "normal").unwrap();
         assert!(ordinary.run_timeout_secs.is_none() && ordinary.finalization_reserve_secs.is_none());
         assert!(ordinary.num_predict.is_none() && ordinary.num_ctx.is_none());

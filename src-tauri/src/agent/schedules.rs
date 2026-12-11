@@ -233,6 +233,10 @@ fn update(
     Ok(schedule)
 }
 
+/// The spend ceiling a scheduled Run gets unless its request sets its own.
+/// Generous for a routine job on a hosted model, small next to a runaway loop.
+pub(crate) const UNATTENDED_COST_CAP_USD: f64 = 1.0;
+
 fn prepare_request(
     mut request: StartRunRequest,
     due_at: i64,
@@ -981,6 +985,8 @@ async fn tick_service(
             request.conversation_history = None;
             request.delegate_session = None;
             request.native_permission_mode = None;
+            // Nobody watches a scheduled Run: it always has a spend ceiling.
+            request.run_cost_cap_usd.get_or_insert(UNATTENDED_COST_CAP_USD);
             let runs = claimed.history.last().unwrap().runs_dir.clone().unwrap();
             let result = match claimed.target.available() {
                 Ok(()) => host.start_scheduled(request, runs).await,
