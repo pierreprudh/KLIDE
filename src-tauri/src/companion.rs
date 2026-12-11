@@ -2,7 +2,7 @@
 //! Tailscale Serve terminates HTTPS. The local listener accepts requests only
 //! for that hostname and from the Mac owner's Tailscale login.
 use crate::agent::{
-    transcripts::{read_event_page, validate_run_id},
+    transcripts::validate_run_id,
     types::{AgentContentBlock, AgentEvent, AgentMode, ToolResult},
 };
 use crate::pty_wire::{
@@ -106,6 +106,12 @@ struct Session {
     daemon_dir: PathBuf,
     devices: DeviceStore,
     offer: Mutex<Option<Offer>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SendRequest {
+    text: String,
 }
 
 #[derive(Deserialize)]
@@ -218,47 +224,48 @@ impl Session {
         })
     }
 
-    fn answer_card(&self, headers: &HeaderMap, body: &[u8]) -> HttpResponse {
+    /// Every phone write: same tailnet owner, same origin, JSON, a paired
+    /// device. Holds the device lock so a revoke on the Mac is never raced.
+    fn authorize_write(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<crate::process_lock::Lease, HttpResponse> {
         if let Some(response) = self.peer_error(headers) {
-            return response;
+            return Err(response);
         }
         let origin = format!("https://{}", self.host);
         if single_header(headers, "origin") != Some(origin.as_str()) {
-            return error(StatusCode::FORBIDDEN, "Open the companion directly.");
+            return Err(error(StatusCode::FORBIDDEN, "Open the companion directly."));
         }
         if single_header(headers, "content-type") != Some("application/json") {
-            return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Send a JSON answer.");
+            return Err(error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Send JSON."));
         }
+        let token = single_header(headers, "authorization")
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .unwrap_or_default();
+        // Revoke and submit are ordered across the two CLI processes.
+        let lease = crate::process_lock::exclusive(&self.devices.0.join("companion-devices.lock"))
+            .map_err(|_| unavailable())?;
+        match self.devices.authorize(token) {
+            Ok(true) => Ok(lease),
+            Ok(false) => Err(error(
+                StatusCode::UNAUTHORIZED,
+                "Scan a new pairing code on the Mac.",
+            )),
+            Err(_) => Err(unavailable()),
+        }
+    }
+
+    fn answer_card(&self, headers: &HeaderMap, body: &[u8]) -> HttpResponse {
+        let _lease = match self.authorize_write(headers) {
+            Ok(lease) => lease,
+            Err(response) => return response,
+        };
         let Ok(answer) = serde_json::from_slice::<AnswerRequest>(body) else {
             return error(StatusCode::BAD_REQUEST, "Invalid card answer.");
         };
         if !answer.card_id.starts_with("delegate-") || answer.card_id.len() > 128 {
             return error(StatusCode::BAD_REQUEST, "Invalid card.");
-        }
-        let token = single_header(headers, "authorization")
-            .and_then(|value| value.strip_prefix("Bearer "))
-            .unwrap_or_default();
-        let unavailable = || {
-            error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Could not reach the active run on the Mac.",
-            )
-        };
-        // Revoke and submit are ordered across the two CLI processes.
-        let Ok(_lease) =
-            crate::process_lock::exclusive(&self.devices.0.join("companion-devices.lock"))
-        else {
-            return unavailable();
-        };
-        match self.devices.authorize(token) {
-            Ok(true) => {}
-            Ok(false) => {
-                return error(
-                    StatusCode::UNAUTHORIZED,
-                    "Scan a new pairing code on the Mac.",
-                )
-            }
-            Err(_) => return unavailable(),
         }
         // Enforce the policy here too, before forwarding to a daemon that
         // might have been started by an older build.
@@ -281,6 +288,34 @@ impl Session {
             Ok(DaemonResponse::Err { .. }) => error(
                 StatusCode::CONFLICT,
                 "That card has changed or already been answered.",
+            ),
+            _ => unavailable(),
+        }
+    }
+
+    /// The phone's next message, as a new turn of this conversation.
+    fn send_message(&self, headers: &HeaderMap, body: &[u8]) -> HttpResponse {
+        let _lease = match self.authorize_write(headers) {
+            Ok(lease) => lease,
+            Err(response) => return response,
+        };
+        let Ok(message) = serde_json::from_slice::<SendRequest>(body) else {
+            return error(StatusCode::BAD_REQUEST, "Invalid message.");
+        };
+        if message.text.trim().is_empty() {
+            return error(StatusCode::BAD_REQUEST, "Write a message first.");
+        }
+        let request = DaemonRequest::CompanionSend { run_id: self.run.clone(), text: message.text };
+        match crate::pty_client::request(&self.daemon_dir, &request) {
+            Ok(DaemonResponse::ChatStarted { .. }) => {
+                json_response(StatusCode::OK, json!({"accepted":true}))
+            }
+            Ok(DaemonResponse::Err { message }) if !message.starts_with("bad request") => {
+                error(StatusCode::CONFLICT, &message)
+            }
+            Ok(DaemonResponse::Err { .. }) => error(
+                StatusCode::CONFLICT,
+                "Restart Klide on the Mac so the phone can write to this conversation.",
             ),
             _ => unavailable(),
         }
@@ -465,6 +500,10 @@ fn json_response(status: StatusCode, value: Value) -> HttpResponse {
     reply(status, "application/json", value.to_string())
 }
 
+fn unavailable() -> HttpResponse {
+    error(StatusCode::SERVICE_UNAVAILABLE, "Could not reach this conversation on the Mac.")
+}
+
 fn error(status: StatusCode, message: &str) -> HttpResponse {
     json_response(status, json!({"error": message}))
 }
@@ -506,24 +545,31 @@ fn desktop_hosts(data: &Path) -> [PathBuf; 2] {
     [data.to_path_buf(), data.join("chat-host")]
 }
 
-fn run_location(data: &Path, run: &str) -> Option<(PathBuf, u64)> {
-    desktop_hosts(data).iter().find_map(|dir| {
-        let request = DaemonRequest::ChatStatus {
-            run_id: run.to_owned(),
-        };
-        match crate::pty_client::request(dir, &request) {
-            Ok(DaemonResponse::ChatStatus {
-                status: Some(_),
-                from_seq,
-            }) => Some((dir.clone(), from_seq)),
-            _ => None,
-        }
-    })
+/// The host a phone reaches this conversation through: one running it now,
+/// or one that started its last turn (an older host knows only running ones).
+fn run_location(data: &Path, run: &str) -> Option<PathBuf> {
+    desktop_hosts(data)
+        .into_iter()
+        .find(|dir| host_conversations(dir).contains_key(run))
 }
 
-fn claude_turn(runs: &Path, id: &str, from: u64) -> bool {
-    read_event_page(runs, id, from, 1).is_ok_and(|(events, _, _)| {
-        matches!(events.first(), Some(AgentEvent::RunStarted { provider, .. }) if provider == "claude-code")
+fn host_conversations(dir: &Path) -> std::collections::HashMap<String, String> {
+    [DaemonRequest::CompanionRuns, DaemonRequest::ChatList]
+        .iter()
+        .find_map(|request| match crate::pty_client::request(dir, request) {
+            Ok(DaemonResponse::ChatList { runs }) => Some(runs),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// The conversation's latest turn is Claude Code's.
+fn claude_turn(runs: &Path, id: &str) -> bool {
+    crate::agent::transcripts::read_events(runs, id).is_ok_and(|events| {
+        matches!(
+            events.iter().rev().find(|event| matches!(event, AgentEvent::RunStarted { .. })),
+            Some(AgentEvent::RunStarted { provider, .. }) if provider == "claude-code"
+        )
     })
 }
 
@@ -743,16 +789,9 @@ fn live_conversations(data: &Path) -> Result<Vec<String>, String> {
     let runs = crate::storage::runs_dir_for_data(data)?;
     let mut ids = std::collections::BTreeSet::new();
     for dir in desktop_hosts(data) {
-        if let Ok(DaemonResponse::ChatList { runs }) =
-            crate::pty_client::request(&dir, &DaemonRequest::ChatList)
-        {
-            ids.extend(runs.into_keys());
-        }
+        ids.extend(host_conversations(&dir).into_keys());
     }
-    Ok(ids
-        .into_iter()
-        .filter(|id| run_location(data, id).is_some_and(|(_, from)| claude_turn(&runs, id, from)))
-        .collect())
+    Ok(ids.into_iter().filter(|id| claude_turn(&runs, id)).collect())
 }
 
 fn state() -> Result<CompanionState, String> {
@@ -891,8 +930,8 @@ async fn http_server(
                 let session = session.clone();
                 async move {
                     let (parts, body) = request.into_parts();
-                    let answering =
-                        parts.method == Method::POST && parts.uri.path() == "/api/answer";
+                    let answering = parts.method == Method::POST
+                        && matches!(parts.uri.path(), "/api/answer" | "/api/send");
                     let body = if answering {
                         if let Some(response) = session.peer_error(&parts.headers) {
                             return Ok::<_, Infallible>(response);
@@ -902,7 +941,7 @@ async fn http_server(
                             Err(_) => {
                                 return Ok(error(
                                     StatusCode::PAYLOAD_TOO_LARGE,
-                                    "Answer is too large.",
+                                    "That message is too long.",
                                 ))
                             }
                         }
@@ -910,7 +949,9 @@ async fn http_server(
                         Bytes::new()
                     };
                     let response = tokio::task::spawn_blocking(move || {
-                        if answering {
+                        if answering && parts.uri.path() == "/api/send" {
+                            session.send_message(&parts.headers, &body)
+                        } else if answering {
                             session.answer_card(&parts.headers, &body)
                         } else {
                             session.response(&parts.method, &parts.uri, &parts.headers)
@@ -1084,10 +1125,10 @@ fn run_cli(args: &[String]) -> Result<(), String> {
         ["serve", run] | ["serve", run, "--for-app"] => {
             let for_app = args.len() == 3;
             validate_run_id(run)?;
-            let (daemon_dir, from) =
+            let daemon_dir =
                 run_location(&data, run).ok_or("Start a local Claude Code run first.")?;
             let runs_dir = crate::storage::runs_dir_for_data(&data)?;
-            if !claude_turn(&runs_dir, run, from) {
+            if !claude_turn(&runs_dir, run) {
                 return Err("Choose a live Claude Code turn from `klide companion runs`.".into());
             }
             tokio::runtime::Builder::new_multi_thread()

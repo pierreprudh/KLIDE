@@ -46,6 +46,15 @@
     </header>
     <section id="transcript" class="transcript" aria-label="Conversation"></section>
     <button id="latest" class="pill quiet latest" hidden>Jump to latest</button>
+    <form id="composer" class="composer" autocomplete="off">
+      <p id="composer-note" class="composer-note" role="status" hidden></p>
+      <div class="capsule">
+        <textarea id="message" rows="1" maxlength="4000" enterkeyhint="send" placeholder="Reply to Claude Code" aria-label="Message"></textarea>
+        <button id="send" class="send" type="submit" aria-label="Send" disabled>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>
+        </button>
+      </div>
+    </form>
   </main>
 </body>
 </html>

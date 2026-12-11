@@ -183,6 +183,12 @@ pub enum Request {
     ChatOperationReply { operation_id: String, result: Result<serde_json::Value, String> },
     ChatControl { run_id: String, control: ChatControl },
     CompanionAnswer { run_id: String, from_seq: u64, card_id: String, reply: CompanionReply },
+    /// A paired phone's next message: a new turn on the settings of the
+    /// conversation's last turn started here. Answers `ChatStarted`.
+    CompanionSend { run_id: String, text: String },
+    /// Conversations a phone may follow or write to: running, or one whose
+    /// last turn this host started. Answers `ChatList`.
+    CompanionRuns,
     // NOTE: there is deliberately no `Recent` here. It existed, and was served,
     // but `pty.rs` never sent it — `delegate_pty_recent_sessions` scans the
     // shared scrollback dir directly, which is identical from either host. It

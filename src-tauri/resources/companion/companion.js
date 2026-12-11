@@ -10,6 +10,10 @@ const title = $("#conversation-title");
 const status = $("#status");
 const transcript = $("#transcript");
 const latest = $("#latest");
+const composer = $("#composer");
+const message = $("#message");
+const sendButton = $("#send");
+const composerNote = $("#composer-note");
 
 const STORE = "klide-device";
 const messages = new Map(); // message id → { element, text }
@@ -383,6 +387,84 @@ function render(event) {
   }
 }
 
+/* ── the composer ────────────────────────────────────────────────────── */
+
+let sending = false;
+
+function working() {
+  return Boolean(turn && !turn.ended);
+}
+
+function fitComposer() {
+  message.style.height = "auto";
+  message.style.height = `${message.scrollHeight}px`;
+  document.documentElement.style.setProperty("--composer", `${composer.offsetHeight}px`);
+}
+
+function noteComposer(text, tone) {
+  composerNote.hidden = !text;
+  composerNote.textContent = text || "";
+  if (tone) composerNote.dataset.tone = tone;
+  else delete composerNote.dataset.tone;
+  fitComposer();
+}
+
+function updateComposer() {
+  message.placeholder = working() ? "Claude Code is working…" : "Reply to Claude Code";
+  sendButton.disabled = sending || working() || !message.value.trim();
+}
+
+message.addEventListener("input", () => {
+  fitComposer();
+  updateComposer();
+  if (composerNote.dataset.tone === "error") noteComposer("");
+});
+message.addEventListener("keydown", event => {
+  // A hardware keyboard sends on Return; Shift-Return keeps a new line.
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    composer.requestSubmit();
+  }
+});
+
+composer.addEventListener("submit", async event => {
+  event.preventDefault();
+  const text = message.value.trim();
+  if (!text || sending || working()) return;
+  sending = true;
+  updateComposer();
+  noteComposer("Sending to your Mac…");
+  try {
+    const response = await fetch("/api/send", {
+      method: "POST",
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (response.status === 401 || response.status === 403) {
+      forget(result.error);
+      return;
+    }
+    if (!response.ok) {
+      noteComposer(result.error || "Your Mac could not take that message.", "error");
+      return;
+    }
+    message.value = "";
+    noteComposer("");
+    message.blur();
+    jumpToLatest();
+  } catch {
+    noteComposer("Couldn't reach your Mac. Try again.", "error");
+  } finally {
+    sending = false;
+    fitComposer();
+    updateComposer();
+    void read();
+  }
+});
+
 function showStatus() {
   if (!connected) status.textContent = "Reconnecting to your Mac…";
   else status.textContent = context || "Claude Code";
@@ -422,6 +504,7 @@ function showPairing(message, canPair) {
 function showConversation() {
   pairing.hidden = true;
   conversation.hidden = false;
+  fitComposer();
 }
 
 function forget(message) {
@@ -461,7 +544,7 @@ async function read() {
         return;
       }
       connected = true;
-      const editing = document.activeElement?.matches(".card textarea");
+      const editing = document.activeElement?.matches(".card textarea, #message");
       const follow = nearEnd() && !editing;
       // One malformed event must not stall the stream or replay the page.
       for (const event of page.events) {
@@ -470,6 +553,7 @@ async function read() {
       cursor = page.next;
       more = page.more;
       showStatus();
+      updateComposer();
       if (page.events.length) {
         if (follow) jumpToLatest();
         else if (!nearEnd()) latest.hidden = false;

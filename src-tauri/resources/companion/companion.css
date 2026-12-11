@@ -158,7 +158,7 @@ button:disabled { cursor: default; opacity: .55; }
 .transcript {
   max-width: var(--content);
   margin: 0 auto;
-  padding: 12px max(20px, env(safe-area-inset-right)) max(88px, calc(env(safe-area-inset-bottom) + 72px)) max(20px, env(safe-area-inset-left));
+  padding: 12px max(20px, env(safe-area-inset-right)) calc(var(--composer, 76px) + max(48px, env(safe-area-inset-bottom) + 32px)) max(20px, env(safe-area-inset-left));
 }
 .turn + .turn { margin-top: 28px; }
 
@@ -282,7 +282,7 @@ button:disabled { cursor: default; opacity: .55; }
 .latest {
   position: fixed;
   z-index: 2;
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: calc(var(--composer, 76px) + max(12px, env(safe-area-inset-bottom)));
   left: 50%;
   transform: translateX(-50%);
   box-shadow: inset 0 0 0 1px var(--border), var(--float);
@@ -290,6 +290,57 @@ button:disabled { cursor: default; opacity: .55; }
   animation: fade var(--motion-med) var(--ease-out) both;
 }
 .latest:active:not(:disabled) { transform: translateX(-50%) scale(.97); }
+
+/* The reply capsule floats over the page's foot, as in the drafted design. */
+.composer {
+  position: fixed;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: var(--content);
+  margin: 0 auto;
+  padding: 8px max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.capsule {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px 8px 8px 18px;
+  border-radius: 26px;
+  background: var(--bg-elevated);
+  box-shadow: inset 0 0 0 1px var(--border), var(--float);
+}
+.capsule textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 9.5rem;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--fg-strong);
+  font: 1rem/1.25 var(--font-ui);
+  resize: none;
+}
+.capsule textarea::placeholder { color: var(--fg-dim); }
+.capsule textarea:focus-visible { outline: none; }
+.capsule:has(textarea:focus-visible) { box-shadow: inset 0 0 0 1px var(--border-strong, var(--border)), var(--float); }
+.send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--control-primary-bg);
+  color: var(--control-primary-fg);
+  transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+.send:disabled { background: var(--bg-hover); color: var(--fg-dim); }
+.send:active:not(:disabled) { transform: scale(.94); }
+.composer-note { padding: 0 12px 8px; font-size: .8125rem; line-height: 1.4; color: var(--fg-subtle); text-align: center; animation: fade var(--motion-med) var(--ease-out) both; }
+.composer-note[data-tone="error"] { color: var(--warning); }
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
@@ -299,7 +350,7 @@ button:disabled { cursor: default; opacity: .55; }
 /* Reduce Motion is a promise: cross-fade, never travel. */
 @media (prefers-reduced-motion: reduce) {
   .user, .card, .sheet, .sheet h1, .pair-status, .sheet .pill, .scan, .record svg { animation: fade 120ms linear both; }
-  .collapse, .chevron, .pill { transition: none; }
+  .collapse, .chevron, .pill, .send { transition: none; }
   .pill:active:not(:disabled) { transform: none; }
   .latest:active:not(:disabled) { transform: translateX(-50%); }
 }

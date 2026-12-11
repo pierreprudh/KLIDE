@@ -655,7 +655,7 @@ fn respond(writer: &mut HostStream, response: &Response) -> std::io::Result<()> 
 }
 
 fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
-    let mut admission = if matches!(&request, Request::RemoteStart { .. } | Request::RemoteImport { .. } | Request::RemoteImportSession { .. } | Request::RemoteExportPrepare { .. } | Request::RemoteRelease { .. } | Request::ChatStart { .. } | Request::Spawn { .. } | Request::PrepareUpgrade) {
+    let mut admission = if matches!(&request, Request::RemoteStart { .. } | Request::RemoteImport { .. } | Request::RemoteImportSession { .. } | Request::RemoteExportPrepare { .. } | Request::RemoteRelease { .. } | Request::ChatStart { .. } | Request::CompanionSend { .. } | Request::Spawn { .. } | Request::PrepareUpgrade) {
         Some(state.upgrading.lock().unwrap())
     } else { None };
     if admission.as_deref().is_some_and(|upgrading| *upgrading) {
@@ -742,6 +742,11 @@ fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
                 Err(message) => Response::Err { message },
             }
         }
+        Request::CompanionRuns => Response::ChatList { runs: state.chats.companion_runs() },
+        Request::CompanionSend { run_id, text } => match state.chats.companion_send(&run_id, &text) {
+            Ok(from_seq) => Response::ChatStarted { from_seq },
+            Err(message) => Response::Err { message },
+        },
         Request::CompanionAnswer { run_id, from_seq, card_id, reply } => {
             match state.chats.companion_answer(&run_id, from_seq, &card_id, reply) {
                 Ok(answered) => Response::ChatControlled { answered },

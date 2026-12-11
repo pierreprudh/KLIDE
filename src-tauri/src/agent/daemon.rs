@@ -15,6 +15,9 @@ use crate::pty_wire::ChatControl;
 type OperationReply = tokio::sync::oneshot::Sender<Result<serde_json::Value, String>>;
 type OperationSink = Arc<dyn Fn(crate::pty_wire::ChatOperation) + Send + Sync>;
 
+/// How many conversations keep their last request for a paired phone.
+const MAX_PHONE_CONVERSATIONS: usize = 32;
+
 type EventSink = Arc<dyn Fn(&str, u64, &AgentEvent) + Send + Sync>;
 /// `(workspace_root, journal seq)` — a coordination journal move made by a
 /// Run this host owns, for the app's panels to hear through the socket.
@@ -23,6 +26,9 @@ type ChangeSink = Arc<dyn Fn(&str, u64) + Send + Sync>;
 pub(crate) struct RunHost {
     runs: Mutex<HashMap<String, AgentRunHandle>>,
     starts: Mutex<HashMap<String, u64>>,
+    /// The last request each conversation started here with, so a paired
+    /// phone can send the next turn while the app is closed. Newest last.
+    last_requests: Mutex<Vec<(String, StartRunRequest, PathBuf)>>,
     remote_runs: Mutex<std::collections::HashSet<String>>,
     store: CoordinationStoreState,
     bridge: CoordinationBridgeState,
@@ -38,6 +44,7 @@ impl RunHost {
         Arc::new(Self {
             runs: Mutex::new(HashMap::new()),
             starts: Mutex::new(HashMap::new()),
+            last_requests: Mutex::new(Vec::new()),
             remote_runs: Mutex::new(std::collections::HashSet::new()),
             store: CoordinationStoreState::default(),
             bridge: CoordinationBridgeState::default(),
@@ -163,7 +170,57 @@ impl RunHost {
         request: StartRunRequest,
         runs_dir: PathBuf,
     ) -> Result<u64, String> {
-        self.start_with(request, runs_dir, RealProviderCaller)
+        let kept = request.run_id.clone().map(|id| (id, request.clone(), runs_dir.clone()));
+        let from = self.start_with(request, runs_dir, RealProviderCaller)?;
+        if let Some((id, request, runs_dir)) = kept {
+            let mut last = self.last_requests.lock().map_err(|_| "Agent state is unavailable")?;
+            last.retain(|(known, _, _)| *known != id);
+            last.push((id, request, runs_dir));
+            let excess = last.len().saturating_sub(MAX_PHONE_CONVERSATIONS);
+            last.drain(..excess);
+        }
+        Ok(from)
+    }
+
+    /// Conversations a paired phone may open: every Run held now, and every
+    /// conversation whose last turn started here.
+    pub fn companion_runs(&self) -> HashMap<String, String> {
+        let mut runs = self.statuses();
+        for (id, _, _) in self.last_requests.lock().unwrap().iter() {
+            runs.entry(id.clone()).or_insert_with(|| "idle".into());
+        }
+        runs
+    }
+
+    /// A paired phone's message, as the next turn: the last turn's request
+    /// with the phone's text and nothing else of that turn's own.
+    pub fn companion_send(self: &Arc<Self>, id: &str, text: &str) -> Result<u64, String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("Write a message first.".into());
+        }
+        if self.runs.lock().map_err(|_| "Agent state is unavailable")?.contains_key(id) {
+            return Err("Wait for this turn to finish.".into());
+        }
+        let (mut request, runs_dir) = self
+            .last_requests
+            .lock()
+            .map_err(|_| "Agent state is unavailable")?
+            .iter()
+            .find(|(known, _, _)| known == id)
+            .map(|(_, request, runs_dir)| (request.clone(), runs_dir.clone()))
+            .ok_or("Send this conversation's next message from the Mac once, then the phone can write to it.")?;
+        request.initial_text = text.to_owned();
+        request.attachments.clear();
+        request.retry = false;
+        request.conversation_history = None;
+        request.naming = None;
+        if let Some(context) = &mut request.context {
+            context.attachments.clear();
+            context.lens_items.clear();
+            context.omitted.clear();
+        }
+        self.start(request, runs_dir)
     }
 
     pub(crate) fn start_remote(self: &Arc<Self>, request: StartRunRequest, runs_dir: PathBuf) -> Result<u64, String> {
@@ -752,5 +809,13 @@ mod tests {
         assert!(host.start(request, dir.join("runs")).is_err());
         assert!(host.statuses().is_empty());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_phone_message_needs_text_and_a_turn_this_host_started() {
+        let host = RunHost::new(std::env::temp_dir().join("klide-companion-send-test"), Arc::new(|_, _, _| {}));
+        assert!(host.companion_send("chat", "  ").unwrap_err().contains("Write a message"));
+        assert!(host.companion_send("chat", "go on").unwrap_err().contains("from the Mac"));
+        assert!(host.companion_runs().is_empty());
     }
 }
