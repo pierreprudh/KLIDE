@@ -32,6 +32,16 @@ export function tailnetAddress(output: string): string | null {
   return found ?? null;
 }
 
+/** A new SSH host for a saved machine. A name that was only the address
+ *  typed at the start (Add a machine's default) follows the host, minus a
+ *  root login: a prepared server is named after its address, never root@. */
+export function withSshHost<T extends { sshHost: string; label?: string | null }>(machine: T, sshHost: string): T {
+  const typed = !machine.label || machine.label.trim() === machine.sshHost.trim();
+  if (!typed) return { ...machine, sshHost };
+  const previous = splitSshAddress(machine.sshHost.trim());
+  return { ...machine, sshHost, label: previous.username === "root" ? previous.address : sshHost };
+}
+
 export function canConnectSshAddress(value: string): boolean {
   return !!splitSshAddress(value.trim()).address.trim() && !needsSshUsername(value);
 }

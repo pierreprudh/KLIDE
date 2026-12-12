@@ -1356,10 +1356,13 @@ pub fn pr_watch_status(cwd: &str, pr: u64, repo: Option<String>) -> Result<serde
     let repo = repo.or_else(|| local_repo.clone()).ok_or("Could not resolve the pull request's repository")?;
     let pull: serde_json::Value = serde_json::from_str(&gh_output(cwd, &["api", &format!("repos/{repo}/pulls/{pr}")])?).map_err(|e| e.to_string())?;
     let sha = pull["head"]["sha"].as_str().ok_or("Missing head commit")?.to_string();
-    let pages: Vec<serde_json::Value> = serde_json::from_str(&gh_output(cwd, &["api", &format!("repos/{repo}/commits/{sha}/check-runs?per_page=100"), "--paginate", "--slurp"])?).map_err(|e| e.to_string())?;
-    let runs: Vec<&serde_json::Value> = pages.iter().flat_map(|page| page["check_runs"].as_array().into_iter().flatten()).collect();
-    let jobs: Vec<_> = runs.iter().map(|j| serde_json::json!({"name":j["name"],"status":j["status"],"conclusion":j["conclusion"],"startedAt":j["started_at"],"completedAt":j["completed_at"]})).collect();
-    let (status, conclusion) = checks_outcome(&runs);
+    let commit = format!("repos/{repo}/commits/{sha}");
+    let check_pages = gh_output(cwd, &["api", &format!("{commit}/check-runs?per_page=100"), "--paginate", "--slurp"])?;
+    // The combined status endpoint returns the latest status in each context.
+    // A failed request must propagate so we never report a partial rollup as green.
+    let status_pages = gh_output(cwd, &["api", &format!("{commit}/status?per_page=100"), "--paginate", "--slurp"])?;
+    let jobs = pr_watch_jobs(&check_pages, &status_pages)?;
+    let (status, conclusion) = checks_outcome(&jobs);
     Ok(serde_json::json!({
         "runId": 0, "attempt": 1, "url": pull["html_url"],
         "status": status, "conclusion": conclusion, "headSha": sha,
@@ -1370,11 +1373,40 @@ pub fn pr_watch_status(cwd: &str, pr: u64, repo: Option<String>) -> Result<serde
     }))
 }
 
-/// All of a commit's check runs as one run's status: completed once every
+fn pr_watch_jobs(check_pages: &str, status_pages: &str) -> Result<Vec<serde_json::Value>, String> {
+    use serde_json::{json, Value};
+
+    let check_pages: Vec<Value> = serde_json::from_str(check_pages).map_err(|e| e.to_string())?;
+    let status_pages: Vec<Value> = serde_json::from_str(status_pages).map_err(|e| e.to_string())?;
+    let mut jobs = Vec::new();
+    for page in check_pages {
+        let runs = page["check_runs"].as_array().ok_or("Missing check runs")?;
+        jobs.extend(runs.iter().map(|run| json!({
+            "name": run["name"], "status": run["status"], "conclusion": run["conclusion"],
+            "startedAt": run["started_at"], "completedAt": run["completed_at"],
+        })));
+    }
+    for page in status_pages {
+        let statuses = page["statuses"].as_array().ok_or("Missing commit statuses")?;
+        jobs.extend(statuses.iter().map(|status| {
+            let conclusion = match status["state"].as_str() {
+                Some("success") => Some("success"),
+                Some("error" | "failure") => Some("failure"),
+                _ => None,
+            };
+            json!({
+                "name": status["context"],
+                "status": if conclusion.is_some() { "completed" } else { "pending" },
+                "conclusion": conclusion,
+            })
+        }));
+    }
+    Ok(jobs)
+}
+
+/// All of a commit's checks as one run's status: completed once every
 /// one is, failed if any failed, cancelled if any was, else passed.
-fn checks_outcome(runs: &[&serde_json::Value]) -> (&'static str, Option<&'static str>) {
-    // No check runs at all: GitHub reports none (`gh pr checks` says the
-    // same), which is settled, not running.
+fn checks_outcome(runs: &[serde_json::Value]) -> (&'static str, Option<&'static str>) {
     if runs.is_empty() { return ("completed", Some("neutral")); }
     if runs.iter().any(|r| r["status"].as_str() != Some("completed")) { return ("in_progress", None); }
     let conclusions: Vec<&str> = runs.iter().filter_map(|r| r["conclusion"].as_str()).collect();
@@ -1405,10 +1437,28 @@ mod ci_watch_tests {
         let done = |c: &str| serde_json::json!({"status":"completed","conclusion":c});
         let (a, b, c, d) = (done("success"), done("skipped"), done("failure"), serde_json::json!({"status":"in_progress","conclusion":null}));
         assert_eq!(checks_outcome(&[]), ("completed", Some("neutral")));
-        assert_eq!(checks_outcome(&[&a, &b]), ("completed", Some("success")));
-        assert_eq!(checks_outcome(&[&a, &c]), ("completed", Some("failure")));
-        assert_eq!(checks_outcome(&[&a, &d]), ("in_progress", None));
+        assert_eq!(checks_outcome(&[a.clone(), b]), ("completed", Some("success")));
+        assert_eq!(checks_outcome(&[a.clone(), c]), ("completed", Some("failure")));
+        assert_eq!(checks_outcome(&[a, d]), ("in_progress", None));
         assert!(plain_repo("owner/repo") && !plain_repo("../repo") && !plain_repo("owner/repo/x"));
+    }
+    #[test]
+    fn a_successful_check_run_does_not_hide_external_commit_statuses() {
+        let checks = r#"[{"check_runs":[{"name":"Actions","status":"completed","conclusion":"success"}]}]"#;
+        let statuses = r#"[
+            {"statuses":[{"context":"integration","state":"success"}]},
+            {"statuses":[{"context":"external CI","state":"error"}]}
+        ]"#;
+        let jobs = pr_watch_jobs(checks, statuses).unwrap();
+        assert_eq!(jobs.len(), 3);
+        assert_eq!(jobs[2]["name"], "external CI");
+        assert_eq!(jobs[2]["conclusion"], "failure");
+        assert_eq!(checks_outcome(&jobs), ("completed", Some("failure")));
+
+        let pending = r#"[{"statuses":[{"context":"external CI","state":"pending"}]}]"#;
+        let jobs = pr_watch_jobs(r#"[{"check_runs":[]}]"#, pending).unwrap();
+        assert_eq!(checks_outcome(&jobs), ("in_progress", None));
+        assert!(pr_watch_jobs(checks, "[{}]").is_err());
     }
     #[test]
     fn only_pinned_plain_watches_are_recognized() {

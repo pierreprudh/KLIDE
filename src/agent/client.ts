@@ -34,6 +34,7 @@ type StartRunRequest = {
   commandTimeoutSecs?: number;
   runTimeoutSecs?: number;
   finalizationReserveSecs?: number;
+  runCostCapUsd?: number;
   requireDiffReview?: boolean;
   autoApproveCommands?: boolean;
   nativePermissionMode?: string;
@@ -89,6 +90,7 @@ export function toStartRunRequest(input: StartAgentRunInput): StartRunRequest {
     commandTimeoutSecs: input.commandTimeoutSecs,
     runTimeoutSecs: input.runTimeoutSecs,
     finalizationReserveSecs: input.finalizationReserveSecs,
+    runCostCapUsd: input.runCostCapUsd,
     requireDiffReview: input.requireDiffReview,
     autoApproveCommands: input.autoApproveCommands,
     nativePermissionMode: input.nativePermissionMode,

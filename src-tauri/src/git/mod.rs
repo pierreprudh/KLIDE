@@ -7,6 +7,7 @@
 
 pub(crate) mod cmd;
 pub(crate) mod github;
+pub(crate) mod outcomes;
 pub(crate) mod recaps;
 mod image_diff;
 

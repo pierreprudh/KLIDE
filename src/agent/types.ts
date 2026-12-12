@@ -240,6 +240,7 @@ export type AgentError = {
     | "steering_gave_up"
     | "run_host_failed"
     | "run_deadline"
+    | "run_cost_cap"
     | "run_host_disconnected";
   message: string;
   detail?: string;
@@ -510,6 +511,9 @@ export type StartAgentRunInput = {
   /** Seconds before the deadline when tools are withheld so the model can
    *  answer (default 60, capped at half the budget). */
   finalizationReserveSecs?: number;
+  /** Optional ceiling, in USD, on this run's own model spend. Checked between
+   *  turns; reaching it settles the run as `run_cost_cap`. */
+  runCostCapUsd?: number;
   /** Whether file edits pause for diff review. Omit/true = review every edit;
    *  false = auto-accept (edits apply without a prompt; still checkpointed). */
   requireDiffReview?: boolean;

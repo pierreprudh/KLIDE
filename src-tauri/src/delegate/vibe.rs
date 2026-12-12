@@ -122,7 +122,7 @@ impl Delegate for Vibe {
     /// from stdin, which is how the runner sends it — no argv size limit, and
     /// the text never passes through a shell.
     fn chat_args(&self, _cwd: &str, model: &str) -> Result<Vec<String>, String> {
-        headless_args("text", model, None)
+        headless_args("text", model, None, None)
     }
 
     fn chat_invocation(&self, cwd: &str, model: &str) -> Result<tokio::process::Command, String> {
@@ -134,7 +134,7 @@ impl Delegate for Vibe {
     /// shows its work while it runs instead of nothing until it ends. Without
     /// it a long turn is indistinguishable from a stuck one.
     fn chat_stream_args(&self, _cwd: &str, spec: &super::ChatSpec) -> Option<Vec<String>> {
-        headless_args("streaming", spec.model, spec.effort).ok()
+        headless_args("streaming", spec.model, spec.effort, spec.resume).ok()
     }
 
     /// Overridden for the same Python scrub as [`Delegate::chat_invocation`];
@@ -145,7 +145,7 @@ impl Delegate for Vibe {
         spec: &super::ChatSpec,
     ) -> Option<Result<tokio::process::Command, String>> {
         Some(
-            headless_args("streaming", spec.model, spec.effort)
+            headless_args("streaming", spec.model, spec.effort, spec.resume)
                 .and_then(|args| self.headless_command(cwd, spec.model, args)),
         )
     }
@@ -154,12 +154,13 @@ impl Delegate for Vibe {
         parse_streaming_entry(line)
     }
 
-    /// Not yet: the headless turn (`chat_invocation`) never passes
-    /// `--resume`, and a runner told the CLI resumes sends only the newest
-    /// message — so claiming it would drop every earlier turn. Klide folds the
-    /// whole conversation into each turn instead.
+    /// `vibe -p --resume <id>` continues the session the streaming turn
+    /// reported (every entry carries its `sessionId`), so a turn sends only
+    /// the newest message. A session Vibe no longer has exits non-zero and the
+    /// runner takes the cold path once. The prose fallback (`chat_args`)
+    /// never resumes; Vibe always runs structured.
     fn resumes_sessions(&self) -> bool {
-        false
+        true
     }
 
     /// Launching the CLI is the login: first run opens the browser sign-in
@@ -339,14 +340,22 @@ impl Vibe {
 }
 
 /// `vibe -p --trust --output <output> [--model M]`.
-fn headless_args(output: &str, model: &str, effort: Option<&str>) -> Result<Vec<String>, String> {
+/// `resume` continues a recorded session (`vibe -p --resume <id>`); Vibe
+/// takes `--thinking` only when a session starts, so a resumed turn keeps the
+/// level it began with.
+fn headless_args(output: &str, model: &str, effort: Option<&str>, resume: Option<&str>) -> Result<Vec<String>, String> {
     let mut args: Vec<String> = vec!["-p".into(), "--trust".into(), "--output".into(), output.into()];
     let model = crate::harness_source::cli_model("vibe", model)?;
     if !model.trim().is_empty() && !model.eq_ignore_ascii_case(super::CLI_DEFAULT_MODEL) {
         args.extend(["--model".into(), model]);
     }
-    if let Some(level) = thinking_level(effort) {
-        args.extend(["--thinking".into(), level.into()]);
+    match resume.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(session) => args.extend(["--resume".into(), session.into()]),
+        None => {
+            if let Some(level) = thinking_level(effort) {
+                args.extend(["--thinking".into(), level.into()]);
+            }
+        }
     }
     Ok(args)
 }
@@ -363,7 +372,7 @@ fn thinking_level(effort: Option<&str>) -> Option<&str> {
 /// the other CLIs already report:
 ///
 /// - `message` / `assistant` → the answer's text, one whole message per line.
-///   The user's own message is echoed first and skipped.
+///   The user's own message is echoed first; only its `sessionId` is kept.
 /// - `reasoning` → thinking, kept apart from the answer.
 /// - `effect` → a tool it ran: the call and, once settled, its result. Vibe
 ///   prints an effect after it ran, so both usually come on the one line.
@@ -398,6 +407,14 @@ fn parse_streaming_entry(line: &str) -> Vec<super::chat_stream::StreamItem> {
                 vec![StreamItem::MessageStart, StreamItem::TextDelta(text)]
             }
         }
+        // The user's own message opens each turn: its `sessionId` is the
+        // session to resume next turn (`resumes_sessions`).
+        Some("message") if entry.get("role").and_then(Value::as_str) == Some("user") => entry
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .filter(|id| crate::delegate::run_sessions::plain_id(id))
+            .map(|id| vec![StreamItem::Session(id.to_string())])
+            .unwrap_or_default(),
         Some("reasoning") => entry
             .get("text")
             .and_then(Value::as_str)
@@ -1144,10 +1161,14 @@ mod tests {
     }
 
     #[test]
-    fn headless_turns_do_not_claim_to_resume() {
-        // The runner would send only the newest message to a CLI that resumes;
-        // `chat_invocation` passes no `--resume`, so the history must be folded.
-        assert!(!Vibe.resumes_sessions());
+    fn a_remembered_session_resumes_without_restating_thinking() {
+        assert!(Vibe.resumes_sessions());
+        let spec = super::super::ChatSpec { model: "", effort: Some("high"), resume: Some("e77f886a-73fc"), mcp: None, allowed_commands: &[] };
+        let args = Vibe.chat_stream_args("/tmp", &spec).unwrap();
+        assert_eq!(&args[args.len() - 2..], ["--resume", "e77f886a-73fc"]);
+        assert!(!args.iter().any(|a| a == "--thinking"), "Vibe takes --thinking only when a session starts");
+        // The prose fallback never resumes.
+        assert!(!Vibe.chat_args("/tmp", "").unwrap().iter().any(|a| a == "--resume"));
     }
 
     #[test]
@@ -1251,7 +1272,10 @@ mod tests {
     fn a_streamed_turn_reads_as_thinking_tools_and_answer() {
         use super::super::chat_stream::StreamItem;
         const TURN: &str = include_str!("fixtures/vibe/streaming-turn.jsonl");
-        let items: Vec<StreamItem> = TURN.lines().flat_map(|line| Vibe.parse_stream_line(line)).collect();
+        let all: Vec<StreamItem> = TURN.lines().flat_map(|line| Vibe.parse_stream_line(line)).collect();
+        // The echoed prompt gives only the session to resume next turn.
+        assert_eq!(all[0], StreamItem::Session("50c4c52e-8fc3-1820-b89c-aaaec00de34c".into()));
+        let items = &all[1..];
         let shape: Vec<String> = items
             .iter()
             .map(|item| match item {

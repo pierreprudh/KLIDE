@@ -3685,6 +3685,7 @@ function App() {
       activeRoot={workspaceRoot}
       primaryId={focusPrimaryConvoId}
       splitId={focusSplitConvoId}
+      onCloseSplit={closeFocusSplit}
       onOpenConversation={(convo, split) => {
         setFocusSelectedConvoId(convo.id);
         setFocusConvoError(null);

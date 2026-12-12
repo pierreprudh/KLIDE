@@ -48,6 +48,10 @@ describe("graphical machine setup prompts", () => {
     expect(setupSignIn("Open https://claude.ai/oauth/authorize?state=example\n", "signIn").url).toBe("https://claude.ai/oauth/authorize?state=example");
     expect(setupSignIn("Docs: https://code.claude.com/docs/en/setup\nSign in: https://claude.ai/oauth/authorize?state=example\n", "signIn").url).toBe("https://claude.ai/oauth/authorize?state=example");
     expect(setupSignIn("First copy your one-time code: ABCD-1234\nhttps://github.com/login/device\n", "gitHub")).toEqual({ url: "https://github.com/login/device", deviceCode: "ABCD-1234" });
+    // Codex 0.172 (`codex login --device-auth`, colours as a PTY shows them).
+    const codex = "Follow these steps to sign in with ChatGPT using device code authorization:\r\n\r\n1. Open this link in your browser and sign in to your account\r\n   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\r\n\r\n2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m\r\n   \x1b[94mUMYM-3DP6F\x1b[0m\r\n\r\n";
+    expect(setupSignIn(codex, "signInCodex")).toEqual({ url: "https://auth.openai.com/codex/device", deviceCode: "UMYM-3DP6F" });
+    expect(setupSignIn("One-time code (WXYZ-9876) copied to clipboard\n", "gitHub").deviceCode).toBe("WXYZ-9876");
     for (const url of ["javascript:alert(1)", "http://github.com/login/device", "https://github.com.evil.test/login", "https://user:secret@github.com/login"]) expect(setupSignIn(`${url}\n`, "gitHub").url).toBeNull();
     expect(setupSignIn("https://claude.ai/oauth/authorize", "prepare").url).toBeNull();
   });

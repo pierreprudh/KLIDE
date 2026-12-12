@@ -40,6 +40,12 @@ afterEach(() => {
   live.clear(); rust.status = null; rust.events = [];
 });
 
+it("keeps whitespace in shell arguments in the approval notification", () => {
+  expect(macNotice("permission", "claude-code", "Rename files", 'The agent asks to run Bash touch "A  B.txt"', false).body)
+    .toBe('touch "A  B.txt"');
+  expect(commandLine("› touch A\\  B.txt")).toBe("touch A\\  B.txt");
+});
+
 describe("runAttention", () => {
   it("an approval in a conversation you are not looking at toasts, answerable, and marks the rail", () => {
     applyRunAttention(ask);

@@ -64,6 +64,15 @@ else
   echo 'No AppArmor here; nothing to allow.'
 fi
 
+step 'Letting scheduled runs work while nobody is signed in'
+# The helper keeps its clock as a systemd user unit of $user (machine_clock.rs);
+# lingering keeps that user's services running without a login session.
+if command -v loginctl >/dev/null 2>&1; then
+  loginctl enable-linger "$user"
+else
+  echo 'No systemd-logind here; scheduled runs need a signed-in session.'
+fi
+
 if test -n "${KLIDE_GIT_NAME:-}" && test -n "${KLIDE_GIT_EMAIL:-}"; then
   step 'Setting the git author'
   runuser -u "$user" -- git config --global user.name "$KLIDE_GIT_NAME"

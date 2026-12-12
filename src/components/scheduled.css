@@ -58,6 +58,7 @@
 .scheduled-list-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 6px; width: 100%; padding: 12px 10px; border: 1px solid var(--border); border-radius: var(--radius-xl); text-align: left; background: transparent; color: var(--fg); }
 .scheduled-list-row + .scheduled-list-row { margin-top: 6px; }
 .scheduled-list-row:hover, .scheduled-list-row[aria-current] { background: var(--bg-hover); }
+.scheduled-list-row[data-stale] { opacity: 0.6; }
 .scheduled-list-row-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .scheduled-list-row-top strong { flex: 1; min-width: 0; }
 /* The agent's mark sits centred across the row's two lines. */

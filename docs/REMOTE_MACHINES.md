@@ -40,7 +40,8 @@ in `CONTEXT.md`.
    create a `klide` account without sudo, authorize this Mac's key on both
    accounts, turn off password sign-in (`sshd_config.d/00-klide.conf`, which
    wins over cloud-init's file), enable `ufw` for the SSH port, install Git,
-   GitHub CLI and WebKitGTK, turn on unattended security updates, add the secret wall's AppArmor profile and set
+   GitHub CLI and WebKitGTK, turn on unattended security updates, add the secret wall's AppArmor profile, let `klide`'s services run with
+   nobody signed in (`loginctl enable-linger`, for scheduled runs) and set
    the git author from this Mac. It then switches the machine to
    `klide@<address>` and continues. Safe to run again.
    When this Mac runs Tailscale, **Keep it private** (on by default) also

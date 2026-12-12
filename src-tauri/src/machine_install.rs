@@ -387,6 +387,14 @@ pub fn install_main(destination: &Path, data_dir: &Path, expected: &str) -> i32 
             return Err("The installed Run host could not start".into());
         }
         eprintln!("Run host ready");
+        // The machine's clock for scheduled Runs runs this same binary. Not
+        // fatal: conversations work without it, and the check says why.
+        if let Some(app_data) = data_dir.parent() {
+            match crate::machine_clock::install(destination, app_data) {
+                Ok(()) => eprintln!("Scheduled runs ready"),
+                Err(error) => eprintln!("Scheduled runs not started: {error}"),
+            }
+        }
         Ok(())
     })();
     match result {

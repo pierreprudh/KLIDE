@@ -66,6 +66,7 @@ export function InlineMenu({
   variant = "text",
   ringRatio = 0,
   menuClassName,
+  displayClassName,
   align = "start",
 }: {
   label: string;
@@ -101,6 +102,8 @@ export function InlineMenu({
   ringRatio?: number;
   /** An extra class on the open menu, for a picker that shapes its own card. */
   menuClassName?: string;
+  /** A class on the trigger's text, e.g. the working shimmer while it acts. */
+  displayClassName?: string;
   /** Where the menu sits along its trigger: flush with its left edge, or
    *  centred under it (a trigger centred in a card). */
   align?: "start" | "center";
@@ -266,6 +269,7 @@ export function InlineMenu({
       >
         {leading && <span style={{ display: "flex", flexShrink: 0 }}>{leading}</span>}
         <span
+          className={displayClassName}
           style={{
             overflow: "hidden",
             textOverflow: "ellipsis",

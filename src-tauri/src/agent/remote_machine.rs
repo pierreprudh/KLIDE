@@ -430,6 +430,69 @@ fn helper_runs(conn: &dyn MachineConnection, binding: &Binding) -> Result<bool, 
     })
 }
 
+/// How long a new conversation waits for `git fetch` before starting from
+/// what the checkout already has. The Mac's `RemoteStart` hears nothing until
+/// `start_on_host` returns and gives up after 15 s (`pty_transport.rs`), so
+/// fetch + `worktree add` must stay well inside that.
+const FRESH_FETCH: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// A new conversation starts from the checkout's upstream as it is now, not as
+/// it was when the checkout was last pulled (a machine's checkout is rarely
+/// pulled by hand). Local commits the upstream lacks, a detached checkout, no
+/// upstream, or a fetch that fails or takes too long all keep HEAD — as does a
+/// checkout whose Git the machine's trust rules pause (`git::cmd`), silently.
+fn fresh_base(checkout: &Path) -> String {
+    if let Ok(mut fetch) = crate::git::cmd::git_in(checkout) {
+        fetch
+            .args(["fetch", "--quiet", "--no-tags", "origin"])
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        if let Ok(mut child) = fetch.spawn() {
+            let deadline = std::time::Instant::now() + FRESH_FETCH;
+            while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            if matches!(child.try_wait(), Ok(None)) {
+                stop_fetch(&mut child);
+            }
+            let _ = child.wait();
+        }
+    }
+    let git = |args: &[&str]| {
+        crate::git::cmd::git_in(checkout)
+            .ok()?
+            .args(args)
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    match git(&["rev-parse", "--verify", "--quiet", "@{upstream}^{commit}"]) {
+        Some(upstream) if git(&["merge-base", "--is-ancestor", "HEAD", &upstream]).is_some() => upstream,
+        _ => "HEAD".into(),
+    }
+}
+
+/// SIGTERM first, so git rolls back its ref locks: a SIGKILLed fetch can
+/// leave `packed-refs.lock` behind and break every later fetch in that
+/// checkout. Windows has no such signal; TerminateProcess can't clean up.
+fn stop_fetch(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+        let grace = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < grace {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+    }
+    let _ = child.kill();
+}
+
 /// Host-owned paths: the client cannot supply a transcript directory or make
 /// a Mac path look local on Linux. Each conversation owns a reusable worktree.
 pub(crate) fn start_on_host(
@@ -536,7 +599,7 @@ fn place_on_host(
             let output = crate::git::cmd::git_in(&checkout)?
                 .args(["worktree", "add", "--detach"])
                 .arg(&root)
-                .arg("HEAD")
+                .arg(fresh_base(&checkout))
                 .output()
                 .map_err(|e| e.to_string())?;
             if !output.status.success() {
@@ -795,9 +858,156 @@ fn replace_whole_path(text: &str, from: &str, to: &str) -> String {
 // `<claude home>/projects/<encoded root>/<session>.jsonl` to the machine under
 // the worktree's encoded root, and records it for the conversation
 // (`delegate::run_sessions`), so the first turn there runs `claude --resume`.
-// Only Claude Code for now; other agents keep the folded history.
+// Vibe's session is a folder (`logs/session/unified/<id>/`) whose files
+// are checksummed, so it travels byte for byte as a zip, base64 in chunks
+// ([`folder_session_lines`]) over the same pages, and never has its paths
+// rewritten; Vibe resumes it from any working directory. Codex keeps one
+// jsonl per thread, `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`, found
+// by its id, with paths rewritten like Claude Code's. Other agents keep the
+// folded history.
 
-const CARRIED_SESSION_PROVIDERS: &[&str] = &["claude-code"];
+const CARRIED_SESSION_PROVIDERS: &[&str] = &["claude-code", "vibe", "codex"];
+
+/// A CLI whose session is a folder named by its id, not one jsonl file.
+fn folder_session(provider: &str) -> bool {
+    provider == "vibe"
+}
+
+/// The session on this side, in the CLI's own layout.
+fn find_session(provider: &str, sessions: &Path, session: &str) -> Option<PathBuf> {
+    if provider == "codex" {
+        return find_codex_rollout(sessions, session);
+    }
+    if !folder_session(provider) {
+        return find_session_file(sessions, session);
+    }
+    if !crate::delegate::run_sessions::plain_id(session) {
+        return None;
+    }
+    let dir = sessions.join(session);
+    dir.is_dir().then_some(dir)
+}
+
+/// A session as the lines that travel: a file's own lines, or a folder
+/// zipped and cut into base64 chunks.
+fn session_lines(provider: &str, path: &Path) -> Result<Vec<String>, String> {
+    if folder_session(provider) {
+        return folder_session_lines(path);
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Could not read the agent's session: {e}"))?;
+    Ok(text.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect())
+}
+
+/// `<sessions>/YYYY/MM/DD/rollout-<time>-<id>.jsonl`, by id. The newest
+/// match wins should a thread somehow appear twice.
+fn find_codex_rollout(sessions: &Path, session: &str) -> Option<PathBuf> {
+    if !crate::delegate::run_sessions::plain_id(session) {
+        return None;
+    }
+    let suffix = format!("-{session}.jsonl");
+    let mut found: Option<(std::time::SystemTime, PathBuf)> = None;
+    let mut stack = vec![(sessions.to_path_buf(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).ok()?.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() && depth < 3 {
+                stack.push((path, depth + 1));
+            } else if kind.is_file() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.starts_with("rollout-") && name.ends_with(&suffix) {
+                    let modified = entry.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+                    if found.as_ref().is_none_or(|(t, _)| modified > *t) {
+                        found = Some((modified, path));
+                    }
+                }
+            }
+        }
+    }
+    found.map(|(_, path)| path)
+}
+
+/// Where a carried session file lands. Claude Code reads a session only
+/// from its working directory's project folder, so it always goes there.
+/// Codex finds a thread anywhere by id: it lands over this side's own copy
+/// when there is one (a round trip, so no stale twin is left), else in the
+/// day folder of the thread's first timestamp.
+fn session_file_target(provider: &str, sessions: &Path, root: &str, session: &str, text: &str) -> Result<PathBuf, String> {
+    if provider != "codex" {
+        return Ok(sessions.join(claude_project_dir_name(root)).join(format!("{session}.jsonl")));
+    }
+    if let Some(existing) = find_codex_rollout(sessions, session) {
+        return Ok(existing);
+    }
+    let stamp = text.lines().next()
+        .and_then(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .and_then(|v| v.get("timestamp").and_then(|t| t.as_str()).map(str::to_string))
+        .filter(|t| t.len() >= 19 && t.is_char_boundary(19) && t[..19].chars().all(|c| c.is_ascii_digit() || "-T:".contains(c)))
+        .ok_or("The Codex session has no start time to file it under")?;
+    let (date, time) = (&stamp[..10], stamp[11..19].replace(':', "-"));
+    let day: PathBuf = date.split('-').collect();
+    Ok(sessions.join(day).join(format!("rollout-{date}T{time}-{session}.jsonl")))
+}
+
+/// Base64 chunk size: well under a page, so a page always holds one.
+const FOLDER_CHUNK: usize = 512 * 1024;
+
+fn folder_session_lines(dir: &Path) -> Result<Vec<String>, String> {
+    use base64::Engine;
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(folder) = stack.pop() {
+        let mut entries: Vec<_> = std::fs::read_dir(&folder).map_err(|e| e.to_string())?.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let path = entry.path();
+            let kind = entry.file_type().map_err(|e| e.to_string())?;
+            if kind.is_dir() {
+                stack.push(path);
+            } else if kind.is_file() {
+                let name = path.strip_prefix(dir).map_err(|e| e.to_string())?.components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+                zip.start_file(name, options).map_err(|e| e.to_string())?;
+                zip.write_all(&std::fs::read(&path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    let bytes = zip.finish().map_err(|e| e.to_string())?.into_inner();
+    let text = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(text.as_bytes().chunks(FOLDER_CHUNK).map(|c| String::from_utf8_lossy(c).into_owned()).collect())
+}
+
+/// Unpack [`folder_session_lines`] into `<sessions>/<session>`, replacing a
+/// copy already there only once the new one is complete. Entries that would
+/// land outside the folder are refused.
+fn unpack_folder_session(lines: &[String], sessions: &Path, session: &str) -> Result<(), String> {
+    use base64::Engine;
+    if !crate::delegate::run_sessions::plain_id(session) {
+        return Err("This agent's session can't be moved".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(lines.concat()).map_err(|e| format!("The agent's session arrived damaged: {e}"))?;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| format!("The agent's session arrived damaged: {e}"))?;
+    std::fs::create_dir_all(sessions).map_err(|e| e.to_string())?;
+    let staging = sessions.join(format!(".klide-import-{session}"));
+    let _ = std::fs::remove_dir_all(&staging);
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index).map_err(|e| e.to_string())?;
+        let name = file.enclosed_name().ok_or("The agent's session holds a path outside its folder")?;
+        let target = staging.join(name);
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let mut out = std::fs::File::create(&target).map_err(|e| e.to_string())?;
+        std::io::copy(&mut file, &mut out).map_err(|e| e.to_string())?;
+    }
+    let target = sessions.join(session);
+    if target.exists() {
+        std::fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&staging, &target).map_err(|e| e.to_string())
+}
 
 /// Claude Code's project folder name for a working directory: every
 /// character but ASCII letters and digits becomes `-`.
@@ -814,7 +1024,7 @@ fn cli_sessions_dir(provider: &str) -> Option<PathBuf> {
 fn carried_session(run_id: &str) -> Option<(String, String, PathBuf)> {
     CARRIED_SESSION_PROVIDERS.iter().find_map(|provider| {
         let session = crate::delegate::run_sessions::get(run_id, provider)?;
-        let file = find_session_file(&cli_sessions_dir(provider)?, &session)?;
+        let file = find_session(provider, &cli_sessions_dir(provider)?, &session)?;
         Some((provider.to_string(), session, file))
     })
 }
@@ -829,21 +1039,21 @@ fn find_session_file(projects: &Path, session: &str) -> Option<PathBuf> {
 }
 
 /// Lines of a session file in pages that fit the wire, like `import_pages`.
-fn session_pages(text: &str) -> Result<Vec<Vec<String>>, String> {
+fn session_pages(lines: Vec<String>) -> Result<Vec<Vec<String>>, String> {
     let budget = crate::pty_wire::MAX_WIRE_LINE.saturating_sub(64 * 1024) / 2;
     let mut pages = vec![Vec::new()];
     let mut bytes = 0;
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let size = serde_json::to_string(line).map_err(|e| e.to_string())?.len() + 1;
+    for line in lines {
+        let size = serde_json::to_string(&line).map_err(|e| e.to_string())?.len() + 1;
         if size > budget {
-            return Err("One entry in this conversation's Claude Code session is too large to move".into());
+            return Err("One entry in this conversation's session is too large to move".into());
         }
         if bytes + size > budget && !pages.last().is_some_and(Vec::is_empty) {
             pages.push(Vec::new());
             bytes = 0;
         }
         bytes += size;
-        pages.last_mut().expect("one page").push(line.to_string());
+        pages.last_mut().expect("one page").push(line);
     }
     Ok(pages)
 }
@@ -855,12 +1065,6 @@ pub(crate) struct SessionPage<'a> {
     pub from_line: u64,
     pub lines: Vec<String>,
     pub last: bool,
-}
-
-/// Where a carried session lands on this machine, for a conversation whose
-/// worktree is `root`.
-fn carried_session_target(projects: &Path, root: &Path, session: &str) -> PathBuf {
-    projects.join(claude_project_dir_name(&root.to_string_lossy())).join(format!("{session}.jsonl"))
 }
 
 pub(crate) fn import_session_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str, page: SessionPage<'_>) -> Result<(), String> {
@@ -905,15 +1109,25 @@ fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path
     std::fs::create_dir_all(&worktrees).map_err(|e| e.to_string())?;
     let root = std::fs::canonicalize(&worktrees).map_err(|e| e.to_string())?.join(id);
     let remote_root = root.to_string_lossy().into_owned();
+    let folder = folder_session(page.provider);
     let mut text = String::new();
     for line in page.lines {
-        text.push_str(&rewrite_root_in_json(&line, page.local_root, &remote_root)?.unwrap_or(line));
+        // A folder's chunks are opaque bytes; only a jsonl names paths.
+        let line = if folder { line } else { rewrite_root_in_json(&line, page.local_root, &remote_root)?.unwrap_or(line) };
+        text.push_str(&line);
         text.push('\n');
     }
     use std::io::Write;
     std::fs::OpenOptions::new().create(true).append(true).open(&staged).and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| e.to_string())?;
-    if page.last {
-        let target = carried_session_target(projects, &root, page.session);
+    if page.last && folder {
+        let staged_text = std::fs::read_to_string(&staged).map_err(|e| e.to_string())?;
+        let lines: Vec<String> = staged_text.lines().map(str::to_string).collect();
+        unpack_folder_session(&lines, projects, page.session)?;
+        let _ = std::fs::remove_file(&staged);
+        crate::delegate::run_sessions::record(id, page.provider, page.session);
+    } else if page.last {
+        let staged_text = std::fs::read_to_string(&staged).map_err(|e| e.to_string())?;
+        let target = session_file_target(page.provider, projects, &root.to_string_lossy(), page.session, &staged_text)?;
         if let Some(dir) = target.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
@@ -1183,8 +1397,7 @@ fn move_to_machine(
         // The CLI's own session first: the Transcript's last page publishes
         // the conversation there, so everything it needs is already in place.
         if let Some((provider, session, file)) = carried_session(&run_id) {
-            let text = std::fs::read_to_string(&file).map_err(|e| format!("Could not read the Claude Code session: {e}"))?;
-            let pages = session_pages(&text)?;
+            let pages = session_pages(session_lines(&provider, &file)?)?;
             let count = pages.len();
             let mut from_line = 0u64;
             for (index, lines) in pages.into_iter().enumerate() {
@@ -1281,7 +1494,7 @@ pub(crate) fn export_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str)
     )?;
     let session = CARRIED_SESSION_PROVIDERS.iter().find_map(|provider| {
         let session = crate::delegate::run_sessions::get(id, provider)?;
-        find_session_file(&cli_sessions_dir(provider)?, &session)?;
+        find_session(provider, &cli_sessions_dir(provider)?, &session)?;
         Some((provider.to_string(), session))
     });
     let worktree_real = std::fs::canonicalize(&root).map_err(|e| e.to_string())?.to_string_lossy().into_owned();
@@ -1293,9 +1506,8 @@ pub(crate) fn read_session_on_host(id: &str, provider: &str, session: &str, from
     if !CARRIED_SESSION_PROVIDERS.contains(&provider) || crate::delegate::run_sessions::get(id, provider).as_deref() != Some(session) {
         return Err("That session isn't this conversation's".into());
     }
-    let file = cli_sessions_dir(provider).and_then(|dir| find_session_file(&dir, session)).ok_or("The agent's session is no longer on this machine")?;
-    let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
-    let all: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let file = cli_sessions_dir(provider).and_then(|dir| find_session(provider, &dir, session)).ok_or("The agent's session is no longer on this machine")?;
+    let all = session_lines(provider, &file)?;
     let start = usize::try_from(from_line).map_err(|_| "Invalid session line")?.min(all.len());
     let budget = crate::pty_wire::MAX_WIRE_LINE.saturating_sub(64 * 1024) / 2;
     let (mut lines, mut bytes) = (Vec::new(), 0);
@@ -1483,7 +1695,9 @@ fn bring_back_from_machine(
                         return Err("Unexpected reply from the Run host".into());
                     };
                     for line in lines {
-                        text.push_str(&rewrite_line_back(line, &exported, &workspace_root)?);
+                        // A folder's chunks are opaque bytes; only a jsonl names paths.
+                        let line = if folder_session(provider) { line } else { rewrite_line_back(line, &exported, &workspace_root)? };
+                        text.push_str(&line);
                         text.push('\n');
                     }
                     if !more || next_line == from_line {
@@ -1514,8 +1728,14 @@ fn bring_back_from_machine(
             std::fs::rename(&staged, transcript_path(&runs, &run_id)).map_err(|e| e.to_string())?;
         }
         if let Some((provider, session, text)) = session {
-            if let Some(projects) = cli_sessions_dir(&provider) {
-                let target = projects.join(claude_project_dir_name(&workspace_root)).join(format!("{session}.jsonl"));
+            if folder_session(&provider) {
+                if let Some(sessions) = cli_sessions_dir(&provider) {
+                    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+                    unpack_folder_session(&lines, &sessions, &session)?;
+                    crate::delegate::adopt_session(&run_id, &provider, &session);
+                }
+            } else if let Some(projects) = cli_sessions_dir(&provider) {
+                let target = session_file_target(&provider, &projects, &workspace_root, &session, &text)?;
                 if let Some(dir) = target.parent() {
                     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 }
@@ -1557,6 +1777,57 @@ pub(crate) fn read_on_host(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_folder_session_travels_byte_for_byte() {
+        let base = std::env::temp_dir().join(format!("klide-folder-session-{}", crate::agent::transcripts::run_id()));
+        let (mac, machine) = (base.join("mac"), base.join("machine"));
+        let session = "b79b0492-697a-cdcb-4d26-9f4d2d987b82";
+        let source = mac.join(session);
+        std::fs::create_dir_all(source.join("chunks")).unwrap();
+        std::fs::create_dir_all(source.join("generations/0050")).unwrap();
+        std::fs::write(source.join("meta.json"), "{\"environment\":{\"working_directory\":\"/Users/me/app\"}}").unwrap();
+        std::fs::write(source.join("CURRENT"), "{\"manifest_sha256\":\"cb01\"}").unwrap();
+        // Incompressible, so the zip needs several chunks.
+        let mut x = 0x9e3779b97f4a7c15u64;
+        let big: Vec<u8> = (0..3_000_000).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x as u8 }).collect();
+        std::fs::write(source.join("chunks/eda9.json"), &big).unwrap();
+        std::fs::write(source.join("generations/0050/manifest.json"), "{}").unwrap();
+
+        let lines = session_lines("vibe", &find_session("vibe", &mac, session).unwrap()).unwrap();
+        assert!(lines.len() > 1 && lines.iter().all(|l| l.len() <= FOLDER_CHUNK), "cut into chunks");
+        let pages = session_pages(lines).unwrap();
+        let carried: Vec<String> = pages.into_iter().flatten().collect();
+        unpack_folder_session(&carried, &machine, session).unwrap();
+
+        let landed = machine.join(session);
+        // Paths untouched: Vibe checksums its files.
+        assert_eq!(std::fs::read_to_string(landed.join("meta.json")).unwrap(), std::fs::read_to_string(source.join("meta.json")).unwrap());
+        assert_eq!(std::fs::read(landed.join("chunks/eda9.json")).unwrap(), big);
+        assert!(landed.join("generations/0050/manifest.json").is_file());
+        assert!(!machine.join(format!(".klide-import-{session}")).exists(), "staging is gone");
+        // A second arrival replaces the first whole.
+        std::fs::write(source.join("CURRENT"), "newer").unwrap();
+        unpack_folder_session(&session_lines("vibe", &source).unwrap(), &machine, session).unwrap();
+        assert_eq!(std::fs::read_to_string(landed.join("CURRENT")).unwrap(), "newer");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_folder_session_never_writes_outside_its_folder() {
+        use base64::Engine;
+        use std::io::Write;
+        let base = std::env::temp_dir().join(format!("klide-folder-escape-{}", crate::agent::transcripts::run_id()));
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("../escaped.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"x").unwrap();
+        let text = base64::engine::general_purpose::STANDARD.encode(zip.finish().unwrap().into_inner());
+        let error = unpack_folder_session(&[text], &base.join("sessions"), "abc-123").unwrap_err();
+        assert!(error.contains("outside"), "{error}");
+        assert!(!base.join("escaped.txt").exists() && !base.join("sessions/escaped.txt").exists());
+        assert!(unpack_folder_session(&[], &base.join("sessions"), "../evil").is_err(), "the id is a plain name");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     fn directory(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "klide-remote-{label}-{}-{}",
@@ -1575,6 +1846,27 @@ mod tests {
             thinking: None,
             ts: 0,
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_conversation_starts_from_the_fetched_upstream_but_keeps_local_work() {
+        let dir = directory("fresh-base");
+        let origin = dir.join("origin");
+        std::fs::create_dir_all(&origin).unwrap();
+        git(&origin, &["init", "-q", "-b", "main"]);
+        git(&origin, &["commit", "-q", "--allow-empty", "-m", "first"]);
+        git(&dir, &["clone", "-q", origin.to_str().unwrap(), "checkout"]);
+        let checkout = dir.join("checkout");
+        let newer = { git(&origin, &["commit", "-q", "--allow-empty", "-m", "pushed later"]); git(&origin, &["rev-parse", "HEAD"]) };
+        assert_eq!(fresh_base(&checkout), newer, "the stale checkout starts from origin's newest commit");
+        assert_ne!(git(&checkout, &["rev-parse", "HEAD"]), newer, "the checkout itself is left alone");
+
+        git(&checkout, &["commit", "-q", "--allow-empty", "-m", "local only"]);
+        assert_eq!(fresh_base(&checkout), "HEAD", "commits the upstream lacks are kept");
+        git(&checkout, &["checkout", "-q", "--detach"]);
+        assert_eq!(fresh_base(&checkout), "HEAD");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]
@@ -1753,6 +2045,45 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_moved_codex_thread_lands_in_its_day_folder_with_paths_rewritten() {
+        let dir = directory("codex-session");
+        let data = dir.join("host");
+        let sessions = dir.join("codex-sessions");
+        crate::delegate::run_sessions::use_test_dir(Some(dir.join("run-sessions")));
+        let host = daemon::RunHost::new(data.clone(), Arc::new(|_, _, _| {}));
+        let mac = "/Users/me/proj";
+        let id = "01a24d4e-2eee-7972-b9fa-c52ffad91e81";
+        let lines = vec![
+            format!(r#"{{"timestamp":"2026-12-06T21:41:39.288Z","type":"session_meta","payload":{{"id":"{id}","cwd":"{mac}"}}}}"#),
+            format!(r#"{{"timestamp":"2026-12-06T21:42:00.000Z","type":"response_item","payload":{{"text":"edited {mac}/a.txt"}}}}"#),
+        ];
+        let page = SessionPage { provider: "codex", session: id, local_root: mac, from_line: 0, lines, last: true };
+        import_session_into(&host, &data, &sessions, "convo", page).unwrap();
+
+        let file = sessions.join(format!("2026/12/06/rollout-2026-12-06T21-41-39-{id}.jsonl"));
+        let text = std::fs::read_to_string(&file).unwrap();
+        let root = std::fs::canonicalize(data.join("worktrees")).unwrap().join("convo");
+        let root = root.to_string_lossy();
+        assert!(text.contains(&format!(r#""cwd":"{root}""#)) && text.contains(&format!("edited {root}/a.txt")), "{text}");
+        assert_eq!(find_session("codex", &sessions, id), Some(file.clone()));
+        assert_eq!(crate::delegate::run_sessions::get("convo", "codex").as_deref(), Some(id));
+
+        // A round trip lands over this side's own copy, wherever it sits, so
+        // no stale twin of the thread is left for Codex to find.
+        let own = sessions.join(format!("2026/12/07/rollout-2026-12-07T09-00-00-{id}.jsonl"));
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::write(&own, "old\n").unwrap();
+        assert_eq!(session_file_target("codex", &sessions, "/x", id, "").unwrap(), own);
+        // Without a start time there is nowhere honest to file it.
+        assert!(session_file_target("codex", &dir.join("empty"), "/x", id, "not json").is_err());
+        assert!(find_session("codex", &sessions, "../x").is_none());
+        crate::delegate::run_sessions::use_test_dir(None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     // Moves leave from and land on Unix machines only.
     #[cfg(unix)]
     #[test]
@@ -1773,7 +2104,7 @@ mod tests {
         import_session_into(&host, &data, &projects, "convo", page(1, lines[1..].to_vec(), true)).unwrap();
 
         let root = std::fs::canonicalize(data.join("worktrees")).unwrap().join("convo");
-        let file = carried_session_target(&projects, &root, "sess-1");
+        let file = session_file_target("claude-code", &projects, &root.to_string_lossy(), "sess-1", "").unwrap();
         assert!(file.parent().unwrap().file_name().unwrap().to_string_lossy().starts_with('-'));
         let text = std::fs::read_to_string(&file).unwrap();
         let root = root.to_string_lossy();
@@ -1782,7 +2113,7 @@ mod tests {
         assert_eq!(crate::delegate::run_sessions::get("convo", "claude-code").as_deref(), Some("sess-1"));
         // Never another agent's session, never an id a CLI would read as a flag.
         let bad = |provider, session| SessionPage { provider, session, local_root: mac, from_line: 0, lines: vec![], last: true };
-        assert!(import_session_into(&host, &data, &projects, "convo", bad("codex", "sess-1")).is_err());
+        assert!(import_session_into(&host, &data, &projects, "convo", bad("opencode", "sess-1")).is_err());
         assert!(import_session_into(&host, &data, &projects, "convo", bad("claude-code", "--x")).is_err());
         assert_eq!(claude_project_dir_name("/Users/a.b/c_d"), "-Users-a-b-c-d");
         crate::delegate::run_sessions::use_test_dir(None);

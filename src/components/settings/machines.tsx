@@ -9,7 +9,7 @@ import { CloudIcon } from "./icons";
 import { MachineSetup } from "./MachineSetup";
 import { AddMachineDialog } from "../AddMachineDialog";
 import { MachineSshFields } from "./MachineSshFields";
-import { canConnectSshAddress } from "./machineSshAddress";
+import { canConnectSshAddress, withSshHost } from "./machineSshAddress";
 import { GithubBotKey, MachineGithubBot } from "./MachineGithubBot";
 import { githubBotLine } from "./githubBotLine";
 import "./machines.css";
@@ -193,7 +193,7 @@ export function MachinesSection({ workspaceRoot }: { workspaceRoot: string | nul
           <div className="klide-machine-name"><h3>This Mac</h3><span>Your local workspace</span></div>
           <span className="klide-machine-state" data-tone="quiet">Local</span>
         </div>
-        {machines.map((machine) => <MachineDetails key={machine.id + workspaceRoot} machine={machine} workspaceRoot={workspaceRoot} initiallyOpen={setupMachine === machine.id} onProject={async (path) => { if (!workspaceRoot) return; setMachines(await machineSave({ ...machine, checkouts: { ...machine.checkouts, [workspaceRoot]: path } }, false)); refreshMachineStatus(machine.id, workspaceRoot, { force: true }); }} onConnection={async (sshHost) => { setMachines(await machineSave({ ...machine, sshHost }, false)); refreshMachineStatus(machine.id, workspaceRoot, { force: true }); }} onEdit={() => { setConnection("cloud"); setEditing(machine); }} onRemove={() => remove(machine.id)} disabled={busy || editing !== undefined} />)}
+        {machines.map((machine) => <MachineDetails key={machine.id + workspaceRoot} machine={machine} workspaceRoot={workspaceRoot} initiallyOpen={setupMachine === machine.id} onProject={async (path) => { if (!workspaceRoot) return; setMachines(await machineSave({ ...machine, checkouts: { ...machine.checkouts, [workspaceRoot]: path } }, false)); refreshMachineStatus(machine.id, workspaceRoot, { force: true }); }} onConnection={async (sshHost) => { setMachines(await machineSave(withSshHost(machine, sshHost), false)); refreshMachineStatus(machine.id, workspaceRoot, { force: true }); }} onEdit={() => { setConnection("cloud"); setEditing(machine); }} onRemove={() => remove(machine.id)} disabled={busy || editing !== undefined} />)}
         {loading && <p className="klide-machine-message" role="status">Loading machines…</p>}
         {!loading && !error && machines.length === 0 && <p className="klide-machine-message">No remote machines connected yet.</p>}
       </div>

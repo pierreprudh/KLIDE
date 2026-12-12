@@ -10,7 +10,8 @@ import { allFavModels } from "../favModels";
 import { enabledRunSkills, loadFilesystemSkills, loadSkills, mergeFilesystemSkills } from "../skills";
 import { readWorkspaceTextFile } from "../workspaceFs";
 
-export async function scheduledRunInput({ root, provider, model, mode, text, settings }: { root: string; provider: ProviderId; model: string; mode: AgentMode; text: string; settings: HarnessSettings }): Promise<StartAgentRunInput> {
+/** `costCap`: the schedule's own spend ceiling; `null` = none, omitted = Settings'. */
+export async function scheduledRunInput({ root, provider, model, mode, text, settings, costCap }: { root: string; provider: ProviderId; model: string; mode: AgentMode; text: string; settings: HarnessSettings; costCap?: number | null }): Promise<StartAgentRunInput> {
   const [skills, rules] = await Promise.all([
     loadFilesystemSkills(root).then(scanned => mergeFilesystemSkills(loadSkills(), scanned)),
     (async () => {
@@ -25,8 +26,13 @@ export async function scheduledRunInput({ root, provider, model, mode, text, set
     systemPrompt: buildSystemPrompt(root, true, skills, mode, mode !== "chat", rules.text, settings, model, provider, rules.file),
     skills: enabledRunSkills(skills), maxParallelTools: settings.maxParallelTools,
     requireDiffReview: true, maxTurns: settings.maxTurns, commandTimeoutSecs: settings.commandTimeoutSecs,
+    runCostCapUsd: positiveCap(costCap === undefined ? settings.runCostCapUsd : costCap),
     testAfterEditCommand: settings.testAfterEditCommand,
     numCtx: settings.contextWindows?.[model], reflectionLevel: settings.reflectionLevels?.[model],
     preferredModels: isAutoProvider(provider) ? allFavModels() : undefined,
   };
+}
+
+export function positiveCap(cap: number | null | undefined): number | undefined {
+  return cap && Number.isFinite(cap) && cap > 0 ? cap : undefined;
 }

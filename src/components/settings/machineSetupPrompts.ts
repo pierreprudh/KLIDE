@@ -30,7 +30,10 @@ export function setupSignIn(output: string, action: MachineSetupAction): { url: 
   const text = plainSetupOutput(output);
   // gh prints either "First copy your one-time code: XXXX-XXXX" or
   // "One-time code (XXXX-XXXX) copied to clipboard". It can precede the URL.
-  const codes = [...text.matchAll(/(?:one[- ]time|device|verification)\s+code\s*(?::\s*|\(\s*|\s+)([A-Z\d]{4}-[A-Z\d]{4})\b/gi)];
+  // Codex prints "Enter this one-time code (expires in 15 minutes)" and the
+  // code (XXXX-XXXXX) on the next line, so a note in parentheses that is not
+  // itself the code may sit between them.
+  const codes = [...text.matchAll(/(?:one[- ]time|device|verification)\s+code\b(?:[ \t]*\((?![A-Z\d]{4,5}-)[^)\n]*\))?\s*(?::\s*|\(\s*|\s+)([A-Z\d]{4,5}-[A-Z\d]{4,5})\b/gi)];
   const deviceCode = codes[codes.length - 1]?.[1] ?? null;
   for (const match of text.matchAll(/https:\/\/[^\s<>"'\x00-\x1f]+(?=[\s<>"'\x00-\x1f])/g)) {
     try {

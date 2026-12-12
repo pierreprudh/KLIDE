@@ -144,6 +144,11 @@ pub struct StartRunRequest {
     /// capped at half the total budget). Only applies with `run_timeout_secs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finalization_reserve_secs: Option<u64>,
+    /// Optional ceiling, in USD, on what this Run's own model calls may cost.
+    /// Checked between turns, so the last turn can pass it. `None` = no cap;
+    /// local and subscription models are unpriced and never reach one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_cost_cap_usd: Option<f64>,
     /// The native monotonic clock, set by the host when the loop starts;
     /// never read from or written to the wire.
     #[serde(skip)]
@@ -624,6 +629,8 @@ pub mod error_code {
     pub const RUN_HOST_FAILED: &str = "run_host_failed";
     /// An opt-in wall-clock deadline (`run_timeout_secs`) stopped unfinished work.
     pub const RUN_DEADLINE: &str = "run_deadline";
+    /// An opt-in spend ceiling (`run_cost_cap_usd`) stopped the Run.
+    pub const RUN_COST_CAP: &str = "run_cost_cap";
     /// The app lost its socket to the background host mid-turn and could not
     /// reconnect. Never on disk: the Run may well still be running there.
     pub const RUN_HOST_DISCONNECTED: &str = "run_host_disconnected";
@@ -631,7 +638,7 @@ pub mod error_code {
     /// The set the drift test compares against the frontend mirror. Nothing in
     /// the running app iterates it — it exists so the contract has one home.
     #[allow(dead_code)]
-    pub const ALL: [&str; 11] = [
+    pub const ALL: [&str; 12] = [
         ABORTED,
         MAX_TURNS,
         GOAL_CHECK_FAILED,
@@ -642,6 +649,7 @@ pub mod error_code {
         STEERING_GAVE_UP,
         RUN_HOST_FAILED,
         RUN_DEADLINE,
+        RUN_COST_CAP,
         RUN_HOST_DISCONNECTED,
     ];
 }

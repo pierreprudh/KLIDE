@@ -47,6 +47,7 @@ const SEARCH_PAGES: Record<string, string> = {
   "Max parallel tools": "ai-execution",
   "Max turns": "ai-execution",
   "Command timeout": "ai-execution",
+  "Spending cap": "ai-execution",
   "Sandbox unreviewed commands": "ai-execution",
   "Network in sandboxed commands": "ai-execution",
   "Test after edit": "ai-execution",

@@ -40,6 +40,7 @@ mod loopback_server;
 mod custom_cli;
 mod machines;
 mod machine_connection;
+mod machine_project;
 pub mod machine_credentials;
 pub mod machine_inference;
 pub mod machine_github;
@@ -72,6 +73,7 @@ mod provider_keys;
 mod pty;
 mod pty_client;
 pub mod machine_install;
+pub mod machine_clock;
 mod remote_platform;
 #[cfg(windows)]
 mod windows_detach;
@@ -1462,6 +1464,7 @@ pub fn run() {
             machines::machine_save,
             machines::machine_remove,
             machines::machine_check,
+            machine_project::machine_prepare_project,
             machine_discovery::machine_discover,
             machine_discovery::machine_tailscale_ready,
             machine_install::machine_install_host,
@@ -1536,6 +1539,7 @@ pub fn run() {
             agent::ci_watch::ci_watch_fix_prepare,
             agent::schedules::agent_schedule_update,
             agent::schedules::agent_schedule_list,
+            agent::schedules::agent_schedule_list_machine,
             agent::schedules::agent_schedule_history,
             scheduled_service::agent_schedule_service_status,
             scheduled_service::agent_schedule_service_enable,
@@ -1610,6 +1614,7 @@ pub fn run() {
             git::github::git_pr_merge,
             git::github::git_pr_open,
             git::github::git_pr_merged,
+            git::outcomes::run_outcomes,
             git::git_worktree_add,
             git::git_worktree_list,
             git::git_worktree_merge,

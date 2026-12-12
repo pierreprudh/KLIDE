@@ -38,3 +38,13 @@ describe("a server that joined Tailscale", () => {
     expect(tailnetAddress("KLIDE_TAILNET_IP=203.0.113.24")).toBeNull();
   });
 });
+
+describe("a machine's name when its SSH host changes", () => {
+  it("names a prepared server after its address, keeps a name the person chose", async () => {
+    const { withSshHost } = await import("./machineSshAddress");
+    expect(withSshHost({ sshHost: "root@klide-test-vm", label: "root@klide-test-vm" }, "klide@100.77.20.60").label).toBe("klide-test-vm");
+    expect(withSshHost({ sshHost: "root@203.0.113.24", label: null }, "klide@203.0.113.24").label).toBe("203.0.113.24");
+    expect(withSshHost({ sshHost: "dev@mini", label: "dev@mini" }, "dev@mini.local").label).toBe("dev@mini.local");
+    expect(withSshHost({ sshHost: "root@vps", label: "Night box" }, "klide@100.1.2.3")).toEqual({ sshHost: "klide@100.1.2.3", label: "Night box" });
+  });
+});
