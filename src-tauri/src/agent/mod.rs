@@ -9138,7 +9138,7 @@ mod run_loop_tests {
         assert!(text.contains("⚠ Claude Code (@auth-refactor) also edited `src/auth.rs`"), "{text}");
         assert!(!text.contains("README.md"), "only collisions are pushed: {text}");
         assert!(read_events(&runs_dir, id).unwrap().iter().any(|e| matches!(
-            e, AgentEvent::SteeringInjected { reason, .. } if reason == "Heads-up: Claude Code also edited `src/auth.rs`"
+            e, AgentEvent::SteeringInjected { reason, .. } if reason == "Heads-up: @auth-refactor also edited `src/auth.rs`"
         )), "the operator sees the heads-up too");
         drop(seen);
         // Recorded for replay, and the cursor moved: the next boundary is silent.

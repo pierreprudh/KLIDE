@@ -74,7 +74,8 @@ describe("parseDeliveryReason", () => {
 
 describe("parseHeadsUp", () => {
   it("reads a pushed workspace-feed collision and nothing else", () => {
-    expect(parseHeadsUp("Heads-up: Claude Code also edited `src/auth.rs`")).toBe("Claude Code also edited `src/auth.rs`");
+    expect(parseHeadsUp("Heads-up: @run_cc also edited `src/auth.rs` (+1 more)")).toEqual({ runId: "run_cc", text: "also edited src/auth.rs (+1 more)" });
+    expect(parseHeadsUp("Heads-up: you saved `a.md` in the editor")).toEqual({ runId: null, text: "you saved a.md in the editor" });
     expect(parseHeadsUp("Loop detected — `read_file` called 3×")).toBeNull();
   });
 });

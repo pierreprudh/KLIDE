@@ -1430,15 +1430,26 @@ export function SteeringRow({ reason, check }: { reason: string; check?: { verif
 }
 
 /** Klide told the model that another conversation touched a file this one
- *  changed (the workspace feed). Plain type, like a finish-line verdict:
- *  news, not a course correction. */
-function HeadsUpRow({ text }: { text: string }) {
+ *  changed (the workspace feed): that conversation's own mark and title, then
+ *  what it did. Plain type — news, not a course correction. */
+function HeadsUpRow({ runId, text }: { runId: string | null; text: string }) {
+  const peers = usePeerIndex();
+  const info = runId ? peers.get(runId) : undefined;
+  const mark = info ? conversationMark(info.model, info.provider, 14) : null;
+  const line = runId ? text : text.charAt(0).toUpperCase() + text.slice(1);
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6, margin: "5px 0", fontSize: 12, color: "var(--fg-subtle)" }}>
-      <span style={{ color: "var(--fg-dim)", flexShrink: 0 }}>Heads-up</span>
-      <span title={text.replace(/`/g, "")} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-        {text.replace(/`/g, "")}
-      </span>
+    <div style={{ display: "flex", alignItems: "center", gap: 7, margin: "5px 0", minWidth: 0, fontSize: 12, color: "var(--fg-subtle)" }}>
+      {runId && (
+        <span title={mark?.label} style={{ display: "grid", placeItems: "center", flexShrink: 0 }}>
+          {mark?.node ?? <AgentMark size={12} />}
+        </span>
+      )}
+      {runId && (
+        <span title={runId} style={{ color: "var(--fg)", flexShrink: 1, minWidth: 0, maxWidth: "50%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {peerName(runId, peers)}
+        </span>
+      )}
+      <span title={line} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{line}</span>
     </div>
   );
 }
@@ -1632,7 +1643,7 @@ function MessageBodyImpl({ m, active = false, workspaceRoot, results, onOpenRun,
     const delivered = parseDeliveryReason(m.steering.reason);
     if (delivered) return <AgentInboxRow delivered={delivered} workspaceRoot={workspaceRoot} />;
     const headsUp = parseHeadsUp(m.steering.reason);
-    if (headsUp) return <HeadsUpRow text={headsUp} />;
+    if (headsUp) return <HeadsUpRow runId={headsUp.runId} text={headsUp.text} />;
     return <SteeringRow reason={m.steering.reason} check={m.steering.check} />;
   }
   if (m.role === "system" && m.runError) {

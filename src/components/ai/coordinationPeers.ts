@@ -62,11 +62,14 @@ export function parseDeliveryReason(reason: string): DeliveredEnvelopeRef[] | nu
   return refs.length > 0 ? refs : null;
 }
 
-/** Mirrors `feed::HEADS_UP_PREFIX`: another conversation touched a file
- *  this one changed. Returns the line without the prefix, or `null`. */
+/** Mirrors `feed::HEADS_UP_PREFIX`: another conversation (`@run …`) or the
+ *  operator touched a file this one changed. `null` for any other line. */
 const HEADS_UP_PREFIX = "Heads-up: ";
-export function parseHeadsUp(reason: string): string | null {
-  return reason.startsWith(HEADS_UP_PREFIX) ? reason.slice(HEADS_UP_PREFIX.length) : null;
+export function parseHeadsUp(reason: string): { runId: string | null; text: string } | null {
+  if (!reason.startsWith(HEADS_UP_PREFIX)) return null;
+  const rest = reason.slice(HEADS_UP_PREFIX.length).replace(/`/g, "");
+  const peer = /^@(\S+) (.+)$/.exec(rest);
+  return peer ? { runId: peer[1], text: peer[2] } : { runId: null, text: rest };
 }
 
 export function shortRunId(runId: string): string {
