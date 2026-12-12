@@ -60,18 +60,29 @@ fn text_of(entry: &MemoryEntry) -> String {
     }
 }
 
-/// Notes whose every listed file is gone from the checkout.
-fn gone_files(entries: &[MemoryEntry], roots: &[&std::path::Path]) -> Vec<TidySuggestion> {
+/// A workspace-relative path a note can name: not absolute, no `..`.
+fn plain_relative(file: &str) -> bool {
+    let path = std::path::Path::new(file);
+    !file.is_empty()
+        && !path.is_absolute()
+        && !file.starts_with('\\')
+        && !file.contains(':')
+        && path.components().all(|part| matches!(part, std::path::Component::Normal(_) | std::path::Component::CurDir))
+}
+
+/// Notes whose every listed file is gone from the checkout. A note naming a
+/// path that could leave the workspace is skipped, not judged; existence goes
+/// through `Workspace::resolve_existing`, so a symlink out counts as absent
+/// rather than as the file being there.
+fn gone_files(entries: &[MemoryEntry], workspaces: &[&Workspace]) -> Vec<TidySuggestion> {
     entries
         .iter()
         .filter(|e| !e.files_touched.is_empty())
-        // A path that tries to leave the workspace is not evidence of anything.
-        .filter(|e| e.files_touched.iter().all(|file| !file.split('/').any(|part| part == "..")))
+        .filter(|e| e.files_touched.iter().all(|file| plain_relative(file)))
         .filter(|e| {
-            e.files_touched.iter().all(|file| {
-                let rel = file.trim_start_matches("./");
-                roots.iter().all(|root| !root.join(rel).exists())
-            })
+            e.files_touched
+                .iter()
+                .all(|file| workspaces.iter().all(|ws| ws.resolve_existing(file).is_err()))
         })
         .map(|e| TidySuggestion::Retire {
             id: e.id.clone(),
@@ -213,8 +224,8 @@ pub async fn memory_tidy(workspace_root: String, provider: String, model: String
         let base = Workspace::new(&root)?;
         let owner = super::resolve_memory_workspace(&base);
         let entries = active(list_workspace_memory(&base, 500)?);
-        let roots: Vec<&std::path::Path> = std::iter::once(base.root()).chain(owner.as_ref().map(|o| o.root())).collect();
-        let certain = gone_files(&entries, &roots);
+        let workspaces: Vec<&Workspace> = std::iter::once(&base).chain(owner.as_ref()).collect();
+        let certain = gone_files(&entries, &workspaces);
         Ok((entries, certain))
     })
     .await?;
@@ -352,6 +363,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // builds a symlink
     fn a_note_whose_files_are_all_gone_is_suggested_for_retirement() {
         let root = scratch("gone");
         std::fs::write(root.join("kept.rs"), "").unwrap();
@@ -359,9 +371,17 @@ mod tests {
         let partly = note(&root, "Kept module", "About kept.rs", &["kept.rs", "src/old.rs"]);
         let none = note(&root, "General", "No files", &[]);
         let escape = note(&root, "Escape", "Outside", &["../elsewhere.rs"]);
-        let got = gone_files(&[gone.clone(), partly, none, escape], &[root.as_path()]);
-        assert_eq!(got.len(), 1);
-        assert!(matches!(&got[0], TidySuggestion::Retire { id, .. } if *id == gone.id));
+        let absolute = note(&root, "Absolute", "Outside", &["/etc/hosts"]);
+        // A symlink that leaves the workspace is not "the file is still here".
+        let outside = std::env::temp_dir().join(format!("klide-tidy-outside-{}", std::process::id()));
+        std::fs::write(&outside, "").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("link.rs")).unwrap();
+        let linked = note(&root, "Linked", "Via a link", &["link.rs"]);
+        let ws = Workspace::new(root.to_str().unwrap()).unwrap();
+        let got = gone_files(&[gone.clone(), partly, none, escape, absolute, linked.clone()], &[&ws]);
+        let _ = std::fs::remove_file(&outside);
+        let ids: Vec<String> = got.iter().filter_map(|s| match s { TidySuggestion::Retire { id, .. } => Some(id.clone()), _ => None }).collect();
+        assert_eq!(ids, vec![gone.id.clone(), linked.id.clone()]);
         let _ = std::fs::remove_dir_all(root);
     }
 

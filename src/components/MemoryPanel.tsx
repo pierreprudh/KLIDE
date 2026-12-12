@@ -284,7 +284,7 @@ export function MemoryPanel({
   }
 
   async function runTidy() {
-    if (!workspaceRoot || !tidyModel || tidyRunning) return;
+    if (!workspaceRoot || !tidyModel || tidyRunning || applyingTidy) return;
     setView("tidy");
     setTidyRunning(true);
     setTidyError(null);
