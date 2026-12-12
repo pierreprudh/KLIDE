@@ -134,7 +134,7 @@ import {
   type AiPanelRenderOptions,
   type AiSurface,
 } from "./components/ai/panelHost";
-import { readWorkspaceTextFile } from "./workspaceFs";
+import { listWorkspaceDir, readWorkspaceTextFile } from "./workspaceFs";
 import { modelLabel } from "./components/ai/ModelPicker";
 import { ProviderLogo } from "./components/ai/icons";
 import { RaceFollowUpBar } from "./components/ai/RaceFollowUpBar";
@@ -3170,7 +3170,7 @@ function App() {
     // A boot restore must never swap a CLI login in the background. If
     // someone changed the selected login, let them re-enter from Welcome.
     const space = activeSpace();
-    invoke("list_dir", { workspaceRoot:last, path:last })
+    listWorkspaceDir(last, ".")
       .then(async () => {
         if (cancelled) return;
         if (space?.lastRoot === last) {

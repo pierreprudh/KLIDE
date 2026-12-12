@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { listWorkspaceDir } from "./workspaceFs";
 import { isDelegateId } from "./delegates";
 import { githubAccounts, githubCurrentUser, githubSetAccount } from "./ipc/git";
 import { setGitHubUserInfo } from "./hooks/useUserInfo";
@@ -8,7 +8,7 @@ import { saveSpace, withProject, type Space } from "./spaces";
 // Resolve the project and snapshot before touching either login. Never let a
 // missing snapshot fall through to whichever CLI account happens to be live.
 export async function activateSpace(space: Space, root: string, existing?: Space[]) {
-  await invoke("list_dir", { workspaceRoot: root, path: root });
+  await listWorkspaceDir(root, ".");
   const provider = space.provider;
   const snapshot = space.account;
   let switchCli = false;

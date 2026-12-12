@@ -70,6 +70,12 @@ describe("spaces", () => {
     expect(await spaceLoginsMatch(work)).toBe(false);
     expect(invoke.mock.calls.map(c => c[0])).toEqual(["github_accounts", "github_current_user", "accounts_list"]);
   });
+  it("stops before touching logins if the project directory is gone", async () => {
+    invoke.mockRejectedValueOnce(new Error("Missing directory"));
+    await expect(activateSpace(work, "/code/work")).rejects.toThrow("Missing directory");
+    expect(invoke.mock.calls).toEqual([["list_dir", { workspaceRoot: "/code/work", path: "/code/work/." }]]);
+    expect(activeSpace()).toBeUndefined();
+  });
   it("rejects a missing snapshot before switching GitHub", async () => {
     await expect(activateSpace({ ...work, account: "gone" }, "/code/work")).rejects.toThrow("missing");
     expect(invoke.mock.calls.map(c => c[0])).toEqual(["list_dir", "accounts_list"]);
