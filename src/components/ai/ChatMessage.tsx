@@ -1432,7 +1432,7 @@ export function SteeringRow({ reason, check }: { reason: string; check?: { verif
 /** Klide told the model that another conversation touched a file this one
  *  changed (the workspace feed): that conversation's own mark and title, then
  *  what it did. Plain type — news, not a course correction. */
-function HeadsUpRow({ runId, text }: { runId: string | null; text: string }) {
+export function HeadsUpRow({ runId, text }: { runId: string | null; text: string }) {
   const peers = usePeerIndex();
   const info = runId ? peers.get(runId) : undefined;
   const mark = info ? conversationMark(info.model, info.provider, 14) : null;
