@@ -50,8 +50,8 @@
 //! the only place that starts anything.
 //!
 //! **Linux** has no Seatbelt; [`Sandbox::bwrap_args`] renders the same
-//! policy for bubblewrap. A Linux Run host uses it to start each Delegate
-//! CLI contained (`delegate/contain.rs`), so every command the CLI runs
+//! policy for bubblewrap. A Linux Run host uses it to start the Delegate
+//! CLIs it runs turns with contained (`delegate/contain.rs`), so every command the CLI runs
 //! inherits it.
 
 // Only macOS has Seatbelt; elsewhere `wrap` answers `None` and the profile
@@ -171,10 +171,15 @@ impl Sandbox {
     /// before children, which sorting gives), then the closed places on top.
     /// A bound folder is a mount point, and a mount point cannot be renamed or
     /// removed, which is what [`Sandbox::pinned`] asks of a git directory.
+    /// So `pinned` itself is never rendered: it holds only because every
+    /// pinned folder is also in `writable` ([`Sandbox::for_workspace_in`]
+    /// adds each git directory to both).
     ///
     /// Only paths that exist are named: bubblewrap refuses a bind whose source
     /// is missing, and covering a missing path would leave an empty file in
-    /// the real folder. So unlike Seatbelt, a protected path that does not
+    /// the real folder. A writable folder that doesn't exist yet stays
+    /// read-only, which is why a contained CLI's own state is created first
+    /// (`delegate/contain.rs`). And unlike Seatbelt, a protected path that does not
     /// exist yet (`~/.cargo/config.toml` on a machine without one) can be
     /// created. A closed folder becomes an empty tmpfs and a closed file is
     /// covered by `/dev/null`, which a read is refused (`Permission denied`,

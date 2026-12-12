@@ -232,7 +232,7 @@ pub trait Delegate: Sync {
     /// settings, its login), opened when a Linux Run host starts it inside
     /// the sandbox (`contain.rs`). `None` means it hasn't been checked under
     /// the sandbox yet, and runs uncontained until it is.
-    fn contained_state(&self, _env: &dyn Env) -> Option<Vec<std::path::PathBuf>> {
+    fn contained_state(&self, _env: &dyn Env) -> Option<contain::ContainedState> {
         None
     }
 

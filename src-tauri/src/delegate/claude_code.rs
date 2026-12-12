@@ -126,11 +126,12 @@ impl Delegate for ClaudeCode {
     /// the folder when `CLAUDE_CONFIG_DIR` is set. Checked live on a Linux
     /// machine: nothing else in the home directory needs a write, and the
     /// installed versions (`~/.local/share/claude`) stay read-only, so a run
-    /// can't replace the binary the next one starts.
-    fn contained_state(&self, env: &dyn Env) -> Option<Vec<std::path::PathBuf>> {
-        let mut state = vec![self.config_home(env)?];
+    /// can't replace the binary the next one starts. An empty identity file
+    /// is fine: Claude Code says so and starts from its defaults.
+    fn contained_state(&self, env: &dyn Env) -> Option<super::contain::ContainedState> {
+        let mut state = super::contain::ContainedState { folders: vec![self.config_home(env)?], files: Vec::new() };
         if env.var("CLAUDE_CONFIG_DIR").is_none() {
-            state.extend(super::home_dir(env).map(|home| home.join(".claude.json")));
+            state.files.extend(super::home_dir(env).map(|home| home.join(".claude.json")));
         }
         Some(state)
     }

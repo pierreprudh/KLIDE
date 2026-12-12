@@ -1,10 +1,18 @@
-//! On a Linux Run host, every Delegate CLI starts inside bubblewrap.
+//! On a Linux Run host, the Delegate CLIs the host itself starts run inside
+//! bubblewrap: a conversation's turns (stdout or a CLI's own server, Hermes
+//! over ACP), which is how a machine runs work from the app, the companion and
+//! the night shift.
 //!
 //! A CLI runs its own tools (shell, edits) where Klide can't wrap each
 //! command, so the host wraps the CLI itself and everything it starts
 //! inherits the wall: the same one the command sandbox draws
 //! (`agent/sandbox.rs`), with the network left on (the CLI has to reach its
 //! model) and the CLI's own state folders opened.
+//!
+//! **Not covered yet:** an interactive Claude Code terminal on a machine,
+//! which starts over SSH in tmux (`pty_spawn::remote_spawn_spec`), outside
+//! the host. Nor the `--version` probe before a server turn
+//! (`chat_server.rs`): it takes no prompt and does no work.
 //!
 //! **What it may write:** the conversation's checkout and its git directory
 //! (hooks and config closed), temp folders, tool caches, and the folders the
@@ -50,6 +58,32 @@ pub fn mark_host(data_dir: &Path) {
     let _ = HOST_DATA.set(data_dir.to_path_buf());
 }
 
+/// What a contained CLI writes as it works, opened writable for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContainedState {
+    pub folders: Vec<PathBuf>,
+    pub files: Vec<PathBuf>,
+}
+
+impl ContainedState {
+    /// Create what is missing, so it can be opened: bubblewrap binds only a
+    /// path that exists, and the rest of the home is read-only, so a CLI on a
+    /// fresh machine could otherwise never create its own state. A missing
+    /// file starts empty.
+    fn prepare(&self) -> std::io::Result<()> {
+        for folder in &self.folders {
+            std::fs::create_dir_all(folder)?;
+        }
+        for file in self.files.iter().filter(|file| !file.exists()) {
+            if let Some(parent) = file.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::OpenOptions::new().write(true).create_new(true).open(file)?;
+        }
+        Ok(())
+    }
+}
+
 /// The wall for `adapter` working in `root`, or `None` when this CLI has not
 /// been checked under it yet.
 pub(super) fn policy(adapter: &dyn Delegate, root: &Path, env: &dyn Env, data_dir: &Path, temp: &Path) -> Option<Sandbox> {
@@ -58,7 +92,8 @@ pub(super) fn policy(adapter: &dyn Delegate, root: &Path, env: &dyn Env, data_di
     // Its own login it needs; every other CLI's stays closed.
     let own = adapter.secret_files(env);
     sandbox.private_reads.retain(|path| !own.contains(path));
-    sandbox.writable.extend(state);
+    sandbox.writable.extend(state.folders);
+    sandbox.writable.extend(state.files);
     sandbox.private_reads.push(crate::pty_daemon::token_path(data_dir));
     sandbox.private_reads.push(data_dir.join("companion"));
     if let Some(home) = home_dir(env) {
@@ -78,6 +113,10 @@ pub(super) fn contain(command: Command, adapter: &dyn Delegate, root: &Path) -> 
     if !crate::agent::sandbox::enabled() {
         return Ok(command);
     }
+    let Some(state) = adapter.contained_state(&super::ProcessEnv) else {
+        return Ok(command);
+    };
+    state.prepare().map_err(|e| format!("Could not prepare {}'s settings folder for the sandbox: {e}", adapter.label()))?;
     let Some(policy) = policy(adapter, root, &super::ProcessEnv, data_dir, &std::env::temp_dir()) else {
         return Ok(command);
     };
@@ -87,7 +126,33 @@ pub(super) fn contain(command: Command, adapter: &dyn Delegate, root: &Path) -> 
             adapter.label()
         ));
     }
+    if let Err(why) = bwrap_starts() {
+        return Err(format!(
+            "{} runs sandboxed on this machine, and the sandbox can't start: {why}. On Ubuntu 24.04, AppArmor has to allow bubblewrap; run Prepare this server again, then retry.",
+            adapter.label()
+        ));
+    }
     Ok(wrapped(&command, &policy))
+}
+
+/// Whether bubblewrap can create its namespaces here. Without it a refused
+/// sandbox would surface as the CLI's own failure, `bwrap: setting up uid
+/// map: Permission denied`. A success is remembered for the host's life; a
+/// refusal is asked again next turn, so fixing AppArmor needs no restart.
+fn bwrap_starts() -> Result<(), String> {
+    static STARTS: OnceLock<()> = OnceLock::new();
+    if STARTS.get().is_some() {
+        return Ok(());
+    }
+    let output = std::process::Command::new(BWRAP)
+        .args(["--ro-bind", "/", "/", "--", "/bin/true"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    let _ = STARTS.set(());
+    Ok(())
 }
 
 /// A new command that starts `command`'s program, arguments, environment
@@ -149,6 +214,23 @@ mod tests {
         let policy = policy(lookup("claude-code"), Path::new("/w"), &env, Path::new("/d"), Path::new("/tmp")).unwrap();
         assert!(policy.writable.contains(&moved));
         assert!(!policy.writable.contains(&home.join(".claude.json")));
+    }
+
+    /// A fresh machine has no state yet; it is created so it can be opened,
+    /// and what exists is left alone.
+    #[test]
+    fn missing_state_is_created_and_existing_state_kept() {
+        let base = std::env::temp_dir().join(format!("klide-contain-prepare-{}", std::process::id()));
+        let (folder, file, kept) = (base.join("home/.claude"), base.join("home/.claude.json"), base.join("kept.json"));
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(&kept, "{\"a\":1}").unwrap();
+        let state = ContainedState { folders: vec![folder.clone()], files: vec![file.clone(), kept.clone()] };
+        state.prepare().unwrap();
+        state.prepare().unwrap();
+        assert!(folder.is_dir());
+        assert_eq!(std::fs::read(&file).unwrap(), b"");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "{\"a\":1}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// A CLI is contained only once its state folders are known; the others

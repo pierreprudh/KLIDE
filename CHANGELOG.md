@@ -4,7 +4,7 @@
 
 - **OpenCode speaks one version.** Klide drives only OpenCode 2: one server contract, one session-database shape, one MCP config, and the version probe every turn paid for is gone. A 1.x install needs its own `opencode upgrade` before Klide drives it again, and its old sessions no longer appear on the run board.
 - **Conversations keep up with each other.** Klide keeps a feed of what happens in the project: each conversation's edits (Kit's, and Claude Code's, Codex's or OpenCode's own), files you saved in the editor, conversations that started or finished. Any agent reads it with the new `agent_feed` tool (Kit natively, Claude Code / Codex / OpenCode over MCP). Klide only interrupts a conversation on its own when someone else touches a file it changed, so long sessions don't fill up with news nobody asked for. Plan and next slices: `docs/WORKSPACE_FEED.md`.
-- **Agents on a Linux machine run sandboxed.** The Run host starts Claude Code inside bubblewrap: it writes only to its checkout, temp folders, caches and its own settings, and can't read other logins, SSH keys or the host's control token. Other CLIs follow once each is checked live.
+- **Agents on a Linux machine run sandboxed.** The Run host runs Claude Code's turns inside bubblewrap (conversations, the companion, the night shift; not yet an interactive terminal): it writes only to its checkout, temp folders, caches and its own settings, and can't read other logins, SSH keys or the host's control token. Other CLIs follow once each is checked live.
 
 ## 0.8.1 (2026-12-10) — Steadier machines, Claude Code that waits well
 

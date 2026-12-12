@@ -81,8 +81,12 @@ bring back to this Mac (#679, #681). Plan: `docs/MACHINE_SWAP.md`.
   - [x] Claude Code, verified live on klide-vps 2026-12-12.
   - [ ] Codex, OpenCode, Vibe, Omp, Copilot, Hermes: name each one's state
     folders (`contained_state`) and check a real turn on the machine.
-  - [ ] Live proof through the real host after this ships: a VPS turn runs
-    under `bwrap` (`ps` shows it as the CLI's parent).
+  - [x] Through a real host: `tests/remote-machine-smoke.py` with this build on
+    klide-vps passed, the CLI under `/usr/bin/bwrap` in `ps` (2026-12-12).
+  - [ ] klide-vps's own host after the helper updates; then Ubuntu 24.04
+    machines need **Prepare this server** again (the `klide-bwrap` profile).
+  - [ ] Interactive Claude Code terminals on a machine (SSH + tmux,
+    `pty_spawn::remote_spawn_spec`) start outside the host: wrap them too.
   - [ ] Kit's own `run_command` on Linux could use `Sandbox::bwrap_args` too.
 - [ ] **GitHub access for the VPS that can open PRs but never merge.** Pierre
   wants an overnight run to push branches and open PRs by itself. Decided

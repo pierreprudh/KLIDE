@@ -662,7 +662,8 @@ account for the machine, and prefer provider keys with a spending limit.
 ### Agent CLIs run sandboxed (2026-12-12)
 
 The wall hides keys; it doesn't stop an agent writing across the home
-directory. So a Linux Run host also starts each Delegate CLI inside
+directory. So a Linux Run host also starts the Delegate CLIs it runs turns
+with (a conversation, the companion, the night shift) inside
 bubblewrap (`delegate/contain.rs`), drawing the same policy as the command
 sandbox (`agent/sandbox.rs`, `Sandbox::bwrap_args`). The CLI runs its own
 tools, so everything it starts inherits the sandbox.
@@ -688,9 +689,22 @@ state folders are named and checked. Ubuntu's own `bwrap-userns-restrict`
 AppArmor profile lets bubblewrap create its namespaces, inside the walled
 host too.
 
-Fail closed: a contained CLI whose host lacks `/usr/bin/bwrap` refuses to
-start. **Prepare this server** installs it. The Settings switch for the
-command sandbox, or `KLIDE_COMMAND_SANDBOX=0`, turns both off.
+Not covered yet: an interactive Claude Code terminal on a machine, which
+starts over SSH in tmux rather than through the host. A CLI's state
+folders are created before the first contained turn, since the rest of the
+home is read-only.
+
+Fail closed: a contained CLI refuses to start when its host lacks
+`/usr/bin/bwrap`, or when bubblewrap can't create its namespaces (checked
+before the turn, with a message naming the fix). **Prepare this server**
+installs bubblewrap and, where Ubuntu ships no `bwrap-userns-restrict`
+profile (24.04), an AppArmor profile `klide-bwrap` that allows it user
+namespaces: unconfined otherwise, the shape Ubuntu's 24.04 notes give for
+programs that sandbox themselves. A machine prepared before this needs
+**Prepare this server** again, or that profile installed by hand. The CI
+smoke test runs the host uncontained where bubblewrap can't start (GitHub's
+24.04 runners); with the profile it is exercised, as on klide-vps. The Settings switch for the command sandbox,
+or `KLIDE_COMMAND_SANDBOX=0`, turns both off.
 
 ### macOS: keys in memory (2026-12-08)
 

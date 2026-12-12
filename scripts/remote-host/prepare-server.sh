@@ -16,8 +16,17 @@ step() { printf '\n→ %s\n' "$1"; }
 step 'Installing system packages'
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-# bubblewrap: the sandbox every agent CLI runs in (delegate/contain.rs).
+# bubblewrap: the sandbox the Run host starts agent CLIs in (delegate/contain.rs).
 apt-get install -y -q git curl ca-certificates ufw gh libwebkit2gtk-4.1-0 unattended-upgrades bubblewrap
+
+# Ubuntu 24.04's AppArmor refuses bubblewrap a user namespace; 25.04 and later
+# ship `bwrap-userns-restrict` for it. Where that is missing, allow bubblewrap
+# only, the way Ubuntu's 24.04 notes describe.
+if test -d /etc/apparmor.d && command -v apparmor_parser >/dev/null 2>&1 && ! test -e /etc/apparmor.d/bwrap-userns-restrict; then
+  step 'Letting the agent sandbox start'
+  printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile klide-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' > /etc/apparmor.d/klide-bwrap
+  apparmor_parser -r /etc/apparmor.d/klide-bwrap
+fi
 
 step 'Turning on automatic security updates'
 # Ubuntu ships this on; Debian often doesn't. Security updates only (its default).
