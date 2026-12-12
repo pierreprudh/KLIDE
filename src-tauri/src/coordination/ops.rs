@@ -319,6 +319,10 @@ pub struct PeerRow {
     pub label: Option<String>,
     pub mission_id: Option<String>,
     pub cancel_requested: bool,
+    /// Files it edited in the last two hours, newest first (≤ 5), from the
+    /// workspace feed. Empty when it edited none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_files: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -418,11 +422,14 @@ impl OpReply {
 /// the host's.
 pub fn list(host: &dyn CoordinationHost, actor: Actor<'_>) -> Result<Vec<PeerRow>, String> {
     let snapshot = host.snapshot(actor.workspace_root)?;
+    let mut activity = super::feed::recent_activity(actor.workspace_root, crate::agent::transcripts::now_ms());
     Ok(visible_runs_for(&snapshot, actor.run_id)?
         .into_iter()
         .map(|run| {
             let run_id = run.registration.run_id;
+            let (recent_files, _) = activity.remove(&run_id).unwrap_or_default();
             PeerRow {
+                recent_files,
                 relation: relation_label(&snapshot, actor.run_id, &run_id),
                 state: run.state,
                 live: host.is_live(&run_id),
@@ -719,7 +726,7 @@ pub fn tools() -> Vec<Value> {
     let tools = vec![
         json!({
             "name": AGENT_LIST,
-            "description": "List the agents working on this project right now — Klide Harness Runs and Delegate CLI sessions alike, every Run registered in this Workspace — with each one's Run id, its relation to you (self, parent, child, mission_peer, peer), durable state, whether it is live, its worker kind and a label. Use the runId with agent_send. Runs in other Workspaces are never shown.",
+            "description": "List the agents working on this project right now — Klide Harness Runs and Delegate CLI sessions alike, every Run registered in this Workspace — with each one's Run id, its relation to you (self, parent, child, mission_peer, peer), durable state, whether it is live, its worker kind, a label (its opening request) and the files it edited lately. Use the runId with agent_send. Runs in other Workspaces are never shown.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({

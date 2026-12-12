@@ -3,7 +3,11 @@
 > Every live conversation keeps up with the others: a shared workspace feed, so
 > nobody works blind and you never play messenger.
 
-Status: slice 1 built 2026-12-12 (`src-tauri/src/coordination/feed.rs`).
+Status: slices 1–2 built 2026-12-12. Slice 2 records a Delegate's own writes
+(Claude Code `Write`/`Edit`/`MultiEdit`/`NotebookEdit`, Codex `apply_patch`,
+OpenCode/omp `write`/`edit`/`patch`, Vibe/Gemini `write_file`/`replace`…)
+from its observed tool calls (`feed::edited_paths`); a write made through its
+shell is not seen. Slice 1 (`src-tauri/src/coordination/feed.rs`).
 Facts are Kit's edits, editor saves, and the journal's started / reported
 Runs. **Push little, pull the rest** (decided 2026-12-12, after the first live
 test): Klide pushes into a turn only a collision — someone else touched a
@@ -112,7 +116,7 @@ Waking an idle Delegate when news arrives is a separate slice (see
 
 | Tool | Change | Returns |
 |---|---|---|
-| `agent_list` | richer rows | adds `goal` (first line of the first user message), `recentFiles` (≤ 5), `lastActivityMs` |
+| `agent_list` | built (slice 2) | adds `recentFiles` (≤ 5, last 2 h, newest first); the existing `label` is already the opening request |
 | `agent_feed` | built (slice 1) | the last `minutes` (default 120, max 1440) of activity elsewhere, collisions first; reading moves no cursor |
 | `agent_post` | new | one announcement, ≤ 280 chars, optional `files: []` for relevance |
 

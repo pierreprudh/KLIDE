@@ -16,7 +16,9 @@ nobody works blind and you never play messenger. Plan: `docs/WORKSPACE_FEED.md`.
   only collisions into Kit's next turn, `agent_feed` (both doors) reads the
   rest on demand; the file trims itself to a day. A pushed ⚠ also shows in
   the conversation as a quiet "Heads-up" line.
-- [ ] Slice 2 — Delegate edits as facts; richer `agent_list`.
+- [x] Slice 2 (2026-12-12) — Delegate edits as facts (each CLI's own
+  write calls, read from `ObservedToolCall`); `agent_list` rows carry
+  `recentFiles`. Edits a Delegate makes through its shell are not seen.
 - [ ] Slice 3 — `agent_post` announcements, quoted, never instructions.
 - [ ] Slice 4 — Delegate next-turn digest.
 - [ ] Slice 5 — collision toast; commits and merged PRs as facts.
