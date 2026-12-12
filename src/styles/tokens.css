@@ -8250,6 +8250,11 @@ input.klide-rail-search:focus-visible {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  /* The imprint behind the hero can rise past the card's top on a short
+     window; fade it out there instead of slicing it on the edge. The title
+     starts well below the fade. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 56px);
+  mask-image: linear-gradient(to bottom, transparent, #000 56px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -12140,4 +12145,52 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-view-menu-item:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
+}
+
+/* ── Workspace strip · calmer pass ─────────────────────────────────────── */
+
+/* Only the open project is a grey group; a folded one is just its name, so
+   the near project no longer reads lighter than the ones put away. */
+.klide-ws-group[data-folded] {
+  background: transparent;
+}
+.klide-ws-group[data-folded] .klide-ws-folder {
+  font-weight: 400;
+  color: var(--fg);
+}
+
+/* Resting tabs recede, as in the editor strip; the open one carries the
+   weight. */
+.klide-ws-run {
+  color: var(--fg-subtle);
+}
+.klide-ws-run:hover,
+.klide-ws-run:focus-visible {
+  color: var(--fg-strong);
+}
+
+/* A short hairline between two resting tabs (and after the folder name);
+   none beside the open tab or under the pointer. */
+.klide-ws-tab:first-child:not([data-current])::before,
+.klide-ws-tab:not([data-current]) + .klide-ws-tab:not([data-current])::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  left: -1.5px;
+  top: 50%;
+  width: 1px;
+  height: 14px;
+  margin-top: -7px;
+  background: var(--border);
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+.klide-ws-tab:hover::before,
+.klide-ws-tab:hover + .klide-ws-tab::before {
+  opacity: 0;
+}
+
+/* The new-task home's tab: the group's "+", opened into a labelled tab. */
+.klide-ws-newtab .klide-ws-run-mark {
+  color: var(--fg-dim);
 }

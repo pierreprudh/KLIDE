@@ -3684,6 +3684,7 @@ function App() {
       projects={workspaceProjects}
       activeRoot={workspaceRoot}
       primaryId={focusPrimaryConvoId}
+      homeOpen={!focusChatActive && !focusConvoError}
       splitId={focusSplitConvoId}
       onCloseSplit={closeFocusSplit}
       onOpenConversation={(convo, split) => {
