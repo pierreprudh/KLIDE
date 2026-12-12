@@ -8,7 +8,9 @@ Facts are Kit's edits, editor saves, and the journal's started / reported
 Runs. **Push little, pull the rest** (decided 2026-12-12, after the first live
 test): Klide pushes into a turn only a collision — someone else touched a
 file this conversation changed (≤ 800 bytes, news ≤ 2 h old, once per
-cursor). Everything else is read on demand with `agent_feed` (both doors,
+cursor), and the operator sees the same push as one quiet "Heads-up" line
+in the conversation (a `SteeringInjected` marker prefixed `Heads-up: `, never
+replayed to the model). Everything else is read on demand with `agent_feed` (both doors,
 default last 2 h, at most 24 h, ≤ 4 KB), which moves no cursor. A long
 session's context stays clean: most turns get no block at all, and the
 compactor folds old blocks away with the rest of the turn. On disk

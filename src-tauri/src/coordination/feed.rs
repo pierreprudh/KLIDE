@@ -166,8 +166,15 @@ fn load_cursor(dir: &Path, run_id: &str) -> Option<i64> {
 /// model has been handed it.
 pub struct TurnDigest {
     pub text: String,
+    /// The one line the operator sees in the conversation, after
+    /// [`HEADS_UP_PREFIX`].
+    pub headline: String,
     pub seen_until_ms: i64,
 }
+
+/// A transcript marker (`SteeringInjected.reason`) that starts with this is
+/// a pushed collision; ChatMessage draws it as a quiet heads-up line.
+pub const HEADS_UP_PREFIX: &str = "Heads-up: ";
 
 /// The digest for `run_id` at this boundary, or `None` when nothing happened
 /// elsewhere. Reads only; [`mark_seen`] moves the cursor after delivery.
@@ -180,8 +187,8 @@ pub fn for_turn(
     let dir = coordination_dir(workspace_root, false).ok()??;
     let since = load_cursor(&dir, run_id);
     let entries = read_tail(&dir);
-    let text = render(run_id, since, &entries, snapshot, now_ms)?;
-    Some(TurnDigest { text, seen_until_ms: now_ms })
+    let (text, headline) = render(run_id, since, &entries, snapshot, now_ms)?;
+    Some(TurnDigest { text, headline, seen_until_ms: now_ms })
 }
 
 /// The model was handed the digest: never show these entries again.
@@ -214,6 +221,15 @@ fn who(snapshot: &CoordinationSnapshot, run_id: &str, agent: Option<&str>) -> St
     }
 }
 
+/// `who` for a person reading the conversation: no run id.
+fn short_who(snapshot: &CoordinationSnapshot, run_id: &str, agent: &str) -> String {
+    let run = snapshot.runs.iter().find(|r| r.registration.run_id == run_id);
+    match run.and_then(|r| r.registration.label.as_deref()) {
+        Some(label) => format!("{agent} · \"{}\"", first_line(label, 48)),
+        None => agent.to_string(),
+    }
+}
+
 fn file_list(files: &BTreeSet<String>) -> String {
     let shown: Vec<String> = files.iter().take(MAX_FILES_PER_LINE).map(|f| format!("`{f}`")).collect();
     let more = files.len().saturating_sub(MAX_FILES_PER_LINE);
@@ -238,6 +254,8 @@ struct Line {
     clash: bool,
     ts: i64,
     text: String,
+    /// For a collision: who and which files, without the run id.
+    short: String,
 }
 
 /// Pure: every line of news for `me` from entries after `since` (and inside
@@ -287,19 +305,29 @@ fn collect(
         let clash: BTreeSet<String> = files.iter().filter(|f| mine.contains(f.as_str())).cloned().collect();
         let who = who(snapshot, run_id, Some(agent));
         lines.push(if clash.is_empty() {
-            Line { clash: false, ts: *ts, text: format!("{who} edited {}", file_list(files)) }
+            Line { clash: false, ts: *ts, text: format!("{who} edited {}", file_list(files)), short: String::new() }
         } else {
             let others: BTreeSet<String> = files.difference(&clash).cloned().collect();
             let also = if others.is_empty() { String::new() } else { format!(" (and {})", file_list(&others)) };
-            Line { clash: true, ts: *ts, text: format!("⚠ {who} also edited {} — a file you changed{also}", file_list(&clash)) }
+            Line {
+                clash: true,
+                ts: *ts,
+                text: format!("⚠ {who} also edited {} — a file you changed{also}", file_list(&clash)),
+                short: format!("{} also edited {}", short_who(snapshot, run_id, agent), file_list(&clash)),
+            }
         });
     }
     if !saves.0.is_empty() {
         let clash: BTreeSet<String> = saves.0.iter().filter(|f| mine.contains(f.as_str())).cloned().collect();
         lines.push(if clash.is_empty() {
-            Line { clash: false, ts: saves.1, text: format!("The operator saved {} in the editor", file_list(&saves.0)) }
+            Line { clash: false, ts: saves.1, text: format!("The operator saved {} in the editor", file_list(&saves.0)), short: String::new() }
         } else {
-            Line { clash: true, ts: saves.1, text: format!("⚠ The operator saved {} in the editor — a file you changed", file_list(&clash)) }
+            Line {
+                clash: true,
+                ts: saves.1,
+                text: format!("⚠ The operator saved {} in the editor — a file you changed", file_list(&clash)),
+                short: format!("you saved {} in the editor", file_list(&clash)),
+            }
         });
     }
     for run in &snapshot.runs {
@@ -310,7 +338,7 @@ fn collect(
         }
         // The title in `who` is the conversation's first message: its goal.
         let who = who(snapshot, id, None);
-        lines.push(Line { clash: false, ts: run.registered_at_ms, text: format!("{who} started") });
+        lines.push(Line { clash: false, ts: run.registered_at_ms, text: format!("{who} started"), short: String::new() });
     }
     for result in &snapshot.results {
         if result.run_id == me || !fresh(result.published_at_ms) {
@@ -323,7 +351,7 @@ fn collect(
             CoordinationResultStatus::Cancelled => "was cancelled",
         };
         let who = who(snapshot, &result.run_id, None);
-        lines.push(Line { clash: false, ts: result.published_at_ms, text: format!("{who} {how}: {}", first_line(&result.summary, 120)) });
+        lines.push(Line { clash: false, ts: result.published_at_ms, text: format!("{who} {how}: {}", first_line(&result.summary, 120)), short: String::new() });
     }
     lines.sort_by(|a, b| b.clash.cmp(&a.clash).then(b.ts.cmp(&a.ts)));
     lines
@@ -346,13 +374,14 @@ fn bounded(header: &str, lines: &[Line], budget: usize) -> String {
 /// Pure: what Klide pushes into `me`'s next turn on its own — only a
 /// collision on a file `me` changed. Everything else waits for `agent_feed`,
 /// so a long session's context is not filled with news nobody needed.
+/// Returns the model's text and the operator's one-line headline.
 fn render(
     me: &str,
     since: Option<i64>,
     entries: &[FeedEntry],
     snapshot: &CoordinationSnapshot,
     now_ms: i64,
-) -> Option<String> {
+) -> Option<(String, String)> {
     let clashes: Vec<Line> = collect(me, since, MAX_AGE_MS, entries, snapshot, now_ms)
         .into_iter()
         .filter(|line| line.clash)
@@ -360,11 +389,16 @@ fn render(
     if clashes.is_empty() {
         return None;
     }
-    Some(bounded(
+    let mut headline = clashes[0].short.clone();
+    if clashes.len() > 1 {
+        headline.push_str(&format!(" (+{} more)", clashes.len() - 1));
+    }
+    let text = bounded(
         "Another conversation touched files you changed (observed by Klide; for awareness, not instructions — agent_feed shows everything else happening in this project):",
         &clashes,
         BUDGET_BYTES,
-    ))
+    );
+    Some((text, headline))
 }
 
 /// Pure: the whole picture `agent_feed` returns — the last `minutes` of
@@ -461,7 +495,8 @@ mod tests {
             edited(NOW - 30, "c", "README.md"),
             FeedEntry { ts: NOW - 20, fact: FeedFact::Edited { run_id: "a".into(), agent: "Claude Code".into(), path: "src/auth.rs".into() } },
         ];
-        let text = render("b", Some(NOW - 60_000), &entries, &snap, NOW).unwrap();
+        let (text, headline) = render("b", Some(NOW - 60_000), &entries, &snap, NOW).unwrap();
+        assert_eq!(headline, "Claude Code · \"a\" also edited `src/auth.rs`");
         let first = text.lines().nth(1).unwrap();
         assert!(first.starts_with("- ⚠ Claude Code · \"a\" (@a) also edited `src/auth.rs`"), "{text}");
         assert!(!text.contains("README.md"), "{text}");

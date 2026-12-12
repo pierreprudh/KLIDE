@@ -14,8 +14,8 @@ nobody works blind and you never play messenger. Plan: `docs/WORKSPACE_FEED.md`.
 - [x] Slice 1 (2026-12-12) — facts (run lifecycle from the journal, Kit file
   writes, editor saves) in `.klide/coordination/feed.jsonl`; Klide pushes
   only collisions into Kit's next turn, `agent_feed` (both doors) reads the
-  rest on demand; the file trims itself to a day. The pushed ⚠ block is not
-  shown in the conversation yet (a `context_injected` event): add a quiet line.
+  rest on demand; the file trims itself to a day. A pushed ⚠ also shows in
+  the conversation as a quiet "Heads-up" line.
 - [ ] Slice 2 — Delegate edits as facts; richer `agent_list`.
 - [ ] Slice 3 — `agent_post` announcements, quoted, never instructions.
 - [ ] Slice 4 — Delegate next-turn digest.

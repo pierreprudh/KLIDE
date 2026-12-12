@@ -62,6 +62,13 @@ export function parseDeliveryReason(reason: string): DeliveredEnvelopeRef[] | nu
   return refs.length > 0 ? refs : null;
 }
 
+/** Mirrors `feed::HEADS_UP_PREFIX`: another conversation touched a file
+ *  this one changed. Returns the line without the prefix, or `null`. */
+const HEADS_UP_PREFIX = "Heads-up: ";
+export function parseHeadsUp(reason: string): string | null {
+  return reason.startsWith(HEADS_UP_PREFIX) ? reason.slice(HEADS_UP_PREFIX.length) : null;
+}
+
 export function shortRunId(runId: string): string {
   if (runId.length <= 20) return runId;
   return `${runId.slice(0, 8)}…${runId.slice(-6)}`;

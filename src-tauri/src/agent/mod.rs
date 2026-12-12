@@ -3357,6 +3357,12 @@ async fn loop_body(
             append_injected_message(&mut messages, message, before_user);
             if let (Some(digest), Some(root)) = (&feed_digest, coordination_workspace_for(&request)) {
                 off_the_worker(|| crate::coordination::feed::mark_seen(root, &id, digest.seen_until_ms));
+                // The operator sees what the model was told, in one line.
+                emit(AgentEvent::SteeringInjected {
+                    run_id: id.clone(),
+                    reason: format!("{}{}", crate::coordination::feed::HEADS_UP_PREFIX, digest.headline),
+                    ts: now_ms(),
+                })?;
             }
             for (shell_id, text) in &completions {
                 emit(AgentEvent::ObserverCompleted {
@@ -9114,6 +9120,9 @@ mod run_loop_tests {
         let text = news["content"].as_str().unwrap();
         assert!(text.contains("⚠ Claude Code (@auth-refactor) also edited `src/auth.rs`"), "{text}");
         assert!(!text.contains("README.md"), "only collisions are pushed: {text}");
+        assert!(read_events(&runs_dir, id).unwrap().iter().any(|e| matches!(
+            e, AgentEvent::SteeringInjected { reason, .. } if reason == "Heads-up: Claude Code also edited `src/auth.rs`"
+        )), "the operator sees the heads-up too");
         drop(seen);
         // Recorded for replay, and the cursor moved: the next boundary is silent.
         assert!(read_events(&runs_dir, id).unwrap().iter().any(|e| matches!(

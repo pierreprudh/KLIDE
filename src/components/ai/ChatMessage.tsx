@@ -4,6 +4,7 @@ import { DelegateConsole } from "../lazySurfaces";
 import {
   COORDINATION_TOOL_NAMES,
   parseDeliveryReason,
+  parseHeadsUp,
   peerName,
   usePeerIndex,
   type DeliveredEnvelopeRef,
@@ -1428,6 +1429,20 @@ export function SteeringRow({ reason, check }: { reason: string; check?: { verif
   );
 }
 
+/** Klide told the model that another conversation touched a file this one
+ *  changed (the workspace feed). Plain type, like a finish-line verdict:
+ *  news, not a course correction. */
+function HeadsUpRow({ text }: { text: string }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, margin: "5px 0", fontSize: 12, color: "var(--fg-subtle)" }}>
+      <span style={{ color: "var(--fg-dim)", flexShrink: 0 }}>Heads-up</span>
+      <span title={text.replace(/`/g, "")} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        {text.replace(/`/g, "")}
+      </span>
+    </div>
+  );
+}
+
 /** The quiet underlined action both terminal rows wear — Retry, Try again. */
 function RowAction({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
   return (
@@ -1616,6 +1631,8 @@ function MessageBodyImpl({ m, active = false, workspaceRoot, results, onOpenRun,
   if (m.role === "system" && m.steering) {
     const delivered = parseDeliveryReason(m.steering.reason);
     if (delivered) return <AgentInboxRow delivered={delivered} workspaceRoot={workspaceRoot} />;
+    const headsUp = parseHeadsUp(m.steering.reason);
+    if (headsUp) return <HeadsUpRow text={headsUp} />;
     return <SteeringRow reason={m.steering.reason} check={m.steering.check} />;
   }
   if (m.role === "system" && m.runError) {
