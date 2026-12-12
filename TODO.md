@@ -12,6 +12,20 @@ them.
   withdrew GHSA-fc5q-39xc-vjpf on 2026-11-18. The audit now blocks every
   high/critical advisory with no exceptions. See `docs/DEPENDENCY_AUDIT.md`.
 
+## Continue on phone — pick up 2026-12-13
+
+Branch `feat/companion-design` (stacked on Codex's unpushed `codex/companion`;
+don't push until that lands). Live on klide-personal-vps.
+
+- [ ] Install the new helper on the VPS the normal way
+  (`scripts/remote-host/install-host.sh`, refused while a turn runs), then run
+  `companion start` from it so `klide-phone.service` stops using the separate
+  copy in `~/.klide/phone-helper/`.
+- [ ] Reboot test: reboot the VPS as root; the phone service and page come back
+  by themselves and the iPhone stays paired.
+- [ ] Reinstall the helper from Settings › Machines to restore key sync.
+- [ ] Decide phone approvals (they stay Mac-only for now).
+
 ## Scheduled runs on a machine — the night shift without the Mac, 2026-12-10
 
 Plan: `docs/SCHEDULED_RUNS.md` › Remote machine target. A schedule on a machine
