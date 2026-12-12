@@ -122,6 +122,19 @@ impl Delegate for ClaudeCode {
         self.config_home(env).map(|d| vec![d.join(".credentials.json")]).unwrap_or_default()
     }
 
+    /// Its config folder and the identity file beside it, which moves inside
+    /// the folder when `CLAUDE_CONFIG_DIR` is set. Checked live on a Linux
+    /// machine: nothing else in the home directory needs a write, and the
+    /// installed versions (`~/.local/share/claude`) stay read-only, so a run
+    /// can't replace the binary the next one starts.
+    fn contained_state(&self, env: &dyn Env) -> Option<Vec<std::path::PathBuf>> {
+        let mut state = vec![self.config_home(env)?];
+        if env.var("CLAUDE_CONFIG_DIR").is_none() {
+            state.extend(super::home_dir(env).map(|home| home.join(".claude.json")));
+        }
+        Some(state)
+    }
+
     fn supports_accounts(&self) -> bool {
         true
     }

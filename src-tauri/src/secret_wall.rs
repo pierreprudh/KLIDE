@@ -73,6 +73,8 @@ pub fn host_start(data_dir: &std::path::Path) {
     crate::machine_github::mark_host();
     #[cfg(target_os = "linux")]
     {
+        // Every Delegate CLI this host starts runs inside bubblewrap.
+        crate::delegate::contain::mark_host(data_dir);
         let _ = std::fs::create_dir_all(data_dir);
         let state = data_dir.join(STATE);
         match linux::enter() {

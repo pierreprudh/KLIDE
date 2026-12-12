@@ -16,7 +16,8 @@ step() { printf '\n→ %s\n' "$1"; }
 step 'Installing system packages'
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q git curl ca-certificates ufw gh libwebkit2gtk-4.1-0 unattended-upgrades
+# bubblewrap: the sandbox every agent CLI runs in (delegate/contain.rs).
+apt-get install -y -q git curl ca-certificates ufw gh libwebkit2gtk-4.1-0 unattended-upgrades bubblewrap
 
 step 'Turning on automatic security updates'
 # Ubuntu ships this on; Debian often doesn't. Security updates only (its default).

@@ -76,6 +76,14 @@ bring back to this Mac (#679, #681). Plan: `docs/MACHINE_SWAP.md`.
   ARM VM.
 - [x] Conversations started on a machine begin from the fetched upstream, not
   the checkout's stale HEAD (#813).
+- [ ] **Agent CLIs sandboxed on a Linux Run host** (`delegate/contain.rs`,
+  docs/REMOTE_MACHINES.md › Agent CLIs run sandboxed).
+  - [x] Claude Code, verified live on klide-vps 2026-12-12.
+  - [ ] Codex, OpenCode, Vibe, Omp, Copilot, Hermes: name each one's state
+    folders (`contained_state`) and check a real turn on the machine.
+  - [ ] Live proof through the real host after this ships: a VPS turn runs
+    under `bwrap` (`ps` shows it as the CLI's parent).
+  - [ ] Kit's own `run_command` on Linux could use `Sandbox::bwrap_args` too.
 - [ ] **GitHub access for the VPS that can open PRs but never merge.** Pierre
   wants an overnight run to push branches and open PRs by itself. Decided
   2026-12-03: as **klide-bot** (the App), the way hosted agents do it, not a

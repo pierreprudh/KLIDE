@@ -48,11 +48,17 @@
 //!
 //! Pure on purpose: this file builds text and an argv, and `process.rs` is
 //! the only place that starts anything.
+//!
+//! **Linux** has no Seatbelt; [`Sandbox::bwrap_args`] renders the same
+//! policy for bubblewrap. A Linux Run host uses it to start each Delegate
+//! CLI contained (`delegate/contain.rs`), so every command the CLI runs
+//! inherits it.
 
 // Only macOS has Seatbelt; elsewhere `wrap` answers `None` and the profile
 // builder has no caller outside its tests.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 /// Where macOS keeps the tool. An absolute path: the command's own PATH is
@@ -155,6 +161,56 @@ impl Sandbox {
             out.push_str(")))\n");
         }
         out
+    }
+
+    /// The same policy as bubblewrap arguments, for Linux. The caller adds
+    /// `--chdir`, `--` and the program.
+    ///
+    /// Mounts apply in order and a later one covers an earlier one: the whole
+    /// filesystem read-only, each writable folder bound back writable (parents
+    /// before children, which sorting gives), then the closed places on top.
+    /// A bound folder is a mount point, and a mount point cannot be renamed or
+    /// removed, which is what [`Sandbox::pinned`] asks of a git directory.
+    ///
+    /// Only paths that exist are named: bubblewrap refuses a bind whose source
+    /// is missing, and covering a missing path would leave an empty file in
+    /// the real folder. So unlike Seatbelt, a protected path that does not
+    /// exist yet (`~/.cargo/config.toml` on a machine without one) can be
+    /// created. A closed folder becomes an empty tmpfs and a closed file is
+    /// covered by `/dev/null`, which a read is refused (`Permission denied`,
+    /// checked on Ubuntu 26.04). Without the network the command gets its own network
+    /// namespace, which has only its own loopback.
+    pub fn bwrap_args(&self) -> Vec<OsString> {
+        let mut args: Vec<OsString> = ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+            .into_iter().map(OsString::from).collect();
+        let mut mount = |flag: &str, paths: &[&Path]| {
+            args.push(flag.into());
+            args.extend(paths.iter().map(|path| path.as_os_str().to_owned()));
+        };
+        let existing = |paths: &[PathBuf]| -> Vec<PathBuf> { real_paths(paths).into_iter().filter(|path| path.exists()).collect() };
+        for path in existing(&self.writable) {
+            mount("--bind", &[&path, &path]);
+        }
+        for path in existing(&self.protected) {
+            mount("--ro-bind", &[&path, &path]);
+        }
+        let closed: Vec<PathBuf> = self.private_reads.iter().chain(&self.sockets).cloned().collect();
+        let closed = existing(&closed);
+        for path in &closed {
+            // Already gone with a closed folder above it.
+            if closed.iter().any(|dir| dir != path && path.starts_with(dir) && dir.is_dir()) {
+                continue;
+            }
+            if path.is_dir() {
+                mount("--tmpfs", &[path]);
+            } else {
+                mount("--ro-bind", &[Path::new("/dev/null"), path]);
+            }
+        }
+        if !self.network {
+            args.push("--unshare-net".into());
+        }
+        args
     }
 
     fn real_writable(&self) -> Vec<PathBuf> {
@@ -756,6 +812,108 @@ mod tests {
         let (program, args) = sandbox.wrap("sh").unwrap();
         assert_eq!(program, "/usr/bin/sandbox-exec");
         assert_eq!(args, vec!["-p".to_string(), sandbox.profile(), "sh".to_string()]);
+    }
+
+    /// The flags following each mount, so a test can read the order.
+    fn mounts(args: &[OsString]) -> Vec<(String, PathBuf)> {
+        let text: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < text.len() {
+            match text[i].as_str() {
+                "--bind" | "--ro-bind" => { out.push((format!("{} {}", text[i], text[i + 1]), PathBuf::from(&text[i + 2]))); i += 3; }
+                "--tmpfs" | "--dev" | "--proc" => { out.push((text[i].clone(), PathBuf::from(&text[i + 1]))); i += 2; }
+                _ => i += 1,
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn bwrap_opens_writes_by_path_then_closes_what_sits_inside() {
+        let base = std::env::temp_dir().join(format!("klide-bwrap-args-{}", std::process::id()));
+        let (root, hooks, keys, token) = (base.join("root"), base.join("root/.git/hooks"), base.join("keys"), base.join("token"));
+        std::fs::create_dir_all(&hooks).unwrap();
+        std::fs::create_dir_all(&keys).unwrap();
+        std::fs::write(&token, "x").unwrap();
+        std::fs::write(keys.join("id"), "x").unwrap();
+        let base = base.canonicalize().unwrap();
+        let sandbox = Sandbox {
+            writable: vec![root.clone(), base.join("missing")],
+            protected: vec![hooks.clone()],
+            private_reads: vec![keys.clone(), keys.join("id"), token.clone()],
+            network: false,
+            ..Default::default()
+        };
+        let args = sandbox.bwrap_args();
+        assert_eq!(
+            mounts(&args),
+            vec![
+                ("--ro-bind /".into(), PathBuf::from("/")),
+                ("--dev".into(), PathBuf::from("/dev")),
+                ("--proc".into(), PathBuf::from("/proc")),
+                (format!("--bind {}", base.join("root").display()), base.join("root")),
+                (format!("--ro-bind {}", base.join("root/.git/hooks").display()), base.join("root/.git/hooks")),
+                ("--tmpfs".into(), base.join("keys")),
+                ("--ro-bind /dev/null".into(), base.join("token")),
+            ],
+            "a missing folder is left out, and a file inside a closed folder needs no mount of its own"
+        );
+        assert!(args.iter().any(|a| a == "--unshare-net"));
+        assert!(!Sandbox { network: true, ..Default::default() }.bwrap_args().iter().any(|a| a == "--unshare-net"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The rendered policy holds on a real kernel: writes land only where
+    /// they were opened, closed places read as nothing, and the git
+    /// directory can't be moved aside.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bwrap_contains_a_real_shell() {
+        let bwrap = Path::new("/usr/bin/bwrap");
+        let usable = bwrap.exists()
+            && std::process::Command::new(bwrap).args(["--ro-bind", "/", "/", "true"]).status().is_ok_and(|s| s.success());
+        if !usable {
+            eprintln!("skipped: bubblewrap is missing or may not create namespaces here");
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("klide-bwrap-live-{}", std::process::id()));
+        let (root, outside, keys) = (base.join("root"), base.join("outside"), base.join("keys"));
+        for dir in [&root, &outside, &keys] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(keys.join("id"), "secret").unwrap();
+        let git = |args: &str| std::process::Command::new("sh").arg("-c").arg(format!("git {args}")).current_dir(&root).status().unwrap().success();
+        assert!(git("init -q"));
+        let sandbox = Sandbox {
+            writable: vec![root.clone()],
+            protected: vec![root.join(".git/hooks"), root.join(".git/config")],
+            pinned: vec![root.join(".git")],
+            private_reads: vec![keys.clone()],
+            network: false,
+            ..Sandbox::default()
+        };
+        let mut writable = sandbox.writable.clone();
+        writable.extend(git_dirs(&root));
+        let sandbox = Sandbox { writable, ..sandbox };
+        let sh = |script: &str| {
+            std::process::Command::new(bwrap)
+                .args(sandbox.bwrap_args())
+                .arg("--chdir").arg(&root)
+                .args(["--", "sh", "-c", script])
+                .status().unwrap().success()
+        };
+        assert!(sh("echo hi > a.txt"), "the project is writable");
+        assert!(!sh(&format!("echo x > {}/b.txt", outside.display())), "outside it is not");
+        assert!(!sh("echo x > .git/hooks/pre-commit"), "nor are git hooks");
+        assert!(!sh("mv .git .gx"), "nor can the git directory be moved aside");
+        assert!(sh(&format!("test -z \"$(ls -A {})\"", keys.display())), "a closed folder reads as empty");
+        assert!(
+            sh("git add a.txt && git -c user.name=t -c user.email=t@klide.local commit -qm one"),
+            "ordinary git work still goes through"
+        );
+        assert!(!outside.join("b.txt").exists() && root.join("a.txt").exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Seatbelt is macOS-only: elsewhere a command runs unwrapped.
