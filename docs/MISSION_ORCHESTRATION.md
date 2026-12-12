@@ -37,8 +37,8 @@ commands; it does not undo accepted changes. Full auto disables edit and command
 prompts for native workers; Delegate completion still requires operator
 acceptance. Old Mission snapshots default to prompting for commands. The card follows worker permissions, diff reviews and questions,
 offers Delegate verdicts and explicit retries for parked work, and opens each
-worker in Mission Control for inspection. Mission Control also lists saved
-Missions so plans remain reachable after their conversation closes. The
+worker in Mission Control for inspection. A Mission is reached from its
+conversation's side panel; Mission Control no longer lists saved Missions. The
 separate Orchestrator console is no longer a navigation destination.
 
 The coordinator then

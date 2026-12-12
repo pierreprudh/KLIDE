@@ -1,7 +1,6 @@
 import { RunActivityTabs, type RunActivityView } from "./missionControl/RunActivityTabs";
 import { runOutcomeLabel, useRunOutcome, type RunOutcome } from "../ipc/runOutcomes";
 import { RunTimeline } from "./missionControl/RunTimeline";
-import { MissionLibrary } from "./missionControl/MissionLibrary";
 import { MissionViewTabs } from "./missionControl/MissionViewTabs";
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -4729,7 +4728,6 @@ export function MissionControl({
           onReattach={onReattachLiveSession}
         />
 
-        <MissionLibrary workspaceRoot={workspaceRoot} onOpenRun={setSelectedId} />
         <div style={{ overflowY: "auto", overflowX: "hidden", padding: "8px 8px 16px", minHeight: 0, flex: 1 }}>
           <TaskComposer
             workspaceRoot={workspaceRoot}
