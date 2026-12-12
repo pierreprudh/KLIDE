@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Conversations keep up with each other.** Klide keeps a feed of what happens in the project: each conversation's edits, files you saved in the editor, conversations that started or finished. Any agent reads it with the new `agent_feed` tool (Kit natively, Claude Code / Codex / OpenCode over MCP). Klide only interrupts a conversation on its own when someone else touches a file it changed, so long sessions don't fill up with news nobody asked for. Plan and next slices: `docs/WORKSPACE_FEED.md`.
+- **Conversations keep up with each other.** Klide keeps a feed of what happens in the project: each conversation's edits (Kit's, and Claude Code's, Codex's or OpenCode's own), files you saved in the editor, conversations that started or finished. Any agent reads it with the new `agent_feed` tool (Kit natively, Claude Code / Codex / OpenCode over MCP). Klide only interrupts a conversation on its own when someone else touches a file it changed, so long sessions don't fill up with news nobody asked for. Plan and next slices: `docs/WORKSPACE_FEED.md`.
 
 ## 0.8.1 (2026-12-10) — Steadier machines, Claude Code that waits well
 

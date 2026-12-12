@@ -3130,6 +3130,7 @@ async fn loop_body(
         // turn keeps it at 0 and reports no TTFT).
         let first_token_ms = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(0));
         let stream_first_token = first_token_ms.clone();
+        let stream_feed = feed_root.clone().map(|root| (root, feed_agent.clone()));
         let stream = Channel::<StreamChunk>::new(move |body| {
             if let Ok(chunk) = body.deserialize::<StreamChunk>() {
                 // The CLI's name for its session: the rail's business, not
@@ -3149,6 +3150,22 @@ async fn loop_body(
                 // happened, and kept separate so nothing downstream mistakes it
                 // for work this harness authorized.
                 if let Some(observed) = chunk.observed {
+                    // A Delegate's own write is news for the other
+                    // conversations, as a Kit write is (`coordination::feed`).
+                    if let (crate::providers::ObservedToolActivity::Call { name, input, .. }, Some((root, agent))) =
+                        (&observed, stream_feed.as_ref())
+                    {
+                        for path in crate::coordination::feed::edited_paths(name, input) {
+                            crate::coordination::feed::record(
+                                root,
+                                crate::coordination::feed::FeedFact::Edited {
+                                    run_id: stream_run_id.clone(),
+                                    agent: agent.clone(),
+                                    path,
+                                },
+                            );
+                        }
+                    }
                     // Counts as first output: a delegate that reads three files
                     // before speaking started working immediately, and timing
                     // TTFT to its first word reported the entire tool phase as
@@ -9130,6 +9147,48 @@ mod run_loop_tests {
         )));
         let snapshot = sup.coordination_snapshot(&root).unwrap();
         assert!(crate::coordination::feed::for_turn(&root, id, &snapshot, now_ms()).is_none());
+    }
+
+    /// A Delegate that reports one `Edit` of its own before answering.
+    #[derive(Clone)]
+    struct ObservedEditCaller(ScriptedProviderCaller);
+
+    impl AgentProviderCaller for ObservedEditCaller {
+        fn call<'a>(
+            &'a self,
+            request: ProviderTurnRequest,
+        ) -> Pin<Box<dyn Future<Output = Result<AiChatResponse, String>> + Send + 'a>> {
+            let path = format!("{}/src/login.ts", request.workspace_root.clone().unwrap_or_default());
+            let _ = request.stream.send(crate::providers::StreamChunk {
+                observed: Some(crate::providers::ObservedToolActivity::Call {
+                    id: "toolu_1".into(),
+                    provider: "claude-code".into(),
+                    name: "Edit".into(),
+                    input: serde_json::json!({ "file_path": path, "old_string": "a", "new_string": "b" }),
+                    summary: "Edit src/login.ts".into(),
+                    parent: None,
+                }),
+                ..Default::default()
+            });
+            self.0.call(request)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_delegates_own_edit_is_news_for_the_others() {
+        let (runs_dir, root) = sandbox("feed-delegate-edit");
+        let id = "feed-delegate-run";
+        let sup = Arc::new(FakeSupervisor::with_run(id));
+        let caller = ObservedEditCaller(ScriptedProviderCaller::new(vec![scripted_turn("Fixed.", vec![])]));
+        let mut request = test_request(&root, &[]);
+        request.provider = "claude-code".into();
+        run_agent_loop(sup.clone(), runs_dir.clone(), id.to_string(), request, Channel::new(|_| Ok(())), CancellationToken::new(), caller)
+            .await
+            .expect("run loop settles");
+
+        let snapshot = sup.coordination_snapshot(&root).unwrap();
+        let feed = crate::coordination::feed::read(&root, "someone-else", &snapshot, None, now_ms());
+        assert!(feed.contains("Claude Code") && feed.contains("edited `src/login.ts`"), "{feed}");
     }
 
     #[tokio::test]

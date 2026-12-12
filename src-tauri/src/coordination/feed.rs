@@ -132,6 +132,62 @@ fn trim(dir: &Path, now_ms: i64) {
     }
 }
 
+/// The files a Delegate's own tool call writes, from its observed name and
+/// input (`ObservedToolCall`). Klide did not run the call, so this reads each
+/// CLI's dialect: Claude Code's `Write`/`Edit`/`MultiEdit`/`NotebookEdit`
+/// (`file_path`, `notebook_path`), OpenCode's and omp's `write`/`edit`/
+/// `patch` (`filePath`, or a patch body), Codex's `apply_patch` (`changes`),
+/// Vibe's and Gemini's `write_file`/`search_replace`/`replace`. Empty for a
+/// read, a command, or a name it does not know.
+pub fn edited_paths(tool_name: &str, input: &serde_json::Value) -> Vec<String> {
+    const WRITES: [&str; 15] = [
+        "write", "edit", "multiedit", "notebookedit", "create", "create_file", "write_file",
+        "edit_file", "str_replace", "str_replace_editor", "str_replace_based_edit_tool",
+        "search_replace", "replace", "apply_patch", "patch",
+    ];
+    let name = tool_name.to_ascii_lowercase();
+    if !WRITES.contains(&name.as_str()) {
+        return Vec::new();
+    }
+    // An editor tool that also views: only its writing commands count.
+    if let Some(command) = input.get("command").and_then(|v| v.as_str()) {
+        if command == "view" {
+            return Vec::new();
+        }
+    }
+    if let Some(changes) = input.get("changes").and_then(|v| v.as_array()) {
+        let paths: Vec<String> = changes
+            .iter()
+            .filter_map(|c| c.get("path").and_then(|p| p.as_str()))
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect();
+        if !paths.is_empty() {
+            return paths;
+        }
+    }
+    for key in ["file_path", "filePath", "notebook_path", "path"] {
+        if let Some(path) = input.get(key).and_then(|v| v.as_str()).filter(|p| !p.trim().is_empty()) {
+            return vec![path.to_string()];
+        }
+    }
+    // A patch body names its files: `*** Update File: src/a.rs`.
+    let body = ["patchText", "patch", "input"]
+        .iter()
+        .find_map(|key| input.get(*key).and_then(|v| v.as_str()))
+        .unwrap_or("");
+    body.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            ["*** Add File: ", "*** Update File: ", "*** Delete File: "]
+                .iter()
+                .find_map(|prefix| line.strip_prefix(prefix))
+        })
+        .map(|path| path.trim().to_string())
+        .filter(|path| !path.is_empty())
+        .collect()
+}
+
 /// Entries from the end of the feed, oldest first; unreadable lines skipped.
 fn read_tail(dir: &Path) -> Vec<FeedEntry> {
     let Ok(mut file) = std::fs::File::open(feed_path(dir)) else {
@@ -421,6 +477,30 @@ fn render_feed(
     )
 }
 
+/// What each conversation touched lately, for `agent_list`: up to five
+/// files it edited in the last two hours (newest first) and when it last
+/// edited one. A conversation with no edits in the window has no entry.
+pub fn recent_activity(workspace_root: &str, now_ms: i64) -> BTreeMap<String, (Vec<String>, i64)> {
+    let entries = match coordination_dir(workspace_root, false) {
+        Ok(Some(dir)) => read_tail(&dir),
+        _ => Vec::new(),
+    };
+    activity_of(&entries, now_ms)
+}
+
+fn activity_of(entries: &[FeedEntry], now_ms: i64) -> BTreeMap<String, (Vec<String>, i64)> {
+    let mut by_run: BTreeMap<String, (Vec<String>, i64)> = BTreeMap::new();
+    for entry in entries.iter().rev().filter(|e| e.ts > now_ms - MAX_AGE_MS && e.ts <= now_ms) {
+        if let FeedFact::Edited { run_id, path, .. } = &entry.fact {
+            let slot = by_run.entry(run_id.clone()).or_insert((Vec::new(), entry.ts));
+            if slot.0.len() < 5 && !slot.0.contains(path) {
+                slot.0.push(path.clone());
+            }
+        }
+    }
+    by_run
+}
+
 /// `agent_feed` for `run_id`: the last `minutes` (default two hours, at most
 /// a day) of what other conversations and the operator did here.
 pub fn read(
@@ -577,6 +657,38 @@ mod tests {
         assert!(for_turn(root, "b", &snap, NOW).is_none(), "seen news is not repeated");
         assert!(read(root, "b", &snap, None, NOW).contains("notes.md"), "but the feed still has it");
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn recent_activity_is_newest_first_and_capped() {
+        let mut entries: Vec<FeedEntry> = (0..8).map(|i| edited(NOW - 100 + i, "a", &format!("f{i}.rs"))).collect();
+        entries.push(edited(NOW - 50, "a", "f7.rs"));
+        entries.push(edited(NOW - MAX_AGE_MS - 1, "old", "x.rs"));
+        let activity = activity_of(&entries, NOW);
+        let (files, last) = &activity["a"];
+        assert_eq!(files, &["f7.rs", "f6.rs", "f5.rs", "f4.rs", "f3.rs"]);
+        assert_eq!(*last, NOW - 50);
+        assert!(!activity.contains_key("old"));
+    }
+
+    #[test]
+    fn delegate_writes_are_read_from_each_clis_dialect() {
+        use serde_json::json;
+        assert_eq!(edited_paths("Edit", &json!({"file_path": "/ws/src/a.rs", "old_string": "x"})), ["/ws/src/a.rs"]);
+        assert_eq!(edited_paths("NotebookEdit", &json!({"notebook_path": "n.ipynb"})), ["n.ipynb"]);
+        assert_eq!(edited_paths("write", &json!({"filePath": "src/b.ts"})), ["src/b.ts"]);
+        assert_eq!(
+            edited_paths("apply_patch", &json!({"path": "src/a.rs (+1 more)", "changes": [{"path": "src/a.rs", "kind": "update"}, {"path": "src/b.rs", "kind": "add"}]})),
+            ["src/a.rs", "src/b.rs"],
+            "Codex: every changed file, not the row's subject"
+        );
+        assert_eq!(
+            edited_paths("patch", &json!({"patchText": "*** Begin Patch\n*** Update File: src/c.rs\n@@\n*** Add File: d.md\n*** End Patch"})),
+            ["src/c.rs", "d.md"]
+        );
+        assert!(edited_paths("str_replace_editor", &json!({"command": "view", "path": "x"})).is_empty());
+        assert!(edited_paths("Read", &json!({"file_path": "src/a.rs"})).is_empty());
+        assert!(edited_paths("Bash", &json!({"command": "echo hi > a.txt"})).is_empty());
     }
 
     #[test]
