@@ -44,8 +44,8 @@ const Row = ({ children }: { children: React.ReactNode }) => <div style={{ paddi
 
 function App() {
   return (
-    <div style={{ background: "var(--bg)", minHeight: "100vh", padding: "16px 40px", fontFamily: "var(--font-ui)", color: "var(--fg)" }}>
-      <div style={{ width: 760 }}>
+    <div style={{ background: "var(--bg)", minHeight: "100vh", padding: "16px 40px", boxSizing: "border-box", display: "grid", placeItems: "center", fontFamily: "var(--font-ui)", color: "var(--fg)" }}>
+      <div style={{ width: 760, maxWidth: "100%" }}>
         <Bubble text="yo" />
         <Row><HeadsUpRow runId="run_cc" text="also edited feedtest.md" /></Row>
         <WorkedFor label="Worked for 1.2s" />
