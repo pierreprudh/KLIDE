@@ -162,7 +162,7 @@ fn who(snapshot: &CoordinationSnapshot, run_id: &str, agent: Option<&str>) -> St
         _ => "Kit".to_string(),
     });
     match run.and_then(|r| r.registration.label.as_deref()) {
-        Some(label) => format!("{agent} · \"{label}\" (@{run_id})"),
+        Some(label) => format!("{agent} · \"{}\" (@{run_id})", first_line(label, 48)),
         None => format!("{agent} (@{run_id})"),
     }
 }
@@ -245,12 +245,13 @@ fn render(
     }
     for run in &snapshot.runs {
         let id = run.registration.run_id.as_str();
-        if id == me || !fresh(run.registered_at_ms) {
+        // Its edits already say it is at work; "started" would be a second line.
+        if id == me || !fresh(run.registered_at_ms) || edits.contains_key(id) {
             continue;
         }
-        let goal = run.registration.label.as_deref().map(|l| format!(": {}", first_line(l, 100))).unwrap_or_default();
+        // The title in `who` is the conversation's first message: its goal.
         let who = who(snapshot, id, None);
-        lines.push((false, run.registered_at_ms, format!("{who} started{goal}")));
+        lines.push((false, run.registered_at_ms, format!("{who} started")));
     }
     for result in &snapshot.results {
         if result.run_id == me || !fresh(result.published_at_ms) {
@@ -330,6 +331,7 @@ mod tests {
         let text = render("b", Some(NOW - 100), &entries, &snap, NOW).unwrap();
         assert!(text.contains("Kit · \"refactor auth\" (@a) edited `src/auth.rs`"), "{text}");
         assert!(!text.contains("login.ts"), "my own edit is not news to me: {text}");
+        assert!(!text.contains("started"), "a Run with edits in the digest gets one line: {text}");
         // After the cursor moves past them, the same entries are silent.
         assert_eq!(render("b", Some(NOW), &entries, &snap, NOW), None);
     }
@@ -363,7 +365,7 @@ mod tests {
         );
         let entries = vec![FeedEntry { ts: NOW - 7, fact: FeedFact::Saved { path: "src/session.ts".into() } }];
         let text = render("me", Some(NOW - 100), &entries, &snap, NOW).unwrap();
-        assert!(text.contains("Delegate · \"write tests\" (@w) started: write tests"), "{text}");
+        assert!(text.contains("Delegate · \"write tests\" (@w) started"), "{text}");
         assert!(text.contains("finished: Added 12 tests, all passing."), "{text}");
         assert!(text.contains("The operator saved `src/session.ts` in the editor"), "{text}");
     }
