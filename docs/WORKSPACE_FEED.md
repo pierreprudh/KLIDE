@@ -3,7 +3,10 @@
 > Every live conversation keeps up with the others: a shared workspace feed, so
 > nobody works blind and you never play messenger.
 
-Status: plan, 2026-12-12. Nothing here is built yet.
+Status: slice 1 built 2026-12-12 (`src-tauri/src/coordination/feed.rs`): Kit
+gets the digest; facts are Kit's edits, editor saves, and the journal's
+started / reported Runs. Decisions: on by default (silent when nothing
+happened), Chat mode included, news older than 2 h never shown.
 
 ## The problem
 
@@ -49,6 +52,10 @@ Consecutive edits by one conversation collapse into one entry per turn
 ### Storage
 
 `<main-checkout>/.klide/coordination/feed.jsonl`, beside the journal, not in it.
+Only facts the journal does not already hold go there (edits, saves, later
+announcements); "started" and "reported" are read from the journal's
+`registeredAtMs` and `publishedAtMs` when the digest is built. A Run's cursor
+is `feed-cursors/<run id>.json` (the time it was last handed a digest).
 
 - The journal is the authority and replays strictly; a high-volume, best-effort
   news stream does not belong in it (a new event variant would also make older

@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+pub mod feed;
 pub mod ops;
 
 pub const COORDINATION_SCHEMA_VERSION: u8 = 1;

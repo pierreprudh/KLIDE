@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Conversations keep up with each other.** At each turn, Kit hears what happened elsewhere in the project since its last one: another conversation's edits (with ⚠ on a file it changed too), files you saved in the editor, Runs that started or reported. Silent when nothing happened; news older than two hours is dropped. Plan and next slices: `docs/WORKSPACE_FEED.md`.
+
 ## 0.8.1 (2026-12-10) — Steadier machines, Claude Code that waits well
 
 - **Claude Code waits well.** When it leaves a background task running (`gh pr checks --watch`, a sub-agent), its answer ends where it ends: the shell or sub-agent waits in the tray above the composer, live, a watched PR gets Kit's GitHub card, and a message you send meanwhile says when it will go, with **Send now** to interrupt. Claude Code's permission menu gains **Full auto**, and keeps it; a command it already answered no longer posts "needs you".

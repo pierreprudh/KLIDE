@@ -11,8 +11,10 @@ them.
 Every live conversation keeps up with the others: a shared workspace feed, so
 nobody works blind and you never play messenger. Plan: `docs/WORKSPACE_FEED.md`.
 
-- [ ] Slice 1 — facts (run lifecycle, Kit file writes, editor saves) in
-  `.klide/coordination/feed.jsonl` + Kit's turn-boundary digest with cursor.
+- [x] Slice 1 (2026-12-12) — facts (run lifecycle from the journal, Kit file
+  writes, editor saves) in `.klide/coordination/feed.jsonl` + Kit's
+  turn-boundary digest with cursor. Not shown in the conversation yet (it is a
+  `context_injected` event): add a quiet "caught up on N updates" line.
 - [ ] Slice 2 — Delegate edits as facts; richer `agent_list`; `agent_feed`.
 - [ ] Slice 3 — `agent_post` announcements, quoted, never instructions.
 - [ ] Slice 4 — Delegate next-turn digest.

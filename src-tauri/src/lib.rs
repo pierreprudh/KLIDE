@@ -640,7 +640,10 @@ async fn write_text_file(workspace_root: String, path: String, content: String) 
     blocking::run(move || {
         let ws = workspace::Workspace::new(&workspace_root)?;
         let target = ws.resolve_abs_readwrite(&path)?;
-        ws.write_text(&target, &content, workspace::Access::User)
+        ws.write_text(&target, &content, workspace::Access::User)?;
+        // The operator's save is news for every live conversation here.
+        coordination::feed::record(&workspace_root, coordination::feed::FeedFact::Saved { path });
+        Ok(())
     })
     .await
 }

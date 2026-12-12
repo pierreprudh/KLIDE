@@ -2464,7 +2464,25 @@ async fn loop_body(
     // turn's input — and the thread keeps the title it had.
     let wake = resuming && request.initial_text.trim().is_empty() && request.attachments.is_empty();
 
+    // Every approved write becomes news for the Workspace's other
+    // conversations (`coordination::feed`). Best-effort: never fails the Run.
+    let feed_root = coordination_workspace_for(&request).map(str::to_string);
+    let feed_agent = crate::delegate::lookup(&request.provider)
+        .map(|delegate| delegate.label().to_string())
+        .unwrap_or_else(|| "Kit".to_string());
     let mut emit = |event: AgentEvent| -> Result<(), String> {
+        if let (AgentEvent::FileChanged { path, .. }, Some(root)) = (&event, feed_root.as_deref()) {
+            off_the_worker(|| {
+                crate::coordination::feed::record(
+                    root,
+                    crate::coordination::feed::FeedFact::Edited {
+                        run_id: id.clone(),
+                        agent: feed_agent.clone(),
+                        path: path.clone(),
+                    },
+                )
+            });
+        }
         let mut seq = sequence.lock().map_err(|_| "Transcript sequence unavailable")?;
         // The append fsyncs; run it off the worker (handing this worker's
         // other tasks away) so one slow disk stalls this run's stream, never
@@ -3268,6 +3286,13 @@ async fn loop_body(
             }
             None => Vec::new(),
         };
+        // What happened elsewhere in the Workspace since this Run's last
+        // boundary: other conversations' edits, the operator's saves, Runs
+        // that started or reported. Silent when nothing did.
+        let feed_digest = coordination_workspace_for(&request).and_then(|root| {
+            let snapshot = ops::CoordinationHost::snapshot(&SupervisorHost(sup), root).ok()?;
+            off_the_worker(|| crate::coordination::feed::for_turn(root, &id, &snapshot, now_ms()))
+        });
         // Observer completions are consumed once, at the first boundary, never
         // mid-response. A user send that wins against the scheduler can deliver
         // them, exactly once — unless the turn is on full auto: a completion is
@@ -3301,6 +3326,9 @@ async fn loop_body(
                     text: text.clone(),
                 }
             }))
+            .chain(feed_digest.iter().map(|digest| delivery::DeliveredItem::WorkspaceFeed {
+                text: digest.text.clone(),
+            }))
             .collect::<Vec<_>>();
         let delivery = if items.is_empty() {
             None
@@ -3327,6 +3355,9 @@ async fn loop_body(
             // Re-rendering would mint a new nonce and invalidate the cache.
             emit(event)?;
             append_injected_message(&mut messages, message, before_user);
+            if let (Some(digest), Some(root)) = (&feed_digest, coordination_workspace_for(&request)) {
+                off_the_worker(|| crate::coordination::feed::mark_seen(root, &id, digest.seen_until_ms));
+            }
             for (shell_id, text) in &completions {
                 emit(AgentEvent::ObserverCompleted {
                     run_id: id.clone(), shell_id: shell_id.clone(), text: text.clone(), context_recorded: true, ts: now_ms(),
@@ -9058,6 +9089,38 @@ mod run_loop_tests {
             AgentEvent::SteeringInjected { reason, .. }
                 if reason.starts_with("Agent message delivered") && reason.contains(envelope_id)
         )));
+    }
+
+    #[tokio::test]
+    async fn another_conversations_edit_reaches_the_next_turn_once() {
+        let (runs_dir, root) = sandbox("workspace-feed");
+        let id = "workspace-feed-run";
+        crate::coordination::feed::record(
+            &root,
+            crate::coordination::feed::FeedFact::Edited {
+                run_id: "auth-refactor".into(),
+                agent: "Claude Code".into(),
+                path: "src/auth.rs".into(),
+            },
+        );
+        let sup = Arc::new(FakeSupervisor::with_run(id));
+        let caller = ScriptedProviderCaller::new(vec![scripted_turn("Noted.", vec![])]);
+        drive_loop(sup.clone(), &runs_dir, id, test_request(&root, &[]), caller.clone()).await;
+
+        let seen = caller.seen_messages.lock().unwrap();
+        let news = seen[0]
+            .iter()
+            .find(|m| m["content"].as_str().is_some_and(|t| t.contains("[workspace feed]")))
+            .expect("the feed reached the provider on the first turn");
+        assert_eq!(news["role"], "user", "news is context, never system");
+        assert!(news["content"].as_str().unwrap().contains("Claude Code (@auth-refactor) edited `src/auth.rs`"));
+        drop(seen);
+        // Recorded for replay, and the cursor moved: the next boundary is silent.
+        assert!(read_events(&runs_dir, id).unwrap().iter().any(|e| matches!(
+            e, AgentEvent::ContextInjected { .. }
+        )));
+        let snapshot = sup.coordination_snapshot(&root).unwrap();
+        assert!(crate::coordination::feed::for_turn(&root, id, &snapshot, now_ms()).is_none());
     }
 
     #[tokio::test]
