@@ -18,12 +18,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-/// Older news never reaches a digest, even unseen.
+/// Older news never reaches a pushed digest, even unseen.
 pub const MAX_AGE_MS: i64 = 2 * 60 * 60 * 1000;
-/// One digest stays a glance; the rest is counted, not listed.
+/// A pushed digest stays a glance; the rest is counted, not listed.
 const BUDGET_BYTES: usize = 800;
-/// Only the end of the file is ever read: the digest window is two hours.
-const TAIL_BYTES: u64 = 512 * 1024;
+/// `agent_feed` was asked for: it may say more, still bounded.
+const FEED_BUDGET_BYTES: usize = 4000;
+pub const DEFAULT_FEED_MINUTES: u64 = 120;
+pub const MAX_FEED_MINUTES: u64 = 24 * 60;
+/// What stays on disk: a day of news, and never more than about a megabyte.
+const KEEP_MS: i64 = MAX_FEED_MINUTES as i64 * 60_000;
+const MAX_FILE_BYTES: u64 = 1024 * 1024;
+/// Only the end of the file is ever read: it is trimmed to this size anyway.
+const TAIL_BYTES: u64 = MAX_FILE_BYTES;
 const MAX_FILES_PER_LINE: usize = 3;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -82,7 +89,47 @@ fn try_record(workspace_root: &str, fact: FeedFact, ts: i64) -> Result<(), Strin
     let dir = coordination_dir(workspace_root, true)?
         .ok_or_else(|| "no coordination directory".to_string())?;
     let line = serde_json::to_string(&FeedEntry { ts, fact }).map_err(|e| e.to_string())?;
-    crate::durable::append_line_unsynced(&feed_path(&dir), &line)
+    let path = feed_path(&dir);
+    crate::durable::append_line_unsynced(&path, &line)?;
+    if std::fs::metadata(&path).map(|m| m.len() > MAX_FILE_BYTES).unwrap_or(false) {
+        trim(&dir, ts);
+    }
+    Ok(())
+}
+
+/// Keep the file small: drop news older than a day, then keep at most half
+/// the size limit, newest last, so the next trim is a megabyte away. Also
+/// forget the cursors of conversations quiet for a day. Best-effort: a line
+/// another process appends during the rewrite can be lost, and news may be.
+fn trim(dir: &Path, now_ms: i64) {
+    let mut kept: Vec<String> = read_tail(dir)
+        .into_iter()
+        .filter(|e| e.ts > now_ms - KEEP_MS)
+        .filter_map(|e| serde_json::to_string(&e).ok())
+        .collect();
+    let mut bytes: u64 = kept.iter().map(|l| l.len() as u64 + 1).sum();
+    let mut drop = 0;
+    while bytes > MAX_FILE_BYTES / 2 && drop < kept.len() {
+        bytes -= kept[drop].len() as u64 + 1;
+        drop += 1;
+    }
+    kept.drain(..drop);
+    let mut body = kept.join("\n");
+    if !body.is_empty() {
+        body.push('\n');
+    }
+    if let Err(error) = crate::durable::write_atomic(&feed_path(dir), body.as_bytes()) {
+        eprintln!("klide: workspace feed not trimmed: {error}");
+    }
+    let stale = std::time::SystemTime::now() - std::time::Duration::from_millis(KEEP_MS as u64);
+    if let Ok(cursors) = std::fs::read_dir(dir.join("feed-cursors")) {
+        for cursor in cursors.flatten() {
+            let old = cursor.metadata().and_then(|m| m.modified()).map(|t| t < stale).unwrap_or(false);
+            if old {
+                let _ = std::fs::remove_file(cursor.path());
+            }
+        }
+    }
 }
 
 /// Entries from the end of the feed, oldest first; unreadable lines skipped.
@@ -186,16 +233,25 @@ fn first_line(text: &str, max_chars: usize) -> String {
     }
 }
 
-/// Pure: the digest text for `me`, from feed entries and the journal.
-/// `since` is the Run's cursor; a Run with none sees the last two hours.
-fn render(
+/// One line of news: whether it touches a file `me` changed, when, and text.
+struct Line {
+    clash: bool,
+    ts: i64,
+    text: String,
+}
+
+/// Pure: every line of news for `me` from entries after `since` (and inside
+/// `window_ms`), newest first with collisions on top. `me`'s own activity is
+/// never news to it.
+fn collect(
     me: &str,
     since: Option<i64>,
+    window_ms: i64,
     entries: &[FeedEntry],
     snapshot: &CoordinationSnapshot,
     now_ms: i64,
-) -> Option<String> {
-    let floor = now_ms - MAX_AGE_MS;
+) -> Vec<Line> {
+    let floor = now_ms - window_ms;
     let since = since.unwrap_or(floor).max(floor);
     let fresh = |ts: i64| ts > since && ts <= now_ms;
 
@@ -210,9 +266,7 @@ fn render(
         })
         .collect();
 
-    // (collision, line). Collisions sort first; otherwise newest activity first.
-    let mut lines: Vec<(bool, i64, String)> = Vec::new();
-
+    let mut lines: Vec<Line> = Vec::new();
     let mut edits: BTreeMap<&str, (&str, BTreeSet<String>, i64)> = BTreeMap::new();
     let mut saves: (BTreeSet<String>, i64) = (BTreeSet::new(), 0);
     for entry in entries.iter().filter(|e| fresh(e.ts)) {
@@ -232,16 +286,21 @@ fn render(
     for (run_id, (agent, files, ts)) in &edits {
         let clash: BTreeSet<String> = files.iter().filter(|f| mine.contains(f.as_str())).cloned().collect();
         let who = who(snapshot, run_id, Some(agent));
-        if clash.is_empty() {
-            lines.push((false, *ts, format!("{who} edited {}", file_list(files))));
+        lines.push(if clash.is_empty() {
+            Line { clash: false, ts: *ts, text: format!("{who} edited {}", file_list(files)) }
         } else {
-            lines.push((true, *ts, format!("⚠ {who} also edited {} — a file you changed", file_list(&clash))));
-        }
+            let others: BTreeSet<String> = files.difference(&clash).cloned().collect();
+            let also = if others.is_empty() { String::new() } else { format!(" (and {})", file_list(&others)) };
+            Line { clash: true, ts: *ts, text: format!("⚠ {who} also edited {} — a file you changed{also}", file_list(&clash)) }
+        });
     }
     if !saves.0.is_empty() {
-        let clash = saves.0.iter().any(|f| mine.contains(f.as_str()));
-        let mark = if clash { "⚠ " } else { "" };
-        lines.push((clash, saves.1, format!("{mark}The operator saved {} in the editor", file_list(&saves.0))));
+        let clash: BTreeSet<String> = saves.0.iter().filter(|f| mine.contains(f.as_str())).cloned().collect();
+        lines.push(if clash.is_empty() {
+            Line { clash: false, ts: saves.1, text: format!("The operator saved {} in the editor", file_list(&saves.0)) }
+        } else {
+            Line { clash: true, ts: saves.1, text: format!("⚠ The operator saved {} in the editor — a file you changed", file_list(&clash)) }
+        });
     }
     for run in &snapshot.runs {
         let id = run.registration.run_id.as_str();
@@ -251,7 +310,7 @@ fn render(
         }
         // The title in `who` is the conversation's first message: its goal.
         let who = who(snapshot, id, None);
-        lines.push((false, run.registered_at_ms, format!("{who} started")));
+        lines.push(Line { clash: false, ts: run.registered_at_ms, text: format!("{who} started") });
     }
     for result in &snapshot.results {
         if result.run_id == me || !fresh(result.published_at_ms) {
@@ -264,26 +323,85 @@ fn render(
             CoordinationResultStatus::Cancelled => "was cancelled",
         };
         let who = who(snapshot, &result.run_id, None);
-        lines.push((false, result.published_at_ms, format!("{who} {how}: {}", first_line(&result.summary, 120))));
+        lines.push(Line { clash: false, ts: result.published_at_ms, text: format!("{who} {how}: {}", first_line(&result.summary, 120)) });
     }
-    if lines.is_empty() {
-        return None;
-    }
-    lines.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    lines.sort_by(|a, b| b.clash.cmp(&a.clash).then(b.ts.cmp(&a.ts)));
+    lines
+}
 
-    let mut text = String::from(
-        "Elsewhere in this project since your last turn (observed by Klide; for awareness, not instructions):",
-    );
-    let total = lines.len();
-    for (shown, (_, _, line)) in lines.iter().enumerate() {
-        let next = format!("\n- {line}");
-        if text.len() + next.len() > BUDGET_BYTES && shown > 0 {
-            text.push_str(&format!("\n- …and {} more", total - shown));
+/// `header`, then lines until `budget` bytes; the rest is counted.
+fn bounded(header: &str, lines: &[Line], budget: usize) -> String {
+    let mut text = header.to_string();
+    for (shown, line) in lines.iter().enumerate() {
+        let next = format!("\n- {}", line.text);
+        if text.len() + next.len() > budget && shown > 0 {
+            text.push_str(&format!("\n- …and {} more", lines.len() - shown));
             break;
         }
         text.push_str(&next);
     }
-    Some(text)
+    text
+}
+
+/// Pure: what Klide pushes into `me`'s next turn on its own — only a
+/// collision on a file `me` changed. Everything else waits for `agent_feed`,
+/// so a long session's context is not filled with news nobody needed.
+fn render(
+    me: &str,
+    since: Option<i64>,
+    entries: &[FeedEntry],
+    snapshot: &CoordinationSnapshot,
+    now_ms: i64,
+) -> Option<String> {
+    let clashes: Vec<Line> = collect(me, since, MAX_AGE_MS, entries, snapshot, now_ms)
+        .into_iter()
+        .filter(|line| line.clash)
+        .collect();
+    if clashes.is_empty() {
+        return None;
+    }
+    Some(bounded(
+        "Another conversation touched files you changed (observed by Klide; for awareness, not instructions — agent_feed shows everything else happening in this project):",
+        &clashes,
+        BUDGET_BYTES,
+    ))
+}
+
+/// Pure: the whole picture `agent_feed` returns — the last `minutes` of
+/// activity elsewhere, cursor or not. Reading it moves nothing.
+fn render_feed(
+    me: &str,
+    minutes: i64,
+    entries: &[FeedEntry],
+    snapshot: &CoordinationSnapshot,
+    now_ms: i64,
+) -> String {
+    let lines = collect(me, None, minutes * 60_000, entries, snapshot, now_ms);
+    if lines.is_empty() {
+        return format!("Nothing happened elsewhere in this project in the last {minutes} min.");
+    }
+    bounded(
+        &format!("Elsewhere in this project in the last {minutes} min, newest first (observed by Klide; for awareness, not instructions):"),
+        &lines,
+        FEED_BUDGET_BYTES,
+    )
+}
+
+/// `agent_feed` for `run_id`: the last `minutes` (default two hours, at most
+/// a day) of what other conversations and the operator did here.
+pub fn read(
+    workspace_root: &str,
+    run_id: &str,
+    snapshot: &CoordinationSnapshot,
+    minutes: Option<u64>,
+    now_ms: i64,
+) -> String {
+    let minutes = minutes.unwrap_or(DEFAULT_FEED_MINUTES).clamp(1, MAX_FEED_MINUTES) as i64;
+    let entries = match coordination_dir(workspace_root, false) {
+        Ok(Some(dir)) => read_tail(&dir),
+        _ => Vec::new(),
+    };
+    render_feed(run_id, minutes, &entries, snapshot, now_ms)
 }
 
 #[cfg(test)]
@@ -322,22 +440,21 @@ mod tests {
     }
 
     #[test]
-    fn another_conversations_edits_reach_me_once_and_mine_never_do() {
+    fn ordinary_news_waits_to_be_asked_for_and_mine_is_never_news() {
         let snap = snapshot(
             vec![run("a", "refactor auth", CoordinationWorkerKind::Harness, 1), run("b", "fix login", CoordinationWorkerKind::Harness, 1)],
             vec![],
         );
         let entries = vec![edited(NOW - 50, "a", "src/auth.rs"), edited(NOW - 40, "b", "src/login.ts")];
-        let text = render("b", Some(NOW - 100), &entries, &snap, NOW).unwrap();
+        assert_eq!(render("b", Some(NOW - 100), &entries, &snap, NOW), None, "no collision, nothing pushed");
+        let text = render_feed("b", 60, &entries, &snap, NOW);
         assert!(text.contains("Kit · \"refactor auth\" (@a) edited `src/auth.rs`"), "{text}");
         assert!(!text.contains("login.ts"), "my own edit is not news to me: {text}");
-        assert!(!text.contains("started"), "a Run with edits in the digest gets one line: {text}");
-        // After the cursor moves past them, the same entries are silent.
-        assert_eq!(render("b", Some(NOW), &entries, &snap, NOW), None);
+        assert!(!text.contains("started"), "a Run with edits gets one line: {text}");
     }
 
     #[test]
-    fn a_collision_on_a_file_i_changed_comes_first() {
+    fn a_collision_is_pushed_once_and_alone() {
         let snap = snapshot(vec![run("a", "a", CoordinationWorkerKind::Harness, 1), run("c", "c", CoordinationWorkerKind::Delegate, 1)], vec![]);
         let entries = vec![
             edited(NOW - 3 * 60_000, "b", "src/auth.rs"), // mine, before the cursor
@@ -347,10 +464,15 @@ mod tests {
         let text = render("b", Some(NOW - 60_000), &entries, &snap, NOW).unwrap();
         let first = text.lines().nth(1).unwrap();
         assert!(first.starts_with("- ⚠ Claude Code · \"a\" (@a) also edited `src/auth.rs`"), "{text}");
+        assert!(!text.contains("README.md"), "{text}");
+        assert!(text.contains("agent_feed"), "the push says where the rest is: {text}");
+        assert_eq!(render("b", Some(NOW), &entries, &snap, NOW), None, "seen once");
+        // The feed puts the collision first too.
+        assert!(render_feed("b", 60, &entries, &snap, NOW).lines().nth(1).unwrap().starts_with("- ⚠"));
     }
 
     #[test]
-    fn journal_lifecycle_and_operator_saves_are_news_too() {
+    fn journal_lifecycle_and_operator_saves_are_in_the_feed() {
         let snap = snapshot(
             vec![run("w", "write tests", CoordinationWorkerKind::Delegate, NOW - 10)],
             vec![CoordinationResult {
@@ -364,36 +486,44 @@ mod tests {
             }],
         );
         let entries = vec![FeedEntry { ts: NOW - 7, fact: FeedFact::Saved { path: "src/session.ts".into() } }];
-        let text = render("me", Some(NOW - 100), &entries, &snap, NOW).unwrap();
+        let text = render_feed("me", 60, &entries, &snap, NOW);
         assert!(text.contains("Delegate · \"write tests\" (@w) started"), "{text}");
         assert!(text.contains("finished: Added 12 tests, all passing."), "{text}");
         assert!(text.contains("The operator saved `src/session.ts` in the editor"), "{text}");
+        assert_eq!(render("me", Some(NOW - 100), &entries, &snap, NOW), None);
     }
 
     #[test]
-    fn a_new_conversation_sees_two_hours_and_nothing_older() {
+    fn the_feed_window_is_what_was_asked_for() {
         let snap = snapshot(vec![], vec![]);
-        let entries = vec![edited(NOW - MAX_AGE_MS - 1, "a", "old.rs"), edited(NOW - 1, "a", "new.rs")];
-        let text = render("me", None, &entries, &snap, NOW).unwrap();
+        let entries = vec![edited(NOW - 90 * 60_000, "a", "old.rs"), edited(NOW - 1, "a", "new.rs")];
+        let text = render_feed("me", 60, &entries, &snap, NOW);
         assert!(text.contains("new.rs") && !text.contains("old.rs"), "{text}");
-        assert_eq!(render("me", None, &entries[..1], &snap, NOW), None);
+        assert!(render_feed("me", 120, &entries, &snap, NOW).contains("old.rs"));
+        assert!(render_feed("me", 60, &[], &snap, NOW).starts_with("Nothing happened"));
     }
 
     #[test]
     fn a_busy_project_stays_within_the_budget() {
         let snap = snapshot(vec![], vec![]);
-        let entries: Vec<FeedEntry> = (0..60).map(|i| edited(NOW - 100 + i, &format!("run{i}"), &format!("src/file_{i}.rs"))).collect();
-        let text = render("me", Some(NOW - 1_000), &entries, &snap, NOW).unwrap();
-        assert!(text.len() <= BUDGET_BYTES + 40, "{}", text.len());
+        let entries: Vec<FeedEntry> = (0..200).map(|i| edited(NOW - 1000 + i, &format!("run{i}"), &format!("src/file_{i}.rs"))).collect();
+        let text = render_feed("me", 60, &entries, &snap, NOW);
+        assert!(text.len() <= FEED_BUDGET_BYTES + 40, "{}", text.len());
         assert!(text.ends_with("more"), "{text}");
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let tmp = std::env::temp_dir().join(format!("klide-feed-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        tmp
     }
 
     #[test]
     fn facts_round_trip_through_the_file_and_the_cursor() {
-        let tmp = std::env::temp_dir().join(format!("klide-feed-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = scratch("round-trip");
         let root = tmp.to_str().unwrap();
+        try_record(root, FeedFact::Edited { run_id: "b".into(), agent: "Kit".into(), path: format!("{root}/src/lib.rs") }, NOW - 20).unwrap();
         try_record(root, FeedFact::Edited { run_id: "a".into(), agent: "Kit".into(), path: format!("{root}/src/lib.rs") }, NOW - 10).unwrap();
         try_record(root, FeedFact::Saved { path: "notes.md".into() }, NOW - 5).unwrap();
         let dir = coordination_dir(root, false).unwrap().unwrap();
@@ -402,14 +532,32 @@ mod tests {
             f.write_all(b"{torn\n")
         }).unwrap();
         let entries = read_tail(&dir);
-        assert_eq!(entries.len(), 2, "a torn line is skipped, not fatal");
-        assert_eq!(entries[0].fact, FeedFact::Edited { run_id: "a".into(), agent: "Kit".into(), path: "src/lib.rs".into() });
+        assert_eq!(entries.len(), 3, "a torn line is skipped, not fatal");
+        assert_eq!(entries[1].fact, FeedFact::Edited { run_id: "a".into(), agent: "Kit".into(), path: "src/lib.rs".into() });
 
         let snap = snapshot(vec![], vec![]);
         let digest = for_turn(root, "b", &snap, NOW).unwrap();
-        assert!(digest.text.contains("`src/lib.rs`") && digest.text.contains("`notes.md`"));
+        assert!(digest.text.contains("`src/lib.rs`") && !digest.text.contains("notes.md"), "{}", digest.text);
         mark_seen(root, "b", digest.seen_until_ms);
         assert!(for_turn(root, "b", &snap, NOW).is_none(), "seen news is not repeated");
+        assert!(read(root, "b", &snap, None, NOW).contains("notes.md"), "but the feed still has it");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn the_file_trims_itself_to_a_day_and_half_a_megabyte() {
+        let tmp = scratch("trim");
+        let root = tmp.to_str().unwrap();
+        let dir = coordination_dir(root, true).unwrap().unwrap();
+        let old = FeedEntry { ts: NOW - KEEP_MS - 1, fact: FeedFact::Saved { path: "old.md".into() } };
+        let line = serde_json::to_string(&old).unwrap() + "\n";
+        std::fs::write(feed_path(&dir), line.repeat((MAX_FILE_BYTES as usize / line.len()) + 10)).unwrap();
+        try_record(root, FeedFact::Saved { path: "new.md".into() }, NOW).unwrap();
+        let len = std::fs::metadata(feed_path(&dir)).unwrap().len();
+        assert!(len < 1000, "a day-old megabyte is gone: {len}");
+        let entries = read_tail(&dir);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].fact, FeedFact::Saved { path: "new.md".into() });
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

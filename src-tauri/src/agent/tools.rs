@@ -107,6 +107,7 @@ pub enum CoordinationFlavor {
     Wait,
     Cancel,
     ReadResult,
+    Feed,
 }
 
 pub fn coordination_flavor(name: &str) -> Option<CoordinationFlavor> {
@@ -119,6 +120,7 @@ pub fn coordination_flavor(name: &str) -> Option<CoordinationFlavor> {
         ops::AGENT_WAIT => Some(CoordinationFlavor::Wait),
         ops::AGENT_CANCEL => Some(CoordinationFlavor::Cancel),
         ops::AGENT_READ_RESULT => Some(CoordinationFlavor::ReadResult),
+        ops::AGENT_FEED => Some(CoordinationFlavor::Feed),
         _ => None,
     }
 }
@@ -1276,6 +1278,13 @@ fn registry() -> Vec<ToolEntry> {
             summary: |call| call.input.get("runId").and_then(|v| v.as_str())
                 .map(|id| format!("result ← @{id}"))
                 .unwrap_or_else(|| "read agent result".to_string()),
+        },
+        ToolEntry {
+            kind: ToolKind::Coordination,
+            schema: function_schema(&crate::coordination::ops::tool(crate::coordination::ops::AGENT_FEED)),
+            run_read: None,
+            run_write_preview: None,
+            summary: |_| "read the workspace feed".to_string(),
         },
         ToolEntry {
             kind: ToolKind::Write,
@@ -5494,7 +5503,7 @@ mod tests {
                 (_, None) => {}
             }
         }
-        assert_eq!(seen.len(), 7, "expected seven native coordination Tools: five peers, orchestrate, plan");
+        assert_eq!(seen.len(), 8, "expected eight native coordination Tools: six peer operations, orchestrate, plan");
         assert!(tool_allowed_in_mode(
             &AgentMode::Plan,
             ToolKind::Coordination

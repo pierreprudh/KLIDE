@@ -524,7 +524,9 @@ function AgentCoordinationCallRow({ name, args, count = 1 }: { name: string; arg
         ? "Cancelling"
         : name === "agent_read_result"
           ? "Reading result from"
-          : "Checked agent network";
+          : name === "agent_feed"
+            ? "Caught up on the project"
+            : "Checked agent network";
   return <CoordinationLine verb={action} peerId={targetId} peer={target} body={body} count={count} />;
 }
 

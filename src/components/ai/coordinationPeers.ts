@@ -35,6 +35,7 @@ export const COORDINATION_TOOL_NAMES = new Set([
   "agent_wait",
   "agent_cancel",
   "agent_read_result",
+  "agent_feed",
 ]);
 
 export type DeliveredEnvelopeRef = {

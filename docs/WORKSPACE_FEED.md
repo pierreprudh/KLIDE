@@ -3,10 +3,17 @@
 > Every live conversation keeps up with the others: a shared workspace feed, so
 > nobody works blind and you never play messenger.
 
-Status: slice 1 built 2026-12-12 (`src-tauri/src/coordination/feed.rs`): Kit
-gets the digest; facts are Kit's edits, editor saves, and the journal's
-started / reported Runs. Decisions: on by default (silent when nothing
-happened), Chat mode included, news older than 2 h never shown.
+Status: slice 1 built 2026-12-12 (`src-tauri/src/coordination/feed.rs`).
+Facts are Kit's edits, editor saves, and the journal's started / reported
+Runs. **Push little, pull the rest** (decided 2026-12-12, after the first live
+test): Klide pushes into a turn only a collision — someone else touched a
+file this conversation changed (≤ 800 bytes, news ≤ 2 h old, once per
+cursor). Everything else is read on demand with `agent_feed` (both doors,
+default last 2 h, at most 24 h, ≤ 4 KB), which moves no cursor. A long
+session's context stays clean: most turns get no block at all, and the
+compactor folds old blocks away with the rest of the turn. On disk
+`feed.jsonl` trims itself past 1 MB to a day of news (≤ 512 KB), and cursors
+quiet for a day are deleted. Decisions: on by default, Chat mode included.
 
 ## The problem
 
@@ -84,9 +91,9 @@ Elsewhere in this project since your last turn (from Klide, not from you):
   so a resumed request replays the exact same bytes.
 - **Per-run cursor**: each run remembers the last feed entry it was shown; it
   never sees an entry twice and never sees its own.
-- **Relevance first, small budget** (~800 bytes): entries about files this run
-  read or wrote come first, collisions on top; the rest one line each, the
-  overflow as "and 6 more (agent_feed)". Nothing new → no block at all.
+- **Only collisions are pushed** (~800 bytes): a file this run wrote that
+  another conversation or the operator also touched. The block names
+  `agent_feed` for the rest. No collision → no block at all.
 - Rendered through `agent/delivery.rs`, fenced like mail, so a quoted
   announcement can't fake an operator line.
 
@@ -104,7 +111,7 @@ Waking an idle Delegate when news arrives is a separate slice (see
 | Tool | Change | Returns |
 |---|---|---|
 | `agent_list` | richer rows | adds `goal` (first line of the first user message), `recentFiles` (≤ 5), `lastActivityMs` |
-| `agent_feed` | new | entries since the caller's cursor (or since a given seq), advances the cursor |
+| `agent_feed` | built (slice 1) | the last `minutes` (default 120, max 1440) of activity elsewhere, collisions first; reading moves no cursor |
 | `agent_post` | new | one announcement, ≤ 280 chars, optional `files: []` for relevance |
 
 Kit gets them natively, Delegates over `klide mcp coordination`, same objects,

@@ -9092,17 +9092,15 @@ mod run_loop_tests {
     }
 
     #[tokio::test]
-    async fn another_conversations_edit_reaches_the_next_turn_once() {
+    async fn a_collision_on_my_file_reaches_the_next_turn_once() {
+        use crate::coordination::feed::{record, FeedFact};
         let (runs_dir, root) = sandbox("workspace-feed");
         let id = "workspace-feed-run";
-        crate::coordination::feed::record(
-            &root,
-            crate::coordination::feed::FeedFact::Edited {
-                run_id: "auth-refactor".into(),
-                agent: "Claude Code".into(),
-                path: "src/auth.rs".into(),
-            },
-        );
+        let edit = |run: &str, agent: &str, path: &str| FeedFact::Edited { run_id: run.into(), agent: agent.into(), path: path.into() };
+        record(&root, edit(id, "Kit", "src/auth.rs"));
+        record(&root, edit("auth-refactor", "Claude Code", "src/auth.rs"));
+        // Ordinary news is not pushed: it waits for agent_feed.
+        record(&root, edit("docs-pass", "Codex", "README.md"));
         let sup = Arc::new(FakeSupervisor::with_run(id));
         let caller = ScriptedProviderCaller::new(vec![scripted_turn("Noted.", vec![])]);
         drive_loop(sup.clone(), &runs_dir, id, test_request(&root, &[]), caller.clone()).await;
@@ -9113,7 +9111,9 @@ mod run_loop_tests {
             .find(|m| m["content"].as_str().is_some_and(|t| t.contains("[workspace feed]")))
             .expect("the feed reached the provider on the first turn");
         assert_eq!(news["role"], "user", "news is context, never system");
-        assert!(news["content"].as_str().unwrap().contains("Claude Code (@auth-refactor) edited `src/auth.rs`"));
+        let text = news["content"].as_str().unwrap();
+        assert!(text.contains("⚠ Claude Code (@auth-refactor) also edited `src/auth.rs`"), "{text}");
+        assert!(!text.contains("README.md"), "only collisions are pushed: {text}");
         drop(seen);
         // Recorded for replay, and the cursor moved: the next boundary is silent.
         assert!(read_events(&runs_dir, id).unwrap().iter().any(|e| matches!(
