@@ -44,6 +44,9 @@ export type WorkspaceStripProps = {
   activeRoot: string | null;
   /** The conversation in the main half, when a chat is up. It joins the card. */
   primaryId: string | null;
+  /** True while the canvas shows the new-task home: the active project's
+   *  "+" becomes its tab and the card grows up to meet it. */
+  homeOpen?: boolean;
   /** The conversation in the split half, if any. It shows raised. */
   splitId: string | null;
   /** Open a conversation; `split` when ⌘ was held. */
@@ -349,6 +352,7 @@ export function WorkspaceStrip({
   projects,
   activeRoot,
   primaryId,
+  homeOpen = false,
   splitId,
   onOpenConversation,
   onCloseSplit,
@@ -416,13 +420,14 @@ export function WorkspaceStrip({
     );
     return { rawRoot, root, list, folded, waiting, visible };
   });
+  const homeId = homeOpen && !primaryId && active ? `home:${active}` : null;
   useFitStrip(
     stripRef,
-    groups
+    `${homeId ?? ""}\n` + groups
       .map((g) => `${g.root}|${g.folded ? 1 : 0}|${g.waiting.length}|${g.visible.map((c) => `${c.id}:${c.title}`).join(",")}`)
       .join("\n"),
   );
-  useShapeSlide(stripRef, primaryId);
+  useShapeSlide(stripRef, primaryId ?? homeId);
 
   return (
     <nav
@@ -447,6 +452,7 @@ export function WorkspaceStrip({
     >
       {groups.map(({ rawRoot, root, folded, waiting, visible }) => {
         const name = basename(root);
+        const home = homeId !== null && root === active;
         const drawerId = transitionName("ws-drawer", root);
         return (
           <div
@@ -639,16 +645,34 @@ export function WorkspaceStrip({
                   );
                 })}
 
-                <button
-                  type="button"
-                  className="klide-ws-icon"
-                  style={{ "--i": visible.length } as CSSProperties}
-                  aria-label={`New task in ${name}`}
-                  title={`New task in ${name}`}
-                  onClick={() => morph(() => onNewTask(rawRoot))}
-                >
-                  <NewTaskIcon size={14} />
-                </button>
+                {/* On the new-task home the "+" is that page's tab: it opens
+                    into "New task" and the card grows up to meet it. */}
+                {home ? (
+                  <button
+                    type="button"
+                    className="klide-ws-run klide-ws-current klide-ws-newtab"
+                    style={{ "--i": visible.length, ...vt("ws-current") } as CSSProperties}
+                    aria-current="page"
+                    title={`New task in ${name}`}
+                  >
+                    <span className="klide-ws-run-mark" aria-hidden>
+                      <NewTaskIcon size={14} />
+                    </span>
+                    <span className="klide-ws-run-title">New task</span>
+                    <span className="klide-ws-shape" aria-hidden />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="klide-ws-icon"
+                    style={{ "--i": visible.length } as CSSProperties}
+                    aria-label={`New task in ${name}`}
+                    title={`New task in ${name}`}
+                    onClick={() => morph(() => onNewTask(rawRoot))}
+                  >
+                    <NewTaskIcon size={14} />
+                  </button>
+                )}
               </div>
             </div>
 
