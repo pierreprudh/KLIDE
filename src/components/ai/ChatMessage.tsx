@@ -1438,7 +1438,7 @@ export function HeadsUpRow({ runId, text }: { runId: string | null; text: string
   const mark = info ? conversationMark(info.model, info.provider, 14) : null;
   const line = runId ? text : text.charAt(0).toUpperCase() + text.slice(1);
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 7, margin: "5px 0", minWidth: 0, fontSize: 12, color: "var(--fg-subtle)" }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, margin: "5px 0", minWidth: 0, fontSize: 12, color: "var(--fg-subtle)" }}>
       {runId && (
         <span title={mark?.label} style={{ display: "grid", placeItems: "center", flexShrink: 0 }}>
           {mark?.node ?? <AgentMark size={12} />}
