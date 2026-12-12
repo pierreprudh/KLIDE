@@ -21,12 +21,9 @@ import {
   type TidySuggestion,
 } from "../memory";
 import { SparkleIcon } from "../icons";
-import { ScheduleSelect } from "./ScheduleSelect";
-import { useAgentOptions } from "./agentOptions";
-import { ModelPicker, modelLabel } from "./ai/ModelPicker";
-import { switchModelForProvider } from "./ai/rememberedModel";
-import { listProviderModels } from "../ipc/aiProviders";
-import { isAutoProvider } from "../agent/providers";
+import { modelLabel } from "./ai/ModelPicker";
+import { ModelPairControl } from "./ai/ModelPairControl";
+import { defaultModelForProvider } from "../agent/providers";
 import type { ProviderId } from "../agent/types";
 import {
   subscribeMemoryDrafts,
@@ -949,46 +946,43 @@ function readTidyChoice(): TidyChoice | null {
 }
 
 /** Tidy's setup: which model reads the notes, and the button that starts it.
- *  Auto is left out: Tidy is one plain call, not a routed run. */
+ *  Laid out like the suggestion pages it leads to. Auto is left out: Tidy is
+ *  one plain call, not a routed run. */
 function TidySetup({ choice, onChoose, running, disabled, ran, onStart }: {
   choice: TidyChoice | null; onChoose: (next: TidyChoice) => void;
   running: boolean; disabled: boolean; ran: boolean; onStart: () => void;
 }) {
-  const provider = (choice?.provider ?? "") as ProviderId;
-  const options = useAgentOptions(provider).filter((o) => !isAutoProvider(o.value as ProviderId));
-  const [models, setModels] = useState<string[]>([]);
-  useEffect(() => {
-    let disposed = false;
-    setModels([]);
-    if (provider && !isAutoProvider(provider)) void listProviderModels(provider).then((m) => { if (!disposed) setModels(m); }).catch(() => {});
-    return () => { disposed = true; };
-  }, [provider]);
-  const ready = !!choice && !isAutoProvider(provider) && choice.model.trim().length > 0;
+  const ready = !!choice?.provider && choice.model.trim().length > 0;
   return (
-    <div style={{ padding: "32px 36px", maxWidth: 560 }}>
-      <h2 style={{ margin: 0, fontSize: 19, fontWeight: 600, color: "var(--fg-strong)", letterSpacing: "-0.014em" }}>Tidy up</h2>
-      <p style={{ margin: "10px 0 0", fontSize: 12.5, color: "var(--fg-subtle)", lineHeight: 1.55 }}>
+    <div style={{ padding: "32px 36px", maxWidth: 720 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <h2 style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 19, fontWeight: 600, color: "var(--fg-strong)", letterSpacing: "-0.014em" }}>
+          Tidy up
+        </h2>
+        <button onClick={onStart} disabled={!ready || running || disabled} className={ready ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"} style={{ minHeight: 30, padding: "0 14px" }}>
+          {running ? "Tidying…" : ran ? "Run again" : "Start"}
+        </button>
+      </div>
+      <p style={{ margin: "10px 0 0", fontSize: 12, color: "var(--fg-subtle)", lineHeight: 1.55 }}>
         Suggests merging notes that say the same thing and retiring ones that are out of date. Nothing changes until you apply a suggestion.
       </p>
-      <div style={{ marginTop: 24 }}>
-        <label style={labelStyle}>Model</label>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <div style={{ flex: "0 0 200px", minWidth: 0 }}>
-            <ScheduleSelect label="Provider" value={provider} options={options} searchable compact disabled={running || disabled} portalContainer={null}
-              onChange={(next) => onChoose({ provider: next, model: switchModelForProvider(next as ProviderId) })} />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <ModelPicker provider={provider} model={choice?.model ?? ""} availableModels={models} direction="down" fluid disabled={running || disabled || !provider}
-              onChange={(model) => onChoose({ provider, model })} />
-          </div>
+      <section style={{ marginTop: 24 }}>
+        <SectionLabel>Model</SectionLabel>
+        <div style={{ marginTop: 10, pointerEvents: running || disabled ? "none" : undefined, opacity: running || disabled ? 0.6 : undefined }}>
+          <ModelPairControl
+            label="Tidy"
+            align="start"
+            provider={choice?.provider ?? ""}
+            model={choice?.model ?? ""}
+            groups={["Local", "API", "Subscription"]}
+            defaultModelForProvider={(provider) => defaultModelForProvider(provider as ProviderId)}
+            onChange={(provider, model) => onChoose({ provider, model })}
+          />
         </div>
-        <p style={{ margin: "8px 0 0", fontSize: 11.5, color: "var(--fg-dim)", lineHeight: 1.5 }}>
-          Your notes are sent to this model. Pick a local one to keep them on this Mac.
+        <p style={{ margin: "10px 0 0", fontSize: 11.5, color: "var(--fg-dim)", lineHeight: 1.5 }}>
+          Your notes are sent to this model. A local one keeps them on this Mac.
         </p>
-      </div>
-      <button onClick={onStart} disabled={!ready || running || disabled} className={ready ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"} style={{ marginTop: 22, minHeight: 30, padding: "0 14px" }}>
-        {running ? "Tidying…" : ran ? "Run again" : "Start"}
-      </button>
+      </section>
     </div>
   );
 }
