@@ -6,6 +6,7 @@ import {
   inboxSenders,
   latestCoordinationPeer,
   parseDeliveryReason,
+  parseHeadsUp,
   peerName,
   pendingInboxFor,
   shortRunId,
@@ -68,6 +69,13 @@ describe("parseDeliveryReason", () => {
   it("leaves every other steering line alone", () => {
     expect(parseDeliveryReason("Loop detected — `read_file` called 3×")).toBeNull();
     expect(parseDeliveryReason("Agent message delivered: garbage")).toBeNull();
+  });
+});
+
+describe("parseHeadsUp", () => {
+  it("reads a pushed workspace-feed collision and nothing else", () => {
+    expect(parseHeadsUp("Heads-up: Claude Code also edited `src/auth.rs`")).toBe("Claude Code also edited `src/auth.rs`");
+    expect(parseHeadsUp("Loop detected — `read_file` called 3×")).toBeNull();
   });
 });
 

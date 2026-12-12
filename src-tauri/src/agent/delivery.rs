@@ -29,6 +29,9 @@ pub(crate) enum DeliveredItem {
     /// A worker dispatched with `background: true` settled; `run_id` is the
     /// child Run, `text` its report with the observed Git state appended.
     WorkerReport { run_id: String, text: String },
+    /// What happened elsewhere in the Workspace since this Run's last turn
+    /// (`coordination::feed`): Klide's observations, quoted for awareness.
+    WorkspaceFeed { text: String },
 }
 
 impl DeliveredItem {
@@ -42,6 +45,7 @@ impl DeliveredItem {
             ),
             DeliveredItem::ObserverCompletion { shell_id, .. } => format!("observer {shell_id}"),
             DeliveredItem::WorkerReport { run_id, .. } => format!("worker {run_id} reported"),
+            DeliveredItem::WorkspaceFeed { .. } => "workspace feed".to_string(),
         }
     }
 
@@ -50,6 +54,7 @@ impl DeliveredItem {
             DeliveredItem::PeerMail(entry) => &entry.envelope.body,
             DeliveredItem::ObserverCompletion { text, .. } => text,
             DeliveredItem::WorkerReport { text, .. } => text,
+            DeliveredItem::WorkspaceFeed { text } => text,
         }
     }
 }
@@ -106,7 +111,9 @@ impl Delivery {
                     actor_label(&entry.envelope.from),
                     entry.envelope.id
                 )),
-                DeliveredItem::ObserverCompletion { .. } | DeliveredItem::WorkerReport { .. } => None,
+                DeliveredItem::ObserverCompletion { .. }
+                | DeliveredItem::WorkerReport { .. }
+                | DeliveredItem::WorkspaceFeed { .. } => None,
             })
             .collect::<Vec<_>>();
         if parts.is_empty() {

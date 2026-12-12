@@ -178,6 +178,7 @@ authenticated (Run id + Workspace root) and returning a structured result:
 | `agent_wait` | `ops::wait` | `WaitOutcome::Delivered(mail)` or `TimedOut`; one clamp (1–120 s, default 30), one delivered rule, one wake |
 | `agent_cancel` | `ops::cancel` | `CancelOutcome` — recorded, and whether a live Run was signalled |
 | `agent_read_result` | `ops::read_result` | `Option<CoordinationResult>` |
+| `agent_feed` | `feed::read` | the workspace feed as text ([WORKSPACE_FEED.md](WORKSPACE_FEED.md)) |
 
 `ops::perform` runs one `Operation` (parsed from a tool call by
 `Operation::from_tool_call`, or mapped from the bridge wire) and renders it

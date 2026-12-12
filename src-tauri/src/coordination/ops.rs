@@ -40,8 +40,9 @@ pub const AGENT_SEND: &str = "agent_send";
 pub const AGENT_WAIT: &str = "agent_wait";
 pub const AGENT_CANCEL: &str = "agent_cancel";
 pub const AGENT_READ_RESULT: &str = "agent_read_result";
-/// The five operations, in the order every door lists them.
-pub const TOOL_NAMES: [&str; 5] = [AGENT_LIST, AGENT_SEND, AGENT_WAIT, AGENT_CANCEL, AGENT_READ_RESULT];
+pub const AGENT_FEED: &str = "agent_feed";
+/// The operations, in the order every door lists them.
+pub const TOOL_NAMES: [&str; 6] = [AGENT_LIST, AGENT_SEND, AGENT_WAIT, AGENT_CANCEL, AGENT_READ_RESULT, AGENT_FEED];
 
 /// Hard ceiling on one blocking wait; the Tool schemas say the same number.
 pub const MAX_WAIT_SECONDS: u64 = 120;
@@ -265,6 +266,10 @@ pub enum Operation {
     ReadResult {
         run_id: String,
     },
+    /// The workspace feed over the last `minutes` (`coordination::feed`).
+    Feed {
+        minutes: Option<u64>,
+    },
 }
 
 impl Operation {
@@ -281,6 +286,9 @@ impl Operation {
             },
             AGENT_READ_RESULT => Self::ReadResult {
                 run_id: str_arg(args, "runId").unwrap_or_default(),
+            },
+            AGENT_FEED => Self::Feed {
+                minutes: args.get("minutes").and_then(Value::as_u64),
             },
             _ => return None,
         })
@@ -638,6 +646,17 @@ pub async fn perform<P: Park>(
         Operation::ReadResult { run_id } => {
             OpReply::read_result(run_id.trim(), read_result(host, actor, run_id)?.as_ref())
         }
+        Operation::Feed { minutes } => {
+            let snapshot = host.snapshot(actor.workspace_root)?;
+            let text = super::feed::read(
+                actor.workspace_root,
+                actor.run_id,
+                &snapshot,
+                *minutes,
+                crate::agent::transcripts::now_ms(),
+            );
+            OpReply { value: json!({ "text": text }), text }
+        }
     }))
 }
 
@@ -757,6 +776,17 @@ pub fn tools() -> Vec<Value> {
                 "type": "object",
                 "properties": { "runId": { "type": "string", "description": "Target Run id from agent_list." } },
                 "required": ["runId"],
+                "additionalProperties": false
+            }
+        }),
+        json!({
+            "name": AGENT_FEED,
+            "description": "What happened in this project lately, observed by Klide: files other conversations (Kit, Claude Code, Codex…) changed, files the operator saved in the editor, conversations that started, and the results of those that finished. Read it before reworking shared files, or when the user mentions work going on elsewhere. Klide interrupts you on its own only when someone touches a file you changed; everything else is here when you ask.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "minutes": { "type": "integer", "minimum": 1, "maximum": super::feed::MAX_FEED_MINUTES, "description": format!("How far back to look. Defaults to {}.", super::feed::DEFAULT_FEED_MINUTES) }
+                },
                 "additionalProperties": false
             }
         }),
