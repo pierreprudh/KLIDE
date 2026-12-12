@@ -106,7 +106,15 @@ code; the machine has no QR encoder.
   (`RemoteKeepForPhone`).
 - Approvals still wait for the Mac. Bring the conversation back as usual; the
   turns written from the phone come with it.
-- Stop it on the machine with `klide companion stop --data-dir ~/.klide/run-host`.
+- On Linux with a lingering systemd user manager the session is a user
+  service, `klide-phone.service`: it restarts when Tailscale or the session
+  drops and starts again at boot. Continue on phone writes a fresh one-time
+  code to `companion/offer.json` for the running service instead of restarting
+  it. Without systemd it falls back to a detached session.
+- A paired phone renews its 30 days (once a day) while it is used: only a
+  month without use, or Remove, ends the pairing.
+- Stop it for good, boot included, with
+  `klide companion stop --data-dir ~/.klide/run-host`.
 
 ## Slices
 

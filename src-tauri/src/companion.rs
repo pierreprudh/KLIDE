@@ -33,6 +33,11 @@ use std::{
 const PORT: u16 = 8443;
 const OFFER_LIFETIME: Duration = Duration::from_secs(5 * 60);
 const DEVICE_LIFETIME: u64 = 30 * 24 * 60 * 60;
+/// A device in use renews its lifetime at most once a day.
+const RENEW_AFTER: u64 = 24 * 60 * 60;
+/// The machine's phone service (`start_service`): restarts on failure and at boot.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const SERVICE: &str = "klide-phone.service";
 const MAX_DEVICES: usize = 16;
 const PAGE_SIZE: usize = 128;
 const MAX_ANSWER_BODY: usize = 8192;
@@ -78,6 +83,22 @@ impl DeviceStore {
         crate::durable::write_atomic_private(&self.0.join("companion-devices.json"), &bytes)
     }
 
+    /// A device in use stays paired: its 30 days start again (at most once a
+    /// day), so only a month without use, or Remove, ends it.
+    fn renew(&self, token: &str) {
+        let Some((id, _)) = token.split_once('.') else { return };
+        let stale = |device: &Device| device.id == id && device.expires_at + RENEW_AFTER < unix_time() + DEVICE_LIFETIME;
+        if !self.read().is_ok_and(|devices| devices.iter().any(stale)) {
+            return;
+        }
+        let _ = self.update(|devices| {
+            for device in devices.iter_mut().filter(|device| stale(device)) {
+                device.expires_at = unix_time() + DEVICE_LIFETIME;
+            }
+            Ok(())
+        });
+    }
+
     /// A device is paired with this Mac, not with one turn: it follows the
     /// served conversation across turns until it expires or is revoked.
     fn authorize(&self, token: &str) -> Result<bool, String> {
@@ -96,6 +117,23 @@ impl DeviceStore {
 struct Offer {
     digest: [u8; 32],
     expires: Instant,
+}
+
+/// `companion/offer.json`: a one-time code for the running session, written by
+/// `companion start` so pairing a phone never restarts the service.
+#[derive(Deserialize, Serialize)]
+struct HandedOffer {
+    digest: [u8; 32],
+    expires: u64,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn hand_offer(state_dir: &Path) -> Result<String, String> {
+    let code = random::<24>()?;
+    let offer = HandedOffer { digest: digest(&code), expires: unix_time() + OFFER_LIFETIME.as_secs() };
+    let bytes = serde_json::to_vec(&offer).map_err(|error| error.to_string())?;
+    crate::durable::write_atomic_private(&state_dir.join("offer.json"), &bytes)?;
+    Ok(code)
 }
 
 struct Session {
@@ -131,10 +169,19 @@ struct AnswerRequest {
 impl Session {
     fn redeem(&self, code: &str) -> Result<Option<String>, String> {
         let mut offer = self.offer.lock().map_err(|_| "Pairing is unavailable")?;
-        if !offer.as_ref().is_some_and(|offer| {
+        // A running service takes a new code from `companion start` (`hand_offer`).
+        let handed = self.devices.0.join("offer.json");
+        let from_file = std::fs::read(&handed)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<HandedOffer>(&bytes).ok())
+            .is_some_and(|handed| handed.expires > unix_time() && matches_digest(&handed.digest, &digest(code)));
+        if !from_file && !offer.as_ref().is_some_and(|offer| {
             Instant::now() < offer.expires && matches_digest(&offer.digest, &digest(code))
         }) {
             return Ok(None);
+        }
+        if from_file {
+            let _ = std::fs::remove_file(&handed);
         }
         let id = random::<12>()?;
         let secret = random::<32>()?;
@@ -225,10 +272,14 @@ impl Session {
                     .and_then(|value| value.strip_prefix("Bearer "))
                     .unwrap_or_default();
                 match self.devices.authorize(token) {
-                    Ok(true) => match conversation_list(&self.data, &self.runs_dir) {
-                        Ok(list) => json_response(StatusCode::OK, json!({"conversations": list})),
-                        Err(_) => unavailable(),
-                    },
+                    Ok(true) => {
+                        // The drawer refreshes every 15 s: a phone in use renews here.
+                        self.devices.renew(token);
+                        match conversation_list(&self.data, &self.runs_dir) {
+                            Ok(list) => json_response(StatusCode::OK, json!({"conversations": list})),
+                            Err(_) => unavailable(),
+                        }
+                    }
                     Ok(false) => error(
                         StatusCode::UNAUTHORIZED,
                         "Scan a new pairing code on the Mac.",
@@ -1012,6 +1063,77 @@ pub async fn companion_start() -> Result<CompanionOffer, String> {
     crate::blocking::run(|| start_session(&data_dir()?, None)).await
 }
 
+/// The machine's phone session as a systemd user service: it outlives SSH,
+/// restarts when Tailscale or the session drops, and starts again at boot.
+/// Returns a pairing link handed to it, or None where there is no lingering
+/// systemd user manager (the caller starts a detached session instead).
+#[cfg(target_os = "linux")]
+fn start_service(data: &Path, name: &str) -> Result<Option<String>, String> {
+    use crate::machine_clock::{lingering, systemctl, word};
+    if !lingering() || systemctl(&["--version"]).is_err() {
+        return Ok(None);
+    }
+    let home = crate::cli::home_dir_path().ok_or("No home folder")?;
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let unit = format!(
+        "[Unit]\nDescription=Klide phone session\nAfter=network-online.target\n\n[Service]\nExecStart={} companion serve --service --data-dir {} --name {}\nEnvironment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n",
+        word(&exe),
+        word(data),
+        word(Path::new(name))
+    );
+    let path = home.join(".config/systemd/user").join(SERVICE);
+    let changed = std::fs::read_to_string(&path).ok().as_deref() != Some(unit.as_str());
+    let state_dir = data.join("companion");
+    std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
+    if changed {
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|error| error.to_string())?;
+        crate::durable::write_atomic_private(&path, unit.as_bytes())?;
+        systemctl(&["daemon-reload"])?;
+    }
+    systemctl(&["enable", SERVICE])?;
+    // A session started by hand, or before this service, holds the port.
+    let main = systemctl(&["show", "-p", "MainPID", "--value", SERVICE]).ok().and_then(|pid| pid.parse::<u32>().ok());
+    if SessionRecord::live(&state_dir).is_some_and(|record| Some(record.pid) != main) {
+        stop_session(&state_dir)?;
+    }
+    if changed {
+        let _ = std::fs::remove_file(state_dir.join("serve.ready"));
+        systemctl(&["restart", SERVICE])?;
+    } else {
+        systemctl(&["start", SERVICE])?;
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let origin = loop {
+        if let Ok(origin) = std::fs::read_to_string(state_dir.join("serve.ready")) {
+            break origin;
+        }
+        if Instant::now() > deadline {
+            let log = Command::new("journalctl")
+                .args(["--user", "-u", SERVICE, "-n", "4", "--no-pager", "-o", "cat"])
+                .output()
+                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+                .unwrap_or_default();
+            return Err(if log.is_empty() { "The phone session did not start.".into() } else { log });
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    Ok(Some(format!("{origin}/#pair={}", hand_offer(&state_dir)?)))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn start_service(_data: &Path, _name: &str) -> Result<Option<String>, String> {
+    Ok(None)
+}
+
+/// Ends the phone session for good: the service no longer starts at boot.
+fn stop_everything(data: &Path) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if crate::cli::home_dir_path().is_some_and(|home| home.join(".config/systemd/user").join(SERVICE).exists()) {
+        crate::machine_clock::systemctl(&["disable", "--now", SERVICE])?;
+    }
+    stop_session(&data.join("companion"))
+}
+
 /// "Continue on phone" for a conversation on a Remote machine: the session
 /// runs on the machine itself, so the phone reaches it with this Mac asleep.
 /// The machine sends only the link; this Mac draws its code. `run`: the
@@ -1223,8 +1345,10 @@ async fn wait_for_serve(cli: &str, host: &str, target: &str) -> Result<(), Strin
 }
 
 /// `machine`: a Remote machine's session, with the label Klide gives it.
-async fn serve(data: &Path, runs_dir: PathBuf, for_app: bool, machine: Option<String>) -> Result<(), String> {
-    if !for_app && !std::io::stdout().is_terminal() {
+/// `service`: the machine's phone service (`start_service`), which prints
+/// nothing and takes its codes from `companion start` (`hand_offer`).
+async fn serve(data: &Path, runs_dir: PathBuf, for_app: bool, machine: Option<String>, service: bool) -> Result<(), String> {
+    if !for_app && !service && !std::io::stdout().is_terminal() {
         return Err("Run companion serve in a terminal to display the QR code.".into());
     }
     let cli = tailscale_cli()?;
@@ -1285,6 +1409,13 @@ async fn serve(data: &Path, runs_dir: PathBuf, for_app: bool, machine: Option<St
         }
         result = async {
             wait_for_serve(&cli, &host, &target).await?;
+            if service {
+                // Removed when the session ends, so `companion start` never hands a code to a dead one.
+                let ready = state_dir.join("serve.ready");
+                crate::durable::write_atomic_private(&ready, origin.as_bytes())?;
+                let _ready = SessionRecordGuard(ready);
+                return std::future::pending::<Result<(), String>>().await;
+            }
             let code = random::<24>()?;
             *offer_session.offer.lock().map_err(|_| "Pairing is unavailable")? = Some(Offer {
                 digest: digest(&code), expires: Instant::now() + OFFER_LIFETIME,
@@ -1342,19 +1473,27 @@ fn run_cli(args: &[String]) -> Result<(), String> {
         ["start"] => {
             // No label: the session names itself after its MagicDNS host.
             let label = machine.as_ref().map(|_| name.clone().unwrap_or_default());
-            let offer = start_session(&data, label.as_deref())?;
-            println!("{}", json!({"url": offer.url}));
+            let url = match &label {
+                Some(label) => start_service(&data, label)?,
+                None => None,
+            };
+            let url = match url {
+                Some(url) => url,
+                None => start_session(&data, label.as_deref())?.url,
+            };
+            println!("{}", json!({"url": url}));
             Ok(())
         }
-        ["stop"] => stop_session(&data.join("companion")),
-        ["serve"] | ["serve", "--for-app"] => {
-            let for_app = words.len() == 2;
+        ["stop"] => stop_everything(&data),
+        ["serve"] | ["serve", "--for-app"] | ["serve", "--service"] => {
+            let for_app = words.get(1) == Some(&"--for-app");
+            let service = words.get(1) == Some(&"--service");
             let runs_dir = runs_dir()?;
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(serve(&data, runs_dir, for_app, machine.as_ref().map(|_| name.clone().unwrap_or_default())))
+                .block_on(serve(&data, runs_dir, for_app, machine.as_ref().map(|_| name.clone().unwrap_or_default()), service))
         }
         ["devices"] => {
             for device in store
@@ -1506,6 +1645,13 @@ mod tests {
         assert!(String::from_utf8_lossy(&body).contains("Running"));
         assert!(session.devices.authorize(token).unwrap());
         assert!(!session.devices.authorize("unknown.secret").unwrap());
+        // In use, a device's 30 days start again; one renewed today is left alone.
+        session.devices.update(|devices| { devices[0].expires_at = unix_time() + 3600; Ok(()) }).unwrap();
+        session.devices.renew(token);
+        let renewed = session.devices.read().unwrap()[0].expires_at;
+        assert!(renewed + 60 >= unix_time() + DEVICE_LIFETIME);
+        session.devices.renew(token);
+        assert_eq!(session.devices.read().unwrap()[0].expires_at, renewed);
 
         session
             .devices
@@ -1684,6 +1830,16 @@ mod tests {
             .expires = Instant::now();
         assert!(fixture.session.redeem("offer").unwrap().is_none());
         assert!(fixture.session.devices.read().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_handed_code_pairs_a_running_session_once() {
+        let fixture = Fixture::new();
+        let code = hand_offer(&fixture.root).unwrap();
+        assert!(fixture.session.redeem("wrong").unwrap().is_none());
+        assert!(fixture.session.redeem(&code).unwrap().is_some());
+        assert!(fixture.session.redeem(&code).unwrap().is_none());
+        assert_eq!(fixture.session.devices.read().unwrap().len(), 1);
     }
 
     #[test]
