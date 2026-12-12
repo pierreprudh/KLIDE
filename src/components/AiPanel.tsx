@@ -5697,11 +5697,11 @@ This user request requires workspace inspection. Before answering, you MUST call
                 </div>
               ) : (
                 <div style={{ position: "relative", flexShrink: 0 }}>
-                  <button ref={modeTriggerRef} type="button" onClick={() => { if (!streaming) { if (modeOpen) closeModeMenu(); else openModeMenu(); } }} disabled={streaming}
+                  <button ref={modeTriggerRef} type="button" onClick={() => { if (modeOpen) closeModeMenu(); else openModeMenu(); }}
                     title="Add context · choose mode"
                     aria-haspopup="menu" aria-expanded={modeOpen} aria-label="Add context and choose mode"
-                    style={{ display: "grid", placeItems: "center", height: 26, width: 26, flexShrink: 0, padding: 0, border: "none", background: "transparent", color: modeOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: streaming ? "default" : "pointer", transform: modeOpen ? "rotate(45deg)" : "none", transition: "color var(--motion-fast) var(--ease-out), transform var(--motion-med) var(--ease-out)" }}
-                    onMouseEnter={(e) => { if (!streaming) e.currentTarget.style.color = "var(--fg-strong)"; }}
+                    style={{ display: "grid", placeItems: "center", height: 26, width: 26, flexShrink: 0, padding: 0, border: "none", background: "transparent", color: modeOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: "pointer", transform: modeOpen ? "rotate(45deg)" : "none", transition: "color var(--motion-fast) var(--ease-out), transform var(--motion-med) var(--ease-out)" }}
+                    onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; }}
                     onMouseLeave={(e) => { if (!modeOpen) e.currentTarget.style.color = "var(--fg-subtle)"; }}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                   </button>
@@ -5736,7 +5736,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                         return (
                           <button key={rung.mode} type="button" role="menuitemradio" aria-checked={active} disabled={disabled}
                             onClick={() => { if (!disabled) selectMode(rung.mode); }}
-                            title={disabled ? sideQuestionParent ? "Side questions are read-only." : `${model} cannot use edit tools.` : rung.description}
+                            title={disabled ? sideQuestionParent ? "Side questions are read-only." : `${model} cannot use edit tools.` : streaming ? `${rung.description} · from your next message` : rung.description}
                             style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", font: "inherit", fontSize: 13, cursor: disabled ? "default" : "pointer" }}
                             onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "var(--bg-hover)"; }}
                             onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
