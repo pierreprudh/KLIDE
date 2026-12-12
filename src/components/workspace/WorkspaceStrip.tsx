@@ -17,7 +17,7 @@ import {
 import { morph } from "../../morph";
 import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
 import { setConversationDrag } from "../../conversationDrag";
-import { CloseIcon, FolderIcon, FolderOpenIcon, NewTaskIcon } from "../../icons";
+import { CloseIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
 
 /**
  * The Workspace strip — Focus's Workspace style puts every open project
@@ -617,10 +617,21 @@ export function WorkspaceStrip({
                         }
                       }}
                     >
-                      <span className="klide-ws-run-mark" aria-hidden>
-                        <Mark convo={c} />
+                      {/* Waiting on you: the hand and the rail's warning tone,
+                          so the tab the rail's "waiting" line means is findable. */}
+                      <span
+                        className="klide-ws-run-mark"
+                        aria-hidden
+                        style={needsYou.has(c.id) ? { color: "var(--warning)" } : undefined}
+                      >
+                        {needsYou.has(c.id) ? <NeedsYouIcon size={15} /> : <Mark convo={c} />}
                       </span>
-                      <span className="klide-ws-run-title">{title}</span>
+                      <span
+                        className="klide-ws-run-title"
+                        style={needsYou.has(c.id) ? { color: "var(--warning)" } : undefined}
+                      >
+                        {title}
+                      </span>
                       {current && <span className="klide-ws-shape" aria-hidden />}
                       {(label || status.length > 0) && (
                         <span className="visual-sr-only">
