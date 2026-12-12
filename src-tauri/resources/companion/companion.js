@@ -5,6 +5,7 @@ const pairing = $("#pairing");
 const pair = $("#pair");
 const pairHost = $("#pair-host");
 const pairStatus = $("#pair-status");
+const pairTitle = $("#pairing-title");
 const conversation = $("#conversation");
 const title = $("#conversation-title");
 const status = $("#status");
@@ -34,6 +35,9 @@ let connected = true;
 let retry;
 let token = localStorage.getItem(STORE);
 let code = new URLSearchParams(location.hash.slice(1)).get("pair");
+// Where the conversations run (`/api/host`): this Mac, or a Remote machine.
+const where = { name: location.hostname.split(".")[0], machine: false };
+const place = () => where.machine ? where.name : "your Mac";
 if (location.hash) history.replaceState(null, "", "/");
 
 /* ── small DOM helpers ───────────────────────────────────────────────── */
@@ -308,7 +312,7 @@ function addCard(card) {
 
   const send = async reply => {
     disable(true);
-    controller.note("Sending to your Mac…", "muted");
+    controller.note(`Sending to ${place()}…`, "muted");
     try {
       const response = await fetch("/api/answer", {
         method: "POST",
@@ -323,11 +327,11 @@ function addCard(card) {
       } else if (response.status === 409) {
         controller.close("Already answered", "muted");
       } else {
-        controller.note(result.error || "Your Mac could not take that answer.", "error");
+        controller.note(result.error || `${cap(place())} could not take that answer.`, "error");
         disable(false);
       }
     } catch {
-      controller.note("Couldn't reach your Mac. Try again.", "error");
+      controller.note(`Couldn't reach ${place()}. Try again.`, "error");
       disable(false);
     }
     void read();
@@ -464,7 +468,7 @@ composer.addEventListener("submit", async event => {
   if (!text || sending || working() || !current) return;
   sending = true;
   updateComposer();
-  noteComposer("Sending to your Mac…");
+  noteComposer(`Sending to ${place()}…`);
   try {
     const response = await fetch("/api/send", {
       method: "POST",
@@ -479,7 +483,7 @@ composer.addEventListener("submit", async event => {
       return;
     }
     if (!response.ok) {
-      noteComposer(result.error || "Your Mac could not take that message.", "error");
+      noteComposer(result.error || `${cap(place())} could not take that message.`, "error");
       return;
     }
     message.value = "";
@@ -487,7 +491,7 @@ composer.addEventListener("submit", async event => {
     message.blur();
     jumpToLatest();
   } catch {
-    noteComposer("Couldn't reach your Mac. Try again.", "error");
+    noteComposer(`Couldn't reach ${place()}. Try again.`, "error");
   } finally {
     sending = false;
     fitComposer();
@@ -497,8 +501,9 @@ composer.addEventListener("submit", async event => {
 });
 
 function showStatus() {
-  if (!connected) status.textContent = "Reconnecting to your Mac…";
-  else status.textContent = context || "Claude Code";
+  if (!connected) status.textContent = `Reconnecting to ${place()}…`;
+  // "On klide-personal-vps · KIDE": where it runs, then its project.
+  else status.textContent = [`On ${where.name}`, context.split(" · ")[0]].filter(Boolean).join(" · ");
 }
 
 /* ── scrolling ───────────────────────────────────────────────────────── */
@@ -526,9 +531,12 @@ function showPairing(message, canPair) {
   conversation.hidden = true;
   pairStatus.replaceChildren();
   if (message) pairStatus.textContent = message;
-  else pairStatus.append("On your Mac, run ", make("code", "", "klide companion serve"), " and scan its code with the camera.");
-  pairHost.textContent = canPair ? location.hostname.split(".")[0] : "";
-  pairHost.hidden = !canPair;
+  else if (where.machine) pairStatus.textContent = `In Klide on your Mac, pick Continue on phone for a conversation on ${where.name}, then scan its code.`;
+  else pairStatus.append("On your Mac, open Settings › Phone in Klide, or run ", make("code", "", "klide companion serve"), ", and scan its code with the camera.");
+  pairTitle.textContent = `Pair with ${place()}`;
+  pairHost.textContent = canPair ? where.name : "";
+  // A machine is already named in the title; a Mac's own name says which one.
+  pairHost.hidden = !canPair || where.machine;
   pair.hidden = !canPair;
 }
 
@@ -571,7 +579,7 @@ function ago(ms) {
 
 function drawThreads() {
   if (!list.length) {
-    threads.replaceChildren(make("p", "threads-empty", "Claude Code conversations from your Mac show up here."));
+    threads.replaceChildren(make("p", "threads-empty", `Claude Code conversations on ${place()} show up here.`));
     return;
   }
   threads.replaceChildren(...list.map(item => {
@@ -652,7 +660,39 @@ function closeDrawer() {
 menu.addEventListener("click", openDrawer);
 scrim.addEventListener("click", closeDrawer);
 addEventListener("keydown", event => { if (event.key === "Escape") closeDrawer(); });
-$("#drawer-host").textContent = `On ${location.hostname.split(".")[0]}`;
+/* ── where it runs ────────────────────────────────────────────────────── */
+
+function confirmLine() {
+  return where.machine ? "It keeps working while your Mac sleeps." : "Confirm this is your Mac.";
+}
+
+function cap(text) { return text.charAt(0).toUpperCase() + text.slice(1); }
+
+function showWhere() {
+  $("#where-name").textContent = where.name;
+  $("#where-kind").textContent = where.machine ? "Remote machine" : "This Mac";
+  // SVG elements have no `hidden` property: set the attribute itself.
+  $("#where-mac").toggleAttribute("hidden", where.machine);
+  $("#where-machine").toggleAttribute("hidden", !where.machine);
+  $("#empty-hint").textContent = where.machine
+    ? `Move a Claude Code conversation to ${where.name} in Klide, then pick Continue on phone.`
+    : "Start a Claude Code conversation in Klide on your Mac. It shows up here.";
+  if (!pairing.hidden) showPairing(code ? confirmLine() : "", Boolean(code));
+  if (!conversation.hidden && current) showStatus();
+}
+
+async function loadWhere() {
+  try {
+    const response = await fetch("/api/host", { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(8000) });
+    if (!response.ok) return;
+    const host = await response.json();
+    if (typeof host.name === "string" && host.name) where.name = host.name;
+    where.machine = host.machine === true;
+  } catch {
+    // The address's own name stands in.
+  }
+  showWhere();
+}
 
 /* ── the transcript poll ─────────────────────────────────────────────── */
 
@@ -713,8 +753,11 @@ async function read() {
   }
 }
 
+showWhere();
+void loadWhere();
+
 if (code) {
-  showPairing("Confirm this is your Mac.", true);
+  showPairing(confirmLine(), true);
   pair.addEventListener("click", async () => {
     pair.disabled = true;
     try {
@@ -736,7 +779,7 @@ if (code) {
       title.focus({ preventScroll: true });
       void start();
     } catch {
-      pairStatus.textContent = "Couldn't reach your Mac. Try again.";
+      pairStatus.textContent = `Couldn't reach ${place()}. Try again.`;
     } finally {
       pair.disabled = false;
     }

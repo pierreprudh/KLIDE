@@ -107,6 +107,10 @@ struct Session {
     locate_host: fn(&Path, &str) -> Option<PathBuf>,
     devices: DeviceStore,
     offer: Mutex<Option<Offer>>,
+    /// Where the conversations run, for the page: this Mac's name, or the
+    /// Remote machine's label in Klide.
+    name: String,
+    machine: bool,
 }
 
 #[derive(Deserialize)]
@@ -175,6 +179,11 @@ impl Session {
             }
             (&Method::GET, "/klide-dark.svg") => reply(StatusCode::OK, "image/svg+xml", KLIDE_DARK),
             (&Method::GET, "/claude-code.png") => reply(StatusCode::OK, "image/png", CLAUDE_MARK),
+            // Before pairing too: the owner's own device may know where it is.
+            (&Method::GET, "/api/host") => json_response(
+                StatusCode::OK,
+                json!({"name": self.name, "machine": self.machine}),
+            ),
             (&Method::POST, "/api/pair") => {
                 let origin = format!("https://{}", self.host);
                 if single_header(headers, "origin") != Some(origin.as_str()) {
@@ -345,10 +354,15 @@ impl Session {
             }
             Ok(DaemonResponse::Err { .. }) => error(
                 StatusCode::CONFLICT,
-                "Restart Klide on the Mac so the phone can write to this conversation.",
+                &format!("Restart Klide on {} so the phone can write to this conversation.", self.place()),
             ),
             _ => unavailable(),
         }
+    }
+
+    /// "the Mac", or the machine's label.
+    fn place(&self) -> String {
+        if self.machine { self.name.clone() } else { "the Mac".into() }
     }
 
     fn read_page(&self, query: Option<&str>) -> HttpResponse {
@@ -370,14 +384,14 @@ impl Session {
             Ok(page) => json_response(StatusCode::OK, page),
             Err(_) => error(
                 StatusCode::GONE,
-                "The Mac could not replay this conversation.",
+                &format!("{} could not replay this conversation.", capitalized(&self.place())),
             ),
         }
     }
 
     /// The host that holds a conversation the phone may open, or why not.
     fn locate(&self, id: &str) -> Result<PathBuf, HttpResponse> {
-        let gone = || error(StatusCode::NOT_FOUND, "This conversation is no longer on the Mac.");
+        let gone = || error(StatusCode::NOT_FOUND, &format!("This conversation is no longer on {}.", self.place()));
         validate_run_id(id).map_err(|_| gone())?;
         let dir = (self.locate_host)(&self.data, id).ok_or_else(gone)?;
         if !claude_turn(&self.runs_dir, id) {
@@ -545,8 +559,20 @@ fn json_response(status: StatusCode, value: Value) -> HttpResponse {
     reply(status, "application/json", value.to_string())
 }
 
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+}
+
+/// This Mac's own name ("MacBook Pro de Pierre"), as Settings › General › About shows it.
+fn computer_name() -> Option<String> {
+    let output = Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]).stdin(Stdio::null()).output().ok()?;
+    let name = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (output.status.success() && !name.is_empty()).then_some(name)
+}
+
 fn unavailable() -> HttpResponse {
-    error(StatusCode::SERVICE_UNAVAILABLE, "Could not reach this conversation on the Mac.")
+    error(StatusCode::SERVICE_UNAVAILABLE, "Could not reach this conversation.")
 }
 
 fn error(status: StatusCode, message: &str) -> HttpResponse {
@@ -915,7 +941,7 @@ fn stop_session(state_dir: &Path) -> Result<(), String> {
 /// phone when Klide quits or the SSH connection that asked for it closes, and
 /// returns its pairing offer. `machine`: a Remote machine's run host, whose
 /// data directory is named on the command line.
-fn start_session(data: &Path, machine: bool) -> Result<CompanionOffer, String> {
+fn start_session(data: &Path, machine: Option<&str>) -> Result<CompanionOffer, String> {
     use std::io::BufRead;
     use std::os::unix::process::CommandExt;
     let state_dir = data.join("companion");
@@ -926,8 +952,8 @@ fn start_session(data: &Path, machine: bool) -> Result<CompanionOffer, String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let mut command = Command::new(exe);
     command.args(["companion", "serve", "--for-app"]);
-    if machine {
-        command.arg("--data-dir").arg(data);
+    if let Some(label) = machine {
+        command.arg("--data-dir").arg(data).args(["--name", label]);
     }
     // SAFETY: setsid is async-signal-safe and touches no parent state.
     unsafe {
@@ -983,7 +1009,7 @@ pub async fn companion_state() -> Result<CompanionState, String> {
 
 #[tauri::command]
 pub async fn companion_start() -> Result<CompanionOffer, String> {
-    crate::blocking::run(|| start_session(&data_dir()?, false)).await
+    crate::blocking::run(|| start_session(&data_dir()?, None)).await
 }
 
 /// "Continue on phone" for a conversation on a Remote machine: the session
@@ -1007,7 +1033,11 @@ fn start_on_machine(id: &str, run: &str) -> Result<CompanionOffer, String> {
             eprintln!("[companion] could not hand {run} to {}: {error}", machine.label());
         }
     }
-    let script = format!("~/.klide/bin/klide companion start --data-dir {}", crate::agent::remote_machine::HOST_DATA);
+    let script = format!(
+        "~/.klide/bin/klide companion start --data-dir {} --name {}",
+        crate::agent::remote_machine::HOST_DATA,
+        crate::delegate::shell_quote(machine.label())
+    );
     let output = crate::machine_connection::run(host, &script)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let offer = stdout
@@ -1120,7 +1150,7 @@ async fn http_server(
                     })
                     .await
                     .unwrap_or_else(|_| {
-                        error(StatusCode::SERVICE_UNAVAILABLE, "The Mac could not answer.")
+                        error(StatusCode::SERVICE_UNAVAILABLE, "Klide could not answer.")
                     });
                     Ok::<_, Infallible>(response)
                 }
@@ -1192,7 +1222,8 @@ async fn wait_for_serve(cli: &str, host: &str, target: &str) -> Result<(), Strin
     Err("Tailscale did not register the private companion route. Check the Tailscale CLI output above.".into())
 }
 
-async fn serve(data: &Path, runs_dir: PathBuf, for_app: bool) -> Result<(), String> {
+/// `machine`: a Remote machine's session, with the label Klide gives it.
+async fn serve(data: &Path, runs_dir: PathBuf, for_app: bool, machine: Option<String>) -> Result<(), String> {
     if !for_app && !std::io::stdout().is_terminal() {
         return Err("Run companion serve in a terminal to display the QR code.".into());
     }
@@ -1216,7 +1247,14 @@ async fn serve(data: &Path, runs_dir: PathBuf, for_app: bool) -> Result<(), Stri
     .await
     .map_err(|error| error.to_string())?;
     let addr = listener.local_addr().map_err(|error| error.to_string())?;
+    let short = host.split('.').next().unwrap_or_default().to_owned();
+    let (name, machine) = match machine {
+        Some(label) => (if label.trim().is_empty() { short } else { label }, true),
+        None => (computer_name().unwrap_or(short), false),
+    };
     let session = Arc::new(Session {
+        name,
+        machine,
         host: host.clone(),
         login,
         data: data.to_path_buf(),
@@ -1280,6 +1318,15 @@ fn run_cli(args: &[String]) -> Result<(), String> {
         Some(_) => return Err("--data-dir needs a folder.".into()),
         None => None,
     };
+    let name = match words.iter().position(|word| *word == "--name") {
+        Some(at) if at + 1 < words.len() => {
+            let label = words[at + 1].to_owned();
+            words.drain(at..at + 2);
+            Some(label)
+        }
+        Some(_) => return Err("--name needs a label.".into()),
+        None => None,
+    };
     let data = match &machine {
         Some(dir) => dir.clone(),
         None => data_dir()?,
@@ -1293,7 +1340,9 @@ fn run_cli(args: &[String]) -> Result<(), String> {
         ["runs"] => list_runs(&data),
         // Detached, for `ssh <machine> klide companion start`: prints the offer and returns.
         ["start"] => {
-            let offer = start_session(&data, machine.is_some())?;
+            // No label: the session names itself after its MagicDNS host.
+            let label = machine.as_ref().map(|_| name.clone().unwrap_or_default());
+            let offer = start_session(&data, label.as_deref())?;
             println!("{}", json!({"url": offer.url}));
             Ok(())
         }
@@ -1305,7 +1354,7 @@ fn run_cli(args: &[String]) -> Result<(), String> {
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(serve(&data, runs_dir, for_app))
+                .block_on(serve(&data, runs_dir, for_app, machine.as_ref().map(|_| name.clone().unwrap_or_default())))
         }
         ["devices"] => {
             for device in store
@@ -1326,7 +1375,7 @@ fn run_cli(args: &[String]) -> Result<(), String> {
             Ok(())
         }),
         _ => Err(
-            "Usage: klide companion runs | serve | start | stop | devices | revoke <device-id> [--data-dir <folder>]".into(),
+            "Usage: klide companion runs | serve | start | stop | devices | revoke <device-id> [--data-dir <folder>] [--name <label>]".into(),
         ),
     }
 }
@@ -1366,6 +1415,8 @@ mod tests {
                 runs_dir: root.clone(),
                 locate_host: |data, _| Some(data.to_path_buf()),
                 devices: DeviceStore(root.clone()),
+                name: "Test Mac".into(),
+                machine: false,
                 offer: Mutex::new(Some(Offer {
                     digest: digest("offer"),
                     expires: Instant::now() + OFFER_LIFETIME,
@@ -1493,6 +1544,8 @@ mod tests {
             locate_host: |data, _| Some(data.to_path_buf()),
             devices: fixture.session.devices.clone(),
             offer: Mutex::new(fixture.session.offer.lock().unwrap().take()),
+            name: fixture.session.name.clone(),
+            machine: fixture.session.machine,
         });
         let server = tokio::spawn(http_server(listener, serving));
         for (path, content_type) in [

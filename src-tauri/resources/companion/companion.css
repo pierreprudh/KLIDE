@@ -1,7 +1,8 @@
-/* The phone draft (preview/mobile-app.tsx) on the app's own tokens
-   (src/styles/tokens.css: klide-light and dark). One object per screen, white
-   paper, no dividers, floating round controls, one pill action. State is
-   carried by type, never by dots or chips; motion eases, nothing overshoots. */
+/* The phone draft (preview/mobile-app.tsx) on Design.md and the app's own
+   tokens (src/styles/tokens.css: klide-light, and dark). Grey chrome, white
+   content, 20px groups, 12px controls, round icon buttons with the inset
+   signature, selection as a grey lift. State is carried by type, never by
+   dots or chips; motion fades and eases, nothing overshoots. */
 :root {
   color-scheme: light dark;
   --bg: #F5F6F7;
@@ -11,7 +12,12 @@
   --fg-subtle: #5f5f5d;
   --fg-dim: rgba(28, 28, 28, .4);
   --border: #E4E7EB;
+  --border-strong: rgba(28, 28, 28, .4);
+  --accent: #5A7B4C;
   --accent-strong: #537247;
+  --modal-scrim: rgba(28, 28, 28, .32);
+  /* Design.md elevation.inset: the dark-CTA and icon-button signature. */
+  --inset: rgba(255, 255, 255, .2) 0 .5px 0 0 inset, rgba(0, 0, 0, .2) 0 0 0 .5px inset, rgba(0, 0, 0, .05) 0 1px 2px 0;
   --warning: #916925;
   --diff-add: #1A7F37;
   --diff-remove: #CF222E;
@@ -28,7 +34,7 @@
   --sheet-enter: 380ms;
   --resolve: 320ms;
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-  --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+  --font-mono: "Monaspace Neon", "SF Mono", ui-monospace, Menlo, monospace;
   --content: 44rem;
   font: 100%/1.4 var(--font-ui);
   color: var(--fg-strong);
@@ -46,7 +52,11 @@
     --fg-subtle: #8D8B84;
     --fg-dim: #65635D;
     --border: #292824;
+    --border-strong: rgba(240, 239, 233, .32);
+    --accent: #8FAA97;
     --accent-strong: #8FAA97;
+    --modal-scrim: rgba(0, 0, 0, .55);
+    --inset: rgba(255, 255, 255, .08) 0 .5px 0 0 inset, rgba(0, 0, 0, .4) 0 0 0 .5px inset, rgba(0, 0, 0, .2) 0 1px 2px 0;
     --warning: #B5832E;
     --diff-add: #3FB950;
     --diff-remove: #F85149;
@@ -65,20 +75,20 @@ h1, h2, p, pre, ul { margin: 0; }
 button, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button:disabled { cursor: default; opacity: .55; }
-:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent-strong) 45%, transparent); outline-offset: 2px; }
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 24%, transparent); outline-offset: 1px; }
 
 /* ── controls ─────────────────────────────────────────────────────────── */
 .pill {
   min-height: 44px;
   padding: 0 1.1rem;
   border: 0;
-  border-radius: 999px;
+  border-radius: 12px;
   font-size: 1rem;
   font-weight: 500;
   transition: transform 200ms var(--ease-out), opacity var(--motion-fast) var(--ease-out);
 }
 .pill:active:not(:disabled) { transform: scale(.97); transition-duration: var(--motion-fast); }
-.primary { background: var(--control-primary-bg); color: var(--control-primary-fg); }
+.primary { background: var(--control-primary-bg); color: var(--control-primary-fg); box-shadow: var(--inset); }
 .quiet { background: var(--bg-elevated); box-shadow: inset 0 0 0 1px var(--border); }
 
 .round {
@@ -88,8 +98,9 @@ button:disabled { cursor: default; opacity: .55; }
   width: 40px;
   height: 40px;
   border-radius: 20px;
-  background: var(--bg-elevated);
-  box-shadow: inset 0 0 0 1px var(--border), var(--float);
+  /* Design.md button-pill-icon: chrome fill, the inset signature, no float. */
+  background: var(--bg);
+  box-shadow: var(--inset);
 }
 .round img { display: block; object-fit: contain; }
 button.round { padding: 0; border: 0; color: var(--fg-strong); }
@@ -132,7 +143,7 @@ button.round:active { transform: scale(.95); }
   background: var(--bg);
   animation: pop var(--motion-slow) var(--ease-out) 60ms both;
 }
-.sheet h1 { margin-top: 16px; font-size: 1.25rem; font-weight: 500; letter-spacing: -.02em; animation: rise var(--motion-slow) var(--ease-out) 90ms both; }
+.sheet h1 { margin-top: 16px; font-size: 1.5rem; font-weight: 500; letter-spacing: -.02em; animation: rise var(--motion-slow) var(--ease-out) 90ms both; }
 .pair-status { max-width: 30ch; margin-top: 8px; color: var(--fg-subtle); font-size: .875rem; line-height: 1.55; animation: rise var(--motion-slow) var(--ease-out) 120ms both; }
 .pair-status code { color: var(--fg-strong); font: .8125rem var(--font-mono); }
 .sheet .pill { width: 100%; max-width: 25rem; min-height: 52px; margin-top: 28px; animation: rise var(--motion-slow) var(--ease-out) 150ms both; }
@@ -153,7 +164,7 @@ button.round:active { transform: scale(.95); }
   background: var(--bg-elevated);
 }
 .heading { flex: 1; min-width: 0; text-align: center; }
-.heading h1 { font-size: .9375rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.heading h1 { font-size: 1rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .heading h1:focus { outline: none; }
 .heading p { margin-top: 1px; font-size: .75rem; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -169,7 +180,7 @@ button.round:active { transform: scale(.95); }
   max-width: 80%;
   margin-left: auto;
   padding: 11px 16px;
-  border-radius: 22px;
+  border-radius: 20px;
   background: var(--bg);
   font-size: 1rem;
   line-height: 1.45;
@@ -217,7 +228,7 @@ button.round:active { transform: scale(.95); }
 .card-question { padding: 8px 10px 12px; font-size: 1rem; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
 .paper {
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--bg-elevated);
 }
 .code {
@@ -233,7 +244,7 @@ button.round:active { transform: scale(.95); }
 .diff .add { background: var(--diff-add-bg); }
 .diff .remove { background: var(--diff-remove-bg); }
 .diff .more { color: var(--fg-dim); }
-.summary { padding: 10px 12px; font-size: .9375rem; line-height: 1.5; overflow-wrap: anywhere; }
+.summary { padding: 10px 12px; font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
 
 .collapse { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--resolve) var(--ease-soft); }
 .collapse > * { min-height: 0; overflow: hidden; }
@@ -267,7 +278,7 @@ button.round:active { transform: scale(.95); }
   max-height: 9rem;
   padding: 11px 14px;
   border: 0;
-  border-radius: 22px;
+  border-radius: 12px;
   background: var(--bg-elevated);
   font-size: 1rem;
   line-height: 1.35;
@@ -306,14 +317,14 @@ button.round:active { transform: scale(.95); }
 }
 .empty .mark { width: 48px; height: 48px; border-radius: 24px; margin-bottom: 8px; }
 .empty h2 { font-size: 1.125rem; font-weight: 500; letter-spacing: -.01em; }
-.empty p { color: var(--fg-subtle); font-size: .9375rem; line-height: 1.5; }
+.empty p { color: var(--fg-subtle); font-size: .875rem; line-height: 1.5; }
 
 /* ── conversations drawer ─────────────────────────────────────────────── */
 .scrim {
   position: fixed;
   inset: 0;
   z-index: 9;
-  background: rgba(17, 17, 15, .28);
+  background: var(--modal-scrim);
   animation: fade var(--motion-med) var(--ease-out) both;
 }
 .drawer {
@@ -330,7 +341,7 @@ button.round:active { transform: scale(.95); }
   box-shadow: var(--float);
   animation: drawer-in var(--sheet-enter) var(--ease-soft) both;
 }
-.drawer-head { display: flex; align-items: center; gap: 10px; padding: 6px 8px 18px; font-size: 1.0625rem; font-weight: 600; letter-spacing: -.02em; }
+.drawer-head { display: flex; align-items: center; gap: 10px; padding: 6px 8px 18px; font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em; }
 .drawer-head img { display: block; }
 .drawer-label { padding: 0 8px 6px; color: var(--fg-subtle); font-size: .75rem; font-weight: 500; }
 .threads { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -340,18 +351,25 @@ button.round:active { transform: scale(.95); }
   min-height: 52px;
   padding: 8px 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 8px;
   background: none;
   text-align: left;
+  transition: background var(--motion-fast) var(--ease-out);
 }
 .thread + .thread { margin-top: 2px; }
-.thread:active { background: var(--bg-hover); }
-.thread[aria-current="true"] { background: var(--bg-elevated); box-shadow: inset 0 0 0 1px var(--border); }
-.thread strong { display: block; font-size: .9375rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Selection is a grey lift, not a colour (Design.md). */
+.thread:active { background: color-mix(in srgb, var(--fg-strong) 5%, transparent); }
+.thread[aria-current="true"] { background: color-mix(in srgb, var(--fg-strong) 10%, transparent); }
+.thread strong { display: block; font-size: .875rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thread span { display: block; margin-top: 2px; color: var(--fg-subtle); font-size: .75rem; }
 .thread[data-working] span { color: var(--accent-strong); }
 .threads-empty { padding: 8px 10px; color: var(--fg-subtle); font-size: .875rem; line-height: 1.5; }
-.drawer-host { padding: 12px 10px 0; color: var(--fg-dim); font-size: .75rem; overflow-wrap: anywhere; }
+/* Where it runs: this Mac, or the Remote machine the phone pilots. */
+.where { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 14px 8px 0; box-shadow: inset 0 1px 0 var(--border); }
+.where .round { width: 36px; height: 36px; border-radius: 18px; color: var(--fg-strong); }
+.where-text { min-width: 0; }
+.where-text strong { display: block; font-size: .875rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.where-text span { display: block; margin-top: 2px; color: var(--fg-subtle); font-size: .75rem; }
 
 /* ── reply actions ────────────────────────────────────────────────────── */
 .reply-actions { display: flex; gap: 4px; margin: 10px 0 0 -8px; animation: fade var(--motion-med) var(--ease-out) both; }
@@ -386,8 +404,8 @@ button.round:active { transform: scale(.95); }
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  padding: 8px 8px 8px 18px;
-  border-radius: 26px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 20px;
   background: var(--bg-elevated);
   box-shadow: inset 0 0 0 1px var(--border), var(--float);
 }

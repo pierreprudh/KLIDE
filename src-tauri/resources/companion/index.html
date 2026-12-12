@@ -39,7 +39,17 @@
     </div>
     <p class="drawer-label">Claude Code</p>
     <nav id="threads" class="threads"></nav>
-    <p id="drawer-host" class="drawer-host"></p>
+    <!-- Where it runs: the same marks as Klide's "Where it runs" menu. -->
+    <div class="where">
+      <span class="round" aria-hidden="true">
+        <svg id="where-mac" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="11" height="7.5" rx="1.2"/><path d="M1.75 14h14.5"/></svg>
+        <svg id="where-machine" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" hidden><rect x="2.5" y="3" width="13" height="9" rx="1.2"/><path d="M9 12v3M6 15h6"/></svg>
+      </span>
+      <div class="where-text">
+        <strong id="where-name"></strong>
+        <span id="where-kind"></span>
+      </div>
+    </div>
   </aside>
 
   <main id="conversation" class="conversation" hidden>
@@ -63,7 +73,7 @@
         </picture>
       </span>
       <h2>Nothing to open yet</h2>
-      <p>Start a Claude Code conversation in Klide on your Mac. It shows up here.</p>
+      <p id="empty-hint">Start a Claude Code conversation in Klide on your Mac. It shows up here.</p>
     </section>
     <section id="transcript" class="transcript" aria-label="Conversation"></section>
     <button id="latest" class="pill quiet latest" hidden>Jump to latest</button>
