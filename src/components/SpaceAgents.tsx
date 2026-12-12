@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { CheckCircle, Key } from "@phosphor-icons/react";
+import { SuccessIcon, KeyIcon } from "../icons";
 import { DELEGATES, isDelegateId, type DelegateId } from "../delegates";
 import { hostedProviderRows, providerRowsIn, providerGroup, providerLabel, isBuiltinProviderId } from "../agent/providerCatalog";
 import { type ProviderId } from "../agent/types";
 import { CLI_DEFAULT_MODEL, defaultModelForProvider } from "../agent/providers";
-import { addProviderKey, listProviderModels, readProviderKeyStatus } from "../ipc/aiProviders";
+import {
+  addProviderKey, listProviderModels, readProviderKeyStatus,
+  readSubscriptionStatus, type SubscriptionStatus,
+} from "../ipc/aiProviders";
 import { ProviderLogo } from "./ai/icons";
 import { DelegateLoginModal } from "./lazySurfaces";
-import type { AccountsView } from "./settings/accounts";
+import { listAccounts, saveCurrentAccount, type AccountsView } from "../ipc/accounts";
 import { errMessage } from "../errors";
 import type { Space } from "../spaces";
 
 const delegates = DELEGATES.filter(d => d.supportsAccounts);
-type Status = { connected: boolean; installed: boolean; installable?: boolean; detail: string };
-type Connection = { status: Status; view?: AccountsView };
+type Connection = { status: SubscriptionStatus; view?: AccountsView };
 
 export function SpaceAgents({ space, change, onReady }: { space: Space; onReady: (ready: boolean) => void; change: (fields: Partial<Space>) => void }) {
   const { provider, account, model } = space;
@@ -34,12 +35,12 @@ export function SpaceAgents({ space, change, onReady }: { space: Space; onReady:
     let live = true;
     for (const { id } of delegates) {
       void Promise.all([
-        invoke<Status>("ai_subscription_status", { provider: id }),
-        invoke<AccountsView>("accounts_list", { provider: id }).catch(() => undefined),
+        readSubscriptionStatus(id),
+        listAccounts(id).catch(() => undefined),
       ]).then(([status, view]) => {
         if (live) setResults(old => ({ ...old, [id]: { status, view } }));
       }).catch(e => {
-        if (live) setResults(old => ({ ...old, [id]: { status: { installed: false, connected: false, detail: errMessage(e) } } }));
+        if (live) setResults(old => ({ ...old, [id]: { status: { provider: id, loginOptions: [], installed: false, connected: false, detail: errMessage(e) } } }));
       });
     }
     return () => { live = false; };
@@ -85,7 +86,7 @@ export function SpaceAgents({ space, change, onReady }: { space: Space; onReady:
     setSaving(true);
     try {
       const label = space.name.trim() + " · " + crypto.randomUUID().slice(0, 8);
-      await invoke("account_save_current", { provider, name: label });
+      await saveCurrentAccount(provider, label);
       change({ account: label });
       refresh(n => n + 1);
     } catch (e) { setError(errMessage(e)); }
@@ -116,7 +117,7 @@ export function SpaceAgents({ space, change, onReady }: { space: Space; onReady:
             onClick={() => ready ? (provider !== id && select(id)) : setLogin(id)}>
             <ProviderLogo id={id} size={22} />
             <span className="grow">{label}<small title={description}>{description || "Checking…"}</small></span>
-            {provider === id && <span className="connected"><CheckCircle weight="fill" size={16} />Default</span>}
+            {provider === id && <span className="connected"><SuccessIcon size={16} />Default</span>}
           </button>
           {!ready && (status?.installed || status?.installable) &&
             <button type="button" className="minor" onClick={() => setLogin(id)}>{status.installed ? "Sign in" : "Install"}</button>}
@@ -124,11 +125,11 @@ export function SpaceAgents({ space, change, onReady }: { space: Space; onReady:
       })}
       <button type="button" className="row" onClick={() => select("ollama")}>
         <ProviderLogo id="ollama" size={22} /><span className="grow">Local models<small>Use a local server</small></span>
-        {local ? <CheckCircle weight="fill" className="ok" /> : "Set up"}
+        {local ? <SuccessIcon className="ok" /> : "Set up"}
       </button>
       <button type="button" className="row" onClick={() => select("openrouter")}>
-        <Key size={22} /><span className="grow">API key<small>Use a hosted model</small></span>
-        {hosted ? <CheckCircle weight="fill" className="ok" /> : "Choose"}
+        <KeyIcon size={22} /><span className="grow">API key<small>Use a hosted model</small></span>
+        {hosted ? <SuccessIcon className="ok" /> : "Choose"}
       </button>
     </div>
     {cli && provider && isDelegateId(provider) && <>

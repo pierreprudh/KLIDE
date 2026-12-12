@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isDelegateId } from "./delegates";
 import { githubAccounts, githubCurrentUser, githubSetAccount } from "./ipc/git";
 import { setGitHubUserInfo } from "./hooks/useUserInfo";
-import type { AccountsView } from "./components/settings/accounts";
+import { activateAccount, listAccounts } from "./ipc/accounts";
 import { saveSpace, withProject, type Space } from "./spaces";
 
 // Resolve the project and snapshot before touching either login. Never let a
@@ -13,7 +13,7 @@ export async function activateSpace(space: Space, root: string, existing?: Space
   const snapshot = space.account;
   let switchCli = false;
   if (provider && isDelegateId(provider) && snapshot) {
-    const view = await invoke<AccountsView>("accounts_list", { provider });
+    const view = await listAccounts(provider);
     const selected = view.accounts.find(a => a.name === snapshot);
     if (!selected) throw new Error("The saved login is missing. Edit this space and choose a login.");
     switchCli = !selected.active;
@@ -36,8 +36,8 @@ export async function activateSpace(space: Space, root: string, existing?: Space
       if (pin && user.login !== pin) throw new Error("Check your GitHub login before opening this space.");
       setGitHubUserInfo(user);
     }
-    if (switchCli) {
-      await invoke("account_activate", { provider, name: snapshot });
+    if (switchCli && provider && snapshot) {
+      await activateAccount(provider, snapshot);
       window.dispatchEvent(new Event("klide-accounts-changed"));
     }
     const next = withProject(space, root);
@@ -62,7 +62,7 @@ export async function spaceLoginsMatch(space: Space) {
     if (gh.pinned !== github || (await githubCurrentUser()).login !== github) return false;
   } else if (gh.pinned) return false;
   if (provider && account && isDelegateId(provider)) {
-    const view = await invoke<AccountsView>("accounts_list", { provider });
+    const view = await listAccounts(provider);
     return view.accounts.some(a => a.name === account && a.active);
   }
   return true;

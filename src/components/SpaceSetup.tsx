@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { ArrowLeft, ArrowRight, Check, CheckCircle, Code, Folder, FolderOpen, GitFork, LockSimple, MagnifyingGlass, ShieldCheck, User } from "@phosphor-icons/react";
+import {
+  ArrowLeftIcon, ArrowRightIcon, CheckIcon, SuccessIcon, CodeIcon, FolderIcon,
+  FolderOpenIcon, GitForkIcon, LockIcon, SearchIcon, ShieldCheckIcon, UserIcon,
+} from "../icons";
 import { cloneProject, githubAccounts, githubRepositories, type Repository } from "../ipc/git";
 import { errMessage } from "../errors";
 import type { Space } from "../spaces";
@@ -152,7 +155,7 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
         <div className="wordmark" aria-label="Klide" role="img" />
         <nav aria-label="Setup progress">{steps.map((text, i) =>
           <button key={text} disabled={i > step || blocked} aria-current={step === i ? "step" : undefined} onClick={() => go(i)}>
-            <span>{i < step ? <Check weight="bold" size={15} /> : i + 1}</span>{text}
+            <span>{i < step ? <CheckIcon size={15} /> : i + 1}</span>{text}
           </button>)}</nav>
       </aside>
       <section className="pane" ref={pane}>
@@ -161,7 +164,7 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
             <p>{["Keep your accounts and projects together on this Mac.", "Choose one to start. You can add more later.", "Open a folder or clone a repository into " + space.name + "."][step]}</p>
           </header>
           {step === 0 && <>
-            <label>Space name<div className="field"><User /><input required pattern=".*\S.*" value={space.name} onChange={e => change({ name: e.target.value })} /></div></label>
+            <label>Space name<div className="field"><UserIcon /><input required pattern=".*\S.*" value={space.name} onChange={e => change({ name: e.target.value })} /></div></label>
             <div className="group">
               <label>GitHub account
                 <div className="field account"><img src="/github-invertocat.svg" alt="" className="mono" />
@@ -185,25 +188,25 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
           {step === 2 && <>
             <div className="sources">{sources.map((item, i) => <button type="button" key={item} aria-pressed={source === item}
               onClick={() => { setNotice(""); setSource(item); }}>
-              {[<img alt="" className="mono" src="/github-invertocat.svg" />, <Folder />, <GitFork />][i]}{item}
+              {[<img alt="" className="mono" src="/github-invertocat.svg" />, <FolderIcon />, <GitForkIcon />][i]}{item}
             </button>)}</div>
             {source === "Local folder" && <>
               {space.folders.map(f => <button type="button" key={f} className="path" aria-pressed={path === f} onClick={() => setPath(f)}>
-                <Folder />{f}{path === f && <CheckCircle className="ok" />}
+                <FolderIcon />{f}{path === f && <SuccessIcon className="ok" />}
               </button>)}
-              {path && !space.folders.includes(path) && <span className="path"><FolderOpen />{path}</span>}
-              <button type="button" className="field account" onClick={pickFolder}><FolderOpen />{path ? "Choose another folder…" : "Choose a folder…"}</button>
+              {path && !space.folders.includes(path) && <span className="path"><FolderOpenIcon />{path}</span>}
+              <button type="button" className="field account" onClick={pickFolder}><FolderOpenIcon />{path ? "Choose another folder…" : "Choose a folder…"}</button>
             </>}
-            {source === "Clone URL" && <label>Repository URL<div className="field"><GitFork />
+            {source === "Clone URL" && <label>Repository URL<div className="field"><GitForkIcon />
               <input required value={url} placeholder="https://github.com/owner/project" onChange={e => setUrl(e.target.value)} />
             </div></label>}
             {source === "GitHub" && (space.github ? <>
-              <div className="field search"><MagnifyingGlass /><input type="search" aria-label="Search repositories" placeholder="Search loaded repositories" value={query} onChange={e => search(e.target.value)} /></div>
+              <div className="field search"><SearchIcon /><input type="search" aria-label="Search repositories" placeholder="Search loaded repositories" value={query} onChange={e => search(e.target.value)} /></div>
               <div className="rows repos">{matches.map(item => <button key={item.full_name} className="row" type="button"
                 aria-pressed={repo === item.full_name} onClick={() => chooseRepo(item.full_name)}>
-                <Code /><span className="grow">{item.full_name}</span>
-                {item.private && <LockSimple size={15} aria-label="Private" />}
-                {repo === item.full_name ? <CheckCircle weight="fill" className="ok" /> : <span className="empty" />}
+                <CodeIcon /><span className="grow">{item.full_name}</span>
+                {item.private && <span role="img" aria-label="Private"><LockIcon size={15} /></span>}
+                {repo === item.full_name ? <SuccessIcon className="ok" /> : <span className="empty" />}
               </button>)}
                 {!matches.length && !loading && <p>No matching repositories.</p>}
                 {loading ? <p role="status">Loading repositories…</p> : notice ?
@@ -212,13 +215,13 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
               </div>
               {repo && <small>Clone {repo} as @{space.github}</small>}
             </> : <button type="button" className="minor" onClick={() => go(0)}>Choose a GitHub account</button>)}
-            <small className="note"><ShieldCheck />New folders open restricted. You decide when to trust them.</small>
+            <small className="note"><ShieldCheckIcon />New folders open restricted. You decide when to trust them.</small>
           </>}
           {(notice || error) && <small role="alert">{notice || error}</small>}
           <div className="actions">
-            {step > 0 && <button className="back" type="button" onClick={() => { setNotice(""); go(step - 1); }}><ArrowLeft />Back</button>}
+            {step > 0 && <button className="back" type="button" onClick={() => { setNotice(""); go(step - 1); }}><ArrowLeftIcon />Back</button>}
             <button type="submit" className="primary" disabled={!canContinue}>
-              {action}<ArrowRight weight="bold" />
+              {action}<ArrowRightIcon />
             </button>
           </div>
           {step === 0 && <button className="sub" type="button" onClick={onCancel}>Choose a space</button>}

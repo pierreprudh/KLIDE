@@ -40,6 +40,11 @@ import { Check } from "@phosphor-icons/react/dist/csr/Check";
 import { CheckCircle } from "@phosphor-icons/react/dist/csr/CheckCircle";
 import { ArrowsOut } from "@phosphor-icons/react/dist/csr/ArrowsOut";
 import { DownloadSimple } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
+import { GitFork } from "@phosphor-icons/react/dist/csr/GitFork";
+import { Key } from "@phosphor-icons/react/dist/csr/Key";
+import { LockSimple } from "@phosphor-icons/react/dist/csr/LockSimple";
+import { ShieldCheck } from "@phosphor-icons/react/dist/csr/ShieldCheck";
 import { ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown";
 import { Browsers } from "@phosphor-icons/react/dist/csr/Browsers";
@@ -448,4 +453,10 @@ export function BellIcon(p: GlyphProps) { return <Icon as={Bell} {...p} />; }
 /** A full arrow for directional actions. Dropdowns use ChevronIcon. */
 export function ArrowDownIcon(p: GlyphProps) { return <Icon as={ArrowDown} {...p} />; }
 
+export function ArrowLeftIcon(p: GlyphProps) { return <Icon as={ArrowLeft} {...p} />; }
+export function GitForkIcon(p: GlyphProps) { return <Icon as={GitFork} {...p} />; }
+export function KeyIcon(p: GlyphProps) { return <Icon as={Key} {...p} />; }
+export function LockIcon(p: GlyphProps) { return <Icon as={LockSimple} {...p} />; }
+export function ShieldCheckIcon(p: GlyphProps) { return <Icon as={ShieldCheck} {...p} />; }
+export function UserIcon(p: GlyphProps) { return <Icon as={User} {...p} />; }
 export function ArrowRightIcon(p: GlyphProps) { return <Icon as={ArrowRight} {...p} />; }

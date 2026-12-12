@@ -35,22 +35,22 @@
 .klide-setup small { display:block; font-size:13px; font-weight:400; margin-top:3px }
 .klide-setup .art {
   position:sticky; top:24px; width:calc(50% - 24px); height:calc(100% - 48px);
-  margin:24px 0 24px 24px; border-radius:24px; overflow:hidden; background:#283442;
+  margin:24px 0 24px 24px; border-radius:24px; overflow:hidden; background:var(--art-scrim);
 }
 .klide-setup .film, .klide-setup .art::after { position:absolute; inset:0; width:100%; height:100%; image-rendering:pixelated }
-.klide-setup .art::after { content:""; background:linear-gradient(180deg,#0e121580,transparent 23%,transparent 68%,#080d19c7 100%); pointer-events:none }
+.klide-setup .art::after { content:""; background:linear-gradient(180deg,color-mix(in srgb,var(--art-scrim) 50%,transparent),transparent 23%,transparent 68%,color-mix(in srgb,var(--art-scrim) 78%,transparent) 100%); pointer-events:none }
 .klide-setup .wordmark {
   width:98px; height:44px; background:currentColor; mask:url("/klide-lockup.png") center/contain no-repeat;
 }
-.klide-setup .art .wordmark { position:absolute; top:36px; left:38px; z-index:1; color:white }
+.klide-setup .art .wordmark { position:absolute; top:36px; left:38px; z-index:1; color:var(--on-art) }
 .klide-setup nav { display:flex; gap:12px; position:absolute; bottom:40px; left:7%; right:7%; z-index:1 }
 .klide-setup nav button {
-  flex:1; font-size:16px; font-weight:550; color:white; padding:16px 0 0;
-  border-top:3px solid white; text-shadow:0 1px 5px #0004;
+  flex:1; font-size:16px; font-weight:550; color:var(--on-art); padding:16px 0 0;
+  border-top:3px solid currentColor;
 }
-.klide-setup nav button:disabled { opacity:.76; border-color:#ffffff75 }
+.klide-setup nav button:disabled { opacity:.76; border-color:color-mix(in srgb,var(--on-art) 46%,transparent) }
 .klide-setup nav button span,.klide-setup .empty { border:1px solid currentColor; border-radius:50%; width:26px; height:26px; display:grid; place-items:center; font-size:13px }
-.klide-setup nav button:not(:disabled) span { color:#17191e; background:white; border:0; text-shadow:none }
+.klide-setup nav button:not(:disabled) span { color:var(--art-scrim); background:var(--on-art); border:0 }
 .klide-setup .pane { flex:1; display:flex; flex-direction:column; padding:24px clamp(36px,6vw,112px) 58px; min-width:0 }
 .klide-setup .quiet,.klide-setup .minor,.klide-setup .back { padding:8px 12px; justify-content:center; font-size:14px; border-radius:10px }
 .klide-setup .quiet { font-size:13px; gap:5px }
@@ -91,9 +91,9 @@
 .klide-setup select { padding:9px 10px; font-weight:400; border-radius:10px }
 .klide-setup .model+.actions { margin-top:0 }
 .klide-setup .sources { display:flex; padding:4px; background:var(--soft); border-radius:13px; gap:2px }
-.klide-setup .sources button { flex:1; justify-content:center; font-size:14px; height:38px; border-radius:10px; gap:7px }
+.klide-setup .sources button { flex:1; justify-content:center; font-size:14px; height:38px; border:1px solid transparent; border-radius:10px; gap:7px }
 .klide-setup .sources img { width:18px; height:18px }
-.klide-setup .sources button[aria-pressed=true] { background:var(--bg); box-shadow:0 1px 4px #12182824 }
+.klide-setup .sources button[aria-pressed=true] { background:var(--bg); border-color:var(--border) }
 .klide-setup .search { height:46px; font-size:15px; margin-top:0 }
 .klide-setup .repos { margin-top:-11px }
 .klide-setup .repos .row { min-height:55px }
@@ -111,7 +111,7 @@
 @media(max-width:820px) {
   .klide-setup .art { position:relative; top:0; width:calc(100% - 28px); height:clamp(145px,25vh,220px); margin:14px 14px 0; border-radius:17px }
   .klide-setup .art .wordmark { width:72px; height:32px; left:20px; top:16px }
-  .klide-setup .art::after { background:linear-gradient(transparent 35%,#050810ba) }
+  .klide-setup .art::after { background:linear-gradient(transparent 35%,color-mix(in srgb,var(--art-scrim) 73%,transparent)) }
   .klide-setup nav { bottom:16px; left:5%; right:5% }
   .klide-setup nav button { padding-top:9px; font-size:13px }
   .klide-setup nav button span { width:21px; height:21px; font-size:12px }

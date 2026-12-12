@@ -47,6 +47,10 @@
      4.5:1 (WCAG 1.4.3) and the raw accent only clears 4.44:1 on --bg. */
   --accent-strong: #537247;
 
+  /* Fixed contrast over illustrations in every theme. */
+  --art-scrim: #080d19;
+  --on-art: #fff;
+
   /* Controls */
   --control-primary-bg: #1c1c1c;
   --control-primary-fg: #FFFFFF;
