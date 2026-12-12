@@ -1559,6 +1559,8 @@ pub fn run() {
             skills::list_filesystem_skills,
             memory::proposals::memory_proposals_list,
             memory::proposals::memory_proposal_review,
+            memory::tidy::memory_tidy,
+            memory::tidy::memory_tidy_apply,
             memory_write,
             memory_list,
             memory_read,

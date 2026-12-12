@@ -1,4 +1,5 @@
 pub mod proposals;
+pub mod tidy;
 use crate::workspace::Workspace;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -717,10 +718,15 @@ fn split_sections(
 /// parse → re-render round trip) so hand-authored sections the parser doesn't
 /// model are never dropped from someone's durable note.
 fn demote_to_superseded(path: &Path) -> Result<(), String> {
+    demote(path, MemoryReviewState::Superseded)
+}
+
+/// [`demote_to_superseded`] for any inactive state (`stale` too).
+fn demote(path: &Path, state: MemoryReviewState) -> Result<(), String> {
     let raw =
         std::fs::read_to_string(path).map_err(|e| format!("Unable to read memory file: {e}"))?;
     let mut lines: Vec<&str> = raw.split_inclusive('\n').collect();
-    let stamped = format!("reviewState: {}\n", MemoryReviewState::Superseded.as_str());
+    let stamped = format!("reviewState: {}\n", state.as_str());
     let mut replaced = false;
     if lines.first().map(|line| line.trim_end()) == Some("---") {
         for line in lines.iter_mut().skip(1) {

@@ -4698,6 +4698,7 @@ function App() {
             onSectionChange={setLibrarySection}
             workspaceRoot={workspaceRoot}
             refreshKey={memoryRefreshKey}
+            tidyModel={{ provider: focusShownProvider, model: focusShownModel, label: modelLabel(focusShownModel) }}
             skills={{ skills, onChange: updateSkills, onReloadFilesystemSkills: reloadFilesystemSkills }}
             onOpenInEditor={(path: string, content: string) => openFile(path, content)}
             onOpenTouchedFile={async (path: string) => {
