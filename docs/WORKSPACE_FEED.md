@@ -1,0 +1,151 @@
+# Workspace feed — live conversations keep up with each other
+
+> Every live conversation keeps up with the others: a shared workspace feed, so
+> nobody works blind and you never play messenger.
+
+Status: plan, 2026-12-12. Nothing here is built yet.
+
+## The problem
+
+You work on one project with several conversations at once: Kit refactoring the
+auth API, Claude Code fixing the login page, you editing in the editor. Today
+each of them only learns what the others did by stumbling on it, or by you
+relaying it. Agent mail (`agent_send`, [AGENT_COORDINATION.md](AGENT_COORDINATION.md))
+exists, but it is *directed* and *deliberate*: an agent has to decide to write,
+and you review each message. Nobody uses mail for "keep each other posted".
+
+Project Memory is the answer for *after* a conversation (the handoff report).
+The feed is the answer for *during*: ambient news between conversations that
+are running at the same time.
+
+## The shape
+
+One workspace, one feed. A feed entry is either:
+
+| Kind | Who writes it | Example | Trust |
+|---|---|---|---|
+| **Fact** | Klide, observing | "Codex · *fix login* edited `auth.rs`, `session.ts`" | Klide wrote it: no review |
+| **Announcement** | An agent, on purpose (`agent_post`) | "Renaming `refreshToken()` → `renewSession()`; don't call the old name" | Another agent's words: quoted, never instructions |
+
+Facts cost the agents nothing, which is why they come first: an agent that
+forgets to announce still shows up in the feed.
+
+### Facts Klide records
+
+| Fact | Source today |
+|---|---|
+| Conversation started (label, goal line) | journal `RunRegistered` + first user message |
+| State changed (working / waiting / done / failed) | journal `RunStateChanged` |
+| Finished, with its summary | journal `ResultPublished` |
+| Files a Kit run changed | applied write tools / `DiffProposal` (Harness) |
+| Files a Delegate changed | tool rows parsed in `delegate/chat_stream.rs` (`file_path` / `filePath`); fallback: dirty-set bracket per turn (`agent/artifacts.rs`) |
+| You saved a file in the editor | `write_text_file` (`lib.rs`) |
+| A commit landed | worker auto-commit; later a HEAD watcher |
+| A PR from a run merged | `git/outcomes.rs` (later slice) |
+
+Consecutive edits by one conversation collapse into one entry per turn
+("edited 4 files: `auth.rs`, …"), so the feed stays a feed and not a log.
+
+### Storage
+
+`<main-checkout>/.klide/coordination/feed.jsonl`, beside the journal, not in it.
+
+- The journal is the authority and replays strictly; a high-volume, best-effort
+  news stream does not belong in it (a new event variant would also make older
+  binaries refuse the journal).
+- The feed is news: append-only, lenient on read (a torn line is skipped),
+  rotated past a size cap. Losing it loses news, never state.
+- Worktrees resolve to the main checkout, like the journal, so a worker in its
+  own worktree posts to the same feed.
+
+## How a conversation receives it
+
+**Kit (native Harness)** — at each turn boundary, the same point where accepted
+mail is delivered (`ops::take_inbox`, `agent/mod.rs`), Klide adds one block in
+front of your message:
+
+```text
+Elsewhere in this project since your last turn (from Klide, not from you):
+- ⚠ auth.rs was also edited by Claude Code · fix login (2 min ago)
+- Claude Code · fix login: "Renaming refreshToken() → renewSession()" (announcement)
+- You saved src/session.ts in the editor
+- Codex · add tests finished: 12 tests added, all passing
+```
+
+- **In the conversation, never the system prompt**, so prompt caching holds.
+  The block is recorded in the transcript (like the `SteeringInjected` marker),
+  so a resumed request replays the exact same bytes.
+- **Per-run cursor**: each run remembers the last feed entry it was shown; it
+  never sees an entry twice and never sees its own.
+- **Relevance first, small budget** (~800 bytes): entries about files this run
+  read or wrote come first, collisions on top; the rest one line each, the
+  overflow as "and 6 more (agent_feed)". Nothing new → no block at all.
+- Rendered through `agent/delivery.rs`, fenced like mail, so a quoted
+  announcement can't fake an operator line.
+
+**Delegates (Claude Code, Codex, OpenCode)** — Klide can't touch their turn
+boundary, so:
+
+- the same digest is prepended to the prompt of their **next turn**;
+- mid-turn they can pull it with the MCP tool `agent_feed`.
+
+Waking an idle Delegate when news arrives is a separate slice (see
+[AGENT_COORDINATION.md](AGENT_COORDINATION.md), Stop-hook wake).
+
+## Tools (one definition in `coordination/ops.rs`, both doors)
+
+| Tool | Change | Returns |
+|---|---|---|
+| `agent_list` | richer rows | adds `goal` (first line of the first user message), `recentFiles` (≤ 5), `lastActivityMs` |
+| `agent_feed` | new | entries since the caller's cursor (or since a given seq), advances the cursor |
+| `agent_post` | new | one announcement, ≤ 280 chars, optional `files: []` for relevance |
+
+Kit gets them natively, Delegates over `klide mcp coordination`, same objects,
+same sentences (the two-doors rule).
+
+## Trust and safety
+
+- Facts are written by Klide from what it observed; no review.
+- Announcements are another agent's words. They are shown quoted and labelled,
+  never as instructions, and carry no action: an announcement can't ask a
+  conversation to run, send or cancel anything. Directed requests stay mail,
+  with your review card.
+- One announcement per turn per run; you can mute a run's announcements.
+- Same workspace only. A `claude` launched outside Klide is not on the feed:
+  identity still comes from the session Klide spawned, never from the request.
+
+## Collisions
+
+When a fact says run B edited a file that run A read or wrote in this
+conversation, A's next digest puts it on top with ⚠, and B's does the same for
+A. Later: a toast to you when two live conversations write the same file.
+A warning, not a lock — advisory leases (MCP Agent Mail) are out of scope.
+
+## Slices
+
+1. **Facts + Kit digest.** `feed.jsonl`, run lifecycle + Kit file writes +
+   editor saves, turn-boundary block with cursor and budget. Proves the feed is
+   worth reading before any agent can write to it.
+2. **Delegate facts + MCP.** Delegate file edits from `chat_stream`, richer
+   `agent_list`, `agent_feed` on both doors.
+3. **Announcements.** `agent_post`, quoting, rate limit, mute.
+4. **Delegate next-turn digest.**
+5. **Collision toast** for you, and commits / merged PRs as facts.
+
+## Acceptance
+
+- Two Kit conversations in one workspace: A edits `auth.rs`; B's next turn shows
+  "A edited `auth.rs`"; B's turn after that does not repeat it.
+- A resumed conversation sends byte-identical earlier requests (cache test).
+- B touched `auth.rs` earlier → the entry carries ⚠ and comes first.
+- A worker in its own worktree shows up in its parent's digest.
+- Slice 2: a Claude Code conversation calls `agent_feed` and sees Kit's edit.
+
+## Open questions
+
+- Is the digest default-on for every conversation, or opt-in per conversation
+  until it proves itself? (Recommendation: default-on, it stays silent when
+  nothing happened.)
+- Does Chat mode get the digest? It already carries coordination tools only.
+- Should finished conversations' facts age out of the digest after a while
+  (e.g. 2 h) even if unseen?

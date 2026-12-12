@@ -6,6 +6,18 @@ mode, provider, context, skills, rules, diffs, and history. Avoid always-visible
 dashboards, seeded demos, and telemetry panels unless the user explicitly opens
 them.
 
+## Workspace feed — live conversations keep up with each other, 2026-12-12
+
+Every live conversation keeps up with the others: a shared workspace feed, so
+nobody works blind and you never play messenger. Plan: `docs/WORKSPACE_FEED.md`.
+
+- [ ] Slice 1 — facts (run lifecycle, Kit file writes, editor saves) in
+  `.klide/coordination/feed.jsonl` + Kit's turn-boundary digest with cursor.
+- [ ] Slice 2 — Delegate edits as facts; richer `agent_list`; `agent_feed`.
+- [ ] Slice 3 — `agent_post` announcements, quoted, never instructions.
+- [ ] Slice 4 — Delegate next-turn digest.
+- [ ] Slice 5 — collision toast; commits and merged PRs as facts.
+
 ## Dependency audit follow-up, 2026-11-18
 
 - [x] Removed the dev-only picomatch advisory exception (2026-11-24): GitHub
