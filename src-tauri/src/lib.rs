@@ -1583,6 +1583,8 @@ pub fn run() {
             git::git_commit_details,
             git::github::github_current_user,
             git::github::github_accounts,
+            git::github::github_sign_in,
+            git::github::github_repositories,
             git::github::github_set_account,
             git::github::github_commit_avatars,
             git::recaps::github_recaps,

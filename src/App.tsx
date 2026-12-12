@@ -37,6 +37,8 @@ import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { EditorArea, type EditorEmptyAction } from "./components/lazySurfaces";
 import { ImageView } from "./components/ImageView";
+import { spaceLoginsMatch } from "./activateSpace";
+import { activeSpace, rememberSpaceProject } from "./spaces";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import { KbdFor } from "./components/Kbd";
 import { TerminalPanel } from "./components/lazySurfaces";
@@ -3151,7 +3153,10 @@ function App() {
   // purpose (root → null) leaves the stored value alone — the next launch
   // still reopens the project you were last working in.
   useEffect(() => {
-    if (workspaceRoot) localStorage.setItem("klide.lastRoot", workspaceRoot);
+    if (workspaceRoot) {
+      localStorage.setItem("klide.lastRoot", workspaceRoot);
+      rememberSpaceProject(workspaceRoot);
+    }
   }, [workspaceRoot]);
 
   // Boot restore: probe the stored root first (the folder may have moved or
@@ -3162,9 +3167,16 @@ function App() {
     const last = localStorage.getItem("klide.lastRoot");
     if (!last) return;
     let cancelled = false;
-    invoke("list_dir", { workspaceRoot: last, path: last })
-      .then(() => {
-        if (!cancelled) setWorkspaceRoot((cur) => cur ?? last);
+    // A boot restore must never swap a CLI login in the background. If
+    // someone changed the selected login, let them re-enter from Welcome.
+    const space = activeSpace();
+    invoke("list_dir", { workspaceRoot:last, path:last })
+      .then(async () => {
+        if (cancelled) return;
+        if (space?.lastRoot === last) {
+          if (!await spaceLoginsMatch(space) || cancelled) return;
+        }
+        setWorkspaceRoot(cur => cur ?? last);
       })
       .catch(() => {
         /* folder gone — stay on Welcome */
@@ -3662,7 +3674,19 @@ function App() {
         <WelcomeScreen
           recentFolders={recentFolders}
           onOpenFolder={openFolderDialog}
-          onOpenRecent={setWorkspaceRoot}
+          onOpenRecent={(root, space) => {
+            setRecentFolders(space.folders);
+            localStorage.setItem("klide.recentFolders", JSON.stringify(space.folders));
+            setWorkspaceProjects(space.folders);
+            setAiPanelCwd(primaryPanelId, undefined);
+            if (space.provider) {
+              if (space.model) rememberModelForProvider(space.provider, space.model);
+              setAiPanelProvider(primaryPanelId, space.provider);
+              updateAiPanelModel(primaryPanelId, space.model || switchModelForProvider(space.provider));
+            }
+            if (space.provider || space.author !== undefined) enterFocusHome();
+            setWorkspaceRoot(root);
+          }}
           onOpenSettings={() => openOverlay("settings")}
         />
         {/* The one toast host — and the app-wide watchers it owns — lives on

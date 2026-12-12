@@ -308,7 +308,9 @@ fn account_token(login: &str) -> Option<String> {
     }
     // No apply_account_env here — this is the call that resolves it.
     let token = Command::new(gh_bin())
-        .args(["auth", "token", "--user", login])
+        .args(["auth", "token", "--hostname", "github.com", "--user", login])
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_TOKEN")
         .output()
         .ok()
         .filter(|out| out.status.success())
@@ -355,6 +357,95 @@ pub(crate) struct GitHubAccounts {
     pinned: Option<String>,
 }
 
+/// Use the same cancellable device-code session as machine setup, running
+/// the local GitHub CLI in the user's home, never in the current repository.
+#[tauri::command]
+pub(crate) async fn github_sign_in(app: tauri::AppHandle, terminal_id: String) -> Result<(), String> {
+    blocking(move || {
+        use tauri::Manager;
+        let gh = crate::cli::resolve_command("gh")
+            .map_err(|_| "Install GitHub CLI (brew install gh), then try again.".to_string())?;
+        // gh writes its protocol choice for every login on the host. Preserve
+        // existing SSH users and never offer to upload their local keys.
+        let ssh = Command::new(&gh)
+            .args(["config", "get", "git_protocol", "--host", "github.com"])
+            .output()
+            .is_ok_and(|out| out.status.success() && out.stdout.trim_ascii() == b"ssh");
+        let mut command = portable_pty::CommandBuilder::new(gh);
+        command.args(["auth", "login", "--hostname", "github.com", "--web", "--skip-ssh-key",
+                      "--git-protocol", if ssh { "ssh" } else { "https" }]);
+        command.cwd(crate::cli::home_dir_path().ok_or("Home folder unavailable")?);
+        command.env_remove("GH_TOKEN");
+        command.env_remove("GITHUB_TOKEN");
+        command.env("TERM", "xterm-256color");
+        command.env("GH_BROWSER", "true"); // the setup panel opens the device page
+        let state = app.state::<crate::pty::PtyState>();
+        crate::pty::spawn_machine_setup(app.clone(), &state, terminal_id, command, 24, 80)
+    }).await
+}
+
+fn setup_token(login: &str) -> Result<String, String> {
+    if !is_plausible_login(login) {
+        return Err("Choose a GitHub account.".into());
+    }
+    if let Ok(mut cache) = token_cache().lock() {
+        cache.remove(login);
+    }
+    account_token(login).ok_or_else(|| format!("Sign in to GitHub as @{login} and try again."))
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+pub(crate) struct Repository {
+    full_name: String,
+    private: bool,
+}
+
+#[tauri::command]
+pub(crate) async fn github_repositories(login: String, page: u32) -> Result<Vec<Repository>, String> {
+    blocking(move || {
+        let endpoint = format!("user/repos?sort=pushed&per_page=100&page={}", page.max(1));
+        let out = Command::new(gh_bin())
+            .args(["api", "--hostname", "github.com", &endpoint])
+            .env("GH_TOKEN", setup_token(&login)?)
+            .current_dir(crate::cli::home_dir_path().ok_or("Home folder unavailable")?)
+            .output().map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(format!("Could not list repositories for @{login}. Check your connection and GitHub access."));
+        }
+        serde_json::from_slice(&out.stdout).map_err(|_| "Could not read the GitHub repository list.".into())
+    }).await
+}
+
+fn github_clone_url(url: &str) -> bool {
+    let Some(path) = url.strip_prefix("https://github.com/") else { return false };
+    let Some((owner, repo)) = path.split_once('/') else { return false };
+    [owner, repo].iter().all(|part| {
+        !matches!(*part, "" | "." | "..")
+            && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    })
+}
+
+// Only the GitHub picker (or a canonical github.com URL) may request this.
+// Do not change global Git helpers or pin an account while browsing.
+pub(super) fn configure_clone(command: &mut Command, login: &str, url: &str) -> Result<(), String> {
+    if !github_clone_url(url) {
+        return Err("Choose a github.com repository or clone with your own Git credentials.".into());
+    }
+    let helper = format!("credential.https://github.com.helper=!{} auth git-credential", crate::delegate::shell_quote(&gh_bin()));
+    command.args(["-c", "credential.helper=", "-c", &helper])
+        .env("GH_TOKEN", setup_token(login)?);
+    Ok(())
+}
+
+#[test]
+fn setup_only_uses_github_credentials_on_github_clone_urls() {
+    assert!(github_clone_url("https://github.com/my-org/my.repo.git"));
+    for url in ["https://github.com@other.org/a/b", "https://github.com.fake/a/b",
+                "https://other.org/a/b", "https://github.com/a/../b", "git@github.com:a/b"] {
+        assert!(!github_clone_url(url), "{url}");
+    }
+}
+
 /// The accounts Klide can act as, plus which one it's currently using.
 #[tauri::command]
 pub(crate) async fn github_accounts() -> Result<GitHubAccounts, String> {
@@ -395,7 +486,8 @@ pub(crate) async fn github_set_account(login: Option<String>) -> Result<GitHubUs
                     return Err(format!("'{login}' is not a valid GitHub login"));
                 }
                 let hosts = gh_hosts_yml().unwrap_or_default();
-                if !parse_github_logins(&hosts).iter().any(|l| l == login) {
+                if parse_configured_github_login(&hosts).as_deref() != Some(login)
+                    && !parse_github_logins(&hosts).iter().any(|l| l == login) {
                     return Err(format!(
                         "gh is not signed in as '{login}' — run `gh auth login` for that account first"
                     ));
@@ -680,6 +772,7 @@ pub(crate) async fn create_pr(
     workspace_root: String,
     title: String,
     body: Option<String>,
+    author: Option<super::CommitAuthor>,
 ) -> Result<String, String> {
     blocking(move || {
         // Create a branch from the current changes. Cap the name at 50 chars —
@@ -722,7 +815,7 @@ pub(crate) async fn create_pr(
 
         // Commit the staged changes before pushing; otherwise the PR branch has no
         // new commits for GitHub to compare against the base branch.
-        run_git(&workspace_root, &["commit", "-m", title.trim()])?;
+        super::commit_as(&workspace_root, title.trim(), author)?;
 
         // The pinned account signs the push too (gh's credential helper prefers
         // GH_TOKEN), so the branch lands under the same identity that opens the
