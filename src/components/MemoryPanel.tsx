@@ -21,6 +21,13 @@ import {
   type TidySuggestion,
 } from "../memory";
 import { SparkleIcon } from "../icons";
+import { ScheduleSelect } from "./ScheduleSelect";
+import { useAgentOptions } from "./agentOptions";
+import { ModelPicker, modelLabel } from "./ai/ModelPicker";
+import { switchModelForProvider } from "./ai/rememberedModel";
+import { listProviderModels } from "../ipc/aiProviders";
+import { isAutoProvider } from "../agent/providers";
+import type { ProviderId } from "../agent/types";
 import {
   subscribeMemoryDrafts,
   getMemoryDrafts,
@@ -167,6 +174,14 @@ export function MemoryPanel({
   const [tidyError, setTidyError] = useState<string | null>(null);
   const [selectedTidyKey, setSelectedTidyKey] = useState<string | null>(null);
   const [applyingTidy, setApplyingTidy] = useState(false);
+  const [tidyOpened, setTidyOpened] = useState(false);
+  // Tidy's own model: remembered across sessions, seeded from the app's current one.
+  const [tidyChoice, setTidyChoice] = useState<TidyChoice | null>(() => readTidyChoice() ?? tidyModel);
+  useEffect(() => { if (!tidyChoice && tidyModel) setTidyChoice(tidyModel); }, [tidyChoice, tidyModel]);
+  function chooseTidy(next: TidyChoice) {
+    setTidyChoice(next);
+    try { localStorage.setItem(TIDY_CHOICE_KEY, JSON.stringify(next)); } catch { /* private mode: keep it for this session */ }
+  }
 
   // A lesson proposed while the Library is open lands on its page.
   useEffect(() => {
@@ -284,12 +299,12 @@ export function MemoryPanel({
   }
 
   async function runTidy() {
-    if (!workspaceRoot || !tidyModel || tidyRunning || applyingTidy) return;
+    if (!workspaceRoot || !tidyChoice || tidyRunning || applyingTidy) return;
     setView("tidy");
     setTidyRunning(true);
     setTidyError(null);
     try {
-      const found = await tidyMemory(workspaceRoot, tidyModel.provider, tidyModel.model);
+      const found = await tidyMemory(workspaceRoot, tidyChoice.provider, tidyChoice.model);
       const stamp = Date.now();
       const items = found.map((suggestion, i) => ({ key: `tidy-${stamp}-${i}`, suggestion }));
       setTidyItems(items);
@@ -405,10 +420,11 @@ export function MemoryPanel({
   const navItems: NavItem<View>[] = [
     { id: "saved", label: "Saved", icon: <NavSavedIcon />, count: entries.length },
     { id: "review", label: "To review", icon: <NavReviewIcon />, count: drafts.length },
-    ...(tidyRan || tidyRunning ? [{ id: "tidy" as View, label: "Suggestions", icon: <SparkleIcon size={15} />, count: tidyRunning ? null : tidyItems.length }] : []),
+    ...(tidyOpened || tidyRan || tidyRunning ? [{ id: "tidy" as View, label: "Suggestions", icon: <SparkleIcon size={15} />, count: tidyRunning ? null : tidyItems.length }] : []),
   ];
-  const tidyAction = workspaceRoot && tidyModel
-    ? { label: tidyRunning ? "Tidying…" : "Tidy up", icon: <SparkleIcon size={15} />, onClick: () => void runTidy() }
+  // The rail action opens the setup (model + Start); the run starts from there.
+  const tidyAction = workspaceRoot
+    ? { label: tidyRunning ? "Tidying…" : "Tidy up", icon: <SparkleIcon size={15} />, onClick: () => { setTidyOpened(true); setView("tidy"); setSelectedTidyKey(null); } }
     : undefined;
   const titleOf = (id: string) => entries.find((e) => e.id === id)?.title ?? id;
 
@@ -449,9 +465,11 @@ export function MemoryPanel({
                 <ListNote>Open a folder to start a project memory.</ListNote>
               ) : view === "tidy" ? (
                 tidyRunning ? (
-                  <ListNote>{`Reading your notes with ${tidyModel?.label ?? "the model"}…`}</ListNote>
+                  <ListNote>{`Reading your notes with ${tidyChoice ? modelLabel(tidyChoice.model) : "the model"}…`}</ListNote>
                 ) : tidyError ? (
                   <ListNote tone="error">{tidyError}</ListNote>
+                ) : !tidyRan ? (
+                  <ListNote>Choose a model, then start.</ListNote>
                 ) : tidyItems.length === 0 ? (
                   <ListNote>Nothing left to tidy.</ListNote>
                 ) : (
@@ -579,6 +597,8 @@ export function MemoryPanel({
                 onOpenTouchedFile={onOpenTouchedFile}
                 onSearchRun={(runId) => searchFacet(`run:${runId}`)}
               />
+            ) : view === "tidy" && workspaceRoot ? (
+              <TidySetup choice={tidyChoice} onChoose={chooseTidy} running={tidyRunning} disabled={applyingTidy} ran={tidyRan} onStart={() => void runTidy()} />
             ) : (
               <EmptyDetail view={view} />
             )}
@@ -915,6 +935,60 @@ function TidyReview({
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+type TidyChoice = { provider: string; model: string };
+const TIDY_CHOICE_KEY = "klide.memory.tidyModel";
+function readTidyChoice(): TidyChoice | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TIDY_CHOICE_KEY) ?? "null");
+    return raw && typeof raw.provider === "string" && typeof raw.model === "string" ? raw : null;
+  } catch { return null; }
+}
+
+/** Tidy's setup: which model reads the notes, and the button that starts it.
+ *  Auto is left out: Tidy is one plain call, not a routed run. */
+function TidySetup({ choice, onChoose, running, disabled, ran, onStart }: {
+  choice: TidyChoice | null; onChoose: (next: TidyChoice) => void;
+  running: boolean; disabled: boolean; ran: boolean; onStart: () => void;
+}) {
+  const provider = (choice?.provider ?? "") as ProviderId;
+  const options = useAgentOptions(provider).filter((o) => !isAutoProvider(o.value as ProviderId));
+  const [models, setModels] = useState<string[]>([]);
+  useEffect(() => {
+    let disposed = false;
+    setModels([]);
+    if (provider && !isAutoProvider(provider)) void listProviderModels(provider).then((m) => { if (!disposed) setModels(m); }).catch(() => {});
+    return () => { disposed = true; };
+  }, [provider]);
+  const ready = !!choice && !isAutoProvider(provider) && choice.model.trim().length > 0;
+  return (
+    <div style={{ padding: "32px 36px", maxWidth: 560 }}>
+      <h2 style={{ margin: 0, fontSize: 19, fontWeight: 600, color: "var(--fg-strong)", letterSpacing: "-0.014em" }}>Tidy up</h2>
+      <p style={{ margin: "10px 0 0", fontSize: 12.5, color: "var(--fg-subtle)", lineHeight: 1.55 }}>
+        Suggests merging notes that say the same thing and retiring ones that are out of date. Nothing changes until you apply a suggestion.
+      </p>
+      <div style={{ marginTop: 24 }}>
+        <label style={labelStyle}>Model</label>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <div style={{ flex: "0 0 200px", minWidth: 0 }}>
+            <ScheduleSelect label="Provider" value={provider} options={options} searchable compact disabled={running || disabled} portalContainer={null}
+              onChange={(next) => onChoose({ provider: next, model: switchModelForProvider(next as ProviderId) })} />
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <ModelPicker provider={provider} model={choice?.model ?? ""} availableModels={models} direction="down" fluid disabled={running || disabled || !provider}
+              onChange={(model) => onChoose({ provider, model })} />
+          </div>
+        </div>
+        <p style={{ margin: "8px 0 0", fontSize: 11.5, color: "var(--fg-dim)", lineHeight: 1.5 }}>
+          Your notes are sent to this model. Pick a local one to keep them on this Mac.
+        </p>
+      </div>
+      <button onClick={onStart} disabled={!ready || running || disabled} className={ready ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"} style={{ marginTop: 22, minHeight: 30, padding: "0 14px" }}>
+        {running ? "Tidying…" : ran ? "Run again" : "Start"}
+      </button>
     </div>
   );
 }
