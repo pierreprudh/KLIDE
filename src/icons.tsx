@@ -20,7 +20,7 @@
 // to walk on every cold dev start. The per-icon path skips that and tree-shakes
 // the same way in a production build.
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { Icon as PhosphorGlyph } from "@phosphor-icons/react";
 
 import { ArrowCounterClockwise } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
@@ -120,6 +120,50 @@ export function Icon({
   ...rest
 }: GlyphProps & { as: PhosphorGlyph }) {
   return <Glyph size={size} weight={ICON_WEIGHT} aria-hidden="true" {...rest} />;
+}
+
+/* ------------------------------------------------------ first project task */
+
+// Each drawing has one accent detail against the same fine outline.
+function ProjectGlyph({ size = 32, children, ...props }: GlyphProps & { children: ReactNode }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true"
+      stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      {children}
+    </svg>
+  );
+}
+
+export function RepositoryGuideIcon(props: GlyphProps) {
+  return (
+    <ProjectGlyph {...props}>
+      <path d="M16 8Q10 4 3 6v18q7-2 13 2Z" fill="var(--accent-soft)" stroke="none" />
+      <path d="M16 8Q11 4.7 4.4 5.7A1.7 1.7 0 0 0 3 7.4v15.3A1.3 1.3 0 0 0 4.5 24Q11 23 16 26q5-3 11.5-2a1.3 1.3 0 0 0 1.5-1.3V7.4a1.7 1.7 0 0 0-1.4-1.7Q21 4.7 16 8v18" />
+      <path d="M21 6.6v8l2.2-1.8 2.2 1.8V6" fill="var(--accent)" stroke="var(--accent)" strokeWidth={1.2} />
+    </ProjectGlyph>
+  );
+}
+
+export function RunProjectIcon(props: GlyphProps) {
+  return (
+    <ProjectGlyph {...props}>
+      <rect x="3" y="5" width="26" height="22" rx="5" />
+      <path d="M3.8 10A4.2 4.2 0 0 1 8 5.8h16a4.2 4.2 0 0 1 4.2 4.2v1H3.8Z" fill="var(--accent-soft)" stroke="none" />
+      <path d="M3 11h26" />
+      <path d="m9 15.5 3.5 3.5L9 22.5M16 22.5h6" stroke="var(--accent)" strokeWidth={1.8} />
+    </ProjectGlyph>
+  );
+}
+
+export function FirstTaskIcon(props: GlyphProps) {
+  return (
+    <ProjectGlyph {...props}>
+      <path d="M14 28H9a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4h11a4 4 0 0 1 4 4v3" />
+      <path d="M10 10h9m-9 5h5" />
+      <path d="m18.7 22.1 8-8a1.8 1.8 0 0 1 2.5 0l.7.7a1.8 1.8 0 0 1 0 2.5l-8 8a3 3 0 0 1-1.4.8l-3.6 1 1-3.6a3 3 0 0 1 .8-1.4ZM25 16l3 3"
+        fill="var(--accent-soft)" stroke="var(--accent)" />
+    </ProjectGlyph>
+  );
 }
 
 /* ---------------------------------------------------------------- machines */
