@@ -26,6 +26,12 @@ describe("tab order", () => {
     expect(reorderOpen(["x", "a", "y", "b"], ["b", "a"])).toEqual(["x", "y", "b", "a"]);
   });
 
+  it("keeps a needs-you tab the drag passed out of the open list", () => {
+    expect(reorderOpen(["a", "b"], ["b", "ask", "a"], "a")).toEqual(["b", "a"]);
+    // Dragging the needs-you tab itself keeps it, where it was dropped.
+    expect(reorderOpen(["a", "b"], ["ask", "a", "b"], "ask")).toEqual(["ask", "a", "b"]);
+  });
+
   it("moves a tab to the slot it was dropped on", () => {
     expect(moveTo(["a", "b", "c", "d"], "a", 3)).toEqual(["b", "c", "a", "d"]);
     expect(moveTo(["a", "b", "c", "d"], "d", 0)).toEqual(["d", "a", "b", "c"]);

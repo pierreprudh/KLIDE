@@ -228,6 +228,9 @@ const OPEN_KEY = "klide.workspaceStrip.open";
 
 function loadOpen(): readonly string[] {
   try {
+    // The hidden/order pair this list replaced.
+    localStorage.removeItem("klide.workspaceStrip.hidden");
+    localStorage.removeItem("klide.workspaceStrip.order");
     const raw = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "[]");
     return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
   } catch {
@@ -260,10 +263,13 @@ export function groupConversations(
 }
 
 /** The open list with `ids` (one group's tabs, in their new order) moved to
- *  its end — the other groups' relative order is untouched. */
-export function reorderOpen(open: readonly string[], ids: readonly string[]): string[] {
-  const moved = new Set(ids);
-  return [...open.filter((id) => !moved.has(id)), ...ids];
+ *  its end — the other groups' relative order is untouched. Only the tab that
+ *  was `dragged` may join: a "needs you" or closing tab the drag merely passed
+ *  stays out, or it would outlive its reason to show. */
+export function reorderOpen(open: readonly string[], ids: readonly string[], dragged?: string): string[] {
+  const kept = ids.filter((id) => open.includes(id) || id === dragged);
+  const moved = new Set(kept);
+  return [...open.filter((id) => !moved.has(id)), ...kept];
 }
 
 /** `ids` with `moved` taken out and put back in front of slot `index`
@@ -528,7 +534,7 @@ export function WorkspaceStrip({
                         e.stopPropagation();
                         const ids = moveTo(visible.map((x) => x.id), drag.id, at.index);
                         if (ids.join() === visible.map((x) => x.id).join()) return;
-                        const next = reorderOpen(open, ids);
+                        const next = reorderOpen(open, ids, drag.id);
                         saveOpen(next);
                         // The tabs carry view-transition names: they glide to
                         // their new places.
