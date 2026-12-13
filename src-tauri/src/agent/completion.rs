@@ -453,7 +453,7 @@ pub(super) fn propose(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
                 Check::Command { command } => {
                     if let Some(error) = sh_syntax_error(command)? {
                         return Err(format!(
-                            "Criterion {} does not parse under POSIX sh, which runs every command check: {error}\nRewrite it without bash-only syntax (no <(...), [[ ]], arrays or brace expansion), e.g. pipe into `diff - file` or compare with `test \"$(...)\" = ...`.",
+                            "Criterion {} does not parse under POSIX sh, which runs every command check: {error}\nRewrite it without bash-only syntax such as <(...), e.g. pipe into `diff - file` or compare with `test \"$(...)\" = ...`.",
                             criterion.id
                         ));
                     }
