@@ -603,6 +603,10 @@ pub(super) struct Emitter<'a> {
     // repeats, no lost text if it does not.
     emitted_parts: HashMap<String, usize>,
     usage_steps: HashMap<String, (u64, Option<f64>)>,
+    // The newest step's prompt and the window the CLI reported, so a window
+    // that arrives after the steps can be sent with the usage it measures.
+    last_prompt: Option<u64>,
+    window: Option<u64>,
     // A new assistant message began after this one's prose, with no tool
     // call between them to split the rows: the next delta opens a paragraph.
     paragraph_due: bool,
@@ -631,6 +635,8 @@ impl<'a> Emitter<'a> {
             saw_delta: false,
             emitted_parts: HashMap::new(),
             usage_steps: HashMap::new(),
+            last_prompt: None,
+            window: None,
             paragraph_due: false,
             prose_last: false,
             subagents: HashMap::new(),
@@ -670,22 +676,36 @@ impl<'a> Emitter<'a> {
         });
     }
 
+    fn send_usage(&self, prompt: u64) {
+        let completion = self.usage_steps.values().fold(0u64, |total, (tokens, _)| total.saturating_add(*tokens));
+        let costs: Vec<f64> = self.usage_steps.values().filter_map(|(_, cost)| *cost).collect();
+        let _ = self.on_chunk.send(StreamChunk {
+            usage: Some(crate::providers::AiUsage {
+                prompt_tokens: Some(prompt), completion_tokens: Some(completion),
+                cost_usd: (!costs.is_empty()).then(|| costs.iter().sum()),
+                context_window: self.window, ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+
     pub(super) fn handle(&mut self, item: super::chat_stream::StreamItem) {
         use super::chat_stream::StreamItem;
         match item {
             StreamItem::Usage { id, prompt, completion, cost, context_window } => {
                 self.emitted.store(true, Ordering::Relaxed);
                 self.usage_steps.insert(id, (completion, cost));
-                let completion = self.usage_steps.values().fold(0u64, |total, (tokens, _)| total.saturating_add(*tokens));
-                let costs: Vec<f64> = self.usage_steps.values().filter_map(|(_, cost)| *cost).collect();
-                let _ = self.on_chunk.send(StreamChunk {
-                    usage: Some(crate::providers::AiUsage {
-                        prompt_tokens: Some(prompt), completion_tokens: Some(completion),
-                        cost_usd: (!costs.is_empty()).then(|| costs.iter().sum()),
-                        context_window, ..Default::default()
-                    }),
-                    ..Default::default()
-                });
+                self.last_prompt = Some(prompt);
+                if context_window.is_some() {
+                    self.window = context_window;
+                }
+                self.send_usage(prompt);
+            }
+            StreamItem::ContextWindow(window) => {
+                self.window = Some(window);
+                if let Some(prompt) = self.last_prompt {
+                    self.send_usage(prompt);
+                }
             }
             StreamItem::Error(message) => {
                 // A provider rejection is not a missing session: do not resend
