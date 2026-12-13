@@ -346,9 +346,9 @@ pub async fn run_subscription_chat(
         // also reach the next ACP session rather than resume stale history.
         if let Some(key) = key.as_deref() { forget_session(key); }
     }
-    let images = if adapter.id() == "opencode" {
-        Some(super::opencode_images::Images::stage(&messages, resume.is_some()).await?)
-    } else { None };
+    let images = super::images::Images::stage(&messages, resume.is_some()).await?;
+    // A `/` command goes out as typed; a note would become its arguments.
+    let prompt = if cli_command.is_some() { prompt } else { images.with_prompt_note(adapter, prompt) };
     let content = if uses_acp {
         let emitted = AtomicBool::new(false);
         // No cold retry after an ACP prompt: tools may already have changed
@@ -363,7 +363,7 @@ pub async fn run_subscription_chat(
     } else { match adapter.chat_stream_invocation(&cwd, &spec) {
         Some(command) => {
             let mut command = configure(command?)?;
-            if let Some(images) = &images { images.attach(&mut command); }
+            images.attach(adapter, &mut command);
             let emitted = AtomicBool::new(false);
             match run_stream_turn(
                 adapter,
@@ -393,13 +393,13 @@ pub async fn run_subscription_chat(
                         .chat_stream_invocation(&cwd, &cold)
                         .ok_or_else(|| format!("{label} has no structured mode"))??;
                     let mut command = configure(command)?;
-                    let cold_images = if adapter.id() == "opencode" { Some(super::opencode_images::Images::stage(&messages, false).await?) } else { None };
-                    if let Some(images) = &cold_images { images.attach(&mut command); }
+                    let cold_images = super::images::Images::stage(&messages, false).await?;
+                    cold_images.attach(adapter, &mut command);
                     run_stream_turn(
                         adapter,
                         &cold,
                         with_command_instructions(command, adapter, cli_command.as_deref(), &messages),
-                        command_message.clone().unwrap_or_else(|| prompt_from_messages(&messages)),
+                        command_message.clone().unwrap_or_else(|| cold_images.with_prompt_note(adapter, prompt_from_messages(&messages))),
                         label,
                         &cwd,
                         key.as_deref(),

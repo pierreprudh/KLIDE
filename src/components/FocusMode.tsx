@@ -1345,8 +1345,9 @@ export function FocusComposer({
     if (autoFocus) taRef.current?.focus();
   }, [autoFocus]);
 
-  // OpenCode accepts native file attachments in Focus, as in the AI panel.
-  const canAttachFiles = !isDelegateProvider(provider) || provider === "opencode";
+  // Focus runs every agent headless, and a headless Delegate takes photos and
+  // documents like any model (`delegate/images.rs`).
+  const canAttachFiles = true;
 
   // A wired skill typed into the composer reads as itself. The draft still
   // holds `/visualise ` — that is what the model is sent — and the textarea

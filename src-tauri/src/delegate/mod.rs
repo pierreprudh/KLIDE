@@ -31,7 +31,7 @@ mod hosted_sessions;
 pub(crate) mod run_sessions;
 mod omp;
 mod opencode;
-mod opencode_images;
+mod images;
 mod runs;
 pub mod status;
 mod vibe;
@@ -405,6 +405,20 @@ pub trait Delegate: Sync {
     /// turn. An adapter that cannot resume ignores it and keeps working; the
     /// caller re-sends the full history whenever no adapter took the id.
     fn chat_stream_args(&self, _cwd: &str, _spec: &ChatSpec) -> Option<Vec<String>> {
+        None
+    }
+
+    /// The flag that attaches one photo file to a headless turn, repeated per
+    /// photo (`images.rs`). `None` — the default — means this CLI has none, and
+    /// the photo paths go in the prompt for its own file reader to open.
+    fn image_flag(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// For a CLI without [`Delegate::image_flag`] whose file reader is fenced
+    /// to its workspace: the flag that grants it one more folder, so it can
+    /// open the photos staged outside the workspace.
+    fn image_dir_flag(&self) -> Option<&'static str> {
         None
     }
 

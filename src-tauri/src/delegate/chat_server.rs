@@ -551,9 +551,9 @@ mod tests {
             if turn == 2 { command.args(["--command","review"]); }
             let image_messages = serde_json::json!([{"role":"user","images":["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=="]}]);
             let images = if turn < 2 {
-                Some(super::super::opencode_images::Images::stage(image_messages.as_array().unwrap(), turn > 0).await.unwrap())
+                Some(super::super::images::Images::stage(image_messages.as_array().unwrap(), turn > 0).await.unwrap())
             } else { None };
-            if let Some(images) = &images { images.attach(&mut command); }
+            if let Some(images) = &images { images.attach(adapter, &mut command); }
 
             let chunks: Arc<Mutex<Vec<String>>> = Arc::default();
             let sink = chunks.clone();

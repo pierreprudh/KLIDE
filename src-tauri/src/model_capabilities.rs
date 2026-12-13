@@ -761,8 +761,9 @@ async fn resolve_uncached(
     // and effort set in its manifest; Vibe publishes a per-model window
     // (`max_context_length`) in its catalogue cache; Claude Code accepts a
     // CLI-wide effort vocabulary; OpenCode V2 publishes reasoning variants per
-    // model. Every Delegate uses tools; OpenCode
-    // also accepts images through its native file flag.
+    // model. Every Delegate uses tools and takes photos (`delegate/images.rs`):
+    // OpenCode answers per model; any other CLI picks its own model and opens
+    // the photo with its own flag or file reader, so the composer offers it.
     if providers::is_subscription_provider(provider) {
         let entry = providers::lookup(provider);
         let opencode = if provider == "opencode" {
@@ -803,7 +804,7 @@ async fn resolve_uncached(
                 context_window,
                 supports_tools: true,
                 supports_chat: true,
-                supports_vision: provider == "opencode" && opencode.as_ref().and_then(|facts| facts.supports_vision).unwrap_or(names.vision),
+                supports_vision: provider != "opencode" || opencode.as_ref().and_then(|facts| facts.supports_vision).unwrap_or(names.vision),
                 reasoning_levels,
                 default_reasoning_level,
                 price_class,
@@ -1408,7 +1409,8 @@ mod tests {
             let caps = capabilities("claude-code", model, true).await.unwrap();
             assert_eq!(caps.context_window, Some(200_000), "{model}");
             assert!(caps.supports_tools);
-            assert!(!caps.supports_vision);
+            // Photos ride as files its Read tool opens (`delegate/images.rs`).
+            assert!(caps.supports_vision);
             assert_eq!(caps.reasoning_levels, vec!["low", "medium", "high", "xhigh", "max"]);
             assert_eq!(caps.price_class, PriceClass::Subscription);
         }

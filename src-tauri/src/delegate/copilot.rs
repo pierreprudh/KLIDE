@@ -57,6 +57,10 @@ fn tool_result_text(data: &Value) -> String {
 }
 
 impl Delegate for Copilot {
+    /// `copilot -p --attachment <path>` (non-interactive only).
+    fn image_flag(&self) -> Option<&'static str> {
+        Some("--attachment")
+    }
     fn id(&self) -> &'static str {
         "copilot"
     }
