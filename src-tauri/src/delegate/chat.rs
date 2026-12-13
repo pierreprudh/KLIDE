@@ -888,7 +888,13 @@ fn prompt_from_messages(messages: &[serde_json::Value]) -> String {
          Follow the active Klide mode described in the system message. In Work mode,\n\
          you may edit files directly in the current workspace; Klide will surface the\n\
          resulting file and git diffs after you finish. In Chat or Plan mode, do not\n\
-         edit files unless the mode instructions explicitly allow it.\n\n",
+         edit files unless the mode instructions explicitly allow it.\n\
+         Your working folder is the current directory, and it may be a worktree of\n\
+         the repository. Read and edit files only through paths inside it, relative\n\
+         paths preferred. An absolute path in the conversation that points into\n\
+         another checkout of the same repository means the same file here: rewrite\n\
+         it to its place under the current directory. Touching anything outside it\n\
+         stops the run for the user's approval.\n\n",
     );
 
     for message in messages {
@@ -1156,6 +1162,15 @@ mod tests {
 
     fn msg(role: &str, text: &str) -> serde_json::Value {
         serde_json::json!({ "role": role, "content": text })
+    }
+
+    // Dogfood: a worktree Run edited the main checkout's absolute path from
+    // pasted git status, and every edit stopped for approval.
+    #[test]
+    fn a_cold_turn_keeps_the_cli_inside_its_working_folder() {
+        let prompt = prompt_from_messages(&[msg("user", "fix it")]);
+        assert!(prompt.starts_with(KLIDE_PREAMBLE));
+        assert!(prompt.contains("rewrite\nit to its place under the current directory"), "{prompt}");
     }
 
     #[test]
