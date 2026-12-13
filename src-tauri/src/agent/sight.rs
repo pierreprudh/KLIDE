@@ -546,7 +546,7 @@ mod tests {
             eval_duration_ms: None,
             prompt_eval_duration_ms: None,
             cost_usd: Some(cost),
-            context_window: None,cache_read_tokens: None, cache_write_tokens: None,
+            context_window: None, context_tokens: None, cache_read_tokens: None, cache_write_tokens: None,
         }
     }
 

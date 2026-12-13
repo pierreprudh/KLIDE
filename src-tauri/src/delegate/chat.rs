@@ -607,6 +607,11 @@ pub(super) struct Emitter<'a> {
     // that arrives after the steps can be sent with the usage it measures.
     last_prompt: Option<u64>,
     window: Option<u64>,
+    // The newest step's id, and each step's cached share of its prompt
+    // (read, write): the gauge counts only the newest step's output, and a
+    // priced run bills that prompt's cached part at cache rates.
+    last_step: Option<String>,
+    cache_split: HashMap<String, (u64, u64)>,
     // A new assistant message began after this one's prose, with no tool
     // call between them to split the rows: the next delta opens a paragraph.
     paragraph_due: bool,
@@ -637,6 +642,8 @@ impl<'a> Emitter<'a> {
             usage_steps: HashMap::new(),
             last_prompt: None,
             window: None,
+            last_step: None,
+            cache_split: HashMap::new(),
             paragraph_due: false,
             prose_last: false,
             subagents: HashMap::new(),
@@ -679,11 +686,22 @@ impl<'a> Emitter<'a> {
     fn send_usage(&self, prompt: u64) {
         let completion = self.usage_steps.values().fold(0u64, |total, (tokens, _)| total.saturating_add(*tokens));
         let costs: Vec<f64> = self.usage_steps.values().filter_map(|(_, cost)| *cost).collect();
+        let last = self.last_step.as_deref();
+        // What the window holds once the turn settles: the newest call's whole
+        // prompt plus that call's own output. Earlier steps' output is already
+        // inside that prompt, so adding the turn's summed completion would
+        // count it twice.
+        let last_completion = last.and_then(|id| self.usage_steps.get(id)).map(|(tokens, _)| *tokens).unwrap_or(0);
+        let split = last.and_then(|id| self.cache_split.get(id)).copied();
         let _ = self.on_chunk.send(StreamChunk {
             usage: Some(crate::providers::AiUsage {
                 prompt_tokens: Some(prompt), completion_tokens: Some(completion),
                 cost_usd: (!costs.is_empty()).then(|| costs.iter().sum()),
-                context_window: self.window, ..Default::default()
+                context_window: self.window,
+                context_tokens: Some(prompt.saturating_add(last_completion)),
+                cache_read_tokens: split.map(|(read, _)| read),
+                cache_write_tokens: split.map(|(_, write)| write),
+                ..Default::default()
             }),
             ..Default::default()
         });
@@ -694,12 +712,17 @@ impl<'a> Emitter<'a> {
         match item {
             StreamItem::Usage { id, prompt, completion, cost, context_window } => {
                 self.emitted.store(true, Ordering::Relaxed);
-                self.usage_steps.insert(id, (completion, cost));
+                self.usage_steps.insert(id.clone(), (completion, cost));
+                self.last_step = Some(id);
                 self.last_prompt = Some(prompt);
                 if context_window.is_some() {
                     self.window = context_window;
                 }
                 self.send_usage(prompt);
+            }
+            // Arrives just before the `Usage` with the same id, which sends it.
+            StreamItem::CacheSplit { id, read, write } => {
+                self.cache_split.insert(id, (read, write));
             }
             StreamItem::ContextWindow(window) => {
                 self.window = Some(window);

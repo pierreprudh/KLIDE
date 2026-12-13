@@ -96,6 +96,11 @@ export type AgentUsage = {
    *  gauge's denominator when present. Absent for hosted providers, whose
    *  window is a fixed property of the model. */
   contextWindow?: number;
+  /** What the window holds once the turn settles, when the provider can say
+   *  it exactly: the last call's prompt plus its own output. The gauge's
+   *  numerator when present; `promptTokens + completionTokens` otherwise
+   *  (which counts a multi-call turn's earlier output twice). */
+  contextTokens?: number;
   /** Prompt tokens served from the provider's prompt cache — a part of
    *  `promptTokens`, not added to it. */
   cacheReadTokens?: number;

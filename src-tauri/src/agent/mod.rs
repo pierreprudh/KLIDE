@@ -1578,6 +1578,7 @@ pub(super) fn agent_usage_from(usage: Option<AiUsage>, provider: &str, model: &s
         prompt_eval_duration_ms: u.prompt_eval_duration_ms,
         cost_usd,
         context_window: u.context_window,
+        context_tokens: u.context_tokens,
         cache_read_tokens: u.cache_read_tokens,
         cache_write_tokens: u.cache_write_tokens,
     })

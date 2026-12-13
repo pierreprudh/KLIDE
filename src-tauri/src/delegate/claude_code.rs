@@ -799,16 +799,20 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
 /// that is what sits in the window; leaving out the cached prefix is what made
 /// a 75k conversation read as 9k. Lines of one message share its id, so the
 /// emitter keeps the last one.
-fn step_usage(value: &serde_json::Value) -> Option<StreamItem> {
-    let message = value.get("message")?;
-    let usage = message.get("usage")?;
+fn step_usage(value: &serde_json::Value) -> Vec<StreamItem> {
+    let Some(message) = value.get("message") else { return Vec::new() };
+    let Some(usage) = message.get("usage") else { return Vec::new() };
     let n = |key: &str| usage.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
-    let prompt = n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens");
+    let (read, write) = (n("cache_read_input_tokens"), n("cache_creation_input_tokens"));
+    let prompt = n("input_tokens") + write + read;
     if prompt == 0 {
-        return None;
+        return Vec::new();
     }
     let id = message.get("id").and_then(|v| v.as_str()).unwrap_or("claude-step").to_string();
-    Some(StreamItem::Usage { id, prompt, completion: n("output_tokens"), cost: None, context_window: None })
+    vec![
+        StreamItem::CacheSplit { id: id.clone(), read, write },
+        StreamItem::Usage { id, prompt, completion: n("output_tokens"), cost: None, context_window: None },
+    ]
 }
 
 /// `<project>/<session>.jsonl` for a sub-agent log at
@@ -1196,6 +1200,7 @@ mod tests {
             ClaudeCode.parse_stream_line(step),
             vec![
                 StreamItem::Text("Done.".into()),
+                StreamItem::CacheSplit { id: "msg_1".into(), read: 74_000, write: 800 },
                 StreamItem::Usage { id: "msg_1".into(), prompt: 74_812, completion: 40, cost: None, context_window: None },
             ]
         );
