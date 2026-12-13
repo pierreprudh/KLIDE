@@ -101,7 +101,7 @@ function ObserverRow({ observer, runId, onStopped, sidebar }: { observer: Observ
         void stopObserver(runId, observer.id).then(onStopped)
           .catch((error) => notify(`Couldn't stop observer: ${String(error)}`, { tone: "error" }));
       }}
-      style={{ border: 0, background: "none", color: "var(--fg-subtle)", cursor: "pointer", fontSize: 12, opacity: hovered ? 1 : 0, pointerEvents: hovered ? "auto" : "none", transition: "opacity 120ms ease" }}
+      style={{ border: 0, background: "none", color: "var(--fg-subtle)", cursor: "default", fontSize: 12, opacity: hovered ? 1 : 0, pointerEvents: hovered ? "auto" : "none", transition: "opacity 120ms ease" }}
     >Stop</button>}
   </div>;
 }

@@ -186,7 +186,7 @@ export function SearchPanel({ workspaceRoot, visible, onClose, onOpenFile }: Pro
                   gap: 10,
                   padding: "4px 10px",
                   borderRadius: "var(--radius-xs)",
-                  cursor: "pointer",
+                  cursor: "default",
                   fontFamily: "var(--font-mono)",
                   fontSize: 12,
                   alignItems: "baseline",

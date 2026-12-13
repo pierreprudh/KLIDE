@@ -204,7 +204,7 @@ export function Toggle({ on, onClick, label, disabled = false }: { on: boolean; 
       disabled={disabled}
       onClick={onClick}
       style={{
-        flexShrink: 0, width: 30, height: 18, borderRadius: 999, padding: 0, position: "relative", opacity: disabled ? 0.45 : 1, cursor: disabled ? "default" : "pointer",
+        flexShrink: 0, width: 30, height: 18, borderRadius: 999, padding: 0, position: "relative", opacity: disabled ? 0.45 : 1, cursor: "default",
         background: on ? "var(--accent)" : "var(--border-strong)",
         transition: "background var(--motion-med) var(--ease-out)",
       }}

@@ -797,7 +797,7 @@ export function SettingsPanel({
                 placeItems: "center",
                 borderRadius: 5,
                 color: "var(--fg-dim)",
-                cursor: "pointer",
+                cursor: "default",
               }}
             >
               <svg
@@ -843,7 +843,7 @@ export function SettingsPanel({
                       borderRadius: 9,
                       border: "1px solid transparent",
                       background: "transparent",
-                      cursor: "pointer",
+                      cursor: "default",
                       textAlign: "left",
                     }}
                   >
@@ -893,7 +893,7 @@ export function SettingsPanel({
                   fontWeight: active ? 600 : 400,
                   border: "1px solid",
                   borderColor: "transparent",
-                  cursor: "pointer",
+                  cursor: "default",
                 }}
               >
                 <span style={{ width: 16, height: 16, display: "grid", placeItems: "center", flexShrink: 0 }}>
@@ -1474,7 +1474,7 @@ export function SettingsPanel({
                                 border: `1px solid ${isActive ? "color-mix(in srgb, var(--accent) 42%, var(--border))" : "transparent"}`,
                                 background: isActive ? "var(--accent-soft)" : "var(--bg-hover)",
                                 color: isActive ? "var(--accent)" : !p.available ? "var(--fg-dim)" : "var(--fg-strong)",
-                                cursor: p.available ? "pointer" : "not-allowed",
+                                cursor: p.available ? "default" : "not-allowed",
                                 opacity: p.available ? 1 : 0.46,
                                 fontSize: 12.5,
                                 textAlign: "left",
@@ -1819,7 +1819,7 @@ export function SettingsPanel({
                                   fontSize: 11.5,
                                   fontWeight: enabled ? 600 : 500,
                                   fontFamily: "var(--font-mono)",
-                                  cursor: "pointer",
+                                  cursor: "default",
                                   transition: "background 0.12s ease, color 0.12s ease",
                                 }}
                                 onMouseEnter={(e) => {

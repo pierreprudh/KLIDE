@@ -602,7 +602,7 @@ export function SkillLedeSection({ skill }: { skill: Skill }) {
         <div style={{ flex: 1 }} />
         {stored && (
           <button onClick={() => resetAppearance(current.command)} title="Forget this and use the default"
-            style={{ background: "transparent", border: 0, color: "var(--fg-dim)", font: "inherit", fontSize: 11, cursor: "pointer" }}
+            style={{ background: "transparent", border: 0, color: "var(--fg-dim)", font: "inherit", fontSize: 11, cursor: "default" }}
             onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; }}
             onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-dim)"; }}>
             Default
@@ -652,7 +652,7 @@ export function SkillLedeSection({ skill }: { skill: Skill }) {
                 title="No mark — the name alone"
                 style={{
                   width: 30, height: 30, display: "grid", placeItems: "center",
-                  border: 0, borderRadius: "var(--radius-sm)", cursor: "pointer",
+                  border: 0, borderRadius: "var(--radius-sm)", cursor: "default",
                   font: "inherit", fontSize: 15, lineHeight: 1,
                   background: current.mark === null ? "var(--bg-hover)" : "transparent",
                   color: current.mark === null ? "var(--accent)" : "var(--fg-subtle)",
@@ -672,7 +672,7 @@ export function SkillLedeSection({ skill }: { skill: Skill }) {
                   title={MARK_NAMES[mark]}
                   style={{
                     width: 30, height: 30, display: "grid", placeItems: "center",
-                    border: 0, borderRadius: "var(--radius-sm)", cursor: "pointer",
+                    border: 0, borderRadius: "var(--radius-sm)", cursor: "default",
                     background: mark === current.mark ? "var(--bg-hover)" : "transparent",
                     color: mark === current.mark ? "var(--accent)" : "var(--fg-subtle)",
                     transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",

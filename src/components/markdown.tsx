@@ -183,7 +183,7 @@ function BlockAction({
         borderRadius: "var(--radius-xs)",
         background: "transparent",
         border: "none",
-        cursor: "pointer",
+        cursor: "default",
         transition: "color var(--motion-fast) var(--ease-out)",
       }}
       onMouseEnter={(e) => {
@@ -615,7 +615,7 @@ function ExternalLink({
         textDecoration: "underline",
         textDecorationColor: "color-mix(in srgb, var(--accent) 35%, transparent)",
         textUnderlineOffset: 2,
-        cursor: "pointer",
+        cursor: "default",
         // The mark rides with the name: inline-flex keeps them one unit, so a
         // wrap never leaves a lone glyph at the end of a line.
         ...(mark !== undefined

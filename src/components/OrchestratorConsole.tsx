@@ -542,7 +542,7 @@ function chooserTrigger(open: boolean, disabled: boolean): React.CSSProperties {
     borderRadius: "var(--radius-sm)", border: "1px solid var(--border)",
     background: open ? "var(--bg-hover)" : "var(--bg-elevated)",
     color: disabled ? "var(--fg-dim)" : "var(--fg)", fontSize: 11,
-    opacity: disabled ? 0.6 : 1, cursor: disabled ? "default" : "pointer",
+    opacity: disabled ? 0.6 : 1, cursor: "default",
     transition: "background var(--motion-fast) var(--ease-out)",
   };
 }
@@ -1356,7 +1356,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
                       background: active ? "var(--bg-elevated)" : "transparent",
                       border: active ? "1px solid var(--border)" : "1px solid transparent",
                       color: active ? "var(--fg-strong)" : "var(--fg-subtle)",
-                      cursor: "pointer",
+                      cursor: "default",
                       transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)",
                     }}
                   >

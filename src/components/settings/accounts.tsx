@@ -294,7 +294,7 @@ export function AccountControl({
                 style={{
                   ...menuItemBase,
                   background: acc.active ? "var(--bg-hover)" : "transparent",
-                  cursor: acc.active || busy ? "default" : "pointer",
+                  cursor: "default",
                 }}
                 onMouseEnter={(e) => { if (!acc.active && !busy) e.currentTarget.style.background = "var(--bg-hover)"; }}
                 onMouseLeave={(e) => { if (!acc.active) e.currentTarget.style.background = "transparent"; }}
@@ -350,7 +350,7 @@ export function AccountControl({
                 disabled={!connected || busy !== null || saving}
                 style={{
                   ...menuItemBase,
-                  cursor: connected ? "pointer" : "not-allowed",
+                  cursor: connected ? "default" : "not-allowed",
                   color: connected ? "var(--fg)" : "var(--fg-subtle)",
                   fontSize: 12.5,
                   fontWeight: 600,

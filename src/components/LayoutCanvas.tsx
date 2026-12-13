@@ -102,7 +102,7 @@ export function LayoutCanvas({
           lineHeight: "14px",
           display: "grid",
           placeItems: "center",
-          cursor: "pointer",
+          cursor: "default",
         }}
       >
         ×
@@ -171,7 +171,7 @@ export function LayoutCanvas({
           background: "transparent",
           color: "var(--fg-subtle)",
           fontSize: 11,
-          cursor: "pointer",
+          cursor: "default",
           writingMode: region === "terminal" ? "horizontal-tb" : "vertical-rl",
         }}
       >

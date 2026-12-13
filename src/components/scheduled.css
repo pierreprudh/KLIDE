@@ -13,7 +13,7 @@
   font-size: 13px;
 }
 .scheduled-page h1, .scheduled-page h2, .scheduled-page h3, .scheduled-page p { margin: 0; }
-.scheduled-page :where(button) { font: inherit; cursor: pointer; }
+.scheduled-page :where(button) { font: inherit; cursor: default; }
 .scheduled-page button:disabled { opacity: .4; cursor: default; }
 .scheduled-page :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .scheduled-header { min-height: 56px; padding: 0 20px; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
@@ -111,7 +111,7 @@
 .scheduled-dialog::backdrop { background: linear-gradient(color-mix(in srgb, var(--modal-scrim) 55%, transparent), color-mix(in srgb, var(--modal-scrim) 80%, transparent)); }
 .scheduled-dialog *, .scheduled-dialog *::before, .scheduled-dialog *::after { box-sizing: border-box; }
 .scheduled-dialog :where(button, input, select, textarea) { font: inherit; }
-.scheduled-dialog button { cursor: pointer; }
+.scheduled-dialog button { cursor: default; }
 .scheduled-dialog button:disabled { opacity: .4; cursor: default; }
 .scheduled-dialog :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .scheduled-task-form { display: flex; flex-direction: column; max-height: calc(100dvh - 66px); min-height: 0; }
@@ -132,7 +132,7 @@
 .scheduled-task-composer-toolbar { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px 12px; border-top: 1px solid var(--border); }
 .scheduled-task-agent { display: flex; align-items: center; gap: 6px; min-width: 0; flex-shrink: 1; }
 .scheduled-task-agent svg { flex-shrink: 0; }
-.scheduled-task-agent select { max-width: 160px; min-width: 0; padding: 4px 0; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--fg-strong); cursor: pointer; text-overflow: ellipsis; }
+.scheduled-task-agent select { max-width: 160px; min-width: 0; padding: 4px 0; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--fg-strong); cursor: default; text-overflow: ellipsis; }
 .scheduled-task-source { padding: 2px 5px; border-radius: var(--radius-sm); background: var(--bg-hover); color: var(--fg-subtle); font-size: var(--fs-xs); white-space: nowrap; }
 .scheduled-task-model { display: flex; align-items: center; flex: 1; min-width: 80px; max-width: 50%; margin-left: auto; padding-left: 12px; border-left: 1px solid var(--border); }
 .scheduled-task-model button { font-size: var(--fs-xs) !important; }
@@ -141,7 +141,7 @@
 .scheduled-task-timing-grid { display: grid; grid-template-columns: 1.15fr 1.15fr .8fr; gap: 12px; }
 .scheduled-task-timing-grid label { display: grid; gap: 7px; min-width: 0; color: var(--fg-subtle); font-size: var(--fs-xs); }
 .scheduled-task-timing-grid :is(select, input) { width: 100%; min-width: 0; height: 36px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--fg-strong); background: var(--bg-elevated); font-size: var(--fs-base); }
-.scheduled-task-timing-grid select { cursor: pointer; }
+.scheduled-task-timing-grid select { cursor: default; }
 .scheduled-task-time-zone { margin: 8px 0 0; font-size: var(--fs-xs); color: var(--fg-subtle); }
 .scheduled-dialog :is(select option, select optgroup) { color: var(--fg-strong); background: var(--bg-elevated); }
 .scheduled-task-group { padding: 0; }
@@ -151,11 +151,11 @@
 .scheduled-task-row > span, .scheduled-task-row > label { flex-shrink: 0; font-size: var(--fs-base); }
 .scheduled-task-row select, .scheduled-task-row input { width: auto; max-width: 65%; min-width: 0; padding: 7px 2px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg-strong); text-align: right; }
 .scheduled-task-row input:not([type="datetime-local"]) { flex: 1; }
-.scheduled-task-row select { cursor: pointer; text-overflow: ellipsis; }
+.scheduled-task-row select { cursor: default; text-overflow: ellipsis; }
 .scheduled-task-row input::placeholder { color: var(--fg-subtle); }
 .scheduled-task-hint { margin: 8px 0 0; color: var(--fg-subtle); font-size: var(--fs-xs); line-height: 1.6; }
 .scheduled-task-advanced { border-top: 1px solid var(--border); padding-top: 14px; }
-.scheduled-task-advanced summary { display: flex; align-items: center; gap: 8px; padding: 0; list-style: none; cursor: pointer; color: var(--fg-subtle); font-size: var(--fs-xs); }
+.scheduled-task-advanced summary { display: flex; align-items: center; gap: 8px; padding: 0; list-style: none; cursor: default; color: var(--fg-subtle); font-size: var(--fs-xs); }
 .scheduled-task-advanced summary::-webkit-details-marker { display: none; }
 .scheduled-task-advanced summary svg { margin-left: auto; transform: rotate(-90deg); }
 .scheduled-task-advanced[open] summary svg { transform: rotate(0); }
@@ -203,7 +203,7 @@
 @media (prefers-reduced-motion: reduce) { .scheduled-page *, .scheduled-dialog, .scheduled-dialog * { transition: none !important; animation: none !important; } }
 
 /* Task selectors use the command palette's materials and one active row. */
-.scheduled-select-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 7px; width: 100%; min-width: 0; height: 36px; padding: 0 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); color: var(--fg-strong); font: inherit; cursor: pointer; text-align: left; }
+.scheduled-select-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 7px; width: 100%; min-width: 0; height: 36px; padding: 0 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); color: var(--fg-strong); font: inherit; cursor: default; text-align: left; }
 .scheduled-select-trigger > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scheduled-select-trigger > svg { flex-shrink: 0; }
 .scheduled-select-trigger > svg:last-child { color: var(--fg-subtle); transition: transform var(--motion-fast) var(--ease-out); }
@@ -221,7 +221,7 @@
 .scheduled-select-header .klide-cmd-esc { margin-left: auto; }
 .scheduled-select-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 5px; }
 .scheduled-select-list .klide-cmd-heading { padding: 8px 9px 5px; }
-.scheduled-select-option { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 9px; border: 1px solid transparent; border-radius: var(--radius-lg); background: transparent; color: var(--fg-strong); text-align: left; cursor: pointer; }
+.scheduled-select-option { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 9px; border: 1px solid transparent; border-radius: var(--radius-lg); background: transparent; color: var(--fg-strong); text-align: left; cursor: default; }
 .scheduled-select-option[data-active="true"] { background: var(--menu-row-hover); border-color: var(--composer-border); box-shadow: inset 0 1px 0 var(--panel-highlight); }
 .scheduled-select-icon { display: grid; place-items: center; width: 26px; height: 26px; flex-shrink: 0; }
 .scheduled-select-copy { display: grid; gap: 2px; flex: 1; min-width: 0; }
@@ -312,7 +312,7 @@
 .scheduled-page .klide-bot-flow p { font-size: 12px; line-height: 1.45; color: var(--fg); }
 .klide-bot-flow code, .klide-bot-fineprint code { font-family: var(--font-mono); font-size: 11px; }
 .scheduled-page .klide-bot-fineprint { font-size: 11.5px; line-height: 1.55; color: var(--fg-subtle); margin-top: -6px; }
-.klide-bot-actions-link { justify-self: start; margin-top: -10px; padding: 3px 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--fg-subtle); cursor: pointer; }
+.klide-bot-actions-link { justify-self: start; margin-top: -10px; padding: 3px 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--fg-subtle); cursor: default; }
 .klide-bot-actions-link:hover, .klide-bot-actions-link:focus-visible { color: var(--fg-strong); }
 
 /* PR mentions share the Scheduled history surface and remain readable in a narrow pane. */
@@ -346,20 +346,20 @@
 .bot-activity-panel { animation: bot-activity-reveal 220ms var(--ease-out) both; }
 .bot-filter-count { color: var(--fg-subtle); font-size: 10px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .bot-thread-history { padding-top: 2px; }
-.bot-thread-history summary { display: flex; align-items: center; gap: 6px; list-style: none; padding: 3px 0; color: var(--fg-subtle); font-size: 11px; cursor: pointer; }
+.bot-thread-history summary { display: flex; align-items: center; gap: 6px; list-style: none; padding: 3px 0; color: var(--fg-subtle); font-size: 11px; cursor: default; }
 .bot-thread-history summary::-webkit-details-marker { display: none; }
 .bot-thread-disclosure { display: grid; place-items: center; transform: rotate(-90deg); transition: transform var(--motion-fast) var(--ease-out); }
 .bot-thread-history[open] > summary .bot-thread-disclosure { transform: none; }
 .bot-event { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 6px 0; min-width: 0; }
 .bot-event .bot-mention-avatar { margin-top: 1px; }
-.bot-event-main { display: grid; gap: 2px; min-width: 0; margin: -4px -6px; padding: 4px 6px; border: 0; border-radius: var(--radius-md); background: transparent; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.bot-event-main { display: grid; gap: 2px; min-width: 0; margin: -4px -6px; padding: 4px 6px; border: 0; border-radius: var(--radius-md); background: transparent; text-align: left; color: inherit; font: inherit; cursor: default; }
 .bot-event-main:hover { background: var(--bg-hover); }
 .bot-event-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
 .bot-event-head strong { font-size: 12px; font-weight: 500; color: var(--fg-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot-event-head strong[data-failed] { color: var(--danger); }
 .bot-event-head time { flex: none; color: var(--fg-subtle); font-size: 10px; white-space: nowrap; }
 .bot-event-line { font-size: 12px; line-height: 1.45; color: var(--fg-subtle); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.bot-event-look { grid-column: 2; justify-self: start; margin-top: 4px; padding: 2px 0; border: 0; background: transparent; color: var(--fg-strong); font-size: 11px; font-weight: 500; cursor: pointer; }
+.bot-event-look { grid-column: 2; justify-self: start; margin-top: 4px; padding: 2px 0; border: 0; background: transparent; color: var(--fg-strong); font-size: 11px; font-weight: 500; cursor: default; }
 .bot-event-look:hover:not(:disabled) { text-decoration: underline; }
 .bot-event-look:disabled { color: var(--fg-dim); cursor: default; }
 @media (prefers-reduced-motion: reduce) { .bot-activity-panel { animation: none; } .bot-activity-filters button, .bot-thread-disclosure { transition: none; } }

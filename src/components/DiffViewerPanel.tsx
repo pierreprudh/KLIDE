@@ -41,7 +41,7 @@ export function DiffViewerPanel({ path, original, modified, language = "plaintex
         <button
           onClick={onClose}
           aria-label="Close diff"
-          style={{ background: "none", border: "none", color: "var(--fg-subtle)", cursor: "pointer", padding: "2px 6px", borderRadius: "var(--radius-xs)", fontSize: 14, lineHeight: 1 }}
+          style={{ background: "none", border: "none", color: "var(--fg-subtle)", cursor: "default", padding: "2px 6px", borderRadius: "var(--radius-xs)", fontSize: 14, lineHeight: 1 }}
         >
           ✕
         </button>

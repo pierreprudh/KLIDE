@@ -1,6 +1,6 @@
 .klide-sheet-dock { position: fixed; inset: 12px; display: flex; justify-content: flex-end; pointer-events: none; }
 .klide-sheet-shell { pointer-events: auto; width: min(1050px, 72vw); min-width: 520px; height: 100%; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-elevated); color: var(--fg-strong); box-shadow: 0 14px 60px #00000014; font-family: var(--font-ui); }
-.klide-sheet-shell button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 6px; padding: 7px 10px; background: transparent; color: var(--fg-subtle); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.klide-sheet-shell button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 6px; padding: 7px 10px; background: transparent; color: var(--fg-subtle); font: inherit; font-size: 12px; cursor: default; white-space: nowrap; }
 .klide-sheet-shell button:hover { background: var(--bg-hover); color: var(--fg-strong); }
 .klide-sheet-shell button:disabled { opacity: .4; cursor: default; }
 .klide-sheet-shell :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

@@ -3,7 +3,7 @@
   height: 24px; flex-shrink: 0;
   padding: 0 6px; border: 1px solid transparent; border-radius: 12px;
   color: var(--fg-subtle); background: transparent; font: inherit;
-  font-size: 11px; cursor: pointer; white-space: nowrap;
+  font-size: 11px; cursor: default; white-space: nowrap;
   transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
 }
 .klide-native-permission-trigger:hover:not(:disabled),
@@ -23,7 +23,7 @@
 .klide-native-permission-option {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   width: 100%; padding: 8px; border: 0; border-radius: 8px;
-  background: transparent; color: var(--fg-strong); font: inherit; text-align: left; cursor: pointer;
+  background: transparent; color: var(--fg-strong); font: inherit; text-align: left; cursor: default;
   transition: background var(--motion-fast) var(--ease-out);
 }
 .klide-native-permission-option:hover, .klide-native-permission-option:focus-visible { background: var(--menu-row-hover); }

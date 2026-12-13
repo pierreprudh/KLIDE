@@ -39,7 +39,7 @@ export function MentionMenu({
     padding: "5px 8px",
     borderRadius: "var(--radius-sm)",
     fontSize: 12,
-    cursor: "pointer",
+    cursor: "default",
     background: active ? "var(--bg-hover)" : "transparent",
     whiteSpace: "nowrap",
     overflow: "hidden",

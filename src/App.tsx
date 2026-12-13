@@ -4577,7 +4577,7 @@ function App() {
                           placeItems: "center",
                           background: "transparent",
                           color: "var(--fg-subtle)",
-                          cursor: "pointer",
+                          cursor: "default",
                           transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
                         }}
                         onMouseEnter={(e) => {
@@ -4912,7 +4912,7 @@ function RacePilotBox({
             fontSize: 11.5,
             color: "var(--fg-dim)",
             padding: 0,
-            cursor: "pointer",
+            cursor: "default",
             whiteSpace: "nowrap",
             flexShrink: 0,
             transition: "color var(--motion-fast) var(--ease-out)",

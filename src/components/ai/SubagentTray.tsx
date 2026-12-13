@@ -43,7 +43,7 @@ export function SubagentTray({ subagents, onOpenRun }: { subagents: TraySubagent
         type="button"
         onClick={() => setPinned(!open)}
         aria-expanded={open}
-        style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "7px 12px", border: "none", background: "transparent", color: "var(--fg-subtle)", font: "inherit", fontSize: 12, textAlign: "left", cursor: "pointer", minWidth: 0 }}
+        style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "7px 12px", border: "none", background: "transparent", color: "var(--fg-subtle)", font: "inherit", fontSize: 12, textAlign: "left", cursor: "default", minWidth: 0 }}
       >
         {provider && <ProviderLogo id={provider as ProviderId} size={12} />}
         <span style={{ color: "var(--fg)" }}>{subagents.length === 1 ? "Sub-agent" : `${subagents.length} sub-agents`}</span>
@@ -110,7 +110,7 @@ function TrayRow({ subagent: s, showKind, open, onToggle, onOpenRun, trailing }:
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        style={{ display: "grid", gridTemplateColumns: "14px minmax(0, max-content) minmax(0, 1fr) auto", alignItems: "center", columnGap: 10, flex: "1 1 auto", width: "100%", padding: "4px 12px", border: "none", background: "transparent", font: "inherit", textAlign: "left", cursor: "pointer", minWidth: 0 }}
+        style={{ display: "grid", gridTemplateColumns: "14px minmax(0, max-content) minmax(0, 1fr) auto", alignItems: "center", columnGap: 10, flex: "1 1 auto", width: "100%", padding: "4px 12px", border: "none", background: "transparent", font: "inherit", textAlign: "left", cursor: "default", minWidth: 0 }}
       >
         <SubagentMark status={s.status} />
         {/* One sweep across the name and the brief while it works — the

@@ -420,7 +420,7 @@ function WorkerReportRow({ report }: { report: NonNullable<Extract<Msg, { role: 
         font: "inherit",
         fontSize: 12,
         color: "var(--fg-dim)",
-        cursor: "pointer",
+        cursor: "default",
         textAlign: "left",
         opacity: hover ? 1 : 0.78,
         transition: "opacity var(--motion-fast) var(--ease-out)",
@@ -571,7 +571,7 @@ function CoordinationLine({
           alignItems: "center",
           gap: 7,
           padding: 0,
-          cursor: folds ? "pointer" : "default",
+          cursor: "default",
           listStyle: "none",
           userSelect: "none",
           minWidth: 0,
@@ -754,7 +754,7 @@ function ToolCallDisclosure({ name, args }: { name: string; args: unknown }) {
           alignItems: "center",
           gap: 8,
           padding: "0",
-          cursor: "pointer",
+          cursor: "default",
           listStyle: "none",
           userSelect: "none",
           minWidth: 0,
@@ -866,7 +866,7 @@ export function ToolRunRow({
         className="klide-tool-run-row"
         onClick={onToggle}
         aria-expanded={expanded}
-        style={{ ...foldLineStyle, flexShrink: 0, padding: 0, background: "transparent", cursor: "pointer", textAlign: "left" }}
+        style={{ ...foldLineStyle, flexShrink: 0, padding: 0, background: "transparent", cursor: "default", textAlign: "left" }}
       >
         <FoldLine expanded={expanded}>
           {working ? <LiveLabel label="Working" startedAt={working.since} /> : label}
@@ -942,7 +942,7 @@ function ToolResultRow({
           alignItems: "center",
           gap: 6,
           padding: 0,
-          cursor: pending ? "default" : "pointer",
+          cursor: "default",
           listStyle: "none",
           userSelect: "none",
           minWidth: 0,
@@ -1234,7 +1234,7 @@ export function CompactionRow({
   const [open, setOpen] = useState(false);
   const line = expandable ? (
     <details className="klide-compaction" style={{ margin: 0 }} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary style={{ ...foldLineStyle, width: "fit-content", padding: 0, cursor: "pointer", listStyle: "none", userSelect: "none" }}>
+      <summary style={{ ...foldLineStyle, width: "fit-content", padding: 0, cursor: "default", listStyle: "none", userSelect: "none" }}>
         <FoldLine expanded={open}>{text}</FoldLine>
       </summary>
       {compactSummaryCard(summary, source === "manual")}
@@ -1254,7 +1254,7 @@ export function CompactionRow({
     if (expandable) {
       return (
         <details className="klide-compaction" style={{ margin: "12px 0" }}>
-          <summary style={{ display: "flex", alignItems: "center", gap: 12, cursor: "pointer", listStyle: "none", userSelect: "none" }}>
+          <summary style={{ display: "flex", alignItems: "center", gap: 12, cursor: "default", listStyle: "none", userSelect: "none" }}>
             <Hairline />
             {head}
             <Hairline />
@@ -1470,7 +1470,7 @@ function RowAction({ label, onClick, disabled }: { label: string; onClick: () =>
         border: 0,
         padding: 0,
         color: disabled ? "var(--fg-dim)" : "var(--fg)",
-        cursor: disabled ? "default" : "pointer",
+        cursor: "default",
         textDecoration: "underline",
         textDecorationColor: "var(--border)",
         textUnderlineOffset: 3,

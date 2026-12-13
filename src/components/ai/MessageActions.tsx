@@ -38,7 +38,7 @@ function Chip({ title, onClick, disabled, tone = "default", children }: ChipProp
         border: "none",
         background: "transparent",
         color: disabled ? "var(--fg-dim)" : "var(--fg-subtle)",
-        cursor: disabled ? "default" : "pointer",
+        cursor: "default",
         transition: "color var(--motion-fast) var(--ease-out)",
       }}
       onMouseEnter={(e) => {

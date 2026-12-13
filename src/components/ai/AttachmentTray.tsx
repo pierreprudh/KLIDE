@@ -147,7 +147,7 @@ function AttachmentTile({
         // laid on the box, not printed into it.
         background: CARD_FILL,
         flexShrink: 0,
-        cursor: sent && onOpen ? "pointer" : undefined,
+        cursor: sent && onOpen ? "default" : undefined,
         textAlign: "left",
       }}
     >
@@ -162,7 +162,7 @@ function AttachmentTile({
           borderRadius: 10,
           overflow: "hidden",
           background: TILE_FILL,
-          cursor: onOpen ? (stored ? "pointer" : "zoom-in") : "default",
+          cursor: onOpen ? (stored ? "default" : "zoom-in") : "default",
         }}
       >
         {preview ? (
@@ -221,7 +221,7 @@ function AttachmentTile({
           // rather than being drawn onto it.
           boxShadow: "var(--shadow-raised), 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent)",
           color: "var(--fg-strong)",
-          cursor: "pointer",
+          cursor: "default",
           lineHeight: 1,
           opacity: hover ? 1 : 0,
           transform: hover ? "scale(1)" : "scale(0.9)",

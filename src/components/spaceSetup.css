@@ -21,7 +21,7 @@
 .klide-setup button,.klide-setup select,.klide-setup input {
   font:inherit; border:0; color:inherit; background:none; padding:0; min-width:0;
 }
-.klide-setup button,.klide-setup select { cursor:pointer; font-weight:500 }
+.klide-setup button,.klide-setup select { cursor: default; font-weight:500 }
 .klide-setup button, .klide-setup .line, .klide-setup .field, .klide-setup .row, .klide-setup .connected { display:flex; align-items:center; gap:10px }
 .klide-setup button:disabled { cursor:default; opacity:.5 }
 .klide-setup button:focus-visible,.klide-setup select:focus-visible { outline:3px solid var(--ring); outline-offset:3px }
