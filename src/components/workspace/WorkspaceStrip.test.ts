@@ -4,25 +4,32 @@
 import { describe, expect, it } from "vitest";
 
 import type { Conversation } from "../ai/types";
-import { applyOrder, closeLanding, groupConversations, moveTo, moveKey, runStatus, stepIndex, waitingPhrase } from "./WorkspaceStrip";
+import { closeLanding, groupConversations, moveTo, reorderOpen, moveKey, runStatus, stepIndex, waitingPhrase } from "./WorkspaceStrip";
 
 const convo = (id: string, updatedAt: number) => ({ id, updatedAt }) as Conversation;
 
 describe("groupConversations", () => {
-  it("keeps a conversation that must stay visible even when it is old", () => {
-    const all = [convo("a", 5), convo("b", 4), convo("c", 3), convo("d", 2), convo("old", 1)];
-    const shown = groupConversations(all, (id) => id === "old", 3).map((c) => c.id);
-    expect(shown).toEqual(["a", "b", "old"]);
+  it("shows only open conversations, in tab order, plus any that needs you", () => {
+    const all = [convo("a", 5), convo("b", 4), convo("c", 3), convo("ask", 2), convo("old", 1)];
+    const shown = groupConversations(all, ["old", "b", "gone"], (id) => id === "ask").map((c) => c.id);
+    expect(shown).toEqual(["old", "b", "ask"]);
+  });
+
+  it("shows nothing for a project with no open tabs", () => {
+    expect(groupConversations([convo("a", 1)], [], () => false)).toEqual([]);
   });
 });
 
 describe("tab order", () => {
-  const ids = (list: { id: string }[]) => list.map((c) => c.id);
 
-  it("lays tabs out in the dragged order, new ones first", () => {
-    const visible = [{ id: "new" }, { id: "a" }, { id: "b" }, { id: "c" }];
-    expect(ids(applyOrder(visible, ["c", "a", "b"]))).toEqual(["new", "c", "a", "b"]);
-    expect(ids(applyOrder(visible, undefined))).toEqual(["new", "a", "b", "c"]);
+  it("writes a group's dragged order back without touching other groups", () => {
+    expect(reorderOpen(["x", "a", "y", "b"], ["b", "a"])).toEqual(["x", "y", "b", "a"]);
+  });
+
+  it("keeps a needs-you tab the drag passed out of the open list", () => {
+    expect(reorderOpen(["a", "b"], ["b", "ask", "a"], "a")).toEqual(["b", "a"]);
+    // Dragging the needs-you tab itself keeps it, where it was dropped.
+    expect(reorderOpen(["a", "b"], ["ask", "a", "b"], "ask")).toEqual(["ask", "a", "b"]);
   });
 
   it("moves a tab to the slot it was dropped on", () => {
