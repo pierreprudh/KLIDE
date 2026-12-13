@@ -342,10 +342,11 @@ impl Delegate for ClaudeCode {
                 Some("task_started" | "task_progress" | "task_notification") => subagent_status(&value).into_iter().collect(),
                 _ => Vec::new(),
             },
-            Some("assistant") => message_blocks(&value)
-                .iter()
-                .filter_map(assistant_block)
-                .collect(),
+            Some("assistant") => {
+                let mut items: Vec<StreamItem> = message_blocks(&value).iter().filter_map(assistant_block).collect();
+                items.extend(step_usage(&value));
+                items
+            }
             Some("user") => message_blocks(&value)
                 .iter()
                 .filter_map(tool_result_block)
@@ -376,10 +377,21 @@ impl Delegate for ClaudeCode {
                     .map(|text| vec![StreamItem::TextDelta(text.to_string())])
                     .unwrap_or_default()
             }
-            Some("result") => vec![StreamItem::Finished {
-                cost_usd: value.get("total_cost_usd").and_then(|v| v.as_f64()),
-                turns: value.get("num_turns").and_then(|v| v.as_i64()),
-            }],
+            Some("result") => {
+                let window = value
+                    .get("modelUsage")
+                    .and_then(|v| v.as_object())
+                    .and_then(|models| models.values().filter_map(|m| m.get("contextWindow").and_then(|w| w.as_u64())).max())
+                    .filter(|w| *w > 0);
+                window
+                    .map(StreamItem::ContextWindow)
+                    .into_iter()
+                    .chain([StreamItem::Finished {
+                        cost_usd: value.get("total_cost_usd").and_then(|v| v.as_f64()),
+                        turns: value.get("num_turns").and_then(|v| v.as_i64()),
+                    }])
+                    .collect()
+            }
             _ => Vec::new(),
         };
         match parent {
@@ -782,6 +794,23 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
     })
 }
 
+/// One API call's usage, from an `assistant` stream line. Everything the
+/// model read counts — fresh input, cache writes and cache reads — because
+/// that is what sits in the window; leaving out the cached prefix is what made
+/// a 75k conversation read as 9k. Lines of one message share its id, so the
+/// emitter keeps the last one.
+fn step_usage(value: &serde_json::Value) -> Option<StreamItem> {
+    let message = value.get("message")?;
+    let usage = message.get("usage")?;
+    let n = |key: &str| usage.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
+    let prompt = n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens");
+    if prompt == 0 {
+        return None;
+    }
+    let id = message.get("id").and_then(|v| v.as_str()).unwrap_or("claude-step").to_string();
+    Some(StreamItem::Usage { id, prompt, completion: n("output_tokens"), cost: None, context_window: None })
+}
+
 /// `<project>/<session>.jsonl` for a sub-agent log at
 /// `<project>/<session>/subagents/<agent>.jsonl`.
 fn parent_session_log(path: &std::path::Path) -> Option<std::path::PathBuf> {
@@ -1158,6 +1187,26 @@ mod tests {
                 }),
             ]
         );
+    }
+
+    #[test]
+    fn usage_counts_the_cached_prefix_and_the_result_names_the_window() {
+        let step = r#"{"type":"assistant","message":{"id":"msg_1","model":"claude-opus-5-5","usage":{"input_tokens":12,"cache_creation_input_tokens":800,"cache_read_input_tokens":74000,"output_tokens":40},"content":[{"type":"text","text":"Done."}]}}"#;
+        assert_eq!(
+            ClaudeCode.parse_stream_line(step),
+            vec![
+                StreamItem::Text("Done.".into()),
+                StreamItem::Usage { id: "msg_1".into(), prompt: 74_812, completion: 40, cost: None, context_window: None },
+            ]
+        );
+        let result = r#"{"type":"result","subtype":"success","total_cost_usd":0.1,"num_turns":1,"modelUsage":{"claude-opus-5-5":{"inputTokens":12,"contextWindow":1000000}}}"#;
+        assert_eq!(
+            ClaudeCode.parse_stream_line(result),
+            vec![StreamItem::ContextWindow(1_000_000), StreamItem::Finished { cost_usd: Some(0.1), turns: Some(1) }]
+        );
+        // A sub-agent's usage is its own window, not this conversation's.
+        let child = r#"{"type":"assistant","parent_tool_use_id":"toolu_A","message":{"id":"msg_c","usage":{"input_tokens":5000,"output_tokens":3},"content":[]}}"#;
+        assert!(ClaudeCode.parse_stream_line(child).is_empty());
     }
 
     #[test]
