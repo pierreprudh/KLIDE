@@ -15,6 +15,11 @@ use std::collections::HashSet;
 pub struct Codex;
 
 impl Delegate for Codex {
+    /// `codex exec -i <file>`, also after `resume`; it follows the `-`
+    /// stdin marker, so its list of files cannot swallow it.
+    fn image_flag(&self) -> Option<&'static str> {
+        Some("-i")
+    }
     fn id(&self) -> &'static str {
         "codex"
     }

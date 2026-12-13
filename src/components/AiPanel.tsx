@@ -2181,9 +2181,10 @@ export function AiPanel({
     if (attachments.length) setPendingAttachments((prev) => [...prev, ...attachments]);
   }
 
-  // Focus can attach files through OpenCode's native file flag. Interactive
-  // terminals still take text through their PTY.
-  const canAttachFiles = !providerDelegatesWork || (provider === "opencode" && !delegateSession);
+  // A headless Delegate run takes photos and documents like any model
+  // (`delegate/images.rs` hands photos to the CLI). Interactive terminals
+  // still take text through their PTY.
+  const canAttachFiles = !delegateSession;
 
   // Vision is a per-model fact, but a blind model no longer refuses a photo
   // on its own: ask Rust who would describe it (the same question Focus's
@@ -5718,7 +5719,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                           photo or document from anywhere on disk. */}
                       <button type="button" role="menuitem" disabled={!canAttachFiles}
                         onClick={() => { closeModeMenu(); filePickerRef.current?.click(); }}
-                        title={canAttachFiles ? photoGate.menuTitle : "This CLI takes text only"}
+                        title={canAttachFiles ? photoGate.menuTitle : "A live terminal session takes text only"}
                         style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: canAttachFiles ? "var(--fg)" : "var(--fg-dim)", font: "inherit", fontSize: 13, cursor: canAttachFiles ? "pointer" : "default" }}
                         onMouseEnter={(e) => { if (canAttachFiles) e.currentTarget.style.background = "var(--bg-hover)"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>

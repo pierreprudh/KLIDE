@@ -68,6 +68,10 @@ fn model_variant(model: &str, effort: Option<&str>) -> String {
 pub struct OpenCode;
 
 impl Delegate for OpenCode {
+    /// `opencode run --file <path>`, once per photo.
+    fn image_flag(&self) -> Option<&'static str> {
+        Some("--file")
+    }
     fn id(&self) -> &'static str {
         "opencode"
     }

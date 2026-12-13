@@ -79,6 +79,11 @@ fn supported_effort(level: &str) -> Option<&str> {
 }
 
 impl Delegate for ClaudeCode {
+    /// Claude Code's Read tool opens images but stays inside its working
+    /// directories unless granted another.
+    fn image_dir_flag(&self) -> Option<&'static str> {
+        Some("--add-dir")
+    }
     fn id(&self) -> &'static str {
         "claude-code"
     }

@@ -28,6 +28,10 @@ use std::path::{Path, PathBuf};
 pub struct Vibe;
 
 impl Delegate for Vibe {
+    /// Vibe reads files only inside its working directories.
+    fn image_dir_flag(&self) -> Option<&'static str> {
+        Some("--add-dir")
+    }
     fn id(&self) -> &'static str {
         "vibe"
     }
