@@ -6,6 +6,16 @@ mode, provider, context, skills, rules, diffs, and history. Avoid always-visible
 dashboards, seeded demos, and telemetry panels unless the user explicitly opens
 them.
 
+## Delegate attachments — photos and documents for every CLI, 2026-12-13
+
+PR #841: headless Delegate runs take photos and documents (`delegate/images.rs`).
+
+- [ ] Dogfood in the app: drop a photo and a PDF on a Claude Code, Codex and Vibe conversation in Focus.
+- [ ] Codex `-i`: untested (local ChatGPT login rejected every model); confirm a photo reaches it.
+- [ ] omp, Hermes, Antigravity: untested; they get the photo paths in the prompt — confirm their file reader opens images.
+- [ ] Live terminal sessions (AI panel PTY): a dropped file types its path into the terminal, the way Claude Code and Codex take a pasted image.
+- [ ] Remote machine Focus on a non-native host becomes a PTY session; check the composer refuses attachments there instead of sending them nowhere.
+
 ## Workspace feed — live conversations keep up with each other, 2026-12-12
 
 Every live conversation keeps up with the others: a shared workspace feed, so
