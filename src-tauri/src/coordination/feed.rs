@@ -320,11 +320,12 @@ fn collect(
     let since = since.unwrap_or(floor).max(floor);
     let fresh = |ts: i64| ts > since && ts <= now_ms;
 
-    // Files this conversation changed in the window: a collision is someone
-    // else touching one of them.
+    // Files this conversation changed, as far back as the feed keeps (a day):
+    // a collision is someone else touching one of them. Not the news window —
+    // a file changed this morning is still yours this afternoon.
     let mine: BTreeSet<&str> = entries
         .iter()
-        .filter(|e| e.ts > floor)
+        .filter(|e| e.ts > now_ms - KEEP_MS)
         .filter_map(|e| match &e.fact {
             FeedFact::Edited { run_id, path, .. } if run_id == me => Some(path.as_str()),
             _ => None,
@@ -576,6 +577,16 @@ mod tests {
         assert_eq!(render("b", Some(NOW), &entries, &snap, NOW), None, "seen once");
         // The feed puts the collision first too.
         assert!(render_feed("b", 60, &entries, &snap, NOW).lines().nth(1).unwrap().starts_with("- ⚠"));
+    }
+
+    #[test]
+    fn a_file_i_changed_hours_ago_is_still_mine() {
+        let snap = snapshot(vec![], vec![]);
+        let entries = vec![edited(NOW - 14 * 60 * 60_000, "cc", "feedtest.md"), edited(NOW - 10, "kit", "feedtest.md")];
+        let (text, _) = render("cc", None, &entries, &snap, NOW).expect("a collision on an old edit of mine");
+        assert!(text.contains("⚠"), "{text}");
+        let stale = vec![edited(NOW - KEEP_MS - 1, "cc", "feedtest.md"), edited(NOW - 10, "kit", "feedtest.md")];
+        assert_eq!(render("cc", None, &stale, &snap, NOW), None, "older than the feed keeps: forgotten");
     }
 
     #[test]
