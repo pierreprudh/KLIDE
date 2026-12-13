@@ -54,7 +54,7 @@
 .klide-settings-detail-label { color: var(--fg-subtle); font-size: 11px; margin-right: 8px; }
 /* Keep native details keyboard behavior, with a text-only affordance. */
 .klide-settings-content summary,
-.klide-settings-group summary { list-style: none; cursor: pointer; }
+.klide-settings-group summary { list-style: none; cursor: default; }
 .klide-settings-content summary::-webkit-details-marker,
 .klide-settings-group summary::-webkit-details-marker { display: none; }
 .klide-settings-content summary::marker,

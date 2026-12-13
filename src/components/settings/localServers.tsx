@@ -120,7 +120,7 @@ function ManagedLocalServerRow({ provider }: { provider: string }) {
               color: running ? "var(--fg-strong)" : "var(--control-primary-fg)",
               fontSize: 12,
               fontWeight: 600,
-              cursor: starting ? "default" : "pointer",
+              cursor: "default",
               opacity: starting ? 0.6 : 1,
               transition: "opacity var(--motion-fast) var(--ease-out)",
             }}

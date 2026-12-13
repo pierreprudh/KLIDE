@@ -162,7 +162,7 @@ function QuietAction({
         border: "none",
         background: "transparent",
         color: restColor,
-        cursor: inactive ? "default" : "pointer",
+        cursor: "default",
         opacity: (disabled && !busy) || (busy && !showLabel) ? 0.5 : 1,
         transition: "color var(--motion-fast) var(--ease-out)",
       }}
@@ -400,7 +400,7 @@ export function CheckpointPanel({ runId, onOpenFile, onOpenDiff }: Props) {
                       fontFamily: "var(--font-mono)",
                       fontSize: 12,
                       color: "var(--fg)",
-                      cursor: onOpenFile ? "pointer" : "default",
+                      cursor: "default",
                     }}
                     title={onOpenFile ? `Open ${entry.path} in the Artifact Inspector` : entry.path}
                   >

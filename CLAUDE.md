@@ -25,6 +25,7 @@ Load only what the task touches:
 - Light themes: `#F5F6F7` for chrome, rails, sidebars; `#FFFFFF` for content, editor, terminal, panels. No warm off-whites. Use the tokens in `src/styles/tokens.css`; keep Monaco, terminal and swatches in sync.
 - Rounded groups (20px), rounded controls (12px), fine dividers, generous spacing. No gradients, heavy shadows, saturated accents, chips or status dots.
 - Subtle chevrons for dropdowns, full arrows for navigation. Fades, no bounces. Icons only when they earn their place, from `src/icons.tsx`.
+- The arrow cursor everywhere, never the hand (`cursor: pointer`): clickable things show it by look and hover, like a native Mac app.
 - If a UI element doesn't serve clarity, it doesn't ship.
 
 ## Development

@@ -900,7 +900,7 @@ export function TodoStrip({
             alignItems: "center",
             columnGap: RIGHT_GAP,
             paddingBottom: island ? 11 : 9,
-            cursor: "pointer",
+            cursor: "default",
           }}
         >
           {/* The header wears the plan's state on the same mark the rows use:
@@ -945,7 +945,7 @@ export function TodoStrip({
                 border: "none",
                 background: "transparent",
                 color: "var(--fg-dim)",
-                cursor: "pointer",
+                cursor: "default",
               }}
             >
               <CloseIcon />

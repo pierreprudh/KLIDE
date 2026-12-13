@@ -302,7 +302,7 @@ export function MissionFlow({ tasks, meta, selected, onSelect, draggable = true 
                 gap: 10,
                 padding: "10px 12px",
                 textAlign: "left",
-                cursor: "pointer",
+                cursor: "default",
                 background: "var(--bg-elevated)",
                 border: "1px solid var(--border)",
                 borderRadius: "var(--radius-lg)",

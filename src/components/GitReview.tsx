@@ -454,7 +454,7 @@ function FileRow({ file, active, onOpen, onStage, onUnstage, onDiscard, loading 
 
 const iconButtonStyle: React.CSSProperties = {
   width: 22, height: 22, display: "grid", placeItems: "center", borderRadius: "var(--radius-xs)",
-  color: "var(--fg-subtle)", border: "none", background: "none", cursor: "pointer", fontSize: 14, lineHeight: 1,
+  color: "var(--fg-subtle)", border: "none", background: "none", cursor: "default", fontSize: 14, lineHeight: 1,
 };
 
 function SectionHeader({ title, count, spaced, onAction, actionLabel, actionIcon }: {
@@ -481,7 +481,7 @@ function SectionHeader({ title, count, spaced, onAction, actionLabel, actionIcon
           style={{
             height: 22, padding: actionIcon ? "0 5px" : "2px 7px",
             display: "inline-flex", alignItems: "center", gap: hover && actionIcon ? 5 : 0,
-            fontSize: 10, borderRadius: "var(--radius-xs)", border: "none", cursor: "pointer",
+            fontSize: 10, borderRadius: "var(--radius-xs)", border: "none", cursor: "default",
             background: hover ? "var(--bg-hover)" : "transparent",
             color: hover ? "var(--fg-strong)" : "var(--fg-subtle)",
             fontWeight: 500, letterSpacing: "0.03em",
@@ -638,7 +638,7 @@ function PRGithubLink({ onClick }: { onClick: () => void }) {
       style={{
         display: "inline-grid", placeItems: "center",
         padding: 0, border: "none", background: "transparent",
-        color: "var(--fg-subtle)", cursor: "pointer",
+        color: "var(--fg-subtle)", cursor: "default",
         transition: "color var(--motion-fast) var(--ease-out)",
       }}
     >
@@ -662,7 +662,7 @@ function PRCheckoutLink({ onClick }: { onClick: () => void }) {
       style={{
         display: "inline-grid", placeItems: "center",
         padding: 0, border: "none", background: "transparent",
-        color: "var(--fg-subtle)", cursor: "pointer",
+        color: "var(--fg-subtle)", cursor: "default",
         transition: "color var(--motion-fast) var(--ease-out)",
       }}
     >
@@ -716,7 +716,7 @@ function PRActionButton({
         border: "1px solid transparent",
         background: primary ? "var(--accent)" : "transparent",
         color: primary ? "var(--control-primary-fg)" : "var(--fg-subtle)",
-        cursor: disabled ? "not-allowed" : "pointer",
+        cursor: disabled ? "not-allowed" : "default",
         opacity: disabled ? 0.4 : 1,
         fontSize: 11.5,
         fontWeight: primary ? 600 : 550,
@@ -833,7 +833,7 @@ function PRCard({ pr, selected, detail, detailLoading, nowMs, morphIndex, onSele
         background,
         boxShadow,
         transform: lift ? "translateY(-1px)" : "translateY(0)",
-        cursor: "pointer",
+        cursor: "default",
         outline: "none",
         transition: "border-color 160ms var(--ease-out), background 160ms var(--ease-out), box-shadow 160ms var(--ease-out), transform 160ms var(--ease-out), padding 160ms var(--ease-out)",
       }}
@@ -1069,7 +1069,7 @@ function PRMergeReadiness({ detail }: { detail: PullRequestDetails }) {
       </div>
       {reportedChecks.length > 0 ? (
         <details open={checksOpen} onToggle={event => setChecksOpen(event.currentTarget.open)}>
-          <summary role="button" aria-expanded={checksOpen} aria-label={`Checks: ${checks.value}`} style={{ ...rowStyle, cursor: "pointer", listStyle: "none" }}>
+          <summary role="button" aria-expanded={checksOpen} aria-label={`Checks: ${checks.value}`} style={{ ...rowStyle, cursor: "default", listStyle: "none" }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--fg-subtle)" }}>Checks <ChevronIcon open={checksOpen} size={12} style={{ color: "var(--fg-dim)" }} /></span>
             <PRCheckResult checks={detail.checks} />
           </summary>
@@ -1167,7 +1167,7 @@ function PRExpandedDetail({ detail, loading, nowMs }: {
                 onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-subtle)"; }}
                 style={{
                   padding: 0, border: "none", background: "transparent",
-                  color: "var(--fg-subtle)", cursor: "pointer", fontSize: 11.5, fontWeight: 600,
+                  color: "var(--fg-subtle)", cursor: "default", fontSize: 11.5, fontWeight: 600,
                   transition: "color var(--motion-fast) var(--ease-out)",
                 }}
               >
@@ -1450,12 +1450,12 @@ function BranchMenu({ branches, tags, defaultBranch, current, onSelect, onClose 
   const rowStyle: React.CSSProperties = {
     display: "grid", gridTemplateColumns: "12px 1fr auto", alignItems: "center", gap: 8,
     height: 30, padding: "0 10px", borderRadius: "var(--radius-md)", border: "none", background: "transparent",
-    color: "var(--fg)", font: "inherit", textAlign: "left", cursor: "pointer",
+    color: "var(--fg)", font: "inherit", textAlign: "left", cursor: "default",
     transition: "background var(--motion-med) var(--ease-soft)",
   };
   const tabStyle = (active: boolean): React.CSSProperties => ({
     border: "none", background: "transparent", padding: "2px 1px 9px", font: "inherit", fontSize: 12,
-    cursor: "pointer", color: active ? "var(--fg-strong)" : "var(--fg-subtle)",
+    cursor: "default", color: active ? "var(--fg-strong)" : "var(--fg-subtle)",
     display: "inline-flex", alignItems: "center", gap: 4, position: "relative",
     transition: "color var(--motion-med) var(--ease-soft)",
   });
@@ -2072,7 +2072,7 @@ export function GitReview({ initialPr, workspaceRoot, worktreeName, gitStatus, o
               aria-haspopup="menu"
               aria-expanded={branchMenuOpen}
               style={{
-                border: "none", background: "transparent", padding: 0, font: "inherit", cursor: "pointer",
+                border: "none", background: "transparent", padding: 0, font: "inherit", cursor: "default",
                 display: "inline-flex", alignItems: "center", gap: 5,
               }}
               title="Switch branch"
@@ -2135,7 +2135,7 @@ export function GitReview({ initialPr, workspaceRoot, worktreeName, gitStatus, o
               disabled={!commitMessage.trim() || stagedFiles.length === 0 || commitLoading}
               title={stagedFiles.length === 0 ? "Stage changes before committing" : "Commit staged changes (⌘↩)"}
               style={{
-                height: 32, padding: "0 14px", borderRadius: "var(--radius-lg)", fontWeight: 600, fontSize: 12, cursor: "pointer",
+                height: 32, padding: "0 14px", borderRadius: "var(--radius-lg)", fontWeight: 600, fontSize: 12, cursor: "default",
                 background: commitMessage.trim() && stagedFiles.length > 0 && !commitLoading ? "var(--accent)" : "transparent",
                 color: commitMessage.trim() && stagedFiles.length > 0 && !commitLoading ? "var(--control-primary-fg)" : "var(--fg-subtle)",
                 border: "1px solid " + (commitMessage.trim() && stagedFiles.length > 0 && !commitLoading
@@ -2441,7 +2441,7 @@ function TopAction({ onClick, disabled, busy, motion, title, iconOnly, children 
         style={{
           width: 30, height: 30, display: "grid", placeItems: "center",
           border: "none", background: "transparent", color: "var(--fg-subtle)",
-          cursor: disabled || busy ? "default" : "pointer", opacity: disabled && !busy ? 0.4 : 1,
+          cursor: "default", opacity: disabled && !busy ? 0.4 : 1,
           transition: "color var(--motion-fast) var(--ease-out)",
         }}
         onMouseEnter={(e) => { if (!disabled && !busy) e.currentTarget.style.color = "var(--fg-strong)"; }}
@@ -2459,7 +2459,7 @@ function TopAction({ onClick, disabled, busy, motion, title, iconOnly, children 
       aria-label={title}
       style={{
         height: 32, padding: "0 10px",
-        borderRadius: "var(--radius-sm)", cursor: "pointer",
+        borderRadius: "var(--radius-sm)", cursor: "default",
         background: "transparent", color: "var(--fg)",
         border: "1px solid var(--border)", fontWeight: 500, fontSize: 12,
         boxShadow: "inset 0 1px 0 var(--panel-highlight)",
@@ -2481,7 +2481,7 @@ function TopAction({ onClick, disabled, busy, motion, title, iconOnly, children 
 
 const ghostLinkStyle: React.CSSProperties = {
   border: "none", background: "transparent", color: "var(--fg-subtle)", font: "inherit", fontSize: 11,
-  padding: "2px 6px", borderRadius: "var(--radius-xs)", cursor: "pointer",
+  padding: "2px 6px", borderRadius: "var(--radius-xs)", cursor: "default",
 };
 
 function Center({ children }: { children: React.ReactNode }) {

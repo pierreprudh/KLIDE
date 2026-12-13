@@ -206,7 +206,7 @@ export function LibraryModal({
               background: "transparent",
               border: "none",
               borderRadius: "var(--radius-sm)",
-              cursor: "pointer",
+              cursor: "default",
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.background = "var(--bg-hover)";

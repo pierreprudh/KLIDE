@@ -125,7 +125,7 @@ function HeaderButton({
         height: 24,
         border: "none",
         background: "transparent",
-        cursor: "pointer",
+        cursor: "default",
         padding: 0,
         borderRadius: "var(--radius-sm)",
         display: "grid",
@@ -194,7 +194,7 @@ function TerminalTabButton({
           role="tab"
           aria-selected={active}
           onClick={onSelect}
-          style={{ ...labelStyle, cursor: "pointer" }}
+          style={{ ...labelStyle, cursor: "default" }}
         >
           {label}
         </button>
@@ -231,7 +231,7 @@ function TerminalTabButton({
           borderRadius: "var(--radius-sm)",
           display: "grid",
           placeItems: "center",
-          cursor: "pointer",
+          cursor: "default",
           color: "var(--terminal-muted)",
           // Reserved space, revealed on hover — the row never reflows.
           opacity: hovered ? 1 : 0,

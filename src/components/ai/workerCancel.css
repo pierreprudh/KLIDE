@@ -9,7 +9,7 @@
   border: 0;
   background: transparent;
   color: var(--fg-subtle);
-  cursor: pointer;
+  cursor: default;
   opacity: 0;
   transform: translateX(2px);
   pointer-events: none;

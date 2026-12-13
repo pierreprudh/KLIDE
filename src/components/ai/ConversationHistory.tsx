@@ -65,7 +65,7 @@ export function ConversationHistory({ conversations, currentId, historyOpen, set
                 aria-current={current || undefined}
                 style={{
                   display: "flex", alignItems: "center", gap: 8, padding: "7px 8px",
-                  borderRadius: "var(--radius-sm)", cursor: "pointer",
+                  borderRadius: "var(--radius-sm)", cursor: "default",
                   background: "transparent",
                 }}
                 onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}

@@ -255,7 +255,7 @@ export function ActivityHeatmap<T extends { createdMs: number }>({
                       key && key === selectedDay
                         ? "0 0 0 1px var(--fg-strong)"
                         : "none",
-                    cursor: key && onSelectDay ? "pointer" : key ? "default" : undefined,
+                    cursor: key ? "default" : undefined,
                   }}
                 />
               ))}

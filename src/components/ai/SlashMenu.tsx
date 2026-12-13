@@ -70,7 +70,7 @@ export function SlashMenu({
             gap: 8,
             padding: "6px 8px",
             borderRadius: "var(--radius-sm)",
-            cursor: "pointer",
+            cursor: "default",
             background: idx === activeIdx ? "var(--bg-hover)" : "transparent",
           }}
         >

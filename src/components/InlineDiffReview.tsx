@@ -84,7 +84,7 @@ export function InlineDiffReview({ edit, onApply, onApplyAll, onReject, onRevert
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
           title={edit.path}
-          style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0, padding: 0, border: "none", background: "transparent", font: "inherit", textAlign: "left", cursor: "pointer" }}
+          style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0, padding: 0, border: "none", background: "transparent", font: "inherit", textAlign: "left", cursor: "default" }}
         >
           <ChevronIcon open={expanded} size={12} style={{ flexShrink: 0, color: "var(--fg-dim)", transition: "transform var(--motion-med) var(--ease-soft)" }} />
           <span style={{ display: "flex", minWidth: 0, fontSize: 13, whiteSpace: "nowrap" }}>

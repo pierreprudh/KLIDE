@@ -213,7 +213,7 @@ export function InlineMenu({
             borderRadius: "50%",
             background: open || hover ? "var(--bg-hover)" : "transparent",
             color: "var(--accent)",
-            cursor: "pointer",
+            cursor: "default",
             transition:
               "background var(--motion-fast) var(--ease-out), color var(--motion-med) var(--ease-out)",
           }}
@@ -261,7 +261,7 @@ export function InlineMenu({
           fontWeight: 500,
           fontFamily: mono ? "var(--font-mono)" : "inherit",
           color: open || hover ? "var(--fg-strong)" : "var(--fg-subtle)",
-          cursor: "pointer",
+          cursor: "default",
           minWidth: 0,
           transition:
             "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
@@ -411,7 +411,7 @@ export function InlineMenu({
                         : "transparent",
                     color: "var(--fg-strong)",
                     textAlign: "left",
-                    cursor: "pointer",
+                    cursor: "default",
                     transition: "background var(--motion-fast) var(--ease-out)",
                   }}
                 >

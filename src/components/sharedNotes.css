@@ -16,14 +16,14 @@
 .sn-paper-text { margin:0; padding:14px 18px; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.7 var(--font-mono); color:var(--fg-subtle); }
 
 /* Quiet text actions: Reload, Open Project Memory, propose a lesson. */
-.sn-quiet-link { border:0; padding:0; background:transparent; color:var(--fg-subtle); font:inherit; font-size:12px; cursor:pointer; transition:color var(--motion-fast) var(--ease-out); }
+.sn-quiet-link { border:0; padding:0; background:transparent; color:var(--fg-subtle); font:inherit; font-size:12px; cursor: default; transition:color var(--motion-fast) var(--ease-out); }
 .sn-quiet-link:hover:not(:disabled) { color:var(--fg-strong); text-decoration:underline; text-underline-offset:3px; }
 .sn-quiet-link:disabled { opacity:.45; cursor:default; }
 .sn-inline-link { font-size:inherit; color:var(--fg); text-decoration:underline; text-decoration-color:color-mix(in srgb,var(--fg) 30%,transparent); text-underline-offset:3px; }
 .sn-quiet-link:focus-visible, .sn-more > summary:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; border-radius:2px; }
 
 .sn-more { margin-top:12px; }
-.sn-more > summary { width:fit-content; color:var(--fg-subtle); font-size:12px; cursor:pointer; }
+.sn-more > summary { width:fit-content; color:var(--fg-subtle); font-size:12px; cursor: default; }
 .sn-more > summary:hover { color:var(--fg-strong); }
 
 /* Conversations: the command menu's rows, a switch beside each. */
@@ -41,11 +41,11 @@
 .sn-island-preview p { margin:7px 0; color:var(--fg-subtle); }
 .sn-island-excerpt { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; white-space:pre-wrap; overflow-wrap:anywhere; }
 .sn-island-preview small { font-size:10px; color:var(--fg-dim); }
-.sn-island-manage { display:flex; align-items:center; gap:6px; border:0; border-top:1px solid var(--border); width:100%; margin-top:12px; padding:10px 0 0; background:transparent; color:var(--fg-strong); font:11px var(--font-ui); cursor:pointer; }
+.sn-island-manage { display:flex; align-items:center; gap:6px; border:0; border-top:1px solid var(--border); width:100%; margin-top:12px; padding:10px 0 0; background:transparent; color:var(--fg-strong); font:11px var(--font-ui); cursor: default; }
 .sn-workbench-island { display:flex; justify-content:flex-end; flex-shrink:0; padding:0 10px; }
 .sn-workbench-island:has(.sn-shared-entry) { padding:6px 10px; }
 .memory-sections { display:flex; gap:4px; margin-left:12px; }
-.memory-sections button { padding:6px 10px; border:0; border-radius:6px; color:var(--fg-subtle); background:transparent; font:12px var(--font-ui); cursor:pointer; }
+.memory-sections button { padding:6px 10px; border:0; border-radius:6px; color:var(--fg-subtle); background:transparent; font:12px var(--font-ui); cursor: default; }
 .memory-section-note { margin-left:6px; color:var(--warning); font-size:11px; }
 .memory-sections button[aria-selected="true"] { color:var(--fg-strong); background:var(--bg-hover); }
 .memory-sections button:focus-visible, .sn-shared-entry button:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }

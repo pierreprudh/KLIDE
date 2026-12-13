@@ -63,7 +63,7 @@
   color: var(--fg-subtle);
   font: inherit;
   font-size: 12px;
-  cursor: pointer;
+  cursor: default;
 }
 .klide-doc-actions button:hover { background: var(--bg-hover); color: var(--fg-strong); }
 .klide-doc-app-logo { width: 18px; height: 18px; object-fit: contain; flex-shrink: 0; }
@@ -97,7 +97,7 @@
   font: inherit;
   font-size: 11px;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
 }
 .klide-doc-rail-item:hover { background: var(--bg-hover); }
 .klide-doc-rail-item[data-active="1"] { color: var(--fg-strong); }

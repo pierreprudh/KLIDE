@@ -5,7 +5,7 @@
 .klide-login-dialog::backdrop { background: rgb(0 0 0 / 18%); backdrop-filter: blur(3px); }
 .klide-login-dialog > header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 26px; border-bottom: 1px solid var(--border); }
 .klide-login-dialog h2 { margin: 0; font-size: 18px; font-weight: 600; }
-.klide-login-close { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--fg-subtle); cursor: pointer; }
+.klide-login-close { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--fg-subtle); cursor: default; }
 .klide-login-close:hover { background: var(--bg-hover); }
 .klide-login-body { display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; padding: 16px 26px; }
 .klide-login-hint { margin: 0; color: var(--fg-subtle); font-size: 13px; line-height: 1.6; }

@@ -156,7 +156,7 @@ export function MissionTray({ rows, reviewing, onReview }: {
         type="button"
         onClick={() => setPinned(!open)}
         aria-expanded={open}
-        style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "7px 12px", border: "none", background: "transparent", color: "var(--fg-subtle)", font: "inherit", fontSize: 12, textAlign: "left", cursor: "pointer", minWidth: 0 }}
+        style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "7px 12px", border: "none", background: "transparent", color: "var(--fg-subtle)", font: "inherit", fontSize: 12, textAlign: "left", cursor: "default", minWidth: 0 }}
       >
         <span style={{ color: "var(--fg)", flexShrink: 0 }}>{agents.length === 1 ? "1 agent" : `${agents.length} agents`}</span>
         <span className="klide-subagent-summary" data-visible={!open && !!folded} aria-hidden={open}>{folded}</span>
@@ -313,7 +313,7 @@ export function MissionTaskLine({ row, onClick, label, detail, leading, expanded
       aria-label={label ?? row.title}
       aria-expanded={expanded}
       title={broke ? row.failure : undefined}
-      style={{ display: "grid", gridTemplateColumns: "14px minmax(0, 1fr) auto", alignItems: "center", columnGap: 10, rowGap: 1, width: "100%", padding: `${detail ? 5 : 3}px 12px ${detail ? 5 : 3}px ${inset}px`, border: "none", background: expanded ? "var(--bg-hover)" : "transparent", font: "inherit", textAlign: "left", cursor: onClick ? "pointer" : "default", minWidth: 0 }}
+      style={{ display: "grid", gridTemplateColumns: "14px minmax(0, 1fr) auto", alignItems: "center", columnGap: 10, rowGap: 1, width: "100%", padding: `${detail ? 5 : 3}px 12px ${detail ? 5 : 3}px ${inset}px`, border: "none", background: expanded ? "var(--bg-hover)" : "transparent", font: "inherit", textAlign: "left", cursor: "default", minWidth: 0 }}
     >
       <TaskMark state={state} />
       <span style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>

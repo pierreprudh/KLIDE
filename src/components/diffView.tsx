@@ -240,7 +240,7 @@ const DiffCodeRow = memo(function DiffCodeRow({
     userSelect: "none",
     fontSize: 10.5,
     color: "var(--fg-dim)",
-    cursor: onGutterClick ? "pointer" : undefined,
+    cursor: onGutterClick ? "default" : undefined,
   };
   return (
     <div
@@ -538,7 +538,7 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
                 onClick={() => toggleFileCollapsed(card.path!)}
                 title={collapsed ? "Expand file" : "Collapse file"}
                 style={{
-                  height: 32, display: "flex", alignItems: "center", gap: 8, padding: "0 12px", cursor: "pointer", userSelect: "none",
+                  height: 32, display: "flex", alignItems: "center", gap: 8, padding: "0 12px", cursor: "default", userSelect: "none",
                   ...(sticky
                     ? { border: "1px solid var(--border)", borderRadius: collapsed ? "var(--radius-xl)" : "var(--radius-xl) var(--radius-xl) 0 0", background: "var(--bg-elevated)" }
                     : { borderBottom: collapsed ? "none" : "1px solid var(--border)" }),
@@ -588,7 +588,7 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
           <button
             type="button"
             onClick={() => setShowFullDiff(true)}
-            style={{ border: "none", background: "transparent", color: "var(--accent)", cursor: "pointer", font: "inherit", padding: 0 }}
+            style={{ border: "none", background: "transparent", color: "var(--accent)", cursor: "default", font: "inherit", padding: 0 }}
           >
             Show full diff
           </button>

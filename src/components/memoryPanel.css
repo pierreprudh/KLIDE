@@ -14,7 +14,7 @@
   font: inherit;
   font-family: var(--font-mono);
   white-space: nowrap;
-  cursor: pointer;
+  cursor: default;
   transition: color var(--motion-fast) var(--ease-out);
 }
 .memory-run-link { font-size: 11px; color: var(--fg-subtle); }
@@ -30,7 +30,7 @@
   width: fit-content;
   color: var(--fg-subtle);
   font-size: 12px;
-  cursor: pointer;
+  cursor: default;
   transition: color var(--motion-fast) var(--ease-out);
 }
 .memory-more > summary:hover { color: var(--fg-strong); }

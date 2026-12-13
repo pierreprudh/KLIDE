@@ -239,7 +239,7 @@ export function TabBar(props: Props) {
               color: isActive ? "var(--fg-strong)" : "var(--fg-subtle)",
               fontSize: 13,
               fontWeight: isActive ? 500 : 400,
-              cursor: "pointer",
+              cursor: "default",
               minWidth: crowded ? 72 : 0,
               maxWidth: crowded ? 170 : 240,
               flexShrink: crowded ? 1 : 0,

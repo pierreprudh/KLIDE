@@ -167,7 +167,7 @@ function BareAction({
         border: "none",
         background: "transparent",
         color: "var(--fg-dim)",
-        cursor: "pointer",
+        cursor: "default",
         transition: "color var(--motion-fast) var(--ease-out)",
       }}
       onMouseEnter={(e) => (e.currentTarget.style.color = hoverFg)}
@@ -223,7 +223,7 @@ function WordAction({
         font: "inherit",
         fontSize: 12,
         fontWeight: tone === "accent" ? 500 : 400,
-        cursor: "pointer",
+        cursor: "default",
         transition: "color var(--motion-fast) var(--ease-out)",
       }}
       onMouseEnter={(e) => (e.currentTarget.style.color = hoverFg)}
@@ -265,7 +265,7 @@ function ScriptBody({ script }: { script: ScriptCommand }) {
         <button
           type="button"
           onClick={() => setOpen((was) => !was)}
-          style={{ marginTop: 2, padding: 0, border: "none", background: "none", font: "inherit", fontSize: 11, color: "var(--fg-subtle)", cursor: "pointer" }}
+          style={{ marginTop: 2, padding: 0, border: "none", background: "none", font: "inherit", fontSize: 11, color: "var(--fg-subtle)", cursor: "default" }}
         >
           {open ? "Show less" : `${extra} more line${extra === 1 ? "" : "s"}`}
         </button>

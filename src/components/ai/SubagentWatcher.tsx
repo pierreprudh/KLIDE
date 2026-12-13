@@ -199,7 +199,7 @@ export function SubagentWatchLine({
       {hasRows && (
         <button type="button" onClick={(event) => { event.stopPropagation(); onToggle(); }}
           aria-expanded={open} aria-label={`${open ? "Hide" : "View"} activity: ${label}`}
-          style={{ display: "grid", placeItems: "center", width: 32, height: 28, padding: 0, border: 0, background: "none", color: "var(--fg-subtle)", cursor: "pointer", flexShrink: 0 }}>
+          style={{ display: "grid", placeItems: "center", width: 32, height: 28, padding: 0, border: 0, background: "none", color: "var(--fg-subtle)", cursor: "default", flexShrink: 0 }}>
           <CaretRightIcon aria-hidden size={14} pointerEvents="none" className="klide-subagent-chevron" style={{ transform: open ? "rotate(90deg)" : "rotate(0deg)" }} />
         </button>
       )}

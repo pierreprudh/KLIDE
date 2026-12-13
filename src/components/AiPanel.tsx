@@ -589,7 +589,7 @@ function menuActionStyle(disabled: boolean): CSSProperties {
     font: "inherit",
     fontSize: 12,
     textAlign: "left",
-    cursor: disabled ? "default" : "pointer",
+    cursor: "default",
     opacity: disabled ? 0.58 : 1,
   };
 }
@@ -4369,7 +4369,7 @@ This user request requires workspace inspection. Before answering, you MUST call
         title={isLocalProvider ? (connected ? `${providerName(provider)} · connected` : `${providerName(provider)} · not reachable`) : isDelegateProvider(provider) ? (connected ? `${providerName(provider)} · CLI available` : `${providerName(provider)} · check CLI install/auth`) : (connected ? `${providerName(provider)} · connected` : `${providerName(provider)} · check API key`)}
         aria-label={`Provider: ${providerName(provider)}`}
         aria-haspopup="menu" aria-expanded={providerOpen}
-        style={{ display: "flex", alignItems: "center", gap: 7, maxWidth: 200, height: 26, padding: "0 9px 0 8px", borderRadius: 12, border: "1px solid transparent", background: providerOpen ? "var(--bg-hover)" : "transparent", color: providerOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: "pointer", transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)" }}
+        style={{ display: "flex", alignItems: "center", gap: 7, maxWidth: 200, height: 26, padding: "0 9px 0 8px", borderRadius: 12, border: "1px solid transparent", background: providerOpen ? "var(--bg-hover)" : "transparent", color: providerOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: "default", transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)" }}
         onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
         onMouseLeave={(e) => { if (!providerOpen) { e.currentTarget.style.color = "var(--fg-subtle)"; e.currentTarget.style.background = "transparent"; } }}>
         <ProviderLogo id={provider} size={14} />
@@ -4704,7 +4704,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                         if (ta) { ta.focus(); ta.setSelectionRange(p.length, p.length); }
                       });
                     }}
-                    style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--border)", background: "var(--bg-elevated)", color: "var(--fg)", fontSize: 12, lineHeight: 1.4, cursor: "pointer", transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)" }}
+                    style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--border)", background: "var(--bg-elevated)", color: "var(--fg)", fontSize: 12, lineHeight: 1.4, cursor: "default", transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)" }}
                     onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; e.currentTarget.style.borderColor = "var(--border-strong)"; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = "var(--bg-elevated)"; e.currentTarget.style.borderColor = "var(--border)"; }}
                   >
@@ -4737,7 +4737,7 @@ This user request requires workspace inspection. Before answering, you MUST call
         {!delegateSession && !showSkeleton && transcriptStart > 0 && (
           <div style={{ textAlign: "center", margin: "4px 0 16px" }}>
             <button type="button" onClick={showEarlierMessages}
-              style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--bg-elevated)", color: "var(--fg-subtle)", padding: "6px 12px", fontSize: 12, cursor: "pointer" }}>
+              style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--bg-elevated)", color: "var(--fg-subtle)", padding: "6px 12px", fontSize: 12, cursor: "default" }}>
               Show earlier messages
             </button>
           </div>
@@ -4947,7 +4947,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       type="button"
                       title="Stop the background work and send this now"
                       onClick={() => controller.interrupt()}
-                      style={{ background: "none", border: "none", padding: 0, font: "inherit", color: "var(--fg-muted)", cursor: "pointer" }}
+                      style={{ background: "none", border: "none", padding: 0, font: "inherit", color: "var(--fg-muted)", cursor: "default" }}
                     >
                       Send now
                     </button>
@@ -5157,7 +5157,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                         title={`Review memory draft: ${autoMemoryNotice}`}
                         aria-label="Review memory draft"
                         onClick={() => onOpenMemory()}
-                        style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 22, marginTop: 6, padding: "0 7px", borderRadius: "var(--radius-sm)", border: "none", background: "transparent", color: "var(--fg-subtle)", fontSize: 11, cursor: "pointer", transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)" }}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 22, marginTop: 6, padding: "0 7px", borderRadius: "var(--radius-sm)", border: "none", background: "transparent", color: "var(--fg-subtle)", fontSize: 11, cursor: "default", transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)" }}
                         onMouseEnter={(e) => { e.currentTarget.style.color = "var(--accent)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-subtle)"; e.currentTarget.style.background = "transparent"; }}
                       >
@@ -5327,7 +5327,7 @@ This user request requires workspace inspection. Before answering, you MUST call
               padding: 4,
               borderRadius: 6,
               color: streaming ? "var(--accent)" : "var(--fg-subtle)",
-              cursor: "pointer",
+              cursor: "default",
               opacity: 0.7,
               transition: "opacity var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), bottom var(--motion-med) var(--ease-out), left 420ms cubic-bezier(0.32, 0.72, 0, 1)",
             }}
@@ -5432,7 +5432,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                   borderRadius: "var(--radius-sm)",
                   background: "transparent",
                   color: "var(--fg-dim)",
-                  cursor: "pointer",
+                  cursor: "default",
                   transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
                 }}
                 onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
@@ -5701,7 +5701,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                   <button ref={modeTriggerRef} type="button" onClick={() => { if (modeOpen) closeModeMenu(); else openModeMenu(); }}
                     title="Add context · choose mode"
                     aria-haspopup="menu" aria-expanded={modeOpen} aria-label="Add context and choose mode"
-                    style={{ display: "grid", placeItems: "center", height: 26, width: 26, flexShrink: 0, padding: 0, border: "none", background: "transparent", color: modeOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: "pointer", transform: modeOpen ? "rotate(45deg)" : "none", transition: "color var(--motion-fast) var(--ease-out), transform var(--motion-med) var(--ease-out)" }}
+                    style={{ display: "grid", placeItems: "center", height: 26, width: 26, flexShrink: 0, padding: 0, border: "none", background: "transparent", color: modeOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: "default", transform: modeOpen ? "rotate(45deg)" : "none", transition: "color var(--motion-fast) var(--ease-out), transform var(--motion-med) var(--ease-out)" }}
                     onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; }}
                     onMouseLeave={(e) => { if (!modeOpen) e.currentTarget.style.color = "var(--fg-subtle)"; }}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
@@ -5709,7 +5709,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                   {modeOpen && modeMenuPos && createPortal(
                     <div ref={modeMenuRef} role="menu" aria-label="Add context and mode" className="popover-enter" style={{ position: "fixed", left: modeMenuPos.left, bottom: modeMenuPos.bottom, width: 238, maxHeight: `calc(100vh - ${modeMenuPos.bottom + 8}px)`, overflowY: "auto", padding: 5, borderRadius: "var(--radius-md)", border: "1px solid var(--border)", background: "var(--bg-elevated)", boxShadow: "0 18px 44px rgba(0, 0, 0, 0.28)", zIndex: Z.popover }}>
                       <button type="button" role="menuitem" onClick={addFileMention} title="Add a file to the conversation context"
-                        style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: "var(--fg)", font: "inherit", fontSize: 13, cursor: "pointer" }}
+                        style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: "var(--fg)", font: "inherit", fontSize: 13, cursor: "default" }}
                         onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
                         <span style={{ flex: 1, textAlign: "left" }}>Add file</span>
@@ -5720,7 +5720,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       <button type="button" role="menuitem" disabled={!canAttachFiles}
                         onClick={() => { closeModeMenu(); filePickerRef.current?.click(); }}
                         title={canAttachFiles ? photoGate.menuTitle : "A live terminal session takes text only"}
-                        style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: canAttachFiles ? "var(--fg)" : "var(--fg-dim)", font: "inherit", fontSize: 13, cursor: canAttachFiles ? "pointer" : "default" }}
+                        style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: canAttachFiles ? "var(--fg)" : "var(--fg-dim)", font: "inherit", fontSize: 13, cursor: "default" }}
                         onMouseEnter={(e) => { if (canAttachFiles) e.currentTarget.style.background = "var(--bg-hover)"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
                         <span style={{ flex: 1, textAlign: "left" }}>{photoGate.menuLabel}</span>
@@ -5738,7 +5738,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                           <button key={rung.mode} type="button" role="menuitemradio" aria-checked={active} disabled={disabled}
                             onClick={() => { if (!disabled) selectMode(rung.mode); }}
                             title={disabled ? sideQuestionParent ? "Side questions are read-only." : `${model} cannot use edit tools.` : streaming ? `${rung.description} · from your next message` : rung.description}
-                            style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", font: "inherit", fontSize: 13, cursor: disabled ? "default" : "pointer" }}
+                            style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", font: "inherit", fontSize: 13, cursor: "default" }}
                             onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "var(--bg-hover)"; }}
                             onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
                             <span style={{ flex: 1, textAlign: "left", color: disabled ? "var(--fg-dim)" : active ? "var(--fg-strong)" : "var(--fg-subtle)", fontWeight: active ? 500 : 400, whiteSpace: "nowrap" }}>{rung.label}</span>
@@ -5748,7 +5748,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       })}
                       <div style={{ height: 1, background: "var(--border)", margin: "4px 8px" }} />
                       <button type="button" role="menuitem" onClick={openCommandsMenu} title="Browse slash commands"
-                        style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: "var(--fg)", font: "inherit", fontSize: 13, cursor: "pointer" }}
+                        style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: "var(--fg)", font: "inherit", fontSize: 13, cursor: "default" }}
                         onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
                         <span style={{ flex: 1, textAlign: "left" }}>Commands</span>
@@ -5819,7 +5819,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       fontSize: 11,
                       fontWeight: 500,
                       letterSpacing: 0,
-                      cursor: streaming || !modelSupportsReflection ? "default" : "pointer",
+                      cursor: "default",
 	                      transition: "background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)",
                     }}
                     onMouseEnter={(e) => { if (!streaming && modelSupportsReflection) e.currentTarget.style.color = "var(--fg-strong)"; }}
@@ -5846,7 +5846,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                             role="menuitemradio"
                             aria-checked={active}
 	                            onClick={() => selectReflectionLevel(option.value)}
-		                            style={{ width: "100%", minHeight: 30, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "4px 7px", border: "none", borderRadius: "var(--radius-sm)", background: active ? "var(--bg-hover)" : "transparent", color: active ? "var(--fg-strong)" : "var(--fg-subtle)", font: "inherit", textAlign: "left", cursor: "pointer" }}
+		                            style={{ width: "100%", minHeight: 30, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "4px 7px", border: "none", borderRadius: "var(--radius-sm)", background: active ? "var(--bg-hover)" : "transparent", color: active ? "var(--fg-strong)" : "var(--fg-subtle)", font: "inherit", textAlign: "left", cursor: "default" }}
 		                          >
 		                            <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
 	                              {!vibeThinking && <ReflectionBars level={option.level} size="menu" />}
@@ -6033,7 +6033,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       <button type="button" className="klide-pill-action" disabled={compacting || !canCompact}
                         onClick={() => { closeContextTooltip(); void compactConversation(); }}
                         title={canCompact ? "Fold the older turns into notes now; the newest stay" : "Nothing to compact yet"}
-                        style={{ height: 26, padding: "0 11px", display: "inline-flex", alignItems: "center", gap: 6, borderRadius: 999, border: "none", color: canCompact || compacting ? "var(--fg-strong)" : "var(--fg-dim)", fontSize: 12, fontFamily: "var(--font-ui)", cursor: canCompact && !compacting ? "pointer" : "default", opacity: compacting ? 0.7 : 1 }}
+                        style={{ height: 26, padding: "0 11px", display: "inline-flex", alignItems: "center", gap: 6, borderRadius: 999, border: "none", color: canCompact || compacting ? "var(--fg-strong)" : "var(--fg-dim)", fontSize: 12, fontFamily: "var(--font-ui)", cursor: "default", opacity: compacting ? 0.7 : 1 }}
                         onPointerDown={(e) => { if (canCompact) e.currentTarget.style.transform = "scale(0.96)"; }}
                         onPointerUp={(e) => { e.currentTarget.style.transform = ""; }}
                         onPointerLeave={(e) => { e.currentTarget.style.transform = ""; }}>
@@ -6047,7 +6047,7 @@ This user request requires workspace inspection. Before answering, you MUST call
               </button>
             {(streaming || serverStarting) && !sideQuestionDraft ? (
               <button onClick={stopCurrentStream} aria-label="Stop generation" title={serverStarting ? "Cancel (Esc)" : "Stop (Esc)"}
-                style={{ width: 30, height: 30, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: "50%", color: "var(--fg-strong)", background: "var(--bg-elevated)", border: "1px solid var(--border)", cursor: "pointer", transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)" }}
+                style={{ width: 30, height: 30, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: "50%", color: "var(--fg-strong)", background: "var(--bg-elevated)", border: "1px solid var(--border)", cursor: "default", transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)" }}
                 onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; e.currentTarget.style.borderColor = "var(--border-strong)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "var(--bg-elevated)"; e.currentTarget.style.borderColor = "var(--border)"; }}>
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
@@ -6075,7 +6075,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       }}
                       title="Send this message to every racer in this race"
                       className="klide-enter-rise"
-                      style={{ whiteSpace: "nowrap", fontSize: 11.5, fontFamily: "inherit", color: "var(--fg-strong)", background: "var(--bg-elevated)", border: "1px solid var(--border-strong)", borderRadius: "var(--radius-sm)", padding: "4px 9px", cursor: "pointer", transition: "background var(--motion-fast) var(--ease-out)" }}
+                      style={{ whiteSpace: "nowrap", fontSize: 11.5, fontFamily: "inherit", color: "var(--fg-strong)", background: "var(--bg-elevated)", border: "1px solid var(--border-strong)", borderRadius: "var(--radius-sm)", padding: "4px 9px", cursor: "default", transition: "background var(--motion-fast) var(--ease-out)" }}
                       onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
                       onMouseLeave={(e) => { e.currentTarget.style.background = "var(--bg-elevated)"; }}
                     >
@@ -6084,7 +6084,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                   </span>
                 )}
                 <button onClick={() => send()} disabled={!canSend} aria-label="Send message" title={serverStarting ? `Starting ${providerName(provider)}...` : "Send (Enter)"}
-                  style={{ width: 30, height: 30, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: "50%", color: canSend ? "var(--control-primary-fg)" : "var(--fg-dim)", background: canSend ? "var(--accent)" : "var(--bg-elevated)", border: canSend ? "none" : "1px solid var(--border)", cursor: canSend ? "pointer" : "default", transition: "background var(--motion-med) var(--ease-out), color var(--motion-med) var(--ease-out), filter var(--motion-fast) var(--ease-out)" }}
+                  style={{ width: 30, height: 30, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: "50%", color: canSend ? "var(--control-primary-fg)" : "var(--fg-dim)", background: canSend ? "var(--accent)" : "var(--bg-elevated)", border: canSend ? "none" : "1px solid var(--border)", cursor: "default", transition: "background var(--motion-med) var(--ease-out), color var(--motion-med) var(--ease-out), filter var(--motion-fast) var(--ease-out)" }}
                   onMouseEnter={(e) => { if (canSend) e.currentTarget.style.filter = "brightness(1.08)"; }}
                   onMouseLeave={(e) => (e.currentTarget.style.filter = "none")}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5" /><path d="M6 11l6-6 6 6" /></svg>

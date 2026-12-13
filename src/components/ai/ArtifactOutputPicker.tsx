@@ -46,7 +46,7 @@ export function ArtifactOutputSelection({ value, onClear }: { value: ArtifactOut
   const item = ARTIFACT_OUTPUTS.find((item) => item.id === value)!;
   return <button type="button" className="artifact-output-selection" onClick={onClear} aria-label={`Clear ${item.label} output`}
     title={`Create ${item.extension} · click to clear`}
-    style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "transparent", border: 0, color: "var(--accent)", font: "inherit", fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" }}>
+    style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "transparent", border: 0, color: "var(--accent)", font: "inherit", fontSize: 12, cursor: "default", whiteSpace: "nowrap" }}>
     <DocumentAppMark path={`output${item.extension}`} size={18} />{item.label}<span className="artifact-output-clear" aria-hidden="true">×</span>
   </button>;
 }

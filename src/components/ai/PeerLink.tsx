@@ -175,7 +175,7 @@ function PeerLinkItem({
           borderRadius: 999,
           background: open ? "var(--bg-hover)" : "transparent",
           color: "inherit",
-          cursor: "pointer",
+          cursor: "default",
           transition: "background var(--motion-fast) var(--ease-out)",
         }}
         onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
@@ -236,7 +236,7 @@ function PeerLinkItem({
               onClick={() => void toggleExchange()}
               aria-expanded={false}
               title="Show what was exchanged"
-              style={{ display: "flex", alignItems: "stretch", gap: 9, padding: 0, border: 0, background: "transparent", color: "var(--fg-dim)", font: "inherit", fontSize: 10.5, lineHeight: 1.3, textAlign: "left", cursor: "pointer", minHeight: 16 }}
+              style={{ display: "flex", alignItems: "stretch", gap: 9, padding: 0, border: 0, background: "transparent", color: "var(--fg-dim)", font: "inherit", fontSize: 10.5, lineHeight: 1.3, textAlign: "left", cursor: "default", minHeight: 16 }}
               onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-subtle)"; }}
               onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-dim)"; }}
             >
@@ -253,7 +253,7 @@ function PeerLinkItem({
                 aria-expanded
                 aria-label="Hide the exchange"
                 title="Hide the exchange"
-                style={{ width: MARK, display: "grid", justifyItems: "center", flexShrink: 0, padding: 0, border: 0, background: "transparent", cursor: "pointer" }}
+                style={{ width: MARK, display: "grid", justifyItems: "center", flexShrink: 0, padding: 0, border: 0, background: "transparent", cursor: "default" }}
               >
                 <span aria-hidden style={{ width: 1, height: "100%", background: "color-mix(in srgb, var(--border-strong) 70%, transparent)" }} />
               </button>
@@ -293,7 +293,7 @@ function PeerLinkItem({
             disabled={!onOpen}
             onClick={() => { onOpen?.(id); close(); }}
             title={onOpen ? `Open ${info?.title ?? name}` : id}
-            style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, padding: 0, border: 0, background: "transparent", color: "var(--fg-strong)", font: "inherit", fontSize: 12, lineHeight: 1.35, textAlign: "left", cursor: onOpen ? "pointer" : "default" }}
+            style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, padding: 0, border: 0, background: "transparent", color: "var(--fg-strong)", font: "inherit", fontSize: 12, lineHeight: 1.35, textAlign: "left", cursor: "default" }}
             onMouseEnter={(e) => { if (onOpen) e.currentTarget.style.color = "var(--accent)"; }}
             onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; }}
           >

@@ -482,7 +482,7 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
   const completed = view.terminal?.event.type === "mission_completed";
   const missionBranch = missionBranchOf(bundle.events);
   const compact = variant === "sidebar" && gates.length === 0 && (!completed || !expanded);
-  const detailsToggle = variant === "sidebar" && completed && gates.length === 0 ? <button type="button" aria-label={compact ? "Expand Mission details" : "Compact Mission"} aria-expanded={!compact} title={compact ? "Expand Mission details" : "Compact Mission"} onClick={() => setExpanded(!expanded)} style={{ marginLeft: "auto", flexShrink: 0, display: "grid", placeItems: "center", width: 24, height: 24, padding: 0, border: 0, background: "transparent", color: "var(--fg-dim)", cursor: "pointer" }}><ChevronIcon size={14} open={!compact} /></button> : undefined;
+  const detailsToggle = variant === "sidebar" && completed && gates.length === 0 ? <button type="button" aria-label={compact ? "Expand Mission details" : "Compact Mission"} aria-expanded={!compact} title={compact ? "Expand Mission details" : "Compact Mission"} onClick={() => setExpanded(!expanded)} style={{ marginLeft: "auto", flexShrink: 0, display: "grid", placeItems: "center", width: 24, height: 24, padding: 0, border: 0, background: "transparent", color: "var(--fg-dim)", cursor: "default" }}><ChevronIcon size={14} open={!compact} /></button> : undefined;
   if (compact) return <Frame title={bundle.mission.title} variant={variant} action={detailsToggle}>
     <div style={{ padding: "0 14px 12px", display: "grid", gap: 10 }}>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
@@ -735,7 +735,7 @@ function RouteMark({ route, size = 16, onOpen, inline = false }: { route: Durabl
         aria-label={onOpen ? `Open worker: ${name}` : name}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => { event.stopPropagation(); onOpen?.(); }}
-        style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: size + 12, height: size + 12, flexShrink: 0, padding: 6, border: 0, borderRadius: "var(--radius-sm)", background: "transparent", color: "inherit", cursor: onOpen ? "pointer" : "default" }}
+        style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: size + 12, height: size + 12, flexShrink: 0, padding: 6, border: 0, borderRadius: "var(--radius-sm)", background: "transparent", color: "inherit", cursor: "default" }}
       >{logo}</button>
     </Tooltip>
   );

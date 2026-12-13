@@ -154,7 +154,7 @@ function DispatchPicker({ choices, onChoose }: { choices: QuestionChoices; onCho
         onClick={() => setWorker(null)}
         title="Change agent"
         aria-label={`Change agent (currently ${providerName(worker)})`}
-        style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 8px 2px", border: "none", background: "transparent", color: "var(--fg-subtle)", font: "inherit", fontSize: 12.5, textAlign: "left", cursor: "pointer", minWidth: 0 }}
+        style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 8px 2px", border: "none", background: "transparent", color: "var(--fg-subtle)", font: "inherit", fontSize: 12.5, textAlign: "left", cursor: "default", minWidth: 0 }}
       >
         <span aria-hidden style={{ fontFamily: "var(--font-mono)" }}>‹</span>
         <ProviderLogo id={worker} size={13} />
@@ -271,7 +271,7 @@ function ChoiceRows({ choices, onChoose, current, flush, labels, other, onOther,
               fontSize: plain ? 13.5 : 13,
               lineHeight: 1.5,
               textAlign: "left",
-              cursor: "pointer",
+              cursor: "default",
               minWidth: 0,
             }}
           >

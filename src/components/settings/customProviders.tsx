@@ -160,7 +160,7 @@ export function CustomEndpointRow({
         }}
         className="klide-settings-row"
         aria-expanded={open}
-        style={{ cursor: "pointer", minHeight: 84, padding: "24px 0", gap: 16, borderBottom: "none" }}
+        style={{ cursor: "default", minHeight: 84, padding: "24px 0", gap: 16, borderBottom: "none" }}
       >
         <div style={{ minWidth: 0, display: "grid", gridTemplateColumns: "32px minmax(0, 1fr)", alignItems: "center", gap: 10 }}>
           <span style={{ display: "grid", placeItems: "center", width: 32, height: 32, color: "var(--fg-subtle)" }}>
@@ -256,7 +256,7 @@ export function CustomEndpointRow({
                         textAlign: "left",
                         padding: "7px 10px",
                         borderRadius: "var(--radius-sm)",
-                        cursor: busy ? "default" : "pointer",
+                        cursor: "default",
                         border: `1px solid ${isDefault ? "color-mix(in srgb, var(--accent) 38%, var(--border))" : "transparent"}`,
                         background: isDefault ? "var(--accent-soft)" : hovered ? "var(--bg-hover)" : "transparent",
                         transition: "background 0.12s ease, border-color 0.12s ease",
@@ -786,7 +786,7 @@ export function CliAgentDialog({
             border: "none",
             background: "transparent",
             color: "var(--fg-subtle)",
-            cursor: "pointer",
+            cursor: "default",
             font: "inherit",
             fontSize: 12,
           }}
