@@ -277,15 +277,6 @@ fn who(snapshot: &CoordinationSnapshot, run_id: &str, agent: Option<&str>) -> St
     }
 }
 
-/// `who` for a person reading the conversation: no run id.
-fn short_who(snapshot: &CoordinationSnapshot, run_id: &str, agent: &str) -> String {
-    let run = snapshot.runs.iter().find(|r| r.registration.run_id == run_id);
-    match run.and_then(|r| r.registration.label.as_deref()) {
-        Some(label) => format!("{agent} · \"{}\"", first_line(label, 48)),
-        None => agent.to_string(),
-    }
-}
-
 fn file_list(files: &BTreeSet<String>) -> String {
     let shown: Vec<String> = files.iter().take(MAX_FILES_PER_LINE).map(|f| format!("`{f}`")).collect();
     let more = files.len().saturating_sub(MAX_FILES_PER_LINE);
@@ -369,7 +360,8 @@ fn collect(
                 clash: true,
                 ts: *ts,
                 text: format!("⚠ {who} also edited {} — a file you changed{also}", file_list(&clash)),
-                short: format!("{} also edited {}", short_who(snapshot, run_id, agent), file_list(&clash)),
+                // The panel draws `@run` as that conversation's mark and title.
+                short: format!("@{run_id} also edited {}", file_list(&clash)),
             }
         });
     }
@@ -576,7 +568,7 @@ mod tests {
             FeedEntry { ts: NOW - 20, fact: FeedFact::Edited { run_id: "a".into(), agent: "Claude Code".into(), path: "src/auth.rs".into() } },
         ];
         let (text, headline) = render("b", Some(NOW - 60_000), &entries, &snap, NOW).unwrap();
-        assert_eq!(headline, "Claude Code · \"a\" also edited `src/auth.rs`");
+        assert_eq!(headline, "@a also edited `src/auth.rs`");
         let first = text.lines().nth(1).unwrap();
         assert!(first.starts_with("- ⚠ Claude Code · \"a\" (@a) also edited `src/auth.rs`"), "{text}");
         assert!(!text.contains("README.md"), "{text}");
