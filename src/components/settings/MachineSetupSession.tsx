@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "../../tauriEvents";
 import type { Terminal } from "@xterm/xterm";
+import { githubSignIn } from "../../ipc/git";
 import { openExternal } from "../../externalLink";
 import { errMessage } from "../../errors";
 import type { HostTarget, MachineSetupAction } from "../../ipc/machines";
@@ -13,8 +14,8 @@ import { CheckIcon } from "../../icons";
 const DetailsTerminal = lazy(() => import("./MachineSetupTerminal"));
 const progress: Record<MachineSetupAction, string> = { connect: "Connecting to your machine", authorize: "Enabling background access", prepare: "Installing requirements", prepareServer: "Preparing the server", prepareServerPrivate: "Preparing the server", closePublicSsh: "Closing public SSH", signIn: "Waiting for Claude sign-in", gitHub: "Waiting for GitHub sign-in", clone: "Cloning your project", protectKeys: "Protecting the API keys", installCodex: "Installing Codex", signInCodex: "Waiting for Codex sign-in", installOpencode: "Installing OpenCode", signInOpencode: "Waiting for OpenCode sign-in", installVibe: "Installing Vibe", signInVibe: "Waiting for Vibe sign-in" };
 
-export default function MachineSetupSession({ machineId, workspaceRoot, action, target, onDone }: {
-  machineId: string; workspaceRoot: string | null; action: MachineSetupAction; target?: HostTarget;
+export default function MachineSetupSession({ machineId, workspaceRoot, action, target, onDone, localGitHub }: {
+  localGitHub?: boolean; machineId: string; workspaceRoot: string | null; action: MachineSetupAction; target?: HostTarget;
   onDone: (success: boolean, output: string) => void;
 }) {
   const [id] = useState(() => `machine-setup-${crypto.randomUUID()}`);
@@ -78,11 +79,12 @@ export default function MachineSetupSession({ machineId, workspaceRoot, action, 
         cleanup.push(unlisten);
       }
       if (disposed) return;
-      await invoke("machine_setup_spawn", { id: machineId, terminalId: id, action, workspaceRoot, rows: 24, cols: 80, target: action === "authorize" ? target ?? null : null });
+      if (localGitHub) await githubSignIn(id);
+      else await invoke("machine_setup_spawn", { id: machineId, terminalId: id, action, workspaceRoot, rows: 24, cols: 80, target: action === "authorize" ? target ?? null : null });
       if (disposed) await invoke("machine_setup_close", { id });
     })().catch((reason) => { if (!disposed) { setError(errMessage(reason)); setFinished(true); done.current(false, errMessage(reason)); } });
     return () => { disposed = true; clearTimeout(completionTimer); cleanup.forEach((fn) => fn()); emulator?.dispose(); void invoke("machine_setup_close", { id }).catch(() => {}); };
-  }, [id, machineId, workspaceRoot, action, target?.os, target?.arch]);
+  }, [id, machineId, workspaceRoot, action, target?.os, target?.arch, localGitHub]);
 
   async function send(data: string) {
     if (finished || submitting) return;

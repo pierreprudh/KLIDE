@@ -1,0 +1,238 @@
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+import {
+  ArrowLeftIcon, ArrowRightIcon, CheckIcon, SuccessIcon, CodeIcon, FolderIcon,
+  FolderOpenIcon, GitForkIcon, LockIcon, SearchIcon, ShieldCheckIcon, UserIcon,
+} from "../icons";
+import { cloneProject, githubAccounts, githubRepositories, type Repository } from "../ipc/git";
+import { errMessage } from "../errors";
+import type { Space } from "../spaces";
+import { PixelNature } from "./PixelNature";
+import { SpaceAgents } from "./SpaceAgents";
+import "./spaceSetup.css";
+
+const GitHubLogin = lazy(() => import("./settings/MachineSetupSession"));
+const scenes = ["pagoda", "fuji", "karst"] as const;
+const steps = ["Your space", "Agents", "Projects"];
+const sources = ["GitHub", "Local folder", "Clone URL"] as const;
+type Source = typeof sources[number];
+
+type Props = {
+  initial?: Space;
+  first: boolean;
+  username: string;
+  busy: boolean;
+  error: string;
+  onCancel: () => void;
+  onOpenFolder: () => void;
+  onDone: (space: Space, root: string) => Promise<void>;
+};
+
+function GitHubDialog({ finish }: { finish: (success: boolean, output: string) => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return <dialog ref={ref} className="klide-add-machine-dialog" aria-label="Sign in to GitHub" onCancel={() => finish(false, "")}>
+    <header><h2>Sign in to GitHub</h2><button className="klide-button" onClick={() => finish(false, "")}>Cancel</button></header>
+    <div className="klide-add-machine-body">
+      <Suspense fallback="Opening GitHub…">
+        <GitHubLogin localGitHub machineId="" action="gitHub" workspaceRoot={null} onDone={finish} />
+      </Suspense>
+    </div>
+  </dialog>;
+}
+
+export default function SpaceSetup({ initial, first, username, busy, error, onCancel, onOpenFolder, onDone }: Props) {
+  const [space, setSpace] = useState<Space>(() => initial ?? {
+    id: crypto.randomUUID(), name: first ? "Personal" : "Work", github: "", email: "", folders: [],
+  });
+  const change = (patch: Partial<Space>) => setSpace(s => ({ ...s, ...patch }));
+  const [step, go] = useState(0);
+  const [logins, setLogins] = useState<string[]>([]);
+  const [signIn, setSignIn] = useState(false);
+  const [source, setSource] = useState<Source>("Local folder");
+  const [path, setPath] = useState(initial?.lastRoot || initial?.folders[0] || "");
+  const [url, setUrl] = useState("");
+  const [repo, chooseRepo] = useState("");
+  const [query, search] = useState("");
+  const [repos, setRepos] = useState<Repository[]>([]);
+  const [page, setPage] = useState(1);
+  const [more, setMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [retry, refresh] = useState(0);
+  const [notice, setNotice] = useState("");
+  const [cloning, setCloning] = useState(false);
+  const [ready, setReady] = useState(!initial?.provider);
+  const [author, setAuthor] = useState<string | undefined>(initial?.author);
+  const pane = useRef<HTMLElement>(null);
+  useEffect(() => { pane.current?.scrollTo(0, 0); }, [step]);
+  const chosen = useRef(false);
+  const blocked = busy || cloning;
+  const remote = source === "GitHub" ? (repo && "https://github.com/" + repo + ".git") : url.trim();
+  const validProject = source === "Local folder" ? !!path : !!remote;
+  const action = blocked ? "Opening…" :
+    step === 2 ? (source === "Local folder" ? "Open project" : "Clone and open") :
+      step === 1 && !space.provider ? "Choose later" : "Continue";
+  const canContinue = !blocked && (step !== 2 || validProject) && (step !== 1 || !space.provider || ready);
+  const matches = repos.filter(r => r.full_name.toLowerCase().includes(query.trim().toLowerCase()));
+
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !blocked && !signIn && !document.querySelector("dialog[open]")) onCancel();
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [blocked, signIn, onCancel]);
+
+  function pickLogin(login: string) {
+    chosen.current = true;
+    change({ github: login });
+    chooseRepo(""); search(""); setRepos([]); setMore(false); setPage(1);
+    setSource(login && !path ? "GitHub" : "Local folder");
+  }
+
+  useEffect(() => {
+    let live = true;
+    void githubAccounts().then(view => {
+      if (!live) return;
+      setLogins(view.logins);
+      if (!chosen.current && !initial) pickLogin(view.pinned || view.active || "");
+    }).catch(e => { if (live) setNotice(errMessage(e)); });
+    return () => { live = false; };
+  }, []);
+
+  useEffect(() => {
+    if (step !== 2 || source !== "GitHub" || !space.github) return;
+    let live = true;
+    setLoading(true); setNotice("");
+    void githubRepositories(space.github, page).then(next => {
+      if (!live) return;
+      setRepos(old => page === 1 ? next : [...new Map([...old, ...next].map(r => [r.full_name, r])).values()]);
+      setMore(next.length === 100);
+    }).catch(e => { if (live) setNotice(errMessage(e)); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [step, source, space.github, page, retry]);
+
+  async function pickFolder() {
+    try {
+      const picked = await open({ directory: true, title: "Open a project" });
+      if (typeof picked === "string") setPath(picked);
+    } catch (e) { setNotice(errMessage(e)); }
+  }
+
+  async function next() {
+    if (!canContinue) return;
+    setNotice("");
+    if (step === 0 && space.email && !(author ?? username).trim()) {
+      setNotice("Enter a name to use with this commit email.");
+      return;
+    }
+    if (step < 2) { go(step + 1); return; }
+    setCloning(true);
+    try {
+      let root = path;
+      if (source !== "Local folder") {
+        const parent = await open({ directory: true, title: "Choose where to clone the repository" });
+        if (typeof parent !== "string") return;
+        const login = remote.startsWith("https://github.com/") ? space.github : undefined;
+        root = await cloneProject(remote, parent, login);
+        // Keep a successful clone available if a subsequent login switch fails.
+        setPath(root); setSource("Local folder");
+      }
+      await onDone({ ...space, name: space.name.trim(), author: (author ?? username).trim(), email: space.email.trim() }, root);
+    } catch (e) { setNotice(errMessage(e)); }
+    finally { setCloning(false); }
+  }
+
+  return <>
+    <main className="klide-setup">
+      <aside className="art">
+        <PixelNature className="film" order={scenes[step]} cell={6} />
+        <div className="wordmark" aria-label="Klide" role="img" />
+        <nav aria-label="Setup progress">{steps.map((text, i) =>
+          <button key={text} disabled={i > step || blocked} aria-current={step === i ? "step" : undefined} onClick={() => go(i)}>
+            <span>{i < step ? <CheckIcon size={15} /> : i + 1}</span>{text}
+          </button>)}</nav>
+      </aside>
+      <section className="pane" ref={pane}>
+        <form key={step} data-step={step} onSubmit={e => { e.preventDefault(); void next(); }} inert={blocked}>
+          <header><h1>{[initial ? "Edit your space" : "Create your space", "Connect your agents", "Choose a project"][step]}</h1>
+            <p>{["Keep your accounts and projects together on this Mac.", "Choose one to start. You can add more later.", "Open a folder or clone a repository into " + space.name + "."][step]}</p>
+          </header>
+          {step === 0 && <>
+            <label>Space name<div className="field"><UserIcon /><input required pattern=".*\S.*" value={space.name} onChange={e => change({ name: e.target.value })} /></div></label>
+            <div className="group">
+              <label>GitHub account
+                <div className="field account"><img src="/github-invertocat.svg" alt="" className="mono" />
+                  <select aria-label="GitHub account" value={space.github} onChange={e => pickLogin(e.target.value)}>
+                    <option value="">Use Mac default · optional</option>
+                    {Array.from(new Set([...logins, space.github])).filter(Boolean).map(login => <option key={login} value={login}>@{login}</option>)}
+                  </select>
+                </div>
+              </label>
+              <button className="quiet" type="button" onClick={() => setSignIn(true)}>{logins.length ? "Add GitHub account" : "Sign in to GitHub"}</button>
+            </div>
+            <div className="group">Git commit author
+              <div className="rows author">
+                <label>Name<input value={author ?? username} required={!!space.email} pattern="[^&lt;&gt;]*" onChange={e => setAuthor(e.target.value)} /></label>
+                <label>Email<input value={space.email} type="email" placeholder="Use Git defaults" onChange={e => change({ email: e.target.value })} /></label>
+              </div>
+              <small>Enter an email to use this author in Git Review. Otherwise Git keeps its defaults.</small>
+            </div>
+          </>}
+          {step === 1 && <SpaceAgents space={space} change={change} onReady={setReady} />}
+          {step === 2 && <>
+            <div className="sources">{sources.map((item, i) => <button type="button" key={item} aria-pressed={source === item}
+              onClick={() => { setNotice(""); setSource(item); }}>
+              {[<img alt="" className="mono" src="/github-invertocat.svg" />, <FolderIcon />, <GitForkIcon />][i]}{item}
+            </button>)}</div>
+            {source === "Local folder" && <>
+              {space.folders.map(f => <button type="button" key={f} className="path" aria-pressed={path === f} onClick={() => setPath(f)}>
+                <FolderIcon />{f}{path === f && <SuccessIcon className="ok" />}
+              </button>)}
+              {path && !space.folders.includes(path) && <span className="path"><FolderOpenIcon />{path}</span>}
+              <button type="button" className="field account" onClick={pickFolder}><FolderOpenIcon />{path ? "Choose another folder…" : "Choose a folder…"}</button>
+            </>}
+            {source === "Clone URL" && <label>Repository URL<div className="field"><GitForkIcon />
+              <input required value={url} placeholder="https://github.com/owner/project" onChange={e => setUrl(e.target.value)} />
+            </div></label>}
+            {source === "GitHub" && (space.github ? <>
+              <div className="field search"><SearchIcon /><input type="search" aria-label="Search repositories" placeholder="Search loaded repositories" value={query} onChange={e => search(e.target.value)} /></div>
+              <div className="rows repos">{matches.map(item => <button key={item.full_name} className="row" type="button"
+                aria-pressed={repo === item.full_name} onClick={() => chooseRepo(item.full_name)}>
+                <CodeIcon /><span className="grow">{item.full_name}</span>
+                {item.private && <span role="img" aria-label="Private"><LockIcon size={15} /></span>}
+                {repo === item.full_name ? <SuccessIcon className="ok" /> : <span className="empty" />}
+              </button>)}
+                {!matches.length && !loading && <p>No matching repositories.</p>}
+                {loading ? <p role="status">Loading repositories…</p> : notice ?
+                  <button className="quiet" type="button" onClick={() => refresh(n => n + 1)}>Retry</button> :
+                  more && <button className="quiet" type="button" onClick={() => setPage(n => n + 1)}>Load more</button>}
+              </div>
+              {repo && <small>Clone {repo} as @{space.github}</small>}
+            </> : <button type="button" className="minor" onClick={() => go(0)}>Choose a GitHub account</button>)}
+            <small className="note"><ShieldCheckIcon />New folders open restricted. You decide when to trust them.</small>
+          </>}
+          {(notice || error) && <small role="alert">{notice || error}</small>}
+          <div className="actions">
+            {step > 0 && <button className="back" type="button" onClick={() => { setNotice(""); go(step - 1); }}><ArrowLeftIcon />Back</button>}
+            <button type="submit" className="primary" disabled={!canContinue}>
+              {action}<ArrowRightIcon />
+            </button>
+          </div>
+          {step === 0 && <button className="sub" type="button" onClick={onCancel}>Choose a space</button>}
+          {first && !step && <button type="button" className="sub" onClick={onOpenFolder}>Open a folder without setup</button>}
+        </form>
+      </section>
+    </main>
+    {signIn && <GitHubDialog finish={(success, output) => {
+      setSignIn(false);
+      if (!success) { setNotice(output ? (output.includes("brew install") ? output : "GitHub sign-in failed. Try again.") : ""); return; }
+      void githubAccounts().then(view => { setLogins(view.logins); pickLogin(view.active || ""); setNotice(""); }).catch(e => setNotice(errMessage(e)));
+    }} />}
+  </>;
+}

@@ -141,8 +141,11 @@ fn git_in(workspace_root: &str) -> Result<Command, String> {
 /// A git action — through [`cmd::git_action`], so a restricted folder is
 /// reminded of when this would have run its hooks or Git is paused there.
 fn run_git(workspace_root: &str, args: &[&str]) -> Result<(), String> {
-    let output = cmd::git_action(workspace_root, args)?
-        .output()
+    run_action(cmd::git_action(workspace_root, args)?)
+}
+
+fn run_action(mut action: Command) -> Result<(), String> {
+    let output = action.output()
         .map_err(|e| format!("Failed to run git: {e}"))?;
 
     if output.status.success() {
@@ -234,14 +237,36 @@ pub(crate) async fn git_unstage(workspace_root: String, path: String) -> Result<
     blocking(move || run_git(&workspace_root, &["restore", "--staged", "--", &path])).await
 }
 
+#[derive(serde::Deserialize)]
+pub(crate) struct CommitAuthor {
+    name: String,
+    email: String,
+}
+
+// A space changes the author for this explicit commit only. Leave the user's
+// repository, global config and any other running Git processes alone.
+fn commit_as(root: &str, message: &str, author: Option<CommitAuthor>) -> Result<(), String> {
+    let mut command = cmd::git_action(root, &["commit", "-m", message])?;
+    if let Some(author) = author {
+        for (field, value) in [("NAME", author.name), ("EMAIL", author.email)] {
+            if value.trim().is_empty() || value.contains(['<', '>']) || value.chars().any(char::is_control) {
+                return Err("Check the commit name and email in your space.".into());
+            }
+            command.env(format!("GIT_AUTHOR_{field}"), value.trim());
+            command.env(format!("GIT_COMMITTER_{field}"), value.trim());
+        }
+    }
+    run_action(command)
+}
+
 #[tauri::command]
-pub(crate) async fn git_commit(workspace_root: String, message: String) -> Result<(), String> {
+pub(crate) async fn git_commit(workspace_root: String, message: String, author: Option<CommitAuthor>) -> Result<(), String> {
     blocking(move || {
         let trimmed = message.trim();
         if trimmed.is_empty() {
             return Err("Commit message cannot be empty".to_string());
         }
-        run_git(&workspace_root, &["commit", "-m", trimmed])
+        commit_as(&workspace_root, trimmed, author)
     })
     .await
 }
@@ -980,7 +1005,7 @@ fn validate_clone_url(url: &str) -> Result<(), String> {
 
 /// Clone `url` into `parent_dir` and return the path of the created repo.
 #[tauri::command]
-pub(crate) async fn project_clone(url: String, parent_dir: String) -> Result<String, String> {
+pub(crate) async fn project_clone(url: String, parent_dir: String, github_login: Option<String>) -> Result<String, String> {
     blocking(move || {
         let url = url.trim();
         if url.is_empty() {
@@ -1006,8 +1031,11 @@ pub(crate) async fn project_clone(url: String, parent_dir: String) -> Result<Str
         // Clone from a neutral cwd into an explicit target, never `git -C
         // <parent>`: the parent may sit inside a repository nobody trusted,
         // and its config must not reach the clone.
-        let output = cmd::git_unscoped()
-            .arg("clone")
+        let mut clone = cmd::git_unscoped();
+        if let Some(login) = github_login {
+            github::configure_clone(&mut clone, &login, url)?;
+        }
+        let output = clone.arg("clone")
             .arg("--")
             .arg(url)
             .arg(&target)
@@ -1884,6 +1912,18 @@ detached
         run_git(&repo_s, &["add", "."]).unwrap();
         run_git(&repo_s, &["commit", "-m", "init"]).unwrap();
         (base, repo_s)
+    }
+
+    #[test]
+    fn space_author_only_applies_to_one_explicit_commit() {
+        let (_base, repo) = temp_repo("space-author");
+        std::fs::write(std::path::Path::new(&repo).join("a.txt"), "change").unwrap();
+        run_git(&repo, &["add", "a.txt"]).unwrap();
+        let author = CommitAuthor { name: "Work Name".into(), email: "work@example.org".into() };
+        commit_as(&repo, "work", Some(author)).unwrap();
+        let log = git_output(&repo, &["log", "-1", "--format=%an %ae %cn %ce"]).unwrap();
+        assert_eq!(log.trim(), "Work Name work@example.org Work Name work@example.org");
+        assert_eq!(git_output(&repo, &["config", "user.email"]).unwrap().trim(), "test@klide.local");
     }
 
     #[tokio::test]

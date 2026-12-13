@@ -31,9 +31,9 @@ const noop = () => {};
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <div style={{ height: "100vh", display: "flex", flexDirection: "column", background: "var(--bg-elevated)" }}>
     <WelcomeScreen
-      recentFolders={["/Users/you/Documents/klide", "/Users/you/code/notes", "/Users/you/code/site"]}
+      recentFolders={params.has("first") ? [] : ["/Users/you/Documents/klide", "/Users/you/code/notes", "/Users/you/code/site"]}
       onOpenFolder={noop}
-      onOpenRecent={noop}
+      onOpenRecent={(path) => { if (params.has("first")) document.title = "Opened " + path; }}
       onOpenSettings={noop}
     />
   </div>,

@@ -14,6 +14,7 @@
 // have a single import path.
 
 import { invoke } from "@tauri-apps/api/core";
+import { spaceAuthor } from "../spaces";
 import type { GitFile, GitStatus } from "../gitTypes";
 import type { GraphCommit } from "../gitGraph";
 import type { WorktreeInfo } from "../worktrees";
@@ -211,7 +212,7 @@ export function gitUnstage(workspaceRoot: string, path: string): Promise<void> {
 }
 
 export function gitCommit(workspaceRoot: string, message: string): Promise<void> {
-  return invoke("git_commit", { workspaceRoot, message });
+  return invoke("git_commit", { workspaceRoot, message, author: spaceAuthor(workspaceRoot) });
 }
 
 export function gitDiscard(workspaceRoot: string, path: string): Promise<void> {
@@ -396,7 +397,7 @@ export function createPr(
   title: string,
   body: string | null
 ): Promise<string> {
-  return invoke<string>("create_pr", { workspaceRoot, title, body });
+  return invoke<string>("create_pr", { workspaceRoot, title, body, author: spaceAuthor(workspaceRoot) });
 }
 
 /** GitHub avatar URLs for commit authors, keyed by the email queried. Missing
@@ -464,4 +465,18 @@ export function githubRecapMerge(workspaceRoot: string, number: number): Promise
 /** Comment `@klide-bot fix #pr` on the recap issue. Returns the comment URL. */
 export function githubRecapRequestFix(workspaceRoot: string, issue: number, pr: number): Promise<string> {
   return invoke<string>("github_recap_request_fix", { workspaceRoot, issue, pr });
+}
+
+export type Repository = { full_name: string; private: boolean };
+
+export function githubRepositories(login: string, page: number): Promise<Repository[]> {
+  return invoke("github_repositories", { login, page });
+}
+
+export function githubSignIn(terminalId: string): Promise<void> {
+  return invoke("github_sign_in", { terminalId });
+}
+
+export function cloneProject(url: string, parentDir: string, githubLogin?: string): Promise<string> {
+  return invoke("project_clone", { url, parentDir, githubLogin: githubLogin || null });
 }
