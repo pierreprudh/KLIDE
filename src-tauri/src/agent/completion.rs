@@ -352,15 +352,17 @@ fn normalized(text: &str) -> String {
 /// Command criteria run through `sh -c` (see `process.rs`). `sh -n` parses
 /// without executing, so a bash-only check (`<(...)`, `[[ ]]`, arrays) is
 /// caught here instead of failing every verification after it is frozen.
-pub(super) fn sh_syntax_error(command: &str) -> Option<String> {
+/// Err when `sh` itself cannot start: the check could not run either, so
+/// that is never read as "parses".
+pub(super) fn sh_syntax_error(command: &str) -> Result<Option<String>, String> {
     let output = std::process::Command::new("sh")
         .args(["-n", "-c", command])
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .stdin(std::process::Stdio::null())
         .output()
-        .ok()?;
-    (!output.status.success()).then(|| String::from_utf8_lossy(&output.stderr).trim().to_string())
+        .map_err(|e| format!("Could not start sh to check a command criterion: {e}"))?;
+    Ok((!output.status.success()).then(|| String::from_utf8_lossy(&output.stderr).trim().to_string()))
 }
 
 /// A frozen contract may only change where a command criterion can never
@@ -383,7 +385,7 @@ fn repairs_unrunnable_commands(old: &Contract, new: &Contract) -> bool {
     only_commands_differ(old, new)
         && old.acceptance_criteria.iter().zip(&new.acceptance_criteria).all(|(a, b)| {
             a.check == b.check
-                || matches!(&a.check, Check::Command { command } if sh_syntax_error(command).is_some())
+                || matches!(&a.check, Check::Command { command } if matches!(sh_syntax_error(command), Ok(Some(_))))
         })
 }
 
@@ -449,7 +451,7 @@ pub(super) fn propose(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
                     resolved(ws, path)?;
                 }
                 Check::Command { command } => {
-                    if let Some(error) = sh_syntax_error(command) {
+                    if let Some(error) = sh_syntax_error(command)? {
                         return Err(format!(
                             "Criterion {} does not parse under POSIX sh, which runs every command check: {error}\nRewrite it without bash-only syntax (no <(...), [[ ]], arrays or brace expansion), e.g. pipe into `diff - file` or compare with `test \"$(...)\" = ...`.",
                             criterion.id
@@ -578,12 +580,12 @@ impl State {
                             &prepared.contract,
                         )?;
                     }
-                    // A recorded repair of an unparseable command check
-                    // (accepted by `accept`, which ran the sh check).
+                    // A recorded repair of an unparseable command check,
+                    // held to the same gate `accept` used.
                     let repaired = state.prepared.as_ref().is_some_and(|old: &Prepared| {
                         old.contract != prepared.contract
                             && old.snapshots == prepared.snapshots
-                            && only_commands_differ(&old.contract, &prepared.contract)
+                            && repairs_unrunnable_commands(&old.contract, &prepared.contract)
                     });
                     if !repaired && state.prepared.as_ref().is_some_and(|old: &Prepared| {
                         old.contract != prepared.contract
@@ -883,6 +885,12 @@ mod tests {
         ];
         let restored = State::restore(&events, task).unwrap();
         assert_eq!(restored.prepared.unwrap().contract, prepared.contract);
+        // A Transcript swapping a runnable check for a weaker one is a conflict.
+        let forged = |command: &str| AgentEvent::ToolCallFinished { run_id:"r".into(), tool_call_id:"c".into(), ts:0, result: ToolResult {
+            ok:true, content:String::new(),
+            metadata:Some(serde_json::json!({"completionContract":frozen_with(task, command).prepared}))}};
+        let swapped = vec![forged("tail -n 2 feedtest.md | diff - expected"), forged("true")];
+        assert!(State::restore(&swapped, task).is_err());
     }
 
     #[test]
