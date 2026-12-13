@@ -324,10 +324,13 @@ pub async fn run_subscription_chat(
     let stale = stale_instructions(resume.is_some(), key.as_deref(), &messages);
     let prompt = match (&resume, &command_message) {
         (_, Some(message)) => message.clone(),
-        (Some(_), None) => match stale.as_deref() {
-            Some(system) => resumed_prompt_with_instructions(system, &latest_user_message(&messages)),
-            None => latest_user_message(&messages),
-        },
+        (Some(_), None) => {
+            let turn = resumed_turn_text(&messages);
+            match stale.as_deref() {
+                Some(system) => resumed_prompt_with_instructions(system, &turn),
+                None => turn,
+            }
+        }
         (None, None) => prompt_from_messages(&messages),
     };
 
@@ -851,6 +854,29 @@ fn latest_user_message(messages: &[serde_json::Value]) -> String {
         .to_string()
 }
 
+/// What a resumed session is sent: what Klide delivered at this turn
+/// boundary (agent mail, a worker's report, a workspace-feed heads-up —
+/// fenced user-role messages the loop set in front of the operator's), then
+/// the operator's newest message. Sending only the newest message dropped
+/// every delivery on the floor while the conversation showed it as read.
+fn resumed_turn_text(messages: &[serde_json::Value]) -> String {
+    let latest = latest_user_message(messages);
+    let since_answer = messages
+        .iter()
+        .rposition(|m| m.get("role").and_then(|r| r.as_str()) == Some("assistant"))
+        .map_or(0, |at| at + 1);
+    let deliveries: Vec<String> = messages[since_answer..]
+        .iter()
+        .filter(|m| m.get("role").and_then(|r| r.as_str()) == Some("user"))
+        .map(|m| text_from_message(m).trim().to_string())
+        .filter(|text| text.starts_with(crate::agent::delivery::DELIVERED_MARKER) && *text != latest)
+        .collect();
+    if deliveries.is_empty() {
+        return latest;
+    }
+    format!("{}\n\n{latest}", deliveries.join("\n\n"))
+}
+
 /// The first line of every prompt a cold headless turn folds — how a CLI's own
 /// session log is recognised as one Klide drove (`AgentRun::klide_hosted`).
 pub(crate) const KLIDE_PREAMBLE: &str = "You are running as a subscription CLI backend inside Klide.";
@@ -1183,6 +1209,23 @@ mod tests {
         // as "fall back to the full fold", never as a prompt to send.
         assert_eq!(latest_user_message(&[msg("assistant", "hi")]), "");
         assert_eq!(latest_user_message(&[]), "");
+    }
+
+    #[test]
+    fn a_resumed_turn_carries_what_was_delivered_in_front_of_it() {
+        let msg = |role: &str, content: &str| serde_json::json!({ "role": role, "content": content });
+        let messages = vec![
+            msg("user", "[Delivered] old news"),
+            msg("assistant", "noted"),
+            msg("user", "[Delivered] Delivered at this turn boundary.\n\n<<f [workspace feed]\n⚠ Kit also edited `a.md`\nf>>"),
+            msg("user", "keep going"),
+        ];
+        let text = resumed_turn_text(&messages);
+        assert!(text.starts_with("[Delivered] Delivered at this turn boundary."), "{text}");
+        assert!(text.ends_with("\n\nkeep going"), "{text}");
+        assert!(!text.contains("old news"), "the session already holds earlier turns: {text}");
+        assert_eq!(resumed_turn_text(&messages[..2]), "[Delivered] old news", "nothing new: just the message");
+        assert_eq!(resumed_turn_text(&[msg("assistant", "hi"), msg("user", "plain")]), "plain");
         assert_eq!(latest_user_message(&[msg("user", "   ")]), "");
     }
 
