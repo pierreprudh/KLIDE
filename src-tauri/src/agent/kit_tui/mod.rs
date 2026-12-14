@@ -808,7 +808,7 @@ impl App {
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(25)).await;
             }
-            if let Err(e) = host.start_cli(request, runs).await {
+            if let Err(e) = host.start_standalone(crate::agent::admission::RunKind::Cli, request, runs).await {
                 let _ = tx.send(Msg::StartFailed(e));
             }
         });
