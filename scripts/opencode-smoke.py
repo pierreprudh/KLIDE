@@ -77,10 +77,8 @@ def main():
             env[name] = str(root / folder)
         env["PWD"] = str(root)
         version = subprocess.check_output([str(binary), "--version"], env=env, cwd=root, text=True, timeout=10).strip()
-        match = re.search(r"(?:^|\s)v?([12])\.", version)
-        if match is None:
+        if not re.search(r"(?:^|\s)v?2\.", version):
             raise SystemExit(f"Unsupported OpenCode version: {version}")
-        major = match.group(1)
         model = ThreadingHTTPServer(("127.0.0.1", 0), Model)
         model.daemon_threads = True
         threading.Thread(target=model.serve_forever, daemon=True).start()
@@ -88,31 +86,26 @@ def main():
             config = root / "config" / "opencode"
             config.mkdir(parents=True, exist_ok=True)
             url = f"http://127.0.0.1:{model.server_port}/v1"
-            if major == "2":
-                settings = {"providers": {"mock": {"package": "@opencode/ai/providers/openai-compatible", "settings": {"baseURL": url, "apiKey": "mock"}, "models": {"mock": {"name": "Mock"}}}}, "commands": {"review": {"template": "Review the current changes. $ARGUMENTS"}}}
-            else:
-                settings = {"provider": {"mock": {"npm": "@ai-sdk/openai-compatible", "options": {"baseURL": url, "apiKey": "mock"}, "models": {"mock": {"name": "Mock"}}}}, "command": {"review": {"template": "Review the current changes. $ARGUMENTS"}}}
+            settings = {"providers": {"mock": {"package": "@opencode/ai/providers/openai-compatible", "settings": {"baseURL": url, "apiKey": "mock"}, "models": {"mock": {"name": "Mock"}}}}, "commands": {"review": {"template": "Review the current changes. $ARGUMENTS"}}}
             settings["model"] = "mock/mock"
-            if major == "2":
-                settings["providers"]["mock"]["models"]["mock"]["capabilities"] = {"input": ["text", "image"], "output": ["text"]}
-                settings["providers"]["mock"]["models"]["mock"]["limit"] = {"context": 1000000, "output": 131072}
-                settings["providers"]["mock"]["models"]["mock"]["variants"] = [{"id": "high", "settings": {"reasoningEffort": "high"}, "body": {"klide_variant": "high"}}]
+            settings["providers"]["mock"]["models"]["mock"]["capabilities"] = {"input": ["text", "image"], "output": ["text"]}
+            settings["providers"]["mock"]["models"]["mock"]["limit"] = {"context": 1000000, "output": 131072}
+            settings["providers"]["mock"]["models"]["mock"]["variants"] = [{"id": "high", "settings": {"reasoningEffort": "high"}, "body": {"klide_variant": "high"}}]
             (config / "opencode.json").write_text(json.dumps(settings))
             env["KLIDE_OPENCODE_TEST_BINARY"] = str(binary)
             env["KLIDE_OPENCODE_TEST_ROOT"] = str(root)
             print(f"Testing OpenCode {version} in {root}", flush=True)
             subprocess.run([
                 "cargo", "test", "--manifest-path", str(repo / "src-tauri" / "Cargo.toml"), "--lib",
-                f"v{major}_mock_streams_resumes_and_runs_a_native_command", "--", "--ignored", "--nocapture",
+                "mock_streams_resumes_and_runs_a_native_command", "--", "--ignored", "--nocapture",
             ], cwd=repo, env=env, check=True, timeout=180)
-            if major == "2":
-                subprocess.run([
-                    "cargo", "test", "--manifest-path", str(repo / "src-tauri" / "Cargo.toml"), "--lib",
-                    "v2_mock_interactive_terminal_starts_and_resumes", "--", "--ignored", "--nocapture",
-                ], cwd=repo, env=env, check=True, timeout=120)
-                assert max(Model.image_counts, default=0) >= 2, f"Images lost on new/resumed turns: {Model.image_counts}"
-                # OpenCode may also generate a session title with the model.
-                assert len(Model.variants) >= 5 and set(Model.variants) == {"high"}, f"Effort variant lost on new/resumed/command turn: {Model.variants}"
+            subprocess.run([
+                "cargo", "test", "--manifest-path", str(repo / "src-tauri" / "Cargo.toml"), "--lib",
+                "mock_interactive_terminal_starts_and_resumes", "--", "--ignored", "--nocapture",
+            ], cwd=repo, env=env, check=True, timeout=120)
+            assert max(Model.image_counts, default=0) >= 2, f"Images lost on new/resumed turns: {Model.image_counts}"
+            # OpenCode may also generate a session title with the model.
+            assert len(Model.variants) >= 5 and set(Model.variants) == {"high"}, f"Effort variant lost on new/resumed/command turn: {Model.variants}"
         finally:
             model.shutdown()
             model.server_close()

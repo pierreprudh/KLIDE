@@ -57,8 +57,6 @@ pub(crate) type CommandFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Ou
 /// What one CLI's server needs to be told, and how its events read.
 /// Implemented by the adapter; the transport here knows none of it.
 pub(crate) trait ChatServer: Send + Sync {
-    /// Select the wire contract from the exact binary being launched.
-    fn configure_version(&mut self, _version: &str) {}
     /// Private-server flags for the stdout fallback, when a CLI defaults to
     /// a shared service which cannot carry this turn's MCP identity.
     fn standalone_args(&self) -> Vec<String> { Vec::new() }
@@ -115,24 +113,12 @@ pub(super) async fn run_via_server(
     emitted: &AtomicBool,
     on_chunk: &Channel<StreamChunk>,
 ) -> ServerTurn {
-    // V2 uses the shell's PWD to select its location. current_dir alone does
+    // OpenCode uses the shell's PWD to select its location. current_dir alone does
     // not update this inherited variable, which could select Klide's launch
     // directory instead of the requested workspace (also on stdout fallback).
     if let Some(dir) = command.as_std().get_current_dir().map(|d| d.to_owned()) {
         command.env("PWD", dir);
     }
-    // Probe the binary we will actually spawn, with the turn's environment.
-    // No process-global version cache: a CLI can be upgraded while Klide runs.
-    let template = command.as_std();
-    let mut probe = TokioCommand::new(template.get_program());
-    if let Some(dir) = template.get_current_dir() { probe.current_dir(dir); }
-    for (key, value) in template.get_envs() { if let Some(value) = value { probe.env(key, value); } }
-    probe.arg("--version").kill_on_drop(true);
-    let output = match timeout(Duration::from_secs(3), probe.output()).await {
-        Ok(Ok(output)) if output.status.success() => output,
-        _ => return ServerTurn::Ran(Err(format!("Unable to determine {label}'s CLI version"))),
-    };
-    server.configure_version(&String::from_utf8_lossy(&output.stdout));
     command.args(server.standalone_args());
     let template = command.as_std();
     let program = template.get_program().to_owned();
@@ -219,7 +205,7 @@ pub(super) async fn run_via_server(
         }
     });
 
-    // V2 removed run --command. Its command admission API keeps slash
+    // OpenCode 2 removed run --command. Its command admission API keeps slash
     // commands native rather than sending the command name as model prose.
     if server.native_commands() {
         if let Some(index) = args.iter().position(|a| a == "--command") {
@@ -379,7 +365,7 @@ pub(super) async fn recover_history(
         let mut request = client.get(format!("{url}{path}"))
             .basic_auth(user, Some(password)).timeout(Duration::from_secs(10));
         if let Some(cursor) = &cursor {
-            // The opaque cursor carries ordering; V2 forbids order+cursor.
+            // The opaque cursor carries ordering; OpenCode forbids order+cursor.
             let mut page_url = reqwest::Url::parse(&format!("{url}{path}")).map_err(|e| e.to_string())?;
             let params: Vec<(String, String)> = page_url.query_pairs().filter(|(key, _)| key != "order").map(|(k,v)| (k.into_owned(),v.into_owned())).collect();
             page_url.set_query(None);
@@ -506,33 +492,25 @@ mod tests {
         assert_eq!(recovered, vec![serde_json::json!({"id":"first"}),serde_json::json!({"id":"newest"})]);
     }
 
-    /// Isolated V2 smoke test, with a local mock model returning this exact
+    /// Isolated smoke test, with a local mock model returning this exact
     /// phrase. The caller supplies an official binary and disposable config.
     #[tokio::test]
     #[ignore]
-    async fn v2_mock_streams_resumes_and_runs_a_native_command() {
-        mock_turns(true).await;
+    async fn mock_streams_resumes_and_runs_a_native_command() {
+        mock_turns().await;
     }
 
-    #[tokio::test]
-    #[ignore]
-    async fn v1_mock_streams_resumes_and_runs_a_native_command() {
-        mock_turns(false).await;
-    }
-
-    async fn mock_turns(v2: bool) {
+    async fn mock_turns() {
         let binary = std::env::var("KLIDE_OPENCODE_TEST_BINARY").expect("test binary");
         let root = std::env::var("KLIDE_OPENCODE_TEST_ROOT").expect("disposable test root");
         let adapter = super::super::lookup("opencode").unwrap();
         let model_binary = binary.clone();
         let models = tokio::task::spawn_blocking(move || crate::models::opencode_models_from(&model_binary)).await.unwrap().expect("CLI model discovery");
         assert!(models.iter().any(|model| model == "mock/mock"), "configured model missing: {models:?}");
-        if v2 {
-            let caps = crate::model_capabilities::capabilities("opencode", "mock/mock", false).await.unwrap();
-            assert_eq!(caps.reasoning_levels, ["high"]);
-            assert_eq!(caps.context_window, Some(1_000_000));
-            assert_eq!(caps.max_output_tokens, Some(131_072));
-        }
+        let caps = crate::model_capabilities::capabilities("opencode", "mock/mock", false).await.unwrap();
+        assert_eq!(caps.reasoning_levels, ["high"]);
+        assert_eq!(caps.context_window, Some(1_000_000));
+        assert_eq!(caps.max_output_tokens, Some(131_072));
         super::super::status::install_opencode_hooks(&std::path::Path::new(&root).join("config/opencode/plugin")).unwrap();
         let states: Arc<Mutex<Vec<(String, Option<String>)>>> = Arc::default();
         let sink = states.clone();
@@ -543,7 +521,7 @@ mod tests {
         let mut resume: Option<String> = None;
         for turn in 0..3 {
             let first_state = states.lock().unwrap().len();
-            let spec = super::super::ChatSpec { model:"mock/mock",effort:if v2 { Some("high") } else { None },resume:resume.as_deref(),mcp:None,allowed_commands:&[] };
+            let spec = super::super::ChatSpec { model:"mock/mock",effort:Some("high"),resume:resume.as_deref(),mcp:None,allowed_commands:&[] };
             let mut command = TokioCommand::new(&binary);
             command.current_dir(&root).args(adapter.chat_stream_args(&root,&spec).unwrap());
             command.env("KLIDE_HOOK_URL",&hook_url);
@@ -585,21 +563,17 @@ mod tests {
             let answer = match result { ServerTurn::Ran(answer) => answer.unwrap(), ServerTurn::Unavailable(why) => panic!("{why}") };
             assert_eq!(answer,"Hello from V2.","turn {turn}");
             assert_eq!(chunks.lock().unwrap().concat(),answer);
-            if v2 {
-                let reported = usage.lock().unwrap().clone().expect("provider usage");
-                assert_eq!(reported["promptTokens"], 10, "cached input must count toward context");
-                assert_eq!(reported["completionTokens"], 7, "reasoning counts as output; history replay must not double it");
-                assert_eq!(reported["contextWindow"], 1_000_000);
-            }
-            if v2 {
-                assert_eq!(thinking.lock().unwrap().concat(), "Thinking about the answer.");
-                assert!(first_text.lock().unwrap().unwrap().duration_since(first_thinking.lock().unwrap().unwrap()) > Duration::from_millis(100), "reasoning must stream before the answer, not arrive during recovery");
-            }
+            let reported = usage.lock().unwrap().clone().expect("provider usage");
+            assert_eq!(reported["promptTokens"], 10, "cached input must count toward context");
+            assert_eq!(reported["completionTokens"], 7, "reasoning counts as output; history replay must not double it");
+            assert_eq!(reported["contextWindow"], 1_000_000);
+            assert_eq!(thinking.lock().unwrap().concat(), "Thinking about the answer.");
+            assert!(first_text.lock().unwrap().unwrap().duration_since(first_thinking.lock().unwrap().unwrap()) > Duration::from_millis(100), "reasoning must stream before the answer, not arrive during recovery");
             // Providers may coalesce adjacent mock deltas. Require an
             // incremental answer, not one callback per HTTP chunk.
             assert!(chunks.lock().unwrap().len() > 1,"turn {turn} did not stream: {:?}", chunks.lock().unwrap());
             let db = rusqlite::Connection::open_with_flags(format!("{root}/data/opencode/opencode.db"),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-            let table = if v2 { "session_v2" } else { "session" };
+            let table = "session_v2";
             let session: String = db.query_row(&format!("SELECT id FROM {table} ORDER BY time_created DESC LIMIT 1"),[],|row| row.get(0)).unwrap();
             let directory: String = db.query_row(&format!("SELECT directory FROM {table} WHERE id=?1"),[&session],|row| row.get(0)).unwrap();
             assert_eq!(std::fs::canonicalize(&directory).unwrap(),std::fs::canonicalize(&root).unwrap(),"turn ran outside its requested workspace");
@@ -609,7 +583,7 @@ mod tests {
                 let recorded = states.lock().unwrap();
                 let changes = &recorded[first_state..];
                 if changes.iter().any(|(state,_)| state == "working") && changes.iter().any(|(state,_)| state == "waiting") {
-                    if v2 { assert!(changes.iter().any(|(_,id)| id.as_deref() == Some(&session))); }
+                    assert!(changes.iter().any(|(_,id)| id.as_deref() == Some(&session)));
                     break;
                 }
                 assert!(Instant::now() < deadline,"status plugin did not report this turn: {changes:?}");

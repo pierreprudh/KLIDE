@@ -84,7 +84,6 @@ pub fn runtime_env(
     harness: &str,
     model: &str,
     cwd: &str,
-    v2: bool,
 ) -> Result<Vec<(String, String)>, String> {
     let Some(source) = harness_source::selection(model)? else {
         return Ok(vec![]);
@@ -102,13 +101,11 @@ pub fn runtime_env(
             ("KLIDE_INTELLIGENCE_KEY".into(), token),
         ]),
         "opencode" => {
-            let mut config = opencode_config(&source, &format!("{base}/v1"), wire, v2);
-            if v2 {
-                // The bridge applies routed effort on the provider wire;
-                // the synthetic model does not declare native CLI variants.
-                let model = format!("klide-intelligence/{}", source.model);
-                merge(&mut config, opencode_model_config(&model));
-            }
+            let mut config = opencode_config(&source, &format!("{base}/v1"), wire);
+            // The bridge applies routed effort on the provider wire;
+            // the synthetic model does not declare native CLI variants.
+            let model = format!("klide-intelligence/{}", source.model);
+            merge(&mut config, opencode_model_config(&model));
             let mut merged = match std::env::var("OPENCODE_CONFIG_CONTENT") {
                 Ok(value) if !value.trim().is_empty() => serde_json::from_str::<Value>(&value)
                     .map_err(|_| "Existing OPENCODE_CONFIG_CONTENT is invalid JSON.")?,
@@ -156,22 +153,15 @@ fn merge(target: &mut Value, source: Value) {
         (target, value) => *target = value,
     }
 }
-pub fn opencode_config(source: &Selection, base: &str, wire: Wire, v2: bool) -> Value {
-    let package = match (wire, v2) {
-        (Wire::Anthropic, true) => "@opencode/ai/providers/anthropic",
-        (Wire::Responses, true) => "@opencode/ai/providers/openai",
-        (_, true) => "@opencode/ai/providers/openai-compatible",
-        (Wire::Anthropic, false) => "@ai-sdk/anthropic",
-        (Wire::Responses, false) => "@ai-sdk/openai",
-        (_, false) => "@ai-sdk/openai-compatible",
+pub fn opencode_config(source: &Selection, base: &str, wire: Wire) -> Value {
+    let package = match wire {
+        Wire::Anthropic => "@opencode/ai/providers/anthropic",
+        Wire::Responses => "@opencode/ai/providers/openai",
+        _ => "@opencode/ai/providers/openai-compatible",
     };
     let settings = json!({"baseURL":base,"apiKey":"{env:KLIDE_INTELLIGENCE_KEY}","transport":"http","encoding":"none"});
     let models = json!({source.model.clone():{"name":source.model}});
-    if v2 {
-        json!({"model":format!("klide-intelligence/{}",source.model),"providers":{"klide-intelligence":{"name":"Klide intelligence","env":["KLIDE_INTELLIGENCE_KEY"],"package":package,"settings":settings,"models":models}}})
-    } else {
-        json!({"model":format!("klide-intelligence/{}",source.model),"provider":{"klide-intelligence":{"name":"Klide intelligence","npm":package,"options":settings,"models":models}}})
-    }
+    json!({"model":format!("klide-intelligence/{}",source.model),"providers":{"klide-intelligence":{"name":"Klide intelligence","env":["KLIDE_INTELLIGENCE_KEY"],"package":package,"settings":settings,"models":models}}})
 }
 pub fn launch_args(
     harness: &str,
@@ -755,13 +745,10 @@ mod tests {
             model: "anthropic/claude-test".into(),
             effort: None,
         };
-        for v2 in [false, true] {
-            let config = opencode_config(&source, "http://127.0.0.1:1/v1", Wire::Chat, v2);
-            assert_eq!(config["model"], "klide-intelligence/anthropic/claude-test");
-            let root = if v2 { "providers" } else { "provider" };
-            assert!(config[root]["klide-intelligence"].is_object());
-            assert!(config.to_string().contains("{env:KLIDE_INTELLIGENCE_KEY}"));
-        }
+        let config = opencode_config(&source, "http://127.0.0.1:1/v1", Wire::Chat);
+        assert_eq!(config["model"], "klide-intelligence/anthropic/claude-test");
+        assert!(config["providers"]["klide-intelligence"].is_object());
+        assert!(config.to_string().contains("{env:KLIDE_INTELLIGENCE_KEY}"));
         let args = codex_config_args("http://127.0.0.1:1/v1");
         assert!(args.iter().any(|s| s.contains("wire_api=\"responses\"")));
         assert!(!args.join(" ").contains("experimental_bearer_token"));
@@ -836,7 +823,7 @@ mod tests {
                 .env("XDG_STATE_HOME", dir.join("state"))
                 .env(
                     "OPENCODE_CONFIG_CONTENT",
-                    opencode_config(&source, &format!("{base}/v1"), Wire::Chat, true).to_string(),
+                    opencode_config(&source, &format!("{base}/v1"), Wire::Chat).to_string(),
                 )
                 .env("OPENCODE_DISABLE_AUTOUPDATE", "1")
                 .env("OPENCODE_DISABLE_DEFAULT_PLUGINS", "1")
