@@ -7,6 +7,7 @@ pub(crate) mod skill_resources;
 pub(crate) mod daemon;
 pub(crate) mod admission;
 pub(crate) mod cli_run;
+mod kit_tui;
 mod daemon_client;
 pub(crate) mod placement;
 pub(crate) mod remote_machine;
@@ -1117,7 +1118,14 @@ pub(crate) fn klide_coauthor(model: Option<&str>) -> String {
     }
 }
 
+/// Set by Kit's terminal UI: a person is at the keyboard and owns their
+/// commits, so a finished Run never commits for them (kit_tui).
+pub(crate) static PERSON_OWNS_COMMITS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn commit_worktree_on_done(summary: &AgentRunSummary) {
+    if PERSON_OWNS_COMMITS.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     let Some(cwd) = summary.cwd.as_deref() else {
         return;
     };

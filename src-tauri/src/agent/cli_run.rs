@@ -11,7 +11,8 @@ use super::*;
 use std::io::{Read, Write};
 
 const USAGE: &str = "\
-usage: klide run [options] \"<task>\"
+usage: klide run [options]                Kit in your terminal (interactive)
+       klide run [options] \"<task>\"
        klide run [options] -          (task from stdin)
 
   --model <provider>/<model>   e.g. deepseek/deepseek-chat, openrouter/…, auto (default)
@@ -86,6 +87,11 @@ fn positive(value: &str, flag: &str, maximum: u64) -> Result<u64, String> {
 }
 
 pub(crate) fn parse(args: &[String], stdin: impl FnOnce() -> std::io::Result<String>) -> Result<Args, String> {
+    parse_for(args, stdin, true)
+}
+
+/// `need_task: false` is the interactive session, where the task comes later.
+fn parse_for(args: &[String], stdin: impl FnOnce() -> std::io::Result<String>, need_task: bool) -> Result<Args, String> {
     let mut out = Args {
         task: String::new(),
         provider: "auto".into(),
@@ -172,7 +178,7 @@ pub(crate) fn parse(args: &[String], stdin: impl FnOnce() -> std::io::Result<Str
         Some(text) => text.to_string(),
         None => String::new(),
     };
-    if out.task.trim().is_empty() {
+    if need_task && out.task.trim().is_empty() {
         return Err("no task given".into());
     }
     Ok(out)
@@ -180,7 +186,7 @@ pub(crate) fn parse(args: &[String], stdin: impl FnOnce() -> std::io::Result<Str
 
 /// The project's own instructions, as the app hands them over: the first of
 /// each pair that exists, capped so a huge file can't crowd out the task.
-fn project_rules(root: &Path) -> String {
+pub(crate) fn project_rules(root: &Path) -> String {
     const CAP: usize = 24_000;
     let mut out = String::new();
     for name in ["AGENTS.md", "CLAUDE.md", "CONTEXT.md"] {
@@ -356,6 +362,13 @@ fn render(event: &AgentEvent, out: &mut impl Write, err: &mut impl Write) {
 
 pub fn main() -> ! {
     let argv: Vec<String> = std::env::args().skip(2).collect();
+    // No task, at a terminal: Kit's terminal UI (agent/kit_tui).
+    if interactive_session(&argv) {
+        match parse_for(&argv, || Ok(String::new()), false) {
+            Ok(args) if args.task.is_empty() && !args.json => std::process::exit(super::kit_tui::main(args)),
+            _ => {}
+        }
+    }
     let args = match parse(&argv, || {
         let mut s = String::new();
         std::io::stdin().read_to_string(&mut s).map(|_| s)
@@ -378,6 +391,15 @@ pub fn main() -> ! {
         }
     };
     std::process::exit(code)
+}
+
+/// A person at a terminal asked for no task: no positional argument, no
+/// `--format json`, and both ends are a terminal.
+fn interactive_session(argv: &[String]) -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+        && std::env::var("TERM").as_deref() != Ok("dumb")
+        && !argv.iter().any(|a| a == "-h" || a == "--help")
 }
 
 async fn run(args: Args) -> i32 {
