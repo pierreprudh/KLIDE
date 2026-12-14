@@ -228,8 +228,13 @@ export function createTurnDriver(opts: TurnDriverOptions): TurnDriver {
         firstTokenAt = null;
         const usage = event.usage;
         if (usage?.promptTokens !== undefined) {
-          const completion = usage.completionTokens ?? step.finalizedMeta?.tokens ?? 0;
-          opts.onMeasuredPromptTokens?.(usage.promptTokens + completion);
+          // An exact figure wins: summing a multi-call turn's output on top
+          // of its last prompt counts the earlier steps' output twice.
+          const exact = usage.contextTokens;
+          const completion = exact !== undefined
+            ? Math.max(0, exact - usage.promptTokens)
+            : usage.completionTokens ?? step.finalizedMeta?.tokens ?? 0;
+          opts.onMeasuredPromptTokens?.(exact ?? usage.promptTokens + completion);
           opts.onMeasuredUsage?.({ prompt: usage.promptTokens, completion });
         }
         if (usage?.contextWindow !== undefined && usage.contextWindow > 0) {

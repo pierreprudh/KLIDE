@@ -54,6 +54,9 @@ pub(crate) enum StreamItem {
     /// The window the model ran in, reported once the turn is over (Claude
     /// Code's `result.modelUsage[*].contextWindow`), after the steps' usage.
     ContextWindow(u64),
+    /// How much of a step's prompt (the `Usage` with the same id) the cache
+    /// served and wrote, so a priced run bills cached input at cache rates.
+    CacheSplit { id: String, read: u64, write: u64 },
     /// A tool the CLI called on its own.
     ToolCall {
         id: String,

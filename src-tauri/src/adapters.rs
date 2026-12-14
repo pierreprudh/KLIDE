@@ -459,6 +459,7 @@ impl StreamingProvider for OllamaAdapter {
                 cost_usd: None,
                 // The window this request ran in — what `build_request` sent.
                 context_window: self.num_ctx.map(|n| n as u64),
+                context_tokens: None,
                 cache_read_tokens: count("prompt_eval_cached_count"),
                 cache_write_tokens: None,
                 cache_write_long_tokens: None,
@@ -950,6 +951,7 @@ impl StreamingProvider for OpenAiAdapter {
                     cost_usd: usage.get("cost").and_then(|v| v.as_f64()),
                     // A hosted window is the model's, not the request's.
                     context_window: None,
+                    context_tokens: None,
                     cache_read_tokens: detail("cached_tokens").or_else(|| count("prompt_cache_hit_tokens")),
                     cache_write_tokens: detail("cache_write_tokens"),
                     cache_write_long_tokens: None,
