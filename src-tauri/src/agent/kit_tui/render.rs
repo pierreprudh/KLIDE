@@ -1,0 +1,663 @@
+//! Kit's terminal look, as plain data: every screen element becomes styled
+//! lines the terminal layer (`term.rs`) paints. Nothing here touches the
+//! terminal, so it is all testable. Design: the "Kit in the terminal" canvas
+//! (Klide Dark — sage only for the prompt, spinner and selection).
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Fg,
+    Strong,
+    Dim,
+    Accent,
+    Add,
+    Del,
+    Border,
+}
+
+/// Background fills: your message and code (band), diff lines, a selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fill {
+    Band,
+    Add,
+    Del,
+    Select,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Span {
+    pub text: String,
+    pub tone: Tone,
+    pub bold: bool,
+    /// The input caret: drawn as a reversed cell.
+    pub caret: bool,
+    /// A fill on this span alone (inside a box, a diff line).
+    pub fill: Option<Fill>,
+    /// OSC 8 target (a `file://` URL), painted around the text.
+    pub link: Option<String>,
+    /// A provider mark (`logos::id`); `text` holds blanks of its width.
+    pub image: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Line {
+    pub spans: Vec<Span>,
+    /// Painted across the whole row.
+    pub fill: Option<Fill>,
+}
+
+pub fn span(text: impl Into<String>, tone: Tone) -> Span {
+    Span { text: text.into(), tone, bold: false, caret: false, fill: None, link: None, image: None }
+}
+fn bold(text: impl Into<String>, tone: Tone) -> Span {
+    Span { bold: true, ..span(text, tone) }
+}
+
+impl Line {
+    pub fn new(spans: Vec<Span>) -> Self {
+        Line { spans, fill: None }
+    }
+    pub fn blank() -> Self {
+        Line::default()
+    }
+    fn filled(mut self, fill: Fill) -> Self {
+        self.fill = Some(fill);
+        self
+    }
+    pub fn width(&self) -> usize {
+        self.spans.iter().map(|s| s.text.width()).sum()
+    }
+    #[cfg(test)]
+    pub fn text(&self) -> String {
+        self.spans.iter().map(|s| s.text.as_str()).collect()
+    }
+}
+
+/// Word-wraps one line to `width` columns; continuation rows start with
+/// `indent` spaces. A word longer than a row is cut by character.
+pub fn wrap(line: &Line, width: usize, indent: usize) -> Vec<Line> {
+    let width = width.max(indent + 8);
+    if line.width() <= width {
+        return vec![line.clone()];
+    }
+    // Split into (word-or-space, style) pieces.
+    let mut pieces: Vec<Span> = Vec::new();
+    for s in &line.spans {
+        let mut cur = String::new();
+        let mut cur_space: Option<bool> = None;
+        for ch in s.text.chars() {
+            let sp = ch == ' ';
+            if cur_space.is_some_and(|c| c != sp) {
+                pieces.push(Span { text: std::mem::take(&mut cur), ..s.clone() });
+            }
+            cur_space = Some(sp);
+            cur.push(ch);
+        }
+        if !cur.is_empty() {
+            pieces.push(Span { text: cur, ..s.clone() });
+        }
+    }
+    let mut rows = vec![Line { spans: vec![], fill: line.fill }];
+    let mut used = 0;
+    for piece in pieces {
+        let w = piece.text.width();
+        let is_space = piece.text.starts_with(' ');
+        if used + w <= width {
+            used += w;
+            rows.last_mut().unwrap().spans.push(piece);
+            continue;
+        }
+        if is_space {
+            // A break eats the space.
+            rows.push(Line { spans: vec![span(" ".repeat(indent), Tone::Fg)], fill: line.fill });
+            used = indent;
+            continue;
+        }
+        if w <= width - indent {
+            rows.push(Line { spans: vec![span(" ".repeat(indent), Tone::Fg)], fill: line.fill });
+            used = indent + w;
+            rows.last_mut().unwrap().spans.push(piece);
+            continue;
+        }
+        // Hard-cut a long word.
+        let mut chunk = String::new();
+        for ch in piece.text.chars() {
+            let cw = ch.width().unwrap_or(0);
+            if used + cw > width {
+                if !chunk.is_empty() {
+                    rows.last_mut().unwrap().spans.push(Span { text: std::mem::take(&mut chunk), ..piece.clone() });
+                }
+                rows.push(Line { spans: vec![span(" ".repeat(indent), Tone::Fg)], fill: line.fill });
+                used = indent;
+            }
+            chunk.push(ch);
+            used += cw;
+        }
+        if !chunk.is_empty() {
+            rows.last_mut().unwrap().spans.push(Span { text: chunk, ..piece });
+        }
+    }
+    for row in &mut rows {
+        // No trailing spaces left at a break.
+        while row.spans.last().is_some_and(|s| s.text.trim().is_empty() && !s.caret) && row.spans.len() > 1 {
+            row.spans.pop();
+        }
+    }
+    rows
+}
+
+const LOGO: &str = include_str!("logo.txt");
+
+pub struct HeaderInfo {
+    pub version: String,
+    pub place: String,
+    pub model: String,
+    /// The Provider's mark, drawn before `model`.
+    pub mark: Option<u32>,
+    pub mode: Mode,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Plan,
+    Work,
+}
+
+impl Mode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Plan => "Plan",
+            Mode::Work => "Work",
+        }
+    }
+    pub fn line(self) -> &'static str {
+        match self {
+            Mode::Plan => "Plan mode  reads and answers, no edits",
+            Mode::Work => "Work mode  edits shown before they apply",
+        }
+    }
+}
+
+/// The start screen: the mark with who, where and how beside it.
+pub fn header(info: &HeaderInfo, width: usize) -> Vec<Line> {
+    let side = vec![
+        Line::new(vec![bold("Kit", Tone::Strong), span(format!("  klide {}", info.version), Tone::Dim)]),
+        Line::new(vec![span(info.place.clone(), Tone::Dim)]),
+        Line::new(match info.mark {
+            Some(id) => vec![mark(id), span(" ", Tone::Dim), span(info.model.clone(), Tone::Dim)],
+            None => vec![span(info.model.clone(), Tone::Dim)],
+        }),
+        Line::new(vec![span(info.mode.line(), Tone::Dim)]),
+    ];
+    let logo: Vec<&str> = LOGO.lines().collect();
+    let logo_w = logo.iter().map(|l| l.width()).max().unwrap_or(0);
+    let mut out = vec![Line::blank()];
+    if width < logo_w + 48 {
+        out.extend(side.into_iter().map(|mut l| {
+            l.spans.insert(0, span("  ", Tone::Fg));
+            l
+        }));
+    } else {
+        let top = logo.len().saturating_sub(side.len()) / 2;
+        for (i, art) in logo.iter().enumerate() {
+            let mut spans = vec![span(format!("  {art:<logo_w$}    "), Tone::Strong)];
+            if let Some(s) = i.checked_sub(top).and_then(|j| side.get(j)) {
+                spans.extend(s.spans.clone());
+            }
+            out.push(Line::new(spans));
+        }
+    }
+    out.push(Line::blank());
+    out.extend(wrap(&Line::new(vec![span("  Try ", Tone::Dim), span("explain this project", Tone::Fg), span("   ", Tone::Dim),
+        span("/", Tone::Fg), span(" commands   ", Tone::Dim), span("⇧⇥", Tone::Fg), span(" Plan or Work", Tone::Dim)]), width, 2));
+    out.push(Line::blank());
+    out
+}
+
+/// Your message, on the band.
+pub fn user_message(text: &str, width: usize) -> Vec<Line> {
+    let mut out = vec![];
+    for (i, para) in text.lines().enumerate() {
+        let lead = if i == 0 { span("› ", Tone::Dim) } else { span("  ", Tone::Dim) };
+        let line = Line::new(vec![span(" ", Tone::Fg), lead, span(para, Tone::Strong)]).filled(Fill::Band);
+        out.extend(wrap(&line, width.saturating_sub(1), 3));
+    }
+    out
+}
+
+/// What a person reads for a tool: `read_file` → `Read`.
+pub fn tool_verb(name: &str) -> String {
+    match name {
+        "read_file" | "read_many" | "peek_value" => "Read".into(),
+        "list_dir" | "list_files" | "list_directory" | "workspace_probe" => "List".into(),
+        "search" | "grep" | "search_files" | "find_files" | "glob" | "search_code" => "Search".into(),
+        "run_command" | "run_script" => "Run".into(),
+        "web_fetch" | "fetch_url" => "Fetch".into(),
+        "web_search" => "Search the web".into(),
+        "memory_read" | "memory_search" => "Recall".into(),
+        "lint" => "Lint".into(),
+        other => {
+            let words = other.replace('_', " ");
+            let mut c = words.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+        }
+    }
+}
+
+/// A tool call: `· Verb rest`, the verb in full colour, the rest dim.
+pub fn tool_row(summary: &str, name: &str, width: usize) -> Vec<Line> {
+    let first = summary.trim().lines().next().unwrap_or("");
+    let rest = first.strip_prefix(name).unwrap_or(first).trim_start().trim_start_matches('›').trim();
+    let line = Line::new(vec![span("", Tone::Dim), span(tool_verb(name), Tone::Strong), span(format!(" {rest}"), Tone::Dim)]);
+    wrap(&line, width, 2).into_iter().take(3).collect()
+}
+
+/// A failed tool's first line, under its row.
+pub fn tool_failed(content: &str, width: usize) -> Vec<Line> {
+    let first = content.lines().find(|l| !l.trim().is_empty()).unwrap_or("failed");
+    let line = Line::new(vec![span("  ", Tone::Fg), span(first.trim(), Tone::Del)]);
+    wrap(&line, width, 2).into_iter().take(2).collect()
+}
+
+/// An edit: `· Edit path +a −r`, then its hunks on the band, capped.
+pub fn diff_block(path: &str, unified: &str, created: bool, width: usize, max_lines: usize) -> Vec<Line> {
+    let (mut add, mut del) = (0, 0);
+    for l in unified.lines() {
+        if l.starts_with('+') && !l.starts_with("+++") {
+            add += 1;
+        } else if l.starts_with('-') && !l.starts_with("---") {
+            del += 1;
+        }
+    }
+    let verb = if created { "Create" } else { "Edit" };
+    let mut out = vec![Line::new(vec![span("", Tone::Dim), span(verb, Tone::Strong), span(format!(" {path}  "), Tone::Dim),
+        span(format!("+{add}"), Tone::Add), span(" ", Tone::Dim), span(format!("−{del}"), Tone::Del)])];
+    let body: Vec<&str> = unified.lines().filter(|l| !l.starts_with("+++") && !l.starts_with("---")).collect();
+    let inner = width.saturating_sub(6).max(20);
+    for (shown, l) in body.iter().enumerate() {
+        if shown == max_lines {
+            out.push(Line::new(vec![span(format!("    … {} more lines", body.len() - max_lines), Tone::Dim)]));
+            break;
+        }
+        let text: String = clip(&l.replace('\t', "    "), inner);
+        let (tone, fill) = match l.chars().next() {
+            Some('+') => (Tone::Add, Some(Fill::Add)),
+            Some('-') => (Tone::Del, Some(Fill::Del)),
+            Some('@') => (Tone::Dim, None),
+            _ => (Tone::Dim, None),
+        };
+        out.push(Line::new(vec![span("    ", Tone::Fg), Span { fill, ..span(text, tone) }]));
+    }
+    out
+}
+
+fn clip(s: &str, width: usize) -> String {
+    let mut out = String::new();
+    let mut used = 0;
+    for ch in s.chars() {
+        let w = ch.width().unwrap_or(0);
+        if used + w > width {
+            out.push('…');
+            break;
+        }
+        used += w;
+        out.push(ch);
+    }
+    out
+}
+
+/// One line of Kit's answer, with light Markdown: headings and **bold**
+/// strong, `code` in sage, fenced code on the band.
+pub fn answer_line(raw: &str, in_fence: &mut bool, width: usize) -> Vec<Line> {
+    let trimmed = raw.trim_start();
+    if trimmed.starts_with("```") {
+        *in_fence = !*in_fence;
+        return vec![];
+    }
+    if *in_fence {
+        return vec![Line::new(vec![span("  ", Tone::Fg), span(clip(&raw.replace('\t', "    "), width.saturating_sub(3)), Tone::Fg)])
+            .filled(Fill::Band)];
+    }
+    if let Some(h) = trimmed.strip_prefix('#') {
+        let h = h.trim_start_matches('#').trim();
+        return wrap(&Line::new(vec![bold(h, Tone::Strong)]), width, 0);
+    }
+    let (lead, body, indent) = match trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+        Some(rest) => {
+            let pad = raw.len() - trimmed.len();
+            (format!("{}• ", " ".repeat(pad)), rest, pad + 2)
+        }
+        None => (String::new(), raw, 0),
+    };
+    let mut spans = vec![];
+    if !lead.is_empty() {
+        spans.push(span(lead, Tone::Dim));
+    }
+    spans.extend(inline(body));
+    wrap(&Line::new(spans), width, indent)
+}
+
+fn inline(text: &str) -> Vec<Span> {
+    let mut out = vec![];
+    let mut rest = text;
+    while !rest.is_empty() {
+        let code = rest.find('`');
+        let strong = rest.find("**");
+        match (code, strong) {
+            (Some(c), s) if s.is_none_or(|s| c < s) => {
+                if let Some(end) = rest[c + 1..].find('`') {
+                    out.push(span(&rest[..c], Tone::Fg));
+                    out.push(span(&rest[c + 1..c + 1 + end], Tone::Accent));
+                    rest = &rest[c + 2 + end..];
+                    continue;
+                }
+                break;
+            }
+            (_, Some(s)) => {
+                if let Some(end) = rest[s + 2..].find("**") {
+                    out.push(span(&rest[..s], Tone::Fg));
+                    out.push(bold(&rest[s + 2..s + 2 + end], Tone::Strong));
+                    rest = &rest[s + 4 + end..];
+                    continue;
+                }
+                break;
+            }
+            _ => break,
+        }
+    }
+    if !rest.is_empty() {
+        out.push(span(rest, Tone::Fg));
+    }
+    out.retain(|s| !s.text.is_empty());
+    out
+}
+
+/// A plain note line (stopped, errors).
+pub fn note(text: &str, tone: Tone, width: usize) -> Vec<Line> {
+    wrap(&Line::new(vec![span(text, tone)]), width, 0)
+}
+
+pub const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+pub fn spinner(frame: usize, label: &str, secs: u64) -> Line {
+    Line::new(vec![
+        span(SPINNER[frame % SPINNER.len()], Tone::Accent),
+        span(format!(" {label}  {secs}s   esc to stop"), Tone::Dim),
+    ])
+}
+
+/// The rounded input box. `caret` is a char index into `text`.
+pub fn input_box(text: &str, caret: usize, placeholder: &str, width: usize, focused: bool) -> Vec<Line> {
+    let inner = width.saturating_sub(6).max(10);
+    let border = |l: &str, r: &str| Line::new(vec![span(format!("{l}{}{r}", "─".repeat(width.saturating_sub(2))), Tone::Border)]);
+    let mut rows: Vec<Vec<Span>> = vec![vec![]];
+    let mut used = 0;
+    let push = |rows: &mut Vec<Vec<Span>>, used: &mut usize, s: Span| {
+        let w = s.text.width().max(1);
+        if *used + w > inner {
+            rows.push(vec![]);
+            *used = 0;
+        }
+        *used += w;
+        rows.last_mut().unwrap().push(s);
+    };
+    if text.is_empty() {
+        if focused {
+            push(&mut rows, &mut used, Span { caret: true, ..span(" ", Tone::Strong) });
+        }
+        rows.last_mut().unwrap().push(span(placeholder, Tone::Dim));
+    } else {
+        for (i, ch) in text.chars().enumerate() {
+            if ch == '\n' {
+                if focused && i == caret {
+                    push(&mut rows, &mut used, Span { caret: true, ..span(" ", Tone::Strong) });
+                }
+                rows.push(vec![]);
+                used = 0;
+                continue;
+            }
+            push(&mut rows, &mut used, Span { caret: focused && i == caret, ..span(ch.to_string(), Tone::Strong) });
+        }
+        if focused && caret >= text.chars().count() {
+            push(&mut rows, &mut used, Span { caret: true, ..span(" ", Tone::Strong) });
+        }
+    }
+    let mut out = vec![border("╭", "╮")];
+    for (i, row) in rows.into_iter().enumerate() {
+        let w: usize = row.iter().map(|s| s.text.width()).sum();
+        let mut spans = vec![span("│ ", Tone::Border)];
+        spans.push(if i == 0 { span("› ", Tone::Accent) } else { span("  ", Tone::Fg) });
+        spans.extend(row);
+        spans.push(span(" ".repeat(inner.saturating_sub(w)), Tone::Fg));
+        spans.push(span(" │", Tone::Border));
+        out.push(Line::new(spans));
+    }
+    out.push(border("╰", "╯"));
+    out
+}
+
+/// Hints left, run facts right.
+pub fn status_line(left: &str, right: &str, width: usize) -> Line {
+    status_line_marked(left, right, None, "", width)
+}
+
+/// The status line with a Provider mark between `right` and `after`.
+pub fn status_line_marked(left: &str, right: &str, mark_id: Option<u32>, after: &str, width: usize) -> Line {
+    let mut tail = vec![span(right, Tone::Dim)];
+    if let Some(id) = mark_id {
+        tail.push(mark(id));
+        tail.push(span(" ", Tone::Dim));
+    }
+    tail.push(span(after, Tone::Dim));
+    let rw: usize = tail.iter().map(|s| s.text.width()).sum();
+    // The run facts matter more than the hints when both can't fit.
+    let left = if left.width() + rw + 4 > width { "" } else { left };
+    let gap = width.saturating_sub(left.width() + rw + 2).max(2);
+    let mut spans = vec![span(format!(" {left}"), Tone::Dim), span(" ".repeat(gap), Tone::Dim)];
+    spans.extend(tail);
+    Line::new(spans)
+}
+
+/// A Provider mark's cells (`logos`): blanks the screen fills with the image.
+pub fn mark(id: u32) -> Span {
+    Span { image: Some(id), ..span(" ".repeat(super::logos::CELLS), Tone::Fg) }
+}
+
+/// A choice list: the selected row on the soft fill with a sage `›`.
+pub fn choices(items: &[String], selected: usize, width: usize) -> Vec<Line> {
+    items
+        .iter()
+        .enumerate()
+        .flat_map(|(i, label)| {
+            let sel = i == selected;
+            let line = Line {
+                spans: vec![
+                    span(if sel { " › " } else { "   " }, Tone::Accent),
+                    span(format!("{}  ", i + 1), Tone::Dim),
+                    span(label.clone(), if sel { Tone::Strong } else { Tone::Fg }),
+                ],
+                fill: sel.then_some(Fill::Select),
+            };
+            wrap(&line, width, 6)
+        })
+        .collect()
+}
+
+/// The approval group: a title, the subject on the band, the choices.
+pub fn card(title: &str, subject: &[String], detail: Option<&str>, items: &[String], selected: usize, esc: &str, width: usize) -> Vec<Line> {
+    let inner = width.saturating_sub(4);
+    let mut body = vec![Line::new(vec![bold(title, Tone::Strong)])];
+    if !subject.is_empty() || detail.is_some_and(|d| !d.trim().is_empty()) {
+        body.push(Line::blank());
+    }
+    for s in subject.iter().take(8) {
+        body.push(Line::new(vec![span(" ", Tone::Fg), span(clip(s, inner.saturating_sub(2)), Tone::Strong)]).filled(Fill::Band));
+    }
+    if let Some(d) = detail.filter(|d| !d.trim().is_empty()) {
+        body.extend(wrap(&Line::new(vec![span(" ", Tone::Fg), span(d.trim(), Tone::Dim)]).filled(Fill::Band), inner, 1));
+    }
+    body.push(Line::blank());
+    body.extend(choices(items, selected, inner));
+    body.push(Line::blank());
+    if !items.is_empty() {
+        body.push(Line::new(vec![span(format!("↑↓ choose   ⏎ confirm   esc {esc}"), Tone::Dim)]));
+    }
+    let mut out = vec![Line::new(vec![span(format!("╭{}╮", "─".repeat(width.saturating_sub(2))), Tone::Border)])];
+    for l in body {
+        let w = l.width();
+        let mut inside = l.spans;
+        inside.push(span(" ".repeat(inner.saturating_sub(w)), Tone::Fg));
+        if let Some(f) = l.fill {
+            for s in &mut inside {
+                s.fill = s.fill.or(Some(f));
+            }
+        }
+        let mut spans = vec![span("│ ", Tone::Border)];
+        spans.extend(inside);
+        spans.push(span(" │", Tone::Border));
+        out.push(Line::new(spans));
+    }
+    out.push(Line::new(vec![span(format!("╰{}╯", "─".repeat(width.saturating_sub(2))), Tone::Border)]));
+    out
+}
+
+/// A filterable list in a group: type to narrow, ↑↓ to choose. Shows a
+/// window of `rows` around the selection.
+pub fn picker(title: &str, filter: &str, labels: &[(Option<u32>, String)], selected: usize, rows: usize, note: Option<&str>, width: usize) -> Vec<Line> {
+    let marks = labels.iter().any(|(m, _)| m.is_some());
+    let inner = width.saturating_sub(4);
+    let mut body = vec![Line::new(vec![bold(title, Tone::Strong)]), Line::blank()];
+    let field = if filter.is_empty() {
+        vec![span(" › ", Tone::Accent), Span { caret: true, ..span(" ", Tone::Strong) }, span("type to filter", Tone::Dim)]
+    } else {
+        vec![span(" › ", Tone::Accent), span(filter, Tone::Strong), Span { caret: true, ..span(" ", Tone::Strong) }]
+    };
+    body.push(Line { spans: field, fill: Some(Fill::Band) });
+    body.push(Line::blank());
+    if let Some(n) = note {
+        body.push(Line::new(vec![span(n, Tone::Dim)]));
+    } else if labels.is_empty() {
+        body.push(Line::new(vec![span("Nothing matches", Tone::Dim)]));
+    } else {
+        let start = selected.saturating_sub(rows / 2).min(labels.len().saturating_sub(rows));
+        let end = (start + rows).min(labels.len());
+        if start > 0 {
+            body.push(Line::new(vec![span(format!("   ↑ {} more", start), Tone::Dim)]));
+        }
+        for (i, (mark, label)) in labels.iter().enumerate().take(end).skip(start) {
+            let sel = i == selected;
+            let mut spans = vec![span(if sel { " › " } else { "   " }, Tone::Accent)];
+            if marks {
+                spans.push(match mark {
+                    Some(id) => self::mark(*id),
+                    None => span(" ".repeat(super::logos::CELLS), Tone::Fg),
+                });
+                spans.push(span(" ", Tone::Fg));
+            }
+            let room = inner.saturating_sub(4 + if marks { super::logos::CELLS + 1 } else { 0 });
+            spans.push(span(clip(label, room), if sel { Tone::Strong } else { Tone::Fg }));
+            body.push(Line { spans, fill: sel.then_some(Fill::Select) });
+        }
+        if end < labels.len() {
+            body.push(Line::new(vec![span(format!("   ↓ {} more", labels.len() - end), Tone::Dim)]));
+        }
+    }
+    body.push(Line::blank());
+    body.push(Line::new(vec![span("↑↓ choose   ⏎ pick   esc back", Tone::Dim)]));
+    let mut out = vec![Line::new(vec![span(format!("╭{}╮", "─".repeat(width.saturating_sub(2))), Tone::Border)])];
+    for l in body {
+        let w = l.width();
+        let mut inside = l.spans;
+        inside.push(span(" ".repeat(inner.saturating_sub(w)), Tone::Fg));
+        if let Some(f) = l.fill {
+            for s in &mut inside {
+                s.fill = s.fill.or(Some(f));
+            }
+        }
+        let mut spans = vec![span("│ ", Tone::Border)];
+        spans.extend(inside);
+        spans.push(span(" │", Tone::Border));
+        out.push(Line::new(spans));
+    }
+    out.push(Line::new(vec![span(format!("╰{}╯", "─".repeat(width.saturating_sub(2))), Tone::Border)]));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wrapping_keeps_every_row_inside_the_width() {
+        let line = Line::new(vec![span("one two three four five six seven eight nine ten eleven", Tone::Fg)]);
+        let rows = wrap(&line, 20, 2);
+        assert!(rows.len() > 1);
+        assert!(rows.iter().all(|r| r.width() <= 20), "{:?}", rows.iter().map(Line::text).collect::<Vec<_>>());
+        assert!(rows[1].text().starts_with("  "));
+        let long = Line::new(vec![span("x".repeat(50), Tone::Fg)]);
+        assert!(wrap(&long, 20, 0).iter().all(|r| r.width() <= 20));
+    }
+
+    #[test]
+    fn markdown_gets_light_styling() {
+        let mut fence = false;
+        let l = answer_line("Call `print_help` from **main**.", &mut fence, 80);
+        let tones: Vec<_> = l[0].spans.iter().map(|s| (s.text.as_str(), s.tone)).collect();
+        assert!(tones.contains(&("print_help", Tone::Accent)));
+        assert!(tones.contains(&("main", Tone::Strong)));
+        assert!(answer_line("```rust", &mut fence, 80).is_empty());
+        assert!(fence);
+        assert_eq!(answer_line("let x = 1;", &mut fence, 80)[0].fill, Some(Fill::Band));
+        assert!(answer_line("- item", &mut false, 80)[0].text().starts_with("• "));
+    }
+
+    #[test]
+    fn boxes_are_exactly_as_wide_as_asked() {
+        for w in [40, 81, 120] {
+            assert!(input_box("hello", 5, "", w, true).iter().all(|l| l.width() == w));
+            assert!(input_box("", 0, "Ask Kit", w, true).iter().all(|l| l.width() == w));
+            let c = card("Run this command?", &["cargo test".into()], Some("in src-tauri"), &["Yes".into(), "No".into()], 0, "no", w);
+            assert!(c.iter().all(|l| l.width() == w), "{w}: {:?}", c.iter().map(|l| (l.width(), l.text())).collect::<Vec<_>>());
+        }
+        let caret = input_box("ab", 1, "", 40, true);
+        assert!(caret[1].spans.iter().any(|s| s.caret && s.text == "b"));
+    }
+
+    #[test]
+    fn status_keeps_the_run_facts() {
+        let l = status_line("/ commands   ⇧⇥ mode", "Work   openrouter/deepseek/deepseek-chat   17.7k   $0.01", 60);
+        assert!(l.text().contains("$0.01"));
+    }
+
+    #[test]
+    fn tool_rows_read_as_verbs() {
+        assert_eq!(tool_row("read_file src/x.rs", "read_file", 80)[0].text(), "Read src/x.rs");
+        assert_eq!(tool_row("› wc -l a.txt", "run_command", 80)[0].text(), "Run wc -l a.txt");
+        assert_eq!(tool_verb("git_status"), "Git status");
+    }
+
+    #[test]
+    fn picker_windows_long_lists() {
+        let labels: Vec<(Option<u32>, String)> = (0..50).map(|i| (Some(1), format!("model-{i}"))).collect();
+        let p = picker("Choose a model", "mod", &labels, 30, 8, None, 60);
+        assert!(p.iter().all(|l| l.width() == 60));
+        let text: Vec<String> = p.iter().map(Line::text).collect();
+        assert!(text.iter().any(|t| t.contains("›    model-30")));
+        assert!(text.iter().any(|t| t.contains("↑ 26 more")) && text.iter().any(|t| t.contains("↓ 16 more")));
+    }
+
+    #[test]
+    fn diffs_count_and_cap() {
+        let d = "--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n+more\n";
+        let lines = diff_block("src/x.rs", d, false, 80, 2);
+        assert!(lines[0].text().contains("+2") && lines[0].text().contains("−1"));
+        assert!(lines.last().unwrap().text().contains("more lines"));
+    }
+
+    #[test]
+    fn header_fits_narrow_and_wide() {
+        let info = HeaderInfo { version: "0.8.1".into(), place: "~/x  main".into(), model: "auto".into(), mark: Some(1), mode: Mode::Work };
+        assert!(header(&info, 120).iter().any(|l| l.text().contains("Kit  klide 0.8.1")));
+        assert!(header(&info, 50).iter().all(|l| l.width() <= 50));
+    }
+}

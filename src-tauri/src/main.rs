@@ -10,6 +10,15 @@ fn main() {
         klide_lib::design_pilot_main();
         return;
     }
+    // Bare `klide` at a terminal: Kit (agent/kit_tui). Finder, the Dock and
+    // `tauri dev` still get the window; `klide app` asks for it.
+    if klide_lib::kit_wanted() {
+        klide_lib::kit_main();
+    }
+    #[cfg(unix)]
+    if std::env::args().nth(1).as_deref() == Some("install-cli") {
+        std::process::exit(klide_lib::install_cli_main());
+    }
     // `klide run "<task>"` — Klide's own agent from a terminal or CI, no
     // window (agent/cli_run.rs, docs/KLIDE_RUN.md).
     if std::env::args().nth(1).as_deref() == Some("run") {

@@ -11,7 +11,9 @@ use super::*;
 use std::io::{Read, Write};
 
 const USAGE: &str = "\
-usage: klide run [options] \"<task>\"
+usage: klide [options]                    Kit in your terminal (same as `klide run`)
+       klide -c                           continue this project's last conversation
+       klide run [options] \"<task>\"
        klide run [options] -          (task from stdin)
 
   --model <provider>/<model>   e.g. deepseek/deepseek-chat, openrouter/…, auto (default)
@@ -65,6 +67,8 @@ pub(crate) struct Args {
     pub max_cost_usd: Option<f64>,
     pub max_output_tokens: Option<usize>,
     pub context_window: Option<usize>,
+    /// `-c`: the interactive session picks up this project's last conversation.
+    pub continue_last: bool,
 }
 
 /// `provider/model` splits on the first `/`: OpenRouter's own ids carry
@@ -86,6 +90,11 @@ fn positive(value: &str, flag: &str, maximum: u64) -> Result<u64, String> {
 }
 
 pub(crate) fn parse(args: &[String], stdin: impl FnOnce() -> std::io::Result<String>) -> Result<Args, String> {
+    parse_for(args, stdin, true)
+}
+
+/// `need_task: false` is the interactive session, where the task comes later.
+fn parse_for(args: &[String], stdin: impl FnOnce() -> std::io::Result<String>, need_task: bool) -> Result<Args, String> {
     let mut out = Args {
         task: String::new(),
         provider: "auto".into(),
@@ -104,6 +113,7 @@ pub(crate) fn parse(args: &[String], stdin: impl FnOnce() -> std::io::Result<Str
         max_cost_usd: None,
         max_output_tokens: None,
         context_window: None,
+        continue_last: false,
     };
     let mut task: Option<String> = None;
     let mut it = args.iter();
@@ -146,6 +156,7 @@ pub(crate) fn parse(args: &[String], stdin: impl FnOnce() -> std::io::Result<Str
             "--max-output-tokens" => out.max_output_tokens = Some(positive(&value(arg)?, arg, 1_048_576)? as usize),
             "--context-window" => out.context_window = Some(positive(&value(arg)?, arg, 1_048_576)? as usize),
             "--runs-dir" => out.runs_dir = Some(PathBuf::from(value("--runs-dir")?)),
+            "-c" | "--continue" => out.continue_last = true,
             "-h" | "--help" => return Err(String::new()),
             flag if flag.starts_with("--") => return Err(format!("unknown option {flag}")),
             text if task.is_none() => task = Some(text.to_string()),
@@ -172,15 +183,18 @@ pub(crate) fn parse(args: &[String], stdin: impl FnOnce() -> std::io::Result<Str
         Some(text) => text.to_string(),
         None => String::new(),
     };
-    if out.task.trim().is_empty() {
+    if need_task && out.task.trim().is_empty() {
         return Err("no task given".into());
+    }
+    if need_task && out.continue_last {
+        return Err("--continue is for the interactive session: run `klide -c` at a terminal".into());
     }
     Ok(out)
 }
 
 /// The project's own instructions, as the app hands them over: the first of
 /// each pair that exists, capped so a huge file can't crowd out the task.
-fn project_rules(root: &Path) -> String {
+pub(crate) fn project_rules(root: &Path) -> String {
     const CAP: usize = 24_000;
     let mut out = String::new();
     for name in ["AGENTS.md", "CLAUDE.md", "CONTEXT.md"] {
@@ -355,7 +369,98 @@ fn render(event: &AgentEvent, out: &mut impl Write, err: &mut impl Write) {
 }
 
 pub fn main() -> ! {
-    let argv: Vec<String> = std::env::args().skip(2).collect();
+    run_main(std::env::args().skip(2).collect())
+}
+
+/// Bare `klide` (or `klide -c`, `klide --model …`) at a terminal: the same
+/// interactive session as `klide run` with no task.
+pub fn kit_main() -> ! {
+    run_main(std::env::args().skip(1).collect())
+}
+
+/// Whether bare `klide` should open Kit rather than the window: a person at
+/// a terminal, not Finder, the Dock, `open`, or `tauri dev` (which starts
+/// this binary from a terminal too, with its `TAURI_*` variables set).
+pub fn kit_wanted() -> bool {
+    let first = std::env::args().nth(1);
+    let shape = match first.as_deref() {
+        None => true,
+        Some(flag) => flag.starts_with('-') && !matches!(flag, "-h" | "--help" | "--logo") && !flag.starts_with("-psn_"),
+    };
+    shape && interactive_session(&[]) && !std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("TAURI_"))
+}
+
+/// `klide install-cli`: put `klide` on the PATH, as a tiny script that execs
+/// this binary by its real path (a symlink would make the app look for its
+/// resources next to the link).
+#[cfg(unix)]
+pub fn install_cli_main() -> i32 {
+    const MARK: &str = "# klide-cli: installed by `klide install-cli`";
+    let exe = match std::env::current_exe().and_then(|p| p.canonicalize()) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("klide install-cli: {e}");
+            return exit::FAILED;
+        }
+    };
+    let path_dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let local = home.join(".local/bin");
+    let writable = |d: &Path| d.is_dir() && std::fs::metadata(d).map(|m| !m.permissions().readonly()).unwrap_or(false)
+        && tempfile_probe(d);
+    let dir = [local.clone(), PathBuf::from("/opt/homebrew/bin"), PathBuf::from("/usr/local/bin")]
+        .into_iter()
+        .find(|d| path_dirs.contains(d) && (writable(d) || d == &local))
+        .unwrap_or(local);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        eprintln!("klide install-cli: {}: {e}", dir.display());
+        return exit::FAILED;
+    }
+    let target = dir.join("klide");
+    if let Ok(existing) = std::fs::read_to_string(&target) {
+        if !existing.contains(MARK) {
+            eprintln!("klide install-cli: {} exists and isn't Klide's; remove it first", target.display());
+            return exit::FAILED;
+        }
+    } else if target.exists() {
+        eprintln!("klide install-cli: {} exists and isn't Klide's; remove it first", target.display());
+        return exit::FAILED;
+    }
+    let quoted = exe.to_string_lossy().replace('\'', "'\\''");
+    let script = format!("#!/bin/sh\n{MARK}\nexec '{quoted}' \"$@\"\n");
+    let written = std::fs::write(&target, script).and_then(|_| {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755))
+    });
+    if let Err(e) = written {
+        eprintln!("klide install-cli: {}: {e}", target.display());
+        return exit::FAILED;
+    }
+    println!("Installed {} → {}", target.display(), exe.display());
+    if !path_dirs.contains(&dir) {
+        println!("{} isn't on your PATH yet. Add this to your shell profile:\n  export PATH=\"{}:$PATH\"", dir.display(), dir.display());
+    } else {
+        println!("Type `klide` in any project folder to talk to Kit, `klide app` for the window.");
+    }
+    exit::DONE
+}
+
+#[cfg(unix)]
+fn tempfile_probe(dir: &Path) -> bool {
+    let probe = dir.join(format!(".klide-probe-{}", std::process::id()));
+    let ok = std::fs::write(&probe, b"").is_ok();
+    let _ = std::fs::remove_file(&probe);
+    ok
+}
+
+fn run_main(argv: Vec<String>) -> ! {
+    // No task, at a terminal: Kit's terminal UI (agent/kit_tui).
+    if interactive_session(&argv) {
+        match parse_for(&argv, || Ok(String::new()), false) {
+            Ok(args) if args.task.is_empty() && !args.json => std::process::exit(super::kit_tui::main(args)),
+            _ => {}
+        }
+    }
     let args = match parse(&argv, || {
         let mut s = String::new();
         std::io::stdin().read_to_string(&mut s).map(|_| s)
@@ -378,6 +483,15 @@ pub fn main() -> ! {
         }
     };
     std::process::exit(code)
+}
+
+/// A person at a terminal asked for no task: no positional argument, no
+/// `--format json`, and both ends are a terminal.
+fn interactive_session(argv: &[String]) -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+        && std::env::var("TERM").as_deref() != Ok("dumb")
+        && !argv.iter().any(|a| a == "-h" || a == "--help")
 }
 
 async fn run(args: Args) -> i32 {

@@ -12,8 +12,8 @@ fully proprietary: Klide's own Harness, tools, permission engine and prompt,
 with no third-party agent in the path. The same command makes Klide usable
 from any terminal, script, Remote machine or other agent.
 
-Two steps. **Step 1** (this doc): headless, one shot. **Step 2** (later): an
-interactive terminal chat. Step 2 is a UI project and waits for step 1.
+Two steps. **Step 1**: headless, one shot. **Step 2**: an interactive terminal
+chat, below.
 
 ## What already existed
 
@@ -110,6 +110,61 @@ monotonic, started when the run loop starts, never read from the wire.
   key), else the Provider's own env var. In CI: set the variable.
 - **No app state touched.** No conversation index, Schedule or Mission. Data
   dir is a temp dir unless `KLIDE_DATA_DIR` is set.
+
+## Step 2 — Kit in your terminal
+
+`klide` (or `klide run` with no task), at a terminal, opens Kit as a
+conversation (`src-tauri/src/agent/kit_tui/`). Finder, the Dock, `open` and
+`tauri dev` (its `TAURI_*` variables) still get the window; `klide app` asks
+for the window from a terminal. `klide install-cli` puts `klide` on the PATH
+(a two-line script in `~/.local/bin` that execs the app's binary). Design: the "Kit in the terminal" canvas
+(Klide Dark; sage only for the prompt, spinner and selection).
+
+- Same Harness as the app and one-shot `klide run` (`daemon::RunHost`). Every
+  turn reuses one Run id, so the Harness replays the conversation from its own
+  Transcript; the TUI keeps no history of its own.
+- Fullscreen: Kit takes the terminal's alternate screen (a clean page; the
+  shell comes back untouched on exit) and scrolls the conversation itself —
+  mouse wheel, `PgUp`/`PgDn`, `ctrl-End` to the bottom. The mouse is Kit's, so
+  select text with the terminal's modifier (⌥-drag in iTerm2 and Terminal,
+  ⇧-drag in Ghostty and kitty) or `/copy`.
+- `/model` opens a picker: Auto, every hosted Provider with a key, the local
+  servers and your own endpoints, then that Provider's models (type to
+  filter).
+  Each Provider wears its mark in terminals that draw images (kitty and
+  Ghostty through kitty graphics, iTerm2 and WezTerm through inline images;
+  not inside tmux). `KLIDE_IMAGES=0` turns them off.
+- **Work** (default): edits show as a diff and wait for *apply*, commands wait
+  for *run*. **Plan**: reads and answers. `⇧⇥` or `/mode` switches.
+- Keys: `⏎` send (queued while Kit works), `⇧⏎` / `⌥⏎` / `\⏎` / `ctrl-j`
+  newline, `esc` stop, `↑↓` history, `ctrl-c` clear → stop → quit.
+- Commands: `/mode`, `/model provider/model|auto`, `/resume`, `/copy`,
+  `/clear`, `/exit`.
+- Conversations are kept in `~/.klide/kit-sessions` (`--runs-dir` to move
+  them). `/resume` lists this project's, by their first message; `klide -c`
+  continues the latest.
+- `@` opens a file picker (git's tracked and unignored files). A mentioned
+  file is attached to the message (text, ≤100 KB, ≤8 files, inside the
+  Workspace); the message itself shows as typed.
+- Piped, `--format json` or a task given: unchanged step-1 behaviour.
+
+### Terminal integration (OSC)
+
+Kit writes standard escape sequences so terminals, multiplexers and wrappers
+can follow it. A terminal that doesn't know one ignores it; `KLIDE_OSC=0`
+turns them all off.
+
+| Sequence | What | Read by |
+|---|---|---|
+| `OSC 0 ; Kit · <folder>` | window / tab title | every terminal |
+| `OSC 9 ; 4 ; 3` / `OSC 9 ; 4 ; 0` | working / done progress | Windows Terminal, Ghostty, WezTerm, ConEmu (not sent to iTerm2) |
+| `OSC 9 ; Kit: <text>` or `OSC 777 ; notify ; Kit ; <text>` | notification: done, stopped, waiting for an approval | iTerm2, WezTerm, Ghostty, Windows Terminal / foot, urxvt |
+| `OSC 8 ;; file://host/path` | tool and edit paths are links | most modern terminals |
+| `OSC 52 ; c ; <base64>` | `/copy` puts Kit's last answer on the clipboard | most modern terminals, tmux with `set-clipboard on` |
+
+A wrapper that wants Kit's state can watch the progress sequence
+(`9;4;3` working, `9;4;0` done). For structured events, use
+`klide run --format json "<task>"` instead.
 
 ## Implementation slices
 
