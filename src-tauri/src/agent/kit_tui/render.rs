@@ -172,8 +172,8 @@ impl Mode {
     }
     pub fn line(self) -> &'static str {
         match self {
-            Mode::Plan => "Plan mode · reads and answers, no edits",
-            Mode::Work => "Work mode · edits shown before they apply",
+            Mode::Plan => "Plan mode  reads and answers, no edits",
+            Mode::Work => "Work mode  edits shown before they apply",
         }
     }
 }
@@ -181,7 +181,7 @@ impl Mode {
 /// The start screen: the mark with who, where and how beside it.
 pub fn header(info: &HeaderInfo, width: usize) -> Vec<Line> {
     let side = vec![
-        Line::new(vec![bold("Kit", Tone::Strong), span(format!(" · klide {}", info.version), Tone::Dim)]),
+        Line::new(vec![bold("Kit", Tone::Strong), span(format!("  klide {}", info.version), Tone::Dim)]),
         Line::new(vec![span(info.place.clone(), Tone::Dim)]),
         Line::new(match info.mark {
             Some(id) => vec![mark(id), span(" ", Tone::Dim), span(info.model.clone(), Tone::Dim)],
@@ -208,8 +208,8 @@ pub fn header(info: &HeaderInfo, width: usize) -> Vec<Line> {
         }
     }
     out.push(Line::blank());
-    out.extend(wrap(&Line::new(vec![span("  Try ", Tone::Dim), span("explain this project", Tone::Fg), span("  ·  ", Tone::Dim),
-        span("/", Tone::Fg), span(" commands  ·  ", Tone::Dim), span("⇧⇥", Tone::Fg), span(" Plan or Work", Tone::Dim)]), width, 2));
+    out.extend(wrap(&Line::new(vec![span("  Try ", Tone::Dim), span("explain this project", Tone::Fg), span("   ", Tone::Dim),
+        span("/", Tone::Fg), span(" commands   ", Tone::Dim), span("⇧⇥", Tone::Fg), span(" Plan or Work", Tone::Dim)]), width, 2));
     out.push(Line::blank());
     out
 }
@@ -248,7 +248,7 @@ pub fn tool_verb(name: &str) -> String {
 pub fn tool_row(summary: &str, name: &str, width: usize) -> Vec<Line> {
     let first = summary.trim().lines().next().unwrap_or("");
     let rest = first.strip_prefix(name).unwrap_or(first).trim_start().trim_start_matches('›').trim();
-    let line = Line::new(vec![span("· ", Tone::Dim), span(tool_verb(name), Tone::Strong), span(format!(" {rest}"), Tone::Dim)]);
+    let line = Line::new(vec![span("", Tone::Dim), span(tool_verb(name), Tone::Strong), span(format!(" {rest}"), Tone::Dim)]);
     wrap(&line, width, 2).into_iter().take(3).collect()
 }
 
@@ -270,7 +270,7 @@ pub fn diff_block(path: &str, unified: &str, created: bool, width: usize, max_li
         }
     }
     let verb = if created { "Create" } else { "Edit" };
-    let mut out = vec![Line::new(vec![span("· ", Tone::Dim), span(verb, Tone::Strong), span(format!(" {path}  "), Tone::Dim),
+    let mut out = vec![Line::new(vec![span("", Tone::Dim), span(verb, Tone::Strong), span(format!(" {path}  "), Tone::Dim),
         span(format!("+{add}"), Tone::Add), span(" ", Tone::Dim), span(format!("−{del}"), Tone::Del)])];
     let body: Vec<&str> = unified.lines().filter(|l| !l.starts_with("+++") && !l.starts_with("---")).collect();
     let inner = width.saturating_sub(6).max(20);
@@ -382,7 +382,7 @@ pub const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦"
 pub fn spinner(frame: usize, label: &str, secs: u64) -> Line {
     Line::new(vec![
         span(SPINNER[frame % SPINNER.len()], Tone::Accent),
-        span(format!(" {label}  {secs}s  ·  esc to stop"), Tone::Dim),
+        span(format!(" {label}  {secs}s   esc to stop"), Tone::Dim),
     ])
 }
 
@@ -500,7 +500,7 @@ pub fn card(title: &str, subject: &[String], detail: Option<&str>, items: &[Stri
     body.extend(choices(items, selected, inner));
     body.push(Line::blank());
     if !items.is_empty() {
-        body.push(Line::new(vec![span(format!("↑↓ choose  ·  ⏎ confirm  ·  esc {esc}"), Tone::Dim)]));
+        body.push(Line::new(vec![span(format!("↑↓ choose   ⏎ confirm   esc {esc}"), Tone::Dim)]));
     }
     let mut out = vec![Line::new(vec![span(format!("╭{}╮", "─".repeat(width.saturating_sub(2))), Tone::Border)])];
     for l in body {
@@ -563,7 +563,7 @@ pub fn picker(title: &str, filter: &str, labels: &[(Option<u32>, String)], selec
         }
     }
     body.push(Line::blank());
-    body.push(Line::new(vec![span("↑↓ choose  ·  ⏎ pick  ·  esc back", Tone::Dim)]));
+    body.push(Line::new(vec![span("↑↓ choose   ⏎ pick   esc back", Tone::Dim)]));
     let mut out = vec![Line::new(vec![span(format!("╭{}╮", "─".repeat(width.saturating_sub(2))), Tone::Border)])];
     for l in body {
         let w = l.width();
@@ -625,14 +625,14 @@ mod tests {
 
     #[test]
     fn status_keeps_the_run_facts() {
-        let l = status_line("/ commands  ·  ⇧⇥ mode", "Work  ·  openrouter/deepseek/deepseek-chat  ·  17.7k  ·  $0.01", 60);
+        let l = status_line("/ commands   ⇧⇥ mode", "Work   openrouter/deepseek/deepseek-chat   17.7k   $0.01", 60);
         assert!(l.text().contains("$0.01"));
     }
 
     #[test]
     fn tool_rows_read_as_verbs() {
-        assert_eq!(tool_row("read_file src/x.rs", "read_file", 80)[0].text(), "· Read src/x.rs");
-        assert_eq!(tool_row("› wc -l a.txt", "run_command", 80)[0].text(), "· Run wc -l a.txt");
+        assert_eq!(tool_row("read_file src/x.rs", "read_file", 80)[0].text(), "Read src/x.rs");
+        assert_eq!(tool_row("› wc -l a.txt", "run_command", 80)[0].text(), "Run wc -l a.txt");
         assert_eq!(tool_verb("git_status"), "Git status");
     }
 
@@ -656,8 +656,8 @@ mod tests {
 
     #[test]
     fn header_fits_narrow_and_wide() {
-        let info = HeaderInfo { version: "0.8.1".into(), place: "~/x · main".into(), model: "auto".into(), mark: Some(1), mode: Mode::Work };
-        assert!(header(&info, 120).iter().any(|l| l.text().contains("Kit · klide 0.8.1")));
+        let info = HeaderInfo { version: "0.8.1".into(), place: "~/x  main".into(), model: "auto".into(), mark: Some(1), mode: Mode::Work };
+        assert!(header(&info, 120).iter().any(|l| l.text().contains("Kit  klide 0.8.1")));
         assert!(header(&info, 50).iter().all(|l| l.width() <= 50));
     }
 }

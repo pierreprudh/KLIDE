@@ -58,8 +58,8 @@ enum Block {
 }
 
 const COMMANDS: &[(&str, &str)] = &[
-    ("/mode", "Plan or Work · Work lets Kit edit, with your review"),
-    ("/model", "Pick a model · /model provider/model, or auto"),
+    ("/mode", "Plan or Work  Work lets Kit edit, with your review"),
+    ("/model", "Pick a model  /model provider/model, or auto"),
     ("/resume", "Pick up an earlier conversation in this project"),
     ("/copy", "Copy Kit's last answer"),
     ("/clear", "Start a new conversation"),
@@ -113,6 +113,8 @@ struct App {
     scroll: usize,
     /// Rows the conversation got in the last frame (a page).
     page: usize,
+    /// The header's lines at the top of `transcript`.
+    header_len: usize,
 }
 
 fn width() -> usize {
@@ -130,7 +132,7 @@ fn place(root: &Path) -> String {
         .ok()
         .and_then(|h| h.trim().strip_prefix("ref: refs/heads/").map(str::to_string));
     match branch {
-        Some(b) => format!("{shown} · {b}"),
+        Some(b) => format!("{shown}  {b}"),
         None => shown,
     }
 }
@@ -247,12 +249,13 @@ async fn run(args: Args) -> i32 {
         view_from: 0,
         scroll: 0,
         page: 20,
+        header_len: 0,
     };
     app.start_screen();
     if app.args.continue_last {
         match app.sessions().into_iter().next() {
             Some((id, _)) => app.resume(&id),
-            None => app.commit_note("· No earlier conversation in this project yet", Tone::Dim),
+            None => app.commit_note("No earlier conversation in this project yet", Tone::Dim),
         }
         app.draw();
     }
@@ -305,18 +308,48 @@ impl App {
         mark(provider)
     }
 
-    fn start_screen(&mut self) {
+    /// The top of the page: logo, place, model and mode, as they are now.
+    fn header(&self) -> Vec<Line> {
+        let model = match (&self.route, self.args.provider.as_str()) {
+            (Some(r), "auto") => format!("auto → {r}"),
+            (None, "auto") => "auto  Klide picks the model".into(),
+            _ => self.model_label(),
+        };
         let info = render::HeaderInfo {
             version: env!("CARGO_PKG_VERSION").into(),
             place: place(&self.root),
-            model: format!("{}  ·  /model to change", if self.args.provider == "auto" { "auto · Klide picks the model".into() } else { self.model_label() }),
+            model: format!("{model}   /model to change"),
             mark: self.current_mark(),
             mode: self.mode,
         };
+        render::header(&info, width())
+    }
+
+    /// Keep the header in step with a model, mode or width change.
+    fn refresh_header(&mut self) {
+        let fresh = self.header();
+        if self.transcript.get(..self.header_len) != Some(&fresh[..]) {
+            self.transcript.splice(..self.header_len.min(self.transcript.len()), fresh.iter().cloned());
+            self.header_len = fresh.len();
+            (self.view, self.view_from) = (vec![], 0);
+        }
+    }
+
+    /// A model change, noted in the conversation once there is one; before
+    /// that the header says it.
+    fn model_note(&mut self, text: &str) {
+        if self.transcript.len() > self.header_len {
+            self.commit_note(text, Tone::Dim);
+        }
+    }
+
+    fn start_screen(&mut self) {
         let name = self.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let title = self.osc.title(&format!("Kit · {name}"));
         let _ = self.screen.raw(&title);
-        (self.transcript, self.view, self.view_from, self.scroll) = (render::header(&info, width()), vec![], 0, 0);
+        let header = self.header();
+        self.header_len = header.len();
+        (self.transcript, self.view, self.view_from, self.scroll) = (header, vec![], 0, 0);
         self.block = Block::None;
         self.draw();
     }
@@ -422,19 +455,19 @@ impl App {
                 }
                 live.push(line);
             }
-            live.push(Line::new(vec![render::span(" ↑↓ choose  ·  ⇥ or ⏎ attach  ·  esc close", Tone::Dim)]));
+            live.push(Line::new(vec![render::span(" ↑↓ choose   ⇥ or ⏎ attach   esc close", Tone::Dim)]));
         } else if menu.is_empty() {
-            let left = if self.running.is_some() { "esc stop  ·  ⇧⇥ mode" } else { "/ commands  ·  ⇧⇥ mode  ·  ctrl-c quit" };
-            let right = format!("{}  ·  ", self.mode.name());
+            let left = if self.running.is_some() { "esc stop   ⇧⇥ mode" } else { "/ commands   ⇧⇥ mode   ctrl-c quit" };
+            let right = format!("{}   ", self.mode.name());
             let mut after = self.model_label();
             if let Some((used, window)) = self.ctx {
                 after.push_str(&match window {
-                    Some(win) => format!("  ·  {} / {}", kilo(used), kilo(win)),
-                    None => format!("  ·  {}", kilo(used)),
+                    Some(win) => format!("   {} / {}", kilo(used), kilo(win)),
+                    None => format!("   {}", kilo(used)),
                 });
             }
             if self.cost > 0.0 {
-                after.push_str(&format!("  ·  ${:.2}", self.cost));
+                after.push_str(&format!("   ${:.2}", self.cost));
             }
             live.push(render::status_line_marked(left, &right, self.current_mark(), &after, w));
         } else {
@@ -450,14 +483,15 @@ impl App {
                 }
                 live.push(line);
             }
-            live.push(Line::new(vec![render::span(" ↑↓ choose  ·  ⇥ complete  ·  ⏎ run  ·  esc close", Tone::Dim)]));
+            live.push(Line::new(vec![render::span(" ↑↓ choose   ⇥ complete   ⏎ run   esc close", Tone::Dim)]));
         }
+        self.refresh_header();
         self.sync_view(w);
         let max = self.view.len().saturating_sub(self.page);
         self.scroll = self.scroll.min(max);
         if self.scroll > 0 {
             if let Some(last) = live.last_mut() {
-                *last = render::status_line(&format!("↑ {} rows up  ·  PgDn or scroll to return", self.scroll), "", w);
+                *last = render::status_line(&format!("↑ {} rows up   PgDn or scroll to return", self.scroll), "", w);
             }
         }
         if let Ok(page) = self.screen.frame(&self.view, self.scroll, &live) {
@@ -485,7 +519,7 @@ impl App {
             Card::Pick { kind, items, filter, sel } => {
                 let title = match kind {
                     PickKind::Provider => "Choose a provider".to_string(),
-                    PickKind::Model(p) => format!("Choose a model  ·  {}", crate::providers::lookup(p).map(|e| e.label).unwrap_or(p)),
+                    PickKind::Model(p) => format!("Choose a model   {}", crate::providers::lookup(p).map(|e| e.label).unwrap_or(p)),
                 };
                 let rows = (self.page / 2).clamp(4, 12);
                 match items {
@@ -532,7 +566,7 @@ impl App {
             AgentEvent::RouteResolved { provider, model, .. } | AgentEvent::RouteLocked { provider, model, .. } => {
                 let label = format!("{provider}/{model}");
                 if self.route.as_deref() != Some(&label) {
-                    self.commit(Block::Tools, vec![Line::new(vec![render::span(format!("· auto → {label}"), Tone::Dim)])]);
+                    self.commit(Block::Tools, vec![Line::new(vec![render::span(format!("auto → {label}"), Tone::Dim)])]);
                     self.route = Some(label);
                 }
             }
@@ -656,10 +690,10 @@ impl App {
                     self.card = None;
                 }
             }
-            AgentEvent::ContextCompacted { .. } => self.commit_note("· Context compacted to fit the window", Tone::Dim),
+            AgentEvent::ContextCompacted { .. } => self.commit_note("Context compacted to fit the window", Tone::Dim),
             AgentEvent::CompletionChecked { verified, summary, .. } => {
                 let tone = if verified { Tone::Add } else { Tone::Del };
-                let text = format!("· Check {}{}", if verified { "passed" } else { "failed" }, if summary.is_empty() { String::new() } else { format!(" · {summary}") });
+                let text = format!("Check {}{}", if verified { "passed" } else { "failed" }, if summary.is_empty() { String::new() } else { format!("  {summary}") });
                 self.commit_note(&text, tone);
             }
             AgentEvent::RunResult { result, .. } => {
@@ -746,7 +780,7 @@ impl App {
         self.scroll = 0;
         self.commit(Block::User, lines);
         for (path, n) in &attached {
-            let mut row = render::tool_row(&format!("{path} · {n} lines"), "attach", width());
+            let mut row = render::tool_row(&format!("{path}  {n} lines"), "attach", width());
             let url = osc::file_url(&self.root, path);
             if let Some(s) = row[0].spans.iter_mut().find(|s| s.text.contains(path.as_str())) {
                 s.link = Some(url);
@@ -887,7 +921,7 @@ impl App {
                     PickKind::Provider if value == "auto" => {
                         self.card = None;
                         (self.args.provider, self.args.model, self.route) = ("auto".into(), String::new(), None);
-                        self.commit_note("· Model: auto · Klide picks the model for each message", Tone::Dim);
+                        self.model_note("Model: auto  Klide picks the model for each message");
                     }
                     PickKind::Provider => {
                         self.card = Some(Card::Pick { kind: PickKind::Model(value.clone()), items: None, filter: String::new(), sel: 0 });
@@ -900,7 +934,7 @@ impl App {
                     PickKind::Model(provider) => {
                         self.card = None;
                         (self.args.provider, self.args.model, self.route) = (provider.clone(), value.clone(), None);
-                        self.commit_note(&format!("· Model: {provider}/{value}"), Tone::Dim);
+                        self.model_note(&format!("Model: {provider}/{value}"));
                     }
                 }
             }
@@ -921,19 +955,19 @@ impl App {
                     _ => Mode::Work,
                 };
                 let line = self.mode.line();
-                self.commit_note(&format!("· {line}"), Tone::Dim);
+                self.model_note(line);
             }
             "/model" => {
                 if arg.is_empty() {
                     self.open_providers();
                 } else if arg == "auto" {
                     (self.args.provider, self.args.model, self.route) = ("auto".into(), String::new(), None);
-                    self.commit_note("· Model: auto", Tone::Dim);
+                    self.model_note("Model: auto");
                 } else {
                     match arg.split_once('/') {
                         Some((p, m)) if !p.is_empty() && !m.is_empty() => {
                             (self.args.provider, self.args.model, self.route) = (p.into(), m.into(), None);
-                            self.commit_note(&format!("· Model: {arg}"), Tone::Dim);
+                            self.model_note(&format!("Model: {arg}"));
                         }
                         _ => self.commit_note("klide: /model wants provider/model, e.g. deepseek/deepseek-chat", Tone::Del),
                     }
@@ -949,21 +983,21 @@ impl App {
                     .sessions()
                     .into_iter()
                     .filter(|(id, _)| *id != self.run_id)
-                    .map(|(id, s)| (id, format!("{}  ·  {}", s.0, ago(now - s.1))))
+                    .map(|(id, s)| (id, format!("{}   {}", s.0, ago(now - s.1))))
                     .collect();
                 if items.is_empty() {
-                    self.commit_note("· No earlier conversation in this project yet", Tone::Dim);
+                    self.commit_note("No earlier conversation in this project yet", Tone::Dim);
                 } else {
                     self.card = Some(Card::Resume { items, sel: 0 });
                 }
             }
             "/copy" => {
                 if self.last_answer.trim().is_empty() {
-                    self.commit_note("· Nothing to copy yet", Tone::Dim);
+                    self.commit_note("Nothing to copy yet", Tone::Dim);
                 } else {
                     let seq = self.osc.clipboard(self.last_answer.trim());
                     let _ = self.screen.raw(&seq);
-                    self.commit_note("· Copied Kit's last answer", Tone::Dim);
+                    self.commit_note("Copied Kit's last answer", Tone::Dim);
                 }
             }
             "/clear" => {
@@ -1259,7 +1293,7 @@ impl App {
         self.screen.leave();
         let _ = std::fs::remove_dir_all(&self.scratch);
         if !self.history.is_empty() {
-            println!("\x1b[2mKit · conversation kept · `klide -c` to continue it\x1b[0m");
+            println!("\x1b[2mKit  conversation kept  `klide -c` to continue it\x1b[0m");
         }
     }
 }
@@ -1286,17 +1320,17 @@ fn filtered<'a>(items: &'a [(String, String)], filter: &str) -> Vec<&'a (String,
 /// the local servers. Subscription CLIs drive their own agent, not Kit.
 fn provider_choices(root: &Path) -> Vec<(String, String)> {
     use crate::providers::ProviderGroup;
-    let mut out = vec![("auto".to_string(), "Auto  ·  Klide picks the model for each message".to_string())];
+    let mut out = vec![("auto".to_string(), "Auto   Klide picks the model for each message".to_string())];
     for p in crate::providers::PROVIDERS {
         let ready = match p.group {
             ProviderGroup::Local => "on this Mac",
             ProviderGroup::Hosted if matches!(crate::providers::provider_key_in(p.id, Some(root)), Ok(Some(_))) => "key set",
             _ => continue,
         };
-        out.push((p.id.to_string(), format!("{}  ·  {ready}", p.label)));
+        out.push((p.id.to_string(), format!("{}   {ready}", p.label)));
     }
     for c in crate::custom_providers::list() {
-        out.push((c.id.clone(), format!("{}  ·  your endpoint", c.label)));
+        out.push((c.id.clone(), format!("{}   your endpoint", c.label)));
     }
     out
 }
