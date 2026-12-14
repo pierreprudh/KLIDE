@@ -60,7 +60,7 @@ pub enum LinkAction {
     Resume { provider: String, session: String, project: Option<String> },
     /// Mission Control › Night shift, with recap issue `recap` selected when
     /// given.
-    NightShift { recap: Option<u64> },
+    NightShift { recap: Option<u64>, repo: Option<String> },
 }
 
 /// A session id longer than this came from something other than a CLI.
@@ -168,7 +168,8 @@ pub fn parse_with(raw: &str, sessions: Sessions<'_>) -> Result<LinkAction, Strin
                 Some(raw) => Some(recap_number(&raw).ok_or_else(|| format!("Not a recap number: {raw}"))?),
                 None => None,
             };
-            Ok(LinkAction::NightShift { recap })
+            let repo = query("repo").as_deref().map(crate::git::recaps::parse_repo_slug).transpose()?;
+            Ok(LinkAction::NightShift { recap, repo })
         }
         other => Err(format!("Klide doesn't know the link action `{other}`")),
     }
@@ -454,11 +455,11 @@ mod tests {
 
     #[test]
     fn night_shift_opens_the_view_and_maybe_a_recap() {
-        assert_eq!(parse("klide://night-shift").unwrap(), LinkAction::NightShift { recap: None });
-        assert_eq!(parse("klide://night-shift?recap=731").unwrap(), LinkAction::NightShift { recap: Some(731) });
+        assert_eq!(parse("klide://night-shift").unwrap(), LinkAction::NightShift { repo: None, recap: None });
+        assert_eq!(parse("klide://night-shift?recap=731").unwrap(), LinkAction::NightShift { repo: None, recap: Some(731) });
         // An empty value is no value, like every other query here.
-        assert_eq!(parse("klide://night-shift?recap=").unwrap(), LinkAction::NightShift { recap: None });
-        assert_eq!(parse("klide://night-shift/?recap=7").unwrap(), LinkAction::NightShift { recap: Some(7) });
+        assert_eq!(parse("klide://night-shift?recap=").unwrap(), LinkAction::NightShift { repo: None, recap: None });
+        assert_eq!(parse("klide://night-shift/?recap=7").unwrap(), LinkAction::NightShift { repo: None, recap: Some(7) });
     }
 
     #[test]
@@ -471,8 +472,10 @@ mod tests {
 
     #[test]
     fn night_shift_serializes_for_the_webview() {
-        let json = serde_json::to_value(LinkAction::NightShift { recap: Some(12) }).unwrap();
-        assert_eq!(json, serde_json::json!({ "kind": "nightShift", "recap": 12 }));
+        let link = parse("klide://night-shift?recap=12&repo=o/r").unwrap();
+        assert!(parse("klide://night-shift?recap=12&repo=../x").is_err());
+        let json = serde_json::to_value(link).unwrap();
+        assert_eq!(json, serde_json::json!({ "kind": "nightShift", "recap": 12, "repo": "o/r" }));
     }
 
     #[test]

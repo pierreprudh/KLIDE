@@ -85,7 +85,7 @@ check "stub with bold labels and no PRs" '[ "$tg" = "{\"job\":\"Docs pass\",\"cr
 # --- the email (email.jq) ----------------------------------------------------
 em() { rq -c --rawfile template "$LIB/email.html" 'include "email"; email_message($template)' "$@"; }
 cat >"$T/email.json" <<'EOF'
-{"number":950,"url":"https://github.com/o/r/issues/950","recap":{"job":"Night <b>&</b> \"q\"","createdAt":"2026-12-04T05:12:00Z","prs":[
+{"repo":"o/r","number":950,"url":"https://github.com/o/r/issues/950","recap":{"job":"Night <b>&</b> \"q\"","createdAt":"2026-12-04T05:12:00Z","prs":[
  {"number":722,"title":"Fix <script>alert('x')</script> & co {{rows}}","url":"https://github.com/o/r/pull/722","verdict":"pass","fix":"","state":"open"},
  {"number":727,"title":"Surface unreadable Missions","url":"https://github.com/o/r/pull/727","verdict":"fail","fix":"`src/a.ts:12` — drops <the> worktree — return it","state":"open"},
  {"number":728,"title":"Already in","url":"javascript:alert(1)","verdict":"pass","fix":"","state":"merged"},
@@ -95,7 +95,7 @@ em "$T/email.json" >"$T/email.out"
 jq -r .html "$T/email.out" >"$T/email.html"
 jq -r .text "$T/email.out" >"$T/email.txt"
 check "email: subject is the headline, ready = passed and open" \
-  '[ "$(jq -r .subject "$T/email.out")" = "Night shift: 4 pull requests, 1 ready to merge" ]'
+  '[ "$(jq -r .subject "$T/email.out")" = "Night shift: 4 pull requests, 1 open with passing reviews" ]'
 check "email: every slot is filled" '! grep -q "{{" "$T/email.html"'
 check "email: titles, job and fix are HTML-escaped" \
   '! grep -q "<script>\|<b>\|<the>" "$T/email.html" &&
@@ -111,14 +111,14 @@ check "email: verdict colours" 'grep -qF "color:#58794A;margin-top:4px\">Passed 
 check "email: PR titles link to the PR, never to a non-https URL" \
   'grep -qF "href=\"https://github.com/o/r/pull/727\"" "$T/email.html" && ! grep -q "javascript:" "$T/email.html"'
 check "email: buttons open Klide and the recap" \
-  'grep -qF "href=\"klide://night-shift?recap=950\"" "$T/email.html" && grep -qF "href=\"https://github.com/o/r/issues/950\"" "$T/email.html"'
+  'grep -qF "href=\"klide://night-shift?recap=950&amp;repo=o/r\"" "$T/email.html" && grep -qF "href=\"https://github.com/o/r/issues/950\"" "$T/email.html"'
 check "email: reply hint names merge passed and the first fix" \
   'grep -qF "@klide-bot merge passed</span> · <span class=\"strong\" style=\"color:#1c1c1c\">@klide-bot fix #727</span>" "$T/email.html"'
 check "email: plain text says the same" \
-  'grep -qF "4 pull requests, 1 ready to merge" "$T/email.txt" && grep -qF "  Needs a fix — \`src/a.ts:12\` — drops <the> worktree — return it" "$T/email.txt" &&
-   grep -qF "Open in Klide: klide://night-shift?recap=950" "$T/email.txt" && grep -qF "  Merged" "$T/email.txt"'
+  'grep -qF "4 pull requests, 1 open with passing reviews" "$T/email.txt" && grep -qF "  Needs a fix — \`src/a.ts:12\` — drops <the> worktree — return it" "$T/email.txt" &&
+   grep -qF "Open in Klide: klide://night-shift?recap=950&repo=o/r" "$T/email.txt" && grep -qF "  Merged" "$T/email.txt"'
 jq '.recap.prs = [.recap.prs[0]]' "$T/email.json" | em >"$T/email1.out"
-check "email: singular forms" '[ "$(jq -r .subject "$T/email1.out")" = "Night shift: 1 pull request, 1 ready to merge" ]'
+check "email: singular forms" '[ "$(jq -r .subject "$T/email1.out")" = "Night shift: 1 pull request, 1 open with passing reviews" ]'
 jq '.recap.prs = []' "$T/email.json" | em >"$T/email0.out"
 check "email: no PRs" '[ "$(jq -r .subject "$T/email0.out")" = "Night shift: No pull requests" ] && ! jq -r .html "$T/email0.out" | grep -q "Or reply"'
 # KEEP_EMAIL=path writes the rendered email for a look in a browser.
@@ -264,7 +264,7 @@ check "send: the log never shows the key or the address" '! grep -q "re_secret_k
 : >"$F/writes.log"
 RECAP_SEND=1 RECAP_FROM="Klide <bot@example.org>" bash "$LIB/recap.sh" refresh 900 2>"$T/err"
 check "send: every verdict final → one email to the secret's address" \
-  'jq -e ".to == [\"me@example.com\"] and .from == \"Klide <bot@example.org>\" and .subject == \"Night shift: 4 pull requests, 2 ready to merge\" and (.html | contains(\"klide://night-shift?recap=900\")) and (.text | length > 0)" "$F/resend-payload.json" >/dev/null &&
+  'jq -e ".to == [\"me@example.com\"] and .from == \"Klide <bot@example.org>\" and .subject == \"Night shift: 4 pull requests, 2 open with passing reviews\" and (.html | contains(\"klide://night-shift?recap=900&amp;repo=o/r\")) and (.text | length > 0)" "$F/resend-payload.json" >/dev/null &&
    [ "$(cat "$F/resend-auth")" = "Authorization: Bearer re_secret_key" ]'
 check "send: then labelled, the label created first" \
   '[ "$(grep -c "^RESEND" "$F/writes.log")" = 1 ] && grep -q "^ADDLABEL 900 {\"labels\":\[\"klide-recap-emailed\"\]}" "$F/writes.log" &&
@@ -316,13 +316,13 @@ check "create with NO_EMAIL is born emailed" \
 
 # --- the daily digest -------------------------------------------------------
 daily=$(jq -n -c -L "$LIB" --rawfile template "$LIB/email.html" 'include "email";
-  {number: null, url: "https://github.com/o/r/pulls",
+  {number: null, repo: "o/r", url: "https://github.com/o/r/pulls",
    recap: {job: "Today", createdAt: "2026-12-07T18:00:00Z", daily: true,
            prs: [{number: 1, title: "A", url: "https://github.com/o/r/pull/1", verdict: "pass", fix: "", state: "open"},
                  {number: 2, title: "B", url: "https://github.com/o/r/pull/2", verdict: "fail", fix: "`a.ts:3` — bad", state: "open"}]}}
   | email_message($template)')
 check "daily: its own subject, no recap link or reply commands, one-a-day footer" \
-  'jq -e ".subject == \"Today: 2 pull requests, 1 ready to merge\" and (.html | contains(\"klide://night-shift\\\"\") and contains(\"Pull requests on GitHub\") and contains(\"One email per day\") and (contains(\"Or reply on the recap\") | not) and (contains(\"{{\") | not))" <<<"$daily" >/dev/null'
+  'jq -e ".subject == \"Today: 2 pull requests, 1 open with passing reviews\" and (.html | contains(\"klide://night-shift?repo=o/r\\\"\") and contains(\"View night shifts\") and contains(\"Pull requests on GitHub\") and contains(\"One email per day\") and (contains(\"Or reply on the recap\") | not) and (contains(\"{{\") | not))" <<<"$daily" >/dev/null'
 
 if [ "$fail" != 0 ]; then echo "recap tests failed"; exit 1; fi
 echo "all recap tests passed"

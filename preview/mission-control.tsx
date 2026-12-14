@@ -6,6 +6,7 @@
 //   npm run dev  →  http://localhost:1420/preview/mission-control.html
 //   ?theme=dark | klide-light | …
 import ReactDOM from "react-dom/client";
+import { openMissionPreview } from "./missionNavigation";
 import "@fontsource/atkinson-hyperlegible/400.css";
 import "@fontsource/atkinson-hyperlegible/700.css";
 import "@fontsource/monaspace-neon/400.css";
@@ -40,6 +41,10 @@ const replies: Record<string, unknown> = {
   agent_list_runs: klideRuns,
   list_agent_runs: cliRuns,
   delegate_pty_live_sessions: [],
+  agent_read_run: [
+    { type: "user_message", runId: "r1", messageId: "u", text: "Hide the bottom bar under Mission Control.", attachments: [], ts: now - 600000 },
+    { type: "assistant_message", runId: "r1", messageId: "a", content: [{ type: "text", text: "I’m checking the layout in all three views." }], ts: now - 500000 },
+  ],
   read_agent_run: [
     { role: "user", text: "Hide the bottom bar under Mission Control.", ts: now - 600000 },
     { role: "assistant", text: "Done — `showsStatusBar` now leaves out the runs view.", ts: now - 500000 },
@@ -53,6 +58,6 @@ const replies: Record<string, unknown> = {
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <div style={{ height: "100vh", display: "flex", background: "var(--bg)" }}>
-    <MissionControl workspaceRoot="/fixture" theme={theme as never} initialSelectedRunId={params.get("select")} onOpenInAiPanel={(o) => console.log("open", o)} onForkRun={() => {}} onForkRunInWorktree={() => {}} onContinueRunInFocus={() => {}} onSaveMemory={() => {}} onResumeKlideRun={() => {}} onShowScheduled={() => {}} scheduledNote={params.has("failed") ? "1 failed" : undefined} />
+    <MissionControl workspaceRoot="/fixture" theme={theme as never} initialSelectedRunId={params.get("select")} onOpenInAiPanel={(o) => console.log("open", o)} onForkRun={() => {}} onForkRunInWorktree={() => {}} onContinueRunInFocus={() => {}} onSaveMemory={() => {}} onResumeKlideRun={() => {}} navigation={{ onChange: openMissionPreview, scheduledNote: params.has("failed") ? "1 failed" : undefined }} />
   </div>
 );

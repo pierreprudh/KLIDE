@@ -417,10 +417,8 @@ export type RecapLivePr = {
   /** The `review` status on the head commit; "none" = not reviewed yet,
    *  "error" = the reviewer gave no verdict. */
   review: "pass" | "fail" | "pending" | "error" | "none";
-  reviewDescription: string;
-  headOid: string;
-  isDraft: boolean;
-  author: string;
+  /** Rust only supplies a commit when this PR is eligible for merge. */
+  mergeHead: string | null;
 };
 
 export type RecapPr = {
@@ -458,13 +456,13 @@ export function githubRecaps(workspaceRoot: string): Promise<RecapList> {
 
 /** Approve (as the pinned account) then squash-merge a passed klide-bot PR —
  *  exactly the head commit that passed. Rust refuses anything else. */
-export function githubRecapMerge(workspaceRoot: string, number: number): Promise<{ approved: boolean; message: string }> {
-  return invoke("github_recap_merge", { workspaceRoot, number });
+export function githubRecapMerge(workspaceRoot: string, repo: string, number: number, head: string): Promise<void> {
+  return invoke("github_recap_merge", { workspaceRoot, repo, number, head });
 }
 
 /** Comment `@klide-bot fix #pr` on the recap issue. Returns the comment URL. */
-export function githubRecapRequestFix(workspaceRoot: string, issue: number, pr: number): Promise<string> {
-  return invoke<string>("github_recap_request_fix", { workspaceRoot, issue, pr });
+export function githubRecapRequestFix(workspaceRoot: string, repo: string, issue: number, pr: number): Promise<string> {
+  return invoke<string>("github_recap_request_fix", { workspaceRoot, repo, issue, pr });
 }
 
 export type Repository = { full_name: string; private: boolean };

@@ -1,6 +1,7 @@
 // Real Scheduled surface over isolated IPC fixtures. No service or real task.
 // npm run dev → /preview/scheduled.html?theme=klide-light
 import ReactDOM from "react-dom/client";
+import { openMissionPreview } from "./missionNavigation";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import "@fontsource/atkinson-hyperlegible/400.css";
 import "@fontsource/atkinson-hyperlegible/700.css";
@@ -27,4 +28,4 @@ mockIPC((command, payload) => {
   if (command.includes("read") && command.includes("file")) throw new Error("No project rules in this fixture");
   return [];
 });
-ReactDOM.createRoot(document.getElementById("root")!).render(<div style={{height:"100vh",display:"flex"}}><Scheduled workspaceRoot={params.has("no-workspace") ? null : "/fixture/klide"} defaultProvider="codex" defaultModel="gpt-5.4" harnessSettings={{}} onOpenRun={() => {}} onShowRuns={params.has("mission") ? () => {} : undefined} scheduledNote={params.has("failed") ? "1 failed" : undefined} /></div>);
+ReactDOM.createRoot(document.getElementById("root")!).render(<div style={{height:"100vh",display:"flex"}}><Scheduled workspaceRoot={params.has("no-workspace") ? null : "/fixture/klide"} defaultProvider="codex" defaultModel="gpt-5.4" harnessSettings={{}} onOpenRun={() => {}} navigation={params.has("mission") ? { onChange: openMissionPreview, scheduledNote: params.has("failed") ? "1 failed" : undefined } : undefined} /></div>);
