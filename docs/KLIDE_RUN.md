@@ -113,8 +113,11 @@ monotonic, started when the run loop starts, never read from the wire.
 
 ## Step 2 — Kit in your terminal
 
-`klide run` with no task, at a terminal, opens Kit as a conversation
-(`src-tauri/src/agent/kit_tui/`). Design: the "Kit in the terminal" canvas
+`klide` (or `klide run` with no task), at a terminal, opens Kit as a
+conversation (`src-tauri/src/agent/kit_tui/`). Finder, the Dock, `open` and
+`tauri dev` (its `TAURI_*` variables) still get the window; `klide app` asks
+for the window from a terminal. `klide install-cli` puts `klide` on the PATH
+(a two-line script in `~/.local/bin` that execs the app's binary). Design: the "Kit in the terminal" canvas
 (Klide Dark; sage only for the prompt, spinner and selection).
 
 - Same Harness as the app and one-shot `klide run` (`daemon::RunHost`). Every
@@ -126,7 +129,14 @@ monotonic, started when the run loop starts, never read from the wire.
   for *run*. **Plan**: reads and answers. `⇧⇥` or `/mode` switches.
 - Keys: `⏎` send (queued while Kit works), `⇧⏎` / `⌥⏎` / `\⏎` / `ctrl-j`
   newline, `esc` stop, `↑↓` history, `ctrl-c` clear → stop → quit.
-- Commands: `/mode`, `/model provider/model|auto`, `/copy`, `/clear`, `/exit`.
+- Commands: `/mode`, `/model provider/model|auto`, `/resume`, `/copy`,
+  `/clear`, `/exit`.
+- Conversations are kept in `~/.klide/kit-sessions` (`--runs-dir` to move
+  them). `/resume` lists this project's, by their first message; `klide -c`
+  continues the latest.
+- `@` opens a file picker (git's tracked and unignored files). A mentioned
+  file is attached to the message (text, ≤100 KB, ≤8 files, inside the
+  Workspace); the message itself shows as typed.
 - Piped, `--format json` or a task given: unchanged step-1 behaviour.
 
 ### Terminal integration (OSC)

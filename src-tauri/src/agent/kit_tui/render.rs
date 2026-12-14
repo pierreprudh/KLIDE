@@ -458,7 +458,7 @@ pub fn choices(items: &[String], selected: usize, width: usize) -> Vec<Line> {
 }
 
 /// The approval group: a title, the subject on the band, the choices.
-pub fn card(title: &str, subject: &[String], detail: Option<&str>, items: &[String], selected: usize, width: usize) -> Vec<Line> {
+pub fn card(title: &str, subject: &[String], detail: Option<&str>, items: &[String], selected: usize, esc: &str, width: usize) -> Vec<Line> {
     let inner = width.saturating_sub(4);
     let mut body = vec![Line::new(vec![bold(title, Tone::Strong)])];
     if !subject.is_empty() || detail.is_some_and(|d| !d.trim().is_empty()) {
@@ -473,7 +473,9 @@ pub fn card(title: &str, subject: &[String], detail: Option<&str>, items: &[Stri
     body.push(Line::blank());
     body.extend(choices(items, selected, inner));
     body.push(Line::blank());
-    body.push(Line::new(vec![span("↑↓ choose  ·  ⏎ confirm  ·  esc no", Tone::Dim)]));
+    if !items.is_empty() {
+        body.push(Line::new(vec![span(format!("↑↓ choose  ·  ⏎ confirm  ·  esc {esc}"), Tone::Dim)]));
+    }
     let mut out = vec![Line::new(vec![span(format!("╭{}╮", "─".repeat(width.saturating_sub(2))), Tone::Border)])];
     for l in body {
         let w = l.width();
@@ -526,7 +528,7 @@ mod tests {
         for w in [40, 81, 120] {
             assert!(input_box("hello", 5, "", w, true).iter().all(|l| l.width() == w));
             assert!(input_box("", 0, "Ask Kit", w, true).iter().all(|l| l.width() == w));
-            let c = card("Run this command?", &["cargo test".into()], Some("in src-tauri"), &["Yes".into(), "No".into()], 0, w);
+            let c = card("Run this command?", &["cargo test".into()], Some("in src-tauri"), &["Yes".into(), "No".into()], 0, "no", w);
             assert!(c.iter().all(|l| l.width() == w), "{w}: {:?}", c.iter().map(|l| (l.width(), l.text())).collect::<Vec<_>>());
         }
         let caret = input_box("ab", 1, "", 40, true);

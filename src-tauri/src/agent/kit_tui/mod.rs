@@ -5,7 +5,9 @@
 //!
 //! Every turn reuses one Run id, so the harness replays the conversation
 //! from its own transcript (`reconstruct_prior_messages`): no history is
-//! kept here.
+//! kept here. Transcripts live in `~/.klide/kit-sessions`, so `/resume` and
+//! `klide -c` can pick a conversation up again.
+mod files;
 mod osc;
 mod render;
 mod term;
@@ -31,6 +33,8 @@ enum Card {
     Permission { req: PermissionRequest, options: Vec<(String, serde_json::Value)>, sel: usize },
     Diff { proposal: DiffProposal, sel: usize },
     Question { id: String, question: String, options: Vec<String>, sel: usize },
+    /// `/resume`: this project's earlier conversations, newest first.
+    Resume { items: Vec<(String, String)>, sel: usize },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -44,6 +48,7 @@ enum Block {
 const COMMANDS: &[(&str, &str)] = &[
     ("/mode", "Plan or Work · Work lets Kit edit, with your review"),
     ("/model", "Pick a model · /model provider/model, or auto"),
+    ("/resume", "Pick up an earlier conversation in this project"),
     ("/copy", "Copy Kit's last answer"),
     ("/clear", "Start a new conversation"),
     ("/exit", "Leave Kit"),
@@ -55,6 +60,7 @@ struct App {
     host: Arc<daemon::RunHost>,
     tx: tokio::sync::mpsc::UnboundedSender<Msg>,
     runs: PathBuf,
+    scratch: PathBuf,
     run_id: String,
     mode: Mode,
     route: Option<String>,
@@ -80,6 +86,12 @@ struct App {
     quit: bool,
     /// Tool calls kept off the transcript (bookkeeping, or shown another way).
     hidden: std::collections::HashSet<String>,
+    /// Painting a resumed conversation: no cards, no notifications.
+    replaying: bool,
+    /// The workspace's files, read on the first `@`.
+    files: Option<Vec<String>>,
+    /// Where an `@` menu was closed with esc, so it stays closed.
+    mention_closed: Option<usize>,
 }
 
 fn width() -> usize {
@@ -149,7 +161,8 @@ async fn run(args: Args) -> i32 {
     };
     let scratch = std::env::temp_dir().join(format!("klide-kit-{}", transcripts::run_id()));
     let data = std::env::var_os("KLIDE_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| scratch.join("data"));
-    let runs = args.runs_dir.clone().unwrap_or_else(|| scratch.join("runs"));
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let runs = args.runs_dir.clone().unwrap_or_else(|| home.join(".klide").join("kit-sessions"));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Msg>();
     let sink = tx.clone();
     let host = daemon::RunHost::new(data, Arc::new(move |_, _, e| {
@@ -179,6 +192,7 @@ async fn run(args: Args) -> i32 {
         host,
         tx,
         runs,
+        scratch,
         run_id: transcripts::run_id(),
         mode: Mode::Work,
         route: None,
@@ -203,8 +217,18 @@ async fn run(args: Args) -> i32 {
         block: Block::None,
         quit: false,
         hidden: Default::default(),
+        replaying: false,
+        files: None,
+        mention_closed: None,
     };
     app.start_screen();
+    if app.args.continue_last {
+        match app.sessions().into_iter().next() {
+            Some((id, _)) => app.resume(&id),
+            None => app.commit_note("· No earlier conversation in this project yet", Tone::Dim),
+        }
+        app.draw();
+    }
     let mut tick = tokio::time::interval(std::time::Duration::from_millis(90));
     while !app.quit {
         tokio::select! {
@@ -269,6 +293,17 @@ impl App {
 
     // ---- drawing ----
 
+    /// The `@` picker's matches, when the caret is in a mention.
+    fn mentions(&mut self) -> Vec<String> {
+        let Some((start, query)) = files::mention_at(&self.input, self.caret) else { return vec![] };
+        if self.mention_closed == Some(start) || self.card.is_some() {
+            return vec![];
+        }
+        let root = self.root.clone();
+        let list = self.files.get_or_insert_with(|| files::list(&root));
+        files::matches(list, &query, 8).into_iter().map(str::to_string).collect()
+    }
+
     fn menu(&self) -> Vec<(&'static str, &'static str)> {
         let text: String = self.input.iter().collect();
         if !text.starts_with('/') || text.contains(' ') || self.card.is_some() {
@@ -315,7 +350,19 @@ impl App {
             }
         }
         let menu = self.menu();
-        if menu.is_empty() {
+        let mentions = self.mentions();
+        if !mentions.is_empty() {
+            let sel = self.menu_sel.min(mentions.len() - 1);
+            for (i, path) in mentions.iter().enumerate() {
+                let on = i == sel;
+                let mut line = Line::new(vec![render::span(format!(" {path}"), if on { Tone::Accent } else { Tone::Fg })]);
+                if on {
+                    line.fill = Some(render::Fill::Select);
+                }
+                live.push(line);
+            }
+            live.push(Line::new(vec![render::span(" ↑↓ choose  ·  ⇥ or ⏎ attach  ·  esc close", Tone::Dim)]));
+        } else if menu.is_empty() {
             let left = if self.running.is_some() { "esc stop  ·  ⇧⇥ mode" } else { "/ commands  ·  ⇧⇥ mode  ·  ctrl-c quit" };
             let mut right = format!("{}  ·  {}", self.mode.name(), self.model_label());
             if let Some((used, window)) = self.ctx {
@@ -353,19 +400,19 @@ impl App {
                 let command = req.input.get("command").and_then(|c| c.as_str()).map(str::to_string);
                 let subject: Vec<String> = command.unwrap_or_else(|| req.summary.clone()).lines().map(str::to_string).collect();
                 let labels: Vec<String> = options.iter().map(|(l, _)| l.clone()).collect();
-                render::card(title, &subject, Some(&req.reason), &labels, *sel, w)
+                render::card(title, &subject, Some(&req.reason), &labels, *sel, "no", w)
             }
             Card::Diff { proposal, sel } => {
                 let verb = if proposal.is_create { "Create" } else { "Apply this edit to" };
-                render::card(&format!("{verb} {}?", proposal.path), &[], proposal.reason.as_deref(), &diff_options(), *sel, w)
+                render::card(&format!("{verb} {}?", proposal.path), &[], proposal.reason.as_deref(), &diff_options(), *sel, "no", w)
+            }
+            Card::Resume { items, sel } => {
+                let labels: Vec<String> = items.iter().map(|(_, l)| l.clone()).collect();
+                render::card("Resume a conversation", &[], None, &labels, *sel, "close", w)
             }
             Card::Question { question, options, sel, .. } => {
                 let subject: Vec<String> = question.lines().map(str::to_string).collect();
-                if options.is_empty() {
-                    render::card("Kit asks", &subject, None, &[], 0, w).into_iter().filter(|l| !l.spans.iter().any(|s| s.text.contains("↑↓"))).collect()
-                } else {
-                    render::card("Kit asks", &subject, None, options, *sel, w)
-                }
+                render::card("Kit asks", &subject, None, options, *sel, "skip", w)
             }
         }
     }
@@ -387,6 +434,11 @@ impl App {
 
     fn agent(&mut self, event: AgentEvent) {
         match event {
+            AgentEvent::UserMessage { text, .. } if self.replaying => {
+                self.flush_stream(true);
+                let lines = render::user_message(files::strip(&text), width());
+                self.commit(Block::User, lines);
+            }
             AgentEvent::RouteResolved { provider, model, .. } | AgentEvent::RouteLocked { provider, model, .. } => {
                 let label = format!("{provider}/{model}");
                 if self.route.as_deref() != Some(&label) {
@@ -474,12 +526,12 @@ impl App {
                     s.link = Some(url);
                 }
                 self.commit(Block::Tools, lines);
-                if !auto_applied {
+                if !auto_applied && !self.replaying {
                     self.raise(Card::Diff { proposal, sel: 0 }, "an edit");
                 }
             }
             AgentEvent::PermissionRequested { request, auto_answered, .. } => {
-                if !auto_answered {
+                if !auto_answered && !self.replaying {
                     self.flush_stream(true);
                     let mut options: Vec<(String, serde_json::Value)> = request
                         .options
@@ -494,7 +546,7 @@ impl App {
                     self.raise(Card::Permission { req: request, options, sel: 0 }, "a command");
                 }
             }
-            AgentEvent::UserQuestionRequested { request_id, question, choices, .. } => {
+            AgentEvent::UserQuestionRequested { request_id, question, choices, .. } if !self.replaying => {
                 self.flush_stream(true);
                 let options = choices.map(|c| c.options).unwrap_or_default();
                 self.raise(Card::Question { id: request_id, question, options, sel: 0 }, "an answer");
@@ -532,14 +584,18 @@ impl App {
                         self.commit_note(&format!("Run ended: {why}"), Tone::Del);
                     }
                 }
-                self.running = None;
-                self.turn_over(ok);
+                if !self.replaying {
+                    self.running = None;
+                    self.turn_over(ok);
+                }
             }
             AgentEvent::RunError { error, .. } => {
                 self.flush_stream(true);
                 self.commit_note(&format!("klide: {}", error.message), Tone::Del);
-                self.running = None;
-                self.turn_over(false);
+                if !self.replaying {
+                    self.running = None;
+                    self.turn_over(false);
+                }
             }
             _ => {}
         }
@@ -596,17 +652,26 @@ impl App {
 
     fn send(&mut self, text: String) {
         let lines = render::user_message(&text, width());
+        let (sent, attached) = files::expand(&self.root, &text);
         let marks = [self.osc.mark(Mark::PromptStart), self.osc.mark(Mark::InputStart)];
         for s in marks {
             let _ = self.screen.raw(&s);
         }
         self.commit(Block::User, lines);
+        for (path, n) in &attached {
+            let mut row = render::tool_row(&format!("{path} · {n} lines"), "attach", width());
+            let url = osc::file_url(&self.root, path);
+            if let Some(s) = row[0].spans.iter_mut().find(|s| s.text.contains(path.as_str())) {
+                s.link = Some(url);
+            }
+            self.commit(Block::Tools, row);
+        }
         let seqs = [self.osc.mark(Mark::OutputStart), self.osc.progress(Some(true))];
         for s in seqs {
             let _ = self.screen.raw(&s);
         }
         self.block = Block::User;
-        let request = match self.request(&text) {
+        let request = match self.request(&sent) {
             Ok(r) => r,
             Err(e) => {
                 let _ = self.tx.send(Msg::StartFailed(e));
@@ -628,6 +693,53 @@ impl App {
                 let _ = tx.send(Msg::StartFailed(e));
             }
         });
+    }
+
+    /// This project's conversations, newest first: (id, (title, updated)).
+    fn sessions(&self) -> Vec<(String, (String, i64))> {
+        let root = self.root.to_string_lossy();
+        transcripts::list_summaries(&self.runs, None, None)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|s| s.cwd.as_deref() == Some(root.as_ref()) && s.message_count > 0)
+            .take(12)
+            .map(|s| {
+                // The conversation's first message names it (a summary's
+                // title follows the newest turn).
+                let first = transcripts::read_events(&self.runs, &s.id).ok().and_then(|events| {
+                    events.into_iter().find_map(|e| match e {
+                        AgentEvent::UserMessage { text, .. } => Some(text),
+                        _ => None,
+                    })
+                });
+                let text = first.unwrap_or_else(|| s.title.clone());
+                let title: String = files::strip(&text).lines().next().unwrap_or("").chars().take(64).collect();
+                (s.id, (if title.trim().is_empty() { "Untitled".into() } else { title }, s.updated_ms))
+            })
+            .collect()
+    }
+
+    /// Continue an earlier conversation: paint it, then take its Run id.
+    fn resume(&mut self, id: &str) {
+        let events = match transcripts::read_events(&self.runs, id) {
+            Ok(e) => e,
+            Err(e) => {
+                self.commit_note(&format!("klide: {e}"), Tone::Del);
+                return;
+            }
+        };
+        self.run_id = id.to_string();
+        (self.ctx, self.cost, self.route, self.last_answer) = (None, 0.0, None, String::new());
+        (self.stream, self.streamed, self.in_fence) = (String::new(), false, false);
+        self.hidden.clear();
+        self.commit(Block::Tools, vec![Line::new(vec![render::span("── Earlier in this conversation ──", Tone::Dim)])]);
+        self.replaying = true;
+        for event in events {
+            self.agent(event);
+        }
+        self.flush_stream(true);
+        (self.replaying, self.streamed, self.in_fence) = (false, false, false);
+        self.commit_note("── Resumed: your next message continues it ──", Tone::Dim);
     }
 
     fn stop(&mut self) {
@@ -660,6 +772,24 @@ impl App {
                         }
                         _ => self.commit_note("klide: /model wants provider/model, e.g. deepseek/deepseek-chat", Tone::Del),
                     }
+                }
+            }
+            "/resume" => {
+                if self.running.is_some() {
+                    self.commit_note("klide: stop this turn first (esc)", Tone::Del);
+                    return;
+                }
+                let now = transcripts::now_ms();
+                let items: Vec<(String, String)> = self
+                    .sessions()
+                    .into_iter()
+                    .filter(|(id, _)| *id != self.run_id)
+                    .map(|(id, s)| (id, format!("{}  ·  {}", s.0, ago(now - s.1))))
+                    .collect();
+                if items.is_empty() {
+                    self.commit_note("· No earlier conversation in this project yet", Tone::Dim);
+                } else {
+                    self.card = Some(Card::Resume { items, sel: 0 });
                 }
             }
             "/copy" => {
@@ -729,6 +859,13 @@ impl App {
                 };
                 ChatControl::Diff { decision }
             }
+            Card::Resume { items, sel } => {
+                if let Some(i) = pick.or(Some(*sel)).filter(|i| *i < items.len()) {
+                    let id = items[i].0.clone();
+                    self.resume(&id);
+                }
+                return;
+            }
             Card::Question { options, sel, .. } => {
                 let answer = if options.is_empty() {
                     let a: String = self.input.iter().collect();
@@ -770,11 +907,23 @@ impl App {
             Some(Card::Permission { options, .. }) => options.len(),
             Some(Card::Diff { .. }) => 3,
             Some(Card::Question { options, .. }) => options.len(),
+            Some(Card::Resume { items, .. }) => items.len(),
             None => 0,
         };
+        if matches!(self.card, Some(Card::Resume { .. })) && (k.code == KeyCode::Esc || (ctrl && k.code == KeyCode::Char('c'))) {
+            self.card = None;
+            return;
+        }
+        if matches!(self.card, Some(Card::Question { .. })) && k.code == KeyCode::Esc {
+            let answer = "The person skipped this question. Decide yourself and say what you assumed.".to_string();
+            if self.host.control(&self.run_id, crate::pty_wire::ChatControl::Question { answer }).is_ok() {
+                self.card = None;
+            }
+            return;
+        }
         if choice_count > 0 && !ctrl {
             let sel = match self.card.as_mut() {
-                Some(Card::Permission { sel, .. } | Card::Diff { sel, .. } | Card::Question { sel, .. }) => sel,
+                Some(Card::Permission { sel, .. } | Card::Diff { sel, .. } | Card::Question { sel, .. } | Card::Resume { sel, .. }) => sel,
                 None => return,
             };
             match k.code {
@@ -791,6 +940,29 @@ impl App {
                 _ => {}
             }
             return;
+        }
+        let mentions = self.mentions();
+        if !mentions.is_empty() && !ctrl {
+            let sel = self.menu_sel.min(mentions.len() - 1);
+            match k.code {
+                KeyCode::Up => return self.menu_sel = sel.saturating_sub(1),
+                KeyCode::Down => return self.menu_sel = (sel + 1).min(mentions.len() - 1),
+                KeyCode::Tab | KeyCode::Enter if !k.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT) => {
+                    if let Some((start, _)) = files::mention_at(&self.input, self.caret) {
+                        let insert: Vec<char> = format!("@{} ", mentions[sel]).chars().collect();
+                        let n = insert.len();
+                        self.input.splice(start..self.caret, insert);
+                        self.caret = start + n;
+                        self.menu_sel = 0;
+                    }
+                    return;
+                }
+                KeyCode::Esc => {
+                    self.mention_closed = files::mention_at(&self.input, self.caret).map(|(s, _)| s);
+                    return;
+                }
+                _ => {}
+            }
         }
         let menu = self.menu();
         match k.code {
@@ -900,16 +1072,22 @@ impl App {
         }
         let _ = self.screen.live(&[]);
         self.screen.leave();
-        if self.args.runs_dir.is_none() {
-            if let Some(scratch) = self.runs.parent() {
-                let _ = std::fs::remove_dir_all(scratch);
-            }
-        }
+        let _ = std::fs::remove_dir_all(&self.scratch);
     }
 }
 
 fn diff_options() -> Vec<String> {
     vec!["Yes, apply it".into(), "Yes, and apply the rest of this turn's edits".into(), "No, keep the file as it is".into()]
+}
+
+fn ago(ms: i64) -> String {
+    let s = (ms / 1000).max(0);
+    match s {
+        0..=59 => "just now".into(),
+        60..=3599 => format!("{}m ago", s / 60),
+        3600..=86_399 => format!("{}h ago", s / 3600),
+        _ => format!("{}d ago", s / 86_400),
+    }
 }
 
 fn kilo(n: u64) -> String {
