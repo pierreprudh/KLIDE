@@ -2,6 +2,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { PixelNature } from "./PixelNature";
+import { ContextMenu } from "./ContextMenu";
 import { SETTINGS, useSetting } from "../settingsStore";
 import { useUserInfo } from "../hooks/useUserInfo";
 import { SettingsIcon } from "../icons";
@@ -90,6 +91,11 @@ function Chooser({
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const [active, setActive] = useState(0);
   const [opening, setOpening] = useState<Space | null>(null);
+  // Two doors into setup, one menu between them: right-clicking a face is the
+  // shortcut (nothing on screen advertises it), and the foot's "Edit a
+  // space…" is the one a pointer, a Tab and a screen reader can all reach.
+  const [faceMenu, setFaceMenu] = useState<{ x: number; y: number; space: Space; kbd: boolean } | null>(null);
+  const [pickMenu, setPickMenu] = useState<{ x: number; y: number } | null>(null);
   const leaving = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(leaving.current), []);
 
@@ -115,7 +121,7 @@ function Chooser({
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (opening || busy || (e.target as HTMLElement)?.closest("dialog")) return;
+      if (opening || busy || faceMenu || pickMenu || (e.target as HTMLElement)?.closest("dialog")) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable]")) return;
       // Physical keys (e.code), so ⌘1 works on AZERTY too.
@@ -127,6 +133,15 @@ function Chooser({
       if (e.metaKey && e.code === "KeyN") { e.preventDefault(); onAdd(); return; }
       if (e.metaKey && e.code === "Comma") { e.preventDefault(); onOpenSettings(); return; }
       if (e.metaKey || e.altKey || e.ctrlKey) return;
+      // Shift+F10 (and the ContextMenu key) is what a right-click gives you
+      // from a keyboard: the same menu, hung under the focused face.
+      if ((e.shiftKey && e.key === "F10") || e.key === "ContextMenu") {
+        e.preventDefault();
+        const space = spaces[active];
+        const rect = refs.current[active]?.getBoundingClientRect();
+        if (space && rect) setFaceMenu({ x: rect.left + rect.width / 2, y: rect.bottom + 6, space, kbd: true });
+        return;
+      }
       const cols = 3;
       if (e.key === "ArrowRight") { e.preventDefault(); move(active + 1); }
       else if (e.key === "ArrowLeft") { e.preventDefault(); move(active - 1); }
@@ -168,6 +183,13 @@ function Chooser({
               data-on={i === active || undefined}
               onFocus={() => setActive(i)}
               onClick={() => open(i)}
+              onContextMenu={event => {
+                if (opening || busy) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setActive(i);
+                setFaceMenu({ x: event.clientX, y: event.clientY, space, kbd: false });
+              }}
             >
               <Face space={space} />
               <span className="ks-name">{space.name}</span>
@@ -192,29 +214,56 @@ function Chooser({
         </div>
 
         {error && <p role="alert" style={{ color: "var(--danger)", marginTop: 16 }}>{error}</p>}
-        <div style={{ marginTop: 20 }}>
-          <select className="ks-link" style={{ appearance: "auto" }} aria-label="Edit a space" value=""
-            onChange={event => {
-              const chosen = spaces.find(space => space.id === event.target.value);
-              if (chosen) onEdit(chosen);
-            }}>
-            <option value="" disabled>Edit a space…</option>
-            {spaces.map(space => <option value={space.id} key={space.id}>{space.name}</option>)}
-          </select>
-        </div>
         <p className="visual-sr-only" aria-live="polite">{opening ? <>Opening {opening.name}</> : null}</p>
       </div>
 
       <footer className="ks-foot">
-        <button type="button" className="ks-settings" aria-keyshortcuts="Meta+Comma" onClick={onOpenSettings}>
-          <SettingsIcon size={16} />
-          Settings
-        </button>
+        <span className="ks-meta">
+          <button type="button" className="ks-settings" aria-keyshortcuts="Meta+Comma" onClick={onOpenSettings}>
+            <SettingsIcon size={16} />
+            Settings
+          </button>
+          <button
+            type="button"
+            className="ks-edit"
+            aria-haspopup="menu"
+            aria-expanded={pickMenu ? true : undefined}
+            onClick={event => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              setPickMenu({ x: rect.left, y: rect.top - 6 });
+            }}
+          >
+            Edit a space…
+          </button>
+        </span>
         <span className="ks-keys">
           <button type="button" className="klide-welcome-kbd ks-arrow" aria-label="Previous space" tabIndex={-1} onClick={() => move(active - 1)}>←</button>
           <button type="button" className="klide-welcome-kbd ks-arrow" aria-label="Next space" tabIndex={-1} onClick={() => move(active + 1)}>→</button>
         </span>
       </footer>
+
+      {faceMenu && (
+        <ContextMenu
+          x={faceMenu.x}
+          y={faceMenu.y}
+          fromKeyboard={faceMenu.kbd}
+          items={[{ type: "item", label: "Edit space…", onSelect: () => onEdit(faceMenu.space) }]}
+          onClose={() => setFaceMenu(null)}
+        />
+      )}
+      {pickMenu && (
+        <ContextMenu
+          x={pickMenu.x}
+          y={pickMenu.y}
+          placement="above"
+          items={spaces.map(space => ({
+            type: "item" as const,
+            label: space.name,
+            onSelect: () => onEdit(space),
+          }))}
+          onClose={() => setPickMenu(null)}
+        />
+      )}
     </div>
   );
 }
