@@ -152,6 +152,8 @@ pub struct HeaderInfo {
     pub version: String,
     pub place: String,
     pub model: String,
+    /// The Provider's mark, drawn before `model`.
+    pub mark: Option<u32>,
     pub mode: Mode,
 }
 
@@ -181,7 +183,10 @@ pub fn header(info: &HeaderInfo, width: usize) -> Vec<Line> {
     let side = vec![
         Line::new(vec![bold("Kit", Tone::Strong), span(format!(" · klide {}", info.version), Tone::Dim)]),
         Line::new(vec![span(info.place.clone(), Tone::Dim)]),
-        Line::new(vec![span(info.model.clone(), Tone::Dim)]),
+        Line::new(match info.mark {
+            Some(id) => vec![mark(id), span(" ", Tone::Dim), span(info.model.clone(), Tone::Dim)],
+            None => vec![span(info.model.clone(), Tone::Dim)],
+        }),
         Line::new(vec![span(info.mode.line(), Tone::Dim)]),
     ];
     let logo: Vec<&str> = LOGO.lines().collect();
@@ -433,10 +438,29 @@ pub fn input_box(text: &str, caret: usize, placeholder: &str, width: usize, focu
 
 /// Hints left, run facts right.
 pub fn status_line(left: &str, right: &str, width: usize) -> Line {
+    status_line_marked(left, right, None, "", width)
+}
+
+/// The status line with a Provider mark between `right` and `after`.
+pub fn status_line_marked(left: &str, right: &str, mark_id: Option<u32>, after: &str, width: usize) -> Line {
+    let mut tail = vec![span(right, Tone::Dim)];
+    if let Some(id) = mark_id {
+        tail.push(mark(id));
+        tail.push(span(" ", Tone::Dim));
+    }
+    tail.push(span(after, Tone::Dim));
+    let rw: usize = tail.iter().map(|s| s.text.width()).sum();
     // The run facts matter more than the hints when both can't fit.
-    let left = if left.width() + right.width() + 4 > width { "" } else { left };
-    let gap = width.saturating_sub(left.width() + right.width() + 2).max(2);
-    Line::new(vec![span(format!(" {left}"), Tone::Dim), span(" ".repeat(gap), Tone::Dim), span(right, Tone::Dim)])
+    let left = if left.width() + rw + 4 > width { "" } else { left };
+    let gap = width.saturating_sub(left.width() + rw + 2).max(2);
+    let mut spans = vec![span(format!(" {left}"), Tone::Dim), span(" ".repeat(gap), Tone::Dim)];
+    spans.extend(tail);
+    Line::new(spans)
+}
+
+/// A Provider mark's cells (`logos`): blanks the screen fills with the image.
+pub fn mark(id: u32) -> Span {
+    Span { image: Some(id), ..span(" ".repeat(super::logos::CELLS), Tone::Fg) }
 }
 
 /// A choice list: the selected row on the soft fill with a sage `›`.
@@ -524,7 +548,10 @@ pub fn picker(title: &str, filter: &str, labels: &[(Option<u32>, String)], selec
             let sel = i == selected;
             let mut spans = vec![span(if sel { " › " } else { "   " }, Tone::Accent)];
             if marks {
-                spans.push(Span { image: *mark, ..span(" ".repeat(super::logos::CELLS), Tone::Fg) });
+                spans.push(match mark {
+                    Some(id) => self::mark(*id),
+                    None => span(" ".repeat(super::logos::CELLS), Tone::Fg),
+                });
                 spans.push(span(" ", Tone::Fg));
             }
             let room = inner.saturating_sub(4 + if marks { super::logos::CELLS + 1 } else { 0 });
@@ -629,7 +656,7 @@ mod tests {
 
     #[test]
     fn header_fits_narrow_and_wide() {
-        let info = HeaderInfo { version: "0.8.1".into(), place: "~/x · main".into(), model: "auto".into(), mode: Mode::Work };
+        let info = HeaderInfo { version: "0.8.1".into(), place: "~/x · main".into(), model: "auto".into(), mark: Some(1), mode: Mode::Work };
         assert!(header(&info, 120).iter().any(|l| l.text().contains("Kit · klide 0.8.1")));
         assert!(header(&info, 50).iter().all(|l| l.width() <= 50));
     }

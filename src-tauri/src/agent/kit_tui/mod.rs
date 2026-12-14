@@ -293,11 +293,24 @@ impl App {
         }
     }
 
+    /// The mark of the Provider in use (the routed one under Auto, once known).
+    fn current_mark(&self) -> Option<u32> {
+        if !self.screen.images() {
+            return None;
+        }
+        let provider = match &self.route {
+            Some(r) => r.split('/').next().unwrap_or("auto"),
+            None => self.args.provider.as_str(),
+        };
+        mark(provider)
+    }
+
     fn start_screen(&mut self) {
         let info = render::HeaderInfo {
             version: env!("CARGO_PKG_VERSION").into(),
             place: place(&self.root),
             model: format!("{}  ·  /model to change", if self.args.provider == "auto" { "auto · Klide picks the model".into() } else { self.model_label() }),
+            mark: self.current_mark(),
             mode: self.mode,
         };
         let name = self.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -412,17 +425,18 @@ impl App {
             live.push(Line::new(vec![render::span(" ↑↓ choose  ·  ⇥ or ⏎ attach  ·  esc close", Tone::Dim)]));
         } else if menu.is_empty() {
             let left = if self.running.is_some() { "esc stop  ·  ⇧⇥ mode" } else { "/ commands  ·  ⇧⇥ mode  ·  ctrl-c quit" };
-            let mut right = format!("{}  ·  {}", self.mode.name(), self.model_label());
+            let right = format!("{}  ·  ", self.mode.name());
+            let mut after = self.model_label();
             if let Some((used, window)) = self.ctx {
-                right.push_str(&match window {
+                after.push_str(&match window {
                     Some(win) => format!("  ·  {} / {}", kilo(used), kilo(win)),
                     None => format!("  ·  {}", kilo(used)),
                 });
             }
             if self.cost > 0.0 {
-                right.push_str(&format!("  ·  ${:.2}", self.cost));
+                after.push_str(&format!("  ·  ${:.2}", self.cost));
             }
-            live.push(render::status_line(left, &right, w));
+            live.push(render::status_line_marked(left, &right, self.current_mark(), &after, w));
         } else {
             let sel = self.menu_sel.min(menu.len() - 1);
             for (i, (cmd, desc)) in menu.iter().enumerate() {
