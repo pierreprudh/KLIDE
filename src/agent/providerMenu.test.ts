@@ -24,7 +24,7 @@ describe("provider menu", () => {
   it("a missing CLI sinks to the bottom of its group, dimmed", () => {
     const groups = providerMenu("panel", facts({ missingClis: new Set(["claude-code"]), installableClis: new Set(["claude-code"]) }));
     const subscription = groups.find((g) => g.key === "subscription")!;
-    expect(subscription.rows.at(-1)).toMatchObject({ id: "claude-code", dimmed: true, block: { kind: "notInstalled", installable: true } });
+    expect(subscription.rows[subscription.rows.length - 1]).toMatchObject({ id: "claude-code", dimmed: true, block: { kind: "notInstalled", installable: true } });
   });
 
   it("a signed-out CLI stays pickable where someone can log in, dimmed where no one watches", () => {
