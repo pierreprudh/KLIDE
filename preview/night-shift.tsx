@@ -59,8 +59,10 @@ const list = {
 };
 
 function Preview() {
-  const [request, setRequest] = useState<RecapTarget | null>(null);
-  const root = "/Users/pierre/KLIDE";
+  const root = params.has("no-workspace") ? null : "/Users/pierre/KLIDE";
+  const [request, setRequest] = useState<RecapTarget | null>(
+    root ? null : { repo: "studio/atlas", recap: 733 },
+  );
   const note = useNightShiftNotice(params.has("toast") ? root : null, setRequest);
   return <>
     <NightShift workspaceRoot={root} navigation={{ onChange: openMissionPreview, nightShiftNote: list.recaps.length ? note ?? "2 need fixes" : undefined }} request={request} />

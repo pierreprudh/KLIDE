@@ -200,9 +200,9 @@ export function NightShift(props: NightShiftProps) {
           </div>
         </> : <div className="scheduled-empty">
           {loading ? <p>Reading recaps…</p> : error ? null
+            : !workspaceRoot ? <p>Open a project to see its night shifts.</p>
             : wrongRepo ? <p>Open {target?.repo} to see this recap. This project is {list?.repo}.</p>
             : target?.recap ? <p>Recap #{target.recap} isn’t in the recent recaps for {list?.repo}.</p>
-            : !workspaceRoot ? <p>Open a project to see its night shifts.</p>
             : <><ReviewIcon size={28} /><h2>No night shifts yet</h2>
               <p>When klide-bot opens a recap, you can review its changes here and ask for fixes.</p>
               <button type="button" className="night-shift-action" onClick={() => props.navigation.onChange("scheduled")}>View schedules</button></>}

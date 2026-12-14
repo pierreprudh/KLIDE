@@ -62,6 +62,12 @@ test("Open follows the announced recap, even with a newer unreadable issue", asy
   await expect(page.getByRole("button", { name: "Open", exact: true })).toHaveCount(0);
 });
 
+test("a recap link without an open project asks for a project", async ({ page }) => {
+  await page.goto("/preview/night-shift.html?no-workspace");
+  await expect(page.getByRole("main")).toHaveText("Open a project to see its night shifts.");
+  await expect(page.getByRole("button", { name: "Refresh" })).toBeDisabled();
+});
+
 test("an email link cannot silently substitute another repository or another night", async ({ page }) => {
   await page.goto("/?repo=other/atlas&recap=733");
   await expect(page.getByRole("main")).toContainText("Open other/atlas");

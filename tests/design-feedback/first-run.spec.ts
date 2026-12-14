@@ -149,7 +149,7 @@ test("an attachment-only draft stays intact", async ({ page }) => {
   await expect(page.getByRole("button", { name: /Start my first task/ })).toHaveCount(0);
 });
 
-test("returning projects show conversations instead of starters", async ({ page }) => {
+test("returning projects show conversations and keep Git accessible in Focus", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("klide-conversations", JSON.stringify([{
       id: "prior", title: "Trace the parser", cwd: "/Code/atlas", provider: "codex",
@@ -160,4 +160,11 @@ test("returning projects show conversations instead of starters", async ({ page 
   await expect(page.getByText("Continue where you left off")).toBeVisible();
   await expect(page.locator(".klide-focus-home-card")).toContainText("Trace the parser");
   await expect(page.getByRole("button", { name: /Explain this repository/ })).toHaveCount(0);
+
+  await page.locator(".klide-focus-home-card").click();
+  await expect(page.getByText("Continue where you left off")).toBeHidden();
+  const rail = page.getByRole("complementary");
+  await expect(rail.getByRole("button", { name: "Explorer", exact: true })).toHaveCount(0);
+  await rail.getByRole("button", { name: "Git", exact: true }).click({ timeout: 5000 });
+  await expect(page.getByTitle("Switch branch", { exact: true })).toBeVisible();
 });

@@ -1397,6 +1397,7 @@ function App() {
     onClick: () => focusBase ? startFocusTask() : startWorkbenchTask(),
   };
   const railNav: RailNavItem[] = [
+    // Keep Git in both layouts. The Focus home shortcut disappears during a conversation.
     {
       id: "git",
       label: "Git",
