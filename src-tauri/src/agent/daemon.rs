@@ -11,6 +11,7 @@
 use super::*;
 use crate::coordination_bridge::{BridgeHooks, BridgeSession, CoordinationBridgeState};
 use crate::pty_wire::ChatControl;
+use super::admission::{self, Authority, RunKind};
 
 type OperationReply = tokio::sync::oneshot::Sender<Result<serde_json::Value, String>>;
 type OperationSink = Arc<dyn Fn(crate::pty_wire::ChatOperation) + Send + Sync>;
@@ -152,7 +153,7 @@ impl RunHost {
     }
 
     pub(crate) fn start_remote(self: &Arc<Self>, request: StartRunRequest, runs_dir: PathBuf) -> Result<u64, String> {
-        self.start_admitted(request, runs_dir, RealProviderCaller, false, false, true)
+        self.admit_and_start(RunKind::Remote, request, runs_dir, RealProviderCaller)
     }
 
     fn start_with(
@@ -161,71 +162,54 @@ impl RunHost {
         runs_dir: PathBuf,
         caller: impl AgentProviderCaller,
     ) -> Result<u64, String> {
-        self.start_admitted(request, runs_dir, caller, false, false, false)
+        self.admit_and_start(RunKind::Background, request, runs_dir, caller)
     }
 
-    /// A durable Schedule authorizes a standalone Run in this host for any
-    /// supported provider. Ordinary ChatStart placement remains unchanged.
-    pub(crate) async fn start_scheduled(self: &Arc<Self>, mut request: StartRunRequest, runs_dir: PathBuf) -> Result<u64, String> {
-        if request.parent_id.is_some() || request.mission_id.is_some() || request.mission_task_id.is_some() || request.side_question_of.is_some() {
-            return Err("A scheduled Run must be standalone".into());
-        }
-        let id = request.run_id.clone().ok_or("Missing scheduled Run id")?;
-        let clamped = run_core::clamp_attachments(std::mem::take(&mut request.attachments));
-        request.attachments = clamped.kept;
-        if let Some(context) = &mut request.context {
-            context.attachments = request.attachments.clone(); context.omitted.extend(clamped.omitted);
-        }
+    /// A Run nobody started from a window: a Schedule's occurrence, a CI
+    /// watch firing, or `klide run`. Each is admitted by its kind
+    /// (`admission.rs`) before routing, so `auto` sees what survived.
+    pub(crate) async fn start_standalone(self: &Arc<Self>, kind: RunKind, mut request: StartRunRequest, runs_dir: PathBuf) -> Result<u64, String> {
+        admission::admit(kind, &mut request)?;
+        let id = request.run_id.clone().ok_or("Missing Run id")?;
+        // Long-lived hosts must notice credentials the app changed since.
         crate::providers::refresh_background_credentials();
         route_auto(&runs_dir, &id, &mut request).await?;
         crate::local_servers::ensure_for_background(&request.provider, &request.model).await?;
         let host = self.clone();
-        crate::blocking::run(move || host.start_admitted(request, runs_dir, RealProviderCaller, true, false, false)).await
-    }
-
-    /// `klide run` (cli_run.rs): a standalone Run whose request already says
-    /// what it may do with nobody watching. Unlike a Schedule it keeps the
-    /// request's own command policy — `--allow-commands` is the person's
-    /// explicit say-so on the command line.
-    pub(crate) async fn start_cli(self: &Arc<Self>, mut request: StartRunRequest, runs_dir: PathBuf) -> Result<u64, String> {
-        let id = request.run_id.clone().ok_or("Missing Run id")?;
-        route_auto(&runs_dir, &id, &mut request).await?;
-        crate::local_servers::ensure_for_background(&request.provider, &request.model).await?;
-        let host = self.clone();
-        crate::blocking::run(move || host.start_admitted(request, runs_dir, RealProviderCaller, false, true, false)).await
+        crate::blocking::run(move || host.start_admitted(kind, request, runs_dir, RealProviderCaller)).await
     }
 
     #[cfg(debug_assertions)]
     pub(crate) fn start_design_pilot(self: &Arc<Self>, request: StartRunRequest, runs_dir: PathBuf) -> Result<u64,String> {
-        self.start_admitted(request, runs_dir, RealProviderCaller, false, true, false)
+        self.admit_and_start(RunKind::Cli, request, runs_dir, RealProviderCaller)
     }
 
-    /// `standalone`: the caller shaped the request itself (`klide run`, the
-    /// design pilot), so any provider may run here, on its own command policy.
-    fn start_admitted(self: &Arc<Self>, mut request: StartRunRequest, runs_dir: PathBuf, caller: impl AgentProviderCaller, scheduled: bool, standalone: bool, remote: bool) -> Result<u64, String> {
-        // A Remote start was admitted by `remote_machine::validate_request`,
-        // which also lets Kit run on a hosted API key the machine holds.
-        if !scheduled && !standalone && !remote && !run_host::background_eligible(&request) {
-            return Err("Only standalone subscription conversations can run in this host".into());
-        }
+    fn admit_and_start(self: &Arc<Self>, kind: RunKind, mut request: StartRunRequest, runs_dir: PathBuf, caller: impl AgentProviderCaller) -> Result<u64, String> {
+        admission::admit(kind, &mut request)?;
+        self.start_admitted(kind, request, runs_dir, caller)
+    }
+
+    /// Start a request already admitted as `kind`: grant it the command
+    /// authority its kind draws on, and spawn its loop. (Manual and side
+    /// questions never reach this host; they would read as delegate grants.)
+    fn start_admitted(self: &Arc<Self>, kind: RunKind, mut request: StartRunRequest, runs_dir: PathBuf, caller: impl AgentProviderCaller) -> Result<u64, String> {
         let id = request.run_id.clone().ok_or("Missing conversation id")?;
         validate_run_id(&id)?;
         std::fs::create_dir_all(&runs_dir).map_err(|e| e.to_string())?;
-        request.command_allowlist = if scheduled {
-            request.auto_approve_commands = None;
-            request.native_permission_mode = None;
-            match request.workspace_root.as_deref() { Some(root) => command_allowlist::list(&runs_dir, root)?, None => Vec::new() }
-        } else { delegate_allowed_commands(
-            &request.provider,
-            &runs_dir,
-            request.workspace_root.as_deref(),
-        ) };
+        request.command_allowlist = match kind.policy().authority {
+            Authority::WorkspaceApprovals => match request.workspace_root.as_deref() { Some(root) => command_allowlist::list(&runs_dir, root)?, None => Vec::new() },
+            Authority::DelegateGrants | Authority::Request => delegate_allowed_commands(
+                &request.provider,
+                &runs_dir,
+                request.workspace_root.as_deref(),
+            ),
+        };
         let admitted = run_host::admit(&self.runs, &runs_dir, &id, &request, || Ok(()))?;
         let from = admitted.from_seq();
         self.starts.lock().unwrap().insert(id.clone(), from);
-        if remote { self.remote_runs.lock().unwrap().insert(id.clone()); }
+        if kind == RunKind::Remote { self.remote_runs.lock().unwrap().insert(id.clone()); }
         self.ensure_bridge();
-        if scheduled { let _ = register_coordination_run(self.as_ref(), &request, &id); }
+        if matches!(kind, RunKind::Schedule | RunKind::CiWatch) { let _ = register_coordination_run(self.as_ref(), &request, &id); }
         // RunLease retires the handle on success, error, and panic; the
         // host's backstop reports a loop that left without settling. Dropping
         // a UI/socket observer never drops this task or its cancellation token.

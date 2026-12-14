@@ -266,14 +266,8 @@ fn prepare_request(
     crate::workspace::Workspace::new(root)?;
     // A saved trigger cannot preserve temporary command authority or a CLI's
     // stale resume pointer. The Run reads its own latest transcript/session.
-    request.auto_approve_commands = None;
-    request.command_allowlist.clear();
-    request.delegate_session = None;
-    request.native_permission_mode = None;
-    request.retry = false;
-    request.naming = None;
+    super::admission::scrub(super::admission::RunKind::Schedule, &mut request);
     request.run_id = None;
-    request.conversation_history = None;
     Ok(request)
 }
 
@@ -982,12 +976,9 @@ async fn tick_service(
             .await?;
             let mut request = claimed.request.clone();
             request.run_id = claimed.history.last().map(|r| r.run_id.clone());
-            request.conversation_history = None;
-            request.delegate_session = None;
-            request.native_permission_mode = None;
             let runs = claimed.history.last().unwrap().runs_dir.clone().unwrap();
             let result = match claimed.target.available() {
-                Ok(()) => host.start_scheduled(request, runs).await,
+                Ok(()) => host.start_standalone(super::admission::RunKind::Schedule, request, runs).await,
                 Err(error) => Err(error),
             };
             let p = path.clone();
