@@ -15,6 +15,12 @@ pub(super) const ROUND_SECONDS: u64 = 120;
 pub(super) const REVIEW_LIMIT: usize = 3;
 pub(super) const REVIEW_CALL_LIMIT: usize = 6;
 pub(super) const REVIEW_FORMAT_REPAIRS: usize = 1;
+/// The wall-clock ceiling on one contract's independent coverage review,
+/// repairs included.
+pub(super) const REVIEW_SECONDS: u64 = 120;
+
+mod run;
+pub(super) use run::{Registered, ReviewSeat, RunContract};
 
 #[derive(Default)]
 pub(super) struct ReviewBudget {

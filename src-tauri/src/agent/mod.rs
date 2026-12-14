@@ -56,6 +56,7 @@ pub(crate) mod delivery;
 mod glob_match;
 pub mod goal;
 mod completion;
+mod usage_ledger;
 #[cfg(test)]
 mod eval;
 #[cfg(test)]
@@ -1812,114 +1813,6 @@ struct ToolCtx<'a> {
     runs_dir: &'a std::path::Path,
 }
 
-/// Harness-authored checks use the ordinary command gate and the same
-/// replayable assistant/tool exchange. No model-supplied "passed" value is
-/// accepted, and no direct shell execution bypasses permissions here.
-#[allow(clippy::too_many_arguments)]
-async fn verify_completion<E: FnMut(AgentEvent) -> Result<(), String>>(
-    state: &completion::State,
-    ctx: &ToolCtx<'_>,
-    attempt: usize,
-    operator_check: Option<&goal::CheckOutcome>,
-    messages: &mut Vec<serde_json::Value>,
-    message_count: &mut u32,
-    project_hooks: &mut Option<hooks::Set>,
-    emit: &mut E,
-) -> Result<Option<completion::Verification>, String> {
-    let mut evidence = Vec::new();
-    if operator_check.is_none() && state.prepared.as_ref().is_some_and(|p|p.coverage_review.is_none()) {
-        evidence.push(completion::Evidence { id:"coverage-review".into(), passed:false,
-            detail:"The frozen contract has no independent coverage approval. Re-register it for review before claiming success.".into() });
-    }
-    let clock = std::time::Instant::now();
-    if let Some(prepared) = &state.prepared {
-        for (index, criterion) in prepared.contract.acceptance_criteria.iter().enumerate() {
-            let completion::Check::Command { command } = &criterion.check else { continue };
-            // An explicit operator check already executed at this finish
-            // boundary. Reuse that evidence; don't run it twice or shorten
-            // the operator's configured timeout to the native-check ceiling.
-            if let Some(check) = operator_check.filter(|check| check.ok && check.command == *command) {
-                let tail: String = check.output.chars().rev().take(2000).collect::<Vec<_>>().into_iter().rev().collect();
-                evidence.push(completion::Evidence { id:criterion.id.clone(), passed:true, detail:format!("Operator check `{command}` passed.\n{tail}") });
-                continue;
-            }
-            let remaining = completion::ROUND_SECONDS.saturating_sub(clock.elapsed().as_secs());
-            if remaining == 0 {
-                evidence.push(completion::Evidence { id:criterion.id.clone(), passed:false, detail:"Verification round exceeded its time limit".into() });
-                continue;
-            }
-            let call = NormalizedToolCall {
-                id: message_id(&format!("completion_{attempt}_{index}")), name: tools::RUN_COMMAND_TOOL.into(),
-                input: serde_json::json!({"command":command,"background":false}),
-            };
-            let text = format!("Verifying acceptance criterion {}: {}", criterion.id, criterion.description);
-            emit(AgentEvent::AssistantMessage {
-                run_id:ctx.id.into(), message_id:message_id("verification"),
-                content:vec![AgentContentBlock::Text { text:text.clone() }, AgentContentBlock::ToolCall {
-                    tool_call_id:call.id.clone(), name:call.name.clone(), input:call.input.clone(),
-                }], usage:None, timing:None, ts:now_ms(),
-            })?;
-            messages.push(assistant_provider_message(&text, &[wire_tool_call(&call.id, &call.name, &call.input)]));
-            *message_count += 1;
-            emit(AgentEvent::ToolCallStarted {
-                run_id:ctx.id.into(), tool_call_id:call.id.clone(), name:call.name.clone(), input:call.input.clone(),
-                summary:text, capability:Some("run_command".into()), ts:now_ms(),
-            })?;
-            let mut request = ctx.request.clone();
-            request.command_timeout_secs = Some(request.command_timeout_secs.unwrap_or(completion::CHECK_SECONDS)
-                .min(completion::CHECK_SECONDS).min(remaining).max(1));
-            let checked_ctx = ToolCtx { request:&request, ..*ctx };
-            let disabled = request.disabled_tools.iter().any(|name| name == tools::RUN_COMMAND_TOOL);
-            let mut refused = None;
-            if let (false, Some(set), Some(root)) = (disabled, project_hooks.as_ref(), request.workspace_root.as_deref()) {
-                let env = hooks::tool_env(hooks::On::PreTool, ctx.id, &call, None);
-                for hook in set.matching(hooks::On::PreTool, &call.name) {
-                    match hooks::run(hook, Path::new(root), &env, ctx.cancel).await {
-                        None => return Ok(None),
-                        Some(outcome) if !outcome.ok => { refused = Some(hooks::refusal(hook, &outcome)); break; }
-                        Some(_) => {}
-                    }
-                }
-            }
-            let run_post_hooks = !disabled && refused.is_none();
-            let mut result = if let Some(result) = refused { result }
-            else if disabled {
-                ToolResult { ok:false, content:"Verification command was not run: shell commands are disabled for this Run".into(), metadata:None }
-            } else {
-                match process_command_tool(&checked_ctx, &call, emit).await? {
-                    ToolOutcome::Produced(result) => result,
-                    ToolOutcome::Cancelled => return Ok(None),
-                }
-            };
-            if let (true, Some(set), Some(root)) = (run_post_hooks, project_hooks.as_mut(), request.workspace_root.as_deref()) {
-                let env = hooks::tool_env(hooks::On::PostTool, ctx.id, &call, Some(&result));
-                for hook in set.matching(hooks::On::PostTool, &call.name) {
-                    match hooks::run(hook, Path::new(root), &env, ctx.cancel).await {
-                        None => return Ok(None),
-                        Some(outcome) if !outcome.ok => hooks::note_failure(&mut result, hook, &outcome),
-                        Some(_) => {}
-                    }
-                }
-                if let Some(problem) = set.problem.take() { result.content.push_str(&format!("\n\n[Klide] {problem}")); }
-            }
-            emit(AgentEvent::ToolCallFinished { run_id:ctx.id.into(), tool_call_id:call.id.clone(), result:result.clone(), ts:now_ms() })?;
-            messages.push(tool_provider_message(&call, &result));
-            let tail: String = result.content.chars().rev().take(2000).collect::<Vec<_>>().into_iter().rev().collect();
-            evidence.push(completion::Evidence { id:criterion.id.clone(), passed:result.ok, detail:tail });
-        }
-    }
-    if ctx.cancel.is_cancelled() { return Ok(None); }
-    let native = match ctx.request.workspace_root.clone() {
-        Some(root) => {
-            let state = state.clone();
-            crate::blocking::run_infallible(move || state.native_evidence(&root)).await
-        }
-        None => vec![completion::Evidence { id:"workspace".into(), passed:false, detail:"No Workspace was supplied for verification".into() }],
-    };
-    evidence.extend(native);
-    Ok(Some(completion::report(state, attempt, evidence)))
-}
-
 /// What a per-tool handler hands back to the loop. `Produced` carries the
 /// result the loop will emit + append uniformly; `Cancelled` means the user
 /// cancelled during a pause, so the loop settles the run and returns — the
@@ -2583,11 +2476,7 @@ async fn loop_body(
         // the thread that borrowed them, not to nowhere.
         for description in &sighted.described {
             if let Some(u) = &description.usage {
-                summary.input_tokens = summary.input_tokens.saturating_add(u.prompt_tokens.unwrap_or(0) as i64);
-                summary.output_tokens = summary.output_tokens.saturating_add(u.completion_tokens.unwrap_or(0) as i64);
-                if let Some(c) = u.cost_usd {
-                    summary.cost_usd = Some(summary.cost_usd.unwrap_or(0.0) + c);
-                }
+                usage_ledger::bill(&mut summary, u);
             }
         }
         if !sighted.described.is_empty() {
@@ -2626,23 +2515,8 @@ async fn loop_body(
     let mut setup_timing = types::AgentSetupTiming::default();
     let context_clock = diagnostics_enabled.then(std::time::Instant::now);
     let mut opening_context: Vec<serde_json::Value> = Vec::new();
-    let completion_policy = completion::policy(&request);
-    let completion_required = completion_policy != completion::Policy::Off;
-    let completion_task = if completion_required && (wake || request.retry) {
-        completion::State::task_for_resume(&prior_events, &request.initial_text)?
-    } else { request.initial_text.clone() };
-    let mut completion_state = completion::State::restore(&prior_events, &completion_task)?;
-    let mut completion_attempts = 0usize;
-    let mut coverage_budget = completion::ReviewBudget::default();
-    if completion_required {
-        if request.goal.as_ref().is_some_and(|goal| goal.check_without_work) {
-            if let Some(command) = request.test_after_edit_command.as_deref() {
-                completion_state.configured(&completion_task, command);
-            }
-        }
-        let instruction = if completion_state.prepared.is_some() {
-            format!("The acceptance contract is already frozen for this task. Continue the work and satisfy it before success. Contract: {}", completion_state.summary())
-        } else { completion::instruction(completion_policy) };
+    let (mut completion, completion_opening) = completion::RunContract::open(&request, &prior_events, wake)?;
+    if let Some(instruction) = completion_opening {
         opening_context.push(user_provider_message(&instruction, &[]));
     }
     let mut shared_notes_context = None;
@@ -2916,14 +2790,7 @@ async fn loop_body(
                 // A failed or empty summary still frees the window: the
                 // stand-in is built from the turns themselves.
                 let response = response.ok();
-                let summary_usage = response.as_ref().and_then(|r| agent_usage_from(r.usage.clone(), &request.provider, &request.model));
-                if let Some(u) = &summary_usage {
-                    summary.input_tokens = summary.input_tokens.saturating_add(u.prompt_tokens.unwrap_or(0) as i64);
-                    summary.output_tokens = summary.output_tokens.saturating_add(u.completion_tokens.unwrap_or(0) as i64);
-                    if let Some(cost) = u.cost_usd {
-                        summary.cost_usd = Some(summary.cost_usd.unwrap_or(0.0) + cost);
-                    }
-                }
+                let summary_usage = response.as_ref().and_then(|r| usage_ledger::bill_response(&mut summary, r.usage.clone(), &request.provider, &request.model));
                 let notes = response.map(|r| r.content).unwrap_or_default();
                 // The folded turns' results go to the value store, so the
                 // summary's ledger can point at them and the model reopens a
@@ -3565,18 +3432,8 @@ async fn loop_body(
         // Resolve this turn's usage once, then fold it into the run totals so
         // Mission Control can show a running token + cost tally. The same
         // value is attached to the assistant_message event below.
-        let turn_usage = agent_usage_from(response.usage.clone(), &summary.provider, &summary.model);
-        if let Some(u) = &turn_usage {
-            summary.input_tokens = summary
-                .input_tokens
-                .saturating_add(u.prompt_tokens.unwrap_or(0) as i64);
-            summary.output_tokens = summary
-                .output_tokens
-                .saturating_add(u.completion_tokens.unwrap_or(0) as i64);
-            if let Some(c) = u.cost_usd {
-                summary.cost_usd = Some(summary.cost_usd.unwrap_or(0.0) + c);
-            }
-        }
+        let (provider, model) = (summary.provider.clone(), summary.model.clone());
+        let turn_usage = usage_ledger::bill_response(&mut summary, response.usage.clone(), &provider, &model);
 
         let tool_calls = match decision {
             TurnDecision::Runaway { .. } if runaway_resamples < MAX_RUNAWAY_RESAMPLES => {
@@ -3682,9 +3539,9 @@ async fn loop_body(
                 // with the failing check.
                 // A conversation that never asked to edit has nothing to
                 // verify: its answer ends the run like any other.
-                let completion_due = completion::due(completion_policy, &completion_state);
+                let completion_due = completion.due();
                 if completion_due {
-                    completion_attempts += 1;
+                    completion.start_attempt();
                 }
                 let mut goal_check_evidence = None;
                 let mut operator_check = None;
@@ -3713,7 +3570,7 @@ async fn loop_body(
                     let mut effective_spec = spec.clone();
                     let used = if completion_due {
                         effective_spec.max_rounds = Some(spec.rounds().min(completion::MAX_ATTEMPTS));
-                        completion_attempts.saturating_sub(1)
+                        completion.attempts().saturating_sub(1)
                     } else { goal_rounds_used };
                     match goal::verdict(&effective_spec, should_check, check.as_ref(), used) {
                         goal::GateVerdict::Retry { marker, message } => {
@@ -3759,15 +3616,15 @@ async fn loop_body(
                 let mut completion_report = None;
                 if completion_due {
                     let ctx = ToolCtx { sup, id:&id, request:&request, cancel:&cancel, runs_dir:&runs_dir };
-                    let Some(report) = verify_completion(&completion_state, &ctx, completion_attempts, operator_check.as_ref(),
+                    let Some(report) = completion.verify(&ctx, operator_check.as_ref(),
                         &mut messages, &mut message_count, &mut project_hooks, &mut emit).await? else {
                         finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
                         return Ok(());
                     };
                     if !report.verified {
                         let feedback = completion::feedback(&report);
-                        emit(AgentEvent::CompletionChecked { run_id:id.clone(), verified:false, summary:format!("attempt {} of {}", completion_attempts, completion::MAX_ATTEMPTS), ts:now_ms() })?;
-                        if completion_attempts < completion::MAX_ATTEMPTS && turn + 1 < max_turns {
+                        emit(AgentEvent::CompletionChecked { run_id:id.clone(), verified:false, summary:format!("attempt {} of {}", completion.attempts(), completion::MAX_ATTEMPTS), ts:now_ms() })?;
+                        if completion.attempts() < completion::MAX_ATTEMPTS && turn + 1 < max_turns {
                             inject_context(&mut messages, &mut emit, &id, user_provider_message(&feedback, &[]))?;
                             message_count += 1;
                             continue;
@@ -3927,10 +3784,8 @@ async fn loop_body(
                 }
             };
 
-            if completion_state.prepared.is_none()
-                && completion::needs_contract(completion_policy, kind,
+            if let Some(result) = completion.refuse_unregistered(kind,
                     matches!(tools::pause_flavor(&call.name), Some(tools::PauseFlavor::Subagent))) {
-                let result = ToolResult { ok:false, content:format!("Register the completion contract before changing files. {}", completion::instruction(completion_policy)), metadata:None };
                 turn_observations.push(steering::CallObservation { signature:steering::call_signature(&call), failed:true });
                 emit(AgentEvent::ToolCallFinished { run_id:id.clone(), tool_call_id:call.id.clone(), result:result.clone(), ts:now_ms() })?;
                 messages.push(tool_provider_message(&call, &result));
@@ -4068,104 +3923,18 @@ async fn loop_body(
                 }
             }
             if call.name == completion::TOOL && tool_result.ok {
-                let previous_state = completion_state.clone();
-                let mut state = std::mem::take(&mut completion_state);
-                let root = request.workspace_root.clone().unwrap_or_default();
-                let task = completion_task.clone();
-                let (updated, result) = crate::blocking::run(move || {
-                    let ws = crate::workspace::Workspace::new(&root)?;
-                    state.accept(&ws, &task, &mut tool_result);
-                    Ok((state, tool_result))
-                }).await?;
-                completion_state = updated;
-                tool_result = result;
-                if tool_result.ok && completion_state.prepared.as_ref().is_some_and(|p|p.coverage_review.is_none()) {
-                    let contract = completion_state.prepared.as_ref().unwrap().contract.clone();
-                    let mut review_messages = completion::review_messages(&completion_task, &contract);
-                    let outcome = if !coverage_budget.available() {
-                        Err("Independent coverage-review budget exhausted; no unchecked execution is allowed".into())
-                    } else {
-                        let clock = std::time::Instant::now();
-                        let mut repairs = 0;
-                        loop {
-                            let remaining = std::time::Duration::from_secs(120).saturating_sub(clock.elapsed());
-                            if !coverage_budget.available() || remaining.is_zero() {
-                                break Err("Independent coverage-review call/time budget exhausted".into());
-                            }
-                            // No marker: the contract's call stays open in the
-                            // conversation while its reviewer reads it, and every
-                            // review call is kept on that call's result.
-                            coverage_budget.calls += 1;
-                            let review_request = ProviderTurnRequest {
-                                provider:request.provider.clone(), model:request.model.clone(), allowed_models:router_pool(&request),
-                                messages:review_messages.clone(), tools:None, workspace_root:request.workspace_root.clone(),
-                                run_id:Some(id.clone()), delegate_session:None, allowed_commands:vec![], native_permission_mode:None,
-                                mcp:None, num_ctx, num_predict:reply_budget_override.or(request.num_predict),
-                                reflection_level:request.reflection_level.clone(), cache_hour:false,
-                                stream:Channel::new(|_| Ok(())),
-                            };
-                            let response = tokio::select! {
-                                _ = cancel.cancelled() => {
-                                    finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
-                                    return Ok(());
-                                }
-                                result = tokio::time::timeout(remaining, provider_caller.call(review_request)) =>
-                                    result.unwrap_or_else(|_|Err("Independent coverage review timed out".into())),
-                            };
-                            let response = match response {
-                                Ok(response) => response,
-                                Err(error) => {
-                                    let metadata = tool_result.metadata.as_mut().unwrap();
-                                    if metadata.get("coverageReviewCalls").is_none() { metadata["coverageReviewCalls"] = serde_json::json!([]); }
-                                    metadata["coverageReviewCalls"].as_array_mut().unwrap().push(serde_json::json!({"messages":review_messages,"error":error}));
-                                    break Err(format!("Independent coverage review failed: {error}"));
-                                }
-                            };
-                            let usage = agent_usage_from(response.usage.clone(), &summary.provider, &summary.model);
-                            if let Some(u) = &usage {
-                                summary.input_tokens = summary.input_tokens.saturating_add(u.prompt_tokens.unwrap_or(0) as i64);
-                                summary.output_tokens = summary.output_tokens.saturating_add(u.completion_tokens.unwrap_or(0) as i64);
-                                if let Some(c) = u.cost_usd { summary.cost_usd = Some(summary.cost_usd.unwrap_or(0.0) + c); }
-                            }
-                            let record = serde_json::json!({"messages":review_messages,"response":response.content,"stopReason":response.stop_reason,"usage":usage});
-                            let metadata = tool_result.metadata.as_mut().unwrap();
-                            metadata["coverageReviewCall"] = record.clone();
-                            if metadata.get("coverageReviewCalls").is_none() { metadata["coverageReviewCalls"] = serde_json::json!([]); }
-                            metadata["coverageReviewCalls"].as_array_mut().unwrap().push(record);
-                            let review = if response.stop_reason.as_deref().is_some_and(|s|matches!(s,"length"|"max_tokens"|"max_output_tokens")) || !response.tool_calls.is_empty() {
-                                Err(completion::ReviewFailure::Format("Review was incomplete; return a concise complete JSON verdict without tools".into()))
-                            } else { completion::decode_review(&response.content, &completion_task, &contract) };
-                            match review {
-                                Ok(review) => { coverage_budget.decisions += 1; break Ok(review); }
-                                Err(completion::ReviewFailure::Blocking(error)) => {
-                                    coverage_budget.decisions += 1; break Err(error);
-                                }
-                                Err(completion::ReviewFailure::Format(error)) => {
-                                    if repairs < completion::REVIEW_FORMAT_REPAIRS && coverage_budget.available() && clock.elapsed() < std::time::Duration::from_secs(120) {
-                                        repairs += 1;
-                                        completion::repair_review_messages(&mut review_messages, &response.content, &error);
-                                        continue;
-                                    }
-                                    break Err(error);
-                                }
-                            }
-                        }
-                    };
-                    match outcome {
-                        Ok(review) => {
-                            let prepared = completion_state.prepared.as_mut().unwrap();
-                            prepared.coverage_review = Some(review);
-                            tool_result.metadata.as_mut().unwrap()["completionContract"] = serde_json::to_value(prepared).map_err(|e|e.to_string())?;
-                            tool_result.content.push_str(" Independent coverage review approved every recorded obligation.");
-                        }
-                        Err(error) => {
-                            completion_state = previous_state;
-                            tool_result.ok = false;
-                            tool_result.content = format!("{error}\nRevise the contract to cover every user requirement with executable checks before doing work. No new contract has been frozen.");
-                            tool_result.metadata.as_mut().unwrap().as_object_mut().unwrap().remove("completionContract");
-                        }
+                let seat = completion::ReviewSeat {
+                    provider: request.provider.clone(), model: request.model.clone(), allowed_models: router_pool(&request),
+                    workspace_root: request.workspace_root.clone(), run_id: id.clone(), num_ctx,
+                    num_predict: reply_budget_override.or(request.num_predict), reflection_level: request.reflection_level.clone(),
+                };
+                tool_result = match completion.register(tool_result, &seat, &provider_caller, &cancel, &mut summary).await? {
+                    completion::Registered::Result(result) => result,
+                    completion::Registered::Cancelled => {
+                        finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
+                        return Ok(());
                     }
-                }
+                };
             }
             turn_observations.push(steering::CallObservation {
                 signature: steering::call_signature(&call),
