@@ -12,12 +12,12 @@ import { SideQuestionText } from "./ai/SideQuestionText";
 import { SideQuestionResize } from "./ai/SideQuestionResize";
 import "./ai/sideQuestions.css";
 import { sideQuestionDirective, sideQuestionModel, sideQuestionContext } from "./ai/sideQuestions";
-import { useMissingDelegates, useSignedOutDelegates } from "../hooks/useMissingDelegateClis";
+import { useProviderMenu } from "../hooks/useProviderMenu";
+import { providerMenuStacks } from "./providerMenuViews";
 import { useRemoteRunConnection } from "./ai/useRemoteRunConnection";
 import { appendMissionReports } from "./ai/missionReports";
 import { MissionLibrary } from "./missionControl/MissionLibrary";
 import { listDurableMissions } from "../agent/durableMissions";
-import { useLlamaSetupMode, isSelectedLlamaProvider } from "../hooks/useLlamaSetupMode";
 import { assistantPlaceholder } from "./ai/assistantPlaceholder";
 import { ObserverConnections } from "./ai/ObserverConnections";
 import { TranscriptSkeleton, isHeavyTranscript } from "./ai/TranscriptSkeleton";
@@ -59,7 +59,6 @@ import {
   readModelCapabilities,
   readModelPricing,
   readLocalProviderStatus,
-  readProviderKeyStatus,
   readSubscriptionStatus,
   resolveEyes,
   startLocalProvider,
@@ -125,22 +124,13 @@ import {
   isDelegateProvider,
   isManagedLocalProvider,
   normalizeAgentMode,
-  providerGroupsWithCustom,
   providerName,
 } from "../agent/providers";
 import { DELEGATE_IDS, isDelegateId } from "../delegates";
 import { tailCliSession } from "../runs";
 import { runMessagesToMsgs } from "./ai/replayConversation";
 import { providerCaps } from "../agent/providerCatalog";
-import {
-  isCustomProvider,
-  refreshCustomProviders,
-} from "../customProviders";
-import { useCustomProviders } from "../hooks/useCustomProviders";
-import {
-  refreshCustomCli,
-  type CustomCli,
-} from "../customCli";
+import { isCustomProvider } from "../customProviders";
 import type {
   AgentAttachment as Attachment,
   AgentMode,
@@ -1796,63 +1786,21 @@ export function AiPanel({
   const lastProviderMenuPos = useRef(providerMenuPos);
   if (providerMenuPos) lastProviderMenuPos.current = providerMenuPos;
   const shownProviderMenuPos = providerMenuPos ?? (providerPresence.leaving ? lastProviderMenuPos.current : null);
-  // Self-hosted endpoints, read from the shared store. It refreshes on mount
-  // and whenever the picker opens (so endpoints added in Settings show up
-  // without a panel reload), and it publishes changes — a rename in Settings
-  // repaints the header name and the picker while the panel stays open.
-  const customProviders = useCustomProviders();
-  const [customCli, setCustomCli] = useState<CustomCli[]>([]);
-  useEffect(() => {
-    void refreshCustomCli().then(setCustomCli).catch(() => {});
-  }, []);
-  const llamaSetupMode = useLlamaSetupMode();
-  const providerGroups = useMemo(
-    () => providerGroupsWithCustom(customProviders, customCli).map(group => ({
-      ...group, items: group.items.filter(item => isSelectedLlamaProvider(item.id, llamaSetupMode) && (!sideQuestionParent || !isDelegateProvider(item.id))),
-    })),
-    [customProviders, customCli, llamaSetupMode, sideQuestionParent]
-  );
-  // Focus offers the same stacks the workbench does, delegates included: the
-  // canvas hosts their session the same way a panel does, and they are the one
-  // route that runs on a subscription instead of an API key.
-  const providerGroupsForSurface = providerGroups;
-  const delegateIdsInMenu = providerGroups.flatMap((group) => group.items.filter((item) => isDelegateProvider(item.id)).map((item) => item.id));
+  // The provider menu (agent/providerMenu.ts) — built to be the one set of
+  // rows and reasons every picker shows; Focus, Watch CI and a schedule still
+  // build their own (TODO.md). Its facts — keys, self-hosted endpoints,
+  // custom CLIs, installed and signed-in CLIs — are re-probed each time the
+  // menu opens, so one added in Settings shows up without a panel reload. A
+  // side question offers no CLI rows: it can't host a CLI session.
+  const providerMenuState = useProviderMenu(sideQuestionParent ? "sideQuestion" : "panel", { open: providerOpen });
   // A missing CLI with an official installer opens the install window (same
   // one Settings › Coding agents uses) instead of only dimming.
-  const { missing: missingDelegateClis, installable: installableClis, refresh: refreshMissingClis } = useMissingDelegates(providerOpen, delegateIdsInMenu);
   const [installFor, setInstallFor] = useState<string | null>(null);
-  // Installed but not signed in: the row gets a "Log in" hint that opens the
-  // CLI's own login in a popup terminal instead of selecting a provider that
-  // would fail on send.
-  const { signedOut: signedOutClis, refresh: refreshDelegateAuth } = useSignedOutDelegates(providerOpen, delegateIdsInMenu);
+  // Installed but not signed in: the row opens the CLI's own login in a popup
+  // terminal instead of selecting a provider that would fail on send.
   const [loginFor, setLoginFor] = useState<string | null>(null);
-  // Hosted ("API") providers that have no key configured — badged in the picker
-  // so a missing key is visible *before* selecting + sending, not after a failed
-  // run. Populated when the menu opens.
-  const [keylessProviders, setKeylessProviders] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    if (!providerOpen) return;
-    void refreshCustomProviders().catch(() => {});
-    void refreshCustomCli().then(setCustomCli).catch(() => {});
-    // Probe key status for hosted ("API") providers so we can badge the ones
-    // that aren't configured yet. Best-effort; a failed probe just isn't badged.
-    void (async () => {
-      const apiGroup = providerGroupsForSurface.find((g) => g.label === "API");
-      if (!apiGroup) return;
-      const missing = new Set<string>();
-      await Promise.all(
-        apiGroup.items.map(async (it) => {
-          try {
-            const st = await readProviderKeyStatus(it.id);
-            if (!st.hasKey) missing.add(it.id);
-          } catch { /* unreachable status → leave unbadged */ }
-        }),
-      );
-      setKeylessProviders(missing);
-    })();
-    // (Outside-click close lives in usePortalMenu; the side card opens on the
-    // stack holding the active provider — StackSideMenu.)
-  }, [providerOpen]);
+  // (Outside-click close lives in usePortalMenu; the side card opens on the
+  // stack holding the active provider — StackSideMenu.)
   function selectProvider(id: ProviderId) {
     if (sideQuestionParent && isDelegateProvider(id)) return;
     // A Conversation that began in a Delegate stays in it. Picking an API,
@@ -4346,7 +4294,7 @@ This user request requires workspace inspection. Before answering, you MUST call
           title={providerName(loginFor as ProviderId)}
           workspaceRoot={workspaceRoot}
           onClose={() => setLoginFor(null)}
-          onExited={refreshDelegateAuth}
+          onExited={providerMenuState.refreshClis}
         />
       ) : null}
       {installFor ? (
@@ -4358,8 +4306,7 @@ This user request requires workspace inspection. Before answering, you MUST call
           onClose={() => setInstallFor(null)}
           onExited={() => {
             const id = installFor;
-            refreshMissingClis();
-            refreshDelegateAuth();
+            providerMenuState.refreshClis();
             // Installed now → pick it; a cancelled or failed install changes nothing.
             void readSubscriptionStatus(id).then((status) => { if (status.installed) selectProvider(id as ProviderId); }).catch(() => {});
           }}
@@ -4384,46 +4331,15 @@ This user request requires workspace inspection. Before answering, you MUST call
           <StackSideMenu
             leaving={providerPresence.leaving}
             origin={shownProviderMenuPos.bottom !== undefined ? "bottom left" : "top left"}
-            stacks={providerGroupsForSurface.flatMap((group) => {
-              const items = group.items.filter((it) => it.available).sort((a, b) => Number(missingDelegateClis.has(a.id)) - Number(missingDelegateClis.has(b.id)));
-              if (items.length === 0) return [];
-              return [{
-                label: group.label,
-                rows: items.map((item) => {
-                  // No key Rust can resolve → the row can't run. Quiet it and
-                  // (when the host wired Settings) send the click to API keys
-                  // instead of selecting a provider that would fail on send.
-                  const keyless = keylessProviders.has(item.id);
-                  const missingCli = missingDelegateClis.has(item.id);
-                  const installCli = missingCli && installableClis.has(item.id);
-                  const signedOutCli = signedOutClis.has(item.id);
-                  const routesToSettings = keyless && !!onOpenSettingsSection;
-                  return {
-                    id: item.id,
-                    label: item.name,
-                    icon: <ProviderLogo id={item.id} size={17} />,
-                    active: item.id === provider,
-                    dimmed: keyless || missingCli,
-                    leadout: routesToSettings,
-                    hint: installCli ? "Install" : signedOutCli ? "Log in" : undefined,
-                    title: installCli
-                      ? `${item.name} CLI is not installed — click to install`
-                      : missingCli
-                      ? `${item.name} CLI is not installed`
-                      : signedOutCli
-                        ? `${item.name} is installed but not signed in — click to log in`
-                        : keyless
-                          ? `${item.name} has no API key — open Settings`
-                          : undefined,
-                    onPick: () => {
-                      if (routesToSettings) { closeProviderMenu(); onOpenSettingsSection?.("api"); return; }
-                      if (installCli) { closeProviderMenu(); setInstallFor(item.id); return; }
-                      if (signedOutCli) { closeProviderMenu(); setLoginFor(item.id); return; }
-                      selectProvider(item.id);
-                    },
-                  };
-                }),
-              }];
+            stacks={providerMenuStacks(providerMenuState.groups, {
+              active: provider,
+              select: selectProvider,
+              // No key Rust can resolve → the row can't run. Quiet it and (when
+              // the host wired Settings) send the click to API keys instead of
+              // selecting a provider that would fail on send.
+              openKeySettings: onOpenSettingsSection ? () => { closeProviderMenu(); onOpenSettingsSection("api"); } : undefined,
+              install: (id) => { closeProviderMenu(); setInstallFor(id); },
+              login: (id) => { closeProviderMenu(); setLoginFor(id); },
             })}
           />
         </div>,
