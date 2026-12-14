@@ -1,13 +1,29 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
-// Render Welcome itself. Only the Tauri boundary is simulated.
+// Exercise Welcome alone and the full desktop flow. Only the Tauri boundary is simulated.
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     let refused = false;
     let clones = 0;
+    let callback = 0;
+    (window as any).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
     (window as any).__TAURI_INTERNALS__ = {
+      transformCallback: () => ++callback,
+      unregisterCallback() {},
       async invoke(cmd: string, args: Record<string, string>) {
         switch (cmd) {
+          case "plugin:event|listen": return ++callback;
+          case "plugin:event|unlisten":
+          case "menu_sync_projects":
+          case "conversations_write": return;
+          case "agent_worker_statuses":
+          case "agent_schedule_list": return [];
+          case "conversations_load": return { json: "[]", skipped: 0 };
+          case "git_status": return { branch: "main", files: [], ahead: 0, behind: 0 };
+          case "git_graph": return [{
+            hash: "b5e78ff", shortHash: "b5e78ff", parents: [], subject: "Initial commit",
+            author: "Alex Morgan", authorEmail: "alex@example.com", timestamp: 1700000000, refs: ["HEAD -> main"],
+          }];
           case "app_user_info": return { username: "Alex Morgan", hostname: "Mac" };
           case "github_current_user": return { login: "alex", avatarUrl: "" };
           case "github_accounts": return { active: "alex", pinned: null, logins: ["alex", "studio"] };
@@ -32,10 +48,10 @@ test.beforeEach(async ({ page }) => {
       },
     };
   });
-  await page.goto("/preview/welcome.html?first");
 });
 
 test("retries a refused login without cloning twice", async ({ page }) => {
+  await page.goto("/preview/welcome.html?first");
   await page.getByLabel("GitHub account").selectOption("studio");
   await page.getByLabel("Email").fill("alex@studio.example");
   await page.getByRole("button", { name: "Continue" }).click();
@@ -53,6 +69,7 @@ test("retries a refused login without cloning twice", async ({ page }) => {
 });
 
 test("a local folder and model need no GitHub account", async ({ page }) => {
+  await page.goto("/preview/welcome.html?first");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByLabel("GitHub account").selectOption("");
   await page.getByRole("button", { name: "Continue" }).click();
@@ -64,4 +81,83 @@ test("a local folder and model need no GitHub account", async ({ page }) => {
   await expect(page).toHaveTitle("Opened /Code");
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("klide.spaces")!));
   expect(saved).toMatchObject([{ github: "", provider: "ollama", model: "model-B", lastRoot: "/Code" }]);
+});
+
+async function openFirstProject(page: Page) {
+  await page.goto("/");
+  await page.getByLabel("GitHub account").selectOption("studio");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: /Codex/ }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: /studio\/atlas/ }).click();
+  await page.getByRole("button", { name: "Clone and open" }).click();
+  await expect(page.getByRole("heading", { name: "What should we build in atlas?" })).toBeVisible();
+}
+
+test("the first project offers three editable tasks before sending", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.setViewportSize({ width: 1180, height: 800 });
+  await openFirstProject(page);
+  await expect(page.getByRole("button", { name: "Send task" })).toBeDisabled();
+  const composer = page.getByRole("textbox", { name: /Describe a task/ });
+  for (const [label, expected] of [
+    [/Explain this repository/, /key files/],
+    [/Help me run this project/, /prerequisites/],
+    [/Start my first task/, /how to test/],
+  ]) {
+    const starter = page.getByRole("button", { name: label });
+    await starter.click();
+    await expect(starter).toHaveAttribute("aria-current", "true");
+    await expect(page.locator(".klide-focus-starters [aria-current]")).toHaveCount(1);
+    await expect(composer).toHaveValue(expected);
+    await expect(composer).toBeFocused();
+    await expect(page.getByRole("button", { name: "Send task" })).toBeEnabled();
+  }
+  await page.setViewportSize({ width: 780, height: 640 });
+  await expect.poll(() => composer.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  await expect(page.getByRole("button", { name: /Start my first task/ })).toBeInViewport({ ratio: 1 });
+  await composer.fill("My own draft");
+  await expect(page.getByRole("button", { name: /Start my first task/ })).toHaveCount(0);
+  await expect(page.locator(".klide-focus-starters")).toBeHidden();
+  await composer.clear();
+  await page.getByRole("button", { name: /Explain this repository/ }).press("Enter");
+  await expect(composer).toHaveValue(/key files/);
+  await expect(composer).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test("a saved project draft has priority over starters", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('klide.composer-draft.v1:["/Code/atlas","focus-start"]', JSON.stringify({
+      text: "Continue my draft", attachments: [],
+    }));
+  });
+  await openFirstProject(page);
+  await expect(page.getByRole("textbox", { name: /Describe a task/ })).toHaveValue("Continue my draft");
+  await expect(page.getByRole("button", { name: /Explain this repository/ })).toHaveCount(0);
+});
+
+test("an attachment-only draft stays intact", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('klide.composer-draft.v1:["/Code/atlas","focus-start"]', JSON.stringify({
+      text: "", attachments: [{ path: "notes.txt", content: "Check this file" }],
+    }));
+  });
+  await openFirstProject(page);
+  await expect(page.getByText("notes.txt", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Start my first task/ })).toHaveCount(0);
+});
+
+test("returning projects show conversations instead of starters", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("klide-conversations", JSON.stringify([{
+      id: "prior", title: "Trace the parser", cwd: "/Code/atlas", provider: "codex",
+      updatedAt: Date.now(), msgs: [{ role: "user", content: "Trace the parser" }],
+    }]));
+  });
+  await openFirstProject(page);
+  await expect(page.getByText("Continue where you left off")).toBeVisible();
+  await expect(page.locator(".klide-focus-home-card")).toContainText("Trace the parser");
+  await expect(page.getByRole("button", { name: /Explain this repository/ })).toHaveCount(0);
 });

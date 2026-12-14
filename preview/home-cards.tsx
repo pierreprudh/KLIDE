@@ -1,6 +1,6 @@
 // Throwaway page for the Focus start stage's direction cards. Not part of
 // the app: it renders the real HomeCard against the real tokens, in both
-// states the stage has — the four starters on a new project, and resume
+// states the stage has — the three starters on a new project, and resume
 // cards wearing provider marks.
 //
 //   npx vite --port 1421      →  http://localhost:1421/preview/home-cards.html
@@ -24,19 +24,21 @@ function Page() {
   return (
     <div style={{ padding: "48px 40px", background: "var(--bg)", minHeight: "100vh", color: "var(--fg)" }}>
       <section className="klide-focus-hero" style={{ margin: 0, maxWidth: 1600 }}>
-        <div className="klide-focus-card-area">
-          <div className="klide-focus-card-label">Start with a direction</div>
-          <div className="klide-focus-card-grid">
-            {STARTERS.map((s, i) => (
-              <HomeCard key={s.title} title={s.title} sub={s.sub} kind={s.kind} index={i} onClick={() => {}} />
-            ))}
+        <div className="klide-focus-card-area klide-focus-starters">
+          <div>
+            <div className="klide-focus-card-label">Choose a prompt to edit or write your own.</div>
+            <div className="klide-focus-card-grid">
+              {STARTERS.map((s, i) => (
+                <HomeCard key={s.title} title={s.title} sub={s.sub} icon={s.icon} index={i} onClick={() => {}} />
+              ))}
+            </div>
           </div>
         </div>
         <div className="klide-focus-card-area" style={{ marginTop: 40 }}>
           <div className="klide-focus-card-label">Continue where you left off</div>
           <div className="klide-focus-card-grid">
             {RESUMES.map((c, i) => (
-              <HomeCard key={c.title} title={c.title} sub={c.sub} kind="resume" model={c.model} provider={c.provider} index={i} onClick={() => {}} />
+              <HomeCard key={c.title} title={c.title} sub={c.sub} model={c.model} provider={c.provider} index={i} onClick={() => {}} />
             ))}
           </div>
         </div>

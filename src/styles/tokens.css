@@ -8426,6 +8426,144 @@ input.klide-rail-search:focus-visible {
   transform: translate(0, 0);
 }
 
+/* New projects use lightweight prompt cards. Conversation cards retain
+   their provider marks and their separate resume affordance. */
+.klide-focus-stage:has(.klide-focus-starters) {
+  justify-content: safe center;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.klide-focus-home:has(.klide-focus-starters) .klide-focus-imprint {
+  opacity: .48;
+}
+
+.klide-focus-card-area.klide-focus-starters {
+  container-type: inline-size;
+  width: min(760px, 100%);
+  margin-top: 0;
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.klide-focus-starters > .klide-focus-rise { overflow: hidden; }
+
+.klide-focus-starters[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.klide-focus-starters .klide-focus-card-label {
+  margin: 12px 0 24px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.klide-focus-starters .klide-focus-card-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 4px;
+  gap: 12px;
+}
+
+.klide-focus-starters .klide-focus-home-card {
+  padding: 18px;
+  gap: 4px;
+  border-color: var(--border);
+  background: var(--editor-bg);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transform: none;
+  animation-fill-mode: backwards;
+}
+
+.klide-focus-starters .klide-focus-home-card::before { content: none; }
+
+.klide-focus-starters .klide-focus-home-card-icon {
+  color: var(--fg);
+  height: 32px;
+  margin: 0 0 10px -2px;
+}
+
+.klide-focus-starters .klide-focus-home-card-icon svg {
+  height: 100%;
+  width: auto;
+}
+
+.klide-focus-starters .klide-focus-home-card-title {
+  white-space: normal;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -.015em;
+}
+
+.klide-focus-starters .klide-focus-home-card-sub {
+  display: block;
+  font-size: 12px;
+  text-wrap: pretty;
+}
+
+.klide-focus-starter-check {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  color: var(--accent-strong);
+  opacity: 0;
+}
+
+.klide-focus-starters .klide-focus-home-card:is(:hover, :focus-visible) {
+  border-color: color-mix(in srgb, var(--fg-strong) 18%, var(--border));
+  background-color: color-mix(in srgb, var(--fg-strong) 2%, var(--editor-bg));
+}
+
+.klide-focus-starters .klide-focus-home-card[aria-current] {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background-color: color-mix(in srgb, var(--accent) 5%, var(--editor-bg));
+}
+
+.klide-focus-home-card[aria-current] .klide-focus-starter-check { opacity: 1; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .klide-focus-starters {
+    transition: grid-template-rows var(--motion-slow) var(--ease-soft), opacity var(--motion-med) var(--ease-out);
+  }
+  .klide-focus-starters .klide-focus-home-card {
+    transition: background-color var(--motion-med) var(--ease-out),
+      border-color var(--motion-med) var(--ease-out), transform var(--motion-slow) var(--ease-soft);
+  }
+  .klide-focus-starters .klide-focus-home-card:hover { transform: translateY(-2px); }
+  .klide-focus-starters .klide-focus-home-card:active { transform: scale(.99); }
+  .klide-focus-starter-check { transition: opacity var(--motion-med) var(--ease-out); }
+}
+
+@container (max-width: 650px) {
+  .klide-focus-starters .klide-focus-home-card { padding: 14px; }
+}
+
+@container (max-width: 560px) {
+  .klide-focus-starters .klide-focus-card-label { margin-bottom: 20px; }
+  .klide-focus-starters .klide-focus-card-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .klide-focus-starters .klide-focus-home-card {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    padding: 11px 40px 11px 14px;
+    border-radius: var(--radius-xl);
+  }
+  .klide-focus-starters .klide-focus-home-card-icon {
+    height: 24px;
+    margin: 0;
+    flex-shrink: 0;
+  }
+  .klide-focus-starters .klide-focus-home-card-sub { display: none; }
+}
+
 .klide-focus-composer-dock {
   width: min(760px, 100%);
   flex-shrink: 0;
