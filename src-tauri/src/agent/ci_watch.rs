@@ -345,27 +345,14 @@ fn prompt_fenced(pr: &FailingPr, logs: &str, fence: &str) -> String {
     )
 }
 
-/// The firing's Run: the watch's template, forced read-only, standalone and
-/// without any command authority the template might have carried.
+/// The firing's Run: the watch's template with this firing's prompt. Its
+/// admission as a `RunKind::CiWatch` forces it read-only and standalone,
+/// without any command authority the template might have carried, and off
+/// every Tool that would wait on a person nobody is there to be.
 fn run_request(template: &StartRunRequest, run_id: &str, text: String) -> StartRunRequest {
     let mut request = template.clone();
-    request.mode = AgentMode::Plan;
     request.run_id = Some(run_id.to_string());
     request.initial_text = text;
-    request.auto_approve_commands = None;
-    request.command_allowlist.clear();
-    request.delegate_session = None;
-    request.native_permission_mode = None;
-    request.conversation_history = None;
-    request.retry = false;
-    request.naming = None;
-    request.parent_id = None;
-    request.mission_id = None;
-    request.mission_task_id = None;
-    request.side_question_of = None;
-    // Nobody is watching a fired Run: a Tool that waits for an approval (a
-    // connector read, the network, a command) would hang it forever.
-    request.disabled_tools.extend(super::tools::unattended_read_only_disabled_tool_names());
     request
 }
 
@@ -558,7 +545,7 @@ async fn fire(
     let request = run_request(&watch.request, &run_id, prompt(&pr, &logs));
     let d = data.to_path_buf();
     let started = match crate::blocking::run(move || crate::storage::runs_dir_for_data(&d)).await {
-        Ok(runs_dir) => host.start_scheduled(request, runs_dir).await.map(|_| ()),
+        Ok(runs_dir) => host.start_standalone(super::admission::RunKind::CiWatch, request, runs_dir).await.map(|_| ()),
         Err(e) => Err(e),
     };
     let project = Path::new(&watch.workspace_root).file_name().and_then(|n| n.to_str()).unwrap_or("project");
@@ -975,7 +962,9 @@ mod tests {
             "provider": "ollama", "model": "m", "mode": "goal", "workspaceRoot": "/tmp/w",
             "initialText": "", "disabledTools": ["plan.memory_search"]
         })).unwrap();
-        let request = run_request(&template, "run_1", "go".into());
+        let mut request = run_request(&template, "run_1", "go".into());
+        crate::agent::admission::admit(crate::agent::admission::RunKind::CiWatch, &mut request).unwrap();
+        assert_eq!(request.mode, AgentMode::Plan);
         for name in ["connector_call", "connector_tools", "run_command", "web_fetch", "spawn_subagent", "write_file"] {
             assert!(request.disabled_tools.iter().any(|t| t == name), "{name} still offered");
         }

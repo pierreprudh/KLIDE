@@ -254,16 +254,9 @@ pub(crate) fn request(args: &Args, root: &Path, run_id: &str) -> Result<StartRun
 
     request.require_diff_review = Some(!args.work);
     request.auto_approve_commands = Some(args.allow_commands);
-    request.disabled_tools = if args.work {
-        // Connectors and child Runs ask a person, or start agents of their own.
-        let mut off: Vec<String> = ["connector_tools", "connector_call", "spawn_subagent", "consult_advisor"].map(String::from).to_vec();
-        if !args.allow_commands {
-            off.push("run_command".into());
-        }
-        off
-    } else {
-        tools::unattended_read_only_disabled_tool_names()
-    };
+    // The Tools nobody is here to answer are switched off when the Run is
+    // admitted as a `RunKind::Cli` (admission.rs), from the mode and
+    // command policy set above.
     Ok(request)
 }
 
@@ -408,7 +401,7 @@ async fn run(args: Args) -> i32 {
     let host = daemon::RunHost::new(data, Arc::new(move |_, _, e| {
         let _ = tx.send(e.clone());
     }));
-    if let Err(e) = host.start_cli(request, runs).await {
+    if let Err(e) = host.start_standalone(super::admission::RunKind::Cli, request, runs).await {
         eprintln!("klide run: {e}");
         let _ = std::fs::remove_dir_all(&scratch);
         return exit::FAILED;
@@ -508,6 +501,11 @@ mod tests {
     #[test]
     fn read_only_by_default_and_commands_only_when_asked() {
         let root = std::env::temp_dir();
+        let request = |a: &Args, root: &Path, id: &str| -> Result<StartRunRequest, String> {
+            let mut r = request(a, root, id)?;
+            super::super::admission::admit(super::super::admission::RunKind::Cli, &mut r)?;
+            Ok(r)
+        };
         let plan = request(&args(&["why?"]).unwrap(), &root, "r1").unwrap();
         assert_eq!(plan.mode, AgentMode::Plan);
         assert_eq!(plan.require_diff_review, Some(true));

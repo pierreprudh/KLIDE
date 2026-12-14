@@ -63,6 +63,8 @@ const MAX_WEB_REDIRECTS: usize = 5;
 /// both Plan and Goal (unlike other Pause tools, which are Goal-only). Named
 /// once here so the offer filter, the mode gate, and the loop dispatch agree.
 pub const ADVISOR_TOOL: &str = "consult_advisor";
+/// Starts a child Run (a subagent or a worker) — a Goal-only Pause tool.
+pub const SPAWN_SUBAGENT_TOOL: &str = "spawn_subagent";
 /// The builtin shell-command tool name. Every other command-capability tool
 /// is a dynamic tool from `.agents/tools.json`.
 pub const RUN_COMMAND_TOOL: &str = "run_command";

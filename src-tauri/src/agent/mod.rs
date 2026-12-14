@@ -5,6 +5,7 @@ pub(crate) mod design_feedback;
 pub(crate) mod approval_store;
 pub(crate) mod skill_resources;
 pub(crate) mod daemon;
+pub(crate) mod admission;
 pub(crate) mod cli_run;
 mod daemon_client;
 pub(crate) mod placement;
@@ -2141,32 +2142,12 @@ async fn start_run(
     let _storage_lease = crate::blocking::run(move || crate::process_lock::exclusive(&data.join("run-storage.lock"))).await?;
     let state = app.state::<AgentSupervisorState>();
     let runs_dir = app_runs_dir(&app)?;
-    // Never accept renderer-supplied trust. Only the private, fingerprint-bound
-    // approval store may populate this field.
-    request.command_allowlist.clear();
+    // Never accept renderer-supplied trust (only the private,
+    // fingerprint-bound approval store below may populate the allowlist),
+    // and hold attachments to what the wires take. Every producer enters
+    // here, so the composers' own rules stay UX and this stays the invariant.
+    admission::admit(admission::RunKind::Manual, &mut request)?;
     crate::delegate::native_permissions::validate(&request.provider, request.native_permission_mode.as_deref())?;
-    // Hold this turn's attachments to what the wires and the transcript can
-    // take, before either sees them. Every producer enters here, so the
-    // composers' own rules stay UX and this stays the invariant (see
-    // `run_core::clamp_attachments`). Drops are recorded in the context
-    // snapshot's `omitted`, which is where the panel already looks.
-    let clamped = run_core::clamp_attachments(std::mem::take(&mut request.attachments));
-    request.attachments = clamped.kept;
-    if !clamped.omitted.is_empty() {
-        let mut snapshot = request.context.take().unwrap_or_else(|| AgentContextSnapshot {
-            memory: None,
-            workspace_root: request.workspace_root.clone(),
-            attachments: request.attachments.clone(),
-            lens_items: Vec::new(),
-            estimated_tokens: 0,
-            omitted: Vec::new(),
-        });
-        // The snapshot the renderer sent describes what it *offered*; the run
-        // is about to proceed on what survived.
-        snapshot.attachments = request.attachments.clone();
-        snapshot.omitted.extend(clamped.omitted);
-        request.context = Some(snapshot);
-    }
     if let Some(root) = request.workspace_root.clone() {
         // Two git processes on a memo hit, a full-tree fingerprint on a miss
         // (approval_store.rs) — either way, not on the runtime thread.

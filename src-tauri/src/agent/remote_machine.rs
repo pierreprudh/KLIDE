@@ -208,8 +208,7 @@ pub(super) async fn start(
         let reader = crate::pty_client::subscribe_on(&transport(&binding))?;
         // Optional local helper models and CLI resume ids must not cross
         // machines. The destination uses its own Claude login and transcript.
-        request.naming = None; request.eyes = None; request.preferred_models.clear();
-        request.delegate_session = None; request.command_allowlist.clear();
+        super::admission::scrub(super::admission::RunKind::Remote, &mut request);
         if cancel.is_cancelled() { return Err("Cancelled before the remote task started".into()); }
         let kit = !crate::machines::is_remote_agent(&request.provider);
         let vibe = request.provider == "vibe";
@@ -545,16 +544,8 @@ pub(crate) fn start_on_host(
         context.memory = None;
         context.lens_items.clear();
     }
-    request.command_allowlist.clear();
-    request.naming = None;
-    request.eyes = None;
-    request.delegate_session = None;
-    request.preferred_models.clear();
-    let clamped = run_core::clamp_attachments(std::mem::take(&mut request.attachments));
-    request.attachments = clamped.kept;
-    for attachment in &mut request.attachments {
-        attachment.stored = None;
-    }
+    // Admitted as a `RunKind::Remote` by `start_remote`: machine-local
+    // fields, stored attachment paths and renderer trust are dropped there.
     if let Some(history) = request.conversation_history.take() {
         conversation_search::store_history(&runs, &root, &id, history)?;
     }
