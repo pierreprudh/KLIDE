@@ -6,6 +6,13 @@ mode, provider, context, skills, rules, diffs, and history. Avoid always-visible
 dashboards, seeded demos, and telemetry panels unless the user explicitly opens
 them.
 
+## Dec 9 architecture leftovers — merged 2026-12-14
+
+The four "Worth" candidates from the Dec 9 review, finished from agent worktrees
+(backups: `archive/arch-*-2026-12-09`).
+
+- [ ] Provider menu: Focus (`buildProviderOptions`), Watch CI and the schedule picker still build their own rows; move them onto `useProviderMenu` + `providerMenuOptions` / `providerScheduleOptions`.
+
 ## Delegate attachments — photos and documents for every CLI, 2026-12-13
 
 PR #841: headless Delegate runs take photos and documents (`delegate/images.rs`).
