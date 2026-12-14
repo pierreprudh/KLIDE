@@ -131,6 +131,9 @@ for the window from a terminal. `klide install-cli` puts `klide` on the PATH
 - `/model` opens a picker: Auto, every hosted Provider with a key, the local
   servers and your own endpoints, then that Provider's models (type to
   filter).
+  Each Provider wears its mark in terminals that draw images (kitty and
+  Ghostty through kitty graphics, iTerm2 and WezTerm through inline images;
+  not inside tmux). `KLIDE_IMAGES=0` turns them off.
 - **Work** (default): edits show as a diff and wait for *apply*, commands wait
   for *run*. **Plan**: reads and answers. `⇧⇥` or `/mode` switches.
 - Keys: `⏎` send (queued while Kit works), `⇧⏎` / `⌥⏎` / `\⏎` / `ctrl-j`

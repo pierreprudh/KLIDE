@@ -35,6 +35,8 @@ pub struct Span {
     pub fill: Option<Fill>,
     /// OSC 8 target (a `file://` URL), painted around the text.
     pub link: Option<String>,
+    /// A provider mark (`logos::id`); `text` holds blanks of its width.
+    pub image: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -45,7 +47,7 @@ pub struct Line {
 }
 
 pub fn span(text: impl Into<String>, tone: Tone) -> Span {
-    Span { text: text.into(), tone, bold: false, caret: false, fill: None, link: None }
+    Span { text: text.into(), tone, bold: false, caret: false, fill: None, link: None, image: None }
 }
 fn bold(text: impl Into<String>, tone: Tone) -> Span {
     Span { bold: true, ..span(text, tone) }
@@ -497,7 +499,8 @@ pub fn card(title: &str, subject: &[String], detail: Option<&str>, items: &[Stri
 
 /// A filterable list in a group: type to narrow, ↑↓ to choose. Shows a
 /// window of `rows` around the selection.
-pub fn picker(title: &str, filter: &str, labels: &[String], selected: usize, rows: usize, note: Option<&str>, width: usize) -> Vec<Line> {
+pub fn picker(title: &str, filter: &str, labels: &[(Option<u32>, String)], selected: usize, rows: usize, note: Option<&str>, width: usize) -> Vec<Line> {
+    let marks = labels.iter().any(|(m, _)| m.is_some());
     let inner = width.saturating_sub(4);
     let mut body = vec![Line::new(vec![bold(title, Tone::Strong)]), Line::blank()];
     let field = if filter.is_empty() {
@@ -517,12 +520,16 @@ pub fn picker(title: &str, filter: &str, labels: &[String], selected: usize, row
         if start > 0 {
             body.push(Line::new(vec![span(format!("   ↑ {} more", start), Tone::Dim)]));
         }
-        for (i, label) in labels.iter().enumerate().take(end).skip(start) {
+        for (i, (mark, label)) in labels.iter().enumerate().take(end).skip(start) {
             let sel = i == selected;
-            body.push(Line {
-                spans: vec![span(if sel { " › " } else { "   " }, Tone::Accent), span(clip(label, inner.saturating_sub(4)), if sel { Tone::Strong } else { Tone::Fg })],
-                fill: sel.then_some(Fill::Select),
-            });
+            let mut spans = vec![span(if sel { " › " } else { "   " }, Tone::Accent)];
+            if marks {
+                spans.push(Span { image: *mark, ..span(" ".repeat(super::logos::CELLS), Tone::Fg) });
+                spans.push(span(" ", Tone::Fg));
+            }
+            let room = inner.saturating_sub(4 + if marks { super::logos::CELLS + 1 } else { 0 });
+            spans.push(span(clip(label, room), if sel { Tone::Strong } else { Tone::Fg }));
+            body.push(Line { spans, fill: sel.then_some(Fill::Select) });
         }
         if end < labels.len() {
             body.push(Line::new(vec![span(format!("   ↓ {} more", labels.len() - end), Tone::Dim)]));
@@ -604,11 +611,11 @@ mod tests {
 
     #[test]
     fn picker_windows_long_lists() {
-        let labels: Vec<String> = (0..50).map(|i| format!("model-{i}")).collect();
+        let labels: Vec<(Option<u32>, String)> = (0..50).map(|i| (Some(1), format!("model-{i}"))).collect();
         let p = picker("Choose a model", "mod", &labels, 30, 8, None, 60);
         assert!(p.iter().all(|l| l.width() == 60));
         let text: Vec<String> = p.iter().map(Line::text).collect();
-        assert!(text.iter().any(|t| t.contains("› model-30")));
+        assert!(text.iter().any(|t| t.contains("›    model-30")));
         assert!(text.iter().any(|t| t.contains("↑ 26 more")) && text.iter().any(|t| t.contains("↓ 16 more")));
     }
 

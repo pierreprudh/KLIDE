@@ -8,6 +8,7 @@
 //! kept here. Transcripts live in `~/.klide/kit-sessions`, so `/resume` and
 //! `klide -c` can pick a conversation up again.
 mod files;
+mod logos;
 mod osc;
 mod render;
 mod term;
@@ -476,7 +477,11 @@ impl App {
                 match items {
                     None => render::picker(&title, filter, &[], 0, rows, Some("Loading…"), w),
                     Some(items) => {
-                        let labels: Vec<String> = filtered(items, filter).into_iter().map(|(_, l)| l.clone()).collect();
+                        let marks = self.screen.images() && *kind == PickKind::Provider;
+                        let labels: Vec<(Option<u32>, String)> = filtered(items, filter)
+                            .into_iter()
+                            .map(|(v, l)| (marks.then(|| mark(v)).flatten(), l.clone()))
+                            .collect();
                         render::picker(&title, filter, &labels, *sel, rows, None, w)
                     }
                 }
@@ -1243,6 +1248,12 @@ impl App {
             println!("\x1b[2mKit · conversation kept · `klide -c` to continue it\x1b[0m");
         }
     }
+}
+
+/// A Provider's mark: its brand's, Klide's for Auto, none for an endpoint.
+fn mark(provider: &str) -> Option<u32> {
+    let brand = if provider == "auto" { "auto" } else { crate::providers::lookup(provider)?.brand };
+    logos::id(brand)
 }
 
 /// Items whose value or label holds every word of the filter.

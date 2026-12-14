@@ -4,7 +4,7 @@
 //! to the bottom). Leaving restores the shell as it was.
 use super::render::{Fill, Line, Tone};
 use crossterm::{
-    cursor::{Hide, MoveTo, Show},
+    cursor::{Hide, MoveTo, MoveToColumn, Show},
     style::{Attribute, Color, Print, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor},
     terminal::{self, BeginSynchronizedUpdate, Clear, ClearType, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen},
     QueueableCommand,
@@ -54,6 +54,11 @@ pub struct Screen {
     palette: Palette,
     /// The kitty keyboard protocol is on (so ⇧⏎ reads as its own key).
     enhanced: bool,
+    images: super::logos::Images,
+    /// Each row as last drawn, so a frame rewrites only rows that changed
+    /// (no flicker, and an inline image stays put).
+    drawn: Vec<Vec<u8>>,
+    drawn_size: (usize, usize),
 }
 
 pub fn size() -> (usize, usize) {
@@ -78,7 +83,8 @@ impl Screen {
             ))?;
         }
         out.flush()?;
-        Ok(Screen { out, osc, palette: Palette { truecolor }, enhanced })
+        let images = super::logos::Images::new(super::logos::Proto::detect());
+        Ok(Screen { out, osc, palette: Palette { truecolor }, enhanced, images, drawn: vec![], drawn_size: (0, 0) })
     }
 
     pub fn leave(&mut self) {
@@ -96,7 +102,12 @@ impl Screen {
         let _ = terminal::disable_raw_mode();
     }
 
-    fn paint(&mut self, line: &Line, width: usize) -> io::Result<()> {
+    /// Whether marks can be drawn here.
+    pub fn images(&self) -> bool {
+        self.images.proto != super::logos::Proto::None
+    }
+
+    fn paint(&mut self, buf: &mut Vec<u8>, uploads: &mut String, line: &Line, width: usize) -> io::Result<()> {
         let mut used = 0;
         for s in &line.spans {
             let w = s.text.width();
@@ -104,36 +115,41 @@ impl Screen {
                 break;
             }
             used += w;
-            self.out.queue(ResetColor)?.queue(SetAttribute(Attribute::Reset))?;
+            buf.queue(ResetColor)?.queue(SetAttribute(Attribute::Reset))?;
             if let Some(c) = self.palette.fg(s.tone) {
-                self.out.queue(SetForegroundColor(c))?;
+                buf.queue(SetForegroundColor(c))?;
             }
             if s.tone == Tone::Dim && !self.palette.truecolor {
-                self.out.queue(SetAttribute(Attribute::Dim))?;
+                buf.queue(SetAttribute(Attribute::Dim))?;
             }
             if let Some(c) = s.fill.or(line.fill).and_then(|f| self.palette.bg(f)) {
-                self.out.queue(SetBackgroundColor(c))?;
+                buf.queue(SetBackgroundColor(c))?;
             }
             if s.bold {
-                self.out.queue(SetAttribute(Attribute::Bold))?;
+                buf.queue(SetAttribute(Attribute::Bold))?;
             }
             if s.caret {
-                self.out.queue(SetAttribute(Attribute::Reverse))?;
+                buf.queue(SetAttribute(Attribute::Reverse))?;
+            }
+            if let Some(id) = s.image {
+                uploads.push_str(&self.images.upload(id));
+                buf.queue(Print(self.images.cells(id)))?.queue(ResetColor)?.queue(MoveToColumn(used as u16))?;
+                continue;
             }
             match &s.link {
                 Some(url) => {
                     let (open, close) = self.osc.link(url);
-                    self.out.queue(Print(open))?.queue(Print(&s.text))?.queue(Print(close))?;
+                    buf.queue(Print(open))?.queue(Print(&s.text))?.queue(Print(close))?;
                 }
                 None => {
-                    self.out.queue(Print(&s.text))?;
+                    buf.queue(Print(&s.text))?;
                 }
             }
         }
         if let Some(c) = line.fill.and_then(|f| self.palette.bg(f)) {
-            self.out.queue(ResetColor)?.queue(SetBackgroundColor(c))?.queue(Print(" ".repeat(width.saturating_sub(used))))?;
+            buf.queue(ResetColor)?.queue(SetBackgroundColor(c))?.queue(Print(" ".repeat(width.saturating_sub(used))))?;
         }
-        self.out.queue(ResetColor)?.queue(SetAttribute(Attribute::Reset))?;
+        buf.queue(ResetColor)?.queue(SetAttribute(Attribute::Reset))?;
         Ok(())
     }
 
@@ -150,18 +166,34 @@ impl Screen {
     /// rows the conversation gets, for paging.
     pub fn frame(&mut self, view: &[Line], scroll: usize, live: &[Line]) -> io::Result<usize> {
         let (w, h) = size();
+        if self.drawn_size != (w, h) {
+            (self.drawn, self.drawn_size) = (vec![vec![]; h], (w, h));
+            self.out.queue(Clear(ClearType::All))?;
+        }
         let width = w.saturating_sub(1);
         let live = &live[live.len().saturating_sub(h.saturating_sub(1).max(1))..];
         let top = h - live.len();
         let end = view.len().saturating_sub(scroll);
         let start = end.saturating_sub(top);
-        self.out.queue(BeginSynchronizedUpdate)?;
+        let mut rows = Vec::with_capacity(h);
+        let mut uploads = String::new();
         for row in 0..h {
-            self.out.queue(MoveTo(0, row as u16))?.queue(Clear(ClearType::CurrentLine))?;
+            let mut buf = vec![];
             let line = if row < top { view.get(start + row).filter(|_| start + row < end) } else { live.get(row - top) };
             if let Some(line) = line {
-                self.paint(line, width)?;
+                self.paint(&mut buf, &mut uploads, line, width)?;
             }
+            rows.push(buf);
+        }
+        self.out.queue(BeginSynchronizedUpdate)?;
+        self.out.queue(Print(uploads))?;
+        for (row, buf) in rows.into_iter().enumerate() {
+            if self.drawn.get(row) == Some(&buf) {
+                continue;
+            }
+            self.out.queue(MoveTo(0, row as u16))?.queue(Clear(ClearType::CurrentLine))?;
+            self.out.write_all(&buf)?;
+            self.drawn[row] = buf;
         }
         self.out.queue(EndSynchronizedUpdate)?;
         self.out.flush()?;
