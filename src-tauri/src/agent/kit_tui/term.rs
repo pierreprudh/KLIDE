@@ -133,6 +133,8 @@ impl Screen {
             }
             if let Some(id) = s.image {
                 uploads.push_str(&self.images.upload(id));
+                // No fill behind a mark, the row's highlight included.
+                buf.queue(ResetColor)?.queue(SetAttribute(Attribute::Reset))?;
                 buf.queue(Print(self.images.cells(id)))?.queue(ResetColor)?.queue(MoveToColumn(used as u16))?;
                 continue;
             }
