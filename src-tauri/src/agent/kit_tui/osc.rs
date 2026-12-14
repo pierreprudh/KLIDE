@@ -5,7 +5,6 @@
 //! - OSC 0      window / tab title
 //! - OSC 9;4    progress indicator while Kit works (Windows Terminal, Ghostty, WezTerm, ConEmu)
 //! - OSC 9/777  desktop notification when a run ends or waits for you
-//! - OSC 133    prompt / output marks, for jump-to-prompt and per-command status
 //! - OSC 8      file paths as links
 //! - OSC 52     `/copy`: the last answer to the clipboard
 //!
@@ -82,16 +81,6 @@ impl Osc {
         }
     }
 
-    /// OSC 133: A prompt starts, B input starts, C output starts, D;n done.
-    pub fn mark(&self, mark: Mark) -> String {
-        self.wrap(match mark {
-            Mark::PromptStart => "133;A".into(),
-            Mark::InputStart => "133;B".into(),
-            Mark::OutputStart => "133;C".into(),
-            Mark::Done(code) => format!("133;D;{code}"),
-        })
-    }
-
     /// A clickable path. Opening and closing halves around the visible text.
     pub fn link(&self, url: &str) -> (String, String) {
         if !self.on {
@@ -103,14 +92,6 @@ impl Osc {
     pub fn clipboard(&self, text: &str) -> String {
         self.wrap(format!("52;c;{}", base64(text.as_bytes())))
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mark {
-    PromptStart,
-    InputStart,
-    OutputStart,
-    Done(i32),
 }
 
 /// No control characters inside a sequence: they would end it early.
@@ -170,10 +151,9 @@ mod tests {
         let o = Osc::from_env("", "ghostty", "xterm-ghostty", false);
         assert_eq!(o.title("Kit · KIDE"), "\x1b]0;Kit · KIDE\x1b\\");
         assert_eq!(o.progress(Some(true)), "\x1b]9;4;3;0\x1b\\");
-        assert_eq!(o.mark(Mark::Done(0)), "\x1b]133;D;0\x1b\\");
         assert_eq!(o.notify("Kit", "done\x07"), "\x1b]9;Kit: done\x1b\\");
         let off = Osc::from_env("0", "ghostty", "xterm", false);
-        assert!(off.title("x").is_empty() && off.mark(Mark::PromptStart).is_empty() && off.link("u").0.is_empty());
+        assert!(off.title("x").is_empty() && off.link("u").0.is_empty());
         assert!(Osc::off().clipboard("x").is_empty());
     }
 

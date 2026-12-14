@@ -1,12 +1,12 @@
-//! Painting `render::Line`s. Kit draws inline, like a shell: finished output
-//! is printed once and scrolls into the terminal's own scrollback (so search,
-//! copy and scroll work as usual), and only the live area at the bottom
-//! (spinner, input, card, status) is redrawn in place.
+//! Painting `render::Line`s, fullscreen: Kit takes the terminal's alternate
+//! screen, keeps the conversation itself and draws whole frames (the
+//! conversation above, the live area — spinner, input, card, status — pinned
+//! to the bottom). Leaving restores the shell as it was.
 use super::render::{Fill, Line, Tone};
 use crossterm::{
-    cursor::{Hide, MoveToColumn, MoveUp, Show},
+    cursor::{Hide, MoveTo, Show},
     style::{Attribute, Color, Print, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor},
-    terminal::{self, Clear, ClearType},
+    terminal::{self, BeginSynchronizedUpdate, Clear, ClearType, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen},
     QueueableCommand,
 };
 use std::io::{self, Stdout, Write};
@@ -52,8 +52,6 @@ pub struct Screen {
     out: Stdout,
     osc: super::osc::Osc,
     palette: Palette,
-    /// Rows the live area occupies now; the cursor sits on its last row.
-    live_rows: u16,
     /// The kitty keyboard protocol is on (so ⇧⏎ reads as its own key).
     enhanced: bool,
 }
@@ -63,11 +61,16 @@ pub fn size() -> (usize, usize) {
 }
 
 impl Screen {
+    /// Kit's own screen (the alternate buffer): a clean page, and the shell
+    /// comes back untouched on exit.
     pub fn enter(osc: super::osc::Osc) -> io::Result<Self> {
         let truecolor = matches!(std::env::var("COLORTERM").as_deref(), Ok("truecolor" | "24bit"));
         terminal::enable_raw_mode()?;
         let mut out = io::stdout();
-        out.queue(Hide)?.queue(crossterm::event::EnableBracketedPaste)?;
+        out.queue(EnterAlternateScreen)?
+            .queue(Hide)?
+            .queue(crossterm::event::EnableBracketedPaste)?
+            .queue(crossterm::event::EnableMouseCapture)?;
         let enhanced = terminal::supports_keyboard_enhancement().unwrap_or(false);
         if enhanced {
             out.queue(crossterm::event::PushKeyboardEnhancementFlags(
@@ -75,29 +78,22 @@ impl Screen {
             ))?;
         }
         out.flush()?;
-        Ok(Screen { out, osc, palette: Palette { truecolor }, live_rows: 0, enhanced })
+        Ok(Screen { out, osc, palette: Palette { truecolor }, enhanced })
     }
 
     pub fn leave(&mut self) {
-        let _ = self.clear_live();
         if self.enhanced {
             let _ = self.out.queue(crossterm::event::PopKeyboardEnhancementFlags);
         }
-        let _ = self.out.queue(crossterm::event::DisableBracketedPaste).and_then(|o| o.queue(Show)).map(|_| ());
+        let _ = self
+            .out
+            .queue(crossterm::event::DisableMouseCapture)
+            .and_then(|o| o.queue(crossterm::event::DisableBracketedPaste))
+            .and_then(|o| o.queue(Show))
+            .and_then(|o| o.queue(LeaveAlternateScreen))
+            .map(|_| ());
         let _ = self.out.flush();
         let _ = terminal::disable_raw_mode();
-    }
-
-    fn clear_live(&mut self) -> io::Result<()> {
-        if self.live_rows > 0 {
-            self.out.queue(MoveToColumn(0))?;
-            if self.live_rows > 1 {
-                self.out.queue(MoveUp(self.live_rows - 1))?;
-            }
-            self.out.queue(Clear(ClearType::FromCursorDown))?;
-            self.live_rows = 0;
-        }
-        Ok(())
     }
 
     fn paint(&mut self, line: &Line, width: usize) -> io::Result<()> {
@@ -149,35 +145,27 @@ impl Screen {
         Ok(())
     }
 
-    /// Print finished lines above the live area, into scrollback.
-    pub fn commit(&mut self, lines: &[Line]) -> io::Result<()> {
-        if lines.is_empty() {
-            return Ok(());
-        }
-        self.clear_live()?;
-        let width = size().0.saturating_sub(1);
-        for l in lines {
-            self.paint(l, width)?;
-            self.out.queue(Print("\r\n"))?;
-        }
-        Ok(())
-    }
-
-    /// Redraw the live area; it never grows past the screen.
-    pub fn live(&mut self, lines: &[Line]) -> io::Result<()> {
-        self.clear_live()?;
+    /// One whole frame: the conversation fills the top, `scroll` rows up from
+    /// its end, and the live area is pinned to the bottom. Returns how many
+    /// rows the conversation gets, for paging.
+    pub fn frame(&mut self, view: &[Line], scroll: usize, live: &[Line]) -> io::Result<usize> {
         let (w, h) = size();
         let width = w.saturating_sub(1);
-        let keep = lines.len().min(h.saturating_sub(1).max(1));
-        let shown = &lines[lines.len() - keep..];
-        for (i, l) in shown.iter().enumerate() {
-            if i > 0 {
-                self.out.queue(Print("\r\n"))?;
+        let live = &live[live.len().saturating_sub(h.saturating_sub(1).max(1))..];
+        let top = h - live.len();
+        let end = view.len().saturating_sub(scroll);
+        let start = end.saturating_sub(top);
+        self.out.queue(BeginSynchronizedUpdate)?;
+        for row in 0..h {
+            self.out.queue(MoveTo(0, row as u16))?.queue(Clear(ClearType::CurrentLine))?;
+            let line = if row < top { view.get(start + row).filter(|_| start + row < end) } else { live.get(row - top) };
+            if let Some(line) = line {
+                self.paint(line, width)?;
             }
-            self.paint(l, width)?;
         }
-        self.live_rows = shown.len() as u16;
-        self.out.flush()
+        self.out.queue(EndSynchronizedUpdate)?;
+        self.out.flush()?;
+        Ok(top)
     }
 }
 
@@ -187,7 +175,12 @@ pub fn restore_on_panic() {
     std::panic::set_hook(Box::new(move |info| {
         let _ = terminal::disable_raw_mode();
         let mut out = io::stdout();
-        let _ = out.queue(crossterm::event::DisableBracketedPaste).and_then(|o| o.queue(Show)).map(|_| ());
+        let _ = out
+            .queue(crossterm::event::DisableMouseCapture)
+            .and_then(|o| o.queue(crossterm::event::DisableBracketedPaste))
+            .and_then(|o| o.queue(Show))
+            .and_then(|o| o.queue(LeaveAlternateScreen))
+            .map(|_| ());
         let _ = out.write_all(b"\r\n");
         let _ = out.flush();
         previous(info);

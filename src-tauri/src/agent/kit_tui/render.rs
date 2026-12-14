@@ -495,6 +495,60 @@ pub fn card(title: &str, subject: &[String], detail: Option<&str>, items: &[Stri
     out
 }
 
+/// A filterable list in a group: type to narrow, ↑↓ to choose. Shows a
+/// window of `rows` around the selection.
+pub fn picker(title: &str, filter: &str, labels: &[String], selected: usize, rows: usize, note: Option<&str>, width: usize) -> Vec<Line> {
+    let inner = width.saturating_sub(4);
+    let mut body = vec![Line::new(vec![bold(title, Tone::Strong)]), Line::blank()];
+    let field = if filter.is_empty() {
+        vec![span(" › ", Tone::Accent), Span { caret: true, ..span(" ", Tone::Strong) }, span("type to filter", Tone::Dim)]
+    } else {
+        vec![span(" › ", Tone::Accent), span(filter, Tone::Strong), Span { caret: true, ..span(" ", Tone::Strong) }]
+    };
+    body.push(Line { spans: field, fill: Some(Fill::Band) });
+    body.push(Line::blank());
+    if let Some(n) = note {
+        body.push(Line::new(vec![span(n, Tone::Dim)]));
+    } else if labels.is_empty() {
+        body.push(Line::new(vec![span("Nothing matches", Tone::Dim)]));
+    } else {
+        let start = selected.saturating_sub(rows / 2).min(labels.len().saturating_sub(rows));
+        let end = (start + rows).min(labels.len());
+        if start > 0 {
+            body.push(Line::new(vec![span(format!("   ↑ {} more", start), Tone::Dim)]));
+        }
+        for (i, label) in labels.iter().enumerate().take(end).skip(start) {
+            let sel = i == selected;
+            body.push(Line {
+                spans: vec![span(if sel { " › " } else { "   " }, Tone::Accent), span(clip(label, inner.saturating_sub(4)), if sel { Tone::Strong } else { Tone::Fg })],
+                fill: sel.then_some(Fill::Select),
+            });
+        }
+        if end < labels.len() {
+            body.push(Line::new(vec![span(format!("   ↓ {} more", labels.len() - end), Tone::Dim)]));
+        }
+    }
+    body.push(Line::blank());
+    body.push(Line::new(vec![span("↑↓ choose  ·  ⏎ pick  ·  esc back", Tone::Dim)]));
+    let mut out = vec![Line::new(vec![span(format!("╭{}╮", "─".repeat(width.saturating_sub(2))), Tone::Border)])];
+    for l in body {
+        let w = l.width();
+        let mut inside = l.spans;
+        inside.push(span(" ".repeat(inner.saturating_sub(w)), Tone::Fg));
+        if let Some(f) = l.fill {
+            for s in &mut inside {
+                s.fill = s.fill.or(Some(f));
+            }
+        }
+        let mut spans = vec![span("│ ", Tone::Border)];
+        spans.extend(inside);
+        spans.push(span(" │", Tone::Border));
+        out.push(Line::new(spans));
+    }
+    out.push(Line::new(vec![span(format!("╰{}╯", "─".repeat(width.saturating_sub(2))), Tone::Border)]));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -546,6 +600,16 @@ mod tests {
         assert_eq!(tool_row("read_file src/x.rs", "read_file", 80)[0].text(), "· Read src/x.rs");
         assert_eq!(tool_row("› wc -l a.txt", "run_command", 80)[0].text(), "· Run wc -l a.txt");
         assert_eq!(tool_verb("git_status"), "Git status");
+    }
+
+    #[test]
+    fn picker_windows_long_lists() {
+        let labels: Vec<String> = (0..50).map(|i| format!("model-{i}")).collect();
+        let p = picker("Choose a model", "mod", &labels, 30, 8, None, 60);
+        assert!(p.iter().all(|l| l.width() == 60));
+        let text: Vec<String> = p.iter().map(Line::text).collect();
+        assert!(text.iter().any(|t| t.contains("› model-30")));
+        assert!(text.iter().any(|t| t.contains("↑ 26 more")) && text.iter().any(|t| t.contains("↓ 16 more")));
     }
 
     #[test]

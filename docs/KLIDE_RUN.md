@@ -123,8 +123,14 @@ for the window from a terminal. `klide install-cli` puts `klide` on the PATH
 - Same Harness as the app and one-shot `klide run` (`daemon::RunHost`). Every
   turn reuses one Run id, so the Harness replays the conversation from its own
   Transcript; the TUI keeps no history of its own.
-- Inline, like a shell: finished output scrolls into the terminal's own
-  scrollback; only the live area (spinner, input, card, status) is redrawn.
+- Fullscreen: Kit takes the terminal's alternate screen (a clean page; the
+  shell comes back untouched on exit) and scrolls the conversation itself —
+  mouse wheel, `PgUp`/`PgDn`, `ctrl-End` to the bottom. The mouse is Kit's, so
+  select text with the terminal's modifier (⌥-drag in iTerm2 and Terminal,
+  ⇧-drag in Ghostty and kitty) or `/copy`.
+- `/model` opens a picker: Auto, every hosted Provider with a key, the local
+  servers and your own endpoints, then that Provider's models (type to
+  filter).
 - **Work** (default): edits show as a diff and wait for *apply*, commands wait
   for *run*. **Plan**: reads and answers. `⇧⇥` or `/mode` switches.
 - Keys: `⏎` send (queued while Kit works), `⇧⏎` / `⌥⏎` / `\⏎` / `ctrl-j`
@@ -148,14 +154,13 @@ turns them all off.
 | Sequence | What | Read by |
 |---|---|---|
 | `OSC 0 ; Kit · <folder>` | window / tab title | every terminal |
-| `OSC 133 ; A` `B` `C` `D;<0\|1>` | prompt start, input start, output start, turn done (0 ok) | iTerm2, WezTerm, Ghostty, kitty, VS Code, Warp |
 | `OSC 9 ; 4 ; 3` / `OSC 9 ; 4 ; 0` | working / done progress | Windows Terminal, Ghostty, WezTerm, ConEmu (not sent to iTerm2) |
 | `OSC 9 ; Kit: <text>` or `OSC 777 ; notify ; Kit ; <text>` | notification: done, stopped, waiting for an approval | iTerm2, WezTerm, Ghostty, Windows Terminal / foot, urxvt |
 | `OSC 8 ;; file://host/path` | tool and edit paths are links | most modern terminals |
 | `OSC 52 ; c ; <base64>` | `/copy` puts Kit's last answer on the clipboard | most modern terminals, tmux with `set-clipboard on` |
 
-A wrapper that wants Kit's state can watch `133;C` (a turn started) and
-`133;D;n` (it ended, `n` = 0 when it finished). For structured events, use
+A wrapper that wants Kit's state can watch the progress sequence
+(`9;4;3` working, `9;4;0` done). For structured events, use
 `klide run --format json "<task>"` instead.
 
 ## Implementation slices

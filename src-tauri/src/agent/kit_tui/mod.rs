@@ -15,8 +15,8 @@ mod term;
 use super::cli_run::{exit, project_rules, Args};
 use super::types::{AgentEvent, DiffProposal, PermissionRequest, StartRunRequest};
 use super::{daemon, routing, transcripts};
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use osc::{Mark, Osc};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEventKind};
+use osc::Osc;
 use render::{Line, Mode, Tone};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,6 +27,15 @@ enum Msg {
     Key(Event),
     Agent(Box<AgentEvent>),
     StartFailed(String),
+    /// `/model`: the Providers ready on this machine, then one's models.
+    Providers(Vec<(String, String)>),
+    Models(String, Result<Vec<String>, String>),
+}
+
+#[derive(Clone, PartialEq)]
+enum PickKind {
+    Provider,
+    Model(String),
 }
 
 enum Card {
@@ -35,6 +44,8 @@ enum Card {
     Question { id: String, question: String, options: Vec<String>, sel: usize },
     /// `/resume`: this project's earlier conversations, newest first.
     Resume { items: Vec<(String, String)>, sel: usize },
+    /// `/model`: a filterable list of (value, label); `None` while loading.
+    Pick { kind: PickKind, items: Option<Vec<(String, String)>>, filter: String, sel: usize },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -92,6 +103,15 @@ struct App {
     files: Option<Vec<String>>,
     /// Where an `@` menu was closed with esc, so it stays closed.
     mention_closed: Option<usize>,
+    /// The conversation as committed, and as wrapped for the current width.
+    transcript: Vec<Line>,
+    view: Vec<Line>,
+    view_width: usize,
+    view_from: usize,
+    /// Rows scrolled up from the end; 0 follows new output.
+    scroll: usize,
+    /// Rows the conversation got in the last frame (a page).
+    page: usize,
 }
 
 fn width() -> usize {
@@ -220,6 +240,12 @@ async fn run(args: Args) -> i32 {
         replaying: false,
         files: None,
         mention_closed: None,
+        transcript: vec![],
+        view: vec![],
+        view_width: 0,
+        view_from: 0,
+        scroll: 0,
+        page: 20,
     };
     app.start_screen();
     if app.args.continue_last {
@@ -235,6 +261,11 @@ async fn run(args: Args) -> i32 {
             msg = rx.recv() => match msg {
                 Some(Msg::Key(ev)) => app.key(ev),
                 Some(Msg::Agent(ev)) => app.agent(*ev),
+                Some(Msg::Providers(items)) => app.picked_list(PickKind::Provider, Ok(items)),
+                Some(Msg::Models(provider, models)) => {
+                    let items = models.map(|m| m.into_iter().map(|id| (id.clone(), id)).collect());
+                    app.picked_list(PickKind::Model(provider), items);
+                }
                 Some(Msg::StartFailed(e)) => {
                     app.running = None;
                     app.commit_note(&format!("klide: {e}"), Tone::Del);
@@ -265,13 +296,13 @@ impl App {
         let info = render::HeaderInfo {
             version: env!("CARGO_PKG_VERSION").into(),
             place: place(&self.root),
-            model: if self.args.provider == "auto" { "auto · Klide picks the model".into() } else { self.model_label() },
+            model: format!("{}  ·  /model to change", if self.args.provider == "auto" { "auto · Klide picks the model".into() } else { self.model_label() }),
             mode: self.mode,
         };
         let name = self.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let title = self.osc.title(&format!("Kit · {name}"));
         let _ = self.screen.raw(&title);
-        let _ = self.screen.commit(&render::header(&info, width()));
+        (self.transcript, self.view, self.view_from, self.scroll) = (render::header(&info, width()), vec![], 0, 0);
         self.block = Block::None;
         self.draw();
     }
@@ -283,7 +314,23 @@ impl App {
         }
         out.extend(lines);
         self.block = kind;
-        let _ = self.screen.commit(&out);
+        self.transcript.extend(out);
+    }
+
+    /// The transcript wrapped for this width; a narrower window rewraps all.
+    fn sync_view(&mut self, w: usize) {
+        if w != self.view_width {
+            (self.view, self.view_from, self.view_width) = (vec![], 0, w);
+        }
+        let before = self.view.len();
+        for line in &self.transcript[self.view_from..] {
+            self.view.extend(render::wrap(line, w, 0));
+        }
+        self.view_from = self.transcript.len();
+        // Reading back? Stay on the same rows as new output arrives.
+        if self.scroll > 0 && before > 0 {
+            self.scroll += self.view.len() - before;
+        }
     }
 
     fn commit_note(&mut self, text: &str, tone: Tone) {
@@ -390,7 +437,17 @@ impl App {
             }
             live.push(Line::new(vec![render::span(" ↑↓ choose  ·  ⇥ complete  ·  ⏎ run  ·  esc close", Tone::Dim)]));
         }
-        let _ = self.screen.live(&live);
+        self.sync_view(w);
+        let max = self.view.len().saturating_sub(self.page);
+        self.scroll = self.scroll.min(max);
+        if self.scroll > 0 {
+            if let Some(last) = live.last_mut() {
+                *last = render::status_line(&format!("↑ {} rows up  ·  PgDn or scroll to return", self.scroll), "", w);
+            }
+        }
+        if let Ok(page) = self.screen.frame(&self.view, self.scroll, &live) {
+            self.page = page;
+        }
     }
 
     fn card_lines(&self, card: &Card, w: usize) -> Vec<Line> {
@@ -409,6 +466,20 @@ impl App {
             Card::Resume { items, sel } => {
                 let labels: Vec<String> = items.iter().map(|(_, l)| l.clone()).collect();
                 render::card("Resume a conversation", &[], None, &labels, *sel, "close", w)
+            }
+            Card::Pick { kind, items, filter, sel } => {
+                let title = match kind {
+                    PickKind::Provider => "Choose a provider".to_string(),
+                    PickKind::Model(p) => format!("Choose a model  ·  {}", crate::providers::lookup(p).map(|e| e.label).unwrap_or(p)),
+                };
+                let rows = (self.page / 2).clamp(4, 12);
+                match items {
+                    None => render::picker(&title, filter, &[], 0, rows, Some("Loading…"), w),
+                    Some(items) => {
+                        let labels: Vec<String> = filtered(items, filter).into_iter().map(|(_, l)| l.clone()).collect();
+                        render::picker(&title, filter, &labels, *sel, rows, None, w)
+                    }
+                }
             }
             Card::Question { question, options, sel, .. } => {
                 let subject: Vec<String> = question.lines().map(str::to_string).collect();
@@ -611,7 +682,7 @@ impl App {
     fn turn_over(&mut self, ok: bool) {
         self.card = None;
         self.progress = None;
-        let seqs = [self.osc.mark(Mark::Done(if ok { 0 } else { 1 })), self.osc.progress(None), self.osc.notify("Kit", if ok { "Done" } else { "Stopped" })];
+        let seqs = [self.osc.progress(None), self.osc.notify("Kit", if ok { "Done" } else { "Stopped" })];
         for s in seqs {
             let _ = self.screen.raw(&s);
         }
@@ -653,10 +724,7 @@ impl App {
     fn send(&mut self, text: String) {
         let lines = render::user_message(&text, width());
         let (sent, attached) = files::expand(&self.root, &text);
-        let marks = [self.osc.mark(Mark::PromptStart), self.osc.mark(Mark::InputStart)];
-        for s in marks {
-            let _ = self.screen.raw(&s);
-        }
+        self.scroll = 0;
         self.commit(Block::User, lines);
         for (path, n) in &attached {
             let mut row = render::tool_row(&format!("{path} · {n} lines"), "attach", width());
@@ -666,10 +734,8 @@ impl App {
             }
             self.commit(Block::Tools, row);
         }
-        let seqs = [self.osc.mark(Mark::OutputStart), self.osc.progress(Some(true))];
-        for s in seqs {
-            let _ = self.screen.raw(&s);
-        }
+        let seq = self.osc.progress(Some(true));
+        let _ = self.screen.raw(&seq);
         self.block = Block::User;
         let request = match self.request(&sent) {
             Ok(r) => r,
@@ -732,7 +798,7 @@ impl App {
         (self.ctx, self.cost, self.route, self.last_answer) = (None, 0.0, None, String::new());
         (self.stream, self.streamed, self.in_fence) = (String::new(), false, false);
         self.hidden.clear();
-        self.commit(Block::Tools, vec![Line::new(vec![render::span("── Earlier in this conversation ──", Tone::Dim)])]);
+        self.start_screen();
         self.replaying = true;
         for event in events {
             self.agent(event);
@@ -740,6 +806,87 @@ impl App {
         self.flush_stream(true);
         (self.replaying, self.streamed, self.in_fence) = (false, false, false);
         self.commit_note("── Resumed: your next message continues it ──", Tone::Dim);
+    }
+
+    /// `/model`: list the Providers this machine can use, off the UI thread
+    /// (a key lookup may touch the Keychain).
+    fn open_providers(&mut self) {
+        self.card = Some(Card::Pick { kind: PickKind::Provider, items: None, filter: String::new(), sel: 0 });
+        let (tx, root) = (self.tx.clone(), self.root.clone());
+        tokio::task::spawn_blocking(move || {
+            let _ = tx.send(Msg::Providers(provider_choices(&root)));
+        });
+    }
+
+    fn picked_list(&mut self, kind: PickKind, items: Result<Vec<(String, String)>, String>) {
+        let Some(Card::Pick { kind: open, items: slot, sel, .. }) = self.card.as_mut() else { return };
+        if *open != kind {
+            return;
+        }
+        match items {
+            Ok(list) => {
+                // Open on what's in use now.
+                let current = match &kind {
+                    PickKind::Provider => self.args.provider.clone(),
+                    PickKind::Model(_) => self.args.model.clone(),
+                };
+                *sel = list.iter().position(|(v, _)| *v == current).unwrap_or(0);
+                *slot = Some(list);
+            }
+            Err(e) => {
+                self.card = None;
+                self.commit_note(&format!("klide: couldn't list models: {e}"), Tone::Del);
+            }
+        }
+    }
+
+    fn pick_key(&mut self, k: KeyEvent) {
+        let Some(Card::Pick { kind, items, filter, sel }) = self.card.as_mut() else { return };
+        let count = items.as_ref().map(|i| filtered(i, filter).len()).unwrap_or(0);
+        match k.code {
+            KeyCode::Esc => match kind.clone() {
+                PickKind::Model(_) => self.open_providers(),
+                PickKind::Provider => self.card = None,
+            },
+            KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => self.card = None,
+            KeyCode::Up => *sel = sel.saturating_sub(1),
+            KeyCode::Down => *sel = (*sel + 1).min(count.saturating_sub(1)),
+            KeyCode::PageUp => *sel = sel.saturating_sub(10),
+            KeyCode::PageDown => *sel = (*sel + 10).min(count.saturating_sub(1)),
+            KeyCode::Backspace => {
+                filter.pop();
+                *sel = 0;
+            }
+            KeyCode::Char(c) if !k.modifiers.contains(KeyModifiers::CONTROL) => {
+                filter.push(c);
+                *sel = 0;
+            }
+            KeyCode::Enter if count > 0 => {
+                let Some(list) = items.as_ref() else { return };
+                let value = filtered(list, filter)[(*sel).min(count - 1)].0.clone();
+                match kind.clone() {
+                    PickKind::Provider if value == "auto" => {
+                        self.card = None;
+                        (self.args.provider, self.args.model, self.route) = ("auto".into(), String::new(), None);
+                        self.commit_note("· Model: auto · Klide picks the model for each message", Tone::Dim);
+                    }
+                    PickKind::Provider => {
+                        self.card = Some(Card::Pick { kind: PickKind::Model(value.clone()), items: None, filter: String::new(), sel: 0 });
+                        let tx = self.tx.clone();
+                        tokio::spawn(async move {
+                            let models = crate::models::ai_provider_models(value.clone()).await;
+                            let _ = tx.send(Msg::Models(value, models));
+                        });
+                    }
+                    PickKind::Model(provider) => {
+                        self.card = None;
+                        (self.args.provider, self.args.model, self.route) = (provider.clone(), value.clone(), None);
+                        self.commit_note(&format!("· Model: {provider}/{value}"), Tone::Dim);
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     fn stop(&mut self) {
@@ -759,8 +906,7 @@ impl App {
             }
             "/model" => {
                 if arg.is_empty() {
-                    let line = format!("· Model: {}. Use /model provider/model, or /model auto.", self.model_label());
-                    self.commit_note(&line, Tone::Dim);
+                    self.open_providers();
                 } else if arg == "auto" {
                     (self.args.provider, self.args.model, self.route) = ("auto".into(), String::new(), None);
                     self.commit_note("· Model: auto", Tone::Dim);
@@ -859,6 +1005,10 @@ impl App {
                 };
                 ChatControl::Diff { decision }
             }
+            Card::Pick { .. } => {
+                self.card = Some(card);
+                return;
+            }
             Card::Resume { items, sel } => {
                 if let Some(i) = pick.or(Some(*sel)).filter(|i| *i < items.len()) {
                     let id = items[i].0.clone();
@@ -890,6 +1040,11 @@ impl App {
                 }
             }
             Event::Key(k) if k.kind != KeyEventKind::Release => self.press(k),
+            Event::Mouse(m) => match m.kind {
+                MouseEventKind::ScrollUp => self.scroll += 3,
+                MouseEventKind::ScrollDown => self.scroll = self.scroll.saturating_sub(3),
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -902,14 +1057,26 @@ impl App {
 
     fn press(&mut self, k: KeyEvent) {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        // The conversation pages whatever has the keyboard, except a picker.
+        if !matches!(self.card, Some(Card::Pick { .. })) {
+            match k.code {
+                KeyCode::PageUp => return self.scroll += self.page.saturating_sub(2).max(1),
+                KeyCode::PageDown => return self.scroll = self.scroll.saturating_sub(self.page.saturating_sub(2).max(1)),
+                KeyCode::End if ctrl => return self.scroll = 0,
+                _ => {}
+            }
+        }
         // Cards with choices take the arrows, digits, ⏎ and esc.
         let choice_count = match &self.card {
             Some(Card::Permission { options, .. }) => options.len(),
             Some(Card::Diff { .. }) => 3,
             Some(Card::Question { options, .. }) => options.len(),
             Some(Card::Resume { items, .. }) => items.len(),
-            None => 0,
+            Some(Card::Pick { .. }) | None => 0,
         };
+        if matches!(self.card, Some(Card::Pick { .. })) {
+            return self.pick_key(k);
+        }
         if matches!(self.card, Some(Card::Resume { .. })) && (k.code == KeyCode::Esc || (ctrl && k.code == KeyCode::Char('c'))) {
             self.card = None;
             return;
@@ -924,7 +1091,7 @@ impl App {
         if choice_count > 0 && !ctrl {
             let sel = match self.card.as_mut() {
                 Some(Card::Permission { sel, .. } | Card::Diff { sel, .. } | Card::Question { sel, .. } | Card::Resume { sel, .. }) => sel,
-                None => return,
+                _ => return,
             };
             match k.code {
                 KeyCode::Up | KeyCode::Char('k') => *sel = sel.saturating_sub(1),
@@ -1070,10 +1237,43 @@ impl App {
         for s in seqs {
             let _ = self.screen.raw(&s);
         }
-        let _ = self.screen.live(&[]);
         self.screen.leave();
         let _ = std::fs::remove_dir_all(&self.scratch);
+        if !self.history.is_empty() {
+            println!("\x1b[2mKit · conversation kept · `klide -c` to continue it\x1b[0m");
+        }
     }
+}
+
+/// Items whose value or label holds every word of the filter.
+fn filtered<'a>(items: &'a [(String, String)], filter: &str) -> Vec<&'a (String, String)> {
+    let words: Vec<String> = filter.to_lowercase().split_whitespace().map(str::to_string).collect();
+    items
+        .iter()
+        .filter(|(v, l)| {
+            let hay = format!("{} {}", v.to_lowercase(), l.to_lowercase());
+            words.iter().all(|w| hay.contains(w.as_str()))
+        })
+        .collect()
+}
+
+/// The Providers Kit can run on here: Auto, every hosted API with a key, and
+/// the local servers. Subscription CLIs drive their own agent, not Kit.
+fn provider_choices(root: &Path) -> Vec<(String, String)> {
+    use crate::providers::ProviderGroup;
+    let mut out = vec![("auto".to_string(), "Auto  ·  Klide picks the model for each message".to_string())];
+    for p in crate::providers::PROVIDERS {
+        let ready = match p.group {
+            ProviderGroup::Local => "on this Mac",
+            ProviderGroup::Hosted if matches!(crate::providers::provider_key_in(p.id, Some(root)), Ok(Some(_))) => "key set",
+            _ => continue,
+        };
+        out.push((p.id.to_string(), format!("{}  ·  {ready}", p.label)));
+    }
+    for c in crate::custom_providers::list() {
+        out.push((c.id.clone(), format!("{}  ·  your endpoint", c.label)));
+    }
+    out
 }
 
 fn diff_options() -> Vec<String> {
