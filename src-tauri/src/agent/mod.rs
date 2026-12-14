@@ -10,6 +10,7 @@ mod daemon_client;
 pub(crate) mod placement;
 pub(crate) mod remote_machine;
 mod run_host;
+mod run_host_client;
 mod dispatch_cancel;
 mod side_questions;
 mod stream_log;

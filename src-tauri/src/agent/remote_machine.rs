@@ -31,34 +31,17 @@ fn query(binding: &Binding, request: &Request) -> Result<Response, String> {
 
 /// One Run host request through `conn`; a host's `Err` reply is an `Err`.
 fn query_on(conn: &dyn MachineConnection, binding: &Binding, request: &Request) -> Result<Response, String> {
-    match conn.request(&binding.ssh_host, binding.os, request)? {
-        Response::Err { message } => Err(message),
-        response => Ok(response),
-    }
+    run_host_client::request(|r| conn.request(&binding.ssh_host, binding.os, r), request)
 }
 
 pub(crate) fn control(binding: &Binding, id: &str, control: ChatControl) -> Result<bool, String> {
-    match query(
-        binding,
-        &Request::ChatControl {
-            run_id: id.into(),
-            control,
-        },
-    )? {
-        Response::ChatControlled { answered } => Ok(answered),
-        _ => Err("Unexpected remote control response".into()),
-    }
+    run_host_client::control(|r| query(binding, r), id, control)
 }
 
 type Cache = Mutex<HashMap<String, Vec<AgentEvent>>>;
 static CACHE: OnceLock<Cache> = OnceLock::new();
 fn cache() -> &'static Cache {
     CACHE.get_or_init(Default::default)
-}
-static WATCHED: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
-static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-fn watched() -> &'static Mutex<HashMap<String, u64>> {
-    WATCHED.get_or_init(Default::default)
 }
 
 fn fetch(binding: &Binding, id: &str, from: u64) -> Result<Vec<AgentEvent>, String> {
@@ -252,27 +235,44 @@ pub(super) async fn state(
     .await
 }
 
-fn terminal(event: &AgentEvent) -> bool {
-    matches!(
-        event,
-        AgentEvent::RunResult { .. } | AgentEvent::RunError { .. }
-    )
+/// A Remote machine as a `run_host_client::Host`: the same wire over SSH,
+/// its transcript read back page by page into the replay cache.
+struct Machine {
+    app: tauri::AppHandle,
+    id: String,
+    binding: Binding,
 }
 
-fn replay_snapshot(
-    events: Vec<AgentEvent>,
-    next: &mut u64,
-    deliver: &impl Fn(AgentEvent, u64),
-) -> bool {
-    for (seq, event) in events.into_iter().enumerate().skip(*next as usize) {
-        let done = terminal(&event);
-        deliver(event, seq as u64);
-        *next = seq as u64 + 1;
-        if done {
-            return true;
+impl run_host_client::Host for Machine {
+    fn subscribe(&self) -> Result<run_host_client::Reader, String> {
+        crate::pty_client::subscribe_on(&transport(&self.binding))
+    }
+    fn snapshot(&self, id: &str) -> Result<Vec<AgentEvent>, String> {
+        refresh(&self.binding, id)
+    }
+    fn owns(&self, id: &str) -> Result<bool, String> {
+        Ok(!matches!(
+            query(&self.binding, &Request::ChatStatus { run_id: id.into() })?,
+            Response::ChatStatus { status: None, .. }
+        ))
+    }
+    fn reconnect(&self) -> run_host_client::Reconnect {
+        run_host_client::Reconnect::Forever(std::time::Duration::from_secs(3))
+    }
+    fn connection(&self, connected: bool, error: Option<String>) {
+        let _ = self.app.emit(
+            &format!("remote-run-connection:{}", self.id),
+            serde_json::json!({ "connected": connected, "error": error }),
+        );
+    }
+    fn observed(&self, seq: u64, event: &AgentEvent) {
+        if let Ok(mut cache) = cache().lock() {
+            let stored = cache.entry(self.id.clone()).or_default();
+            if stored.len() == seq as usize {
+                stored.push(event.clone());
+            }
         }
     }
-    false
 }
 
 fn ensure_watch(
@@ -280,112 +280,12 @@ fn ensure_watch(
     id: String,
     binding: Binding,
     channel: Option<Channel<AgentEvent>>,
-    reader: Option<Box<dyn BufRead + Send>>,
+    reader: Option<run_host_client::Reader>,
     from: u64,
 ) -> Result<(), String> {
-    let mut guard = watched().lock().map_err(|_| "Remote watcher unavailable")?;
-    if reader.is_none() && guard.contains_key(&id) {
-        return Ok(());
-    }
-    let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    guard.insert(id.clone(), generation);
-    std::thread::spawn(move || {
-        let deliver = |event: AgentEvent, seq: u64| {
-            attention::emit(&app, &id, seq, &event);
-            let _ = app.emit(
-                &format!("agent-run:{id}"),
-                RunEventEnvelope {
-                    seq,
-                    event: event.clone(),
-                },
-            );
-            if let Some(channel) = &channel {
-                let _ = channel.send(event);
-            }
-        };
-        let connection = |connected: bool, error: Option<String>| {
-            let _ = app.emit(
-                &format!("remote-run-connection:{id}"),
-                serde_json::json!({ "connected": connected, "error": error }),
-            );
-        };
-        let mut ready = reader;
-        let mut next = from;
-        'reconnect: loop {
-            let attempt = (|| -> Result<(), String> {
-                let mut reader = match ready.take() {
-                    Some(reader) => reader,
-                    None => crate::pty_client::subscribe_on(&transport(&binding))?,
-                };
-                // Subscribe before snapshot: events arriving during replay
-                // remain buffered; sequence numbers remove the overlap.
-                let events = refresh(&binding, &id)?;
-                connection(true, None);
-                if replay_snapshot(events, &mut next, &deliver) {
-                    return Ok(());
-                }
-                if matches!(
-                    query(&binding, &Request::ChatStatus { run_id: id.clone() })?,
-                    Response::ChatStatus { status: None, .. }
-                ) {
-                    // The task may have settled after the first snapshot.
-                    // Its final event was written before owner retirement,
-                    // so read that durable tail before declaring interruption.
-                    let final_events = refresh(&binding, &id)?;
-                    if replay_snapshot(final_events, &mut next, &deliver) {
-                        return Ok(());
-                    }
-                    // A reachable host with no owner and no durable result
-                    // after that second snapshot is an interrupted task.
-                    deliver(AgentEvent::RunError { run_id: id.clone(), error: AgentError {
-                        code: error_code::RUN_HOST_FAILED.into(),
-                        message: "The remote host no longer owns this task and did not record a final result. Inspect its worktree before retrying.".into(),
-                        detail: None, retryable: false,
-                    }, ts: now_ms() }, next);
-                    return Ok(());
-                }
-                loop {
-                    let Some(line) = crate::pty_wire::read_line_capped(&mut reader).map_err(|e| e.to_string())? else {
-                        return Err("SSH connection closed; reconnecting".into());
-                    };
-                    if let Ok(Event::Chat { run_id, seq, event }) = serde_json::from_str(&line) {
-                        if run_id != id || seq < next {
-                            continue;
-                        }
-                        if seq != next {
-                            return Err("Remote stream gap; replaying".into());
-                        }
-                        {
-                            let mut cache =
-                                cache().lock().map_err(|_| "Replay cache unavailable")?;
-                            let stored = cache.entry(id.clone()).or_default();
-                            if stored.len() == seq as usize {
-                                stored.push(event.clone());
-                            }
-                        }
-                        next = seq + 1;
-                        let done = terminal(&event);
-                        deliver(event, seq);
-                        if done {
-                            return Ok(());
-                        }
-                    }
-                }
-            })();
-            match attempt {
-                Ok(()) => break 'reconnect,
-                Err(error) => {
-                    connection(false, Some(error));
-                    std::thread::sleep(std::time::Duration::from_secs(3));
-                }
-            }
-        }
-        let mut guard = watched().lock().unwrap();
-        if guard.get(&id) == Some(&generation) {
-            guard.remove(&id);
-        }
-    });
-    Ok(())
+    let deliver = run_host_client::app_delivery(app.clone(), id.clone(), channel);
+    let host = Machine { app, id: id.clone(), binding };
+    run_host_client::watch(host, id, deliver, reader, from)
 }
 
 fn ensure_no_local_history(runs: &Path, id: &str) -> Result<(), String> {
