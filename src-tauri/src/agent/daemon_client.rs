@@ -4,19 +4,10 @@
 //! (`placement`), not this module's.
 use super::*;
 use crate::pty_wire::{ChatControl, Request, Response};
-use std::io::BufRead;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::OnceLock;
 
 fn data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
-
-static WATCHED: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
-fn watched() -> &'static Mutex<HashMap<String, u64>> {
-    WATCHED.get_or_init(Default::default)
-}
-static NEXT_WATCH: AtomicU64 = AtomicU64::new(1);
 
 fn query_status(dir: &Path, id: &str) -> Result<(Option<String>, u64), String> {
     match crate::pty_client::request(dir, &Request::ChatStatus { run_id: id.into() }) {
@@ -119,18 +110,7 @@ pub(super) async fn control(
     let base = data_dir(app)?;
     crate::blocking::run(move || {
         let (dir, _, _) = owner(&base, &id)?.ok_or_else(|| format!("No known run with id {id}"))?;
-        match crate::pty_client::request(
-            &dir,
-            &Request::ChatControl {
-                run_id: id,
-                control,
-            },
-        ) {
-            Ok(Response::ChatControlled { answered }) => Ok(answered),
-            Ok(Response::Err { message }) => Err(message),
-            Err(e) => Err(e),
-            _ => Err("Unexpected background host response".into()),
-        }
+        run_host_client::control(|r| crate::pty_client::request(&dir, r), &id, control)
     })
     .await
 }
@@ -159,7 +139,7 @@ pub(super) async fn start(
             Err(e) => return Err(format!("Could not confirm background run start: {e}. Reopen the conversation to check its state before retrying.")),
             _ => return Err("Background host does not support chat runs".into()),
         };
-        ensure_watch(app, id.clone(), dir, Some(channel), Some((reader, from)), from)?;
+        ensure_watch(app, id.clone(), dir, Some(channel), Some(reader), from)?;
         Ok(StartRunResponse { run_id: id })
     }).await.map_err(|error| format!("Background host: {error}"))
 }
@@ -202,165 +182,76 @@ fn dispatch_operation(
     });
 }
 
-/// One observer per active conversation, never one per saved conversation.
-/// Reconnect first, replay the durable gap, then consume live events; sequence
-/// numbers remove overlap. A finished answer is available even if the daemon
-/// has already idle-exited by the time the app reopens.
+/// The local daemon as a `run_host_client::Host`. Its transcript is the
+/// app's own runs dir: the daemon writes there, and a finished answer is
+/// readable even after it idle-exited.
+struct Daemon {
+    app: tauri::AppHandle,
+    id: String,
+    dir: PathBuf,
+    runs_dir: PathBuf,
+    operations: Arc<Mutex<std::collections::HashSet<String>>>,
+}
+
+impl run_host_client::Host for Daemon {
+    fn subscribe(&self) -> Result<run_host_client::Reader, String> {
+        crate::pty_client::subscribe(&self.dir)
+    }
+    fn snapshot(&self, id: &str) -> Result<Vec<AgentEvent>, String> {
+        // An unreadable transcript replays nothing; the stream still flows.
+        Ok(read_events(&self.runs_dir, id).unwrap_or_default())
+    }
+    fn reconnect(&self) -> run_host_client::Reconnect {
+        run_host_client::Reconnect::Once
+    }
+    /// Each attach collects the Mission operations the daemon still waits on.
+    fn connection(&self, connected: bool, _error: Option<String>) {
+        if !connected {
+            return;
+        }
+        if let Ok(Response::ChatOperations { operations }) =
+            crate::pty_client::request(&self.dir, &Request::ChatOperations { run_id: self.id.clone() })
+        {
+            for op in operations {
+                dispatch_operation(&self.app, &self.dir, op, &self.operations);
+            }
+        }
+    }
+    fn wire(&self, event: crate::pty_wire::Event) {
+        match event {
+            crate::pty_wire::Event::ChatOperation { operation } if operation.run_id == self.id => {
+                dispatch_operation(&self.app, &self.dir, operation, &self.operations);
+            }
+            crate::pty_wire::Event::CoordinationChanged { workspace_root, seq } => {
+                crate::coordination::announce_coordination_change(&self.app, &workspace_root, seq);
+            }
+            _ => {}
+        }
+    }
+    /// A durable terminal event is the Run's outcome; the app's failure
+    /// budget learns it here, as `settle_run` tells it about a local Run.
+    fn settled(&self, event: &AgentEvent) {
+        run_host::record_remote_outcome(&self.app, &self.runs_dir, &self.id, event);
+    }
+}
+
 fn ensure_watch(
     app: tauri::AppHandle,
     id: String,
     dir: PathBuf,
     channel: Option<Channel<AgentEvent>>,
-    ready: Option<(Box<dyn BufRead + Send>, u64)>,
+    started: Option<run_host_client::Reader>,
     from: u64,
 ) -> Result<(), String> {
-    let mut watchers = watched().lock().unwrap();
-    if ready.is_none() && watchers.contains_key(&id) {
-        return Ok(());
-    }
-    let (reader, from) = match ready {
-        Some(value) => value,
-        None => (crate::pty_client::subscribe(&dir)?, from),
+    let host = Daemon {
+        runs_dir: app_runs_dir(&app)?,
+        app: app.clone(),
+        id: id.clone(),
+        dir,
+        operations: Default::default(),
     };
-    let runs_dir = app_runs_dir(&app)?;
-    let generation = NEXT_WATCH.fetch_add(1, Ordering::Relaxed);
-    watchers.insert(id.clone(), generation);
-    std::thread::spawn(move || {
-        let mut next = from;
-        let mut reader = reader;
-        let operations = Arc::new(Mutex::new(std::collections::HashSet::new()));
-        let deliver = |event: AgentEvent, seq: u64| {
-            attention::emit(&app, &id, seq, &event);
-            let _ = app.emit(
-                &format!("agent-run:{id}"),
-                RunEventEnvelope {
-                    seq,
-                    event: event.clone(),
-                },
-            );
-            if let Some(channel) = &channel {
-                let _ = channel.send(event);
-            }
-        };
-        // A durable terminal event is the Run's outcome; the app's failure
-        // budget learns it here, as `settle_run` tells it about a local Run.
-        let settled = |event: &AgentEvent| {
-            run_host::record_remote_outcome(&app, &runs_dir, &id, event);
-        };
-        loop {
-            if let Ok(Response::ChatOperations {
-                operations: pending,
-            }) =
-                crate::pty_client::request(&dir, &Request::ChatOperations { run_id: id.clone() })
-            {
-                for op in pending {
-                    dispatch_operation(&app, &dir, op, &operations);
-                }
-            }
-            let mut terminal = false;
-            if let Ok(events) = read_events(&runs_dir, &id) {
-                for (seq, event) in events.into_iter().enumerate().skip(next as usize) {
-                    terminal = matches!(
-                        event,
-                        AgentEvent::RunResult { .. } | AgentEvent::RunError { .. }
-                    );
-                    if terminal {
-                        settled(&event);
-                    }
-                    deliver(event, seq as u64);
-                    next = seq as u64 + 1;
-                }
-            }
-            if terminal {
-                break;
-            }
-            loop {
-                let line = match crate::pty_wire::read_line_capped(&mut reader) {
-                    Ok(Some(line)) => line,
-                    Ok(None) | Err(_) => break,
-                };
-                let event = serde_json::from_str::<crate::pty_wire::Event>(&line);
-                if let Ok(crate::pty_wire::Event::ChatOperation { operation }) = &event {
-                    if operation.run_id == id {
-                        dispatch_operation(&app, &dir, operation.clone(), &operations);
-                    }
-                }
-                if let Ok(crate::pty_wire::Event::CoordinationChanged { workspace_root, seq }) = &event {
-                    crate::coordination::announce_coordination_change(&app, workspace_root, *seq);
-                }
-                if let Ok(crate::pty_wire::Event::Chat { run_id, seq, event }) = event {
-                    if run_id != id || seq < next {
-                        continue;
-                    }
-                    terminal = matches!(
-                        event,
-                        AgentEvent::RunResult { .. } | AgentEvent::RunError { .. }
-                    );
-                    if terminal {
-                        settled(&event);
-                    }
-                    deliver(event, seq);
-                    next = seq + 1;
-                    if terminal {
-                        break;
-                    }
-                }
-            }
-            if terminal {
-                break;
-            }
-            // A lost socket must not leave the panel busy forever. Reconnect
-            // without spawning/restarting anything, then fill the durable gap.
-            match crate::pty_client::subscribe(&dir) {
-                Ok(reconnected) => reader = reconnected,
-                Err(_) => {
-                    if let Ok(events) = read_events(&runs_dir, &id) {
-                        for (seq, event) in events.into_iter().enumerate().skip(next as usize) {
-                            terminal = matches!(
-                                event,
-                                AgentEvent::RunResult { .. } | AgentEvent::RunError { .. }
-                            );
-                            if terminal {
-                                settled(&event);
-                            }
-                            deliver(event, seq as u64);
-                            next = seq as u64 + 1;
-                        }
-                    }
-                    if !terminal {
-                        // Not the Run's outcome and never on disk — the daemon
-                        // may still be running it. Delivered one past the last
-                        // durable index, so it collides with nothing a
-                        // snapshot could hold; a reopen reads the transcript
-                        // and shows whatever the Run actually did.
-                        deliver(disconnected(&id), next);
-                    }
-                    break;
-                }
-            }
-        }
-        let mut watchers = watched().lock().unwrap();
-        if watchers.get(&id) == Some(&generation) {
-            watchers.remove(&id);
-        }
-    });
-    Ok(())
-}
-
-/// The synthetic terminal event for a lost socket: the panel must not stay
-/// busy forever, and the transcript must not gain a line the daemon did not
-/// write.
-fn disconnected(id: &str) -> AgentEvent {
-    AgentEvent::RunError {
-        run_id: id.to_string(),
-        error: AgentError {
-            code: error_code::RUN_HOST_DISCONNECTED.into(),
-            message: "Lost connection to the background run. Reopen this conversation to check its state.".into(),
-            detail: None,
-            retryable: false,
-        },
-        ts: now_ms(),
-    }
+    let deliver = run_host_client::app_delivery(app, id.clone(), channel);
+    run_host_client::watch(host, id, deliver, started, from)
 }
 
 #[cfg(test)]
