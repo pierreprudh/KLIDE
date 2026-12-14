@@ -21,44 +21,49 @@ export function prOutcome(pr: RecapPr): PrOutcome {
   return "reviewing";
 }
 
-/** The row's one line of state. */
+/** Display order puts work needing a decision ahead of settled changes. */
+export const outcomeLabels = {
+  fail: "Needs fixes",
+  pass: "Passed review",
+  "no-verdict": "No verdict",
+  reviewing: "Reviewing",
+  merged: "Merged",
+  closed: "Closed without merging",
+} satisfies Record<PrOutcome, string>;
+
 export function prStatusText(pr: RecapPr): string {
-  switch (prOutcome(pr)) {
-    case "merged": return "Merged";
-    case "closed": return "Closed without merging";
-    case "pass": return "Passed review";
-    case "fail": return pr.fix ? `Needs fixes — ${pr.fix}` : "Needs fixes";
-    case "no-verdict": return "No verdict — comment /review on the PR to retry";
-    case "reviewing": return "Reviewing…";
-  }
+  const outcome = prOutcome(pr);
+  const label = outcomeLabels[outcome];
+  if (outcome === "fail" && pr.fix) return `${label} — ${pr.fix}`;
+  if (outcome === "no-verdict") return `${label} — comment /review on the PR to retry`;
+  return outcome === "reviewing" ? `${label}…` : label;
 }
 
-/** The PRs the panel may merge: passed and still open. Rust rechecks. */
+/** Show only the actions the host can verify. It checks the commit again on click. */
 export function mergeablePrs(recap: Recap): RecapPr[] {
-  return recap.prs.filter(pr => prOutcome(pr) === "pass");
+  return recap.prs.filter(pr => pr.live?.mergeHead);
 }
 
-export type RecapCounts = { total: number; passed: number; needFixes: number; reviewing: number };
-
-export function recapCounts(recap: Recap): RecapCounts {
-  const counts: RecapCounts = { total: recap.prs.length, passed: 0, needFixes: 0, reviewing: 0 };
-  for (const pr of recap.prs) {
-    const outcome = prOutcome(pr);
-    // A merged PR passed: the morning count is about the night's work.
-    if (outcome === "pass" || outcome === "merged") counts.passed++;
-    else if (outcome === "fail") counts.needFixes++;
-    else if (outcome === "reviewing" || outcome === "no-verdict") counts.reviewing++;
-  }
+export function recapCounts(recap: Recap): Record<PrOutcome, number> {
+  const counts = { pass: 0, fail: 0, reviewing: 0, "no-verdict": 0, merged: 0, closed: 0 };
+  for (const pr of recap.prs) counts[prOutcome(pr)]++;
   return counts;
 }
 
-/** "5 PRs · 3 passed · 2 need fixes" — zero counts are left out. */
+export function fixesText(count: number): string {
+  return count === 1 ? "1 needs a fix" : `${count} need fixes`;
+}
+
 export function recapSummaryText(recap: Recap): string {
+  const n = recap.prs.length;
   const c = recapCounts(recap);
-  const parts = [`${c.total} ${c.total === 1 ? "PR" : "PRs"}`];
-  if (c.passed) parts.push(`${c.passed} passed`);
-  if (c.needFixes) parts.push(`${c.needFixes} ${c.needFixes === 1 ? "needs" : "need"} fixes`);
+  const parts = [`${n} ${n === 1 ? "PR" : "PRs"}`];
+  if (c.fail) parts.push(fixesText(c.fail));
+  if (c.pass) parts.push(`${c.pass} passed`);
   if (c.reviewing) parts.push(`${c.reviewing} reviewing`);
+  if (c["no-verdict"]) parts.push(`${c["no-verdict"]} no verdict`);
+  if (c.merged) parts.push(`${c.merged} merged`);
+  if (c.closed) parts.push(`${c.closed} closed`);
   return parts.join(" · ");
 }
 

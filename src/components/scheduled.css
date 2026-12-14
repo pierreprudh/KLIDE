@@ -188,6 +188,33 @@
   .scheduled-task-workspace input { max-width: none; }
 }
 @media (max-width: 400px) { .scheduled-task-next { display: none; } }
+@container (max-width: 700px) {
+  .scheduled-header:has(.mission-view-tabs) { padding: 8px 10px; gap: 4px; flex-wrap: wrap; }
+  .scheduled-header:has(.mission-view-tabs) .scheduled-mission-title, .scheduled-header .mission-view-note { display: none; }
+  .scheduled-header .mission-view-tabs button { padding: 0 8px; }
+}
+
+.scheduled-body[data-schedules] .scheduled-list-row-top strong,
+.scheduled-body[data-schedules] .scheduled-list-row-meta,
+.scheduled-body[data-schedules] .scheduled-detail-heading h2 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.scheduled-body[data-schedules] .scheduled-list-row-top { flex-wrap: wrap; gap: 3px 8px; }
+.scheduled-body[data-schedules] .scheduled-list-row-top strong { flex-basis: 110px; }
+@container (max-width: 650px) {
+  .scheduled-body[data-schedules] .scheduled-list-row-top strong { flex-basis: auto; }
+}
+@container (max-width: 540px) {
+  .scheduled-body[data-schedules] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(176px, 1.08fr) minmax(240px, 1fr) minmax(116px, .45fr);
+    overflow: auto;
+  }
+  .scheduled-body[data-schedules] .scheduled-list { grid-row: 1; }
+  .scheduled-body[data-schedules] .scheduled-local { padding-block: 4px; }
+}
+
 @container (max-width: 1000px) {
   .scheduled-body { grid-template-columns: 210px minmax(0, 1fr); grid-template-rows: minmax(250px, 1fr) minmax(160px, .65fr); }
   .scheduled-list { grid-row: 1 / -1; }
@@ -197,6 +224,7 @@
   .scheduled-detail-heading { flex-wrap: wrap; padding-left: 14px; }
   .scheduled-detail-scroll { padding: 14px; }
   .scheduled-list-row-top { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .scheduled-body[data-schedules] .scheduled-list-row-top { flex-direction: row; }
   .scheduled-list-row-top strong { max-width: 100%; }
   .scheduled-local { padding: 10px; line-height: 1.5; }
 }

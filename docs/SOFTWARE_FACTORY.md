@@ -116,9 +116,9 @@ email in the morning says what is ready. Built 2026-12-03.
    refreshes one.
 5. **The email** — one per recap, Klide-styled (`.github/recap/email.html`,
    rendered from the machine block by `email.jq`: headline "N pull requests,
-   M ready to merge", each PR with "Passed review" / "Needs a fix" and the
+   M open with passing reviews", each PR with "Passed review" / "Needs a fix" and the
    fix, or "Merged" / "Closed"; "Open in Klide" is
-   `klide://night-shift?recap=<n>`, which opens Mission Control › Night shift
+   `klide://night-shift?recap=<n>&repo=<owner>/<name>`, which opens Mission Control › Night shift
    on that recap). The Recap workflow sends it through Resend the first time
    every PR has a final verdict (or is merged or closed), and before a recap
    closes itself — never on a later refresh. The label `klide-recap-emailed`

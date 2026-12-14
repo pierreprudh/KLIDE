@@ -1,7 +1,7 @@
 import { RunActivityTabs, type RunActivityView } from "./missionControl/RunActivityTabs";
 import { runOutcomeLabel, useRunOutcome, type RunOutcome } from "../ipc/runOutcomes";
 import { RunTimeline } from "./missionControl/RunTimeline";
-import { MissionViewTabs } from "./missionControl/MissionViewTabs";
+import { MissionViewTabs, type MissionNavigation } from "./missionControl/MissionViewTabs";
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listProviderModels } from "../ipc/aiProviders";
@@ -3581,7 +3581,7 @@ function ProjectSwitcher({
   const label = value === "all" ? "All projects" : value;
   const pick = (v: ProjectFilter) => { onChange(v); setOpen(false); };
   return (
-    <div ref={ref} style={{ position: "relative", minWidth: 0 }}>
+    <div ref={ref} className="mc-project" style={{ position: "relative", minWidth: 0 }}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -4035,21 +4035,11 @@ export function MissionControl({
   summarizingFromRunId,
   onSelectedRunChange,
   initialSelectedRunId,
-  onShowScheduled,
-  scheduledNote,
-  onShowNightShift,
-  nightShiftNote,
+  navigation,
 }: {
   workspaceRoot: string | null;
   theme: ThemeId;
-  /** Switch to the Scheduled view. Absent where Mission Control is drawn
-   *  without one, and then the Runs / Scheduled tabs are not shown. */
-  onShowScheduled?: () => void;
-  /** Something wrong with a schedule, in words — rides on the Scheduled tab. */
-  scheduledNote?: string;
-  /** Switch to the Night shift view (klide-bot's recaps). */
-  onShowNightShift?: () => void;
-  nightShiftNote?: string;
+  navigation?: MissionNavigation;
   onResumeKlideRun?: (runId: string) => void;
   /** The Run the detail pane is showing, as it changes — null when none, and
    *  again when this surface unmounts. The host lights the matching row in
@@ -4618,14 +4608,12 @@ export function MissionControl({
           like the commit field, the icon actions on the right. No hairline:
           the cards below carry the structure. No back chevron — Esc returns
           to the editor and the rail stays reachable. */}
-      <header style={{ minHeight: 56, padding: "0 20px", display: "flex", alignItems: "center", gap: 16, flexShrink: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flexShrink: 0 }}>
+      <header className="mc-header">
+        <div className="mc-views">
           <h1 style={{ fontSize: 14, fontWeight: 600, color: "var(--fg-strong)", margin: 0, flexShrink: 0 }}>
             Mission Control
           </h1>
-          {onShowScheduled ? (
-            <MissionViewTabs value="runs" scheduledNote={scheduledNote} nightShiftNote={nightShiftNote} onChange={(view) => { if (view === "scheduled") onShowScheduled(); else if (view === "night-shift") onShowNightShift?.(); }} />
-          ) : null}
+          {navigation && <MissionViewTabs value="runs" {...navigation} />}
           {projectOptions.length > 0 && (
             <ProjectSwitcher value={projectFilter} options={projectOptions} onChange={setProjectFilter} />
           )}
@@ -4635,7 +4623,7 @@ export function MissionControl({
             <span style={{ fontSize: 11, color: "var(--fg-dim)", whiteSpace: "nowrap" }}>refreshing…</span>
           )}
         </div>
-        <div style={{ position: "relative", flex: 1, minWidth: 0 }}>
+        <div className="mc-search">
           <span aria-hidden style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", display: "grid", placeItems: "center", color: "var(--fg-subtle)", pointerEvents: "none" }}>
             <SearchIcon />
           </span>
@@ -4679,11 +4667,10 @@ export function MissionControl({
 
       {/* Body — the board and the detail as two cards on the page, the same
           recipe and gutter as Git Review's panes (tokens.css). */}
-      <div style={{ flex: 1, display: "flex", minHeight: 0, overflow: "hidden", padding: "0 10px 10px" }}>
+      <div className="mc-panes">
       <div
         className="mission-control-board"
         style={{
-          width: artifactOpen ? 320 : 340,
           flexShrink: 0,
           display: "flex",
           flexDirection: "column",
@@ -5143,7 +5130,7 @@ export function MissionControl({
       </div>
 
       {/* Right: detail */}
-      <div className="mission-control-detail" style={{ flex: 1, minWidth: 0, marginLeft: 8 }}>
+      <div className="mission-control-detail">
         {selectedTask ? (
           <TaskDetail task={selectedTask} theme={theme} />
         ) : selectedRun ? (

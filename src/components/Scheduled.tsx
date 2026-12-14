@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { MissionViewTabs } from "./missionControl/MissionViewTabs";
+import { MissionViewTabs, type MissionNavigation } from "./missionControl/MissionViewTabs";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { createListenerScope, listen } from "../tauriEvents";
@@ -28,14 +28,7 @@ import "./scheduled.css";
 type Props = {
   workspaceRoot: string | null; defaultProvider: ProviderId; defaultModel: string;
   harnessSettings: HarnessSettings; initialSelectedId?: string | null; selectionVersion?: number;
-  /** Back to Mission Control's runs. When given, the header is Mission
-   *  Control's — its title and its Runs / Scheduled tabs — since Scheduled is
-   *  one of its two views. */
-  onShowRuns?: () => void;
-  /** Something wrong with a schedule, in words ("1 failed"). */
-  scheduledNote?: string;
-  onShowNightShift?: () => void;
-  nightShiftNote?: string;
+  navigation?: MissionNavigation;
   onOpenRun: (id: string) => void;
 };
 
@@ -175,9 +168,9 @@ export function Scheduled(props: Props) {
 
   return <section className="scheduled-page shell-enter" aria-label="Scheduled">
     <header className="scheduled-header">
-      {props.onShowRuns ? <>
+      {props.navigation ? <>
         <h1 className="scheduled-mission-title">Mission Control</h1>
-        <MissionViewTabs value="scheduled" scheduledNote={props.scheduledNote} nightShiftNote={props.nightShiftNote} onChange={(view) => { if (view === "runs") props.onShowRuns?.(); else if (view === "night-shift") props.onShowNightShift?.(); }} />
+        <MissionViewTabs value="scheduled" {...props.navigation} />
         <span style={{ flex: 1 }} />
       </> : <h1>Scheduled</h1>}
       <button type="button" className="scheduled-new" onClick={e => { editorOpener.current = e.currentTarget; setCreating(true); setEditing(false); setMenu(null); setError(null); }}>
@@ -185,7 +178,7 @@ export function Scheduled(props: Props) {
       </button>
     </header>
     {error ? <p className="scheduled-error" role="alert">{error}</p> : null}
-    <div className="scheduled-body" data-bot={botSelected || undefined}>
+    <div className="scheduled-body" data-schedules data-bot={botSelected || undefined}>
       <nav className="scheduled-pane scheduled-list" aria-label="Schedules">
         <div className="scheduled-pane-heading"><h2>Schedules</h2>{rows.length > 0 && <span>{rows.length}</span>}</div>
         <div className="scheduled-list-scroll klide-scroll-slim">

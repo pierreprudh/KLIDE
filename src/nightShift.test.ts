@@ -7,7 +7,7 @@ import {
 import { memoryStorage } from "./testStorage";
 
 function live(over: Partial<RecapLivePr> = {}): RecapLivePr {
-  return { state: "open", review: "pass", reviewDescription: "", headOid: "abc", isDraft: false, author: "klide-bot", ...over };
+  return { state: "open", review: "pass", mergeHead: "abc", ...over };
 }
 
 function pr(number: number, over: Partial<RecapPr> = {}): RecapPr {
@@ -35,21 +35,22 @@ describe("row wording", () => {
     expect(prStatusText(pr(1, { live: live({ review: "error" }) }))).toMatch(/^No verdict/);
   });
 
-  it("offers merge only for passed open PRs", () => {
-    const r = recap(9, 0, [pr(1, { verdict: "pass" }), pr(2, { verdict: "fail" }), pr(3, { verdict: "pass", live: live({ state: "merged" }) })]);
+  it("offers merge only on a verified live commit", () => {
+    const r = recap(9, 0, [pr(1, { live: live() }), pr(2, { verdict: "pass" }), pr(3, { live: live({ mergeHead: null }) })]);
     expect(mergeablePrs(r).map(p => p.number)).toEqual([1]);
   });
 });
 
 describe("morning toast", () => {
-  it("counts the night", () => {
+  it("accounts for every row once, without guessing how a merged PR was reviewed", () => {
     const r = recap(9, 0, [
-      pr(1, { verdict: "pass" }), pr(2, { verdict: "pass" }), pr(3, { state: "merged" }),
-      pr(4, { verdict: "fail" }), pr(5, { verdict: "fail" }),
+      pr(1, { verdict: "pass" }), pr(2, { state: "closed" }), pr(3, { state: "merged", verdict: "fail" }),
+      pr(4, { verdict: "fail" }), pr(5), pr(6, { live: live({ review: "error", mergeHead: null }) }),
     ]);
-    expect(recapCounts(r)).toEqual({ total: 5, passed: 3, needFixes: 2, reviewing: 0 });
-    expect(recapToastText(r)).toBe("Night shift: 5 PRs · 3 passed · 2 need fixes");
-    expect(recapToastText(recap(9, 0, [pr(1, { verdict: "fail" })]))).toBe("Night shift: 1 PR · 1 needs fixes");
+    const counts = recapCounts(r);
+    expect(Object.values(counts).reduce((a, b) => a + b)).toBe(r.prs.length);
+    expect(recapToastText(r)).toBe("Night shift: 6 PRs · 1 needs a fix · 1 passed · 1 reviewing · 1 no verdict · 1 merged · 1 closed");
+    expect(recapToastText(recap(9, 0, [pr(1, { verdict: "fail" })]))).toBe("Night shift: 1 PR · 1 needs a fix");
   });
 });
 
