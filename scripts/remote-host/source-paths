@@ -5,3 +5,5 @@
 src-tauri
 scripts/remote-host
 schemas
+preview/design-feedback/catalog.json
+src/agent/nativePermissionModes.json

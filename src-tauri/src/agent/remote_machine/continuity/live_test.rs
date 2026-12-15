@@ -8,6 +8,7 @@ use std::time::Duration;
 
 #[derive(Clone)]
 struct Remote {
+    provider: String,
     host: String,
     binary: String,
     data: String,
@@ -44,7 +45,7 @@ impl Remote {
     ) -> Result<Response, String> {
         let request: StartRunRequest = serde_json::from_value(serde_json::json!({
             "runId": id, "workspaceRoot": "/local/continuity-test", "mode": "chat",
-            "provider": "codex", "model": "default", "initialText": text,
+            "provider": self.provider, "model": "default", "initialText": text,
             "context": null, "systemPrompt": null, "runTimeoutSecs": 120,
         }))
         .unwrap();
@@ -115,15 +116,28 @@ impl run_host_client::Host for Remote {
 }
 
 #[test]
-#[ignore = "Requires a disposable SSH host directory and uses a signed-in Codex subscription"]
+#[ignore = "Requires a disposable SSH host directory and uses a signed-in CLI subscription"]
 fn live_continuity() {
     let get = |key| std::env::var(key).expect("missing live test configuration");
     let base = PathBuf::from(get("KLIDE_TEST_CLIENT"));
     let root = base.join("project");
     std::fs::create_dir_all(&root).unwrap();
     let scratch = get("KLIDE_TEST_VPS_DIR");
-    assert!(scratch.starts_with('/') && scratch.contains("/klide-p02.") && !scratch.contains(".."));
+    let provider = get("KLIDE_TEST_PROVIDER");
+    assert!(matches!(
+        provider.as_str(),
+        "codex" | "claude-code" | "vibe" | "opencode"
+    ));
+    let dir = Path::new(&scratch);
+    assert!(dir.is_absolute() && !scratch.contains(".."));
+    assert!(dir
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .starts_with("klide-p03."));
     let remote = Remote {
+        provider: provider.clone(),
         host: get("KLIDE_TEST_SSH"),
         binary: format!("{scratch}/klide"),
         data: format!("{scratch}/host"),
@@ -132,7 +146,7 @@ fn live_continuity() {
     let conn = remote.endpoint();
     let machine = serde_json::from_value(serde_json::json!({
         "id": "test-vps", "sshHost": remote.host,
-        "checkouts": { root.to_str().unwrap(): format!("{scratch}/sandbox") },
+        "checkouts": { root.to_str().unwrap(): format!("{scratch}/{provider}") },
     }))
     .unwrap();
     let (binding, repo) = destination(&conn, Some(machine), root.to_str().unwrap()).unwrap();
@@ -141,11 +155,11 @@ fn live_continuity() {
         .unwrap()
         .unwrap();
     if phase == "start" {
-        assert!(rows.is_empty(), "the test host must be empty");
+        assert!(rows.is_empty(), "the test project must be empty");
         let id = transcripts::run_id();
         placement::place(&base, &id, &binding).unwrap();
         let reply = remote.start(&id, &binding,
-            "This is a live Klide session continuity test. Remember the phrase amber-sparrow-742. Run only the command sleep 25 once to allow a second client to connect, then reply exactly FIRST-READY. Do not edit files or call other tools.", None).unwrap();
+            "This is a live Klide session continuity test. Remember the phrase amber-sparrow-742. Reply exactly FIRST-READY. Do not edit files or use tools.", None).unwrap();
         assert!(
             matches!(reply, Response::ChatStarted { from_seq: 0 }),
             "{reply:?}"
@@ -236,6 +250,7 @@ fn live_continuity() {
         })
         .unwrap();
     assert_eq!(answer, "amber-sparrow-742");
+    assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::RunStarted { provider: actual, .. } if actual == &provider)).count(), 2);
     assert!(!transcript_path(&runs, id).exists());
     println!(
         "{phase}: verified two distinct turns, {} events, phrase recalled, no local writer",
