@@ -215,8 +215,10 @@ async fn run(args: Args) -> i32 {
     let keys = tx.clone();
     std::thread::spawn(move || {
         while let Ok(ev) = crossterm::event::read() {
-            if keys.send(Msg::Key(ev)).is_err() {
-                break;
+            for ev in alt_from_esc(ev) {
+                if keys.send(Msg::Key(ev)).is_err() {
+                    return;
+                }
             }
         }
     });
@@ -1405,6 +1407,25 @@ fn ago(ms: i64) -> String {
         60..=3599 => format!("{}m ago", s / 60),
         3600..=86_399 => format!("{}h ago", s / 3600),
         _ => format!("{}d ago", s / 86_400),
+    }
+}
+
+/// macOS terminals send ⌥←/⌥→/⌥⌫ as esc followed by `b`, `f` or DEL, and
+/// with the kitty keyboard protocol on, crossterm can read that as two keys:
+/// Esc, then a plain letter. A key right behind an Esc is read as ⌥ + key.
+fn alt_from_esc(ev: Event) -> Vec<Event> {
+    use crossterm::event::{poll, read};
+    let is_esc = matches!(&ev, Event::Key(k) if k.code == KeyCode::Esc && k.modifiers.is_empty() && k.kind == KeyEventKind::Press);
+    if !is_esc || !poll(std::time::Duration::from_millis(15)).unwrap_or(false) {
+        return vec![ev];
+    }
+    match read() {
+        Ok(Event::Key(mut k)) if k.modifiers.is_empty() && matches!(k.code, KeyCode::Char('b' | 'f' | 'd') | KeyCode::Backspace) => {
+            k.modifiers = KeyModifiers::ALT;
+            vec![Event::Key(k)]
+        }
+        Ok(next) => vec![ev, next],
+        Err(_) => vec![ev],
     }
 }
 
