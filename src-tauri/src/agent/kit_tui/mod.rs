@@ -114,14 +114,54 @@ struct App {
     view_from: usize,
     /// The header changed: render the whole view again at the next draw.
     view_stale: bool,
+    /// Where each transcript entry starts in `view`, so one can be
+    /// rendered again (a tool's result arrived, a read joined its group).
+    view_marks: Vec<usize>,
+    /// Rows taken off the end of `view` since the last draw.
+    view_cut: usize,
+    /// ctrl-o: tool output shown under each tool row.
+    detail: bool,
+    /// Tool results by call id: (ok, content).
+    results: std::collections::HashMap<String, (bool, String)>,
+    /// Which entry shows each tool call.
+    tool_entries: std::collections::HashMap<String, usize>,
+    /// Reads in a row, folded: (call id, what was read) per group.
+    groups: Vec<Vec<(String, String)>>,
+    /// The group still open (its index, its entry).
+    open_group: Option<(usize, usize)>,
+    /// A Markdown table being streamed, kept until it ends.
+    table: Vec<String>,
+    /// This turn: tokens written so far, and characters since the last message.
+    turn_tokens: u64,
+    turn_chars: usize,
+    thinking: bool,
     /// Rows scrolled up from the end; 0 follows new output.
     scroll: usize,
     /// Rows the conversation got in the last frame (a page).
     page: usize,
 }
 
-/// One committed piece of the conversation: its rows for a given width.
-type Entry = Box<dyn Fn(usize) -> Vec<Line>>;
+/// What an entry renders from: the width, and what can change after it
+/// was committed.
+struct Ctx<'a> {
+    w: usize,
+    detail: bool,
+    results: &'a std::collections::HashMap<String, (bool, String)>,
+    groups: &'a [Vec<(String, String)>],
+}
+
+impl Ctx<'_> {
+    /// A tool's result under its row (nothing while it runs).
+    fn output(&self, id: &str) -> Vec<Line> {
+        match self.results.get(id) {
+            Some((ok, content)) => render::tool_output(content, *ok, self.detail, self.w, 40),
+            None => vec![],
+        }
+    }
+}
+
+/// One committed piece of the conversation: its rows, rendered on demand.
+type Entry = Box<dyn Fn(&Ctx) -> Vec<Line>>;
 
 /// Make `path` in `lines` a link to the file.
 fn link_path(lines: &mut [Line], path: &str, url: &str) {
@@ -264,6 +304,17 @@ async fn run(args: Args) -> i32 {
         view_width: 0,
         view_from: 0,
         view_stale: false,
+        view_marks: vec![],
+        view_cut: 0,
+        detail: false,
+        results: Default::default(),
+        tool_entries: Default::default(),
+        groups: vec![],
+        open_group: None,
+        table: vec![],
+        turn_tokens: 0,
+        turn_chars: 0,
+        thinking: false,
         scroll: 0,
         page: 20,
     };
@@ -365,32 +416,56 @@ impl App {
         let title = self.osc.title(&format!("Kit · {name}"));
         let _ = self.screen.raw(&title);
         (self.header, self.transcript, self.view, self.view_from, self.scroll) = (self.header(), vec![], vec![], 0, 0);
+        (self.view_marks, self.view_cut, self.open_group) = (vec![], 0, None);
+        (self.groups, self.table) = (vec![], vec![]);
+        self.results.clear();
+        self.tool_entries.clear();
         self.block = Block::None;
         self.draw();
     }
 
     /// Add to the conversation: `rows` renders the piece at a width.
     fn commit(&mut self, kind: Block, rows: impl Fn(usize) -> Vec<Line> + 'static) {
+        self.commit_ctx(kind, move |c| rows(c.w));
+    }
+
+    /// Add a piece that renders from more than the width; returns its index.
+    fn commit_ctx(&mut self, kind: Block, rows: impl Fn(&Ctx) -> Vec<Line> + 'static) -> usize {
         if self.block != kind && self.block != Block::None {
             self.transcript.push(Box::new(|_| vec![Line::blank()]));
         }
         self.block = kind;
         self.transcript.push(Box::new(rows));
+        self.transcript.len() - 1
+    }
+
+    /// Render entry `i` and everything after it again at the next draw.
+    fn rerender_from(&mut self, i: usize) {
+        if i < self.view_from && i < self.view_marks.len() && !self.view_stale && !self.view.is_empty() {
+            let row = self.view_marks[i];
+            self.view_cut += self.view.len() - row;
+            self.view.truncate(row);
+            self.view_marks.truncate(i);
+            self.view_from = i;
+        }
     }
 
     /// The conversation rendered for this width: new pieces are appended,
     /// and a resized window (or a new header) renders it all again.
     fn sync_view(&mut self, w: usize) {
-        let (old_len, old_scroll) = (self.view.len(), self.scroll);
+        let (old_len, old_scroll) = (self.view.len() + self.view_cut, self.scroll);
         let redo = w != self.view_width || self.view_stale || self.view.is_empty();
         if redo {
             self.view_stale = false;
             self.view = self.header.iter().flat_map(|l| render::wrap(l, w, 0)).collect();
             (self.view_from, self.view_width) = (0, w);
+            self.view_marks.clear();
         }
         let before = self.view.len();
+        let ctx = Ctx { w, detail: self.detail, results: &self.results, groups: &self.groups };
         for entry in &self.transcript[self.view_from..] {
-            for line in entry(w) {
+            self.view_marks.push(self.view.len());
+            for line in entry(&ctx) {
                 self.view.extend(render::wrap(&line, w, 0));
             }
         }
@@ -400,10 +475,12 @@ impl App {
                 // About the same place in the conversation at the new width.
                 old_scroll * self.view.len() / old_len.max(1)
             } else {
-                // Reading back: stay on the same rows as new output arrives.
-                self.scroll + (self.view.len() - before)
+                // Reading back: stay on the same rows as output arrives or
+                // an entry above grows.
+                (self.scroll + (self.view.len() - before)).saturating_sub(self.view_cut)
             };
         }
+        self.view_cut = 0;
     }
 
     fn commit_note(&mut self, text: &str, tone: Tone) {
@@ -435,6 +512,9 @@ impl App {
     fn draw(&mut self) {
         let w = width();
         let mut live = vec![];
+        if !self.table.is_empty() {
+            live.extend(render::table(&self.table, w));
+        }
         if !self.stream.is_empty() {
             let mut fence = self.in_fence;
             live.extend(render::answer_line(&self.stream, &mut fence, w));
@@ -446,10 +526,12 @@ impl App {
                 }
                 let label = match &self.progress {
                     Some(p) => p.clone(),
+                    None if self.thinking => "Kit is thinking…".into(),
                     None if self.stream.is_empty() => "Kit is working…".into(),
                     None => "Kit is writing…".into(),
                 };
-                live.push(render::spinner(self.frame, &label, since.elapsed().as_secs()));
+                let tokens = self.turn_tokens + (self.turn_chars / 4) as u64;
+                live.push(render::spinner(self.frame, &label, since.elapsed().as_secs(), tokens));
             }
         }
         for q in &self.queued {
@@ -483,13 +565,18 @@ impl App {
             }
             live.push(Line::new(vec![render::span(" ↑↓ choose   ⇥ or ⏎ attach   esc close", Tone::Dim)]));
         } else if menu.is_empty() {
-            let left = if self.running.is_some() { "esc stop   ⇧⇥ mode" } else { "/ commands   ⇧⇥ mode   ctrl-c quit" };
+            let left = match (self.running.is_some(), self.detail) {
+                (true, false) => "esc stop   ctrl-o details",
+                (true, true) => "esc stop   ctrl-o hide details",
+                (false, false) => "/ commands   ⇧⇥ mode   ctrl-o details",
+                (false, true) => "/ commands   ⇧⇥ mode   ctrl-o hide details",
+            };
             let right = format!("{}   ", self.mode.name());
             let mut after = self.model_label();
             if let Some((used, window)) = self.ctx {
                 after.push_str(&match window {
-                    Some(win) => format!("   {} / {}", kilo(used), kilo(win)),
-                    None => format!("   {}", kilo(used)),
+                    Some(win) => format!("   {} / {}", render::count(used), render::count(win)),
+                    None => format!("   {}", render::count(used)),
                 });
             }
             if self.cost > 0.0 {
@@ -578,11 +665,27 @@ impl App {
             let rest = std::mem::take(&mut self.stream);
             self.commit_answer(rest);
         }
+        if all {
+            self.flush_table();
+        }
+    }
+
+    /// A finished table, committed whole so its columns line up.
+    fn flush_table(&mut self) {
+        if !self.table.is_empty() {
+            let rows = std::mem::take(&mut self.table);
+            self.commit(Block::Text, move |w| render::table(&rows, w));
+        }
     }
 
     /// One finished line of Kit's answer; whether it sits in a code fence
     /// is settled now, its wrapping at each draw.
     fn commit_answer(&mut self, line: String) {
+        if !self.in_fence && render::is_table_row(&line) {
+            self.table.push(line);
+            return;
+        }
+        self.flush_table();
         let fence = self.in_fence;
         if render::is_fence(&line) {
             self.in_fence = !self.in_fence;
@@ -605,8 +708,14 @@ impl App {
                     self.route = Some(label);
                 }
             }
-            AgentEvent::AssistantDelta { text, .. } => {
+            AgentEvent::AssistantDelta { text, thinking, .. } => {
+                if let Some(t) = thinking.filter(|t| !t.is_empty()) {
+                    self.turn_chars += t.len();
+                    self.thinking = text.is_empty();
+                }
                 if !text.is_empty() {
+                    self.thinking = false;
+                    self.turn_chars += text.len();
                     if !self.streamed {
                         self.last_answer.clear();
                     }
@@ -636,6 +745,9 @@ impl App {
                 self.flush_stream(true);
                 self.in_fence = false;
                 self.streamed = false;
+                let written = usage.as_ref().and_then(|u| u.completion_tokens);
+                self.turn_tokens += written.unwrap_or((self.turn_chars / 4) as u64);
+                (self.turn_chars, self.thinking) = (0, false);
                 if let Some(u) = usage {
                     if let Some(c) = u.cost_usd {
                         self.cost += c;
@@ -656,13 +768,19 @@ impl App {
                     return;
                 }
                 let link = input.get("path").and_then(|p| p.as_str()).map(|p| (p.to_string(), osc::file_url(&self.root, p)));
-                self.commit(Block::Tools, move |w| {
-                    let mut lines = render::tool_row(&summary, &name, w);
+                if name == "read_file" {
+                    return self.add_read(tool_call_id, render::tool_rest(&summary, &name).to_string(), link);
+                }
+                let id = tool_call_id.clone();
+                let entry = self.commit_ctx(Block::Tools, move |c| {
+                    let mut lines = render::tool_row(&summary, &name, c.w);
                     if let Some((path, url)) = &link {
                         link_path(&mut lines, path, url);
                     }
+                    lines.extend(c.output(&id));
                     lines
                 });
+                self.tool_entries.insert(tool_call_id, entry);
             }
             AgentEvent::ToolProgress { message, .. } => {
                 let first = message.lines().last().unwrap_or("").trim().to_string();
@@ -672,10 +790,16 @@ impl App {
             }
             AgentEvent::ToolCallFinished { tool_call_id, result, .. } => {
                 self.progress = None;
-                if !result.ok && !self.hidden.remove(&tool_call_id) {
-                    let content = result.content.clone();
-                    self.commit(Block::Tools, move |w| render::tool_failed(&content, w));
+                if self.hidden.remove(&tool_call_id) {
+                    return;
                 }
+                // Its row shows it: a failure always, the output with ctrl-o.
+                if let Some(&entry) = self.tool_entries.get(&tool_call_id) {
+                    if self.detail || !result.ok {
+                        self.rerender_from(entry);
+                    }
+                }
+                self.results.insert(tool_call_id, (result.ok, result.content));
             }
             AgentEvent::DiffProposed { proposal, auto_applied, .. } => {
                 self.flush_stream(true);
@@ -710,6 +834,14 @@ impl App {
                 self.flush_stream(true);
                 let options = choices.map(|c| c.options).unwrap_or_default();
                 self.raise(Card::Question { id: request_id, question, options, sel: 0 }, "an answer");
+            }
+            // The Harness asks an advisor model when Kit loops, and waits for
+            // the answer; the app gives one, the terminal has none to give.
+            // Without a reply the turn would wait forever.
+            AgentEvent::AdvisorRequested { .. } if !self.replaying => {
+                let answer = format!("{}No advisor is configured for Kit in the terminal; use the local recovery nudge.",
+                    super::tool_handlers::ADVISOR_ERROR_PREFIX);
+                let _ = self.host.control(&self.run_id, crate::pty_wire::ChatControl::Question { answer });
             }
             AgentEvent::PermissionResolved { request_id, .. } => {
                 if matches!(&self.card, Some(Card::Permission { req, .. }) if req.id == request_id) {
@@ -759,6 +891,50 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// A read: joins the reads just before it into one row, `Read 3 files`.
+    fn add_read(&mut self, id: String, what: String, link: Option<(String, String)>) {
+        if let Some((group, entry)) = self.open_group.filter(|(_, e)| *e + 1 == self.transcript.len() && self.block == Block::Tools) {
+            self.groups[group].push((id.clone(), what));
+            self.tool_entries.insert(id, entry);
+            self.rerender_from(entry);
+            return;
+        }
+        let group = self.groups.len();
+        self.groups.push(vec![(id.clone(), what)]);
+        let entry = self.commit_ctx(Block::Tools, move |c| {
+            let items = &c.groups[group];
+            let failed = items.iter().any(|(id, _)| c.results.get(id).is_some_and(|r| !r.0));
+            let mut lines = vec![];
+            if c.detail {
+                // Each read on its own row, with what it returned.
+                for (id, what) in items {
+                    lines.extend(render::read_group(std::slice::from_ref(what), c.w));
+                    lines.extend(c.output(id));
+                }
+            } else if failed {
+                // The reads that worked stay folded; each failure shows.
+                let is_failed = |id: &String| c.results.get(id).is_some_and(|r| !r.0);
+                let worked: Vec<String> = items.iter().filter(|(id, _)| !is_failed(id)).map(|(_, w)| w.clone()).collect();
+                if !worked.is_empty() {
+                    lines.extend(render::read_group(&worked, c.w));
+                }
+                for (id, what) in items.iter().filter(|(id, _)| is_failed(id)) {
+                    lines.extend(render::read_group(std::slice::from_ref(what), c.w));
+                    lines.extend(c.output(id));
+                }
+            } else {
+                let whats: Vec<String> = items.iter().map(|(_, w)| w.clone()).collect();
+                lines = render::read_group(&whats, c.w);
+            }
+            if let Some((path, url)) = link.as_ref().filter(|_| items.len() == 1) {
+                link_path(&mut lines, path, url);
+            }
+            lines
+        });
+        self.open_group = Some((group, entry));
+        self.tool_entries.insert(id, entry);
     }
 
     fn raise(&mut self, card: Card, what: &str) {
@@ -834,7 +1010,7 @@ impl App {
             }
         };
         self.running = Some(Instant::now());
-        self.frame = 0;
+        (self.frame, self.turn_tokens, self.turn_chars, self.thinking) = (0, 0, 0, false);
         let (host, runs, tx, id) = (self.host.clone(), self.runs.clone(), self.tx.clone(), self.run_id.clone());
         tokio::spawn(async move {
             // The last turn's loop retires a moment after its result.
@@ -1256,6 +1432,10 @@ impl App {
                 self.input.drain(self.caret..end);
             }
             KeyCode::Char('l') if ctrl => self.screen.repaint(),
+            KeyCode::Char('o') if ctrl => {
+                self.detail = !self.detail;
+                self.view_stale = true;
+            }
             KeyCode::Char('w') if ctrl => self.delete_word_back(),
             KeyCode::Backspace if alt => self.delete_word_back(),
             KeyCode::Left if alt || ctrl => self.caret = word_back(&self.input, self.caret),
@@ -1469,9 +1649,7 @@ fn word_forward(text: &[char], caret: usize) -> usize {
     i
 }
 
-fn kilo(n: u64) -> String {
-    if n >= 1000 { format!("{:.1}k", n as f64 / 1000.0).replace(".0k", "k") } else { n.to_string() }
-}
+
 
 #[cfg(test)]
 mod tests {
