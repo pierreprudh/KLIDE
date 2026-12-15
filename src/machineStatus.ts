@@ -61,7 +61,17 @@ export function refreshMachineStatus(id: string, root: string | null, opts?: { f
 /** Ask again now and resolve with the answer (or the check already running). */
 export function recheckMachineStatus(id: string, root: string | null): Promise<MachineCheck | undefined> {
   refreshMachineStatus(id, root, { force: true });
+  return settledMachineStatus(key(id, root));
+}
+
+/** A probe started before Send or Move cannot validate this request. */
+export async function checkAtDispatch(id: string, root: string | null) {
   const k = key(id, root);
+  if (inFlight.has(k)) await settledMachineStatus(k);
+  return recheckMachineStatus(id, root);
+}
+
+function settledMachineStatus(k: string): Promise<MachineCheck | undefined> {
   return new Promise((resolve) => {
     const settled = () => {
       if (inFlight.has(k)) return;

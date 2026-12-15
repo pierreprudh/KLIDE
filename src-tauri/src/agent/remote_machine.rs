@@ -1,5 +1,6 @@
 //! Native conversations whose sole writer lives on an SSH machine. The Mac
 //! stores placement, never an authoritative copy of the remote transcript.
+pub(crate) mod continuity;
 use super::*;
 use crate::machine_connection::MachineConnection;
 use super::placement;
@@ -194,7 +195,11 @@ pub(super) async fn start(
         if cancel.is_cancelled() { return Err("Cancelled before the remote task started".into()); }
         let kit = !crate::machines::is_remote_agent(&request.provider);
         let vibe = request.provider == "vibe";
-        let from = match query(&binding, &Request::RemoteStart { request: Box::new(request), checkout: binding.checkout.clone() }) {
+        let expected_seq = cache().lock().map_err(|_| "Remote replay cache unavailable")?
+            .get(&id).map(|events| events.len() as u64);
+        let from = match query(&binding, &Request::RemoteStart {
+            request: Box::new(request), checkout: binding.checkout.clone(), expected_seq,
+        }) {
             Ok(Response::ChatStarted { from_seq }) => from_seq,
             Ok(_) => return Err("Unexpected remote start response".into()),
             // A host from before `remote-api` refuses anything but Claude Code.
@@ -398,6 +403,7 @@ pub(crate) fn start_on_host(
     data: &Path,
     mut request: StartRunRequest,
     checkout: &str,
+    expected_seq: Option<u64>,
 ) -> Result<u64, String> {
     if let Some(provider) = validate_request(&request)?.api() {
         if crate::machine_inference::configured_key_for(provider)?.is_none() {
@@ -414,6 +420,9 @@ pub(crate) fn start_on_host(
     let root = worktrees.join(&id);
     let runs = data.join("runs");
     std::fs::create_dir_all(&runs).map_err(|e| e.to_string())?;
+    // The daemon serializes this comparison and admission with other starts,
+    // moves and releases. An idle host may still be ahead of this client.
+    continuity::check_writer(&runs, &id, expected_seq, host.status(&id).0.is_some())?;
     let placement = runs.join(format!("{id}.checkout.json"));
     if !placement.exists()
         && std::process::Command::new("tmux")
@@ -1708,7 +1717,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    fn directory(label: &str) -> PathBuf {
+    pub(super) fn directory(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "klide-remote-{label}-{}-{}",
             std::process::id(),

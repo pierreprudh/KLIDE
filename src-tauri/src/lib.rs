@@ -1470,6 +1470,8 @@ pub fn run() {
             agent::remote_machine::agent_move_conversation,
             agent::remote_machine::agent_bring_back_conversation,
             agent::placement::agent_conversation_placements,
+            agent::remote_machine::continuity::machine_conversations,
+            agent::remote_machine::continuity::open_machine_conversation,
             custom_cli_upsert,
             custom_cli_remove,
             accounts_list,

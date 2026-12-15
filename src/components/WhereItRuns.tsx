@@ -2,27 +2,16 @@
 // (docs/REMOTE_MACHINES.md, Q6). The menu itself is Focus's own InlineMenu, the
 // same dropdown as the agent picker beside it: This Mac, then each Remote
 // machine from ~/.klide/machines.json, plus an Add a machine action.
-// This module is the logic behind that menu.
-//
-// It behaves like the environment switch in the Claude and Codex apps: each
-// project remembers where it last started, readiness is checked in the
-// background when the start stage appears (`machineStatus.ts`), and nothing
-// waits on a check. A machine whose last check failed stays in the menu; picking
-// it raises a notification with the reason and a setup action instead of
-// choosing it. A remembered machine that turns out to be unreachable falls back
-// to This Mac on the stage — visibly, with a way to wait for the machine instead
-// — and switches back once it answers again (`startStageFallback.ts`). Only a
-// new conversation falls back; one that started on a machine stays there.
-// Picking a Remote machine puts the conversation on Claude Code — the one CLI
-// the first slice runs there.
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { MachineIcon, NewTaskIcon, ThisMacIcon } from "../icons";
-import { isRemoteProvider, machineLabel, machinesList, subscribeMachines, REMOTE_PROVIDER, type Machine, type MachineStatus } from "../ipc/machines";
+// Background checks update availability. Only the user changes destination.
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ClockIcon, MachineIcon, NewTaskIcon, ThisMacIcon } from "../icons";
+import { machineLabel, machinesList, subscribeMachines, type Machine, type MachineStatus } from "../ipc/machines";
 import { restoreStartStageMachine, setStartStageMachine, startStageMachine, subscribeStartStageMachine } from "../conversationMachines";
 import { lastKnownStatus, machineStatusCheck, machineStatusVersion, machineUnreachable, refreshMachineStatus, subscribeMachineStatus } from "../machineStatus";
 import { pushToast } from "../toast";
 import { helperOutdated, updateMachineHelper } from "../machineHelperUpdate";
-import { createStageFallback } from "../startStageFallback";
+import { remoteNeed } from "../machineReadiness";
+import { choiceChanged, machineBlock, machineChoice, machineSource, verifyMachineChoice, type MachineChoice } from "../machineChoice";
 
 /** The menu value for this Mac (a Remote machine's value is its id). */
 export const THIS_MAC = "__this-mac__";
@@ -42,9 +31,11 @@ export type WhereItRunsMenu = {
   /** The chosen machine's last checked setup (agents, keys); null when unknown
    *  yet. The agent menu reads it through `remoteRunBlocked`. */
   setup: MachineStatus["setup"] | null;
+  detail: string | null;
+  verify: () => Promise<void>;
   display: string;
   leading: ReactNode;
-  options: { label: string; value: string; icon: ReactNode; dimmed?: boolean; resolve?: { title: string; run: () => void; showArrow?: boolean } }[];
+  options: { label: string; value: string; icon: ReactNode; caption?: string; dimmed?: boolean; resolve?: { title: string; run: () => void; showArrow?: boolean } }[];
   selected: string;
   onOpen: () => void;
   onSelect: (value: string | number | undefined) => void;
@@ -54,22 +45,20 @@ export type WhereItRunsMenu = {
 export function useWhereItRuns({
   workspaceRoot,
   provider,
-  onProviderChange,
+  model,
   onAddMachine,
   onOpenMachineSettings,
+  onBrowse,
 }: {
   workspaceRoot: string | null;
   provider: string;
-  onProviderChange: (provider: string) => void;
+  model?: string | null;
   onAddMachine: () => void;
   onOpenMachineSettings: () => void;
+  onBrowse?: (machines: Machine[], initial: string) => void;
 }): WhereItRunsMenu {
   const machine = useStartStageMachine();
-  // The machine the stage fell back from while it can't be reached; null when
-  // the stage shows what the person chose.
-  const [fallback] = useState(createStageFallback);
-  useSyncExternalStore(fallback.subscribe, fallback.version, fallback.version);
-  const fallbackFrom = fallback.from();
+  const [pin, setPin] = useState<MachineChoice | null>(null);
   const [machines, setMachines] = useState<Machine[]>([]);
   const [loaded, setLoaded] = useState(false);
   useSyncExternalStore(subscribeMachineStatus, machineStatusVersion, machineStatusVersion);
@@ -82,33 +71,9 @@ export function useWhereItRuns({
     return () => { live = false; unsubscribe(); };
   }, []);
 
-  // Each project opens on the Machine it last started on. An agent that can't
-  // run there (a local server, another CLI) becomes Claude Code.
-  const providerRef = useRef(provider);
-  providerRef.current = provider;
-  const onProviderChangeRef = useRef(onProviderChange);
-  onProviderChangeRef.current = onProviderChange;
-  useEffect(() => {
-    fallback.reset();
+  useLayoutEffect(() => {
     restoreStartStageMachine(workspaceRoot);
-    if (startStageMachine() && !isRemoteProvider(providerRef.current)) onProviderChangeRef.current(REMOTE_PROVIDER);
-  }, [fallback, workspaceRoot]);
-
-  // Choosing an agent the machine can't run is choosing this Mac — only a
-  // *change* away from a runnable one counts, not a mismatch mid-restore.
-  const prevProvider = useRef(provider);
-  useEffect(() => {
-    const was = prevProvider.current;
-    prevProvider.current = provider;
-    if (isRemoteProvider(was) && !isRemoteProvider(provider) && startStageMachine()) {
-      setStartStageMachine(null, workspaceRoot);
-    }
-  }, [provider, workspaceRoot]);
-
-  // A machine that left the store is no longer a choice.
-  useEffect(() => {
-    if (loaded && machine && !machines.some((m) => m.id === machine)) setStartStageMachine(null, workspaceRoot);
-  }, [loaded, machine, machines, workspaceRoot]);
+  }, [workspaceRoot]);
 
   // Readiness ahead of time, so the menu never waits on SSH.
   useEffect(() => {
@@ -117,45 +82,16 @@ export function useWhereItRuns({
 
   const chosen = machines.find((m) => m.id === machine);
 
-  // A chosen machine that can't be reached falls back to this Mac for now —
-  // once, with a notification and a way to wait for the machine instead — and
-  // the stage keeps asking it: a slow answer or a short disconnection switches
-  // back by itself as soon as the machine is ready again. The project still
-  // remembers the machine throughout.
-  const chosenUnreachable = !!chosen && machineUnreachable(machineStatusCheck(chosen.id, workspaceRoot));
-  useEffect(() => {
-    if (chosen && chosenUnreachable) fallback.unreachable({ id: chosen.id, label: machineLabel(chosen) });
-  }, [fallback, chosen, chosenUnreachable]);
-
-  useEffect(() => {
-    if (!fallbackFrom) return;
-    // No forced SSH probe while the tab is hidden — nobody is watching. macOS
-    // WebKit can call a visible window hidden (main.tsx), and a machine that
-    // came back while we skipped should switch back before the next send, so
-    // showing or focusing the window probes at once.
-    const probe = () => refreshMachineStatus(fallbackFrom, workspaceRoot, { force: true });
-    const timer = setInterval(() => {
-      if (!document.hidden) probe();
-    }, RETRY_MS);
-    const onVisibility = () => { if (!document.hidden) probe(); };
-    window.addEventListener("focus", probe);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", probe);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [fallbackFrom, workspaceRoot]);
-
-  // The chosen machine keeps being asked while the stage shows it, so one that
-  // drops after the pick falls back before the next send instead of failing
-  // it. Same visibility rule as the retry above; an unforced refresh reuses a
-  // check younger than FRESH_MS.
-  const watchedId = !fallbackFrom ? chosen?.id : undefined;
+  const check = machine ? machineStatusCheck(machine, workspaceRoot) : undefined;
+  const status = lastKnownStatus(check);
+  const retry = machineUnreachable(check);
+  const watchedId = chosen?.id;
   useEffect(() => {
     if (!watchedId) return;
-    const probe = () => { if (!document.hidden) refreshMachineStatus(watchedId, workspaceRoot); };
-    const timer = setInterval(probe, WATCH_MS);
+    const probe = () => {
+      if (!document.hidden) refreshMachineStatus(watchedId, workspaceRoot, { force: true });
+    };
+    const timer = setInterval(probe, retry ? RETRY_MS : WATCH_MS);
     window.addEventListener("focus", probe);
     document.addEventListener("visibilitychange", probe);
     return () => {
@@ -163,105 +99,111 @@ export function useWhereItRuns({
       window.removeEventListener("focus", probe);
       document.removeEventListener("visibilitychange", probe);
     };
-  }, [watchedId, workspaceRoot]);
+  }, [watchedId, workspaceRoot, retry]);
 
-  // Leaving a Remote agent ends the fallback and any wait; the stage moving
-  // some other way only stops asking the machine it left.
-  // Reads the store, not this render's `machine`: the fallback effect above may
-  // have just cleared it in the same commit, and the stale id would undo it.
+  // A restored choice binds to the first usable answer. Hold that identity
+  // through reconnects, including background refreshes while editing.
+  // Switching models on the same CLI login cannot authorize an account change.
+  const sameLogin = pin?.account && remoteNeed(provider, model).kind === "agentLogin";
+  const pinned = pin?.id === machine && pin.root === workspaceRoot && pin.provider === provider &&
+    (pin.model === model || sameLogin) ? pin : null;
   useEffect(() => {
-    if (!isRemoteProvider(provider)) fallback.reset();
-    else if (startStageMachine()) fallback.stopAsking();
-  }, [fallback, provider, machine]);
+    if (!pinned && status && !machineBlock(status, provider, model)) {
+      setPin(machineChoice(status, workspaceRoot, provider, model));
+    }
+  }, [pinned, status, workspaceRoot, provider, model]);
 
-  // A machine removed while the stage waits for it is no longer worth asking.
-  useEffect(() => {
-    if (loaded && fallbackFrom && !machines.some((m) => m.id === fallbackFrom)) fallback.reset();
-  }, [fallback, loaded, fallbackFrom, machines]);
-
-  // A machine that answers ready: the one the stage fell back from comes back,
-  // and a wait for it ends. Only a finished check counts — "checking" is not
-  // an answer.
-  const answeredTarget = machines.find((m) => m.id === (fallbackFrom ?? machine));
-  const answeredCheck = answeredTarget ? machineStatusCheck(answeredTarget.id, workspaceRoot) : undefined;
-  const answeredReady = answeredCheck?.state === "done" && answeredCheck.status.ready;
-  useEffect(() => {
-    if (answeredTarget && answeredReady) fallback.answered({ id: answeredTarget.id, label: machineLabel(answeredTarget) });
-  }, [fallback, answeredTarget, answeredReady]);
   // A remembered machine whose helper fell behind this app is brought up to
   // date as soon as the stage learns it; a failure waits for a pick to retry.
-  const chosenOutdated = !!chosen && helperOutdated(lastKnownStatus(machineStatusCheck(chosen.id, workspaceRoot)));
+  const chosenOutdated = !!chosen && helperOutdated(status);
   useEffect(() => {
     if (chosen && chosenOutdated) void updateMachineHelper(chosen, workspaceRoot, { onOpenSettings: onOpenMachineSettings });
   }, [chosen, chosenOutdated, workspaceRoot, onOpenMachineSettings]);
 
-  const choose = (target: Machine) => {
+  const choose = (target: Machine, selected: MachineStatus | null) => {
     setStartStageMachine(target.id, workspaceRoot);
-    if (!isRemoteProvider(provider)) onProviderChange(REMOTE_PROVIDER);
+    setPin(selected && !machineBlock(selected, provider, model) ? machineChoice(selected, workspaceRoot, provider, model) : null);
   };
 
-  const blockedReason = (m: Machine): { why: string } | null => {
-    const check = machineStatusCheck(m.id, workspaceRoot);
-    if (check?.state === "failed") return { why: check.error };
-    const status = lastKnownStatus(check);
-    if (!status) return { why: "Checking SSH connection…" };
-    if (status.ready) return null;
-    return { why: status.caption };
-  };
-
+  // The caption and click share the same answer, even as the menu refreshes.
+  const rows = machines.map((target) => {
+    const current = machineStatusCheck(target.id, workspaceRoot);
+    const answer = lastKnownStatus(current);
+    const why = answer ? machineBlock(answer, provider, model)
+      : current?.state === "failed" ? current.error : "Checking SSH connection…";
+    const caption = why ?? (answer && machineSource(answer, provider, model));
+    return { target, answer, caption, outdated: helperOutdated(answer) };
+  });
+  const selected = rows.find((row) => row.target.id === machine);
+  const removed = loaded && machine && !chosen;
+  const changed = pinned && status && !machineBlock(status, provider, model) ? choiceChanged(pinned, status) : null;
   return {
-    remote: !!chosen,
-    setup: chosen ? lastKnownStatus(machineStatusCheck(chosen.id, workspaceRoot))?.setup ?? null : null,
-    display: chosen ? machineLabel(chosen) : "This Mac",
-    leading: chosen ? <MachineIcon size={13} /> : <ThisMacIcon size={13} />,
+    remote: !!machine,
+    setup: status?.setup ?? null,
+    detail: removed ? "Machine removed. Choose another destination." : machine ? changed ?? selected?.caption ?? "Checking SSH connection…" : null,
+    verify: async () => {
+      if (!machine || !chosen) throw new Error("Choose an available machine.");
+      // First usable answer must be visible before the user can approve it.
+      if (!pinned) {
+        refreshMachineStatus(machine, workspaceRoot, { force: true });
+        throw new Error(selected?.caption ?? "Check the selected machine.");
+      }
+      await verifyMachineChoice({ ...pinned, model });
+      if (startStageMachine() !== machine) throw new Error("Destination changed.");
+    },
+    display: chosen ? machineLabel(chosen) : machine ?? "This Mac",
+    leading: machine ? <MachineIcon size={13} /> : <ThisMacIcon size={13} />,
     options: [
       { label: "This Mac", value: THIS_MAC, icon: <ThisMacIcon size={14} /> },
-      // A machine that can't be picked is only dimmed; the why comes as a toast.
-      ...machines.map((m) => ({
-        label: machineLabel(m),
-        value: m.id,
+      ...rows.map(({ target, answer, caption, outdated }) => ({
+        label: machineLabel(target),
+        value: target.id,
+        caption: caption ?? undefined,
         icon: <MachineIcon size={14} />,
-        // Only a helper behind this app is no reason to dim: a pick updates it.
-        dimmed: blockedReason(m) !== null && !helperOutdated(lastKnownStatus(machineStatusCheck(m.id, workspaceRoot))),
+        // A reachable machine may support a different agent in the same composer.
+        dimmed: !answer?.ready && !outdated,
       })),
+      ...(onBrowse && workspaceRoot && machines.length ? [{
+        label: "Open remote conversation…", value: "action:conversations", icon: <ClockIcon size={14} />,
+        resolve: { title: "Browse this project on a connected machine", run: () => onBrowse(machines, chosen?.id ?? machines[0].id), showArrow: false },
+      }] : []),
       { label: "Add a machine", value: "action:add-machine", icon: <NewTaskIcon size={14} />, resolve: { title: "Add an SSH machine", run: onAddMachine, showArrow: false } },
     ],
-    selected: chosen ? chosen.id : THIS_MAC,
+    selected: machine ?? THIS_MAC,
     onOpen: () => { for (const m of machines) refreshMachineStatus(m.id, workspaceRoot, { force: true }); },
     onSelect: (value) => {
-      fallback.reset();
       if (value === THIS_MAC || value === undefined) {
+        setPin(null);
         setStartStageMachine(null, workspaceRoot);
         return;
       }
-      const target = machines.find((m) => m.id === value);
-      if (!target) return;
-      const blocked = blockedReason(target);
-      if (helperOutdated(lastKnownStatus(machineStatusCheck(target.id, workspaceRoot)))) {
+      const row = rows.find((item) => item.target.id === value);
+      if (!row) return;
+      const { target, answer, caption, outdated } = row;
+      if (outdated) {
         // The helper is behind: update it and go there, unless the stage
         // moved on while it installed. One that still runs is used as it is
         // if the update fails.
         const before = startStageMachine();
-        const usable = !blocked;
         void updateMachineHelper(target, workspaceRoot, { retry: true, onOpenSettings: onOpenMachineSettings }).then((status) => {
           if (startStageMachine() !== before) return;
-          if (!status) { if (usable) choose(target); return; }
-          if (status.ready) choose(target);
+          if (!status) { if (answer?.ready) choose(target, answer); return; }
+          if (status.ready) choose(target, status);
           else pushToast(`${machineLabel(target)}: ${status.caption}`, { tone: "warn", duration: 8000, action: { label: "Set up machine", run: onOpenMachineSettings } });
         });
         return;
       }
-      if (blocked) {
+      if (!answer?.ready) {
         // Ask again so the next pick sees a fresh answer once it's fixed.
         refreshMachineStatus(target.id, workspaceRoot, { force: true });
-        pushToast(`${machineLabel(target)}: ${blocked.why}`, {
+        pushToast(`${machineLabel(target)}: ${caption}`, {
           tone: "warn",
           duration: 8000,
           action: { label: "Set up machine", run: onOpenMachineSettings },
         });
         return;
       }
-      choose(target);
+      choose(target, answer);
     },
   };
 }

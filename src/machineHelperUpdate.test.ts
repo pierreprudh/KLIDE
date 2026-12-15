@@ -52,6 +52,14 @@ describe("a machine's helper follows the app", () => {
     expect(seen).toEqual(["Updating Klide on dev mini…", "dev mini is up to date"]);
   });
 
+  it("does not claim a cancelled install succeeded", async () => {
+    const { updateMachineHelper, seen } = await fresh();
+    machineInstallHost.mockResolvedValueOnce(false);
+    expect(await updateMachineHelper(mini, null)).toBeNull();
+    expect(machineCheck).not.toHaveBeenCalled();
+    expect(seen).toEqual(["Updating Klide on dev mini…"]);
+  });
+
   it("says a failure once and retries it only when a person picks the machine", async () => {
     const { updateMachineHelper, seen } = await fresh();
     machineInstallHost.mockRejectedValueOnce(new Error("a Run is live there"));

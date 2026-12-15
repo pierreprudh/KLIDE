@@ -277,7 +277,7 @@ for (const surface of ["popup", "settings"]) {
     await setup.getByLabel("Remote username", { exact: true }).fill("another-user");
     await setup.getByRole("button", { name: "Save for later", exact: true }).click();
     if (surface === "settings") {
-      await expect(page.getByText("another-user@100.64.0.9", { exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "another-user@100.64.0.9", exact: true })).toBeVisible();
       await expect(setup).toHaveCount(0);
     } else await expect(page.getByRole("dialog", { name: "Add a machine" })).toHaveCount(0);
     expect(await page.evaluate(async () => (window as any).__TAURI_INTERNALS__.invoke("machines_list"))).toEqual(expect.arrayContaining([expect.objectContaining({ sshHost: "another-user@100.64.0.9" })]));
@@ -378,7 +378,7 @@ test("machines stay dimmed until SSH readiness is confirmed", async ({ page }) =
   const row = page.getByRole("option", { name: "klide-box", exact: true });
   await expect(row.getByText("klide-box", { exact: true })).toHaveCSS("opacity", "0.45");
   await row.click();
-  await expect(page.getByText(/Checking SSH connection/)).toBeVisible();
+  await expect(page.getByText(/klide-box: Checking SSH connection/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Where it runs", exact: true })).toHaveText("This Mac");
 });
 
@@ -509,7 +509,7 @@ test("connection choice lists Tailscale devices before manual entry", async ({ p
 test("Settings keeps the setup terminal alive when correcting an SSH username", async ({ page }) => {
   await page.goto("/preview/where-it-runs.html?state=offline&settings=1&failConnect=1&theme=klide-light");
   await page.getByRole("button", { name: "Continue setup", exact: true }).click();
-  const setup = page.getByRole("region", { name: "Set up klide-box" });
+  const setup = page.getByRole("region", { name: /^Set up (klide-box|mini-user@100\.64\.0\.3)$/ });
   await setup.getByLabel("SSH host", { exact: true }).fill("mini-user@100.64.0.3");
   await setup.getByRole("button", { name: "Connect with SSH", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__MACHINE_SETUP_HOST__)).toBe("mini-user@100.64.0.3");

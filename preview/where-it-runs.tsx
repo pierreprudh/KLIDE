@@ -1,6 +1,7 @@
-// Throwaway page: the real Focus start composer with "Where it runs" over its
+// Preview: the real Focus start composer with "Where it runs" over its
 // left edge, IPC mocked. ?state=ready|offline  ?menu=1 opens it  ?click=1 picks
 // klide-box  ?pick=1 starts on it  ?theme=dark|klide-light|…
+// ?codexPair shows two Linux machines with different Codex readiness.
 //   npx vite --port 1421  →  http://localhost:1421/preview/where-it-runs.html
 import { useState } from "react";
 import { MachinesSection } from "../src/components/settings/machines";
@@ -13,9 +14,18 @@ import "../src/styles/tokens.css";
 const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = params.get("theme") ?? "dark";
 const READY = params.get("state") !== "offline" && !params.has("offline");
+const PAIR = params.has("codexPair");
 const PICK = params.get("pick") === "1";
 
 let machines: Machine[] = params.get("state") === "empty" ? [] : [{ id: "klide-box", sshHost: "klide-box", checkouts: {} }];
+if (PAIR) {
+  machines = ["Build", "Studio"].map((label) => ({ id: label.toLowerCase(), label, sshHost: label.toLowerCase(), checkouts: {} }));
+  (window as any).pair = {
+    build: { signedIn: true, accountHint: "ChatGPT · 12ab34cd56ef", models: ["gpt-5.3-codex"] },
+    studio: { signedIn: false },
+    updates: [], starts: [], opened: [], placements: {},
+  };
+}
 let nextCallback = 1;
 const callbacks = new Map<number, (event: unknown) => void>();
 const eventListeners = new Map<number, { event: string; handler: number }>();
@@ -35,6 +45,35 @@ function emit(event: string, payload: unknown) {
   transformCallback: (callback: (event: unknown) => void) => { const id = nextCallback++; callbacks.set(id, callback); return id; },
   unregisterCallback: (id: number) => { callbacks.delete(id); },
   invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
+    if (PAIR) {
+      const pair = (window as any).pair;
+      if (cmd === "agent_conversation_placements") return { ...pair.placements };
+      if (cmd === "machine_install_host") {
+        pair.updates.push(args.id);
+        if (pair.busy) throw new Error("A Run is live there");
+        pair.oldHost = !!pair.oldDownload;
+        return true;
+      }
+      if (cmd === "machine_conversations") {
+        if (pair.oldHost && args.machineId === "build") return null;
+        if (pair.offline) throw new Error("Couldn’t connect to Build.");
+        return args.machineId === "studio" ? [] : [
+          { id: "export", title: "Add PDF export", updatedAt: Date.now(), active: true },
+          { id: "review", title: "Review keyboard shortcuts", updatedAt: Date.now() - 3_600_000, active: false },
+        ];
+      }
+      if (cmd === "open_machine_conversation") {
+        if (pair.denied) throw new Error("SSH authorization denied");
+        const runId = String(args.runId);
+        pair.placements[runId] = args.machineId;
+        return [
+          { type: "run_started", runId, cwd: "/srv/worktrees/export", provider: "codex", model: "gpt-5.3-codex", mode: "goal", ts: 1 },
+          { type: "user_message", runId, messageId: "u", text: "Add PDF export", attachments: [], ts: 2 },
+          { type: "assistant_message", runId, messageId: "a", content: [{ type: "text", text: "Added a preview." }], ts: 3 },
+        ];
+      }
+    }
+    if (cmd === "klide_bot_app_settings") return { hasKey: false, appId: 1, defaultAppId: 1 };
     if (cmd === "ai_provider_models" && args.provider === "openrouter") return ["deepseek/deepseek-v4.1-flash-1017", "openai/gpt-4.1"];
     if (cmd === "machine_remote_directories" || cmd === "machine_remote_create_directory") {
       if (params.has("failBrowse")) throw new Error("Permission denied while reading this remote folder");
@@ -165,7 +204,9 @@ function emit(event: string, payload: unknown) {
       if (params.has("pendingCheck")) return new Promise(() => {});
       if (params.has("delay")) await new Promise((resolve) => setTimeout(resolve, 1500));
       const machine = machines.find((m) => m.id === args.id)!;
-      const reachable = (READY || connected) && !(window as any).__MACHINE_FORCE_OFFLINE__;
+      const pair = (window as any).pair;
+      if (pair?.delay) await new Promise((resolve) => setTimeout(resolve, pair.delay));
+      const reachable = !pair?.offline && (READY || connected) && !(window as any).__MACHINE_FORCE_OFFLINE__;
       const needsInstall = params.has("needsInstall") && !componentsInstalled;
       const credentialsReady = apiKeys.length > 0 || (!needsInstall && (!params.has("needsLogin") || signedIn));
       return {
@@ -174,7 +215,10 @@ function emit(event: string, payload: unknown) {
         caption: params.has("unsupported") ? "This remote architecture does not have a published helper yet" : reachable ? "Keeps going when this Mac sleeps" : "Not reached — is Tailscale on?",
         facts: reachable ? [] : [{ label: "Reached", value: "timeout", tone: "bad", fix: "ssh klide-box" }],
         checkout: "~/code/pixel-art-editor",
-        setup: { agents: params.has("multiAgents") ? [
+        setup: { agents: PAIR ? [
+          { id: "claude-code", signedIn: true, version: "2.1.0" },
+          { id: "codex", version: "codex-cli 0.172.0", ...pair[machine.id] },
+        ] : params.has("multiAgents") ? [
           { id: "claude-code", signedIn: true, version: "2.1.332 (Claude Code)" },
           { id: "codex", signedIn: false, version: "codex-cli 0.172.0" },
           { id: "opencode", signedIn: false, version: "1.19.6" },
@@ -186,15 +230,16 @@ function emit(event: string, payload: unknown) {
     return null;
   },
 };
-if (PICK) localStorage.setItem("klide.startMachineByProject", JSON.stringify({ "/Users/pierre/Documents/Private/pixel-art-editor": "klide-box" }));
+if (PICK) localStorage.setItem("klide.startMachineByProject", JSON.stringify({ "/Users/pierre/Documents/Private/pixel-art-editor": PAIR ? "build" : "klide-box" }));
 else localStorage.removeItem("klide.startMachineByProject");
 
+const { startStageMachine } = await import("../src/conversationMachines");
 const { FocusComposer } = await import("../src/components/FocusMode");
 const { default: ToastHost } = await import("../src/components/ToastHost");
 
 function Page() {
   const [section, setSection] = useState<string | null>(params.has("settings") ? "machines" : null);
-  const [provider, setProvider] = useState(PICK ? "claude-code" : "anthropic");
+  const [provider, setProvider] = useState(PAIR ? "codex" : PICK ? "claude-code" : "anthropic");
   if (section === "machines") return <main style={{ maxWidth: 900, padding: 24, margin: "0 auto" }}><button onClick={() => setSection(null)}>Back to Focus</button><MachinesSection workspaceRoot="/Users/pierre/Documents/Private/pixel-art-editor" /></main>;
   return (
     <div style={{ padding: "160px 40px 40px", background: "var(--bg)", minHeight: "100vh", color: "var(--fg)", boxSizing: "border-box" }}>
@@ -204,7 +249,7 @@ function Page() {
             workspaceRoot: "/Users/pierre/Documents/Private/pixel-art-editor",
             provider,
             onProviderChange: (next: string) => { (window as any).__COMPOSER_PROVIDER__ = next; setProvider(next); },
-            model: "claude-sonnet-4-6",
+            model: PAIR ? "gpt-5.3-codex" : "claude-sonnet-4-6",
             onModelChange: (model: string) => { (window as any).__COMPOSER_MODEL__ = model; },
             effort: undefined,
             onEffortChange: () => {},
@@ -219,7 +264,8 @@ function Page() {
           } as any}
           branch="main"
           onPingGit={() => {}}
-          onSubmit={() => {}}
+          onOpenConversation={PAIR ? (conversation) => (window as any).pair.opened.push(conversation) : undefined}
+          onSubmit={(text) => (window as any).pair?.starts.push({ text, machine: startStageMachine() })}
           autoFocus={false}
         />
       </div>

@@ -1,3 +1,4 @@
+import type { Machine } from "../ipc/machines";
 import { AddMachineDialog } from "./AddMachineDialog";
 import { useWhereItRuns } from "./WhereItRuns";
 import { composerDraftKey, useComposerDraft } from "./ai/composerDraft";
@@ -21,7 +22,10 @@ import { sideQuestionDirective } from "./ai/sideQuestions";
 // surface. All of it collapses under prefers-reduced-motion.
 
 import {
+  lazy,
+  Suspense,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1036,7 +1040,10 @@ export type FocusComposerControls = {
 
 /** The bottom-anchored task dock: context strip, textarea, and the provider /
  *  model / effort / context controls that decide how a new run is dispatched. */
+const MachineConversations = lazy(() => import("./MachineConversations"));
+
 export function FocusComposer({
+  onOpenConversation,
   controls,
   branch,
   onPingGit,
@@ -1046,6 +1053,7 @@ export function FocusComposer({
   inputRef,
 }: {
   inputRef?: RefObject<HTMLTextAreaElement | null>;
+  onOpenConversation?: (conversation: Conversation) => void;
   controls: FocusComposerControls;
   branch?: string | null;
   onPingGit?: () => void;
@@ -1168,6 +1176,7 @@ export function FocusComposer({
   const { missing: missingDelegateClis, installable: installableClis, refresh: refreshMissingClis } = useMissingDelegates();
   // Which missing CLI's install window is open — Settings › Coding agents' window.
   const [installFor, setInstallFor] = useState<string | null>(null);
+  const [browse, setBrowse] = useState<{ machines: Machine[]; initial: string; root: string } | null>(null);
   const [addMachineOpen, setAddMachineOpen] = useState(false);
   const providerMenuOptions = useMemo(
     () => buildProviderOptions(customProviders, keylessProviders, () => onOpenSettingsSection("api"), llamaSetupMode, missingDelegateClis,
@@ -1346,6 +1355,48 @@ export function FocusComposer({
     return () => observer.disconnect();
   }, [taEl, draftBody]);
 
+  const whereItRuns = useWhereItRuns({
+    workspaceRoot, provider, model,
+    onAddMachine: () => setAddMachineOpen(true),
+    onBrowse: onOpenConversation && workspaceRoot
+      ? (machines, initial) => setBrowse({ machines, initial, root: workspaceRoot }) : undefined,
+    onOpenMachineSettings: () => onOpenSettingsSection("machines"),
+  });
+
+  const [checking, setChecking] = useState(false);
+  const inFlight = useRef(false);
+  const revision = useRef(0);
+  // A slow SSH check must never clear newer edits or submit after navigation.
+  useLayoutEffect(() => () => { revision.current++; }, [
+    workspaceRoot, whereItRuns.selected, provider, model, draft, attachments, artifactOutput, nextSendMode,
+  ]);
+
+  const sendChecked: FocusSubmit = async (...args) => {
+    if (inFlight.current) return;
+    if (whereItRuns.remote) {
+      const before = revision.current;
+      inFlight.current = true;
+      setChecking(true);
+      try {
+        await whereItRuns.verify();
+        if (revision.current !== before) return;
+      } catch (error) {
+        if (revision.current === before) {
+          const reason = error instanceof Error ? error.message : String(error);
+          notify(`Couldn’t start on ${whereItRuns.display}. ${reason.replace(/[. ]+$/, "")}. Your draft is still here. Try again.`, { tone: "warn" });
+        }
+        return;
+      } finally {
+        inFlight.current = false;
+        setChecking(false);
+      }
+    }
+    clearDraft();
+    setAttachments([]);
+    setNextSendMode(null);
+    onSubmit(...args);
+  };
+
   function submit() {
     const text = draft.trim();
     // The panel's admission rule, so a first turn the panel would refuse (a
@@ -1363,12 +1414,7 @@ export function FocusComposer({
       textOnly: false,
     }).kind === "reject") return;
     const mode = nextSendMode ?? undefined;
-    setDraft("");
-    setAttachments([]);
-    setSlash(null);
-    setMention(null);
-    setNextSendMode(null);
-    onSubmit(artifactPrompt(text, artifactOutput), attachments, artifactOutput ? { mode: "goal" } : mode ? { mode } : undefined);
+    sendChecked(artifactPrompt(text, artifactOutput), attachments, artifactOutput ? { mode: "goal" } : mode ? { mode } : undefined);
   }
 
   function changeDraft(value: string, caret: number = value.length) {
@@ -1458,8 +1504,7 @@ export function FocusComposer({
   }, {
     btw: () => {
       const text = draft.trim();
-      clearDraft();
-      onSubmit(sideQuestionDirective(text) !== null ? text : "/btw", []);
+      sendChecked(sideQuestionDirective(text) !== null ? text : "/btw", []);
     },
     plan: () => { selectAgentMode("plan"); clearDraft(); },
     work: () => { selectAgentMode(goalOrPlan()); clearDraft(); },
@@ -1515,12 +1560,10 @@ export function FocusComposer({
       setOpenFilesRequest((n) => n + 1);
     },
     init: () => {
-      clearDraft();
-      onSubmit(SLASH_PROMPTS.init.text, [], { mode: SLASH_PROMPTS.init.mode });
+      sendChecked(SLASH_PROMPTS.init.text, [], { mode: SLASH_PROMPTS.init.mode });
     },
     interview: () => {
-      clearDraft();
-      onSubmit(SLASH_PROMPTS.interview.text, [], { mode: SLASH_PROMPTS.interview.mode });
+      sendChecked(SLASH_PROMPTS.interview.text, [], { mode: SLASH_PROMPTS.interview.mode });
     },
   });
   // Skills follow the built-ins; on Claude Code the CLI's own commands join
@@ -1561,12 +1604,7 @@ export function FocusComposer({
     });
   }
 
-  const whereItRuns = useWhereItRuns({
-    workspaceRoot, provider, onProviderChange: (p) => onProviderChange(p as ProviderId),
-    onAddMachine: () => setAddMachineOpen(true),
-    onOpenMachineSettings: () => onOpenSettingsSection("machines"),
-  });
-  const canSend = (provider !== "ollama" || !!model) &&
+  const canSend = !checking && (provider !== "ollama" || !!model) &&
     ((skillToken ? draftBody.trim().length > 0 : draft.trim().length > 0) || attachments.length > 0);
   const remoteMachine = whereItRuns.remote;
   const remoteSetup = whereItRuns.setup;
@@ -1582,6 +1620,11 @@ export function FocusComposer({
   // bottom-anchored composer.
   return (
     <div className="klide-focus-composer-dock">
+      {browse && browse.root === workspaceRoot && onOpenConversation && (
+        <Suspense fallback={null}>
+          <MachineConversations {...browse} onOpenSettings={() => onOpenSettingsSection("machines")} onClose={() => setBrowse(null)} onOpen={onOpenConversation} />
+        </Suspense>
+      )}
       {addMachineOpen && <AddMachineDialog workspaceRoot={workspaceRoot} onClose={() => setAddMachineOpen(false)} />}
       {installFor && (
         <DelegateLoginModal
@@ -1605,7 +1648,12 @@ export function FocusComposer({
         <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 12, minHeight: 34 }}>
           {whereItRuns && (
             <div className="klide-where-it-runs">
-              <InlineMenu label="Where it runs" width={220} menuClassName="klide-where-menu" {...whereItRuns} />
+              <InlineMenu label="Where it runs" width={whereItRuns.options.length > 2 ? 280 : 220} menuClassName="klide-where-menu" {...whereItRuns} />
+              {whereItRuns.detail && (
+                <span className="klide-machine-detail" role="status" title={whereItRuns.detail}>
+                  {checking ? "Checking…" : whereItRuns.detail}
+                </span>
+              )}
             </div>
           )}
           <ArtifactOutputSelection value={artifactOutput} onClear={() => setArtifactOutput(null)} />
@@ -1964,6 +2012,7 @@ function FocusHome({
       </section>
 
       <FocusComposer
+        onOpenConversation={onOpenConversation}
         inputRef={inputRef}
         controls={controls}
         branch={branch}
