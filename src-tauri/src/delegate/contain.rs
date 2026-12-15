@@ -54,31 +54,41 @@ static HOST_DATA: OnceLock<PathBuf> = OnceLock::new();
 /// Record that this process is a Run host keeping its data in `data_dir`.
 /// Only a host contains its CLIs: the desktop app's run on the person's own
 /// machine, where they watch them.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn mark_host(data_dir: &Path) {
     let _ = HOST_DATA.set(data_dir.to_path_buf());
 }
 
 /// What a contained CLI writes as it works, opened writable for it.
+///
+/// Folders only, never a single file: a CLI saves a file by writing a temp
+/// beside it and renaming it over, and inside the sandbox a bound file's
+/// folder is read-only and the file itself a mount point, so that save fails
+/// (checked on Ubuntu 26.04: Claude Code's `~/.claude.json` silently stopped
+/// saving). A CLI whose state file sits in the home directory is pointed at
+/// a folder instead (`env`), starting from a copy of the file (`seeds`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContainedState {
     pub folders: Vec<PathBuf>,
-    pub files: Vec<PathBuf>,
+    /// Set on the contained command, unless the command already sets it.
+    pub env: Vec<(&'static str, PathBuf)>,
+    /// `(from, to)`: `to` starts as a copy of `from` when it doesn't exist.
+    pub seeds: Vec<(PathBuf, PathBuf)>,
 }
 
 impl ContainedState {
     /// Create what is missing, so it can be opened: bubblewrap binds only a
     /// path that exists, and the rest of the home is read-only, so a CLI on a
-    /// fresh machine could otherwise never create its own state. A missing
-    /// file starts empty.
+    /// fresh machine could otherwise never create its own state.
     fn prepare(&self) -> std::io::Result<()> {
         for folder in &self.folders {
             std::fs::create_dir_all(folder)?;
         }
-        for file in self.files.iter().filter(|file| !file.exists()) {
-            if let Some(parent) = file.parent() {
+        for (from, to) in self.seeds.iter().filter(|(from, to)| from.is_file() && !to.exists()) {
+            if let Some(parent) = to.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            std::fs::OpenOptions::new().write(true).create_new(true).open(file)?;
+            std::fs::copy(from, to)?;
         }
         Ok(())
     }
@@ -93,7 +103,6 @@ pub(super) fn policy(adapter: &dyn Delegate, root: &Path, env: &dyn Env, data_di
     let own = adapter.secret_files(env);
     sandbox.private_reads.retain(|path| !own.contains(path));
     sandbox.writable.extend(state.folders);
-    sandbox.writable.extend(state.files);
     sandbox.private_reads.push(crate::pty_daemon::token_path(data_dir));
     sandbox.private_reads.push(data_dir.join("companion"));
     if let Some(home) = home_dir(env) {
@@ -132,7 +141,14 @@ pub(super) fn contain(command: Command, adapter: &dyn Delegate, root: &Path) -> 
             adapter.label()
         ));
     }
-    Ok(wrapped(&command, &policy))
+    let mut out = wrapped(&command, &policy);
+    let set: Vec<_> = command.as_std().get_envs().map(|(key, _)| key.to_owned()).collect();
+    for (key, value) in &state.env {
+        if !set.iter().any(|k| k == std::ffi::OsStr::new(key)) {
+            out.env(key, value);
+        }
+    }
+    Ok(out)
 }
 
 /// Whether bubblewrap can create its namespaces here. Without it a refused
@@ -190,9 +206,10 @@ mod tests {
         let root = home.join("work/repo");
         let policy = policy(lookup("claude-code"), &root, &env, &home.join(".klide/run-host"), Path::new("/tmp")).unwrap();
         assert!(policy.network, "the CLI has to reach its model");
-        for open in [root.clone(), home.join(".claude"), home.join(".claude.json")] {
+        for open in [root.clone(), home.join(".claude")] {
             assert!(policy.writable.contains(&open), "{open:?} writable");
         }
+        assert!(!policy.writable.contains(&home.join(".claude.json")), "never a single-file bind");
         assert!(!policy.writable.contains(&home), "not the whole home");
         assert!(!policy.private_reads.contains(&home.join(".claude/.credentials.json")), "its own login stays readable");
         for closed in [
@@ -216,21 +233,38 @@ mod tests {
         assert!(!policy.writable.contains(&home.join(".claude.json")));
     }
 
-    /// A fresh machine has no state yet; it is created so it can be opened,
-    /// and what exists is left alone.
+    /// A fresh machine has no state yet; it is created so it can be opened.
+    /// A seed is copied once and never over what the CLI saved since.
     #[test]
-    fn missing_state_is_created_and_existing_state_kept() {
+    fn missing_state_is_created_and_a_seed_copied_once() {
         let base = std::env::temp_dir().join(format!("klide-contain-prepare-{}", std::process::id()));
-        let (folder, file, kept) = (base.join("home/.claude"), base.join("home/.claude.json"), base.join("kept.json"));
-        std::fs::create_dir_all(&base).unwrap();
-        std::fs::write(&kept, "{\"a\":1}").unwrap();
-        let state = ContainedState { folders: vec![folder.clone()], files: vec![file.clone(), kept.clone()] };
-        state.prepare().unwrap();
+        let (folder, from) = (base.join("home/.claude"), base.join("home/.claude.json"));
+        let to = folder.join(".claude.json");
+        std::fs::create_dir_all(base.join("home")).unwrap();
+        std::fs::write(&from, "{\"a\":1}").unwrap();
+        let state = ContainedState { folders: vec![folder.clone()], seeds: vec![(from.clone(), to.clone())], ..Default::default() };
         state.prepare().unwrap();
         assert!(folder.is_dir());
-        assert_eq!(std::fs::read(&file).unwrap(), b"");
-        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "{\"a\":1}");
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "{\"a\":1}");
+        std::fs::write(&to, "{\"a\":2}").unwrap();
+        state.prepare().unwrap();
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "{\"a\":2}", "what the CLI saved is kept");
+        let missing = ContainedState { seeds: vec![(base.join("none"), base.join("out"))], ..Default::default() };
+        missing.prepare().unwrap();
+        assert!(!base.join("out").exists(), "no source, no copy");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Claude Code keeps its identity inside its folder when contained, and
+    /// a command that already chose a folder (a bridged source) keeps it.
+    #[test]
+    fn claude_code_is_pointed_at_its_folder_unless_the_command_chose_one() {
+        let home = PathBuf::from("/home/k");
+        let state = lookup("claude-code").contained_state(&MapEnv::with_home(&home)).unwrap();
+        assert_eq!(state.env, vec![("CLAUDE_CONFIG_DIR", home.join(".claude"))]);
+        assert_eq!(state.seeds, vec![(home.join(".claude.json"), home.join(".claude/.claude.json"))]);
+        let moved = lookup("claude-code").contained_state(&MapEnv::with_home(&home).set("CLAUDE_CONFIG_DIR", Path::new("/data/c"))).unwrap();
+        assert!(moved.env.is_empty() && moved.seeds.is_empty(), "a moved folder already holds it");
     }
 
     /// A CLI is contained only once its state folders are known; the others
