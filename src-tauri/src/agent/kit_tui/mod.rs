@@ -58,7 +58,7 @@ enum Block {
 }
 
 const COMMANDS: &[(&str, &str)] = &[
-    ("/mode", "Plan or Work  Work lets Kit edit, with your review"),
+    ("/mode", "plan, work, auto or full  as ⇧⇥ cycles them"),
     ("/model", "Pick a model  /model provider/model, or auto"),
     ("/resume", "Pick up an earlier conversation in this project"),
     ("/copy", "Copy Kit's last answer"),
@@ -969,7 +969,7 @@ impl App {
         let mut r: StartRunRequest = serde_json::from_value(serde_json::json!({
             "runId": self.run_id,
             "workspaceRoot": self.root.to_string_lossy(),
-            "mode": if self.mode == Mode::Work { "goal" } else { "plan" },
+            "mode": if self.mode.is_work() { "goal" } else { "plan" },
             "provider": self.args.provider,
             "model": self.args.model,
             "initialText": text,
@@ -978,11 +978,11 @@ impl App {
         }))
         .map_err(|e| e.to_string())?;
         r.max_turns = self.args.max_turns;
-        // A person reviews every edit and command here, and their "no" is
-        // final: a completion contract would retry what they refused.
+        // The app's Goal policy, as chosen with ⇧⇥. A person's "no" is final:
+        // a completion contract would retry what they refused.
         r.require_completion_verification = Some(false);
-        r.require_diff_review = Some(true);
-        r.auto_approve_commands = Some(false);
+        r.require_diff_review = Some(self.mode.reviews_edits());
+        r.auto_approve_commands = Some(self.mode.auto_commands());
         r.run_cost_cap_usd = self.args.max_cost_usd;
         r.num_predict = self.args.max_output_tokens;
         r.num_ctx = self.args.context_window;
@@ -1159,6 +1159,23 @@ impl App {
         }
     }
 
+    /// A new mode; a turn underway follows the Work policy at once, as the
+    /// app's foot bar does (a card already up is answered by the policy).
+    /// Plan and Work themselves take effect with the next message.
+    fn set_mode(&mut self, mode: Mode) {
+        let was = std::mem::replace(&mut self.mode, mode);
+        if self.running.is_none() || !mode.is_work() || !was.is_work() {
+            return;
+        }
+        use crate::pty_wire::ChatControl;
+        if was.reviews_edits() != mode.reviews_edits() {
+            let _ = self.host.control(&self.run_id, ChatControl::EditPolicy { auto_apply: !mode.reviews_edits() });
+        }
+        if was.auto_commands() != mode.auto_commands() {
+            let _ = self.host.control(&self.run_id, ChatControl::CommandPolicy { auto_approve: mode.auto_commands() });
+        }
+    }
+
     fn stop(&mut self) {
         let _ = self.host.control(&self.run_id, crate::pty_wire::ChatControl::Stop);
     }
@@ -1167,10 +1184,15 @@ impl App {
         let (cmd, arg) = text.split_once(' ').map(|(c, a)| (c, a.trim())).unwrap_or((text, ""));
         match cmd {
             "/mode" => {
-                self.mode = match (arg, self.mode) {
-                    ("plan", _) | ("", Mode::Work) => Mode::Plan,
-                    _ => Mode::Work,
+                let mode = match arg {
+                    "" => self.mode.next(),
+                    "plan" => Mode::Plan,
+                    "work" | "review" => Mode::Work,
+                    "auto" | "auto-edits" => Mode::AutoEdits,
+                    "full" | "full-auto" => Mode::FullAuto,
+                    other => return self.commit_note(&format!("klide: /mode wants plan, work, auto or full, not {other}"), Tone::Del),
                 };
+                self.set_mode(mode);
                 let line = self.mode.line();
                 self.model_note(line);
             }
@@ -1346,6 +1368,11 @@ impl App {
                 _ => {}
             }
         }
+        // ⇧⇥ changes the mode whatever is up, a card included: stepping to
+        // full auto answers the command card, as in the app.
+        if k.code == KeyCode::BackTab && !matches!(self.card, Some(Card::Pick { .. })) {
+            return self.set_mode(self.mode.next());
+        }
         // Cards with choices take the arrows, digits, ⏎ and esc.
         let choice_count = match &self.card {
             Some(Card::Permission { options, .. }) => options.len(),
@@ -1462,9 +1489,6 @@ impl App {
                 } else if self.running.is_some() {
                     self.stop();
                 }
-            }
-            KeyCode::BackTab => {
-                self.mode = if self.mode == Mode::Work { Mode::Plan } else { Mode::Work };
             }
             KeyCode::Tab if !menu.is_empty() => {
                 let cmd = menu[self.menu_sel.min(menu.len() - 1)].0;

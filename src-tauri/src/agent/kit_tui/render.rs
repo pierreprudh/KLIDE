@@ -159,23 +159,54 @@ pub struct HeaderInfo {
     pub mode: Mode,
 }
 
+/// The app's choices, by the app's names (`autonomyLadder.ts`): Plan, or
+/// Work with one of its three Goal policies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Plan,
+    /// Work, reviewing edits: every edit waits for you, commands ask.
     Work,
+    /// Work, auto-accept edits: edits apply, commands ask.
+    AutoEdits,
+    /// Work, full auto: edits and commands, no prompts.
+    FullAuto,
 }
 
 impl Mode {
+    /// ⇧⇥'s cycle: up the app's Work ladder, then Plan, then back.
+    pub fn next(self) -> Mode {
+        match self {
+            Mode::Work => Mode::AutoEdits,
+            Mode::AutoEdits => Mode::FullAuto,
+            Mode::FullAuto => Mode::Plan,
+            Mode::Plan => Mode::Work,
+        }
+    }
+    pub fn is_work(self) -> bool {
+        self != Mode::Plan
+    }
+    /// Edits wait for a review.
+    pub fn reviews_edits(self) -> bool {
+        self == Mode::Work
+    }
+    /// Commands run without a card.
+    pub fn auto_commands(self) -> bool {
+        self == Mode::FullAuto
+    }
     pub fn name(self) -> &'static str {
         match self {
             Mode::Plan => "Plan",
-            Mode::Work => "Work",
+            Mode::Work => "Work  reviewing edits",
+            Mode::AutoEdits => "Work  auto-accept edits",
+            Mode::FullAuto => "Work  full auto",
         }
     }
     pub fn line(self) -> &'static str {
         match self {
-            Mode::Plan => "Plan mode  reads and answers, no edits",
-            Mode::Work => "Work mode  edits shown before they apply",
+            Mode::Plan => "Plan mode  read-only, proposes",
+            Mode::Work => "Work mode  reviewing edits: every edit waits for you",
+            Mode::AutoEdits => "Work mode  auto-accept edits: edits apply, commands ask",
+            Mode::FullAuto => "Work mode  full auto: edits and commands, no prompts",
         }
     }
 }
@@ -211,7 +242,7 @@ pub fn header(info: &HeaderInfo, width: usize) -> Vec<Line> {
     }
     out.push(Line::blank());
     out.extend(wrap(&Line::new(vec![span("  Try ", Tone::Dim), span("explain this project", Tone::Fg), span("   ", Tone::Dim),
-        span("/", Tone::Fg), span(" commands   ", Tone::Dim), span("⇧⇥", Tone::Fg), span(" Plan or Work", Tone::Dim)]), width, 2));
+        span("/", Tone::Fg), span(" commands   ", Tone::Dim), span("⇧⇥", Tone::Fg), span(" mode", Tone::Dim)]), width, 2));
     out.push(Line::blank());
     out
 }
@@ -875,6 +906,14 @@ mod tests {
         assert!(d[4].text().contains("6 more lines"));
         let g = read_group(&["a.rs".into(), "b.rs".into()], 80);
         assert_eq!(g[0].text(), "Read 2 files  a.rs, b.rs");
+    }
+
+    #[test]
+    fn modes_follow_the_apps_ladder() {
+        let order: Vec<Mode> = std::iter::successors(Some(Mode::Work), |m| Some(m.next())).take(5).collect();
+        assert_eq!(order, [Mode::Work, Mode::AutoEdits, Mode::FullAuto, Mode::Plan, Mode::Work]);
+        let gates: Vec<(bool, bool, bool)> = order[..4].iter().map(|m| (m.is_work(), m.reviews_edits(), m.auto_commands())).collect();
+        assert_eq!(gates, [(true, true, false), (true, false, false), (true, false, true), (false, false, false)]);
     }
 
     #[test]
