@@ -1,6 +1,9 @@
-// Throwaway page for Mission Control › Night shift (klide-bot's recaps).
+// Mission Control › Night shift. ?scans for setup, ?report for a remote report, ?recaps for pull requests.
 //   http://localhost:1420/preview/night-shift.html   ?theme=dark   ?state=empty
 //   ?toast=1 also fires the morning toast through the real hook.
+import type { Schedule } from "../src/agent/schedules";
+import type { toStartRunRequest } from "../src/agent/client";
+import { scanDraft } from "../src/nightScans";
 import { useState } from "react";
 import type { RecapTarget } from "../src/ipc/deepLink";
 import ReactDOM from "react-dom/client";
@@ -38,14 +41,72 @@ const list = {
     { number: 690, title: "Night shift — Nov 30", url: "https://github.com/pierreprudh/KLIDE/issues/690", issueState: "closed", createdAtMs: now - 75 * 3600e3, updatedAtMs: 0, job: "", error: "This recap uses format version 2; this Klide reads version 1.", prs: [] },
   ],
 };
-(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
-  transformCallback: (cb: unknown) => cb,
-  invoke: async (cmd: string, args: { number: number }) => {
+const root = "/Users/pierre/KLIDE";
+const machine = { id: "linux", label: "Build server", sshHost: "fixture.invalid" };
+const remote: Schedule = {
+  ...scanDraft(["architecture"], ""), id: "night", provider: "codex", model: "gpt-5.4", mode: "plan",
+  target: { kind: "remote", machine_id: machine.id }, sourceRoot: root, workspaceRoot: "/home/build/KLIDE",
+  dueAt: now + 800000, intervalMs: 86400000, runId: "report-1", activeRunId: null, status: "pending", error: null,
+};
+let checks = 0;
+const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+let saved: Schedule | undefined = params.has("local") ? {
+  ...remote, target: { kind: "local" }, id: "mac", workspaceRoot: root, sourceRoot: undefined, runId: "local-report",
+} : undefined;
+Object.assign(window, {
+  scanCalls: calls,
+  __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+  __TAURI_INTERNALS__: {
+  transformCallback: (cb: unknown) => cb, unregisterCallback() {},
+  invoke: async (cmd: string, args: Record<string, unknown>) => {
+    if (cmd.startsWith("agent_schedule")) calls.push({ cmd, args });
+    if (cmd === "machines_list") return [machine];
+    if (cmd === "machine_check") {
+      checks++;
+      if (params.has("offline")) throw Error("The machine is offline.");
+      return { ...machine, ready: true, checkout: remote.workspaceRoot, target: { os: "linux", arch: "x86_64" },
+        setup: { host: "ready", connection: "connected", clock: params.has("stopped") ? "stopped" : "running",
+          scheduleReports: !params.has("old"), apiKeys: params.has("no-keys") ? [] : ["openai", "deepseek"],
+          agents: [
+            { id: "codex", version: "1", signedIn: true, accountHint: checks > 1 && params.has("changed") ? "Different account" : "ChatGPT · Personal", models: ["gpt-5.4", "gpt-5.3-codex"] },
+            { id: "claude-code", version: "2", signedIn: true },
+            { id: "opencode", version: "2", signedIn: false },
+          ] } };
+    }
+    if (cmd === "agent_schedule_list_machine") return saved?.target.kind === "remote" ? [saved] : params.has("report") ? [remote] : [];
+    if (cmd === "agent_schedule_list") return saved?.target.kind === "local" ? [saved] : [];
+    if (cmd === "agent_schedule_create") {
+      const request = args.request as ReturnType<typeof toStartRunRequest>;
+      saved = { ...remote, id: "created", name: String(args.name), provider: request.provider, model: request.model, target: args.target as Schedule["target"],
+        text: request.initialText, mode: request.mode, runId: null, dueAt: Number(args.dueAt), intervalMs: args.intervalMs as number | null };
+      return saved;
+    }
+    if (cmd === "agent_schedule_action" && saved && args.id === saved.id && args.action === "run_now") {
+      saved = { ...saved, status: "running", activeRunId: "local-1", runId: "local-1" };
+      return;
+    }
+    if (cmd === "agent_schedule_history") return args.machineId === machine.id ? [
+      { runId: "report-0", startedAt: now - 86400000, status: "completed", target: remote.target },
+    ] : [];
+    if (cmd === "agent_schedule_report") {
+      if (args.id === "mac" && args.runId === "local-report" && args.machineId === null) return "Local findings";
+      if (args.id !== remote.id || args.machineId !== machine.id) throw Error("Wrong scan");
+      if (args.runId === "report-0") return "Previous findings";
+      if (args.runId !== remote.runId) throw Error("Wrong run");
+      if (params.has("interrupted")) throw Error("The scan was interrupted.");
+      return "## Share one schedule reader\n\n**Strong** · `src/components/Scheduled.tsx` and `src/components/NightScans.tsx`\n\nTwo views need the same live events. Let one hook reconcile revisions so a slow read cannot overwrite a pause.\n\n| Before | After |\n| --- | --- |\n| Separate listeners | One shared hook |\n\n**Verify** by replaying a late read after a pause.";
+    }
+    if (cmd === "read_text_file") throw Error("No workspace rules in fixture");
+    if (cmd === "plugin:event|listen") return 1;
+    if (cmd === "ai_provider_models" && args.provider === "openai") return ["gpt-4.1", "gpt-4.1-mini"];
+    if (cmd === "ai_provider_models" || cmd === "harness_source_models") return ["gpt-5.4"];
+    if (cmd === "harness_source_support") return { supported: true };
+    if (cmd === "ai_subscription_status") return { installed: true, authenticated: true };
     if (cmd === "plugin:opener|open_url") {
       notify("This demo uses sample changes. In Klide, the link opens GitHub.", { tone: "info" });
       return;
     }
-    if (cmd === "agent_worker_statuses" || cmd === "agent_schedule_list") return [];
+    if (cmd === "agent_worker_statuses") return [];
     if (cmd === "github_recaps") return structuredClone(list);
     if (cmd === "github_recap_merge") {
       await new Promise(r => setTimeout(r, 400));
@@ -54,18 +115,19 @@ const list = {
       return;
     }
     if (cmd === "github_recap_request_fix") { await new Promise(r => setTimeout(r, 400)); return "https://github.com/x"; }
-    return null;
+    return [];
   },
-};
+}});
 
 function Preview() {
-  const root = params.has("no-workspace") ? null : "/Users/pierre/KLIDE";
   const [request, setRequest] = useState<RecapTarget | null>(
-    root ? null : { repo: "studio/atlas", recap: 733 },
+    params.has("recaps") || params.has("batch") ? { repo: list.repo, recap: null } : null,
   );
   const note = useNightShiftNotice(params.has("toast") ? root : null, setRequest);
   return <>
-    <NightShift workspaceRoot={root} navigation={{ onChange: openMissionPreview, nightShiftNote: list.recaps.length ? note ?? "2 need fixes" : undefined }} request={request} />
+    <NightShift workspaceRoot={params.has("no-workspace") ? null : root} defaultProvider="codex" defaultModel="gpt-5.4"
+      onDiscussReport={text => { if (text.startsWith("## Share one schedule reader")) document.title = "Discuss report-1"; }}
+      harnessSettings={{}} onOpenRun={id => { document.title = "Opened " + id; }} navigation={{ onChange: openMissionPreview, nightShiftNote: list.recaps.length ? note ?? "2 PRs need fixes" : undefined }} request={request} />
     <ToastHost />
   </>;
 }

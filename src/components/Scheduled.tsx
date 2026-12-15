@@ -3,10 +3,13 @@ import { MissionViewTabs, type MissionNavigation } from "./missionControl/Missio
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { createListenerScope, listen } from "../tauriEvents";
-import { createSchedule, updateSchedule, listSchedules, listMachineSchedules, scheduleAction, scheduleHistory, scheduleMachine, withMachineRows, localScheduleTime, mergeScheduleRows, scheduleServiceStatus, enableScheduleService, type ExecutionTarget, type ScheduleService, type Schedule, type ScheduledRun } from "../agent/schedules";
-import { machineLabel, machinesList, subscribeMachines, type Machine } from "../ipc/machines";
+import { useScheduleRows } from "../hooks/useScheduleRows";
+import { ScanRunner, useScanMachine } from "./ScanRunner";
+import { isScan, nextNight } from "../nightScans";
+import { createSchedule, updateSchedule, scheduleHistory, scheduleMachine, localScheduleTime, mergeScheduleRows, scheduleServiceStatus, enableScheduleService, type ExecutionTarget, type ScheduleService, type Schedule, type ScheduledRun } from "../agent/schedules";
+import { machineLabel, type Machine } from "../ipc/machines";
 import { stopAgentRun } from "../agent/client";
-import { isAutoProvider, providerName } from "../agent/providers";
+import { CLI_DEFAULT_MODEL, isAutoProvider, isDelegateProvider, providerName } from "../agent/providers";
 import type { AgentMode, ProviderId } from "../agent/types";
 import type { HarnessSettings } from "../settingsStore";
 import { listProviderModels } from "../ipc/aiProviders";
@@ -25,11 +28,15 @@ import { scheduledRunInput } from "../agent/scheduledRunInput";
 import { ProviderModelMark } from "../modelIdentity";
 import "./scheduled.css";
 
-type Props = {
+export type ScheduleDefaults = {
   workspaceRoot: string | null; defaultProvider: ProviderId; defaultModel: string;
-  harnessSettings: HarnessSettings; initialSelectedId?: string | null; selectionVersion?: number;
-  navigation?: MissionNavigation;
+  harnessSettings: HarnessSettings;
   onOpenRun: (id: string) => void;
+};
+
+type Props = ScheduleDefaults & {
+  initialSelectedId?: string | null; selectionVersion?: number;
+  navigation?: MissionNavigation;
 };
 
 const when = (ms: number) => new Date(ms).toLocaleString();
@@ -38,35 +45,13 @@ const workspaceName = (root: string | null) => root?.split(/[\\/]/).filter(Boole
 const statusName = (status: Schedule["status"]) => ({ pending: "Scheduled", dispatching: "Starting", running: "Running", completed: "Completed", failed: "Failed", paused: "Paused", cancelled: "Cancelled" })[status];
 const cadence = (ms: number | null) => ms === null ? "Once" : ms === 3_600_000 ? "Every hour" : ms === 86_400_000 ? "Every 24 hours" : ms === 604_800_000 ? "Every 7 days" : `Every ${ms / 60_000} minutes`;
 
-/** Machines this Mac knows, kept fresh when Settings changes them. */
-function useMachines(onError: (message: string) => void): Machine[] {
-  const [machines, setMachines] = useState<Machine[]>([]);
-  const report = useRef(onError);
-  report.current = onError;
-  useEffect(() => {
-    let disposed = false;
-    const load = () => void machinesList().then(list => { if (!disposed) setMachines(list); }).catch(e => { if (!disposed) report.current(`Couldn't read your machines: ${errMessage(e)}`); });
-    load();
-    const unsubscribe = subscribeMachines(load);
-    return () => { disposed = true; unsubscribe(); };
-  }, []);
-  return machines;
-}
-
 export function Scheduled(props: Props) {
-  const [rows, setRows] = useState<Schedule[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const machines = useMachines(setError);
-  /** Machines whose last read failed: their rows are that last read. */
-  const [unreachable, setUnreachable] = useState<Record<string, string>>({});
-  const [machinesVersion, setMachinesVersion] = useState(0);
+  const { rows, setRows, applyAction, error, setError, machines, reads, refresh, unavailable, checking, loading, historyVersion } = useScheduleRows();
   const [selectedId, setSelectedId] = useState<string | null>(props.initialSelectedId ?? null);
   const [history, setHistory] = useState<ScheduledRun[]>([]);
   const [editing, setEditing] = useState(false);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [historyVersion, setHistoryVersion] = useState(0);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [service, setService] = useState<ScheduleService | null>(null);
   const editorOpener = useRef<HTMLButtonElement | null>(null);
@@ -83,72 +68,28 @@ export function Scheduled(props: Props) {
   useEffect(() => {
     let disposed = false;
     const scope = createListenerScope();
-    const updates = new Map<string, Schedule>();
-    const removed = new Set<string>();
-    const changes = listen<Schedule>("schedule:changed", ({ payload }) => {
-      if (disposed) return;
-      updates.set(payload.id, payload);
-      setRows(current => mergeScheduleRows(current, [payload]));
-      setHistoryVersion(value => value + 1);
-    });
-    const removals = listen<Schedule>("schedule:removed", ({ payload }) => {
-      if (disposed) return;
-      removed.add(payload.id);
-      setRows(current => current.filter(row => row.id !== payload.id));
-    });
-    scope.add(changes); scope.add(removals);
-    void Promise.all([changes, removals]).then(() => listSchedules()).then(saved => {
-      if (!disposed) setRows(current => mergeScheduleRows([...saved, ...current.filter(row => scheduleMachine(row) !== null)], [...updates.values()]).filter(row => !removed.has(row.id)));
-    }).catch(e => { if (!disposed) setError(errMessage(e)); }).finally(() => { if (!disposed) setLoading(false); });
-    return () => { disposed = true; scope.dispose(); };
-  }, []);
-  useEffect(() => {
-    let disposed = false;
-    const scope = createListenerScope();
     const refresh = () => void scheduleServiceStatus().then(info => { if (!disposed) setService(info); }).catch(e => { if (!disposed) setError(errMessage(e)); });
     scope.add(listen<ScheduleService>("schedule:service", ({ payload }) => { if (!disposed) setService(payload); }));
     refresh();
     const timer = setInterval(refresh, 10_000);
     return () => { disposed = true; clearInterval(timer); scope.dispose(); };
   }, []);
-  // Each machine owns its schedules: one SSH read each, again every minute.
-  // A machine that can't be reached keeps its last read, marked as such.
-  useEffect(() => {
-    let disposed = false;
-    const known = new Set(machines.map(machine => machine.id));
-    setRows(current => current.filter(row => { const id = scheduleMachine(row); return id === null || known.has(id); }));
-    const read = () => { for (const machine of machines) void listMachineSchedules(machine.id).then(found => {
-      if (disposed) return;
-      setRows(current => withMachineRows(current, machine.id, found));
-      setUnreachable(current => { const { [machine.id]: _, ...rest } = current; return rest; });
-    }).catch(e => { if (!disposed) setUnreachable(current => ({ ...current, [machine.id]: errMessage(e) })); }); };
-    read();
-    const timer = setInterval(read, 60_000);
-    return () => { disposed = true; clearInterval(timer); };
-  }, [machines, machinesVersion]);
   useEffect(() => { setHistory([]); setMenu(null); }, [selectedId]);
   useEffect(() => {
+    if (selectedId && (checking || (selectedId === props.initialSelectedId && unavailable.length))) return;
     if (!loading && !creating && selectedId !== CI_WATCH_ID && selectedId !== KLIDE_BOT_ID && !rows.some(row => row.id === selectedId) && rows.length) setSelectedId(rows[0].id);
-  }, [rows, loading, creating, selectedId]);
+  }, [rows, loading, creating, selectedId, checking, unavailable.length, props.initialSelectedId]);
   useEffect(() => {
     let disposed = false;
-    if (selectedId && selectedId !== CI_WATCH_ID && selectedId !== KLIDE_BOT_ID) void scheduleHistory(selectedId, selectedMachine).then(rows => { if (!disposed) setHistory(rows); }).catch(e => { if (!disposed) setError(errMessage(e)); });
+    if (selected && selectedId) void scheduleHistory(selectedId, selectedMachine).then(rows => { if (!disposed) setHistory(rows); }).catch(e => { if (!disposed) setError(errMessage(e)); });
     return () => { disposed = true; };
-  }, [selectedId, selectedMachine, historyVersion]);
+  }, [selectedId, selectedMachine, selected?.revision, historyVersion]);
 
-  async function act(action: Parameters<typeof scheduleAction>[1]) {
+  async function act(action: Parameters<typeof applyAction>[1]) {
     if (!selected) return;
     setBusy(true); setError(null);
     try {
-      await scheduleAction(selected.id, action, selectedMachine);
-      if (selectedMachine) {
-        const found = await listMachineSchedules(selectedMachine);
-        setRows(current => withMachineRows(current, selectedMachine, found));
-      } else {
-        const saved = await listSchedules();
-        setRows(current => mergeScheduleRows(current.filter(row => action !== "remove" || row.id !== selected.id), saved));
-      }
-      setHistoryVersion(value => value + 1);
+      await applyAction(selected, action);
       if (action === "remove") setSelectedId(null);
     } catch (e) { setError(errMessage(e)); }
     finally { setBusy(false); }
@@ -183,9 +124,9 @@ export function Scheduled(props: Props) {
         <div className="scheduled-pane-heading"><h2>Schedules</h2>{rows.length > 0 && <span>{rows.length}</span>}</div>
         <div className="scheduled-list-scroll klide-scroll-slim">
           {loading ? <p className="scheduled-pane-empty">Loading…</p> : null}
-          {rows.map(row => { const owner = scheduleMachine(row); const stale = owner !== null && unreachable[owner] !== undefined; return <button type="button" className="scheduled-list-row" key={row.id} aria-current={!creating && row.id === selectedId ? "page" : undefined}
+          {rows.map(row => { const owner = scheduleMachine(row); const stale = owner !== null && !!reads[owner]?.error; return <button type="button" className="scheduled-list-row" key={row.id} aria-current={!creating && row.id === selectedId ? "page" : undefined}
             data-stale={stale || undefined}
-            title={`${row.name}${row.workspaceRoot ? `\n${row.workspaceRoot}` : ""}${stale ? `\nLast read from ${machineName(owner)}: ${unreachable[owner!]}` : ""}`}
+            title={`${row.name}${row.workspaceRoot ? `\n${row.workspaceRoot}` : ""}${stale ? `\nLast read from ${machineName(owner)}: ${reads[owner!]?.error}` : ""}`}
             onClick={() => { setSelectedId(row.id); setCreating(false); setEditing(false); setError(null); setMenu(null); }}>
             <ProviderModelMark provider={row.provider as ProviderId} model={row.model} size={18} />
             <span className="scheduled-list-row-top"><strong>{row.name}</strong><span data-failed={row.status === "failed" || undefined}>{statusName(row.status)}</span></span>
@@ -238,7 +179,7 @@ export function Scheduled(props: Props) {
             <h3>Instructions</h3>
             <p className="scheduled-instructions">{selected.text}</p>
             {selected.error ? <p className="scheduled-error" role="status">{selected.error}</p> : null}
-            {selectedMachine && unreachable[selectedMachine] !== undefined ? <p className="scheduled-error" role="status">Couldn't reach {machineName(selectedMachine)}; showing its last read. {unreachable[selectedMachine]}</p> : null}
+            {selectedMachine && reads[selectedMachine]?.error ? <p className="scheduled-error" role="status">Couldn't reach {machineName(selectedMachine)}; showing its last read. {reads[selectedMachine]?.error}</p> : null}
           </div>
         </> : <div className="scheduled-empty"><strong>{loading ? "Loading schedules…" : "No schedules yet"}</strong><p>Choose New schedule to get started.</p></div>}
       </main>
@@ -260,24 +201,26 @@ export function Scheduled(props: Props) {
     {editorOpen && <ScheduleEditor key={creating ? "new" : selectedId} {...props} machines={machines} schedule={creating ? undefined : selected} returnFocusTo={editorOpener.current}
       onCancel={() => { setCreating(false); setEditing(false); }} onSaved={row => {
         setRows(current => mergeScheduleRows(current, [row])); setSelectedId(row.id); setCreating(false); setEditing(false);
-        if (scheduleMachine(row)) setMachinesVersion(value => value + 1);
+        const owner = scheduleMachine(row);
+        if (owner) void refresh(owner, true);
       }} />}
     {menu && <ContextMenu x={menu.x} y={menu.y} align="end" items={menuItems} onClose={() => setMenu(null)} />}
   </section>;
 }
 
-function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFocusTo, ...props }: Props & { schedule?: Schedule; machines: Machine[]; returnFocusTo?: HTMLElement | null; onSaved: (row: Schedule) => void; onCancel: () => void }) {
+export function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFocusTo, scan: draft, ...props }: Props & { scan?: { name: string; text: string }; schedule?: Schedule; machines: Machine[]; returnFocusTo?: HTMLElement | null; onSaved: (row: Schedule) => void; onCancel: () => void }) {
+  const scan = !!draft || (!!schedule && isScan(schedule));
   // Where it runs is fixed once saved: the owner's clock keeps it.
   const [runOn, setRunOn] = useState<string>(schedule ? scheduleMachine(schedule) ?? "local" : "local");
   const target: ExecutionTarget = runOn === "local" ? { kind: "local" } : { kind: "remote", machine_id: runOn };
   const runOnLabel = runOn === "local" ? "This Mac" : machineLabel(machines.find(machine => machine.id === runOn) ?? { id: runOn });
-  const [name, setName] = useState(schedule?.name ?? "");
-  const [text, setText] = useState(schedule?.text ?? "");
+  const [name, setName] = useState(schedule?.name ?? draft?.name ?? "");
+  const [text, setText] = useState(schedule?.text ?? draft?.text ?? "");
   const [root, setRoot] = useState(schedule?.sourceRoot ?? schedule?.workspaceRoot ?? props.workspaceRoot ?? "");
   const [provider, setProvider] = useState<ProviderId>(schedule?.provider ?? props.defaultProvider);
-  const [model, setModel] = useState(schedule?.model ?? props.defaultModel);
+  const [model, setModel] = useState(() => schedule?.model ?? props.defaultModel);
   const [mode, setMode] = useState<AgentMode>(schedule?.mode ?? "plan");
-  const [due, setDue] = useState(() => localScheduleTime(new Date(schedule && schedule.dueAt > Date.now() ? schedule.dueAt : Date.now() + 3_600_000)));
+  const [due, setDue] = useState(() => localScheduleTime(draft ? nextNight() : new Date(schedule && schedule.dueAt > Date.now() ? schedule.dueAt : Date.now() + 3_600_000)));
   const [interval, setInterval] = useState(String(schedule?.intervalMs ?? 0));
   const [costCap, setCostCap] = useState(String((schedule ? schedule.runCostCapUsd : props.harnessSettings.runCostCapUsd) ?? 0));
   const costCapOptions: ScheduleSelectOption[] = [
@@ -296,6 +239,15 @@ function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFocusTo, 
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
   const returnFocus = useRef(returnFocusTo ?? document.activeElement);
   const agentOptions = useAgentOptions(provider);
+  const remoteScan = scan && runOn !== "local";
+  const machine = useScanMachine(remoteScan ? runOn : null, root, provider, model);
+  const remoteCli = remoteScan && isDelegateProvider(provider);
+  const machineMissing = remoteScan && !machines.some(m => m.id === runOn);
+  function chooseProvider(next: ProviderId) {
+    setError(null);
+    setProvider(next);
+    setModel(remoteScan && isDelegateProvider(next) ? CLI_DEFAULT_MODEL : switchModelForProvider(next));
+  }
   const repeatOptions: ScheduleSelectOption[] = [
     { value: "0", label: "Once", description: "One run at the chosen time" },
     { value: "3600000", label: "Every hour", description: "Repeats every 60 minutes" },
@@ -306,45 +258,59 @@ function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFocusTo, 
   useLayoutEffect(() => {
     if (!dialog) return;
     dialog.showModal();
-    dialog.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+    dialog.querySelector<HTMLElement>(scan ? 'input[type="date"]' : "textarea")?.focus();
     return () => {
       dialog.close();
       if (returnFocus.current instanceof HTMLElement && returnFocus.current.isConnected) returnFocus.current.focus();
     };
-  }, [dialog]);
+  }, [dialog, scan]);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
     let disposed = false;
     setModels([]);
-    if (!isAutoProvider(provider)) void listProviderModels(provider).then(models => { if (!disposed) setModels(models); }).catch(() => {});
+    if (!remoteCli && !isAutoProvider(provider)) void listProviderModels(provider).then(models => { if (!disposed) setModels(models); }).catch(() => {});
     return () => { disposed = true; };
-  }, [provider]);
+  }, [provider, remoteCli]);
 
   async function save() {
     setBusy(true); setError(null);
     try {
       const dueAt = new Date(due).getTime();
       if (!Number.isFinite(dueAt) || dueAt <= Date.now()) throw new Error("Choose a future start time");
+      if (machineMissing) throw new Error("Choose an available machine.");
       const input = await scheduledRunInput({ root, provider, model, mode, text, settings: props.harnessSettings, costCap: Number(costCap) || null });
+      await machine.verify();
+      if (!alive.current) return;
       const label = name.trim() || text.trim().split("\n")[0].slice(0, 80);
       const saved = schedule ? await updateSchedule(schedule.id, input, dueAt, Number(interval) || null, label, target) : await createSchedule(input, dueAt, Number(interval) || null, label, target);
       if (alive.current) onSaved(saved);
     } catch (e) { if (alive.current) setError(errMessage(e)); }
     finally { if (alive.current) setBusy(false); }
   }
-  return createPortal(<dialog ref={setDialog} className="scheduled-dialog" aria-labelledby={`${fieldId}-title`} onCancel={e => { e.preventDefault(); if (!busy) onCancel(); }}>
+  return createPortal(<dialog ref={setDialog} className="scheduled-dialog" data-scan={!!scan || undefined} aria-labelledby={`${fieldId}-title`} onCancel={e => { e.preventDefault(); if (!busy) onCancel(); }}>
     <form className="scheduled-task-form" onSubmit={e => { e.preventDefault(); void save(); }}>
-      <header className="scheduled-dialog-header"><div className="scheduled-dialog-heading"><h2 id={`${fieldId}-title`}><ClockIcon size={15} />{schedule ? "Edit scheduled task" : "Schedule a task"}</h2><p title={root}>{root ? workspaceName(root) : "Choose a workspace"}<span aria-hidden="true"> · </span>{runOnLabel}</p></div><button type="button" className="klide-cmd-esc" aria-label="Close schedule" disabled={busy} onClick={onCancel}>Esc</button></header>
+      <header className="scheduled-dialog-header"><div className="scheduled-dialog-heading"><h2 id={`${fieldId}-title`}><ClockIcon size={15} />{scan ? name || "Schedule scan" : schedule ? "Edit scheduled task" : "Schedule a task"}</h2><p title={root}>{root ? workspaceName(root) : "Choose a workspace"}<span aria-hidden="true"> · </span>{runOnLabel}</p></div><button type="button" className="klide-cmd-esc" aria-label="Close schedule" disabled={busy} onClick={onCancel}>Esc</button></header>
       <div className="scheduled-dialog-scroll klide-scroll-slim">
-        <div className="scheduled-task-prompt-heading"><label htmlFor={`${fieldId}-instructions`}>Instructions</label><span>{mode === "goal" ? "Edits with review" : mode === "chat" ? "No tools" : "Read only"}</span></div>
+        {scan ? <div className="scheduled-task-prompt-heading"><span>Read-only report in Night shift</span></div> :
+        <div className="scheduled-task-prompt-heading"><label htmlFor={`${fieldId}-instructions`}>Instructions</label><span>{mode === "goal" ? "Edits with review" : mode === "chat" ? "No tools" : "Read only"}</span></div>}
         <div className="scheduled-task-composer">
-          <textarea id={`${fieldId}-instructions`} className="scheduled-task-instructions" aria-label="Instructions" required autoFocus rows={5} placeholder="What should the agent do each time?" value={text} onChange={e => setText(e.target.value)} disabled={busy} />
-          <div className="scheduled-task-composer-toolbar">
-            <div className="scheduled-task-agent" title={`${sourceLabel} · ${providerName(provider)}`}><ScheduleSelect label="Subscription / provider" value={provider} options={agentOptions} searchable compact disabled={busy} portalContainer={dialog} onChange={next => { setProvider(next as ProviderId); setModel(switchModelForProvider(next as ProviderId)); }} /><span className="scheduled-task-source">{sourceLabel}</span></div>
+          {scan ? <details className="scan-instructions"><summary>Review scan instructions</summary><p>{text}</p></details> :
+          <textarea id={`${fieldId}-instructions`} className="scheduled-task-instructions" aria-label="Instructions" required autoFocus rows={5} placeholder="What should the agent do each time?" value={text} onChange={e => setText(e.target.value)} disabled={busy} />}
+          {!scan && <div className="scheduled-task-composer-toolbar">
+            <div className="scheduled-task-agent" title={`${sourceLabel} · ${providerName(provider)}`}><ScheduleSelect label="Subscription / provider" value={provider} options={agentOptions} searchable compact disabled={busy} portalContainer={dialog} onChange={next => chooseProvider(next as ProviderId)} /><span className="scheduled-task-source">{sourceLabel}</span></div>
             <div className="scheduled-task-model" role="group" aria-label="Model"><ModelPicker provider={provider} model={model} availableModels={models} onChange={setModel} direction="down" fluid bareHover disabled={busy} portalContainer={dialog} /></div>
-          </div>
+          </div>}
         </div>
+        {scan && <ScanRunner runOn={runOn} machines={machines} fixed={!!schedule} machine={machine} root={root}
+          onRetry={() => { setError(null); machine.retry(); }}
+          provider={provider} model={model} agents={agentOptions} models={models} busy={busy} dialog={dialog}
+          onMachine={id => {
+            if (id === runOn) return;
+            setRunOn(id);
+            setError(null);
+            if (isDelegateProvider(provider)) setModel(id === "local" ? switchModelForProvider(provider) : CLI_DEFAULT_MODEL);
+          }} onProvider={chooseProvider} onModel={m => { setError(null); setModel(m); }} />}
         <fieldset className="scheduled-task-timing" disabled={busy} aria-describedby={`${fieldId}-time-zone`}>
           <legend>Schedule</legend>
           <div className="scheduled-task-timing-grid">
@@ -358,21 +324,21 @@ function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFocusTo, 
           <summary>Advanced<ChevronIcon size={12} /></summary>
           <div className="scheduled-task-group">
             <label className="scheduled-task-row"><span>Name</span><input value={name} onChange={e => setName(e.target.value)} placeholder="Use instructions as the name" disabled={busy} /></label>
-            <div className="scheduled-task-row scheduled-task-workspace"><label htmlFor={`${fieldId}-workspace`}>Workspace</label><div><input id={`${fieldId}-workspace`} required value={root} title={root} onChange={e => setRoot(e.target.value)} placeholder="Choose a folder" disabled={busy} /><button type="button" className="scheduled-choose" disabled={busy} onClick={() => {
+            {!scan && <div className="scheduled-task-row scheduled-task-workspace"><label htmlFor={`${fieldId}-workspace`}>Workspace</label><div><input id={`${fieldId}-workspace`} required value={root} title={root} onChange={e => setRoot(e.target.value)} placeholder="Choose a folder" disabled={busy} /><button type="button" className="scheduled-choose" disabled={busy} onClick={() => {
               void open({ directory: true, defaultPath: root || undefined }).then(path => { if (typeof path === "string" && alive.current) setRoot(path); }).catch(e => { if (alive.current) setError(errMessage(e)); });
-            }}>Choose…</button></div></div>
-            <div className="scheduled-task-row"><span>Mode</span><ScheduleSelect label="Mode" value={mode} compact disabled={busy} portalContainer={dialog} onChange={value => setMode(value as AgentMode)} options={[{value:"plan",label:"Plan",description:"Read files and report findings"},{value:"goal",label:"Work",description:"Propose edits for review"},...(mode === "chat" ? [{value:"chat",label:"Chat",description:"Answer without tools"}] : [])]} /></div>
+            }}>Choose…</button></div></div>}
+            {!scan && <div className="scheduled-task-row"><span>Mode</span><ScheduleSelect label="Mode" value={mode} compact disabled={busy} portalContainer={dialog} onChange={value => setMode(value as AgentMode)} options={[{value:"plan",label:"Plan",description:"Read files and report findings"},{value:"goal",label:"Work",description:"Propose edits for review"},...(mode === "chat" ? [{value:"chat",label:"Chat",description:"Answer without tools"}] : [])]} /></div>}
             <div className="scheduled-task-row"><span>Spending cap<small>Paid models only</small></span><ScheduleSelect label="Spending cap" value={costCap} compact disabled={busy} portalContainer={dialog} onChange={setCostCap} options={costCapOptions} /></div>
-            <div className="scheduled-task-row"><span>Run on<small>{runOn === "local" ? "Mac awake and logged in" : "Even with this Mac asleep"}</small></span><ScheduleSelect label="Run on" value={runOn} compact disabled={busy || !!schedule} portalContainer={dialog} onChange={setRunOn} options={[{value:"local",label:"This Mac",description:"Continues with Klide closed"},...machines.map(machine => ({value:machine.id,label:machineLabel(machine),description:"Its own clock runs it"}))]} /></div>
+            {!scan && <div className="scheduled-task-row"><span>Run on<small>{runOn === "local" ? "Mac awake and logged in" : "Even with this Mac asleep"}</small></span><ScheduleSelect label="Run on" value={runOn} compact disabled={busy || !!schedule} portalContainer={dialog} onChange={setRunOn} options={[{value:"local",label:"This Mac",description:"Continues with Klide closed"},...machines.map(machine => ({value:machine.id,label:machineLabel(machine),description:"Its own clock runs it"}))]} /></div>}
           </div>
-          <p className="scheduled-task-hint">{runOn === "local" ? "Runs continue with Klide closed. Approvals wait until you reopen it." : `${runOnLabel} keeps the clock and runs it in its copy of the workspace.`}</p>
+          {!scan && <p className="scheduled-task-hint">{runOn === "local" ? "Runs continue with Klide closed. Approvals wait until you reopen it." : `${runOnLabel} keeps the clock and runs it in its copy of the workspace.`}</p>}
         </details>
 
       </div>
       <footer className="scheduled-dialog-footer">
         {error && <p role="alert" className="scheduled-task-error">{error}</p>}
         <p className="scheduled-task-next">{validDate ? <><span>{interval === "0" ? "Runs once" : "First run"}</span>{shortWhen(dueDate.getTime())}</> : "Choose a start time"}</p>
-        <div className="scheduled-dialog-actions"><button type="button" className="klide-button klide-button-secondary" disabled={busy} onClick={onCancel}>Cancel</button><button type="submit" className="klide-button klide-button-primary" disabled={busy || !text.trim() || !root.trim() || !model.trim()}>{busy ? "Saving…" : schedule ? "Save changes" : "Create task"}</button></div>
+        <div className="scheduled-dialog-actions"><button type="button" className="klide-button klide-button-secondary" disabled={busy} onClick={onCancel}>Cancel</button><button type="submit" className="klide-button klide-button-primary" disabled={busy || !!machine.blocked || machineMissing || !text.trim() || !root.trim() || !model.trim()}>{busy ? "Saving…" : schedule ? "Save changes" : scan ? "Schedule scan" : "Create task"}</button></div>
       </footer>
     </form>
   </dialog>, document.body);

@@ -372,6 +372,7 @@ pub struct SetupFacts {
     /// The machine's clock for scheduled Runs (`machine_clock.rs`):
     /// `running` | `needsLinger` | `stopped` | `unsupported` | `unknown`.
     pub clock: String,
+    pub schedule_reports: bool,
     /// The CLI agents of [`REMOTE_AGENTS`], installed or not.
     pub agents: Vec<AgentFact>,
     pub credentials: String,
@@ -643,7 +644,7 @@ fn base_status(machine: &Machine, checkout: Option<String>) -> MachineStatus {
         project_only: false,
         facts: Vec::new(),
         target: None,
-        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), clock: "unknown".into(), agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
+        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), clock: "unknown".into(), schedule_reports: false, agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
         checkout,
     }
 }
@@ -745,6 +746,7 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
     status.setup.api_keys = got("apiKeys").map(|v| v.split_whitespace().filter(|p| crate::machine_inference::remote_api_provider(p)).map(String::from).collect()).unwrap_or_default();
     status.setup.wall = wall_word(got("wall")).into();
     status.setup.clock = clock_word(got("clock")).into();
+    status.setup.schedule_reports = has_capability(capabilities, crate::machine_clock::REPORT_CAPABILITY);
     if let Some(fact) = clock_fact(&status.setup.clock, &machine.ssh_host) { status.facts.push(fact); }
     if let Some(local) = &seen.local_keys {
         // A key changed on this Mac shows as "pending" until the person sends
@@ -1217,6 +1219,13 @@ mod tests {
     /// A machine with everything in place, as one probe answer.
     fn healthy() -> String {
         format!("host={}\nhostApi=remote-api remote-vibe key-sync\napiKeys=openrouter\nwall=ready\nclaude=2.1 (Claude Code)\nlogin=true\nrepositoryAccess=ready\ncheckout=yes\nbranch=main\ndirty=0\n", current_host())
+    }
+
+    #[test]
+    fn scan_reports_need_a_capable_helper_even_when_the_clock_runs() {
+        let old = format!("{}clock=running\n", healthy());
+        assert!(!read(&old).setup.schedule_reports);
+        assert!(read(&old.replace("hostApi=", "hostApi=schedule-reports ")).setup.schedule_reports);
     }
 
     #[test]

@@ -1,10 +1,5 @@
-// Mission Control › Night shift — what klide-bot did overnight. A Remote
-// machine opens one pull request per finding as klide-bot, the review passes
-// or fails each, and klide-bot opens one recap issue. This view lists those
-// recaps (newest first) and, for the one selected, every PR with what GitHub
-// says about it now: merge the passed ones (your approval, then a squash of the
-// commit that passed), ask klide-bot to fix a failed one, or open it.
-// Reads and writes go through src/ipc/git.ts → src-tauri/src/git/recaps.rs.
+// Night shift starts with a scan. Email links and notifications land directly
+// on a specific GitHub recap, independently of local scan schedules.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RecapTarget } from "../ipc/deepLink";
@@ -16,6 +11,8 @@ import { openExternal } from "../externalLink";
 import { errMessage } from "../errors";
 import { relativeTime } from "../time";
 import { notify } from "../toast";
+import { NightScans } from "./NightScans";
+import type { ScheduleDefaults } from "./Scheduled";
 import "./scheduled.css";
 import "./nightShift.css";
 
@@ -47,13 +44,30 @@ function mergeRequested(pr: RecapPr, state?: RowState) {
   return state?.kind === "requested" && state.head === pr.live?.mergeHead;
 }
 
-export type NightShiftProps = {
-  workspaceRoot: string | null;
+export type NightShiftProps = ScheduleDefaults & {
+  onDiscussReport: (report: string) => void;
   navigation: MissionNavigation;
   request: RecapTarget | null;
 };
 
 export function NightShift(props: NightShiftProps) {
+  const [recaps, setRecaps] = useState(!!props.request);
+  useEffect(() => { if (props.request) setRecaps(true); }, [props.request]);
+  return <section className="scheduled-page night-shift-page shell-enter" aria-label="Night shift">
+    <header className="scheduled-header">
+      <h1 className="scheduled-mission-title">Mission Control</h1>
+      <MissionViewTabs value="night-shift" {...props.navigation} />
+      <button type="button" className="scheduled-new" onClick={() => setRecaps(!recaps)}>
+        {recaps ? "Scans" : "PR recaps"}
+      </button>
+    </header>
+    {!props.workspaceRoot ? <main className="scheduled-empty">Open a project to see its night shifts.</main>
+      : recaps ? <Recaps {...props} onScan={() => setRecaps(false)} />
+      : <NightScans {...props} workspaceRoot={props.workspaceRoot} />}
+  </section>;
+}
+
+function Recaps(props: NightShiftProps & { onScan: () => void }) {
   const { workspaceRoot } = props;
   const [list, setList] = useState<RecapList | null>(null);
   const [loading, setLoading] = useState(!!workspaceRoot);
@@ -132,14 +146,13 @@ export function NightShift(props: NightShiftProps) {
   const passed = recap ? mergeablePrs(recap).filter(pr => !mergeRequested(pr, rows[pr.number])) : [];
   const busy = loading || Object.values(rows).some(row => row.kind === "merging" || row.kind === "fixing");
 
-  return <section className="scheduled-page night-shift-page shell-enter" aria-label="Night shift">
-    <header className="scheduled-header">
-      <h1 className="scheduled-mission-title">Mission Control</h1>
-      <MissionViewTabs value="night-shift" {...props.navigation} />
-      <button type="button" className="scheduled-new" disabled={busy || !workspaceRoot} onClick={() => void load()}>
+  return <>
+    <div className="night-recap-tools">
+      <span>Pull requests from klide-bot</span>
+      <button type="button" className="night-shift-action" disabled={busy} onClick={() => void load()}>
         {loading ? "Checking…" : "Refresh"}
       </button>
-    </header>
+    </div>
     {error ? <p className="scheduled-error" role="alert">{error}</p> : null}
     <div className="scheduled-body night-shift-body">
       {list?.recaps.length ? <nav className="scheduled-pane scheduled-list" aria-label="Recaps">
@@ -200,16 +213,15 @@ export function NightShift(props: NightShiftProps) {
           </div>
         </> : <div className="scheduled-empty">
           {loading ? <p>Reading recaps…</p> : error ? null
-            : !workspaceRoot ? <p>Open a project to see its night shifts.</p>
             : wrongRepo ? <p>Open {target?.repo} to see this recap. This project is {list?.repo}.</p>
             : target?.recap ? <p>Recap #{target.recap} isn’t in the recent recaps for {list?.repo}.</p>
-            : <><ReviewIcon size={28} /><h2>No night shifts yet</h2>
+            : <><ReviewIcon size={28} /><h2>No pull request recaps yet</h2>
               <p>When klide-bot opens a recap, you can review its changes here and ask for fixes.</p>
-              <button type="button" className="night-shift-action" onClick={() => props.navigation.onChange("scheduled")}>View schedules</button></>}
+              <button type="button" className="night-shift-action" onClick={() => props.onScan()}>Set up a scan</button></>}
         </div>}
       </main>
     </div>
-  </section>;
+  </>;
 }
 
 function PrRow({ confirming, pr, state, fixRequested, busy, onConfirm, onCancel, onMerge, onFix, onOpen }: {

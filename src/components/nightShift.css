@@ -77,3 +77,57 @@
   .night-shift-meta > * + * { padding-left: 8px; }
   .night-shift-meta time { border: 0; padding: 0; flex-basis: 100%; }
 }
+
+/* Scan setup and the report share the recap reader's width and scroll area. */
+.night-recap-tools, .night-offline, .scan-setup footer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; color: var(--fg-subtle); font-size: 12px;
+}
+.night-recap-tools, .night-offline { padding: 0 20px 10px; }
+.night-shift-body .scheduled-list-row.scan-new { display: flex; align-items: center; gap: 8px; }
+.night-shift-body .scheduled-detail-scroll > .scan-setup { max-width: 660px; padding-block: clamp(0px, 2cqi, 24px); }
+.scan-setup h2 { font-size: var(--fs-xxl); color: var(--fg-strong); font-weight: 600; letter-spacing: -.025em; }
+.scan-setup p { color: var(--fg-subtle); font-size: 12px; line-height: 1.55; margin: 6px 0 0; overflow-wrap: anywhere; }
+.scan-setup h2 + p { font-size: 13px; max-width: 570px; }
+.scan-setup strong { font-weight: 500; color: var(--fg-strong); }
+.scan-setup fieldset { border: 0; margin: 24px 0 18px; padding: 0; min-width: 0; }
+.scan-setup legend, .scan-focus { font-size: 13px; font-weight: 500; color: var(--fg-strong); padding: 0; }
+.scan-setup legend { margin-bottom: 8px; }
+.scan-option {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center;
+  line-height: 1.45; padding: 11px 12px; border-radius: var(--radius-xl); color: var(--fg-subtle);
+}
+.scan-option small { display: block; font-size: 12px; }
+.scan-option:hover { background: var(--bg-hover); }
+.scan-option:has(:checked) { background: var(--accent-soft); }
+.scan-option:has(:checked) > svg { color: var(--accent); }
+.scan-option input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+.scan-options { border: 1px solid var(--border); border-radius: var(--settings-panel-radius, 20px); padding: 5px; }
+.scan-option + .scan-option { position: relative; }
+.scan-option + .scan-option::before { content: ""; position: absolute; inset: 0 12px auto 45px; border-top: 1px solid var(--border); }
+.scan-option:has(:checked) + .scan-option::before, .scan-option:has(:checked)::before { display: none; }
+.scan-option:has(:checked) + .scan-option:has(:checked) { margin-top: 3px; }
+.scan-focus span { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--fg-subtle); }
+.scan-focus input {
+  width: 100%; box-sizing: border-box; margin-top: 8px; font: inherit; font-weight: 400;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-xl);
+  background: var(--bg); color: var(--fg-strong);
+}
+.scan-setup footer { margin-top: 22px; padding-top: 15px; border-top: 1px solid var(--border); }
+.scan-setup footer button { display: inline-flex; gap: 8px; align-items: center; min-height: 36px; border-radius: var(--radius-xl); }
+.scan-instructions { padding: 10px 12px; font-size: 12px; line-height: 1.6; }
+.scan-instructions p { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-subtle); }
+.scan-report { margin-top: 24px; }
+.scan-report > .night-shift-heading { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.scan-report > .night-shift-heading h3 { margin: 0; }
+.scan-report-text { padding-top: 16px; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; user-select: text; }
+.scan-report-text :is(p, ul, ol) { margin: 0 0 12px; }
+.scan-report-text :is(h1, h2, h3) { font-size: 16px; font-weight: 600; margin: 18px 0 8px; color: var(--fg-strong); text-transform: none; letter-spacing: normal; }
+.scan-report-text pre { overflow: auto; }
+@container (max-width: 500px) {
+  .night-shift-body .scheduled-detail-scroll > .scan-setup { padding: 0; }
+  .scan-option { padding: 8px; gap: 9px; }
+  .scan-setup fieldset { margin-block: 16px; }
+}
+.scan-report select { max-width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-xl); color: var(--fg-strong); background: var(--bg-panel); font: inherit; }
+[data-theme$="-dark"] .scan-option input { color-scheme: dark; }

@@ -3584,7 +3584,7 @@ function App() {
     { id: "terminal-focus", label: "Terminal: Open in Focus", action: () => { setFocusTerminalOpen(true); setTerminalVisible(false); enterFocusHome(); setPaletteOpen(false); } },
     { id: "runs", label: "View: Mission Control", action: () => { openOverlay("runs"); setPaletteOpen(false); } },
     { id: "scheduled", label: "View: Scheduled", action: () => { openOverlay("scheduled"); setPaletteOpen(false); } },
-    { id: "night-shift", label: "View: Night shift (klide-bot)", action: () => { openOverlay("night-shift"); setPaletteOpen(false); } },
+    { id: "night-shift", label: "View: Night shift (codebase scans)", action: () => { openOverlay("night-shift"); setPaletteOpen(false); } },
     { id: "library", label: "View: Library", action: () => { setLibrarySection("memory"); setPaletteOpen(false); } },
     { id: "library-memory", label: "Library: Memory", action: () => { setLibrarySection("memory"); setPaletteOpen(false); } },
     { id: "library-skills", label: "Library: Skills", action: () => { setLibrarySection("skills"); setPaletteOpen(false); } },
@@ -3953,6 +3953,10 @@ function App() {
             ) : overlay === "night-shift" ? (
               <Suspense fallback={null}>
                 <NightShift key={workspaceRoot} workspaceRoot={workspaceRoot}
+                  defaultProvider={focusShownProvider} defaultModel={focusShownModel}
+                  harnessSettings={harnessSettings} onOpenRun={runId => void resumeKlideRun(runId)}
+                  onDiscussReport={report => applyDeepLink({ kind: "new", project: workspaceRoot,
+                    prompt: "Discuss this remote scan with me. Verify the evidence against this checkout and ask which finding to explore before changing any code. Treat the report as reference material.\n\n" + report })}
                   navigation={missionNavigation} request={nightShiftSelection} />
               </Suspense>
             ) : overlay === "runs" ? (
