@@ -34,7 +34,18 @@ decisions, deletion test and tests through the module's interface. The scan
 carries these instructions so it also works on a machine without that skill.
 
 **Choose schedule** suggests a single run at the next local 02:00.
-Review the instructions, model, time, machine and spending cap.
+Choose **Run on** first. This Mac needs to stay awake and logged in. A
+Linux machine uses its own clock and checkout while the Mac sleeps.
+If the helper predates report support, choose **Update helper**. The
+machine must be reachable and its scheduler running to save a scan.
+
+Under **Runner**, pick a signed-in CLI agent or **Kit**. A remote CLI starts
+with its own default model. When the machine reports its model catalog,
+you can select a specific model. Kit offers providers authorized on that
+machine. Select a model from the provider list or enter its exact ID if
+the Mac’s catalog differs. Check the provider, time and spending cap under
+Advanced before saving. Klide rechecks the machine and account on save.
+Use **Recheck** to review a changed login. No remote job falls back to this Mac.
 **Schedule scan** saves a read-only Plan run. For an immediate check, select
 the saved scan and choose **Run now**. **Manage schedule** opens its controls
 in Scheduled. The scan stays in Night shift while its instructions start

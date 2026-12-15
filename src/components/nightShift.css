@@ -86,7 +86,7 @@
 .night-recap-tools, .night-offline { padding: 0 20px 10px; }
 .night-shift-body .scheduled-list-row.scan-new { display: flex; align-items: center; gap: 8px; }
 .night-shift-body .scheduled-detail-scroll > .scan-setup { max-width: 660px; padding-block: clamp(0px, 2cqi, 24px); }
-.scan-setup h2 { font-size: 22px; color: var(--fg-strong); font-weight: 600; letter-spacing: -.025em; }
+.scan-setup h2 { font-size: var(--fs-xxl); color: var(--fg-strong); font-weight: 600; letter-spacing: -.025em; }
 .scan-setup p { color: var(--fg-subtle); font-size: 12px; line-height: 1.55; margin: 6px 0 0; overflow-wrap: anywhere; }
 .scan-setup h2 + p { font-size: 13px; max-width: 570px; }
 .scan-setup strong { font-weight: 500; color: var(--fg-strong); }
@@ -95,22 +95,26 @@
 .scan-setup legend { margin-bottom: 8px; }
 .scan-option {
   display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center;
-  line-height: 1.45; padding: 11px 12px; border-radius: var(--radius-lg); color: var(--fg-subtle);
+  line-height: 1.45; padding: 11px 12px; border-radius: var(--radius-xl); color: var(--fg-subtle);
 }
 .scan-option small { display: block; font-size: 12px; }
 .scan-option:hover { background: var(--bg-hover); }
 .scan-option:has(:checked) { background: var(--accent-soft); }
 .scan-option:has(:checked) > svg { color: var(--accent); }
 .scan-option input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
-.scan-option + .scan-option { margin-top: 2px; }
+.scan-options { border: 1px solid var(--border); border-radius: var(--settings-panel-radius, 20px); padding: 5px; }
+.scan-option + .scan-option { position: relative; }
+.scan-option + .scan-option::before { content: ""; position: absolute; inset: 0 12px auto 45px; border-top: 1px solid var(--border); }
+.scan-option:has(:checked) + .scan-option::before, .scan-option:has(:checked)::before { display: none; }
+.scan-option:has(:checked) + .scan-option:has(:checked) { margin-top: 3px; }
 .scan-focus span { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--fg-subtle); }
 .scan-focus input {
   width: 100%; box-sizing: border-box; margin-top: 8px; font: inherit; font-weight: 400;
-  padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-xl);
   background: var(--bg); color: var(--fg-strong);
 }
 .scan-setup footer { margin-top: 22px; padding-top: 15px; border-top: 1px solid var(--border); }
-.scan-setup footer button { display: inline-flex; gap: 8px; align-items: center; min-height: 34px; }
+.scan-setup footer button { display: inline-flex; gap: 8px; align-items: center; min-height: 36px; border-radius: var(--radius-xl); }
 .scan-instructions { padding: 10px 12px; font-size: 12px; line-height: 1.6; }
 .scan-instructions p { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-subtle); }
 .scan-report { margin-top: 24px; }
@@ -125,5 +129,5 @@
   .scan-option { padding: 8px; gap: 9px; }
   .scan-setup fieldset { margin-block: 16px; }
 }
-.scan-report select { max-width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--fg-strong); background: var(--bg-panel); font: inherit; }
+.scan-report select { max-width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-xl); color: var(--fg-strong); background: var(--bg-panel); font: inherit; }
 [data-theme$="-dark"] .scan-option input { color-scheme: dark; }

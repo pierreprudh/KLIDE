@@ -7,6 +7,7 @@ import { machineLabel } from "../ipc/machines";
 import { isProjectScan, scanAreas, scanDraft, type ScanArea } from "../nightScans";
 import { openSchedule } from "../scheduleNavigation";
 import { renderMarkdown } from "./markdown";
+import { scanRunnerLabel } from "./ScanRunner";
 import { ScheduleEditor, type ScheduleDefaults } from "./Scheduled";
 
 const icons = { architecture: DiagramIcon, security: ShieldCheckIcon, performance: ClockIcon, quality: ReviewIcon, ux: FocusLayoutIcon };
@@ -70,7 +71,7 @@ export function NightScans(props: ScheduleDefaults & { workspaceRoot: string; on
               <p>Review <strong title={props.workspaceRoot}>{project}</strong> once or on a schedule. Get ranked findings, file references and before-and-after diagrams. You choose what to fix.</p>
               <fieldset>
                 <legend>What should Klide check?</legend>
-                {scanAreas.map(({ id, label, detail }) => {
+                <div className="scan-options">{scanAreas.map(({ id, label, detail }) => {
                   const Icon = icons[id];
                   return <label key={id} className="scan-option">
                     <Icon size={19} />
@@ -78,7 +79,7 @@ export function NightScans(props: ScheduleDefaults & { workspaceRoot: string; on
                     <input type="checkbox" aria-label={label} checked={areas.includes(id)}
                       onChange={e => setAreas(e.target.checked ? [...areas, id] : areas.filter(a => a !== id))} />
                   </label>;
-                })}
+                })}</div>
               </fieldset>
               <label className="scan-focus">Focus <span>Optional</span>
                 <input value={focus} onChange={event => setFocus(event.target.value)} placeholder="A folder, feature or problem to investigate" />
@@ -154,6 +155,7 @@ function ScanResult({ row, host, offline, onStart, onOpenRun, onDiscussReport }:
     </div>
     <div className="night-shift-meta">
       <span>{states[row.status]}</span><span>{host}</span>
+      <span>{scanRunnerLabel(row.provider, row.model)}</span>
       {row.status === "pending" && <span>Next run {new Date(row.dueAt).toLocaleString()}</span>}
     </div>
     {actionError && <p role="alert" className="scheduled-error">{actionError}</p>}

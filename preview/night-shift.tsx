@@ -48,6 +48,7 @@ const remote: Schedule = {
   target: { kind: "remote", machine_id: machine.id }, sourceRoot: root, workspaceRoot: "/home/build/KLIDE",
   dueAt: now + 800000, intervalMs: 86400000, runId: "report-1", activeRunId: null, status: "pending", error: null,
 };
+let checks = 0;
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let saved: Schedule | undefined = params.has("local") ? {
   ...remote, target: { kind: "local" }, id: "mac", workspaceRoot: root, sourceRoot: undefined, runId: "local-report",
@@ -60,11 +61,23 @@ Object.assign(window, {
   invoke: async (cmd: string, args: Record<string, unknown>) => {
     if (cmd.startsWith("agent_schedule")) calls.push({ cmd, args });
     if (cmd === "machines_list") return [machine];
+    if (cmd === "machine_check") {
+      checks++;
+      if (params.has("offline")) throw Error("The machine is offline.");
+      return { ...machine, ready: true, checkout: remote.workspaceRoot, target: { os: "linux", arch: "x86_64" },
+        setup: { host: "ready", connection: "connected", clock: params.has("stopped") ? "stopped" : "running",
+          scheduleReports: !params.has("old"), apiKeys: params.has("no-keys") ? [] : ["openai", "deepseek"],
+          agents: [
+            { id: "codex", version: "1", signedIn: true, accountHint: checks > 1 && params.has("changed") ? "Different account" : "ChatGPT · Personal", models: ["gpt-5.4", "gpt-5.3-codex"] },
+            { id: "claude-code", version: "2", signedIn: true },
+            { id: "opencode", version: "2", signedIn: false },
+          ] } };
+    }
     if (cmd === "agent_schedule_list_machine") return saved?.target.kind === "remote" ? [saved] : params.has("report") ? [remote] : [];
     if (cmd === "agent_schedule_list") return saved?.target.kind === "local" ? [saved] : [];
     if (cmd === "agent_schedule_create") {
       const request = args.request as ReturnType<typeof toStartRunRequest>;
-      saved = { ...remote, id: "created", name: String(args.name), target: args.target as Schedule["target"],
+      saved = { ...remote, id: "created", name: String(args.name), provider: request.provider, model: request.model, target: args.target as Schedule["target"],
         text: request.initialText, mode: request.mode, runId: null, dueAt: Number(args.dueAt), intervalMs: args.intervalMs as number | null };
       return saved;
     }
@@ -85,6 +98,7 @@ Object.assign(window, {
     }
     if (cmd === "read_text_file") throw Error("No workspace rules in fixture");
     if (cmd === "plugin:event|listen") return 1;
+    if (cmd === "ai_provider_models" && args.provider === "openai") return ["gpt-4.1", "gpt-4.1-mini"];
     if (cmd === "ai_provider_models" || cmd === "harness_source_models") return ["gpt-5.4"];
     if (cmd === "harness_source_support") return { supported: true };
     if (cmd === "ai_subscription_status") return { installed: true, authenticated: true };

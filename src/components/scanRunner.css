@@ -1,0 +1,42 @@
+/* Night shift uses the settings group and control sizes from Design.md. */
+.scheduled-dialog[data-scan] {
+  border-radius: var(--settings-panel-radius, 20px);
+  background: var(--bg);
+  border-color: var(--border);
+}
+.scheduled-dialog[data-scan]::before { content: none; }
+.scheduled-dialog[data-scan]::backdrop { background: var(--modal-scrim); }
+.scheduled-dialog[data-scan] .scheduled-dialog-header h2 {
+  font-size: var(--fs-lg); font-weight: 500; overflow-wrap: anywhere;
+}
+.scheduled-dialog[data-scan] :is(.scheduled-task-composer, .scheduled-select-trigger, .scheduled-task-timing-grid input, .klide-button) {
+  border-radius: var(--radius-xl);
+}
+.scheduled-dialog[data-scan] .scheduled-task-composer { border-color: var(--border); }
+.scheduled-dialog[data-scan] .scheduled-task-timing { margin: 18px 0; }
+.scheduled-dialog[data-scan] .scheduled-task-timing legend { margin-bottom: 8px; font-weight: 500; }
+.scheduled-dialog[data-scan] .scheduled-task-advanced > .scheduled-task-group, .scan-runner {
+  margin-top: 12px; padding: 2px 14px; background: var(--bg-elevated);
+  border: 1px solid var(--border); border-radius: var(--settings-panel-radius, 20px);
+}
+.scan-runner .scheduled-task-row { min-height: 46px; }
+.scan-runner .scheduled-select-trigger { height: 32px; padding: 0 6px; margin-right: -6px; }
+.scan-runner .scheduled-select-trigger:disabled { opacity: 1; color: var(--fg-subtle); }
+.scan-runner .scheduled-select-trigger:disabled > svg:last-child { visibility: hidden; }
+.scan-model { max-width: 65%; min-width: 0; }
+.scan-model button { font-size: var(--fs-base) !important; color: var(--fg-strong) !important; }
+.scan-model-id { font-size: var(--fs-xs); color: var(--fg-subtle); padding: 10px 0; border-top: 1px solid var(--border); }
+.scan-model-id input {
+  margin-top: 8px; padding: 8px 10px; width: 100%; background: var(--bg);
+  color: var(--fg-strong); border: 1px solid var(--border); border-radius: var(--radius-xl);
+}
+.scan-machine-note {
+  display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
+  padding: 8px 2px 0; color: var(--fg-subtle); font-size: var(--fs-xs); overflow-wrap: anywhere;
+}
+.scan-machine-note button { flex-shrink: 0; color: var(--accent-strong); font-weight: 500; }
+.scan-machine-note button:hover { text-decoration: underline; }
+@media (max-width: 520px) {
+  .scheduled-dialog[data-scan] .scheduled-task-timing-field { grid-column: 1 / -1; }
+  .scheduled-dialog[data-scan] .scheduled-task-timing-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}

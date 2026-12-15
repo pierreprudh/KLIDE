@@ -233,3 +233,69 @@ test("local reports reopen the original run", async ({ page }) => {
   await page.getByRole("button", { name: "Discuss findings" }).click();
   await expect(page).toHaveTitle("Opened local-report");
 });
+
+async function openRemoteScan(page: import("@playwright/test").Page, scenario = "") {
+  await page.goto("/preview/night-shift.html?scans&" + scenario);
+  await page.getByRole("button", { name: "Choose schedule" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /Run on: This Mac/ }).click();
+  await page.getByRole("option", { name: /Build server/ }).click();
+  return dialog;
+}
+
+test("VPS runner lists only supported CLIs and saves the machine's CLI default", async ({ page }) => {
+  const dialog = await openRemoteScan(page);
+  await dialog.getByRole("button", { name: "Runner: Codex" }).click();
+  await expect(page.getByRole("option", { name: /OpenCode/ })).toBeDisabled();
+  await expect(page.getByRole("option", { name: /Hermes/ })).toHaveCount(0);
+  await page.getByRole("option", { name: /Claude Code/ }).click();
+  await dialog.getByRole("button", { name: "Schedule scan" }).click();
+  await expect(page.getByText("Claude Code CLI", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).scanCalls.find((c: any) => c.cmd === "agent_schedule_create").args))
+    .toMatchObject({ target: { kind: "remote", machine_id: "linux" }, request: { provider: "claude-code", model: "default", mode: "plan" } });
+});
+
+test("Kit uses a selected model and only the VPS's authorized providers", async ({ page }) => {
+  const dialog = await openRemoteScan(page);
+  await dialog.getByRole("button", { name: "Runner: Codex" }).click();
+  await page.getByRole("option", { name: /Kit/ }).click();
+  await dialog.getByRole("button", { name: /^Provider:/ }).click();
+  await expect(page.getByRole("option")).toHaveCount(2);
+  await page.getByRole("option", { name: /OpenAI/ }).click();
+  await dialog.getByRole("group", { name: "Model", exact: true }).getByRole("button").click();
+  await dialog.getByText("gpt-4.1-mini", { exact: true }).click();
+  await dialog.getByRole("button", { name: "Schedule scan" }).click();
+  await expect(page.getByText("Kit · OpenAI · gpt-4.1-mini")).toBeVisible();
+  expect(await page.evaluate(() => (window as any).scanCalls.find((c: any) => c.cmd === "agent_schedule_create").args))
+    .toMatchObject({ target: { kind: "remote", machine_id: "linux" }, request: { provider: "openai", model: "gpt-4.1-mini", mode: "plan" } });
+});
+
+test("a changed CLI account blocks saving until the user checks it again", async ({ page }) => {
+  const dialog = await openRemoteScan(page, "changed");
+  await dialog.getByRole("button", { name: "CLI model: CLI default" }).click();
+  await page.getByRole("option", { name: "gpt-5.3-codex" }).click();
+  await dialog.getByRole("button", { name: "Schedule scan" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Account changed");
+  expect(await page.evaluate(() => (window as any).scanCalls.some((c: any) => c.cmd === "agent_schedule_create"))).toBe(false);
+  await dialog.getByRole("button", { name: "Recheck" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Different account");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Schedule scan" }).click();
+  await expect(page.getByText("Codex CLI · gpt-5.3-codex")).toBeVisible();
+});
+
+test("Kit cannot use a Mac key for an overnight scan on a machine without keys", async ({ page }) => {
+  const dialog = await openRemoteScan(page, "no-keys");
+  await dialog.getByRole("button", { name: "Runner: Codex" }).click();
+  await expect(page.getByRole("option", { name: /Kit/ })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByRole("button", { name: "Runner: Codex" })).toBeVisible();
+});
+
+test("offline, stopped and older helpers explain why a scan cannot be saved", async ({ page }) => {
+  for (const [scenario, hint] of [["offline", "machine is offline"], ["stopped", "scheduler is unavailable"], ["old", "Update the helper"]]) {
+    const dialog = await openRemoteScan(page, scenario);
+    await expect(dialog.getByRole("status")).toContainText(hint);
+    await expect(dialog.getByRole("button", { name: "Schedule scan" })).toBeDisabled();
+  }
+});

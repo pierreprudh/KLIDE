@@ -29,8 +29,12 @@ export type ScanArea = typeof scanAreas[number]["id"];
 // stays discoverable without a second registry of jobs on the creating Mac.
 const prefix = "Night shift scan · ";
 
+export function isScan(row: Schedule): boolean {
+  return row.mode === "plan" && row.text.startsWith(prefix);
+}
+
 export function isProjectScan(row: Schedule, root: string): boolean {
-  return row.mode === "plan" && (row.sourceRoot ?? row.workspaceRoot) === root && row.text.startsWith(prefix);
+  return isScan(row) && (row.sourceRoot ?? row.workspaceRoot) === root;
 }
 
 export function nextNight(now = new Date()): Date {

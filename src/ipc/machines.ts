@@ -82,6 +82,7 @@ export type MachineStatus = {
     wall?: "ready" | "needsSetup" | "unsupported" | "unknown";
     /** The machine's clock for scheduled Runs (Rust `machine_clock`). */
     clock?: "running" | "needsLinger" | "stopped" | "unsupported" | "unknown";
+    scheduleReports?: boolean;
     credentials?: "ready" | "needsLogin" | "unknown";
     github?: "ready" | "needsLogin" | "missing" | "unknown";
     githubScope?: "repository" | "account";

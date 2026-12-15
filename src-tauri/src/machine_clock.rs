@@ -11,6 +11,8 @@ pub const UNIT: &str = "klide-scheduled.service";
 /// `ptyd schedules`. An older helper would read that as `ptyd --data-dir`
 /// and start a Run host, so the Mac asks for this word first.
 pub const CAPABILITY: &str = "machine-schedules";
+/// The clock can return an occurrence's final answer without its transcript.
+pub const REPORT_CAPABILITY: &str = "schedule-reports";
 
 /// What `klide ptyd clock-status` prints and the machine check reads.
 pub const RUNNING: &str = "running";
