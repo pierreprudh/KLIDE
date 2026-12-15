@@ -155,6 +155,8 @@ pub enum Request {
     /// snapshot of the Mac's files, and resets it to `base` so uncommitted work
     /// stays uncommitted; `last` publishes the transcript the pages built.
     RemoteImport {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opencode_session: Option<String>,
         run_id: String,
         checkout: String,
         start: String,

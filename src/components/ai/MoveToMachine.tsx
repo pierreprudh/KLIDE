@@ -3,13 +3,12 @@
 // history (`remote_machine::agent_move_conversation`): its uncommitted work
 // arrives uncommitted, its whole transcript arrives as the machine's own, and
 // the next turn continues there with full context. A turn still running moves
-// right after it ends. The move is one way for now; this Mac keeps its files
-// as they were.
+// right after it ends. Bring back returns the files and history to this Mac.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { MachineIcon, ThisMacIcon } from "../../icons";
 import { THIS_MAC, bringConversationBack, machineLabel, machinesList, moveConversationToMachine, prepareMachineProject, subscribeMachines, type Machine, type MachineStatus, type ProjectStage } from "../../ipc/machines";
 import { errMessage } from "../../errors";
-import { lastKnownStatus, machineStatusCheck, machineStatusVersion, refreshMachineStatus, subscribeMachineStatus } from "../../machineStatus";
+import { machineStatusCheck, machineStatusVersion, refreshMachineStatus, subscribeMachineStatus } from "../../machineStatus";
 import { InlineMenu } from "../InlineMenu";
 import { pushToast } from "../../toast";
 import { machineBlock, machineChoice, machineSource, verifyMachineChoice, type MachineChoice } from "../../machineChoice";
@@ -87,9 +86,11 @@ export function MoveToMachine({
 
   const describe = (m: Machine) => {
     const check = machineStatusCheck(m.id, workspaceRoot);
-    const status = lastKnownStatus(check);
+    // The last probe can refer to an old checkout while the menu refreshes.
+    // Only offer the destination whose path and account we can show now.
+    const status = check?.state === "done" ? check.status : null;
     const why = moveBlockedReason(status, check?.state === "failed" ? check.error : null, provider, model);
-    return { status, why };
+    return { status, why, checking: !check || check.state === "checking" };
   };
   const away = machines.find((m) => m.id === current);
   if (current && away) {
@@ -139,13 +140,14 @@ export function MoveToMachine({
         onOpen={() => { for (const m of machines) refreshMachineStatus(m.id, workspaceRoot, { force: true }); }}
         options={[
           { label: "This Mac", value: THIS_MAC, icon: <ThisMacIcon size={14} /> },
-          ...targets.map(({ machine: m, status, why }) => {
+          ...targets.map(({ machine: m, status, why, checking }) => {
             const source = status && machineSource(status, provider, model);
             return {
               label: `Move to ${machineLabel(m)}`,
               value: m.id,
               icon: <MachineIcon size={14} />,
-              caption: why ?? [source, "Files and history follow"].filter(Boolean).join(" · "),
+              caption: why ?? [status?.checkout, source].filter(Boolean).join(" · "),
+              disabled: checking,
               dimmed: why !== null,
             };
           }),

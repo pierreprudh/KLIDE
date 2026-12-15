@@ -42,40 +42,39 @@ Snapshot commit of the working tree (private index) pushed to
 rewritten, binding published last. Kit replays the full history.
 
 ### 1 · Carry the CLI's own session
-Today a moved Claude Code conversation cold-starts on the machine with the
-history folded into its prompt. The CLI's own session is the better context
-(its tool results, its cache, its compaction).
 
-- **Mac:** the conversation's session id comes from the in-memory
-  `delegate::chat` session map, or the seed it was opened with (`klide://resume`).
-  Read `<claude home>/projects/<encoded cwd>/<id>.jsonl`, page it like the Transcript.
-- **Host:** write it under the host's Claude home for the worktree's encoded path,
-  rewriting the root like `rewrite_root`; record `runs/<id>.cli-session`
-  (`{provider, session}`).
-- **Turn on the host:** when the request has no `delegate_session`, seed it from
-  `<id>.cli-session` → `claude --resume <id>`. A missing or rejected session falls
-  back to today's cold fold.
-- Claude Code first; Codex / OpenCode keep the cold fold until their session
-  stores are mapped.
-- **Unlocks:** this terminal session → `/klide` → Klide → move.
+Opening a remote conversation leaves its CLI session on the host. Moving it
+changes which machine runs the next turn. Klide transfers files and history
+between turns and can also copy a native session in either direction.
+
+| Agent | Native session transfer |
+| --- | --- |
+| Claude Code | Copy the session JSONL into the destination project directory and translate workspace paths. |
+| Codex | Locate the thread rollout by ID, translate workspace paths and restore the dated JSONL file. |
+| Vibe | Transfer the checksummed session folder byte for byte. |
+| OpenCode | OpenCode 2 exports and imports one native session. If the destination already has an older copy, Klide keeps it intact and resumes a verified copy under a new native ID. The Klide conversation stays the same. |
+
+Klide selects the provider from the latest turn. Before the first Klide turn,
+only a single unambiguous binding identifies a session. The destination needs
+its own working CLI and sign-in. A missing session leaves the transcript
+available for a fresh turn. An error copying a selected session can stop
+the move. A running process is never transferred.
 
 ### 2 · Bring back to this Mac
-Mirror of slice 0, from the same "Where it runs" menu (**On klide-vps ⌄ →
-Bring back to this Mac**; a running turn comes back when it ends).
 
-- **Machine:** snapshots the worktree on top of its own commits into
-  `refs/klide/returns/<id>` (`RemoteExportPrepare`), serves the Transcript
-  (`RemoteRead`) and Claude Code's session (`RemoteSessionRead`).
-- **Mac:** fetches the snapshot onto the branch `klide/returned/<id>`, pulls the
-  history and session with the machine's root rewritten to the Mac's, stages
-  the Transcript — nothing local changes yet.
-- **Machine lets go** (`RemoteRelease`): its Transcript files move to
-  `runs/.returned/<id>-<ms>/`, the worktree goes; the returns ref stays as the backup.
-- **Mac publishes:** Transcript, session (next turn resumes it), binding removed last.
-- **Files:** applied to the checkout only when it is clean **and** still at the
-  commit the machine started from — then the machine's commits fast-forward and
-  its uncommitted work arrives uncommitted, so the Git panel is the review.
-  Otherwise the checkout is left alone and the toast names the branch.
+Choose **Bring back to this Mac** from the conversation's machine menu.
+A running turn finishes first.
+
+1. The host snapshots the worktree into `refs/klide/returns/<id>` and serves
+   the transcript and any supported session.
+2. The Mac fetches the snapshot onto `klide/returned/<id>`, restores history
+   and the session, then switches ownership to the Mac.
+3. The host archives the conversation and releases its worktree. If the host
+   cannot be reached at this point, Klide remembers the pending release.
+
+Klide applies the files automatically only if the checkout is clean and still
+at the original commit. Otherwise the checkout stays untouched and the
+returned branch holds the work.
 
 ### 3 · Hand over / bring back everything
 One action in the rail foot: every idle conversation of the project moves

@@ -1052,7 +1052,7 @@ fn settle_run(
             // commit, so without this the branch stays empty and merging a
             // winner would carry nothing. Guarded to linked worktrees only, so
             // this can never commit on the user's main checkout.
-            commit_worktree_on_done(summary);
+            commit_worktree_on_done(runs_dir, summary);
         }
         _ => {}
     }
@@ -1122,7 +1122,7 @@ pub(crate) fn klide_coauthor(model: Option<&str>) -> String {
 /// commits, so a finished Run never commits for them (kit_tui).
 pub(crate) static PERSON_OWNS_COMMITS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn commit_worktree_on_done(summary: &AgentRunSummary) {
+fn commit_worktree_on_done(runs_dir: &Path, summary: &AgentRunSummary) {
     if PERSON_OWNS_COMMITS.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }
@@ -1130,6 +1130,13 @@ fn commit_worktree_on_done(summary: &AgentRunSummary) {
         return;
     };
     if crate::delegate::worktree_label(cwd).is_none() {
+        return;
+    }
+    // A remote conversation uses a linked worktree too, but the person
+    // owns its Git history. Bring Back snapshots pending edits separately.
+    // If the marker cannot be checked, leave the index and HEAD alone.
+    let checkout = runs_dir.join(format!("{}.checkout.json", summary.id));
+    if !matches!(checkout.try_exists(), Ok(false)) {
         return;
     }
     let dirty = crate::git::cmd::git_in(cwd)
@@ -4795,7 +4802,7 @@ mod worktree_commit_tests {
         let mut done = summary(&wt, "finish on pls");
         done.path = transcript.to_string_lossy().to_string();
 
-        commit_worktree_on_done(&done);
+        commit_worktree_on_done(&base, &done);
 
         let subject = git(&wt, &["log", "-1", "--format=%s"]);
         assert_eq!(subject.trim(), "klide: Add max character option");
@@ -4813,10 +4820,10 @@ mod worktree_commit_tests {
 
     #[test]
     fn commits_a_dirty_linked_worktree_onto_its_branch() {
-        let (_base, _main, wt) = repo_with_worktree("dirty-worktree");
+        let (base, _main, wt) = repo_with_worktree("dirty-worktree");
         std::fs::write(wt.join("b.txt"), "agent wrote this\n").unwrap();
 
-        commit_worktree_on_done(&summary(&wt, "Add the b file"));
+        commit_worktree_on_done(&base, &summary(&wt, "Add the b file"));
 
         assert_eq!(git(&wt, &["status", "--porcelain"]), "", "tree is clean");
         let log = git(&wt, &["log", "-1", "--format=%s%n%b"]);
@@ -4829,15 +4836,34 @@ mod worktree_commit_tests {
     }
 
     #[test]
+    fn remote_conversation_leaves_head_index_and_untracked_files_alone() {
+        let (base, main, wt) = repo_with_worktree("remote-conversation");
+        let done = summary(&wt, "Update trip files");
+        std::fs::write(base.join("run-1.checkout.json"), serde_json::to_vec(&main).unwrap()).unwrap();
+        let before = git(&wt, &["rev-parse", "HEAD"]);
+        std::fs::write(wt.join("a.txt"), "staged\n").unwrap();
+        git(&wt, &["add", "a.txt"]);
+        std::fs::write(wt.join("a.txt"), "staged\nVPS\n").unwrap();
+        std::fs::write(wt.join("receipt.txt"), "original\n").unwrap();
+        let index = git(&wt, &["write-tree"]);
+
+        commit_worktree_on_done(&base, &done);
+
+        assert_eq!(git(&wt, &["rev-parse", "HEAD"]), before);
+        assert_eq!(git(&wt, &["write-tree"]), index);
+        assert_eq!(git(&wt, &["status", "--porcelain"]), "MM a.txt\n?? receipt.txt");
+    }
+
+    #[test]
     fn never_commits_in_the_users_own_checkout() {
         // The guard. `worktree_label` returns None for a main working copy, so
         // a normal Klide run in Pierre's repo must leave his uncommitted work
         // exactly where it is.
-        let (_base, main, _wt) = repo_with_worktree("main-checkout");
+        let (base, main, _wt) = repo_with_worktree("main-checkout");
         std::fs::write(main.join("wip.txt"), "half-finished\n").unwrap();
         let before = git(&main, &["rev-parse", "HEAD"]);
 
-        commit_worktree_on_done(&summary(&main, "Should not commit"));
+        commit_worktree_on_done(&base, &summary(&main, "Should not commit"));
 
         assert_eq!(git(&main, &["rev-parse", "HEAD"]), before, "no new commit");
         assert!(
@@ -4848,7 +4874,7 @@ mod worktree_commit_tests {
 
     #[test]
     fn worker_checkout_reports_uncommitted_work_and_git_failures_honestly() {
-        let (_base, main, wt) = repo_with_worktree("worker-evidence");
+        let (base, main, wt) = repo_with_worktree("worker-evidence");
         let path = wt.to_str().unwrap();
         let initial = subagents::worker_checkout_evidence(path).unwrap();
         assert_eq!(initial.head_commit, git(&wt, &["rev-parse", "HEAD"]));
@@ -4859,7 +4885,7 @@ mod worktree_commit_tests {
         assert!(dirty.has_uncommitted_changes);
         assert!(dirty.description().contains("merging the branch alone will not include them"));
         assert_eq!(git(&wt, &["diff", "--cached", "--name-only"]), "", "inspection never stages");
-        commit_worktree_on_done(&summary(&wt, "Worker evidence"));
+        commit_worktree_on_done(&base, &summary(&wt, "Worker evidence"));
         let committed = subagents::worker_checkout_evidence(path).unwrap();
         assert!(!committed.has_uncommitted_changes);
         assert_ne!(initial.head_commit, committed.head_commit);
@@ -4869,17 +4895,17 @@ mod worktree_commit_tests {
 
     #[test]
     fn a_clean_worktree_and_a_missing_cwd_are_both_no_ops() {
-        let (_base, _main, wt) = repo_with_worktree("clean-worktree");
+        let (base, _main, wt) = repo_with_worktree("clean-worktree");
         let before = git(&wt, &["rev-parse", "HEAD"]);
 
-        commit_worktree_on_done(&summary(&wt, "Nothing changed"));
+        commit_worktree_on_done(&base, &summary(&wt, "Nothing changed"));
         assert_eq!(git(&wt, &["rev-parse", "HEAD"]), before, "no empty commit");
 
         // A run with no cwd (or one outside a repo) must not panic or shell out
         // against the process's own working directory.
         let mut no_cwd = summary(&wt, "No cwd");
         no_cwd.cwd = None;
-        commit_worktree_on_done(&no_cwd);
+        commit_worktree_on_done(&base, &no_cwd);
         assert_eq!(git(&wt, &["rev-parse", "HEAD"]), before);
     }
 }

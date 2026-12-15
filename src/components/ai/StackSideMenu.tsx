@@ -30,6 +30,7 @@ export type StackRow = {
   active?: boolean;
   /** Exists but can't run yet (no key, CLI missing): quieted. */
   dimmed?: boolean;
+  disabled?: boolean;
   /** Leads out of the menu (to Settings) rather than choosing: grows a ↗. */
   leadout?: boolean;
   title?: string;
@@ -169,11 +170,11 @@ export function StackSideMenu({
     headingRefs.current.get(label)?.focus();
   }
   function rowButtons(): HTMLButtonElement[] {
-    return Array.from(rowsRef.current?.querySelectorAll<HTMLButtonElement>("button[role=menuitem]") ?? []);
+    return Array.from(rowsRef.current?.querySelectorAll<HTMLButtonElement>("button[role=menuitem]:enabled") ?? []);
   }
   function enterCard() {
     const buttons = rowButtons();
-    const activeIndex = rows.findIndex((r) => r.active);
+    const activeIndex = buttons.findIndex((button) => button.dataset.active === "true");
     (buttons[activeIndex >= 0 ? activeIndex : 0] ?? buttons[0])?.focus();
   }
   function onHeadingKey(e: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -347,6 +348,7 @@ function StackRowButton({ row }: { row: StackRow }) {
       type="button"
       role="menuitem"
       title={row.title}
+      disabled={row.disabled}
       onClick={row.onPick}
       className="stack-side-row"
       data-active={row.active ? "true" : undefined}

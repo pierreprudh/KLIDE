@@ -283,6 +283,11 @@ pub trait Delegate: Sync {
     /// and non-empty.
     fn model_arg(&self, model: &str) -> String;
 
+    /// Some CLIs take their model exclusively from the resumed session.
+    fn accepts_model_on_resume(&self) -> bool {
+        true
+    }
+
     /// The fragment continuing a past session, with a leading space.
     /// `session_id` arrives trimmed and non-empty.
     fn resume_arg(&self, session_id: &str) -> String;
@@ -325,7 +330,10 @@ pub trait Delegate: Sync {
 
         let prefix = self.spawn_prefix(task.is_some(), resume.is_some());
         let resume_arg = resume.map(|id| self.resume_arg(id)).unwrap_or_default();
-        let model_arg = model.map(|m| self.model_arg(m)).unwrap_or_default();
+        let model_arg = model
+            .filter(|_| resume.is_none() || self.accepts_model_on_resume())
+            .map(|m| self.model_arg(m))
+            .unwrap_or_default();
         let effort_arg = effort
             .and_then(|level| self.effort_arg(level, resume.is_some()))
             .unwrap_or_default();

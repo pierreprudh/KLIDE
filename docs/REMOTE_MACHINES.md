@@ -428,15 +428,15 @@ A turn still running moves as soon as it ends. `agent_move_conversation`
   reads it against that base.
 - **History.** The whole Transcript, in wire-sized pages (`RemoteImport`),
   staged under `runs/.importing/` and published only by the last page, with the
-  Mac project root rewritten to the worktree path. The machine then owns the
-  conversation as if it had started there: Kit replays every turn, a CLI agent
-  starts a cold session with the conversation folded in. Nothing is
-  summarised.
+  Mac project root rewritten to the worktree path. Kit replays the
+  transcript. For Claude Code, Codex and Vibe, Klide can also carry the
+  native session when available. OpenCode requires version 2 with native session export and import on both machines. Returning to a machine with an older copy can create a new OpenCode ID.
 
-The binding is written only after the last page lands, so a move that fails
-partway leaves the conversation on this Mac. The Mac's files and its copy of
-the Transcript stay as they were. Not yet: moving back, moving several
-conversations at once, Windows hosts.
+The binding changes only after the last page lands. The source checkout
+and its transcript stay in place. Choose **Bring back to this Mac** to
+return the files, history and supported session. See
+[Machine swap](MACHINE_SWAP.md) for the formats and return behavior.
+Moving to a Windows host is still unsupported.
 
 ### Verification and remaining acceptance
 
