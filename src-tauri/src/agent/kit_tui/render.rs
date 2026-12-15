@@ -156,58 +156,77 @@ pub struct HeaderInfo {
     pub model: String,
     /// The Provider's mark, drawn before `model`.
     pub mark: Option<u32>,
-    pub mode: Mode,
+    /// `mode_line`.
+    pub mode: String,
 }
 
-/// The app's choices, by the app's names (`autonomyLadder.ts`): Plan, or
-/// Work with one of its three Goal policies.
+/// The app's two Modes (`autonomyLadder.ts`): Plan reads and proposes,
+/// Work edits and runs commands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Plan,
-    /// Work, reviewing edits: every edit waits for you, commands ask.
     Work,
-    /// Work, auto-accept edits: edits apply, commands ask.
-    AutoEdits,
-    /// Work, full auto: edits and commands, no prompts.
-    FullAuto,
 }
 
 impl Mode {
-    /// ⇧⇥'s cycle: up the app's Work ladder, then Plan, then back.
-    pub fn next(self) -> Mode {
-        match self {
-            Mode::Work => Mode::AutoEdits,
-            Mode::AutoEdits => Mode::FullAuto,
-            Mode::FullAuto => Mode::Plan,
-            Mode::Plan => Mode::Work,
-        }
-    }
-    pub fn is_work(self) -> bool {
-        self != Mode::Plan
-    }
-    /// Edits wait for a review.
-    pub fn reviews_edits(self) -> bool {
-        self == Mode::Work
-    }
-    /// Commands run without a card.
-    pub fn auto_commands(self) -> bool {
-        self == Mode::FullAuto
-    }
     pub fn name(self) -> &'static str {
         match self {
             Mode::Plan => "Plan",
-            Mode::Work => "Work  reviewing edits",
-            Mode::AutoEdits => "Work  auto-accept edits",
-            Mode::FullAuto => "Work  full auto",
+            Mode::Work => "Work",
         }
     }
-    pub fn line(self) -> &'static str {
+}
+
+/// What Work may do without asking: the app's Goal policies, by its names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Permission {
+    /// Every edit waits for you; commands ask.
+    Review,
+    /// Edits apply; commands ask.
+    AutoEdits,
+    /// Edits and commands, no prompts.
+    FullAuto,
+}
+
+impl Permission {
+    /// The app's cycle: each step escalates, then wraps to reviewing.
+    pub fn next(self) -> Permission {
         match self {
-            Mode::Plan => "Plan mode  read-only, proposes",
-            Mode::Work => "Work mode  reviewing edits: every edit waits for you",
-            Mode::AutoEdits => "Work mode  auto-accept edits: edits apply, commands ask",
-            Mode::FullAuto => "Work mode  full auto: edits and commands, no prompts",
+            Permission::Review => Permission::AutoEdits,
+            Permission::AutoEdits => Permission::FullAuto,
+            Permission::FullAuto => Permission::Review,
         }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Permission::Review => "reviewing edits",
+            Permission::AutoEdits => "auto-accept edits",
+            Permission::FullAuto => "full auto",
+        }
+    }
+    pub fn description(self) -> &'static str {
+        match self {
+            Permission::Review => "every edit waits for you",
+            Permission::AutoEdits => "edits apply, commands ask",
+            Permission::FullAuto => "edits and commands, no prompts",
+        }
+    }
+}
+
+/// The gates a Run gets: (edits reviewed, commands auto-approved). Plan
+/// edits nothing and asks before any command, whatever the permission.
+pub fn gates(mode: Mode, permission: Permission) -> (bool, bool) {
+    match mode {
+        Mode::Plan => (true, false),
+        Mode::Work => (permission == Permission::Review, permission == Permission::FullAuto),
+    }
+}
+
+/// How the header and notes say the mode and permission.
+pub fn mode_line(mode: Mode, permission: Permission) -> String {
+    match mode {
+        Mode::Plan => "Plan mode  read-only, proposes".into(),
+        Mode::Work => format!("Work mode  {}: {}", permission.name(), permission.description()),
     }
 }
 
@@ -220,7 +239,7 @@ pub fn header(info: &HeaderInfo, width: usize) -> Vec<Line> {
             Some(id) => vec![mark(id), span(" ", Tone::Dim), span(info.model.clone(), Tone::Dim)],
             None => vec![span(info.model.clone(), Tone::Dim)],
         }),
-        Line::new(vec![span(info.mode.line(), Tone::Dim)]),
+        Line::new(vec![span(info.mode.clone(), Tone::Dim)]),
     ];
     let logo: Vec<&str> = LOGO.lines().collect();
     let logo_w = logo.iter().map(|l| l.width()).max().unwrap_or(0);
@@ -242,7 +261,8 @@ pub fn header(info: &HeaderInfo, width: usize) -> Vec<Line> {
     }
     out.push(Line::blank());
     out.extend(wrap(&Line::new(vec![span("  Try ", Tone::Dim), span("explain this project", Tone::Fg), span("   ", Tone::Dim),
-        span("/", Tone::Fg), span(" commands   ", Tone::Dim), span("⇧⇥", Tone::Fg), span(" mode", Tone::Dim)]), width, 2));
+        span("/", Tone::Fg), span(" commands   ", Tone::Dim), span("⇧⇥", Tone::Fg), span(" Plan or Work   ", Tone::Dim),
+        span("ctrl-p", Tone::Fg), span(" permissions", Tone::Dim)]), width, 2));
     out.push(Line::blank());
     out
 }
@@ -935,10 +955,12 @@ mod tests {
 
     #[test]
     fn modes_follow_the_apps_ladder() {
-        let order: Vec<Mode> = std::iter::successors(Some(Mode::Work), |m| Some(m.next())).take(5).collect();
-        assert_eq!(order, [Mode::Work, Mode::AutoEdits, Mode::FullAuto, Mode::Plan, Mode::Work]);
-        let gates: Vec<(bool, bool, bool)> = order[..4].iter().map(|m| (m.is_work(), m.reviews_edits(), m.auto_commands())).collect();
-        assert_eq!(gates, [(true, true, false), (true, false, false), (true, false, true), (false, false, false)]);
+        let order: Vec<Permission> = std::iter::successors(Some(Permission::Review), |p| Some(p.next())).take(4).collect();
+        assert_eq!(order, [Permission::Review, Permission::AutoEdits, Permission::FullAuto, Permission::Review]);
+        let work: Vec<(bool, bool)> = order[..3].iter().map(|p| gates(Mode::Work, *p)).collect();
+        assert_eq!(work, [(true, false), (false, false), (false, true)]);
+        // Plan asks before everything, even under full auto.
+        assert_eq!(gates(Mode::Plan, Permission::FullAuto), (true, false));
     }
 
     #[test]
@@ -951,7 +973,7 @@ mod tests {
 
     #[test]
     fn header_fits_narrow_and_wide() {
-        let info = HeaderInfo { version: "0.8.1".into(), place: "~/x  main".into(), model: "auto".into(), mark: Some(1), mode: Mode::Work };
+        let info = HeaderInfo { version: "0.8.1".into(), place: "~/x  main".into(), model: "auto".into(), mark: Some(1), mode: mode_line(Mode::Work, Permission::Review) };
         assert!(header(&info, 120).iter().any(|l| l.text().contains("Kit  klide 0.8.1")));
         assert!(header(&info, 50).iter().all(|l| l.width() <= 50));
         // A narrow window wraps the side lines under themselves, not at column 0.
