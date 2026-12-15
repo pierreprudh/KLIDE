@@ -1974,6 +1974,13 @@ textarea.klide-diff-comment-input:focus-visible {
   padding: 8px 14px; border-radius: 12px; font-size: 14px; color: var(--w-dim); }
 .ks-settings:hover { background: var(--w-glass); color: var(--w-fg); }
 .ks-settings:focus-visible { box-shadow: 0 0 0 3px var(--w-ring); }
+/* Settings and the space editor sit together at the left of the foot: both
+   quiet, one hover, so the pair reads as this screen's chrome. */
+.ks-meta { display: inline-flex; align-items: center; gap: 2px; }
+.ks-edit { all: unset; cursor: default; padding: 8px 14px; border-radius: 12px;
+  font-size: 14px; color: var(--w-dim); }
+.ks-edit:hover { background: var(--w-glass); color: var(--w-fg); }
+.ks-edit:focus-visible { box-shadow: 0 0 0 3px var(--w-ring); }
 .ks-keys { display: inline-flex; align-items: center; gap: 6px; }
 .ks-arrow { border: none; cursor: default; font-family: inherit; color: var(--w-dim);
   transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
