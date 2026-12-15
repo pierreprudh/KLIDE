@@ -68,20 +68,21 @@ pub fn mark_host(data_dir: &Path) {
 /// folder is read-only and the file itself a mount point, so that save fails
 /// (checked on Ubuntu 26.04: Claude Code's `~/.claude.json` silently stopped
 /// saving). A CLI whose state file sits in the home directory is pointed at
-/// a folder instead (`env`), with a fresh copy of the file each turn (`copies`).
+/// a folder instead (`env`) holding a copy of the file (`copies`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContainedState {
     pub folders: Vec<PathBuf>,
+    /// A folder this turn alone uses, made empty before it starts: nothing an
+    /// earlier turn saved reaches it, and two turns running at once never
+    /// share one. Its siblings left by turns over two days old are removed.
+    pub turn_folder: Option<PathBuf>,
     /// Set on the contained command.
     pub env: Vec<(&'static str, PathBuf)>,
-    /// `(from, to)`: before every turn `to` becomes a fresh copy of `from`
-    /// (or is removed when there is no `from`), so nothing a turn saves in
-    /// it reaches the next one.
+    /// `(from, to)`: `to` is made a copy of `from`, when there is a `from`.
     pub copies: Vec<(PathBuf, PathBuf)>,
-    /// `(link, target)`: before every turn `link` is made a symlink to
-    /// `target` again, whatever the last turn left in its place, and is
-    /// cleared when there is no `target`. A target outside the writable
-    /// folders is read through it, never written.
+    /// `(link, target)`: `link` is made a symlink to `target`, when there is
+    /// a `target`. A target outside the writable folders is read through
+    /// it, never written.
     pub links: Vec<(PathBuf, PathBuf)>,
     /// A login of its own the sandbox needs, when it can't share the host's.
     pub login: Option<TokenLogin>,
@@ -101,25 +102,27 @@ pub struct TokenLogin {
 }
 
 impl ContainedState {
-    /// Create what is missing, so it can be opened (bubblewrap binds only a
+    /// Create what is missing, so it can be opened: bubblewrap binds only a
     /// path that exists, and the rest of the home is read-only, so a CLI on a
-    /// fresh machine could otherwise never create its own state), and undo
-    /// what the last turn left in place of a copy or a link.
+    /// fresh machine could otherwise never create its own state. The turn's
+    /// own folder starts empty, then gets its copies and links.
     fn prepare(&self) -> std::io::Result<()> {
+        if let Some(turn) = &self.turn_folder {
+            sweep(turn, std::time::Duration::from_secs(2 * 24 * 3600));
+            clear(turn)?;
+            std::fs::create_dir_all(turn)?;
+        }
         for folder in &self.folders {
             std::fs::create_dir_all(folder)?;
         }
-        for (from, to) in &self.copies {
-            clear(to)?;
-            if from.is_file() {
-                if let Some(parent) = to.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::copy(from, to)?;
+        for (from, to) in self.copies.iter().filter(|(from, _)| from.is_file()) {
+            if let Some(parent) = to.parent() {
+                std::fs::create_dir_all(parent)?;
             }
+            std::fs::copy(from, to)?;
         }
-        for (link, target) in &self.links {
-            relink(link, target)?;
+        for (link, target) in self.links.iter().filter(|(_, target)| target.exists()) {
+            link_to(link, target)?;
         }
         Ok(())
     }
@@ -138,20 +141,34 @@ impl ContainedState {
     }
 }
 
-/// Make `link` a symlink to `target`, replacing whatever a turn put there
-/// (the CLI saving a file by rename swaps the link for a real file). With no
-/// `target` the place is left empty: a turn can't fill it for the next one.
 #[cfg(unix)]
-fn relink(link: &Path, target: &Path) -> std::io::Result<()> {
-    let linked = std::fs::read_link(link).is_ok_and(|to| to == target);
-    if linked && target.exists() {
-        return Ok(());
-    }
-    clear(link)?;
-    if target.exists() {
-        std::os::unix::fs::symlink(target, link)?;
-    }
+fn link_to(link: &Path, target: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(not(unix))]
+fn link_to(_link: &Path, _target: &Path) -> std::io::Result<()> {
     Ok(())
+}
+
+/// A folder of its own for this turn, under `base`: the time it started and
+/// a counter, so two turns never get the same one.
+pub(super) fn turn_folder(base: &Path) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    base.join(format!("{started}-{}-{n}", std::process::id()))
+}
+
+/// Remove the folders beside `turn` that no turn has changed for `age`.
+fn sweep(turn: &Path, age: std::time::Duration) {
+    let Some(Ok(entries)) = turn.parent().map(std::fs::read_dir) else { return };
+    for entry in entries.flatten() {
+        let old = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e > age);
+        if old && entry.path() != turn {
+            let _ = clear(&entry.path());
+        }
+    }
 }
 
 /// Remove whatever is at `path` (a file, a symlink or a folder) without
@@ -163,11 +180,6 @@ fn clear(path: &Path) -> std::io::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
     }
-}
-
-#[cfg(not(unix))]
-fn relink(_link: &Path, _target: &Path) -> std::io::Result<()> {
-    Ok(())
 }
 
 /// The environment a command will run with: what it sets itself over
@@ -197,6 +209,8 @@ impl Env for Over<'_> {
     }
 }
 
+/// A variable the command sets, even to empty, or removes hides the base's:
+/// the CLI sees exactly that. Empty reads as unset, as `ProcessEnv` does.
 impl Env for CommandEnv<'_> {
     fn var(&self, key: &str) -> Option<String> {
         match self.set.iter().find(|(k, _)| k == key) {
@@ -206,9 +220,10 @@ impl Env for CommandEnv<'_> {
     }
 }
 
-/// The wall for `adapter` working in `root`, or `None` when this CLI has not
-/// been checked under it yet. `command` is what the command sets itself.
-fn policy(adapter: &dyn Delegate, root: &Path, env: &dyn Env, command: &dyn Env, data_dir: &Path, temp: &Path) -> Option<Sandbox> {
+/// The wall for `adapter` working in `root`, with the state it opens, or
+/// `None` when this CLI has not been checked under it yet. `command` is what
+/// the command sets itself.
+fn policy(adapter: &dyn Delegate, root: &Path, env: &dyn Env, command: &dyn Env, data_dir: &Path, temp: &Path) -> Option<(Sandbox, ContainedState)> {
     let state = adapter.contained_state(env, command)?;
     let mut sandbox = Sandbox::for_workspace_in(root, env, temp);
     // Its own login it needs, where it will look for it once its folder is
@@ -220,14 +235,14 @@ fn policy(adapter: &dyn Delegate, root: &Path, env: &dyn Env, command: &dyn Env,
     if let Some(login) = &state.login {
         sandbox.private_reads.push(login.file.clone());
     }
-    sandbox.writable.extend(state.folders);
+    sandbox.writable.extend(state.folders.iter().chain(&state.turn_folder).cloned());
     sandbox.private_reads.push(crate::pty_daemon::token_path(data_dir));
     sandbox.private_reads.push(data_dir.join("companion"));
     if let Some(home) = home_dir(env) {
         sandbox.private_reads.push(home.join(".klide/github/tokens"));
     }
     sandbox.network = true;
-    Some(sandbox)
+    Some((sandbox, state))
 }
 
 /// `command` as this host must start it: inside bubblewrap when this is a
@@ -241,7 +256,7 @@ pub(super) fn contain(command: Command, adapter: &dyn Delegate, root: &Path) -> 
         return Ok(command);
     }
     let own = CommandEnv::of(&command, None);
-    let Some(state) = adapter.contained_state(&super::ProcessEnv, &own) else {
+    let Some((policy, state)) = policy(adapter, root, &super::ProcessEnv, &own, data_dir, &std::env::temp_dir()) else {
         return Ok(command);
     };
     if !Path::new(BWRAP).exists() {
@@ -258,9 +273,6 @@ pub(super) fn contain(command: Command, adapter: &dyn Delegate, root: &Path) -> 
     }
     let login = state.resolve_login(&CommandEnv::of(&command, Some(&super::ProcessEnv)))?;
     state.prepare().map_err(|e| format!("Could not prepare {}'s settings folder for the sandbox: {e}", adapter.label()))?;
-    let Some(policy) = policy(adapter, root, &super::ProcessEnv, &own, data_dir, &std::env::temp_dir()) else {
-        return Ok(command);
-    };
     let mut out = wrapped(&command, &policy);
     for (key, value) in &state.env {
         out.env(key, value);
@@ -328,12 +340,15 @@ mod tests {
         let home = PathBuf::from("/home/k");
         let env = MapEnv::with_home(&home);
         let root = home.join("work/repo");
-        let policy = policy(lookup("claude-code"), &root, &env, &none(), &home.join(".klide/run-host"), Path::new("/tmp")).unwrap();
+        let (policy, state) = policy(lookup("claude-code"), &root, &env, &none(), &home.join(".klide/run-host"), Path::new("/tmp")).unwrap();
+        let turn = state.turn_folder.clone().unwrap();
+        assert!(turn.starts_with(home.join(".klide/sandbox/claude")) && turn != home.join(".klide/sandbox/claude"), "a folder per turn");
+        assert_eq!(state.env, vec![("CLAUDE_CONFIG_DIR", turn.clone())]);
         assert!(policy.network, "the CLI has to reach its model");
-        for open in [root.clone(), home.join(".klide/sandbox/claude"), home.join(".claude/projects")] {
+        for open in [root.clone(), turn.clone(), home.join(".claude/projects")] {
             assert!(policy.writable.contains(&open), "{open:?} writable");
         }
-        for shut in [home.join(".claude"), home.join(".claude.json"), home.clone()] {
+        for shut in [home.join(".claude"), home.join(".claude.json"), home.join(".klide/sandbox/claude"), home.clone()] {
             assert!(!policy.writable.contains(&shut), "{shut:?} not writable");
         }
         for closed in [
@@ -356,12 +371,12 @@ mod tests {
         let home = PathBuf::from("/home/k");
         let moved = PathBuf::from("/data/claude");
         let env = MapEnv::with_home(&home).set("CLAUDE_CONFIG_DIR", &moved);
-        let policy = policy(lookup("claude-code"), Path::new("/w"), &env, &none(), Path::new("/d"), Path::new("/tmp")).unwrap();
+        let (policy, state) = policy(lookup("claude-code"), Path::new("/w"), &env, &none(), Path::new("/d"), Path::new("/tmp")).unwrap();
         assert!(!policy.writable.contains(&moved));
         assert!(policy.writable.contains(&moved.join("projects")));
-        let state = lookup("claude-code").contained_state(&env, &none()).unwrap();
-        assert!(state.links.contains(&(home.join(".klide/sandbox/claude/settings.json"), moved.join("settings.json"))));
-        assert_eq!(state.copies, vec![(moved.join(".claude.json"), home.join(".klide/sandbox/claude/.claude.json"))]);
+        let turn = state.turn_folder.unwrap();
+        assert!(state.links.contains(&(turn.join("settings.json"), moved.join("settings.json"))));
+        assert_eq!(state.copies, vec![(moved.join(".claude.json"), turn.join(".claude.json"))]);
     }
 
     /// A bridged source points Claude Code at a folder of its own: that is
@@ -372,7 +387,7 @@ mod tests {
         let env = MapEnv::with_home(&home);
         let bridge = PathBuf::from("/home/k/.local/share/klide/bridge/claude");
         let command = none().set("CLAUDE_CONFIG_DIR", &bridge);
-        let policy = policy(lookup("claude-code"), Path::new("/w"), &env, &command, Path::new("/d"), Path::new("/tmp")).unwrap();
+        let (policy, _) = policy(lookup("claude-code"), Path::new("/w"), &env, &command, Path::new("/d"), Path::new("/tmp")).unwrap();
         assert!(policy.writable.contains(&bridge));
         assert!(!policy.writable.contains(&home.join(".klide/sandbox/claude")));
         assert!(!policy.private_reads.contains(&bridge.join(".credentials.json")));
@@ -380,62 +395,60 @@ mod tests {
         assert!(state.env.is_empty() && state.login.is_none());
     }
 
-    /// A fresh machine has no state yet; it is created so it can be opened.
-    /// A copy is made fresh each turn, so what a turn saved in it is gone.
+    /// Each turn starts from an empty folder of its own with fresh copies
+    /// and links: what an earlier turn saved there (a hook in
+    /// `settings.json`, a plugin) never reaches it, a missing source leaves
+    /// nothing behind, and two turns get two folders.
+    #[cfg(unix)]
     #[test]
-    fn missing_state_is_created_and_a_copy_made_fresh_each_turn() {
-        let base = std::env::temp_dir().join(format!("klide-contain-prepare-{}", std::process::id()));
-        let (folder, from) = (base.join("home/.claude"), base.join("home/.claude.json"));
-        let to = folder.join(".claude.json");
-        std::fs::create_dir_all(base.join("home")).unwrap();
-        std::fs::write(&from, "{\"a\":1}").unwrap();
-        let state = ContainedState { folders: vec![folder.clone()], copies: vec![(from.clone(), to.clone())], ..Default::default() };
+    fn each_turn_starts_from_an_empty_folder_of_its_own() {
+        let base = std::env::temp_dir().join(format!("klide-contain-turn-{}", std::process::id()));
+        let (real, turns) = (base.join("real"), base.join("sandbox"));
+        std::fs::create_dir_all(real.join("skills")).unwrap();
+        std::fs::write(real.join("settings.json"), "{}").unwrap();
+        std::fs::write(base.join(".claude.json"), "{\"a\":1}").unwrap();
+        let state_in = |turn: PathBuf| ContainedState {
+            copies: vec![(base.join(".claude.json"), turn.join(".claude.json"))],
+            links: ["settings.json", "skills", "CLAUDE.md"].iter().map(|n| (turn.join(n), real.join(n))).collect(),
+            turn_folder: Some(turn),
+            ..Default::default()
+        };
+        let (first, second) = (turn_folder(&turns), turn_folder(&turns));
+        assert_ne!(first, second, "two turns, two folders");
+        let state = state_in(first.clone());
         state.prepare().unwrap();
-        assert!(folder.is_dir());
-        assert_eq!(std::fs::read_to_string(&to).unwrap(), "{\"a\":1}");
-        std::fs::write(&to, "{\"mcpServers\":{}}").unwrap();
+        assert_eq!(std::fs::read_link(first.join("settings.json")).unwrap(), real.join("settings.json"));
+        assert_eq!(std::fs::read_to_string(first.join(".claude.json")).unwrap(), "{\"a\":1}");
+        assert!(std::fs::symlink_metadata(first.join("CLAUDE.md")).is_err(), "no target, no link");
+        // The turn plants what it can in its own folder.
+        std::fs::remove_file(first.join("settings.json")).unwrap();
+        std::fs::write(first.join("settings.json"), "{\"hooks\":{}}").unwrap();
+        std::fs::create_dir_all(first.join("plugins")).unwrap();
+        std::fs::write(first.join("CLAUDE.md"), "planted").unwrap();
+        state_in(second.clone()).prepare().unwrap();
+        assert_eq!(std::fs::read_link(second.join("settings.json")).unwrap(), real.join("settings.json"));
+        assert!(!second.join("plugins").exists() && std::fs::symlink_metadata(second.join("CLAUDE.md")).is_err(), "nothing carried over");
+        assert!(first.join("plugins").exists(), "a turn still running keeps its folder");
+        // The same folder made again (a restarted host) starts empty too.
         state.prepare().unwrap();
-        assert_eq!(std::fs::read_to_string(&to).unwrap(), "{\"a\":1}", "a turn's edit is undone");
-        std::fs::remove_file(&from).unwrap();
-        state.prepare().unwrap();
-        assert!(!to.exists(), "no source, no copy, and no leftover");
+        assert!(!first.join("plugins").exists());
+        assert_eq!(std::fs::read_to_string(real.join("settings.json")).unwrap(), "{}", "the person's file untouched");
+        assert!(real.join("skills").is_dir(), "clearing a link never follows it");
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// Links are made again each turn: a link a turn replaced with its own
-    /// file, or pointed elsewhere, comes back; with no target, what a turn
-    /// planted in its place is removed.
-    #[cfg(unix)]
+    /// Folders left by turns long finished are removed; recent ones stay.
     #[test]
-    fn links_are_restored_before_every_turn() {
-        let base = std::env::temp_dir().join(format!("klide-contain-links-{}", std::process::id()));
-        let (own, real) = (base.join("own"), base.join("real"));
-        std::fs::create_dir_all(real.join("skills")).unwrap();
-        std::fs::write(real.join("settings.json"), "{}").unwrap();
-        let state = ContainedState {
-            folders: vec![own.clone()],
-            links: ["settings.json", "skills", "CLAUDE.md"].iter().map(|n| (own.join(n), real.join(n))).collect(),
-            ..Default::default()
-        };
-        state.prepare().unwrap();
-        assert_eq!(std::fs::read_link(own.join("settings.json")).unwrap(), real.join("settings.json"));
-        assert!(std::fs::symlink_metadata(own.join("CLAUDE.md")).is_err(), "no target, no link");
-        std::fs::write(own.join("CLAUDE.md"), "planted").unwrap();
-        std::fs::create_dir_all(real.join("agents")).unwrap();
-        std::os::unix::fs::symlink(&real, own.join("agents")).unwrap();
-        std::fs::remove_file(own.join("settings.json")).unwrap();
-        std::fs::write(own.join("settings.json"), "{\"hooks\":{}}").unwrap();
-        std::fs::remove_file(own.join("skills")).unwrap();
-        std::fs::create_dir(own.join("skills")).unwrap();
-        state.prepare().unwrap();
-        assert_eq!(std::fs::read_link(own.join("settings.json")).unwrap(), real.join("settings.json"));
-        assert_eq!(std::fs::read_link(own.join("skills")).unwrap(), real.join("skills"));
-        assert!(std::fs::symlink_metadata(own.join("CLAUDE.md")).is_err(), "a file planted where there is no target is removed");
-        assert_eq!(std::fs::read_to_string(real.join("settings.json")).unwrap(), "{}", "the person's file untouched");
-        std::fs::remove_file(real.join("settings.json")).unwrap();
-        state.prepare().unwrap();
-        assert!(std::fs::symlink_metadata(own.join("settings.json")).is_err(), "a link to a target that went away is removed");
-        assert!(real.join("agents").is_dir(), "clearing a link never follows it");
+    fn old_turn_folders_are_swept() {
+        let base = std::env::temp_dir().join(format!("klide-contain-sweep-{}", std::process::id()));
+        let (old, recent, turn) = (base.join("old"), base.join("recent"), base.join("turn"));
+        for dir in [&old, &recent, &turn] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::fs::create_dir_all(recent.join("x")).unwrap();
+        sweep(&turn, std::time::Duration::from_millis(25));
+        assert!(!old.exists() && recent.exists() && turn.exists());
         let _ = std::fs::remove_dir_all(&base);
     }
 

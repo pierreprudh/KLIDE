@@ -692,14 +692,15 @@ host too.
 **Its own settings folder.** A contained Claude Code never writes the
 person's `~/.claude`: a turn that could would be able to plant a hook, an
 MCP server or a plugin that their own, unsandboxed Claude Code runs later.
-It runs with `CLAUDE_CONFIG_DIR=~/.klide/sandbox/claude`, whose
-`settings.json`, `CLAUDE.md`, `skills`, `agents` and `commands` are symlinks
-into `~/.claude` (read-only there) and are made again before every turn, so
-whatever a turn saves in their place is undone (and removed, where
-`~/.claude` has no such entry). `.claude.json` is a fresh copy of
-`~/.claude.json` each turn, so nothing a turn adds there reaches the next. Transcripts stay shared (`~/.claude/projects` is
-writable) so Klide finds and resumes the run's sessions. A bridged source
-that sets its own `CLAUDE_CONFIG_DIR` gets that folder instead.
+Each turn runs with `CLAUDE_CONFIG_DIR` set to a fresh, empty folder under
+`~/.klide/sandbox/claude`, so nothing one turn saves there reaches another,
+and two turns running at once never share one. Its `settings.json`,
+`CLAUDE.md`, `skills`, `agents` and `commands` are symlinks into `~/.claude`
+(read-only there), and `.claude.json` is a copy of `~/.claude.json`.
+Folders of turns over two days old are removed. Transcripts stay shared
+(`~/.claude/projects` is writable) so Klide finds and resumes the run's
+sessions. A bridged source that sets its own `CLAUDE_CONFIG_DIR` gets that
+folder instead.
 
 **Its own login.** A subscription login replaces its refresh token on each
 refresh, so a copy in the sandbox and the person's own would log each other
