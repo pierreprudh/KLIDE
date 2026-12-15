@@ -30,7 +30,7 @@ export function remoteNeed(provider: string, model?: string | null): RemoteNeed 
 }
 
 /** Why it can't run there, and what fixes it. */
-export type RemoteBlock = { why: string; fix: "install" | "signIn" | "key" | "unsupported" };
+export type RemoteBlock = { why: string; fix: "install" | "signIn" | "key" | "unsupported" | "model" | "verify" };
 
 /** Why `provider` (with `model`, when known) can't run on a machine whose
  *  last check found `setup`, or null. No status yet → null: the caller says
@@ -50,7 +50,16 @@ export function remoteRunBlocked(
     // No row: the machine doesn't report this agent, so it can't run it.
     if (!agent) return { why: `${label} can't run there yet`, fix: "install" };
     if (!agent.version) return { why: `${label} isn't installed there`, fix: "install" };
-    if (need.kind === "agentLogin" && !agent.signedIn) return { why: `${label} isn't signed in there`, fix: "signIn" };
+    if (need.kind === "agentLogin") {
+      if (agent.state === "unknown") return { why: `${label} login unverified`, fix: "verify" };
+      if (!agent.signedIn) return { why: `${label} isn't signed in there`, fix: "signIn" };
+      if (need.agent === "codex") {
+        if (!agent.accountHint) return { why: "Codex account unverified", fix: "verify" };
+        if (model && model !== "default" && agent.models?.length && !agent.models.includes(model)) {
+          return { why: `${model} isn't in this machine’s Codex catalog`, fix: "model" };
+        }
+      }
+    }
   }
   if (need.kind !== "agentLogin" && setup.apiKeys && !setup.apiKeys.includes(need.api)) {
     return { why: `Authorize a ${providerLabel(need.api) ?? need.api} key for this machine`, fix: "key" };

@@ -259,6 +259,7 @@ import { Z } from "../zLayers";
 import { notify } from "../toast";
 import { delegateSessionId, stopDelegatePty, writeDelegatePty } from "../ipc/delegatePty";
 import { cancelConversationMachineRequest, conversationMachine, conversationMachineIsNative, refreshConversationMachines, requestConversationMachine, requestedConversationMachine, subscribeConversationMachines } from "../conversationMachines";
+import type { MachineChoice } from "../machineChoice";
 import { THIS_MAC, isRemoteProvider } from "../ipc/machines";
 import { openSettingsSection } from "../settingsNavigation";
 import { initialsOf, useUserInfo } from "../hooks/useUserInfo";
@@ -1488,12 +1489,12 @@ export function AiPanel({
   const isLocalProvider = isManagedLocalProvider(provider);
   // Moving a conversation that ran here to a Remote machine (`MoveToMachine`).
   // A turn still running moves as soon as it ends.
-  const [pendingMove, setPendingMove] = useState<{ id: string; machineId: string } | null>(null);
+  const [pendingMove, setPendingMove] = useState<{ id: string; machineId: string; choice?: MachineChoice } | null>(null);
   const [moving, setMoving] = useState(false);
   const canMove = !remoteMachine && !!workspaceRoot && isRemoteProvider(provider) && !delegateSession && !sideQuestionParent && msgs.length > 0;
   // …and bringing one that runs on a machine back here.
   const canBringBack = !!nativeRemoteMachine && !!workspaceRoot && !sideQuestionParent;
-  async function moveConversation(id: string, machineId: string) {
+  async function moveConversation(id: string, machineId: string, choice?: MachineChoice) {
     if (!workspaceRoot) return;
     setMoving(true);
     try {
@@ -1507,7 +1508,11 @@ export function AiPanel({
           const away = conversationMachine(id);
           if (away) await runConversationBringBack(id, away, workspaceRoot);
         }
-      } else await runConversationMove(id, machineId, workspaceRoot);
+      } else if (choice && choice.root === workspaceRoot && choice.provider === provider && choice.model === model) {
+        await runConversationMove(id, choice, workspaceRoot);
+      } else {
+        notify("The conversation changed. Choose the destination again.", { tone: "warn" });
+      }
     } finally {
       // Rust owns placement: the cache follows it whatever the reply said, so
       // a lost reply can't leave Move offered for a conversation already moved.
@@ -1520,7 +1525,7 @@ export function AiPanel({
   useEffect(() => {
     if (!pendingMove || pendingMove.id !== currentId || streaming || movingRef.current) return;
     movingRef.current = true;
-    void moveConversation(pendingMove.id, pendingMove.machineId).finally(() => { movingRef.current = false; });
+    void moveConversation(pendingMove.id, pendingMove.machineId, pendingMove.choice).finally(() => { movingRef.current = false; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingMove, currentId, streaming]);
   // A panel handed an explicit conversation — a Mission Control reattach, a
@@ -2932,7 +2937,11 @@ This user request requires workspace inspection. Before answering, you MUST call
     // runs Claude Code or Kit with the message as its task. The user line is
     // kept so the conversation is saved and named like any other.
     const session = conversationSessionRef.current;
-    if (hostMachine && isRemoteProvider(session.provider) && turn.text.trim()) {
+    if (hostMachine) {
+      if (!isRemoteProvider(session.provider)) {
+        notify("This agent cannot run on the chosen machine.", { tone: "warn" });
+        return;
+      }
       requestConversationMachine(session.conversationId, hostMachine);
     }
     void send({ text: turn.text, attachments: turn.attachments, mode: turn.mode });
@@ -6095,8 +6104,8 @@ This user request requires workspace inspection. Before answering, you MUST call
               pending={pendingMove?.id === currentId ? pendingMove.machineId : null}
               moving={moving}
               onOpenMachineSettings={() => { openSettingsSection("machines"); }}
-              onMove={(machineId) => {
-                setPendingMove(machineId ? { id: currentId, machineId } : null);
+              onMove={(machineId, choice) => {
+                setPendingMove(machineId ? { id: currentId, machineId, choice } : null);
               }}
             />
           )}

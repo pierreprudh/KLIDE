@@ -677,8 +677,16 @@ fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
                 Response::Ok
             }
         }
-        Request::RemoteStart { request, checkout } => {
-            match crate::agent::remote_machine::start_on_host(&state.chats, &state.data_dir, *request, &checkout) {
+        Request::RemoteConversations { checkout, repo, run_id } => {
+            match crate::agent::remote_machine::continuity::list_on_host(
+                &state.data_dir, &checkout, repo.as_deref(), run_id.as_deref(), &state.chats.statuses(),
+            ) {
+                Ok(rows) => Response::RemoteConversations { rows },
+                Err(message) => Response::Err { message },
+            }
+        }
+        Request::RemoteStart { request, checkout, expected_seq } => {
+            match crate::agent::remote_machine::start_on_host(&state.chats, &state.data_dir, *request, &checkout, expected_seq) {
                 Ok(from_seq) => Response::ChatStarted { from_seq },
                 Err(message) => Response::Err { message },
             }

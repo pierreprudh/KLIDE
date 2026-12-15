@@ -9,10 +9,10 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { MachineIcon, ThisMacIcon } from "../../icons";
 import { THIS_MAC, bringConversationBack, machineLabel, machinesList, moveConversationToMachine, prepareMachineProject, subscribeMachines, type Machine, type MachineStatus, type ProjectStage } from "../../ipc/machines";
 import { errMessage } from "../../errors";
-import { lastKnownStatus, machineStatusCheck, machineStatusVersion, recheckMachineStatus, refreshMachineStatus, subscribeMachineStatus } from "../../machineStatus";
+import { lastKnownStatus, machineStatusCheck, machineStatusVersion, refreshMachineStatus, subscribeMachineStatus } from "../../machineStatus";
 import { InlineMenu } from "../InlineMenu";
 import { pushToast } from "../../toast";
-import { remoteRunBlocked } from "../../machineReadiness";
+import { machineBlock, machineChoice, machineSource, verifyMachineChoice, type MachineChoice } from "../../machineChoice";
 // Its own row styles: before any conversation runs on a machine,
 // RemoteRunChanges (the other importer) never loads, and This Mac sat left.
 import "./remoteRunControls.css";
@@ -24,8 +24,7 @@ export function moveBlockedReason(status: MachineStatus | null, failed: string |
   if (failed) return failed;
   if (!status) return "Checking the connection…";
   // A missing checkout alone doesn't block: the move puts the project there.
-  if (!status.ready && !status.projectOnly) return status.caption;
-  return remoteRunBlocked(status.setup, provider, model)?.why ?? null;
+  return machineBlock(status, provider, model, true);
 }
 
 /** What a move is doing right now; null when idle. One move runs at a time,
@@ -71,7 +70,7 @@ export function MoveToMachine({
    *  `THIS_MAC` to bring it back. */
   pending: string | null;
   moving: boolean;
-  onMove: (machineId: string | null) => void;
+  onMove: (machineId: string | null, choice?: MachineChoice) => void;
   onOpenMachineSettings?: () => void;
 }) {
   const [machines, setMachines] = useState<Machine[]>([]);
@@ -86,9 +85,11 @@ export function MoveToMachine({
   }, []);
   if (machines.length === 0) return null;
 
-  const reason = (m: Machine) => {
+  const describe = (m: Machine) => {
     const check = machineStatusCheck(m.id, workspaceRoot);
-    return moveBlockedReason(lastKnownStatus(check), check?.state === "failed" ? check.error : null, provider, model);
+    const status = lastKnownStatus(check);
+    const why = moveBlockedReason(status, check?.state === "failed" ? check.error : null, provider, model);
+    return { status, why };
   };
   const away = machines.find((m) => m.id === current);
   if (current && away) {
@@ -119,6 +120,7 @@ export function MoveToMachine({
     );
   }
 
+  const targets = machines.map((machine) => ({ machine, ...describe(machine) }));
   const target = machines.find((m) => m.id === pending);
   // The step belongs to the conversation that is moving, not every panel.
   const display = (moving ? stage : null) ?? (moving && target ? `Moving to ${machineLabel(target)}…`
@@ -128,7 +130,7 @@ export function MoveToMachine({
     <div className="klide-remote-controls" aria-label="Where it runs">
       <InlineMenu
         label="Where it runs"
-        width={240}
+        width={332}
         menuClassName="klide-where-menu"
         display={display}
         displayClassName={moving ? "ai-working-label" : undefined}
@@ -137,20 +139,23 @@ export function MoveToMachine({
         onOpen={() => { for (const m of machines) refreshMachineStatus(m.id, workspaceRoot, { force: true }); }}
         options={[
           { label: "This Mac", value: THIS_MAC, icon: <ThisMacIcon size={14} /> },
-          ...machines.map((m) => ({
-            label: `Move to ${machineLabel(m)}`,
-            value: m.id,
-            icon: <MachineIcon size={14} />,
-            caption: "Files and history follow",
-            dimmed: reason(m) !== null,
-          })),
+          ...targets.map(({ machine: m, status, why }) => {
+            const source = status && machineSource(status, provider, model);
+            return {
+              label: `Move to ${machineLabel(m)}`,
+              value: m.id,
+              icon: <MachineIcon size={14} />,
+              caption: why ?? [source, "Files and history follow"].filter(Boolean).join(" · "),
+              dimmed: why !== null,
+            };
+          }),
         ]}
         onSelect={(value) => {
           if (moving) return;
           if (value === THIS_MAC || value === undefined) { onMove(null); return; }
-          const m = machines.find((item) => item.id === value);
-          if (!m) return;
-          const why = reason(m);
+          const row = targets.find((item) => item.machine.id === value);
+          if (!row) return;
+          const { machine: m, status, why } = row;
           if (why) {
             refreshMachineStatus(m.id, workspaceRoot, { force: true });
             pushToast(`${machineLabel(m)}: ${why}`, {
@@ -160,7 +165,7 @@ export function MoveToMachine({
             });
             return;
           }
-          onMove(m.id);
+          if (status) onMove(m.id, machineChoice(status, workspaceRoot, provider, model));
         }}
       />
     </div>
@@ -190,7 +195,8 @@ export async function runConversationBringBack(id: string, machineId: string, wo
 
 /** Move one conversation and say how it went. True when it now lives on the
  *  machine; the caller records that. */
-export async function runConversationMove(id: string, machineId: string, workspaceRoot: string): Promise<boolean> {
+export async function runConversationMove(id: string, choice: MachineChoice, workspaceRoot: string): Promise<boolean> {
+  const machineId = choice.id;
   const label = await machinesList().then((list) => {
     const m = list.find((item) => item.id === machineId);
     return m ? machineLabel(m) : machineId;
@@ -198,14 +204,14 @@ export async function runConversationMove(id: string, machineId: string, workspa
   try {
     // A machine that only lacks this project gets it first, step by step.
     // Asked fresh: a pick queued behind a turn can be minutes old.
-    const fresh = await recheckMachineStatus(machineId, workspaceRoot);
-    if (lastKnownStatus(fresh)?.projectOnly) {
+    const fresh = await verifyMachineChoice(choice, true);
+    if (fresh.projectOnly) {
       try {
         await prepareMachineProject(machineId, workspaceRoot, (stage) => setMoveStage(projectStageText(stage, label)));
       } finally {
         setMoveStage(null);
       }
-      refreshMachineStatus(machineId, workspaceRoot, { force: true });
+      await verifyMachineChoice(choice);
     }
     // Rust waits out a turn that is just settling before it refuses.
     await moveConversationToMachine(id, machineId, workspaceRoot);

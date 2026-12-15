@@ -2,7 +2,7 @@
 // composer, Mission Control, the AI panel's machine row). Its own module so a
 // surface can use the menu without loading all of Focus mode with it.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Z } from "../zLayers";
 import { StackSideMenu, type Stack } from "./ai/StackSideMenu";
@@ -108,6 +108,7 @@ export function InlineMenu({
    *  centred under it (a trigger centred in a card). */
   align?: "start" | "center";
 }) {
+  const menuId = useId();
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState(false);
   const [focusIdx, setFocusIdx] = useState(-1);
@@ -134,7 +135,7 @@ export function InlineMenu({
     if (!r) return;
     const anchor = align === "center" ? r.left + r.width / 2 - width / 2 : r.left;
     const left = Math.max(8, Math.min(Math.round(anchor), window.innerWidth - width - 8));
-    const estimate = Math.min(340, options.length * 32 + 12 + (header ? 46 : 0));
+    const estimate = Math.min(340, options.reduce((h, o) => h + (o.caption ? 54 : 32), 12) + (header ? 46 : 0));
     setMenuPos(r.top - 8 < estimate + 8
       ? { top: Math.round(r.bottom + 8), left }
       : { bottom: Math.round(window.innerHeight - r.top + 8), left });
@@ -387,7 +388,9 @@ export function InlineMenu({
                   type="button"
                   role="option"
                   aria-selected={active}
-                  title={o.resolve?.title}
+                  aria-label={o.caption ? o.label : undefined}
+                  aria-describedby={o.caption ? `${menuId}-${idx}` : undefined}
+                  title={o.resolve?.title ?? o.caption}
                   onClick={() => {
                     setOpen(false);
                     if (o.resolve) {
@@ -459,6 +462,7 @@ export function InlineMenu({
                   </div>
                   {o.caption && (
                     <div
+                      id={`${menuId}-${idx}`}
                       style={{
                         marginTop: 2,
                         marginLeft: hasIcons ? 26 : 0,

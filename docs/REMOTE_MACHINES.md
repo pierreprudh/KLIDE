@@ -106,6 +106,23 @@ You can save setup while the machine is off. Choose its system under
 correct helper. Once it is reachable, installation detects the actual system
 again rather than trusting that offline selection.
 
+### Continue from a second computer
+
+Connect the second computer to the same SSH account in **Settings → Machines**.
+Open the same project and select its remote checkout. Klide can also match
+the project by its GitHub origin when there is no explicit mapping.
+
+In Focus, choose **Where it runs → Open remote conversation…**, select
+the machine, and search by title. Opening a conversation reads its history
+and follows live output. It leaves the checkout and agent session on the
+remote host. Only sending a message starts a new turn.
+
+If the host predates conversation discovery, choose **Update and retry**
+when it is idle. Klide checks the conversation list again after installation.
+If the published helper still lacks this feature, open machine settings and
+choose a compatible newer build. An empty list means the host supports
+discovery but has no matching conversations for this project.
+
 ### Native host targets
 
 | Destination | Helper | Preparation |

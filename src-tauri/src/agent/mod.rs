@@ -2898,22 +2898,23 @@ async fn loop_body(
         // sees, plus a `SteeringInjected` marker so the transcript says why the
         // run changed shape near its cap rather than appearing to just stop.
         //
-        // An opt-in deadline adds the same two steps on the wall clock. The
-        // clock update is a `user` message appended to the tail and recorded as
-        // `ContextInjected`, never a rewrite of the system prompt: the prefix
-        // every earlier request sent stays byte-identical, and native Ollama
-        // (which folds system turns into its leading prompt) keeps its KV cache.
+        // A resumed CLI takes only the latest user message. A clock update
+        // in that slot would replace the operator's prompt. Delegate adapters
+        // already carry changed system instructions ahead of a resumed turn.
+        // For model APIs keep appending user context so native Ollama's
+        // system prefix (and its KV cache) stays stable.
+        let clock_role = if crate::delegate::lookup(&request.provider).is_some() { "system" } else { "user" };
         let deadline_finalizing = finalizing();
         if let Some(remaining) = request.execution_budget.map(|budget| budget.remaining()) {
             inject_context(&mut messages, &mut emit, &id, serde_json::json!({
-                "role": "user",
+                "role": clock_role,
                 "content": format!("Run deadline: {:.0} seconds remaining. Foreground commands have a bounded timeout; use focused checks. Do not start a broad test suite or repeat a failed check without a concrete fix. Finish the requested artifacts before explaining them.", remaining.as_secs_f64())
             }))?;
         }
         if deadline_finalizing && !deadline_notified {
             deadline_notified = true;
             inject_context(&mut messages, &mut emit, &id, serde_json::json!({
-                "role": "user",
+                "role": clock_role,
                 "content": "The run is in its final-answer reserve. No more tools are available. Report the work completed, checks actually run, and any unfinished items concisely."
             }))?;
             emit(AgentEvent::SteeringInjected {
@@ -7160,6 +7161,25 @@ mod run_loop_tests {
         )
         .await
         .expect("run loop settles without an infrastructure error");
+    }
+
+    #[tokio::test]
+    async fn deadline_updates_keep_the_operators_prompt_last_for_a_resumed_cli() {
+        let (runs_dir, root) = sandbox("delegate-deadline");
+        let caller = ScriptedProviderCaller::new(vec![scripted_turn("Ready.", vec![]), scripted_turn("Amber.", vec![])]);
+        for prompt in ["Remember amber.", "What did I ask you to remember?"] {
+            let mut request = test_request(&root, &[]);
+            request.provider = "codex".into();
+            request.model = "default".into();
+            request.initial_text = prompt.into();
+            request.run_timeout_secs = Some(120);
+            drive_loop(Arc::new(FakeSupervisor::with_run("continuity")), &runs_dir, "continuity", request, caller.clone()).await;
+            let seen = caller.seen_messages.lock().unwrap();
+            let messages = seen.last().unwrap();
+            let latest = messages.iter().rev().find(|m| m["role"] == "user").unwrap();
+            assert_eq!(latest["content"], prompt);
+            assert!(messages.iter().any(|m| m["role"] == "system" && m["content"].as_str().is_some_and(|s| s.starts_with("Run deadline:"))));
+        }
     }
 
     #[tokio::test]

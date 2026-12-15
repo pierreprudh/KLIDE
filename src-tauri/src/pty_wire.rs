@@ -140,7 +140,15 @@ pub enum Request {
         request: Box<crate::agent::types::StartRunRequest>,
         runs_dir: std::path::PathBuf,
     },
-    RemoteStart { request: Box<crate::agent::types::StartRunRequest>, checkout: String },
+    RemoteStart {
+        request: Box<crate::agent::types::StartRunRequest>,
+        checkout: String,
+        #[serde(default)]
+        expected_seq: Option<u64>,
+    },
+    /// A named checkout over an authenticated SSH connection. A single ID
+    /// revalidates the choice before a client publishes its local binding.
+    RemoteConversations { checkout: String, repo: Option<String>, run_id: Option<String> },
     RemoteRead { run_id: String, from_seq: u64, limit: usize },
     /// One page of a conversation moving here from the Mac (`remote_machine::move_to_machine`).
     /// The first page (`from_seq == 0`) creates the worktree at `start`, a
@@ -214,6 +222,7 @@ pub enum ChatControl {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
+    RemoteConversations { rows: Vec<RemoteConversation> },
     RemoteIdentity { source: String },
     RemoteChanges { diff: String, status: String, worktree: String },
     RemoteExported { commit: String, head: String, base: String, worktree: String, worktree_real: String, #[serde(default)] session: Option<(String, String)> },
@@ -461,4 +470,14 @@ mod tests {
             );
         }
     }
+}
+
+/// Project-scoped metadata only. The transcript stays on the machine until opened.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteConversation {
+    pub id: String,
+    pub title: String,
+    pub updated_at: i64,
+    pub active: bool,
 }
