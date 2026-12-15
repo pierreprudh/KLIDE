@@ -135,6 +135,9 @@ struct App {
     turn_tokens: u64,
     turn_chars: usize,
     thinking: bool,
+    /// The running turn's gates as it has them now: (edits reviewed,
+    /// commands auto-approved).
+    live_policy: Option<(bool, bool)>,
     /// Rows scrolled up from the end; 0 follows new output.
     scroll: usize,
     /// Rows the conversation got in the last frame (a page).
@@ -320,6 +323,7 @@ async fn run(args: Args) -> i32 {
         turn_tokens: 0,
         turn_chars: 0,
         thinking: false,
+        live_policy: None,
         scroll: 0,
         page: 20,
     };
@@ -1015,6 +1019,7 @@ impl App {
             }
         };
         self.running = Some(Instant::now());
+        self.live_policy = Some((!self.mode.is_work() || self.mode.reviews_edits(), self.mode.auto_commands()));
         (self.frame, self.turn_tokens, self.turn_chars, self.thinking) = (0, 0, 0, false);
         let (host, runs, tx, id) = (self.host.clone(), self.runs.clone(), self.tx.clone(), self.run_id.clone());
         tokio::spawn(async move {
@@ -1162,17 +1167,21 @@ impl App {
     /// A new mode; a turn underway follows the Work policy at once, as the
     /// app's foot bar does (a card already up is answered by the policy).
     /// Plan and Work themselves take effect with the next message.
+    /// A turn's Mode itself is fixed at its start; stepping to Plan mid-turn
+    /// puts both gates back to asking, the safest the turn can be.
     fn set_mode(&mut self, mode: Mode) {
-        let was = std::mem::replace(&mut self.mode, mode);
-        if self.running.is_none() || !mode.is_work() || !was.is_work() {
+        self.mode = mode;
+        if self.running.is_none() {
             return;
         }
+        let Some((reviews, autos)) = self.live_policy else { return };
+        let (want_reviews, want_autos) = if mode.is_work() { (mode.reviews_edits(), mode.auto_commands()) } else { (true, false) };
         use crate::pty_wire::ChatControl;
-        if was.reviews_edits() != mode.reviews_edits() {
-            let _ = self.host.control(&self.run_id, ChatControl::EditPolicy { auto_apply: !mode.reviews_edits() });
+        if reviews != want_reviews && self.host.control(&self.run_id, ChatControl::EditPolicy { auto_apply: !want_reviews }).is_ok() {
+            self.live_policy = Some((want_reviews, autos));
         }
-        if was.auto_commands() != mode.auto_commands() {
-            let _ = self.host.control(&self.run_id, ChatControl::CommandPolicy { auto_approve: mode.auto_commands() });
+        if autos != want_autos && self.host.control(&self.run_id, ChatControl::CommandPolicy { auto_approve: want_autos }).is_ok() {
+            self.live_policy = self.live_policy.map(|(r, _)| (r, want_autos));
         }
     }
 

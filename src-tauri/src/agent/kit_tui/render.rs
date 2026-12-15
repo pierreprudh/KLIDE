@@ -465,7 +465,15 @@ fn inline(text: &str) -> Vec<Span> {
         }
         if let Some(body) = rest.strip_prefix("**").or_else(|| rest.strip_prefix("__")) {
             let marker = &rest[..2];
-            if let Some(end) = body.find(marker).filter(|e| *e > 0) {
+            // `__x__` around a bare name is code a model forgot to quote
+            // (__init__, src/__tests__): bold needs words, at word edges.
+            let words = |end: usize| {
+                marker == "**"
+                    || (body[..end].contains(' ')
+                        && !prev.is_some_and(|p| p.is_alphanumeric() || p == '_')
+                        && !body[end + 2..].starts_with(|n: char| n.is_alphanumeric() || n == '_'))
+            };
+            if let Some(end) = body.find(marker).filter(|e| *e > 0 && words(*e)) {
                 flush(&mut plain, &mut out);
                 out.extend(inline(&body[..end]).into_iter().map(|s| Span { bold: true, tone: if s.tone == Tone::Fg { Tone::Strong } else { s.tone }, ..s }));
                 i += end + 4;
@@ -474,10 +482,11 @@ fn inline(text: &str) -> Vec<Span> {
         }
         // *x* and _x_, not `a * b` nor snake_case.
         let m = rest.chars().next().unwrap_or(' ');
-        if (m == '*' || m == '_') && !prev.is_some_and(|p| p.is_alphanumeric()) {
+        let doubled = rest[1..].starts_with(m);
+        if (m == '*' || m == '_') && !doubled && !prev.is_some_and(|p| p.is_alphanumeric() || p == m) {
             let body = &rest[1..];
             let close = body.char_indices().find(|(j, c)| {
-                *c == m && *j > 0 && !body[..*j].ends_with(' ') && !body[j + 1..].starts_with(|n: char| n.is_alphanumeric())
+                *c == m && *j > 0 && !body[..*j].ends_with(' ') && !body[j + 1..].starts_with(|n: char| n.is_alphanumeric() || n == m)
             });
             if let Some((end, _)) = close.filter(|_| !body.starts_with(' ')) {
                 flush(&mut plain, &mut out);
@@ -490,8 +499,17 @@ fn inline(text: &str) -> Vec<Span> {
         let image = rest.starts_with("![");
         if image || rest.starts_with('[') {
             let open = if image { 2 } else { 1 };
-            if let Some(close) = rest[open..].find("](").map(|c| c + open) {
-                if let Some(end) = rest[close + 2..].find(')').map(|e| e + close + 2) {
+            // The label ends at its first `]`; the target's parentheses balance.
+            let close = rest[open..].find(']').map(|c| c + open).filter(|c| rest[*c..].starts_with("]("));
+            if let Some(close) = close {
+                let mut depth = 0usize;
+                let end = rest[close + 2..].char_indices().find_map(|(j, ch)| match ch {
+                    '(' => { depth += 1; None }
+                    ')' if depth == 0 => Some(j + close + 2),
+                    ')' => { depth -= 1; None }
+                    _ => None,
+                });
+                if let Some(end) = end {
                     let (label, target) = (&rest[open..close], rest[close + 2..end].trim());
                     flush(&mut plain, &mut out);
                     let web = target.starts_with("http://") || target.starts_with("https://");
@@ -499,8 +517,9 @@ fn inline(text: &str) -> Vec<Span> {
                     if image {
                         out.push(span("image ", Tone::Dim));
                     }
-                    out.push(Span { underline: true, link: web.then(|| target.to_string()), ..span(shown, Tone::Accent) });
-                    if image && !web {
+                    out.push(Span { underline: true, link: web.then(|| target.to_string()), ..span(shown.clone(), Tone::Accent) });
+                    // A local target can't be clicked: say where it points.
+                    if !web && target.replace("%20", " ") != shown {
                         out.push(span(format!("  {}", target.replace("%20", " ")), Tone::Dim));
                     }
                     i = i + end + 1;
@@ -894,6 +913,12 @@ mod tests {
         assert_eq!(img[0].text(), "image Dark Banner  Private/v2 banner.png and docs");
         assert_eq!(img[0].spans.iter().find(|s| s.text == "docs").and_then(|s| s.link.clone()).as_deref(), Some("https://x.dev"));
         assert_eq!(answer_line("a [b c", &mut false, 80)[0].text(), "a [b c");
+        assert_eq!(answer_line("call __init__ in src/__tests__/a.rs, __really bold__", &mut false, 80)[0].text(), "call __init__ in src/__tests__/a.rs, really bold");
+        assert_eq!(answer_line("[x] done, see [docs](https://a.dev)", &mut false, 80)[0].text(), "[x] done, see docs");
+        let paren = answer_line("[Rust](https://en.wikipedia.org/wiki/Rust_(lang)) ok", &mut false, 80);
+        assert_eq!(paren[0].text(), "Rust ok");
+        assert_eq!(paren[0].spans[0].link.as_deref(), Some("https://en.wikipedia.org/wiki/Rust_(lang)"));
+        assert_eq!(answer_line("see [main.rs](src/main.rs#L40)", &mut false, 80)[0].text(), "see main.rs  src/main.rs#L40");
     }
 
     #[test]
