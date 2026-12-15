@@ -37,6 +37,8 @@ pub struct Span {
     pub link: Option<String>,
     /// A provider mark (`logos::id`); `text` holds blanks of its width.
     pub image: Option<u32>,
+    pub italic: bool,
+    pub underline: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -47,7 +49,7 @@ pub struct Line {
 }
 
 pub fn span(text: impl Into<String>, tone: Tone) -> Span {
-    Span { text: text.into(), tone, bold: false, caret: false, fill: None, link: None, image: None }
+    Span { text: text.into(), tone, bold: false, caret: false, fill: None, link: None, image: None, italic: false, underline: false }
 }
 fn bold(text: impl Into<String>, tone: Tone) -> Span {
     Span { bold: true, ..span(text, tone) }
@@ -374,7 +376,8 @@ pub fn answer_line(raw: &str, in_fence: &mut bool, width: usize) -> Vec<Line> {
     }
     if let Some(h) = trimmed.strip_prefix('#') {
         let h = h.trim_start_matches('#').trim();
-        return wrap(&Line::new(vec![bold(h, Tone::Strong)]), width, 0);
+        let spans = inline(h).into_iter().map(|s| Span { bold: true, tone: if s.tone == Tone::Fg { Tone::Strong } else { s.tone }, ..s }).collect();
+        return wrap(&Line::new(spans), width, 0);
     }
     let t = trimmed.trim_end();
     if t.len() >= 3 && ['-', '*', '_'].iter().any(|r| t.chars().all(|c| c == *r)) {
@@ -407,37 +410,78 @@ pub fn is_fence(raw: &str) -> bool {
     raw.trim_start().starts_with("```")
 }
 
+/// Inline Markdown: `code`, **bold**, *italic* / _italic_, [links](url)
+/// and ![images](path). Markers that don't close stay as typed.
 fn inline(text: &str) -> Vec<Span> {
     let mut out = vec![];
-    let mut rest = text;
-    while !rest.is_empty() {
-        let code = rest.find('`');
-        let strong = rest.find("**");
-        match (code, strong) {
-            (Some(c), s) if s.is_none_or(|s| c < s) => {
-                if let Some(end) = rest[c + 1..].find('`') {
-                    out.push(span(&rest[..c], Tone::Fg));
-                    out.push(span(&rest[c + 1..c + 1 + end], Tone::Accent));
-                    rest = &rest[c + 2 + end..];
-                    continue;
-                }
-                break;
-            }
-            (_, Some(s)) => {
-                if let Some(end) = rest[s + 2..].find("**") {
-                    out.push(span(&rest[..s], Tone::Fg));
-                    out.push(bold(&rest[s + 2..s + 2 + end], Tone::Strong));
-                    rest = &rest[s + 4 + end..];
-                    continue;
-                }
-                break;
-            }
-            _ => break,
+    let mut plain = String::new();
+    let mut i = 0;
+    let flush = |plain: &mut String, out: &mut Vec<Span>| {
+        if !plain.is_empty() {
+            out.push(span(std::mem::take(plain), Tone::Fg));
         }
+    };
+    while i < text.len() {
+        let rest = &text[i..];
+        let prev = text[..i].chars().next_back();
+        if let Some(body) = rest.strip_prefix('`') {
+            if let Some(end) = body.find('`') {
+                flush(&mut plain, &mut out);
+                out.push(span(&body[..end], Tone::Accent));
+                i += end + 2;
+                continue;
+            }
+        }
+        if let Some(body) = rest.strip_prefix("**").or_else(|| rest.strip_prefix("__")) {
+            let marker = &rest[..2];
+            if let Some(end) = body.find(marker).filter(|e| *e > 0) {
+                flush(&mut plain, &mut out);
+                out.extend(inline(&body[..end]).into_iter().map(|s| Span { bold: true, tone: if s.tone == Tone::Fg { Tone::Strong } else { s.tone }, ..s }));
+                i += end + 4;
+                continue;
+            }
+        }
+        // *x* and _x_, not `a * b` nor snake_case.
+        let m = rest.chars().next().unwrap_or(' ');
+        if (m == '*' || m == '_') && !prev.is_some_and(|p| p.is_alphanumeric()) {
+            let body = &rest[1..];
+            let close = body.char_indices().find(|(j, c)| {
+                *c == m && *j > 0 && !body[..*j].ends_with(' ') && !body[j + 1..].starts_with(|n: char| n.is_alphanumeric())
+            });
+            if let Some((end, _)) = close.filter(|_| !body.starts_with(' ')) {
+                flush(&mut plain, &mut out);
+                out.extend(inline(&body[..end]).into_iter().map(|s| Span { italic: true, ..s }));
+                i += end + 2;
+                continue;
+            }
+        }
+        // [label](target) and ![alt](target).
+        let image = rest.starts_with("![");
+        if image || rest.starts_with('[') {
+            let open = if image { 2 } else { 1 };
+            if let Some(close) = rest[open..].find("](").map(|c| c + open) {
+                if let Some(end) = rest[close + 2..].find(')').map(|e| e + close + 2) {
+                    let (label, target) = (&rest[open..close], rest[close + 2..end].trim());
+                    flush(&mut plain, &mut out);
+                    let web = target.starts_with("http://") || target.starts_with("https://");
+                    let shown = if label.is_empty() { target.replace("%20", " ") } else { label.to_string() };
+                    if image {
+                        out.push(span("image ", Tone::Dim));
+                    }
+                    out.push(Span { underline: true, link: web.then(|| target.to_string()), ..span(shown, Tone::Accent) });
+                    if image && !web {
+                        out.push(span(format!("  {}", target.replace("%20", " ")), Tone::Dim));
+                    }
+                    i = i + end + 1;
+                    continue;
+                }
+            }
+        }
+        let ch = rest.chars().next().unwrap();
+        plain.push(ch);
+        i += ch.len_utf8();
     }
-    if !rest.is_empty() {
-        out.push(span(rest, Tone::Fg));
-    }
+    flush(&mut plain, &mut out);
     out.retain(|s| !s.text.is_empty());
     out
 }
@@ -805,6 +849,20 @@ mod tests {
         assert!(table(&rows, 10).iter().all(|l| l.width() <= 10));
         let dashes: Vec<String> = ["| Name | Size |", "|---|---|", "| - | - |"].map(String::from).to_vec();
         assert_eq!(table(&dashes, 60).len(), 3);
+    }
+
+    #[test]
+    fn inline_markdown_reads_as_styled_text() {
+        let h = answer_line("### **2. `v2 banner light.jpg`**", &mut false, 80);
+        assert_eq!(h[0].text(), "2. v2 banner light.jpg");
+        assert!(h[0].spans.iter().all(|s| s.bold));
+        let l = answer_line("*A night scene* with snake_case and 2 * 3 * 4", &mut false, 80);
+        assert_eq!(l[0].text(), "A night scene with snake_case and 2 * 3 * 4");
+        assert!(l[0].spans[0].italic);
+        let img = answer_line("![Dark Banner](Private/v2%20banner.png) and [docs](https://x.dev)", &mut false, 80);
+        assert_eq!(img[0].text(), "image Dark Banner  Private/v2 banner.png and docs");
+        assert_eq!(img[0].spans.iter().find(|s| s.text == "docs").and_then(|s| s.link.clone()).as_deref(), Some("https://x.dev"));
+        assert_eq!(answer_line("a [b c", &mut false, 80)[0].text(), "a [b c");
     }
 
     #[test]
