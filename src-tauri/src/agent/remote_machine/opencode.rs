@@ -145,6 +145,13 @@ fn fork(v: &mut Value, root: &str) -> Result<String, String> {
     Ok(new)
 }
 
+pub(super) fn decode(text: &str, session: &str) -> Result<Value, String> {
+    let bytes = STANDARD
+        .decode(text.lines().collect::<String>())
+        .map_err(|_| INVALID)?;
+    parse(&bytes, session)
+}
+
 pub(super) fn import(
     text: &str,
     session: &str,
@@ -152,10 +159,7 @@ pub(super) fn import(
     staging: &Path,
 ) -> Result<String, String> {
     check(session)?;
-    let bytes = STANDARD
-        .decode(text.lines().collect::<String>())
-        .map_err(|_| INVALID)?;
-    let mut v = parse(&bytes, session)?;
+    let mut v = decode(text, session)?;
     let canonical = root.canonicalize().map_err(|e| e.to_string())?;
     let dir = canonical.to_str().ok_or(INVALID)?;
     let mut id = session.to_string();
