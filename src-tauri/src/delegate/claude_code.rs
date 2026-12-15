@@ -133,7 +133,9 @@ impl Delegate for ClaudeCode {
     /// Klide still finds and resumes the run's sessions: what a run can put
     /// there is text, as it already can in the checkout's own `CLAUDE.md`.
     ///
-    /// The identity (`.claude.json`) starts as a copy of `~/.claude.json`.
+    /// The identity (`.claude.json`) is a fresh copy of `~/.claude.json`
+    /// each turn, so MCP servers or project settings a turn adds there are
+    /// gone by the next.
     /// The login can't be shared: a subscription login replaces its refresh
     /// token each time it refreshes, so two copies log each other out. The
     /// sandbox uses a long-lived token from `claude setup-token` instead
@@ -154,7 +156,7 @@ impl Delegate for ClaudeCode {
         Some(ContainedState {
             folders: vec![own.clone(), real.join("projects")],
             env: vec![("CLAUDE_CONFIG_DIR", own.clone())],
-            seeds: vec![(identity, own.join(".claude.json"))],
+            copies: vec![(identity, own.join(".claude.json"))],
             links: ["projects", "settings.json", "CLAUDE.md", "skills", "agents", "commands"]
                 .iter()
                 .map(|name| (own.join(name), real.join(name)))

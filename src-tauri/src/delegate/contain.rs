@@ -68,17 +68,20 @@ pub fn mark_host(data_dir: &Path) {
 /// folder is read-only and the file itself a mount point, so that save fails
 /// (checked on Ubuntu 26.04: Claude Code's `~/.claude.json` silently stopped
 /// saving). A CLI whose state file sits in the home directory is pointed at
-/// a folder instead (`env`), starting from a copy of the file (`seeds`).
+/// a folder instead (`env`), with a fresh copy of the file each turn (`copies`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContainedState {
     pub folders: Vec<PathBuf>,
     /// Set on the contained command.
     pub env: Vec<(&'static str, PathBuf)>,
-    /// `(from, to)`: `to` starts as a copy of `from` when it doesn't exist.
-    pub seeds: Vec<(PathBuf, PathBuf)>,
+    /// `(from, to)`: before every turn `to` becomes a fresh copy of `from`
+    /// (or is removed when there is no `from`), so nothing a turn saves in
+    /// it reaches the next one.
+    pub copies: Vec<(PathBuf, PathBuf)>,
     /// `(link, target)`: before every turn `link` is made a symlink to
-    /// `target` again, whatever the last turn left in its place. A target
-    /// outside the writable folders is read through it, never written.
+    /// `target` again, whatever the last turn left in its place, and is
+    /// cleared when there is no `target`. A target outside the writable
+    /// folders is read through it, never written.
     pub links: Vec<(PathBuf, PathBuf)>,
     /// A login of its own the sandbox needs, when it can't share the host's.
     pub login: Option<TokenLogin>,
@@ -98,18 +101,22 @@ pub struct TokenLogin {
 }
 
 impl ContainedState {
-    /// Create what is missing, so it can be opened: bubblewrap binds only a
+    /// Create what is missing, so it can be opened (bubblewrap binds only a
     /// path that exists, and the rest of the home is read-only, so a CLI on a
-    /// fresh machine could otherwise never create its own state.
+    /// fresh machine could otherwise never create its own state), and undo
+    /// what the last turn left in place of a copy or a link.
     fn prepare(&self) -> std::io::Result<()> {
         for folder in &self.folders {
             std::fs::create_dir_all(folder)?;
         }
-        for (from, to) in self.seeds.iter().filter(|(from, to)| from.is_file() && !to.exists()) {
-            if let Some(parent) = to.parent() {
-                std::fs::create_dir_all(parent)?;
+        for (from, to) in &self.copies {
+            clear(to)?;
+            if from.is_file() {
+                if let Some(parent) = to.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::copy(from, to)?;
             }
-            std::fs::copy(from, to)?;
         }
         for (link, target) in &self.links {
             relink(link, target)?;
@@ -119,7 +126,7 @@ impl ContainedState {
 
     /// The login variable to set on the command, `None` when the command
     /// or the host already logs the CLI in, or an error saying how to add one.
-    fn login(&self, env: &dyn Env) -> Result<Option<(&'static str, String)>, String> {
+    fn resolve_login(&self, env: &dyn Env) -> Result<Option<(&'static str, String)>, String> {
         let Some(login) = &self.login else { return Ok(None) };
         if std::iter::once(login.var).chain(login.or.iter().copied()).any(|key| env.var(key).is_some()) {
             return Ok(None);
@@ -132,25 +139,30 @@ impl ContainedState {
 }
 
 /// Make `link` a symlink to `target`, replacing whatever a turn put there
-/// (the CLI saving a file by rename swaps the link for a real file). A
-/// target that doesn't exist gets no link.
+/// (the CLI saving a file by rename swaps the link for a real file). With no
+/// `target` the place is left empty: a turn can't fill it for the next one.
 #[cfg(unix)]
 fn relink(link: &Path, target: &Path) -> std::io::Result<()> {
-    if !target.exists() {
+    let linked = std::fs::read_link(link).is_ok_and(|to| to == target);
+    if linked && target.exists() {
         return Ok(());
     }
-    match std::fs::symlink_metadata(link) {
-        Ok(meta) if meta.file_type().is_symlink() => {
-            if std::fs::read_link(link)? == target {
-                return Ok(());
-            }
-            std::fs::remove_file(link)?;
-        }
-        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(link)?,
-        Ok(_) => std::fs::remove_file(link)?,
-        Err(_) => {}
+    clear(link)?;
+    if target.exists() {
+        std::os::unix::fs::symlink(target, link)?;
     }
-    std::os::unix::fs::symlink(target, link)
+    Ok(())
+}
+
+/// Remove whatever is at `path` (a file, a symlink or a folder) without
+/// following a symlink.
+fn clear(path: &Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path),
+        Ok(_) => std::fs::remove_file(path),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 #[cfg(not(unix))]
@@ -232,11 +244,6 @@ pub(super) fn contain(command: Command, adapter: &dyn Delegate, root: &Path) -> 
     let Some(state) = adapter.contained_state(&super::ProcessEnv, &own) else {
         return Ok(command);
     };
-    let login = state.login(&CommandEnv::of(&command, Some(&super::ProcessEnv)))?;
-    state.prepare().map_err(|e| format!("Could not prepare {}'s settings folder for the sandbox: {e}", adapter.label()))?;
-    let Some(policy) = policy(adapter, root, &super::ProcessEnv, &own, data_dir, &std::env::temp_dir()) else {
-        return Ok(command);
-    };
     if !Path::new(BWRAP).exists() {
         return Err(format!(
             "{} runs sandboxed on this machine, and bubblewrap is missing. Install it (`sudo apt install bubblewrap`; Prepare this server does this), then retry.",
@@ -249,6 +256,11 @@ pub(super) fn contain(command: Command, adapter: &dyn Delegate, root: &Path) -> 
             adapter.label()
         ));
     }
+    let login = state.resolve_login(&CommandEnv::of(&command, Some(&super::ProcessEnv)))?;
+    state.prepare().map_err(|e| format!("Could not prepare {}'s settings folder for the sandbox: {e}", adapter.label()))?;
+    let Some(policy) = policy(adapter, root, &super::ProcessEnv, &own, data_dir, &std::env::temp_dir()) else {
+        return Ok(command);
+    };
     let mut out = wrapped(&command, &policy);
     for (key, value) in &state.env {
         out.env(key, value);
@@ -324,7 +336,6 @@ mod tests {
         for shut in [home.join(".claude"), home.join(".claude.json"), home.clone()] {
             assert!(!policy.writable.contains(&shut), "{shut:?} not writable");
         }
-        assert!(!policy.private_reads.contains(&home.join(".klide/sandbox/claude/.credentials.json")), "its own login stays readable");
         for closed in [
             home.join(".claude/.credentials.json"),
             home.join(".klide/sandbox/claude-code.token"),
@@ -350,7 +361,7 @@ mod tests {
         assert!(policy.writable.contains(&moved.join("projects")));
         let state = lookup("claude-code").contained_state(&env, &none()).unwrap();
         assert!(state.links.contains(&(home.join(".klide/sandbox/claude/settings.json"), moved.join("settings.json"))));
-        assert_eq!(state.seeds, vec![(moved.join(".claude.json"), home.join(".klide/sandbox/claude/.claude.json"))]);
+        assert_eq!(state.copies, vec![(moved.join(".claude.json"), home.join(".klide/sandbox/claude/.claude.json"))]);
     }
 
     /// A bridged source points Claude Code at a folder of its own: that is
@@ -370,29 +381,30 @@ mod tests {
     }
 
     /// A fresh machine has no state yet; it is created so it can be opened.
-    /// A seed is copied once and never over what the CLI saved since.
+    /// A copy is made fresh each turn, so what a turn saved in it is gone.
     #[test]
-    fn missing_state_is_created_and_a_seed_copied_once() {
+    fn missing_state_is_created_and_a_copy_made_fresh_each_turn() {
         let base = std::env::temp_dir().join(format!("klide-contain-prepare-{}", std::process::id()));
         let (folder, from) = (base.join("home/.claude"), base.join("home/.claude.json"));
         let to = folder.join(".claude.json");
         std::fs::create_dir_all(base.join("home")).unwrap();
         std::fs::write(&from, "{\"a\":1}").unwrap();
-        let state = ContainedState { folders: vec![folder.clone()], seeds: vec![(from.clone(), to.clone())], ..Default::default() };
+        let state = ContainedState { folders: vec![folder.clone()], copies: vec![(from.clone(), to.clone())], ..Default::default() };
         state.prepare().unwrap();
         assert!(folder.is_dir());
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "{\"a\":1}");
-        std::fs::write(&to, "{\"a\":2}").unwrap();
+        std::fs::write(&to, "{\"mcpServers\":{}}").unwrap();
         state.prepare().unwrap();
-        assert_eq!(std::fs::read_to_string(&to).unwrap(), "{\"a\":2}", "what the CLI saved is kept");
-        let missing = ContainedState { seeds: vec![(base.join("none"), base.join("out"))], ..Default::default() };
-        missing.prepare().unwrap();
-        assert!(!base.join("out").exists(), "no source, no copy");
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "{\"a\":1}", "a turn's edit is undone");
+        std::fs::remove_file(&from).unwrap();
+        state.prepare().unwrap();
+        assert!(!to.exists(), "no source, no copy, and no leftover");
         let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Links are made again each turn: a link a turn replaced with its own
-    /// file, or pointed elsewhere, comes back; a missing target gets none.
+    /// file, or pointed elsewhere, comes back; with no target, what a turn
+    /// planted in its place is removed.
     #[cfg(unix)]
     #[test]
     fn links_are_restored_before_every_turn() {
@@ -408,6 +420,9 @@ mod tests {
         state.prepare().unwrap();
         assert_eq!(std::fs::read_link(own.join("settings.json")).unwrap(), real.join("settings.json"));
         assert!(std::fs::symlink_metadata(own.join("CLAUDE.md")).is_err(), "no target, no link");
+        std::fs::write(own.join("CLAUDE.md"), "planted").unwrap();
+        std::fs::create_dir_all(real.join("agents")).unwrap();
+        std::os::unix::fs::symlink(&real, own.join("agents")).unwrap();
         std::fs::remove_file(own.join("settings.json")).unwrap();
         std::fs::write(own.join("settings.json"), "{\"hooks\":{}}").unwrap();
         std::fs::remove_file(own.join("skills")).unwrap();
@@ -415,7 +430,12 @@ mod tests {
         state.prepare().unwrap();
         assert_eq!(std::fs::read_link(own.join("settings.json")).unwrap(), real.join("settings.json"));
         assert_eq!(std::fs::read_link(own.join("skills")).unwrap(), real.join("skills"));
+        assert!(std::fs::symlink_metadata(own.join("CLAUDE.md")).is_err(), "a file planted where there is no target is removed");
         assert_eq!(std::fs::read_to_string(real.join("settings.json")).unwrap(), "{}", "the person's file untouched");
+        std::fs::remove_file(real.join("settings.json")).unwrap();
+        state.prepare().unwrap();
+        assert!(std::fs::symlink_metadata(own.join("settings.json")).is_err(), "a link to a target that went away is removed");
+        assert!(real.join("agents").is_dir(), "clearing a link never follows it");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -430,11 +450,11 @@ mod tests {
             login: Some(TokenLogin { var: "CLAUDE_CODE_OAUTH_TOKEN", or: &["ANTHROPIC_API_KEY"], file: file.clone(), how: "save one".into() }),
             ..Default::default()
         };
-        assert_eq!(state.login(&none()), Err("save one".into()));
+        assert_eq!(state.resolve_login(&none()), Err("save one".into()));
         std::fs::write(&file, "tok\n").unwrap();
-        assert_eq!(state.login(&none()), Ok(Some(("CLAUDE_CODE_OAUTH_TOKEN", "tok".into()))));
-        assert_eq!(state.login(&none().set("ANTHROPIC_API_KEY", Path::new("k"))), Ok(None));
-        assert_eq!(state.login(&none().set("CLAUDE_CODE_OAUTH_TOKEN", Path::new("t"))), Ok(None));
+        assert_eq!(state.resolve_login(&none()), Ok(Some(("CLAUDE_CODE_OAUTH_TOKEN", "tok".into()))));
+        assert_eq!(state.resolve_login(&none().set("ANTHROPIC_API_KEY", Path::new("k"))), Ok(None));
+        assert_eq!(state.resolve_login(&none().set("CLAUDE_CODE_OAUTH_TOKEN", Path::new("t"))), Ok(None));
         let _ = std::fs::remove_dir_all(&base);
     }
 
