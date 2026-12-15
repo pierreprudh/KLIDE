@@ -453,7 +453,10 @@ pub fn status_line_marked(left: &str, right: &str, mark_id: Option<u32>, after: 
         tail.push(mark(id));
         tail.push(span(" ", Tone::Dim));
     }
-    tail.push(span(after, Tone::Dim));
+    // A narrow window clips the model and run facts rather than losing them.
+    let before: usize = tail.iter().map(|s| s.text.width()).sum();
+    let room = width.saturating_sub(before + 3);
+    tail.push(span(if after.width() > room { clip(after, room.saturating_sub(1)) } else { after.to_string() }, Tone::Dim));
     let rw: usize = tail.iter().map(|s| s.text.width()).sum();
     // The run facts matter more than the hints when both can't fit.
     let left = if left.width() + rw + 4 > width { "" } else { left };
@@ -632,6 +635,8 @@ mod tests {
     fn status_keeps_the_run_facts() {
         let l = status_line("/ commands   ⇧⇥ mode", "Work   openrouter/deepseek/deepseek-chat   17.7k   $0.01", 60);
         assert!(l.text().contains("$0.01"));
+        let narrow = status_line_marked("/ commands", "Work   ", Some(1), "mistral/mistral-medium-latest   7.7k   $0.04", 40);
+        assert!(narrow.width() <= 40 && narrow.text().contains("mistral/"), "{:?}", narrow.text());
     }
 
     #[test]
