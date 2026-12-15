@@ -689,6 +689,29 @@ state folders are named and checked. Ubuntu's own `bwrap-userns-restrict`
 AppArmor profile lets bubblewrap create its namespaces, inside the walled
 host too.
 
+**Its own settings folder.** A contained Claude Code never writes the
+person's `~/.claude`: a turn that could would be able to plant a hook, an
+MCP server or a plugin that their own, unsandboxed Claude Code runs later.
+Each turn runs with `CLAUDE_CONFIG_DIR` set to a fresh, empty folder under
+`~/.klide/sandbox/claude`, so nothing one turn saves there reaches another,
+and two turns running at once never share one. Its `settings.json`,
+`CLAUDE.md`, `skills`, `agents` and `commands` are symlinks into `~/.claude`
+(read-only there), and `.claude.json` is a copy of `~/.claude.json`.
+A folder no running process uses (read from `/proc/*/environ`) is removed
+once it is an hour old. Transcripts stay shared
+(`~/.claude/projects` is writable) so Klide finds and resumes the run's
+sessions. A bridged source that sets its own `CLAUDE_CONFIG_DIR` gets that
+folder instead.
+
+**Its own login.** A subscription login replaces its refresh token on each
+refresh, so a copy in the sandbox and the person's own would log each other
+out. The sandbox logs in with a long-lived token instead: run
+`claude setup-token` on the machine and save the token to
+`~/.klide/sandbox/claude-code.token` (`chmod 600`; the sandbox itself can't
+read the file, only the variable it is handed). `CLAUDE_CODE_OAUTH_TOKEN` or
+`ANTHROPIC_API_KEY` in the host's environment does the same. Without any of
+them a contained turn refuses to start and says so.
+
 Not covered yet: an interactive Claude Code terminal on a machine, which
 starts over SSH in tmux rather than through the host. A CLI's state
 folders are created before the first contained turn, since the rest of the

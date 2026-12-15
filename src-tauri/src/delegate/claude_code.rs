@@ -122,25 +122,53 @@ impl Delegate for ClaudeCode {
         self.config_home(env).map(|d| vec![d.join(".credentials.json")]).unwrap_or_default()
     }
 
-    /// Its config folder. The identity file beside it (`~/.claude.json`) is
-    /// saved by rename, which a sandbox can't allow for a single file, so a
-    /// contained run sets `CLAUDE_CONFIG_DIR` to the folder: the identity then
-    /// lives inside it, first copied from `~/.claude.json` (interactive
-    /// terminals, outside the sandbox, keep using that one). Checked live on
-    /// Ubuntu 26.04: the login (`.credentials.json`) is found, the state
-    /// saves, nothing else in the home directory needs a write, and the
-    /// installed versions (`~/.local/share/claude`) stay read-only, so a run
-    /// can't replace the binary the next one starts.
-    fn contained_state(&self, env: &dyn Env) -> Option<super::contain::ContainedState> {
-        let folder = self.config_home(env)?;
-        let mut state = super::contain::ContainedState { folders: vec![folder.clone()], ..Default::default() };
-        if env.var("CLAUDE_CONFIG_DIR").is_none() {
-            if let Some(home) = super::home_dir(env) {
-                state.seeds.push((home.join(".claude.json"), folder.join(".claude.json")));
-            }
-            state.env.push(("CLAUDE_CONFIG_DIR", folder));
+    /// A contained turn gets a config folder of its own, a fresh one under
+    /// `~/.klide/sandbox/claude` each turn, never the person's `~/.claude`: a
+    /// turn that could write there could plant a hook, an MCP server or a
+    /// plugin that the person's own, unsandboxed Claude Code later runs, and
+    /// a folder kept between turns would let one turn plant it for the next.
+    /// What it reads from the real folder (settings, `CLAUDE.md`, skills,
+    /// agents, commands) is linked in, read-only, and `.claude.json` is a
+    /// copy of the person's. Transcripts stay shared (`projects`), so Klide
+    /// still finds and resumes the run's sessions: what a run can put there
+    /// is text, as it already can in the checkout's own `CLAUDE.md`.
+    ///
+    /// The login can't be shared: a subscription login replaces its refresh
+    /// token each time it refreshes, so two copies log each other out. The
+    /// sandbox uses a long-lived token from `claude setup-token` instead
+    /// (`CLAUDE_CODE_OAUTH_TOKEN`), or an API key when the host has one.
+    ///
+    /// A command that chose its folder (a bridged source's own, under
+    /// Klide's data) gets that folder, the one it really writes.
+    fn contained_state(&self, env: &dyn Env, command: &dyn Env) -> Option<super::contain::ContainedState> {
+        use super::contain::{ContainedState, TokenLogin};
+        if let Some(dir) = command.var("CLAUDE_CONFIG_DIR") {
+            return Some(ContainedState { folders: vec![dir.into()], ..Default::default() });
         }
-        Some(state)
+        let real = self.config_home(env)?;
+        let home = super::home_dir(env)?;
+        let own = super::contain::turn_folder(&home.join(".klide/sandbox/claude"));
+        let token = home.join(".klide/sandbox/claude-code.token");
+        let identity = self.user_state_file(env)?;
+        Some(ContainedState {
+            folders: vec![real.join("projects")],
+            turn_folder: Some(own.clone()),
+            env: vec![("CLAUDE_CONFIG_DIR", own.clone())],
+            copies: vec![(identity, own.join(".claude.json"))],
+            links: ["projects", "settings.json", "CLAUDE.md", "skills", "agents", "commands"]
+                .iter()
+                .map(|name| (own.join(name), real.join(name)))
+                .collect(),
+            login: Some(TokenLogin {
+                var: "CLAUDE_CODE_OAUTH_TOKEN",
+                or: &["ANTHROPIC_API_KEY"],
+                how: format!(
+                    "Claude Code runs sandboxed on this machine with a login of its own. Run `claude setup-token` there, save the token to {} (`chmod 600`), then retry.",
+                    token.display()
+                ),
+                file: token,
+            }),
+        })
     }
 
     fn supports_accounts(&self) -> bool {
