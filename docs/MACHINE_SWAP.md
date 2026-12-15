@@ -52,7 +52,7 @@ between turns and can also copy a native session in either direction.
 | Claude Code | Copy the session JSONL into the destination project directory and translate workspace paths. |
 | Codex | Locate the thread rollout by ID, translate workspace paths and restore the dated JSONL file. |
 | Vibe | Transfer the checksummed session folder byte for byte. |
-| OpenCode | Transfer Klide history only. Its SQLite session database stays on the source machine. |
+| OpenCode | OpenCode 2 exports and imports one native session. If the destination already has an older copy, Klide keeps it intact and resumes a verified copy under a new native ID. The Klide conversation stays the same. |
 
 Klide selects the provider from the latest turn. Before the first Klide turn,
 only a single unambiguous binding identifies a session. The destination needs

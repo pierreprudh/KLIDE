@@ -430,7 +430,7 @@ A turn still running moves as soon as it ends. `agent_move_conversation`
   staged under `runs/.importing/` and published only by the last page, with the
   Mac project root rewritten to the worktree path. Kit replays the
   transcript. For Claude Code, Codex and Vibe, Klide can also carry the
-  native session when available. OpenCode uses Klide history on a move.
+  native session when available. OpenCode requires version 2 with native session export and import on both machines. Returning to a machine with an older copy can create a new OpenCode ID.
 
 The binding changes only after the last page lands. The source checkout
 and its transcript stay in place. Choose **Bring back to this Mac** to

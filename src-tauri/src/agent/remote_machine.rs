@@ -1,6 +1,7 @@
 //! Native conversations whose sole writer lives on an SSH machine. The Mac
 //! stores placement, never an authoritative copy of the remote transcript.
 pub(crate) mod continuity;
+mod opencode;
 use super::*;
 use crate::machine_connection::MachineConnection;
 use super::placement;
@@ -730,7 +731,7 @@ fn replace_whole_path(text: &str, from: &str, to: &str) -> String {
 // by its id, with paths rewritten like Claude Code's. Other agents keep the
 // folded history.
 
-const CARRIED_SESSION_PROVIDERS: &[&str] = &["claude-code", "vibe", "codex"];
+const CARRIED_SESSION_PROVIDERS: &[&str] = &["claude-code", "vibe", "codex", "opencode"];
 
 /// A CLI whose session is a folder named by its id, not one jsonl file.
 fn folder_session(provider: &str) -> bool {
@@ -901,10 +902,12 @@ fn session_for_move(run_id: &str, events: &[AgentEvent]) -> Option<(String, Stri
     CARRIED_SESSION_PROVIDERS.contains(&provider.as_str()).then_some((provider, id))
 }
 
-fn carried_session(run_id: &str, events: &[AgentEvent]) -> Option<(String, String, PathBuf)> {
+fn carried_session(run_id: &str, events: &[AgentEvent]) -> Option<(String, String)> {
     let (provider, session) = session_for_move(run_id, events)?;
-    let file = find_session(&provider, &cli_sessions_dir(&provider)?, &session)?;
-    Some((provider, session, file))
+    if provider != "opencode" {
+        find_session(&provider, &cli_sessions_dir(&provider)?, &session)?;
+    }
+    Some((provider, session))
 }
 
 /// `<projects>/<any project>/<session>.jsonl` — found by id rather than by
@@ -946,6 +949,9 @@ pub(crate) struct SessionPage<'a> {
 }
 
 pub(crate) fn import_session_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str, page: SessionPage<'_>) -> Result<(), String> {
+    if page.provider == "opencode" {
+        return import_session_into(host, data, data, id, page);
+    }
     let projects = cli_sessions_dir(page.provider).ok_or("This machine has no home for the agent's sessions")?;
     import_session_into(host, data, &projects, id, page)
 }
@@ -991,12 +997,17 @@ fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path
     let mut text = String::new();
     for line in page.lines {
         // A folder's chunks are opaque bytes; only a jsonl names paths.
-        let line = if folder { line } else { rewrite_root_in_json(&line, page.local_root, &remote_root)?.unwrap_or(line) };
+        let line = if folder || page.provider == "opencode" { line } else { rewrite_root_in_json(&line, page.local_root, &remote_root)?.unwrap_or(line) };
         text.push_str(&line);
         text.push('\n');
     }
     use std::io::Write;
     std::fs::OpenOptions::new().create(true).append(true).open(&staged).and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| e.to_string())?;
+    if page.provider == "opencode" {
+        // Its CLI resolves the project from the new worktree. Import only
+        // when the transcript publishes, with the expected session ID.
+        return Ok(());
+    }
     if page.last && folder {
         let staged_text = std::fs::read_to_string(&staged).map_err(|e| e.to_string())?;
         let lines: Vec<String> = staged_text.lines().map(str::to_string).collect();
@@ -1019,6 +1030,7 @@ fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path
 }
 
 pub(crate) struct ImportPage<'a> {
+    pub opencode_session: Option<String>,
     pub checkout: &'a str,
     pub start: &'a str,
     pub base: &'a str,
@@ -1113,6 +1125,13 @@ pub(crate) fn import_on_host(
     if page.last {
         let staged = transcript_path(&staging, id);
         let count = if staged.exists() { read_events(&staging, id)?.len() } else { 0 };
+        if let Some(session) = page.opencode_session {
+            let path = staging.join(format!("{id}.session.jsonl"));
+            let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            let imported = opencode::import(&text, &session, &root, &staging)?;
+            crate::delegate::run_sessions::record(id, "opencode", &imported);
+            let _ = std::fs::remove_file(path);
+        }
         crate::durable::write_atomic_private(&marker, format!("{count}\n").as_bytes())?;
         if staged.exists() {
             std::fs::rename(&staged, transcript_path(&runs, id)).map_err(|e| e.to_string())?;
@@ -1274,8 +1293,12 @@ fn move_to_machine(
 
         // The CLI's own session first: the Transcript's last page publishes
         // the conversation there, so everything it needs is already in place.
-        if let Some((provider, session, file)) = carried_session(&run_id, &events) {
-            let pages = session_pages(session_lines(&provider, &file)?)?;
+        let mut opencode_session = None;
+        if let Some((provider, session)) = carried_session(&run_id, &events) {
+            if provider == "opencode" {
+                opencode_session = Some(session.clone());
+            }
+            let pages = session_pages(transfer_lines(&provider, &session)?)?;
             let count = pages.len();
             let mut from_line = 0u64;
             for (index, lines) in pages.into_iter().enumerate() {
@@ -1303,6 +1326,7 @@ fn move_to_machine(
         for (index, events) in pages.into_iter().enumerate() {
             let len = events.len() as u64;
             let request = Request::RemoteImport {
+                opencode_session: opencode_session.clone(),
                 run_id: run_id.clone(),
                 checkout: binding.checkout.clone(),
                 start: start.clone(),
@@ -1370,10 +1394,17 @@ pub(crate) fn export_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str)
         crate::git::cmd::git_in(&root)?.args(["update-ref", &format!("refs/klide/returns/{id}"), &commit]).output().map_err(|e| e.to_string())?,
         "Could not keep the conversation's files for the trip back",
     )?;
-    let session = carried_session(id, &read_events(&runs, id)?)
-        .map(|(provider, session, _)| (provider, session));
+    let session = carried_session(id, &read_events(&runs, id)?);
     let worktree_real = std::fs::canonicalize(&root).map_err(|e| e.to_string())?.to_string_lossy().into_owned();
     Ok(Exported { commit, head, base, worktree: root.to_string_lossy().into_owned(), worktree_real, session })
+}
+
+fn transfer_lines(provider: &str, session: &str) -> Result<Vec<String>, String> {
+    if provider == "opencode" {
+        return opencode::export(session);
+    }
+    let file = cli_sessions_dir(provider).and_then(|dir| find_session(provider, &dir, session)).ok_or("The agent's session is no longer on this machine")?;
+    session_lines(provider, &file)
 }
 
 pub(crate) fn read_session_on_host(id: &str, provider: &str, session: &str, from_line: u64) -> Result<(Vec<String>, u64, bool), String> {
@@ -1381,8 +1412,7 @@ pub(crate) fn read_session_on_host(id: &str, provider: &str, session: &str, from
     if !CARRIED_SESSION_PROVIDERS.contains(&provider) || crate::delegate::run_sessions::get(id, provider).as_deref() != Some(session) {
         return Err("That session isn't this conversation's".into());
     }
-    let file = cli_sessions_dir(provider).and_then(|dir| find_session(provider, &dir, session)).ok_or("The agent's session is no longer on this machine")?;
-    let all = session_lines(provider, &file)?;
+    let all = transfer_lines(provider, session)?;
     let start = usize::try_from(from_line).map_err(|_| "Invalid session line")?.min(all.len());
     let budget = crate::pty_wire::MAX_WIRE_LINE.saturating_sub(64 * 1024) / 2;
     let (mut lines, mut bytes) = (Vec::new(), 0);
@@ -1576,7 +1606,7 @@ fn bring_back_from_machine(
                     };
                     for line in lines {
                         // A folder's chunks are opaque bytes; only a jsonl names paths.
-                        let line = if folder_session(provider) { line } else { rewrite_line_back(line, &exported, &workspace_root)? };
+                        let line = if provider == "opencode" || folder_session(provider) { line } else { rewrite_line_back(line, &exported, &workspace_root)? };
                         text.push_str(&line);
                         text.push('\n');
                     }
@@ -1608,7 +1638,10 @@ fn bring_back_from_machine(
             std::fs::rename(&staged, transcript_path(&runs, &run_id)).map_err(|e| e.to_string())?;
         }
         if let Some((provider, session, text)) = session {
-            if folder_session(&provider) {
+            if provider == "opencode" {
+                let imported = opencode::import(&text, &session, Path::new(&workspace_root), &staging)?;
+                crate::delegate::adopt_session(&run_id, &provider, &imported);
+            } else if folder_session(&provider) {
                 if let Some(sessions) = cli_sessions_dir(&provider) {
                     let lines: Vec<String> = text.lines().map(str::to_string).collect();
                     unpack_folder_session(&lines, &sessions, &session)?;
@@ -1700,7 +1733,7 @@ mod tests {
         assert_eq!(selected(&[start("claude-code"), start("codex")]), Some(("codex".into(), "current".into())));
         assert_eq!(selected(&[start("codex"), start("claude-code")]), Some(("claude-code".into(), "old".into())));
         run_sessions::record("thread", "opencode", "other");
-        assert_eq!(selected(&[start("codex"), start("opencode")]), None);
+        assert_eq!(selected(&[start("codex"), start("opencode")]), Some(("opencode".into(), "other".into())));
         assert_eq!(selected(&[start("codex"), start("openai")]), None);
         run_sessions::use_test_dir(None);
         let _ = std::fs::remove_dir_all(dir);
@@ -1845,7 +1878,7 @@ mod tests {
         let data = dir.join("host");
         let host = daemon::RunHost::new(data.clone(), Arc::new(|_, _, _| {}));
         let local_root = mac.to_string_lossy().into_owned();
-        let page = |from_seq, events, last| ImportPage { checkout: checkout.to_str().unwrap(), start: &start, base: &head, local_root: &local_root, from_seq, events, last };
+        let page = |from_seq, events, last| ImportPage { opencode_session: None, checkout: checkout.to_str().unwrap(), start: &start, base: &head, local_root: &local_root, from_seq, events, last };
         import_on_host(&host, &data, "convo", page(0, vec![delta(&format!("edited {local_root}/a.txt"))], false)).unwrap();
         assert!(import_on_host(&host, &data, "convo", page(5, vec![delta("lost")], true)).unwrap_err().contains("lost its place"));
         import_on_host(&host, &data, "convo", page(1, vec![delta("done")], true)).unwrap();
@@ -1912,7 +1945,7 @@ mod tests {
         let data = dir.join("host");
         let host = daemon::RunHost::new(data.clone(), Arc::new(|_, _, _| {}));
         let local_root = mac.to_string_lossy().into_owned();
-        let page = ImportPage { checkout: checkout.to_str().unwrap(), start: &start, base: &base, local_root: &local_root, from_seq: 0, events: vec![delta("hello")], last: true };
+        let page = ImportPage { opencode_session: None, checkout: checkout.to_str().unwrap(), start: &start, base: &base, local_root: &local_root, from_seq: 0, events: vec![delta("hello")], last: true };
         import_on_host(&host, &data, "convo", page).unwrap();
 
         // The machine commits one change and leaves others uncommitted.
@@ -2042,7 +2075,7 @@ mod tests {
         assert_eq!(crate::delegate::run_sessions::get("convo", "claude-code").as_deref(), Some("sess-1"));
         // Never another agent's session, never an id a CLI would read as a flag.
         let bad = |provider, session| SessionPage { provider, session, local_root: mac, from_line: 0, lines: vec![], last: true };
-        assert!(import_session_into(&host, &data, &projects, "convo", bad("opencode", "sess-1")).is_err());
+        assert!(import_session_into(&host, &data, &projects, "convo", bad("unsupported", "sess-1")).is_err());
         assert!(import_session_into(&host, &data, &projects, "convo", bad("claude-code", "--x")).is_err());
         assert_eq!(claude_project_dir_name("/Users/a.b/c_d"), "-Users-a-b-c-d");
         crate::delegate::run_sessions::use_test_dir(None);
@@ -2232,8 +2265,8 @@ mod tests {
             match request {
                 Request::Ping => Ok(Response::Pong { version: env!("CARGO_PKG_VERSION").into(), pid: 1, protocol: crate::pty_wire::PROTOCOL_VERSION, build: String::new() }),
                 Request::ChatStatus { run_id } => { let (status, from_seq) = host.status(&run_id); Ok(Response::ChatStatus { status, from_seq }) }
-                Request::RemoteImport { run_id, checkout, start, base, local_root, from_seq, events, last } => {
-                    reply(import_on_host(&host, &data, &run_id, ImportPage { checkout: &checkout, start: &start, base: &base, local_root: &local_root, from_seq, events, last }))
+                Request::RemoteImport { opencode_session, run_id, checkout, start, base, local_root, from_seq, events, last } => {
+                    reply(import_on_host(&host, &data, &run_id, ImportPage { opencode_session, checkout: &checkout, start: &start, base: &base, local_root: &local_root, from_seq, events, last }))
                 }
                 Request::RemoteExportPrepare { run_id } => Ok(match export_on_host(&host, &data, &run_id) {
                     Ok(e) => Response::RemoteExported { commit: e.commit, head: e.head, base: e.base, worktree: e.worktree, worktree_real: e.worktree_real, session: e.session },
