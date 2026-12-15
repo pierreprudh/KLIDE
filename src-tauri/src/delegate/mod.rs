@@ -231,8 +231,10 @@ pub trait Delegate: Sync {
     /// The folders and files this CLI writes as it works (sessions,
     /// settings, its login), opened when a Linux Run host starts it inside
     /// the sandbox (`contain.rs`). `None` means it hasn't been checked under
-    /// the sandbox yet, and runs uncontained until it is.
-    fn contained_state(&self, _env: &dyn Env) -> Option<contain::ContainedState> {
+    /// the sandbox yet, and runs uncontained until it is. `env` is the
+    /// host's environment; `command` holds only what the command itself sets
+    /// (a bridged source pointing the CLI at a folder of its own).
+    fn contained_state(&self, _env: &dyn Env, _command: &dyn Env) -> Option<contain::ContainedState> {
         None
     }
 

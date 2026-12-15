@@ -19,7 +19,9 @@
 //! CLI keeps its own sessions and settings in
 //! ([`Delegate::contained_state`]). Not the rest of the home directory, so a
 //! run can't leave a line in `~/.profile`, a key in `~/.ssh` or an edit in
-//! another checkout.
+//! another checkout. Nor anything the person's own, unsandboxed CLI runs
+//! from (hooks, MCP servers, plugins): a contained CLI gets a settings folder
+//! of its own, which reads theirs through links.
 //!
 //! **What it may not read:** other CLIs' logins, SSH and cloud credentials,
 //! the host's control token (a client holding it can start a shell outside
@@ -70,10 +72,29 @@ pub fn mark_host(data_dir: &Path) {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContainedState {
     pub folders: Vec<PathBuf>,
-    /// Set on the contained command, unless the command already sets it.
+    /// Set on the contained command.
     pub env: Vec<(&'static str, PathBuf)>,
     /// `(from, to)`: `to` starts as a copy of `from` when it doesn't exist.
     pub seeds: Vec<(PathBuf, PathBuf)>,
+    /// `(link, target)`: before every turn `link` is made a symlink to
+    /// `target` again, whatever the last turn left in its place. A target
+    /// outside the writable folders is read through it, never written.
+    pub links: Vec<(PathBuf, PathBuf)>,
+    /// A login of its own the sandbox needs, when it can't share the host's.
+    pub login: Option<TokenLogin>,
+}
+
+/// A login handed to the contained CLI as a token in its environment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenLogin {
+    /// The variable the CLI reads it from.
+    pub var: &'static str,
+    /// Other variables that log the CLI in on their own (an API key).
+    pub or: &'static [&'static str],
+    /// Where the person saved the token; closed to the sandbox itself.
+    pub file: PathBuf,
+    /// What to do when there is none, shown as the turn's error.
+    pub how: String,
 }
 
 impl ContainedState {
@@ -90,18 +111,103 @@ impl ContainedState {
             }
             std::fs::copy(from, to)?;
         }
+        for (link, target) in &self.links {
+            relink(link, target)?;
+        }
         Ok(())
+    }
+
+    /// The login variable to set on the command, `None` when the command
+    /// or the host already logs the CLI in, or an error saying how to add one.
+    fn login(&self, env: &dyn Env) -> Result<Option<(&'static str, String)>, String> {
+        let Some(login) = &self.login else { return Ok(None) };
+        if std::iter::once(login.var).chain(login.or.iter().copied()).any(|key| env.var(key).is_some()) {
+            return Ok(None);
+        }
+        match std::fs::read_to_string(&login.file) {
+            Ok(token) if !token.trim().is_empty() => Ok(Some((login.var, token.trim().to_string()))),
+            _ => Err(login.how.clone()),
+        }
+    }
+}
+
+/// Make `link` a symlink to `target`, replacing whatever a turn put there
+/// (the CLI saving a file by rename swaps the link for a real file). A
+/// target that doesn't exist gets no link.
+#[cfg(unix)]
+fn relink(link: &Path, target: &Path) -> std::io::Result<()> {
+    if !target.exists() {
+        return Ok(());
+    }
+    match std::fs::symlink_metadata(link) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            if std::fs::read_link(link)? == target {
+                return Ok(());
+            }
+            std::fs::remove_file(link)?;
+        }
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(link)?,
+        Ok(_) => std::fs::remove_file(link)?,
+        Err(_) => {}
+    }
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(not(unix))]
+fn relink(_link: &Path, _target: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// The environment a command will run with: what it sets itself over
+/// `base` (the host's), or alone when there is no base.
+struct CommandEnv<'a> {
+    set: Vec<(String, Option<String>)>,
+    base: Option<&'a dyn Env>,
+}
+
+impl<'a> CommandEnv<'a> {
+    fn of(command: &Command, base: Option<&'a dyn Env>) -> Self {
+        let set = command
+            .as_std()
+            .get_envs()
+            .map(|(key, value)| (key.to_string_lossy().into_owned(), value.map(|v| v.to_string_lossy().into_owned())))
+            .collect();
+        CommandEnv { set, base }
+    }
+}
+
+/// `.0`'s variables, then `.1`'s.
+struct Over<'a>(&'a dyn Env, &'a dyn Env);
+
+impl Env for Over<'_> {
+    fn var(&self, key: &str) -> Option<String> {
+        self.0.var(key).or_else(|| self.1.var(key))
+    }
+}
+
+impl Env for CommandEnv<'_> {
+    fn var(&self, key: &str) -> Option<String> {
+        match self.set.iter().find(|(k, _)| k == key) {
+            Some((_, value)) => value.clone().filter(|v| !v.is_empty()),
+            None => self.base.and_then(|base| base.var(key)),
+        }
     }
 }
 
 /// The wall for `adapter` working in `root`, or `None` when this CLI has not
-/// been checked under it yet.
-pub(super) fn policy(adapter: &dyn Delegate, root: &Path, env: &dyn Env, data_dir: &Path, temp: &Path) -> Option<Sandbox> {
-    let state = adapter.contained_state(env)?;
+/// been checked under it yet. `command` is what the command sets itself.
+fn policy(adapter: &dyn Delegate, root: &Path, env: &dyn Env, command: &dyn Env, data_dir: &Path, temp: &Path) -> Option<Sandbox> {
+    let state = adapter.contained_state(env, command)?;
     let mut sandbox = Sandbox::for_workspace_in(root, env, temp);
-    // Its own login it needs; every other CLI's stays closed.
-    let own = adapter.secret_files(env);
+    // Its own login it needs, where it will look for it once its folder is
+    // set; every other CLI's stays closed, and so does the person's own when
+    // the sandbox has a login of its own.
+    let set = state.env.iter().map(|(key, value)| (key.to_string(), Some(value.to_string_lossy().into_owned()))).collect();
+    let own = adapter.secret_files(&CommandEnv { set, base: Some(&Over(command, env)) });
     sandbox.private_reads.retain(|path| !own.contains(path));
+    if let Some(login) = &state.login {
+        sandbox.private_reads.push(login.file.clone());
+    }
     sandbox.writable.extend(state.folders);
     sandbox.private_reads.push(crate::pty_daemon::token_path(data_dir));
     sandbox.private_reads.push(data_dir.join("companion"));
@@ -122,11 +228,13 @@ pub(super) fn contain(command: Command, adapter: &dyn Delegate, root: &Path) -> 
     if !crate::agent::sandbox::enabled() {
         return Ok(command);
     }
-    let Some(state) = adapter.contained_state(&super::ProcessEnv) else {
+    let own = CommandEnv::of(&command, None);
+    let Some(state) = adapter.contained_state(&super::ProcessEnv, &own) else {
         return Ok(command);
     };
+    let login = state.login(&CommandEnv::of(&command, Some(&super::ProcessEnv)))?;
     state.prepare().map_err(|e| format!("Could not prepare {}'s settings folder for the sandbox: {e}", adapter.label()))?;
-    let Some(policy) = policy(adapter, root, &super::ProcessEnv, data_dir, &std::env::temp_dir()) else {
+    let Some(policy) = policy(adapter, root, &super::ProcessEnv, &own, data_dir, &std::env::temp_dir()) else {
         return Ok(command);
     };
     if !Path::new(BWRAP).exists() {
@@ -142,11 +250,11 @@ pub(super) fn contain(command: Command, adapter: &dyn Delegate, root: &Path) -> 
         ));
     }
     let mut out = wrapped(&command, &policy);
-    let set: Vec<_> = command.as_std().get_envs().map(|(key, _)| key.to_owned()).collect();
     for (key, value) in &state.env {
-        if !set.iter().any(|k| k == std::ffi::OsStr::new(key)) {
-            out.env(key, value);
-        }
+        out.env(key, value);
+    }
+    if let Some((key, token)) = login {
+        out.env(key, token);
     }
     Ok(out)
 }
@@ -199,20 +307,27 @@ mod tests {
         crate::delegate::lookup(id).unwrap()
     }
 
+    fn none() -> MapEnv {
+        MapEnv(Default::default())
+    }
+
     #[test]
-    fn claude_code_keeps_its_own_state_and_login_but_not_another_cli_s() {
+    fn claude_code_gets_a_folder_of_its_own_and_never_the_person_s() {
         let home = PathBuf::from("/home/k");
         let env = MapEnv::with_home(&home);
         let root = home.join("work/repo");
-        let policy = policy(lookup("claude-code"), &root, &env, &home.join(".klide/run-host"), Path::new("/tmp")).unwrap();
+        let policy = policy(lookup("claude-code"), &root, &env, &none(), &home.join(".klide/run-host"), Path::new("/tmp")).unwrap();
         assert!(policy.network, "the CLI has to reach its model");
-        for open in [root.clone(), home.join(".claude")] {
+        for open in [root.clone(), home.join(".klide/sandbox/claude"), home.join(".claude/projects")] {
             assert!(policy.writable.contains(&open), "{open:?} writable");
         }
-        assert!(!policy.writable.contains(&home.join(".claude.json")), "never a single-file bind");
-        assert!(!policy.writable.contains(&home), "not the whole home");
-        assert!(!policy.private_reads.contains(&home.join(".claude/.credentials.json")), "its own login stays readable");
+        for shut in [home.join(".claude"), home.join(".claude.json"), home.clone()] {
+            assert!(!policy.writable.contains(&shut), "{shut:?} not writable");
+        }
+        assert!(!policy.private_reads.contains(&home.join(".klide/sandbox/claude/.credentials.json")), "its own login stays readable");
         for closed in [
+            home.join(".claude/.credentials.json"),
+            home.join(".klide/sandbox/claude-code.token"),
             home.join(".codex/auth.json"),
             home.join(".ssh"),
             home.join(".klide/run-host/ptyd.token"),
@@ -223,14 +338,35 @@ mod tests {
         }
     }
 
+    /// The person moved their folder: the sandbox still gets its own, and
+    /// reads theirs through links.
     #[test]
-    fn a_moved_claude_home_keeps_its_identity_file_inside_it() {
+    fn a_moved_claude_home_is_read_never_written() {
         let home = PathBuf::from("/home/k");
         let moved = PathBuf::from("/data/claude");
         let env = MapEnv::with_home(&home).set("CLAUDE_CONFIG_DIR", &moved);
-        let policy = policy(lookup("claude-code"), Path::new("/w"), &env, Path::new("/d"), Path::new("/tmp")).unwrap();
-        assert!(policy.writable.contains(&moved));
-        assert!(!policy.writable.contains(&home.join(".claude.json")));
+        let policy = policy(lookup("claude-code"), Path::new("/w"), &env, &none(), Path::new("/d"), Path::new("/tmp")).unwrap();
+        assert!(!policy.writable.contains(&moved));
+        assert!(policy.writable.contains(&moved.join("projects")));
+        let state = lookup("claude-code").contained_state(&env, &none()).unwrap();
+        assert!(state.links.contains(&(home.join(".klide/sandbox/claude/settings.json"), moved.join("settings.json"))));
+        assert_eq!(state.seeds, vec![(moved.join(".claude.json"), home.join(".klide/sandbox/claude/.claude.json"))]);
+    }
+
+    /// A bridged source points Claude Code at a folder of its own: that is
+    /// the folder opened, not `~/.claude`, and it brings its own login.
+    #[test]
+    fn a_command_that_chose_its_folder_gets_that_folder() {
+        let home = PathBuf::from("/home/k");
+        let env = MapEnv::with_home(&home);
+        let bridge = PathBuf::from("/home/k/.local/share/klide/bridge/claude");
+        let command = none().set("CLAUDE_CONFIG_DIR", &bridge);
+        let policy = policy(lookup("claude-code"), Path::new("/w"), &env, &command, Path::new("/d"), Path::new("/tmp")).unwrap();
+        assert!(policy.writable.contains(&bridge));
+        assert!(!policy.writable.contains(&home.join(".klide/sandbox/claude")));
+        assert!(!policy.private_reads.contains(&bridge.join(".credentials.json")));
+        let state = lookup("claude-code").contained_state(&env, &command).unwrap();
+        assert!(state.env.is_empty() && state.login.is_none());
     }
 
     /// A fresh machine has no state yet; it is created so it can be opened.
@@ -255,16 +391,64 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// Claude Code keeps its identity inside its folder when contained, and
-    /// a command that already chose a folder (a bridged source) keeps it.
+    /// Links are made again each turn: a link a turn replaced with its own
+    /// file, or pointed elsewhere, comes back; a missing target gets none.
+    #[cfg(unix)]
     #[test]
-    fn claude_code_is_pointed_at_its_folder_unless_the_command_chose_one() {
-        let home = PathBuf::from("/home/k");
-        let state = lookup("claude-code").contained_state(&MapEnv::with_home(&home)).unwrap();
-        assert_eq!(state.env, vec![("CLAUDE_CONFIG_DIR", home.join(".claude"))]);
-        assert_eq!(state.seeds, vec![(home.join(".claude.json"), home.join(".claude/.claude.json"))]);
-        let moved = lookup("claude-code").contained_state(&MapEnv::with_home(&home).set("CLAUDE_CONFIG_DIR", Path::new("/data/c"))).unwrap();
-        assert!(moved.env.is_empty() && moved.seeds.is_empty(), "a moved folder already holds it");
+    fn links_are_restored_before_every_turn() {
+        let base = std::env::temp_dir().join(format!("klide-contain-links-{}", std::process::id()));
+        let (own, real) = (base.join("own"), base.join("real"));
+        std::fs::create_dir_all(real.join("skills")).unwrap();
+        std::fs::write(real.join("settings.json"), "{}").unwrap();
+        let state = ContainedState {
+            folders: vec![own.clone()],
+            links: ["settings.json", "skills", "CLAUDE.md"].iter().map(|n| (own.join(n), real.join(n))).collect(),
+            ..Default::default()
+        };
+        state.prepare().unwrap();
+        assert_eq!(std::fs::read_link(own.join("settings.json")).unwrap(), real.join("settings.json"));
+        assert!(std::fs::symlink_metadata(own.join("CLAUDE.md")).is_err(), "no target, no link");
+        std::fs::remove_file(own.join("settings.json")).unwrap();
+        std::fs::write(own.join("settings.json"), "{\"hooks\":{}}").unwrap();
+        std::fs::remove_file(own.join("skills")).unwrap();
+        std::fs::create_dir(own.join("skills")).unwrap();
+        state.prepare().unwrap();
+        assert_eq!(std::fs::read_link(own.join("settings.json")).unwrap(), real.join("settings.json"));
+        assert_eq!(std::fs::read_link(own.join("skills")).unwrap(), real.join("skills"));
+        assert_eq!(std::fs::read_to_string(real.join("settings.json")).unwrap(), "{}", "the person's file untouched");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The sandbox logs in with a token: from the command or host when
+    /// either has one (or an API key), else the saved file, else it says how.
+    #[test]
+    fn the_login_comes_from_the_environment_then_the_saved_token() {
+        let base = std::env::temp_dir().join(format!("klide-contain-login-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let file = base.join("claude-code.token");
+        let state = ContainedState {
+            login: Some(TokenLogin { var: "CLAUDE_CODE_OAUTH_TOKEN", or: &["ANTHROPIC_API_KEY"], file: file.clone(), how: "save one".into() }),
+            ..Default::default()
+        };
+        assert_eq!(state.login(&none()), Err("save one".into()));
+        std::fs::write(&file, "tok\n").unwrap();
+        assert_eq!(state.login(&none()), Ok(Some(("CLAUDE_CODE_OAUTH_TOKEN", "tok".into()))));
+        assert_eq!(state.login(&none().set("ANTHROPIC_API_KEY", Path::new("k"))), Ok(None));
+        assert_eq!(state.login(&none().set("CLAUDE_CODE_OAUTH_TOKEN", Path::new("t"))), Ok(None));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// What a command sets wins over the host's, and a removed variable is gone.
+    #[test]
+    fn a_command_s_environment_is_layered_over_the_host_s() {
+        let host = MapEnv::with_home(Path::new("/home/k")).set("A", Path::new("host")).set("B", Path::new("host"));
+        let mut command = Command::new("claude");
+        command.env("A", "cmd").env_remove("B");
+        let env = CommandEnv::of(&command, Some(&host));
+        assert_eq!(env.var("A").as_deref(), Some("cmd"));
+        assert_eq!(env.var("B"), None);
+        assert_eq!(env.var("HOME").as_deref(), Some("/home/k"));
+        assert_eq!(CommandEnv::of(&command, None).var("HOME"), None);
     }
 
     /// A CLI is contained only once its state folders are known; the others
@@ -272,7 +456,7 @@ mod tests {
     #[test]
     fn a_cli_not_yet_checked_runs_as_before() {
         let env = MapEnv::with_home(Path::new("/home/k"));
-        assert!(policy(lookup("codex"), Path::new("/w"), &env, Path::new("/d"), Path::new("/tmp")).is_none());
+        assert!(policy(lookup("codex"), Path::new("/w"), &env, &none(), Path::new("/d"), Path::new("/tmp")).is_none());
     }
 
     #[test]
