@@ -193,9 +193,9 @@ pub fn header(info: &HeaderInfo, width: usize) -> Vec<Line> {
     let logo_w = logo.iter().map(|l| l.width()).max().unwrap_or(0);
     let mut out = vec![Line::blank()];
     if width < logo_w + 48 {
-        out.extend(side.into_iter().map(|mut l| {
+        out.extend(side.into_iter().flat_map(|mut l| {
             l.spans.insert(0, span("  ", Tone::Fg));
-            l
+            wrap(&l, width, 2)
         }));
     } else {
         let top = logo.len().saturating_sub(side.len()) / 2;
@@ -310,7 +310,7 @@ fn clip(s: &str, width: usize) -> String {
 /// strong, `code` in sage, fenced code on the band.
 pub fn answer_line(raw: &str, in_fence: &mut bool, width: usize) -> Vec<Line> {
     let trimmed = raw.trim_start();
-    if trimmed.starts_with("```") {
+    if is_fence(raw) {
         *in_fence = !*in_fence;
         return vec![];
     }
@@ -335,6 +335,11 @@ pub fn answer_line(raw: &str, in_fence: &mut bool, width: usize) -> Vec<Line> {
     }
     spans.extend(inline(body));
     wrap(&Line::new(spans), width, indent)
+}
+
+/// A line that opens or closes a code fence.
+pub fn is_fence(raw: &str) -> bool {
+    raw.trim_start().starts_with("```")
 }
 
 fn inline(text: &str) -> Vec<Span> {
@@ -659,5 +664,9 @@ mod tests {
         let info = HeaderInfo { version: "0.8.1".into(), place: "~/x  main".into(), model: "auto".into(), mark: Some(1), mode: Mode::Work };
         assert!(header(&info, 120).iter().any(|l| l.text().contains("Kit  klide 0.8.1")));
         assert!(header(&info, 50).iter().all(|l| l.width() <= 50));
+        // A narrow window wraps the side lines under themselves, not at column 0.
+        let long = HeaderInfo { model: "auto  Klide picks the model   /model to change".into(), ..info };
+        let narrow = header(&long, 40);
+        assert!(narrow.iter().all(|l| l.width() <= 40 && (l.text().is_empty() || l.text().starts_with("  "))), "{:?}", narrow.iter().map(Line::text).collect::<Vec<_>>());
     }
 }
