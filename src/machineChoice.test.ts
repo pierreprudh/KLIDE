@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runConversationMove } from "./components/ai/MoveToMachine";
 import { machineCheck, moveConversationToMachine, prepareMachineProject, type MachineStatus } from "./ipc/machines";
 import { machineBlock, machineChoice, machineSource, verifyMachineChoice } from "./machineChoice";
-import { refreshMachineStatus } from "./machineStatus";
+import { machineStatusCheck, refreshMachineStatus } from "./machineStatus";
 
 vi.mock("./ipc/machines", async (original) => ({
   ...await original<typeof import("./ipc/machines")>(),
@@ -64,6 +64,22 @@ describe("machine choice at dispatch", () => {
     expect(await runConversationMove("thread", choice, root)).toBe(false);
     expect(prepareMachineProject).not.toHaveBeenCalled();
     expect(moveConversationToMachine).not.toHaveBeenCalled();
+  });
+
+  it("refuses an old parent folder and uses the refreshed project on the next pick", async () => {
+    const old = machineChoice({ ...ready, checkout: "~/code" }, root, "codex", model);
+    const project = { ...missing, checkout: "~/code/app" };
+    probe.mockResolvedValueOnce(project).mockResolvedValueOnce(project)
+      .mockResolvedValueOnce({ ...ready, checkout: project.checkout });
+    expect(await runConversationMove("thread", old, root)).toBe(false);
+    expect(prepareMachineProject).not.toHaveBeenCalled();
+    const refreshed = machineStatusCheck("build", root);
+    if (refreshed?.state !== "done") throw new Error("Missing refreshed destination");
+    const retry = machineChoice(refreshed.status, root, "codex", model);
+    expect(retry.checkout).toBe("~/code/app");
+    expect(await runConversationMove("thread", retry, root)).toBe(true);
+    expect(prepareMachineProject).toHaveBeenCalledTimes(1);
+    expect(moveConversationToMachine).toHaveBeenCalledExactlyOnceWith("thread", "build", root);
   });
 
   it("keeps the original conversation when the machine disappears, then retries there", async () => {

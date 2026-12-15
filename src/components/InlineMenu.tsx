@@ -20,6 +20,8 @@ export type MenuOption = {
   /** Quiet the row (or a whole stack's eyebrow): it exists but isn't usable
    *  yet — a provider with no API key resolved, for instance. */
   dimmed?: boolean;
+  /** A flat row waiting for a check. Keep the menu open until it settles. */
+  disabled?: boolean;
   /** Turns the row into a way out instead of a choice: it grows a trailing ↗
    *  and clicking anywhere on it runs this rather than selecting the value.
    *  Focus uses it to send keyless providers to Settings → API keys. */
@@ -388,6 +390,7 @@ export function InlineMenu({
                   type="button"
                   role="option"
                   aria-selected={active}
+                  disabled={o.disabled}
                   aria-label={o.caption ? o.label : undefined}
                   aria-describedby={o.caption ? `${menuId}-${idx}` : undefined}
                   title={o.resolve?.title ?? o.caption}

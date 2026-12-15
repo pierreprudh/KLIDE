@@ -725,7 +725,7 @@ fn replace_whole_path(text: &str, from: &str, to: &str) -> String {
 // Vibe's session is a folder (`logs/session/unified/<id>/`) whose files
 // are checksummed, so it travels byte for byte as a zip, base64 in chunks
 // ([`folder_session_lines`]) over the same pages, and never has its paths
-// rewritten; Vibe resumes it from any working directory. Codex keeps one
+// rewritten. Vibe resolves the pinned plugins on the destination. Codex keeps one
 // jsonl per thread, `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`, found
 // by its id, with paths rewritten like Claude Code's. Other agents keep the
 // folded history.
@@ -883,14 +883,28 @@ fn cli_sessions_dir(provider: &str) -> Option<PathBuf> {
     crate::delegate::lookup(provider)?.sessions_dir(&crate::delegate::home::ProcessEnv)
 }
 
-/// The conversation's CLI session on this Mac, if it has one to carry:
-/// (provider, session id, file).
-fn carried_session(run_id: &str) -> Option<(String, String, PathBuf)> {
-    CARRIED_SESSION_PROVIDERS.iter().find_map(|provider| {
-        let session = crate::delegate::run_sessions::get(run_id, provider)?;
-        let file = find_session(provider, &cli_sessions_dir(provider)?, &session)?;
-        Some((provider.to_string(), session, file))
+fn last_turn_provider(events: &[AgentEvent]) -> Option<&str> {
+    events.iter().rev().find_map(|event| match event {
+        AgentEvent::RunStarted { provider, .. } => Some(provider.as_str()),
+        _ => None,
     })
+}
+
+// A run may have session IDs for several agents. Never substitute an older
+// agent when the latest one is unsupported or its session has disappeared.
+fn session_for_move(run_id: &str, events: &[AgentEvent]) -> Option<(String, String)> {
+    use crate::delegate::run_sessions;
+    let (provider, id) = match last_turn_provider(events) {
+        Some(provider) => (provider.to_owned(), run_sessions::get(run_id, provider)?),
+        None => run_sessions::sole_session(run_id)?,
+    };
+    CARRIED_SESSION_PROVIDERS.contains(&provider.as_str()).then_some((provider, id))
+}
+
+fn carried_session(run_id: &str, events: &[AgentEvent]) -> Option<(String, String, PathBuf)> {
+    let (provider, session) = session_for_move(run_id, events)?;
+    let file = find_session(&provider, &cli_sessions_dir(&provider)?, &session)?;
+    Some((provider, session, file))
 }
 
 /// `<projects>/<any project>/<session>.jsonl` — found by id rather than by
@@ -1260,7 +1274,7 @@ fn move_to_machine(
 
         // The CLI's own session first: the Transcript's last page publishes
         // the conversation there, so everything it needs is already in place.
-        if let Some((provider, session, file)) = carried_session(&run_id) {
+        if let Some((provider, session, file)) = carried_session(&run_id, &events) {
             let pages = session_pages(session_lines(&provider, &file)?)?;
             let count = pages.len();
             let mut from_line = 0u64;
@@ -1356,11 +1370,8 @@ pub(crate) fn export_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str)
         crate::git::cmd::git_in(&root)?.args(["update-ref", &format!("refs/klide/returns/{id}"), &commit]).output().map_err(|e| e.to_string())?,
         "Could not keep the conversation's files for the trip back",
     )?;
-    let session = CARRIED_SESSION_PROVIDERS.iter().find_map(|provider| {
-        let session = crate::delegate::run_sessions::get(id, provider)?;
-        find_session(provider, &cli_sessions_dir(provider)?, &session)?;
-        Some((provider.to_string(), session))
-    });
+    let session = carried_session(id, &read_events(&runs, id)?)
+        .map(|(provider, session, _)| (provider, session));
     let worktree_real = std::fs::canonicalize(&root).map_err(|e| e.to_string())?.to_string_lossy().into_owned();
     Ok(Exported { commit, head, base, worktree: root.to_string_lossy().into_owned(), worktree_real, session })
 }
@@ -1549,7 +1560,12 @@ fn bring_back_from_machine(
             .into_iter()
             .map(|event| rewrite_back(event, &exported, &workspace_root))
             .collect::<Result<Vec<_>, _>>()?;
-        let session = match &exported.session {
+        // Older helpers selected the first known agent in a fixed order.
+        // Never adopt a mismatched session from one of those helpers.
+        let session = match exported.session.as_ref().filter(|(provider, _)| {
+            CARRIED_SESSION_PROVIDERS.contains(&provider.as_str())
+                && last_turn_provider(&events).is_none_or(|last| last == provider)
+        }) {
             Some((provider, session)) => {
                 let mut text = String::new();
                 let mut from_line = 0;
@@ -1665,6 +1681,30 @@ pub(crate) fn read_on_host(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moves_follow_the_last_turn_even_when_other_sessions_survive() {
+        use crate::delegate::run_sessions;
+        let dir = directory("move-provider");
+        run_sessions::use_test_dir(Some(dir.clone()));
+        let start = |name: &str| AgentEvent::RunStarted {
+            run_id: "thread".into(), cwd: None, provider: name.into(),
+            mode: AgentMode::Goal, model: "default".into(), ts: 1,
+        };
+        let selected = |events: &[AgentEvent]| session_for_move("thread", events);
+        run_sessions::record("thread", "claude-code", "old");
+        assert_eq!(selected(&[]), Some(("claude-code".into(), "old".into())));
+        assert_eq!(selected(&[start("claude-code"), start("codex")]), None);
+        run_sessions::record("thread", "codex", "current");
+        assert_eq!(selected(&[]), None);
+        assert_eq!(selected(&[start("claude-code"), start("codex")]), Some(("codex".into(), "current".into())));
+        assert_eq!(selected(&[start("codex"), start("claude-code")]), Some(("claude-code".into(), "old".into())));
+        run_sessions::record("thread", "opencode", "other");
+        assert_eq!(selected(&[start("codex"), start("opencode")]), None);
+        assert_eq!(selected(&[start("codex"), start("openai")]), None);
+        run_sessions::use_test_dir(None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn a_folder_session_travels_byte_for_byte() {

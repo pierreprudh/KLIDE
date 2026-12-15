@@ -93,6 +93,10 @@ impl Delegate for Vibe {
         )
     }
 
+    fn accepts_model_on_resume(&self) -> bool {
+        false
+    }
+
     /// `vibe --resume <id>` reopens a recorded session.
     fn resume_arg(&self, session_id: &str) -> String {
         format!(" --resume {}", shell_quote(session_id))
@@ -345,17 +349,17 @@ impl Vibe {
 
 /// `vibe -p --trust --output <output> [--model M]`.
 /// `resume` continues a recorded session (`vibe -p --resume <id>`); Vibe
-/// takes `--thinking` only when a session starts, so a resumed turn keeps the
-/// level it began with.
+/// rejects both `--model` and `--thinking` on resume. Passing either makes
+/// Klide retry with folded history and silently lose the native session.
 fn headless_args(output: &str, model: &str, effort: Option<&str>, resume: Option<&str>) -> Result<Vec<String>, String> {
     let mut args: Vec<String> = vec!["-p".into(), "--trust".into(), "--output".into(), output.into()];
     let model = crate::harness_source::cli_model("vibe", model)?;
-    if !model.trim().is_empty() && !model.eq_ignore_ascii_case(super::CLI_DEFAULT_MODEL) {
-        args.extend(["--model".into(), model]);
-    }
     match resume.map(str::trim).filter(|s| !s.is_empty()) {
         Some(session) => args.extend(["--resume".into(), session.into()]),
         None => {
+            if !model.trim().is_empty() && !model.eq_ignore_ascii_case(super::CLI_DEFAULT_MODEL) {
+                args.extend(["--model".into(), model]);
+            }
             if let Some(level) = thinking_level(effort) {
                 args.extend(["--thinking".into(), level.into()]);
             }
@@ -971,7 +975,7 @@ mod tests {
                 Some("sid-1"),
                 None
             ),
-            "vibe --resume 'sid-1' --model 'mistral-large-4-0' 'fix it'"
+            "vibe --resume 'sid-1' 'fix it'"
         );
         // The CLI_DEFAULT_MODEL sentinel means "no flag", like every delegate.
         assert_eq!(
@@ -1165,11 +1169,11 @@ mod tests {
     }
 
     #[test]
-    fn a_remembered_session_resumes_without_restating_thinking() {
+    fn a_remembered_session_resumes_without_model_or_thinking() {
         assert!(Vibe.resumes_sessions());
-        let spec = super::super::ChatSpec { model: "", effort: Some("high"), resume: Some("e77f886a-73fc"), mcp: None, allowed_commands: &[] };
+        let spec = super::super::ChatSpec { model: "mistral-large-4-0", effort: Some("high"), resume: Some("e77f886a-73fc"), mcp: None, allowed_commands: &[] };
         let args = Vibe.chat_stream_args("/tmp", &spec).unwrap();
-        assert_eq!(&args[args.len() - 2..], ["--resume", "e77f886a-73fc"]);
+        assert_eq!(args, ["-p", "--trust", "--output", "streaming", "--resume", "e77f886a-73fc"]);
         assert!(!args.iter().any(|a| a == "--thinking"), "Vibe takes --thinking only when a session starts");
         // The prose fallback never resumes.
         assert!(!Vibe.chat_args("/tmp", "").unwrap().iter().any(|a| a == "--resume"));
