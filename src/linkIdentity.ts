@@ -6,10 +6,13 @@
 // reads as that word plus the mark of the place it leads, and the full address
 // moves to the hover.
 //
-// Deliberately a table, not a fetch. Reading a favicon would mean a network
-// request per link from a local-first app — announcing to every host a model
-// happens to mention that you are reading about it — so a site Klide has no
-// mark for gets the neutral one, and is none the worse for it.
+// The table below is about *naming*, not about pictures. It knows which site a
+// host is and what the product calls itself; the mark beside the name is
+// `SiteIcon`'s question, and it answers with Klide's own vector drawing when
+// there is one and with the site's own icon when there is not (`siteIcons.ts`
+// asks `favicons.rs` for it). The table stays a table: it is read on every
+// keystroke of a streaming answer, and a lookup that could block never belongs
+// in that path.
 
 /** A site Klide draws a mark for. `null` is the neutral outbound glyph. */
 export type LinkSite =

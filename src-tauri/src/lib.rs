@@ -47,6 +47,7 @@ mod self_hosted_probe;
 mod delegate;
 mod documents;
 mod durable;
+mod favicons;
 mod file_memo;
 mod gateway;
 mod git;
@@ -1343,6 +1344,7 @@ pub fn run() {
             list_dir,
             read_text_file,
             read_file_data_uri,
+            favicons::favicon_for,
             spreadsheet::save_spreadsheet,
             spreadsheet::spreadsheet_version,
             path_exists,

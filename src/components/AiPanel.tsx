@@ -153,7 +153,7 @@ import { designDockWidth, isInterfaceConversation } from "./design/designReview"
 import { PendingInboxRow, delegationThinking, renderMessageBody, CompactionRow, ToolRunRow, ThinkingBlock, extractThinking, RunInterruptedRow, RunFailedRow, MessageMeta, WorkingSince } from "./ai/ChatMessage";
 import { CompletionCard } from "./ai/CompletionCard";
 import { VisualIsland } from "./ai/VisualIsland";
-import { visualBlocksOf } from "./markdown";
+import { renderPlainLinks, visualBlocksOf } from "./markdown";
 import { completionDocuments, latestReviewCompletion, type RunCompletion } from "../agent/completion";
 import { groupToolRuns, missionPlanningRows, pairToolResults, questionVerdicts, toolRunLabel, turnsAfterQuestions } from "./ai/toolRuns";
 import { runFailurePresentation } from "./ai/runFailurePresentation";
@@ -4851,7 +4851,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       beside(
                         <div
                           style={{ minWidth: 0, background: queued ? "color-mix(in srgb, var(--accent-soft) 48%, var(--bg))" : "var(--accent-soft)", color: queued ? "var(--fg-subtle)" : "var(--fg-strong)", border: (queued || running) ? "1px solid color-mix(in srgb, var(--accent) 36%, var(--border))" : "1px solid transparent", borderRadius: "12px 12px 4px 12px", padding: "8px 12px", fontSize: 14, lineHeight: 1.58, whiteSpace: "pre-wrap", wordBreak: "break-word", opacity: queued ? 0.82 : 1 }}>
-                          {sideQuestionParent ? m.content : <SideQuestionText text={m.content} onOpen={() => openSideQuestion()} />}
+                          {sideQuestionParent ? renderPlainLinks(m.content) : <SideQuestionText text={m.content} onOpen={() => openSideQuestion()} />}
                         </div>,
                       )
                     ) : (
