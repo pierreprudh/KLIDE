@@ -29,7 +29,8 @@ KLIDE_AGENT_HARNESS_IMPLEMENTATION.md
 Ideas.md
 GOAL_LOOP_DESIGN.md
 # docs/ is a local scratch shelf (ADRs, competitor notes, plans). The durable
-# contracts below are the exception: the README links them, so they ship.
+# contracts below are the exception: the README links them, so they ship. The
+# two drafts kept for a later implementation ship too, marked as drafts.
 docs/*
 !docs/AGENT_COORDINATION.md
 !docs/WORKSPACE_FEED.md
@@ -57,6 +58,8 @@ docs/*
 !docs/shared-notes.md
 !docs/DESIGN_AGENT_PLAN.md
 !docs/RUN_LIMITS.md
+!docs/MULTI_MACHINE.md
+!docs/TEAMS.md
 
 .vscode
 
