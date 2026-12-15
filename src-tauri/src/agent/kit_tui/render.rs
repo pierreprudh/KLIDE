@@ -460,7 +460,9 @@ pub fn table(rows: &[String], width: usize) -> Vec<Line> {
     let is_rule = |c: &[String]| c.iter().all(|x| !x.is_empty() && x.chars().all(|ch| matches!(ch, '-' | ':' | ' ')));
     let parsed: Vec<Vec<String>> = rows.iter().map(|r| cells(r)).collect();
     let header = parsed.len() > 1 && is_rule(&parsed[1]);
-    let body: Vec<&Vec<String>> = parsed.iter().filter(|c| !is_rule(c)).collect();
+    // Only the rule under the header goes: a row of dashes later is data
+    // (often "none").
+    let body: Vec<&Vec<String>> = parsed.iter().enumerate().filter(|(i, _)| !(header && *i == 1)).map(|(_, c)| c).collect();
     let cols = body.iter().map(|r| r.len()).max().unwrap_or(0);
     let spans_of = |text: &str, head: bool| -> Vec<Span> {
         let spans = inline(text);
@@ -801,6 +803,8 @@ mod tests {
         assert!(text[1].starts_with("─────────   ────"));
         assert_eq!(text[2], "a.rs        12");
         assert!(table(&rows, 10).iter().all(|l| l.width() <= 10));
+        let dashes: Vec<String> = ["| Name | Size |", "|---|---|", "| - | - |"].map(String::from).to_vec();
+        assert_eq!(table(&dashes, 60).len(), 3);
     }
 
     #[test]
