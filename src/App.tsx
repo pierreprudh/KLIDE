@@ -3630,7 +3630,15 @@ function App() {
           onOpenRecent={(root, space) => {
             setRecentFolders(space.folders);
             localStorage.setItem("klide.recentFolders", JSON.stringify(space.folders));
-            setWorkspaceProjects(space.folders);
+            // The strip keeps what you left open in this space: `space.folders`
+            // is every project the space ever saw, so seeding from it brought
+            // closed projects back on each launch.
+            setWorkspaceProjects((open) => {
+              const inSpace = new Set(space.folders.map(normalizeProjectPath));
+              const kept = open.filter((p) => inSpace.has(normalizeProjectPath(p)));
+              const key = normalizeProjectPath(root);
+              return !key || kept.some((p) => normalizeProjectPath(p) === key) ? kept : [...kept, key];
+            });
             setAiPanelCwd(primaryPanelId, undefined);
             if (space.provider) {
               if (space.model) rememberModelForProvider(space.provider, space.model);
