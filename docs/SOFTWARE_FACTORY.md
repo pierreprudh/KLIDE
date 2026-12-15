@@ -96,6 +96,9 @@ that turns repeated misses into new `REVIEW.md` lines.
 
 ## Night shift
 
+Mission Control → Night shift opens [read-only codebase scans](SCHEDULED_RUNS.md#codebase-scans).
+Choose **PR recaps** to review work from the separate klide-bot workflow below.
+
 An overnight run on a Remote machine opens PRs; the review reads them; one
 email in the morning says what is ready. Built 2026-12-03.
 

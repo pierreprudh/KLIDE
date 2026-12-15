@@ -1533,6 +1533,7 @@ pub fn run() {
             agent::schedules::agent_schedule_list,
             agent::schedules::agent_schedule_list_machine,
             agent::schedules::agent_schedule_history,
+            agent::schedules::agent_schedule_report,
             scheduled_service::agent_schedule_service_status,
             scheduled_service::agent_schedule_service_enable,
             agent::schedules::agent_schedule_action,

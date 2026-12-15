@@ -24,6 +24,7 @@ test.beforeEach(async ({ page }) => {
         async invoke(cmd: string, args: Record<string, unknown>) {
           switch (cmd) {
             case "plugin:event|listen": return ++id;
+            case "plugin:event|unlisten": case "menu_sync_projects": return;
             case "deep_link_take":
               if (!pending) return [];
               pending = false;
@@ -32,7 +33,7 @@ test.beforeEach(async ({ page }) => {
             case "github_recap_merge":
               if (args.repo !== "studio/atlas" || args.number !== 731 || args.head !== "abc") throw Error("Wrong target");
               throw Error("The pull request changed. Refresh and review the new commit.");
-            case "list_dir": case "agent_worker_statuses": case "agent_schedule_list": return [];
+            case "machines_list": case "list_dir": case "agent_worker_statuses": case "agent_schedule_list": return [];
             case "conversations_load": return { json: "[]", skipped: 0 };
             case "app_user_info": return { username: "Alex", hostname: "Mac" };
             case "git_status": return { branch: "main", files: [], ahead: 0, behind: 0 };
@@ -56,6 +57,8 @@ test("Open follows the announced recap, even with a newer unreadable issue", asy
   await page.getByRole("tab", { name: "Runs" }).click();
   await expect(page.getByRole("tab", { name: "Runs", selected: true })).toBeVisible();
   await page.getByRole("tab", { name: "Night shift" }).click();
+  await expect(page.getByRole("heading", { name: "Scan your codebase" })).toBeVisible();
+  await page.getByRole("button", { name: "PR recaps" }).click();
   await expect(page.getByText("Restore tabs")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("complementary").getByRole("button", { name: "atlas", exact: true })).toBeVisible();
@@ -65,7 +68,7 @@ test("Open follows the announced recap, even with a newer unreadable issue", asy
 test("a recap link without an open project asks for a project", async ({ page }) => {
   await page.goto("/preview/night-shift.html?no-workspace");
   await expect(page.getByRole("main")).toHaveText("Open a project to see its night shifts.");
-  await expect(page.getByRole("button", { name: "Refresh" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Choose schedule" })).toHaveCount(0);
 });
 
 test("an email link cannot silently substitute another repository or another night", async ({ page }) => {
@@ -94,7 +97,7 @@ test("a merge request can be queued while another lands", async ({ page }) => {
   await page.goto("/preview/night-shift.html?batch");
   await page.getByRole("button", { name: "Merge all passed (2)" }).click();
   await page.getByRole("button", { name: "Merge 2" }).click();
-  await expect(page.getByRole("button", { name: "Refresh" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Choose schedule" })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "5 PRs · 2 need fixes · 1 passed · 2 merged" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Merged" }).getByRole("listitem")).toHaveCount(2);
   await expect(page.getByRole("region", { name: "Passed review" }).getByRole("listitem")).toHaveCount(1);
@@ -105,7 +108,7 @@ test("a merge request can be queued while another lands", async ({ page }) => {
 });
 
 test("recap labels and merge confirmation fit narrow and wide views", async ({ page }) => {
-  await page.goto("/preview/night-shift.html");
+  await page.goto("/preview/night-shift.html?recaps");
   await page.getByRole("button", { name: "Merge", exact: true }).click();
   for (const width of [390, 700, 960, 1440]) {
     await page.setViewportSize({ width, height: 820 });
@@ -117,7 +120,7 @@ test("recap labels and merge confirmation fit narrow and wide views", async ({ p
 
 test("the narrow preview can switch recaps and reach both other views", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto("/preview/night-shift.html");
+  await page.goto("/preview/night-shift.html?recaps");
   await expect(page.getByRole("main").getByRole("heading").first()).toHaveText("Nightly audit");
   await expect(page.getByRole("main").getByRole("heading").nth(1)).toHaveText(/Needs fixes/);
   const picker = page.getByRole("combobox", { name: "Choose a recap" });
@@ -134,4 +137,99 @@ test("the narrow preview can switch recaps and reach both other views", async ({
   }
   await page.getByRole("tab", { name: "Runs" }).hover();
   await expect(page.getByText("Follow active work and reopen past runs")).toBeVisible();
+});
+
+test("schedule a focused scan once without starting work on selection", async ({ page }) => {
+  await page.goto("/preview/night-shift.html?scans");
+  await expect(page.getByRole("checkbox", { name: "Architecture" })).toBeChecked();
+  await page.getByRole("checkbox", { name: "Architecture" }).uncheck();
+  const next = page.getByRole("button", { name: "Choose schedule" });
+  await expect(next).toBeDisabled();
+  await page.getByRole("checkbox", { name: "Performance" }).check();
+  await page.getByRole("checkbox", { name: "Security" }).check();
+  await page.getByPlaceholder("A folder, feature or problem to investigate").fill("Workspace startup");
+  await next.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Read-only report in Night shift")).toBeVisible();
+  await expect(dialog.locator('input[type="time"]')).toHaveValue("02:00");
+  await dialog.getByText("Review scan instructions").click();
+  await expect(dialog).toContainText("Workspace startup");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await next.click();
+  await dialog.getByRole("button", { name: "Schedule scan" }).click();
+  await expect(page.getByText(/Your report will appear here/)).toBeVisible();
+  const created = await page.evaluate(() => (window as any).scanCalls.filter((call: {cmd: string}) => call.cmd === "agent_schedule_create"));
+  expect(created).toHaveLength(1);
+  expect(created[0].args).toMatchObject({ target: { kind: "local" }, intervalMs: null, request: {
+    workspaceRoot: "/Users/pierre/KLIDE", provider: "codex", model: "gpt-5.4", mode: "plan", requireDiffReview: true,
+  } });
+  expect(created[0].args.request.initialText).toContain("Night shift scan · Security, Performance");
+  expect(created[0].args.request.initialText).toContain("Workspace startup");
+  expect(created[0].args.request.autoApproveCommands).toBeFalsy();
+  await page.getByRole("button", { name: "Run now" }).click();
+  await expect(page.getByRole("heading", { name: "Scan in progress" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run now" })).toHaveCount(0);
+});
+
+test("read a selected remote report and discuss that occurrence", async ({ page }) => {
+  await page.goto("/preview/night-shift.html?report");
+  const row = page.getByRole("button", { name: /Architecture scan/ });
+  await expect(row).toBeVisible();
+  expect(await page.evaluate(() => (window as any).scanCalls.some((c: {cmd: string}) => c.cmd === "agent_schedule_report"))).toBe(false);
+  await row.click();
+  await expect(page.getByText("Share one schedule reader", { exact: true })).toBeVisible();
+  await expect(page.getByRole("table")).toContainText("One shared hook");
+  await page.getByRole("button", { name: "Discuss in new chat" }).click();
+  await expect(page).toHaveTitle("Discuss report-1");
+  await page.getByRole("combobox", { name: "Choose a report" }).selectOption("report-0");
+  await expect(page.getByText("Previous findings")).toBeVisible();
+  await expect(page.getByText("Share one schedule reader")).toHaveCount(0);
+});
+
+test("scans stay available separately from GitHub recaps and fit narrow windows", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/preview/night-shift.html?scans");
+  await expect(page.getByRole("heading", { name: "Scan your codebase" })).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(5);
+  for (const width of [390, 700, 960, 1440]) {
+    await page.setViewportSize({ width, height: 820 });
+    expect(await page.locator(".scheduled-header, .scan-setup, .scan-option, .scan-setup footer").evaluateAll(els =>
+      els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent))).toEqual([]);
+  }
+  await page.getByRole("button", { name: "PR recaps" }).click();
+  await expect(page.getByRole("heading", { name: "Nightly audit" })).toBeVisible();
+  await page.getByRole("button", { name: "Scans", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Architecture" })).toBeChecked();
+});
+
+test("schedule a weekly architecture scan on a remote machine", async ({ page }) => {
+  await page.goto("/preview/night-shift.html?scans");
+  await page.getByRole("button", { name: "Choose schedule" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /Repeat: Once/ }).click();
+  await page.getByRole("option", { name: /Every 7 days/ }).click();
+  await dialog.getByRole("button", { name: /Run on: This Mac/ }).click();
+  await page.getByRole("option", { name: /Build server/ }).click();
+  await dialog.getByRole("button", { name: "Schedule scan" }).click();
+  await expect(dialog).toHaveCount(0);
+  const call = await page.evaluate(() => (window as any).scanCalls.find((c: {cmd: string}) => c.cmd === "agent_schedule_create"));
+  expect(call.args).toMatchObject({ intervalMs: 604800000, target: { kind: "remote", machine_id: "linux" }, request: { mode: "plan" } });
+  expect(call.args.request.initialText).toContain("deletion test");
+  expect(call.args.request.autoApproveCommands).toBeFalsy();
+});
+
+test("an interrupted scan never promotes partial notes to findings", async ({ page }) => {
+  await page.goto("/preview/night-shift.html?report&interrupted");
+  await page.getByRole("button", { name: /Architecture scan/ }).click();
+  await expect(page.getByRole("alert")).toContainText("The scan was interrupted.");
+  await expect(page.getByText("Unfinished notes")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Discuss in new chat" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open run" })).toHaveCount(0);
+});
+
+test("local reports reopen the original run", async ({ page }) => {
+  await page.goto("/preview/night-shift.html?local");
+  await page.getByRole("button", { name: /Architecture scan/ }).click();
+  await page.getByRole("button", { name: "Discuss findings" }).click();
+  await expect(page).toHaveTitle("Opened local-report");
 });

@@ -4,7 +4,7 @@ import { Tooltip } from "../Tooltip";
 const VIEWS = [
   { id: "runs", label: "Runs", hint: "Follow active work and reopen past runs" },
   { id: "scheduled", label: "Scheduled", hint: "Choose what runs automatically and when" },
-  { id: "night-shift", label: "Night shift", hint: "Review overnight changes, merge or ask for fixes" },
+  { id: "night-shift", label: "Night shift", hint: "Schedule codebase scans and review reports or pull requests" },
 ] as const;
 
 export type MissionView = typeof VIEWS[number]["id"];

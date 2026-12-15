@@ -2,13 +2,13 @@
 // when the window comes back after a long absence — read the repository's
 // recaps and, once per recap, say what the night did with an "Open" to the
 // Night shift view. Also returns the newest recap's open work in words for the
-// Mission Control tab ("2 need fixes"). Quiet on any failure: a project with
-// no GitHub remote, no gh, or no recaps simply has no night shift.
+// Mission Control tab ("2 PRs need fixes"). Projects without GitHub recaps
+// can still run scans, so leave their tab unbadged.
 
 import { useEffect, useRef, useState } from "react";
 import type { RecapTarget } from "../ipc/deepLink";
 import { githubRecaps } from "../ipc/git";
-import { fixesText, lastSeenRecap, markRecapSeen, newestRecap, recapCounts, recapToastText, recapToNotify } from "../nightShift";
+import { lastSeenRecap, markRecapSeen, newestRecap, recapCounts, recapToastText, recapToNotify } from "../nightShift";
 import { notify } from "../toast";
 
 /** Back at the window after this long, look again. */
@@ -30,7 +30,7 @@ export function useNightShiftNotice(workspaceRoot: string | null, onOpen: (targe
         if (!live) return;
         const newest = newestRecap(recaps);
         const needFixes = newest ? recapCounts(newest).fail : 0;
-        setNote(needFixes ? fixesText(needFixes) : undefined);
+        setNote(needFixes === 1 ? "1 PR needs a fix" : needFixes ? `${needFixes} PRs need fixes` : undefined);
         const announce = recapToNotify(recaps, lastSeenRecap(repo), Date.now());
         if (newest) markRecapSeen(repo, newest);
         if (announce) {

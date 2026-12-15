@@ -373,10 +373,14 @@ fn recovered_outcome(events: &[AgentEvent], from: usize, ambiguous: bool) -> Res
     if ambiguous {
         return Err("Dispatch confirmation was interrupted. Review the conversation before retrying; work may have started.".into());
     }
+    completed_turn(&events[from.min(events.len())..]).map(|_| ())
+}
+
+fn completed_turn(events: &[AgentEvent]) -> Result<&[AgentEvent], String> {
     // Take the first terminal event of the admitted turn, not the latest
     // reply: a user may already have continued this conversation.
     let mut started = false;
-    for event in events.iter().skip(from) {
+    for (index, event) in events.iter().enumerate() {
         match event {
             AgentEvent::RunStarted { .. } => {
                 if started {
@@ -390,7 +394,7 @@ fn recovered_outcome(events: &[AgentEvent], from: usize, ambiguous: bool) -> Res
                     .and_then(|v| v.as_str())
                     .unwrap_or("unknown");
                 return if status == "done" {
-                    Ok(())
+                    Ok(&events[..index])
                 } else {
                     Err(format!("Run ended: {status}"))
                 };
@@ -523,6 +527,7 @@ fn apply_action(path: &Path, id: &str, action: &str) -> Result<Option<Schedule>,
 pub(crate) enum MachineOp {
     List,
     History { id: String },
+    Report { id: String, run_id: String },
     Create { request: StartRunRequest, name: String, due_at: i64, interval_ms: Option<i64>, #[serde(default)] source_root: Option<String> },
     Update { id: String, name: String, request: StartRunRequest, due_at: i64, interval_ms: Option<i64>, #[serde(default)] source_root: Option<String> },
     Action { id: String, action: String },
@@ -563,10 +568,28 @@ fn remember_source(path: &Path, schedule: Schedule, source_root: Option<String>)
     }
 }
 
+// Read only the original scheduled answer on the owning machine. Follow-up
+// conversations, private reasoning and raw tool output stay in the transcript.
+fn schedule_report(path: &Path, id: &str, run_id: &str) -> Result<String, String> {
+    transcripts::validate_run_id(run_id)?;
+    let run = list(path)?
+        .into_iter()
+        .find(|schedule| schedule.id == id)
+        .and_then(|s| s.history.into_iter().find(|run| run.run_id == run_id))
+        .ok_or("Run does not belong to this schedule")?;
+    if run.status != Status::Completed {
+        return Err(run.error.unwrap_or_else(|| "No completed report for this run".into()));
+    }
+    let dir = run.runs_dir.ok_or("This run has no recorded transcript location")?;
+    let events = transcripts::read_events(&dir, run_id)?;
+    super::assistant_text_in(completed_turn(&events)?).ok_or("This run returned no report".into())
+}
+
 fn machine_op(data: &Path, op: MachineOp, clock_ready: fn() -> Result<(), String>) -> Result<serde_json::Value, String> {
     let path = data.join("schedules.sqlite3");
     let lease = || crate::process_lock::exclusive(&data.join("schedule-dispatch.lock"));
     let value = match op {
+        MachineOp::Report { id, run_id } => serde_json::to_value(schedule_report(&path, &id, &run_id)?),
         MachineOp::List => serde_json::to_value(list(&path)?.iter().map(Schedule::info).collect::<Vec<_>>()),
         MachineOp::History { id } => serde_json::to_value(
             list(&path)?.into_iter().find(|s| s.id == id).map(|s| s.history).ok_or("Schedule not found")?,
@@ -677,6 +700,22 @@ fn one_owned_by(machine_id: &str, value: serde_json::Value) -> Result<ScheduleIn
 #[tauri::command]
 pub async fn agent_schedule_list_machine(machine_id: String) -> Result<Vec<ScheduleInfo>, String> {
     crate::blocking::run(move || owned_by(&machine_id, on_machine(&machine_id, MachineOp::List)?)).await
+}
+
+#[tauri::command]
+pub async fn agent_schedule_report(
+    app: tauri::AppHandle,
+    id: String,
+    run_id: String,
+    machine_id: Option<String>,
+) -> Result<String, String> {
+    crate::blocking::run(move || match machine_id {
+        Some(machine) => {
+            let reply = on_machine(&machine, MachineOp::Report { id, run_id })?;
+            serde_json::from_value(reply).map_err(|e| e.to_string())
+        }
+        None => schedule_report(&db_path(&app)?, &id, &run_id),
+    }).await
 }
 
 #[tauri::command]
@@ -1336,6 +1375,40 @@ mod tests {
         assert!(ask(MachineOp::Action { id: made.id.clone(), action: "remove".into() }).unwrap().is_null());
         assert!(ask(MachineOp::List).unwrap().as_array().unwrap().is_empty());
         std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn report_reads_only_the_requested_occurrences_first_completed_answer() {
+        let (path, request) = setup();
+        let data = path.parent().unwrap();
+        let saved = create(&path, request, "Scan".into(), 2000, None, 1000).unwrap();
+        let claimed = claim(&path, &saved.id, 0, 2000).unwrap();
+        let id = claimed.history[0].run_id.clone();
+        let report = || machine_op(data, MachineOp::Report {
+            id: saved.id.clone(), run_id: id.clone(),
+        }, || Ok(()));
+        assert!(report().is_err());
+        let say = |text: &str| AgentEvent::AssistantMessage {
+            run_id: id.clone(), message_id: "m".into(),
+            content: vec![super::super::types::AgentContentBlock::Text { text: text.into() }],
+            usage: None, timing: None, ts: 1,
+        };
+        let done = || AgentEvent::RunResult {
+            run_id: id.clone(), result: serde_json::json!({"status":"done"}), ts: 2,
+        };
+        for (i, event) in [say("Progress"), say("Findings"), done(), say("Later reply"), done()].iter().enumerate() {
+            transcripts::append_event(data, &id, i as u64, event).unwrap();
+        }
+        update(&path, &saved.id, |s| {
+            s.history[0].runs_dir = Some(data.to_owned());
+            finish_occurrence(s, Ok(()), 3000);
+            Ok(())
+        }).unwrap();
+        assert_eq!(report().unwrap(), "Findings");
+        assert!(schedule_report(&path, "other", &id).is_err());
+        assert!(schedule_report(&path, &saved.id, "../other").is_err());
+        assert!(schedule_report(&path, &saved.id, "wrong-run").is_err());
+        std::fs::remove_dir_all(data).unwrap();
     }
 
     #[test]

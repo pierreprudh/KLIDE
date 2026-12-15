@@ -924,16 +924,18 @@ fn last_run_error(runs_dir: &Path, run_id: &str) -> Option<String> {
 /// The child's answer: the text of the last `AssistantMessage` on its
 /// transcript. `None` when the child never produced one.
 pub(crate) fn last_assistant_text(runs_dir: &Path, run_id: &str) -> Option<String> {
-    read_events(runs_dir, run_id)
-        .ok()?
-        .into_iter()
+    assistant_text_in(&read_events(runs_dir, run_id).ok()?)
+}
+
+fn assistant_text_in(events: &[AgentEvent]) -> Option<String> {
+    events.iter()
         .rev()
         .find_map(|event| match event {
             AgentEvent::AssistantMessage { content, .. } => {
                 let text = content
-                    .into_iter()
+                    .iter()
                     .filter_map(|block| match block {
-                        AgentContentBlock::Text { text } => Some(text),
+                        AgentContentBlock::Text { text } => Some(text.as_str()),
                         _ => None,
                     })
                     .collect::<Vec<_>>()
