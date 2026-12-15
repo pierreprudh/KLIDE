@@ -697,7 +697,8 @@ Each turn runs with `CLAUDE_CONFIG_DIR` set to a fresh, empty folder under
 and two turns running at once never share one. Its `settings.json`,
 `CLAUDE.md`, `skills`, `agents` and `commands` are symlinks into `~/.claude`
 (read-only there), and `.claude.json` is a copy of `~/.claude.json`.
-Folders of turns over two days old are removed. Transcripts stay shared
+A folder no running process uses (read from `/proc/*/environ`) is removed
+once it is an hour old. Transcripts stay shared
 (`~/.claude/projects` is writable) so Klide finds and resumes the run's
 sessions. A bridged source that sets its own `CLAUDE_CONFIG_DIR` gets that
 folder instead.

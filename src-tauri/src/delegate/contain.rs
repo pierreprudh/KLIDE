@@ -74,7 +74,7 @@ pub struct ContainedState {
     pub folders: Vec<PathBuf>,
     /// A folder this turn alone uses, made empty before it starts: nothing an
     /// earlier turn saved reaches it, and two turns running at once never
-    /// share one. Its siblings left by turns over two days old are removed.
+    /// share one. Its siblings no running process uses are removed.
     pub turn_folder: Option<PathBuf>,
     /// Set on the contained command.
     pub env: Vec<(&'static str, PathBuf)>,
@@ -108,7 +108,7 @@ impl ContainedState {
     /// own folder starts empty, then gets its copies and links.
     fn prepare(&self) -> std::io::Result<()> {
         if let Some(turn) = &self.turn_folder {
-            sweep(turn, std::time::Duration::from_secs(2 * 24 * 3600));
+            sweep(turn, std::time::Duration::from_secs(3600), &in_use());
             clear(turn)?;
             std::fs::create_dir_all(turn)?;
         }
@@ -136,6 +136,7 @@ impl ContainedState {
         }
         match std::fs::read_to_string(&login.file) {
             Ok(token) if !token.trim().is_empty() => Ok(Some((login.var, token.trim().to_string()))),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Could not read the saved token {}: {e}", login.file.display())),
             _ => Err(login.how.clone()),
         }
     }
@@ -160,15 +161,35 @@ pub(super) fn turn_folder(base: &Path) -> PathBuf {
     base.join(format!("{started}-{}-{n}", std::process::id()))
 }
 
-/// Remove the folders beside `turn` that no turn has changed for `age`.
-fn sweep(turn: &Path, age: std::time::Duration) {
+/// Remove the folders beside `turn` that no running process was given
+/// (`live`) and that are older than `age`: the age covers a turn whose
+/// folder is made and whose CLI hasn't started yet.
+fn sweep(turn: &Path, age: std::time::Duration, live: &std::collections::HashSet<PathBuf>) {
     let Some(Ok(entries)) = turn.parent().map(std::fs::read_dir) else { return };
     for entry in entries.flatten() {
+        let path = entry.path();
         let old = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e > age);
-        if old && entry.path() != turn {
-            let _ = clear(&entry.path());
+        if old && path != turn && !live.contains(&path) {
+            let _ = clear(&path);
         }
     }
+}
+
+/// The config folders running processes were started with: each contained
+/// turn's bubblewrap (and the CLI inside it) carries its folder as
+/// `CLAUDE_CONFIG_DIR`, readable in `/proc/<pid>/environ` for our own user.
+fn in_use() -> std::collections::HashSet<PathBuf> {
+    let mut live = std::collections::HashSet::new();
+    let Ok(procs) = std::fs::read_dir("/proc") else { return live };
+    for entry in procs.flatten() {
+        let Ok(environ) = std::fs::read(entry.path().join("environ")) else { continue };
+        for var in environ.split(|b| *b == 0) {
+            if let Some(dir) = var.strip_prefix(b"CLAUDE_CONFIG_DIR=") {
+                live.insert(PathBuf::from(String::from_utf8_lossy(dir).into_owned()));
+            }
+        }
+    }
+    live
 }
 
 /// Remove whatever is at `path` (a file, a symlink or a folder) without
@@ -437,18 +458,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// Folders left by turns long finished are removed; recent ones stay.
+    /// Folders of turns long finished are removed; a recent one, and an old
+    /// one a running turn still uses, stay.
     #[test]
-    fn old_turn_folders_are_swept() {
+    fn old_turn_folders_are_swept_unless_in_use() {
         let base = std::env::temp_dir().join(format!("klide-contain-sweep-{}", std::process::id()));
-        let (old, recent, turn) = (base.join("old"), base.join("recent"), base.join("turn"));
-        for dir in [&old, &recent, &turn] {
+        let (old, live, recent, turn) = (base.join("old"), base.join("live"), base.join("recent"), base.join("turn"));
+        for dir in [&old, &live, &recent, &turn] {
             std::fs::create_dir_all(dir).unwrap();
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
         std::fs::create_dir_all(recent.join("x")).unwrap();
-        sweep(&turn, std::time::Duration::from_millis(25));
-        assert!(!old.exists() && recent.exists() && turn.exists());
+        sweep(&turn, std::time::Duration::from_millis(25), &[live.clone()].into_iter().collect());
+        assert!(!old.exists(), "finished long ago");
+        assert!(live.exists() && recent.exists() && turn.exists());
         let _ = std::fs::remove_dir_all(&base);
     }
 
