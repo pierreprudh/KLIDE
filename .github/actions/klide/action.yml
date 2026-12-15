@@ -32,7 +32,7 @@ runs:
             -p klide-linux-x86_64 -p klide-linux-x86_64.sha256 2>/dev/null || continue
           (cd "$dir" && sha256sum --check --quiet klide-linux-x86_64.sha256) || continue
           chmod +x "$dir/klide-linux-x86_64"
-          if timeout 20 "$dir/klide-linux-x86_64" run --help 2>/dev/null | grep -q '^usage: klide run'; then
+          if timeout 20 "$dir/klide-linux-x86_64" run --help 2>/dev/null | grep -qE '^ *(usage: )?klide run \[options\]'; then
             install -m 0755 "$dir/klide-linux-x86_64" "$bin/klide"
             echo "$bin" >> "$GITHUB_PATH"
             echo "::notice::klide from $tag"
