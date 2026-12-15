@@ -120,6 +120,16 @@ emit({'type':'result','subtype':'success','result':'controlled task completed','
         if os.name == "nt":
             (commands / "claude.cmd").write_text('@echo off\n"' + sys.executable + '" -u "' + str(claude) + '" %*\n')
         env = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ["PATH"])
+        # A Linux host starts Claude Code inside bubblewrap (delegate/contain.rs).
+        # Where the kernel or AppArmor refuses it (Ubuntu 24.04 without the
+        # profile Prepare this server installs), the host refuses the turn by
+        # design; this test is about replay, so it runs uncontained there.
+        if sys.platform.startswith("linux"):
+            starts = subprocess.run(["/usr/bin/bwrap", "--ro-bind", "/", "/", "--", "/bin/true"],
+                                    capture_output=True).returncode == 0 if Path("/usr/bin/bwrap").exists() else False
+            if not starts:
+                print("bubblewrap can't start here: running the host without the agent sandbox")
+                env["KLIDE_COMMAND_SANDBOX"] = "0"
         data = root / "host"
         daemon = None
         if not env.get("KLIDE_SMOKE_SSH_CONFIG"):

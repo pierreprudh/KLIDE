@@ -21,6 +21,7 @@ pub(crate) use chat::adopt_session;
 mod chat_server;
 pub(crate) mod chat_stream;
 mod child;
+pub(crate) mod contain;
 pub(crate) use chat_stream::summarize_call;
 mod claude_code;
 mod cli_commands;
@@ -225,6 +226,14 @@ pub trait Delegate: Sync {
     /// [`auth_files`]: Delegate::auth_files
     fn secret_files(&self, env: &dyn Env) -> Vec<std::path::PathBuf> {
         self.auth_files(env)
+    }
+
+    /// The folders and files this CLI writes as it works (sessions,
+    /// settings, its login), opened when a Linux Run host starts it inside
+    /// the sandbox (`contain.rs`). `None` means it hasn't been checked under
+    /// the sandbox yet, and runs uncontained until it is.
+    fn contained_state(&self, _env: &dyn Env) -> Option<contain::ContainedState> {
+        None
     }
 
     /// The CLI's own on-disk model list, when it keeps one Klide reads.

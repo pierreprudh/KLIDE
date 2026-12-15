@@ -419,7 +419,11 @@ pub async fn run_subscription_chat(
                 }
             }
             run_cli_with_stdin(
-            with_command_instructions(command, adapter, cli_command.as_deref(), &messages),
+            super::contain::contain(
+                with_command_instructions(command, adapter, cli_command.as_deref(), &messages),
+                adapter,
+                std::path::Path::new(&cwd),
+            )?,
             prompt,
             label,
             on_chunk,
@@ -498,7 +502,7 @@ async fn run_stream_turn(
 #[allow(clippy::too_many_arguments)]
 async fn run_cli_streaming(
     adapter: &dyn Delegate,
-    mut command: TokioCommand,
+    command: TokioCommand,
     prompt: String,
     label: &str,
     cwd: &str,
@@ -507,6 +511,7 @@ async fn run_cli_streaming(
     on_chunk: &Channel<StreamChunk>,
     limits: TurnLimits,
 ) -> Result<String, String> {
+    let mut command = super::contain::contain(command, adapter, std::path::Path::new(cwd))?;
     command.stdin(Stdio::piped());
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());

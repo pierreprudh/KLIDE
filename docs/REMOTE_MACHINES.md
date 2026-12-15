@@ -659,6 +659,53 @@ not start — an interactive SSH login running alongside, or a line an agent
 leaves in `~/.profile` for the next one — and anyone with root on the machine (the hosting provider included). Use the dedicated `klide`
 account for the machine, and prefer provider keys with a spending limit.
 
+### Agent CLIs run sandboxed (2026-12-12)
+
+The wall hides keys; it doesn't stop an agent writing across the home
+directory. So a Linux Run host also starts the Delegate CLIs it runs turns
+with (a conversation, the companion, the night shift) inside
+bubblewrap (`delegate/contain.rs`), drawing the same policy as the command
+sandbox (`agent/sandbox.rs`, `Sandbox::bwrap_args`). The CLI runs its own
+tools, so everything it starts inherits the sandbox.
+
+- **Writable:** the conversation's checkout and its git directory (hooks and
+  config read-only, and the directory itself can't be moved aside), temp
+  folders, tool caches, and the CLI's own state (`Delegate::contained_state`).
+  The rest of the disk is read-only, so `~/.profile`, `~/.ssh` and other
+  checkouts can't be changed.
+- **Unreadable:** other CLIs' logins, SSH and cloud credentials, the host's
+  `ptyd.token` (it opens an unsandboxed shell), the companion's paired
+  devices, and other repositories' klide-bot tokens.
+- **Left open:** the network (the CLI must reach its model), the CLI's own
+  login, the klide-bot token in its environment, the coordination socket its
+  MCP server uses, and reading the rest of the disk.
+
+Only CLIs checked live get it. Claude Code first, verified on klide-vps
+(Ubuntu 26.04, bubblewrap 0.11): a real turn with the Klide MCP server
+worked; writes to `~/.profile`, another checkout and `~/.local/share/claude`
+were refused; `~/.ssh` read as empty; `ptyd.token` and Codex's login could
+not be read; the network stayed up. The others run as before until their
+state folders are named and checked. Ubuntu's own `bwrap-userns-restrict`
+AppArmor profile lets bubblewrap create its namespaces, inside the walled
+host too.
+
+Not covered yet: an interactive Claude Code terminal on a machine, which
+starts over SSH in tmux rather than through the host. A CLI's state
+folders are created before the first contained turn, since the rest of the
+home is read-only.
+
+Fail closed: a contained CLI refuses to start when its host lacks
+`/usr/bin/bwrap`, or when bubblewrap can't create its namespaces (checked
+before the turn, with a message naming the fix). **Prepare this server**
+installs bubblewrap and, where Ubuntu ships no `bwrap-userns-restrict`
+profile (24.04), an AppArmor profile `klide-bwrap` that allows it user
+namespaces: unconfined otherwise, the shape Ubuntu's 24.04 notes give for
+programs that sandbox themselves. A machine prepared before this needs
+**Prepare this server** again, or that profile installed by hand. The CI
+smoke test runs the host uncontained where bubblewrap can't start (GitHub's
+24.04 runners); with the profile it is exercised, as on klide-vps. The Settings switch for the command sandbox,
+or `KLIDE_COMMAND_SANDBOX=0`, turns both off.
+
 ### macOS: keys in memory (2026-12-08)
 
 macOS has no unprivileged mount namespace, so a Mac machine never gets a key

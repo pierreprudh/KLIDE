@@ -122,6 +122,27 @@ impl Delegate for ClaudeCode {
         self.config_home(env).map(|d| vec![d.join(".credentials.json")]).unwrap_or_default()
     }
 
+    /// Its config folder. The identity file beside it (`~/.claude.json`) is
+    /// saved by rename, which a sandbox can't allow for a single file, so a
+    /// contained run sets `CLAUDE_CONFIG_DIR` to the folder: the identity then
+    /// lives inside it, first copied from `~/.claude.json` (interactive
+    /// terminals, outside the sandbox, keep using that one). Checked live on
+    /// Ubuntu 26.04: the login (`.credentials.json`) is found, the state
+    /// saves, nothing else in the home directory needs a write, and the
+    /// installed versions (`~/.local/share/claude`) stay read-only, so a run
+    /// can't replace the binary the next one starts.
+    fn contained_state(&self, env: &dyn Env) -> Option<super::contain::ContainedState> {
+        let folder = self.config_home(env)?;
+        let mut state = super::contain::ContainedState { folders: vec![folder.clone()], ..Default::default() };
+        if env.var("CLAUDE_CONFIG_DIR").is_none() {
+            if let Some(home) = super::home_dir(env) {
+                state.seeds.push((home.join(".claude.json"), folder.join(".claude.json")));
+            }
+            state.env.push(("CLAUDE_CONFIG_DIR", folder));
+        }
+        Some(state)
+    }
+
     fn supports_accounts(&self) -> bool {
         true
     }

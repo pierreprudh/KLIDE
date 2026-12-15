@@ -136,7 +136,8 @@ pub(super) async fn run_via_server(
         c.envs(envs.iter().map(|(k, v)| (k, v)));
         c.envs(auth.iter().map(|(k, v)| (*k, v.as_str())));
         c.args(extra);
-        c
+        // Both the server and the run start inside the host's sandbox.
+        super::contain::contain(c, adapter, std::path::Path::new(cwd))
     };
 
     let password = match mint_password() {
@@ -146,7 +147,10 @@ pub(super) async fn run_via_server(
     let auth = server.auth_env(&password);
 
     // 1 · The server, for this turn only.
-    let mut serve = spawnable(server.serve_args(), &auth);
+    let mut serve = match spawnable(server.serve_args(), &auth) {
+        Ok(command) => command,
+        Err(e) => return ServerTurn::Ran(Err(e)),
+    };
     serve.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut serve = match super::child::Child::spawn(&mut serve) {
         Ok(child) => child,
@@ -244,14 +248,20 @@ pub(super) async fn run_via_server(
     }
 
     // 3 · The run itself, attached to that server.
-    let mut run = spawnable(
+    let mut run = match spawnable(
         args.iter()
             .map(|a| a.to_string_lossy().into_owned())
             .filter(|a| a != "--standalone")
             .chain(server.attach_args(&url))
             .collect(),
         &auth,
-    );
+    ) {
+        Ok(command) => command,
+        Err(e) => {
+            reader.abort();
+            return ServerTurn::Ran(Err(e));
+        }
+    };
     run.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = match super::child::Child::spawn(&mut run) {
         Ok(child) => child,
