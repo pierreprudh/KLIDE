@@ -155,6 +155,12 @@ impl Screen {
         Ok(())
     }
 
+    /// Forget what is on screen, so the next frame paints every row
+    /// (ctrl-l, after something else wrote over Kit's screen).
+    pub fn repaint(&mut self) {
+        self.drawn_size = (0, 0);
+    }
+
     /// A zero-width escape sequence (OSC), written as it is.
     pub fn raw(&mut self, seq: &str) -> io::Result<()> {
         if !seq.is_empty() {

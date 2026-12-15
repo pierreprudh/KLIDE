@@ -104,17 +104,30 @@ struct App {
     files: Option<Vec<String>>,
     /// Where an `@` menu was closed with esc, so it stays closed.
     mention_closed: Option<usize>,
-    /// The conversation as committed, and as wrapped for the current width.
-    transcript: Vec<Line>,
+    /// The conversation as committed, each piece kept as a recipe so a
+    /// resized window re-renders it at the new width; and the header above
+    /// it, and both as rendered for the current width.
+    transcript: Vec<Entry>,
+    header: Vec<Line>,
     view: Vec<Line>,
     view_width: usize,
     view_from: usize,
+    /// The header changed: render the whole view again at the next draw.
+    view_stale: bool,
     /// Rows scrolled up from the end; 0 follows new output.
     scroll: usize,
     /// Rows the conversation got in the last frame (a page).
     page: usize,
-    /// The header's lines at the top of `transcript`.
-    header_len: usize,
+}
+
+/// One committed piece of the conversation: its rows for a given width.
+type Entry = Box<dyn Fn(usize) -> Vec<Line>>;
+
+/// Make `path` in `lines` a link to the file.
+fn link_path(lines: &mut [Line], path: &str, url: &str) {
+    for s in lines.iter_mut().flat_map(|l| l.spans.iter_mut()).filter(|s| s.text.contains(path)) {
+        s.link = Some(url.to_string());
+    }
 }
 
 fn width() -> usize {
@@ -204,8 +217,10 @@ async fn run(args: Args) -> i32 {
     let keys = tx.clone();
     std::thread::spawn(move || {
         while let Ok(ev) = crossterm::event::read() {
-            if keys.send(Msg::Key(ev)).is_err() {
-                break;
+            for ev in alt_from_esc(ev) {
+                if keys.send(Msg::Key(ev)).is_err() {
+                    return;
+                }
             }
         }
     });
@@ -244,12 +259,13 @@ async fn run(args: Args) -> i32 {
         files: None,
         mention_closed: None,
         transcript: vec![],
+        header: vec![],
         view: vec![],
         view_width: 0,
         view_from: 0,
+        view_stale: false,
         scroll: 0,
         page: 20,
-        header_len: 0,
     };
     app.start_screen();
     if app.args.continue_last {
@@ -328,17 +344,18 @@ impl App {
     /// Keep the header in step with a model, mode or width change.
     fn refresh_header(&mut self) {
         let fresh = self.header();
-        if self.transcript.get(..self.header_len) != Some(&fresh[..]) {
-            self.transcript.splice(..self.header_len.min(self.transcript.len()), fresh.iter().cloned());
-            self.header_len = fresh.len();
-            (self.view, self.view_from) = (vec![], 0);
+        if self.header != fresh {
+            self.header = fresh;
+            // Kept until `sync_view` renders it again: its length is how a
+            // reader's place carries over.
+            self.view_stale = true;
         }
     }
 
     /// A model change, noted in the conversation once there is one; before
     /// that the header says it.
     fn model_note(&mut self, text: &str) {
-        if self.transcript.len() > self.header_len {
+        if !self.transcript.is_empty() {
             self.commit_note(text, Tone::Dim);
         }
     }
@@ -347,42 +364,51 @@ impl App {
         let name = self.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let title = self.osc.title(&format!("Kit · {name}"));
         let _ = self.screen.raw(&title);
-        let header = self.header();
-        self.header_len = header.len();
-        (self.transcript, self.view, self.view_from, self.scroll) = (header, vec![], 0, 0);
+        (self.header, self.transcript, self.view, self.view_from, self.scroll) = (self.header(), vec![], vec![], 0, 0);
         self.block = Block::None;
         self.draw();
     }
 
-    fn commit(&mut self, kind: Block, lines: Vec<Line>) {
-        let mut out = vec![];
+    /// Add to the conversation: `rows` renders the piece at a width.
+    fn commit(&mut self, kind: Block, rows: impl Fn(usize) -> Vec<Line> + 'static) {
         if self.block != kind && self.block != Block::None {
-            out.push(Line::blank());
+            self.transcript.push(Box::new(|_| vec![Line::blank()]));
         }
-        out.extend(lines);
         self.block = kind;
-        self.transcript.extend(out);
+        self.transcript.push(Box::new(rows));
     }
 
-    /// The transcript wrapped for this width; a narrower window rewraps all.
+    /// The conversation rendered for this width: new pieces are appended,
+    /// and a resized window (or a new header) renders it all again.
     fn sync_view(&mut self, w: usize) {
-        if w != self.view_width {
-            (self.view, self.view_from, self.view_width) = (vec![], 0, w);
+        let (old_len, old_scroll) = (self.view.len(), self.scroll);
+        let redo = w != self.view_width || self.view_stale || self.view.is_empty();
+        if redo {
+            self.view_stale = false;
+            self.view = self.header.iter().flat_map(|l| render::wrap(l, w, 0)).collect();
+            (self.view_from, self.view_width) = (0, w);
         }
         let before = self.view.len();
-        for line in &self.transcript[self.view_from..] {
-            self.view.extend(render::wrap(line, w, 0));
+        for entry in &self.transcript[self.view_from..] {
+            for line in entry(w) {
+                self.view.extend(render::wrap(&line, w, 0));
+            }
         }
         self.view_from = self.transcript.len();
-        // Reading back? Stay on the same rows as new output arrives.
-        if self.scroll > 0 && before > 0 {
-            self.scroll += self.view.len() - before;
+        if self.scroll > 0 {
+            self.scroll = if redo {
+                // About the same place in the conversation at the new width.
+                old_scroll * self.view.len() / old_len.max(1)
+            } else {
+                // Reading back: stay on the same rows as new output arrives.
+                self.scroll + (self.view.len() - before)
+            };
         }
     }
 
     fn commit_note(&mut self, text: &str, tone: Tone) {
-        let lines = render::note(text, tone, width());
-        self.commit(Block::Tools, lines);
+        let text = text.to_string();
+        self.commit(Block::Tools, move |w| render::note(&text, tone, w));
     }
 
     // ---- drawing ----
@@ -491,7 +517,7 @@ impl App {
         self.scroll = self.scroll.min(max);
         if self.scroll > 0 {
             if let Some(last) = live.last_mut() {
-                *last = render::status_line(&format!("↑ {} rows up   PgDn or scroll to return", self.scroll), "", w);
+                *last = render::status_line(&format!("↑ {} {} up   PgDn or scroll to return", self.scroll, if self.scroll == 1 { "row" } else { "rows" }), "", w);
             }
         }
         if let Ok(page) = self.screen.frame(&self.view, self.scroll, &live) {
@@ -546,27 +572,36 @@ impl App {
     fn flush_stream(&mut self, all: bool) {
         while let Some(nl) = self.stream.find('\n') {
             let line: String = self.stream.drain(..=nl).collect();
-            let lines = render::answer_line(line.trim_end_matches('\n'), &mut self.in_fence, width());
-            self.commit(Block::Text, lines);
+            self.commit_answer(line.trim_end_matches('\n').to_string());
         }
         if all && !self.stream.is_empty() {
             let rest = std::mem::take(&mut self.stream);
-            let lines = render::answer_line(&rest, &mut self.in_fence, width());
-            self.commit(Block::Text, lines);
+            self.commit_answer(rest);
         }
+    }
+
+    /// One finished line of Kit's answer; whether it sits in a code fence
+    /// is settled now, its wrapping at each draw.
+    fn commit_answer(&mut self, line: String) {
+        let fence = self.in_fence;
+        if render::is_fence(&line) {
+            self.in_fence = !self.in_fence;
+        }
+        self.commit(Block::Text, move |w| render::answer_line(&line, &mut fence.clone(), w));
     }
 
     fn agent(&mut self, event: AgentEvent) {
         match event {
             AgentEvent::UserMessage { text, .. } if self.replaying => {
                 self.flush_stream(true);
-                let lines = render::user_message(files::strip(&text), width());
-                self.commit(Block::User, lines);
+                let text = files::strip(&text).to_string();
+                self.commit(Block::User, move |w| render::user_message(&text, w));
             }
             AgentEvent::RouteResolved { provider, model, .. } | AgentEvent::RouteLocked { provider, model, .. } => {
                 let label = format!("{provider}/{model}");
                 if self.route.as_deref() != Some(&label) {
-                    self.commit(Block::Tools, vec![Line::new(vec![render::span(format!("auto → {label}"), Tone::Dim)])]);
+                    let note = format!("auto → {label}");
+                    self.commit(Block::Tools, move |_| vec![Line::new(vec![render::span(note.clone(), Tone::Dim)])]);
                     self.route = Some(label);
                 }
             }
@@ -620,14 +655,14 @@ impl App {
                     self.hidden.insert(tool_call_id);
                     return;
                 }
-                let mut lines = render::tool_row(&summary, &name, width());
-                if let Some(path) = input.get("path").and_then(|p| p.as_str()) {
-                    let url = osc::file_url(&self.root, path);
-                    for s in lines.iter_mut().flat_map(|l| l.spans.iter_mut()).filter(|s| s.text.contains(path)) {
-                        s.link = Some(url.clone());
+                let link = input.get("path").and_then(|p| p.as_str()).map(|p| (p.to_string(), osc::file_url(&self.root, p)));
+                self.commit(Block::Tools, move |w| {
+                    let mut lines = render::tool_row(&summary, &name, w);
+                    if let Some((path, url)) = &link {
+                        link_path(&mut lines, path, url);
                     }
-                }
-                self.commit(Block::Tools, lines);
+                    lines
+                });
             }
             AgentEvent::ToolProgress { message, .. } => {
                 let first = message.lines().last().unwrap_or("").trim().to_string();
@@ -638,18 +673,19 @@ impl App {
             AgentEvent::ToolCallFinished { tool_call_id, result, .. } => {
                 self.progress = None;
                 if !result.ok && !self.hidden.remove(&tool_call_id) {
-                    let lines = render::tool_failed(&result.content, width());
-                    self.commit(Block::Tools, lines);
+                    let content = result.content.clone();
+                    self.commit(Block::Tools, move |w| render::tool_failed(&content, w));
                 }
             }
             AgentEvent::DiffProposed { proposal, auto_applied, .. } => {
                 self.flush_stream(true);
-                let mut lines = render::diff_block(&proposal.path, &proposal.unified_diff, proposal.is_create, width(), 14);
                 let url = osc::file_url(&self.root, &proposal.path);
-                if let Some(s) = lines[0].spans.iter_mut().find(|s| s.text.contains(&proposal.path)) {
-                    s.link = Some(url);
-                }
-                self.commit(Block::Tools, lines);
+                let (path, diff, created) = (proposal.path.clone(), proposal.unified_diff.clone(), proposal.is_create);
+                self.commit(Block::Tools, move |w| {
+                    let mut lines = render::diff_block(&path, &diff, created, w, 14);
+                    link_path(&mut lines[..1], &path, &url);
+                    lines
+                });
                 if !auto_applied && !self.replaying {
                     self.raise(Card::Diff { proposal, sel: 0 }, "an edit");
                 }
@@ -775,17 +811,17 @@ impl App {
     }
 
     fn send(&mut self, text: String) {
-        let lines = render::user_message(&text, width());
         let (sent, attached) = files::expand(&self.root, &text);
         self.scroll = 0;
-        self.commit(Block::User, lines);
-        for (path, n) in &attached {
-            let mut row = render::tool_row(&format!("{path}  {n} lines"), "attach", width());
-            let url = osc::file_url(&self.root, path);
-            if let Some(s) = row[0].spans.iter_mut().find(|s| s.text.contains(path.as_str())) {
-                s.link = Some(url);
-            }
-            self.commit(Block::Tools, row);
+        let shown = text.clone();
+        self.commit(Block::User, move |w| render::user_message(&shown, w));
+        for (path, n) in attached {
+            let url = osc::file_url(&self.root, &path);
+            self.commit(Block::Tools, move |w| {
+                let mut row = render::tool_row(&format!("{path}  {n} lines"), "attach", w);
+                link_path(&mut row[..1], &path, &url);
+                row
+            });
         }
         let seq = self.osc.progress(Some(true));
         let _ = self.screen.raw(&seq);
@@ -1093,6 +1129,9 @@ impl App {
                 }
             }
             Event::Key(k) if k.kind != KeyEventKind::Release => self.press(k),
+            // The next frame reads the new size and renders the conversation
+            // again at the new width (`sync_view`).
+            Event::Resize(..) => {}
             Event::Mouse(m) => match m.kind {
                 MouseEventKind::ScrollUp => self.scroll += 3,
                 MouseEventKind::ScrollDown => self.scroll = self.scroll.saturating_sub(3),
@@ -1100,6 +1139,13 @@ impl App {
             },
             _ => {}
         }
+    }
+
+    fn delete_word_back(&mut self) {
+        let start = word_back(&self.input, self.caret);
+        self.input.drain(start..self.caret);
+        self.caret = start;
+        self.menu_sel = 0;
     }
 
     fn insert(&mut self, ch: char) {
@@ -1185,6 +1231,7 @@ impl App {
             }
         }
         let menu = self.menu();
+        let alt = k.modifiers.contains(KeyModifiers::ALT);
         match k.code {
             KeyCode::Char('c') if ctrl => {
                 if !self.input.is_empty() {
@@ -1202,18 +1249,27 @@ impl App {
                 self.input.drain(..self.caret);
                 self.caret = 0;
             }
-            KeyCode::Char('w') if ctrl => {
-                let mut start = self.caret;
-                while start > 0 && self.input[start - 1] == ' ' {
-                    start -= 1;
-                }
-                while start > 0 && self.input[start - 1] != ' ' {
-                    start -= 1;
-                }
-                self.input.drain(start..self.caret);
-                self.caret = start;
+            KeyCode::Char('k') if ctrl => {
+                let end = line_end(&self.input, self.caret);
+                // At a line's end, join the next line (as a shell does).
+                let end = if end == self.caret { (end + 1).min(self.input.len()) } else { end };
+                self.input.drain(self.caret..end);
+            }
+            KeyCode::Char('l') if ctrl => self.screen.repaint(),
+            KeyCode::Char('w') if ctrl => self.delete_word_back(),
+            KeyCode::Backspace if alt => self.delete_word_back(),
+            KeyCode::Left if alt || ctrl => self.caret = word_back(&self.input, self.caret),
+            KeyCode::Right if alt || ctrl => self.caret = word_forward(&self.input, self.caret),
+            // ⌥←/⌥→ arrive as esc-b / esc-f in most macOS terminals.
+            KeyCode::Char('b') if alt => self.caret = word_back(&self.input, self.caret),
+            KeyCode::Char('f') if alt => self.caret = word_forward(&self.input, self.caret),
+            KeyCode::Char('d') if alt => {
+                let end = word_forward(&self.input, self.caret);
+                self.input.drain(self.caret..end);
             }
             KeyCode::Char('j') if ctrl => self.insert('\n'),
+            // ⌥ with any other key types its character: on AZERTY, ⌥ makes
+            // @, |, [ and ] and some terminals report it as alt.
             KeyCode::Char(c) if !ctrl => self.insert(c),
             KeyCode::Esc => {
                 if !menu.is_empty() {
@@ -1254,10 +1310,21 @@ impl App {
             }
             KeyCode::Left => self.caret = self.caret.saturating_sub(1),
             KeyCode::Right => self.caret = (self.caret + 1).min(self.input.len()),
-            KeyCode::Home => self.caret = 0,
-            KeyCode::End => self.caret = self.input.len(),
+            KeyCode::Home => self.caret = line_start(&self.input, self.caret),
+            KeyCode::End => self.caret = line_end(&self.input, self.caret),
             KeyCode::Up if !menu.is_empty() => self.menu_sel = self.menu_sel.saturating_sub(1),
             KeyCode::Down if !menu.is_empty() => self.menu_sel = (self.menu_sel + 1).min(menu.len() - 1),
+            // In a message of several lines, ↑↓ move between its lines first.
+            KeyCode::Up if line_start(&self.input, self.caret) > 0 => {
+                let (start, col) = (line_start(&self.input, self.caret), self.caret - line_start(&self.input, self.caret));
+                let prev = line_start(&self.input, start - 1);
+                self.caret = (prev + col).min(start - 1);
+            }
+            KeyCode::Down if line_end(&self.input, self.caret) < self.input.len() => {
+                let col = self.caret - line_start(&self.input, self.caret);
+                let next = line_end(&self.input, self.caret) + 1;
+                self.caret = (next + col).min(line_end(&self.input, next));
+            }
             KeyCode::Up if !self.input.contains(&'\n') && !self.history.is_empty() => {
                 let i = self.hist_pos.map_or(self.history.len() - 1, |i| i.saturating_sub(1));
                 self.hist_pos = Some(i);
@@ -1349,6 +1416,75 @@ fn ago(ms: i64) -> String {
     }
 }
 
+/// macOS terminals send ⌥←/⌥→/⌥⌫ as esc followed by `b`, `f` or DEL, and
+/// with the kitty keyboard protocol on, crossterm can read that as two keys:
+/// Esc, then a plain letter. A key right behind an Esc is read as ⌥ + key.
+fn alt_from_esc(ev: Event) -> Vec<Event> {
+    use crossterm::event::{poll, read};
+    let is_esc = matches!(&ev, Event::Key(k) if k.code == KeyCode::Esc && k.modifiers.is_empty() && k.kind == KeyEventKind::Press);
+    if !is_esc || !poll(std::time::Duration::from_millis(15)).unwrap_or(false) {
+        return vec![ev];
+    }
+    match read() {
+        Ok(Event::Key(mut k)) if k.modifiers.is_empty() && matches!(k.code, KeyCode::Char('b' | 'f' | 'd') | KeyCode::Backspace) => {
+            k.modifiers = KeyModifiers::ALT;
+            vec![Event::Key(k)]
+        }
+        Ok(next) => vec![ev, next],
+        Err(_) => vec![ev],
+    }
+}
+
+/// Where the caret's line starts in the input.
+fn line_start(text: &[char], caret: usize) -> usize {
+    text[..caret].iter().rposition(|c| *c == '\n').map_or(0, |i| i + 1)
+}
+
+/// Where the caret's line ends (its newline, or the end).
+fn line_end(text: &[char], caret: usize) -> usize {
+    text[caret..].iter().position(|c| *c == '\n').map_or(text.len(), |i| caret + i)
+}
+
+/// The start of the word before the caret (spaces first, then the word).
+fn word_back(text: &[char], caret: usize) -> usize {
+    let mut i = caret;
+    while i > 0 && text[i - 1].is_whitespace() {
+        i -= 1;
+    }
+    while i > 0 && !text[i - 1].is_whitespace() {
+        i -= 1;
+    }
+    i
+}
+
+/// The end of the word after the caret.
+fn word_forward(text: &[char], caret: usize) -> usize {
+    let mut i = caret;
+    while i < text.len() && text[i].is_whitespace() {
+        i += 1;
+    }
+    while i < text.len() && !text[i].is_whitespace() {
+        i += 1;
+    }
+    i
+}
+
 fn kilo(n: u64) -> String {
     if n >= 1000 { format!("{:.1}k", n as f64 / 1000.0).replace(".0k", "k") } else { n.to_string() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caret_moves_by_word_and_line() {
+        let t: Vec<char> = "fix the  bug\nin main".chars().collect();
+        assert_eq!(word_back(&t, 12), 9);
+        assert_eq!(word_back(&t, 9), 4);
+        assert_eq!(word_forward(&t, 3), 7);
+        assert_eq!(line_start(&t, 15), 13);
+        assert_eq!(line_end(&t, 2), 12);
+        assert_eq!(line_end(&t, 15), t.len());
+    }
 }
