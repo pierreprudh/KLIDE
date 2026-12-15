@@ -1,7 +1,7 @@
-//! OpenCode 2's native event contract and durable turn recovery.
+//! OpenCode's native event contract and durable turn recovery.
 //!
-//! The CLI still prints V1-shaped compatibility parts, whose synthetic ids
-//! differ from native events. We bind its session but consume answer/tool
+//! The CLI's stdout also carries compatibility events, whose synthetic ids
+//! differ from native ones. We bind its session but consume answer/tool
 //! content through one native reader, then reconcile the durable projection.
 use crate::delegate::chat_stream::SubagentStatus;
 use super::{opencode_error, result_text, StreamItem};
@@ -372,19 +372,15 @@ fn reported_usage(id: &str, data: &Value, model: Option<&str>) -> Option<StreamI
     })
 }
 
-// V2's SQLite projections are deliberately separate from V1's tables. These
-// read-only readers preserve Mission Control history without starting a model
-// or depending on whether the user's background service is running.
+// OpenCode 2's SQLite projections are deliberately separate from its
+// predecessor's tables. These read-only readers preserve Mission Control
+// history without starting a model or depending on a running background
+// service.
 use super::super::runs::{bounded_tool_input, bounded_tool_result};
 use super::{
     cap_messages, clean_title, model_label, project_name, tool_file_path, transcript_status,
     AgentRun, RunCandidate, RunMessage, RunToolCall, TranscriptState,
 };
-
-pub(super) fn has_session(conn: &rusqlite::Connection, id: &str) -> bool {
-    conn.query_row("SELECT 1 FROM session_v2 WHERE id = ?1", [id], |_| Ok(()))
-        .is_ok()
-}
 
 pub(super) fn discover(conn: &rusqlite::Connection, directory: Option<&str>) -> Vec<RunCandidate> {
     let Ok(mut statement) = conn.prepare(
@@ -581,8 +577,8 @@ pub(super) fn parse_run(conn: &rusqlite::Connection, id: &str) -> Option<AgentRu
 mod tests {
     use super::*;
     use serde_json::json;
-    const EVENTS: &str = include_str!("fixtures/opencode-v2/events.jsonl");
-    const MESSAGES: &str = include_str!("fixtures/opencode-v2/messages.json");
+    const EVENTS: &str = include_str!("fixtures/opencode/events.jsonl");
+    const MESSAGES: &str = include_str!("fixtures/opencode/messages.json");
 
     fn fixture_messages() -> Vec<Value> {
         serde_json::from_str::<Value>(MESSAGES).unwrap()["data"]
@@ -818,7 +814,7 @@ mod tests {
     }
 
     #[test]
-    fn v2_history_remains_visible_without_a_running_service() {
+    fn history_remains_visible_without_a_running_service() {
         let conn = database();
         assert_eq!(discover(&conn, Some("/workspace")).len(), 1);
         assert!(discover(&conn, Some("/other")).is_empty());
@@ -845,7 +841,7 @@ mod tests {
 use super::super::chat_server::{recover_history, ChatServer, CommandTurn};
 use std::time::Duration;
 
-/// The V2 command path uses the same private server, native stream and
+/// The command path uses the same private server, native stream and
 /// durable recovery as a prompt turn. Pending permissions are answered once,
 /// matching run --auto; explicit deny rules never create a pending request.
 pub(super) async fn run_command(
@@ -970,7 +966,7 @@ pub(super) async fn run_command(
                 break;
             }
             Some(data) = events.recv() => { for item in server.feed(&data) { emitter.handle(item); } }
-            _ = permissions.tick() => approve_v2_pending(&client, url, user, password, &session).await?,
+            _ = permissions.tick() => approve_pending(&client, url, user, password, &session).await?,
         }
     }
     let wait = client
@@ -982,7 +978,7 @@ pub(super) async fn run_command(
         tokio::select! {
             response = &mut wait => { response.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?; break; }
             Some(data) = events.recv() => { for item in server.feed(&data) { emitter.handle(item); } }
-            _ = permissions.tick() => approve_v2_pending(&client, url, user, password, &session).await?,
+            _ = permissions.tick() => approve_pending(&client, url, user, password, &session).await?,
         }
     }
     let messages = recover_history(
@@ -1000,7 +996,7 @@ pub(super) async fn run_command(
     emitter.finish()
 }
 
-async fn approve_v2_pending(
+async fn approve_pending(
     client: &reqwest::Client,
     url: &str,
     user: &str,

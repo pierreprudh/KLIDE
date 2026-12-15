@@ -201,7 +201,7 @@ impl Delegate for Codex {
     }
 
     fn chat_source_env(&self, cwd: &str, model: &str) -> Result<Vec<(String, String)>, String> {
-        crate::model_source_bridge::runtime_env(self.id(), model, cwd, false)
+        crate::model_source_bridge::runtime_env(self.id(), model, cwd)
     }
     fn chat_source_args(&self, model: &str, env: &[(String,String)]) -> Result<Vec<String>, String> {
         crate::model_source_bridge::launch_args(self.id(), model, env)

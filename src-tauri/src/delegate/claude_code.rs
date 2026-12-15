@@ -260,7 +260,7 @@ impl Delegate for ClaudeCode {
     /// wait as long as the bridge holds the prompt open. Headless only: the
     /// TUI answers its own prompts and keeps its own timeout.
     fn chat_source_env(&self, cwd: &str, model: &str) -> Result<Vec<(String, String)>, String> {
-        crate::model_source_bridge::runtime_env(self.id(), model, cwd, false)
+        crate::model_source_bridge::runtime_env(self.id(), model, cwd)
     }
 
     fn headless_env(&self) -> Vec<(String, String)> {
