@@ -200,7 +200,12 @@ fn system_prompt(root: &Path, model: &str) -> String {
          apply. When something is genuinely theirs to decide, ask; otherwise decide and say what \
          you assumed.\n\n\
          Answer in Markdown that reads well in a terminal: short paragraphs, lists, `code`. \
-         Lead with the result, cite files as path:line, keep it short unless the task needs detail.{rules}",
+         Lead with the result, cite files as path:line, keep it short unless the task needs detail.\n\n\
+         The terminal shows text only: it can't display images, and Markdown image syntax shows as a \
+         path. When the person asks to see or open a file, image, folder or web page, run `{open} <path>` \
+         with run_command so it opens on their machine (they approve it first). Never say something is \
+         shown or opened unless you opened it.{rules}",
+        open = if cfg!(target_os = "macos") { "open" } else { "xdg-open" },
         root = root.display(),
         rules = match project_rules(root) {
             r if r.is_empty() => String::new(),
@@ -1020,7 +1025,7 @@ impl App {
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(25)).await;
             }
-            if let Err(e) = host.start_standalone(crate::agent::admission::RunKind::Cli, request, runs).await {
+            if let Err(e) = host.start_standalone(crate::agent::admission::RunKind::Terminal, request, runs).await {
                 let _ = tx.send(Msg::StartFailed(e));
             }
         });
