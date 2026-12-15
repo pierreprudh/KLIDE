@@ -43,10 +43,14 @@ task adds a brake and no speed.
    pass without a run.
 2. **Does** — Klide's own agent (`klide run`, the Linux binary from the
    newest `host-<source>` release) runs read-only — Plan mode, no edits, commands,
-   connectors or subagents, 40 tool turns at most — on `REVIEW_MODEL` through
-   OpenRouter (a draft PR is not reviewed until it is marked ready). It
-   judges the diff against `REVIEW.md` — after a passing
-   review, only the commits since it — and writes no PR comment: the findings
+   connectors or subagents — on `REVIEW_MODEL` through OpenRouter, as one
+   bounded pass: the diff in the prompt, 10 tool turns, 6 minutes and $0.50
+   at most (`REVIEW_MAX_TURNS`, `REVIEW_TIMEOUT_SECS`, `REVIEW_MAX_COST_USD`).
+   The model runs only once CI is green on the head (a `workflow_run` on CI,
+   a re-run included); until then `review` is pending. A draft PR is not
+   reviewed until it is marked ready. It judges the diff against `REVIEW.md`
+   — after a passing review, only the commits since it, and nothing when
+   those only touch Markdown or `docs/` — and writes no PR comment: the findings
    are the **Review findings** check on the commit (summary + notes on the
    lines in "Files changed"), and the `review` commit status is what `main`
    requires: `success`, `failure` (blocking findings) or `error` (no verdict,
