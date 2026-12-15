@@ -114,14 +114,13 @@ pub fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
         return Some("image/jpeg");
     }
-    // SVG is text, and may open with a declaration, a comment or a doctype
-    // before the element itself. In an <img> at a data: URI it is inert: no
-    // script runs, and nothing it says reaches the document.
+    // SVG is text, and may open with an XML declaration or a comment before
+    // the element itself, so the element is looked for rather than required
+    // first. In an `<img>` at a `data:` URI it is inert: no script runs.
+    // A document with no `<svg` in its head is not an icon — an RSS feed and
+    // an XHTML error page open with `<?xml` exactly like an SVG does.
     let head = &bytes[..bytes.len().min(300)];
-    if head.starts_with(b"<svg") || head.starts_with(b"<?xml") || head.starts_with(b"<!--") {
-        return Some("image/svg+xml");
-    }
-    if head.starts_with(b"<!DOCTYPE svg") || head.starts_with(b"<!doctype svg") {
+    if head.windows(4).any(|w| w.eq_ignore_ascii_case(b"<svg")) {
         return Some("image/svg+xml");
     }
     None
@@ -139,23 +138,11 @@ pub fn icon_href(html: &str) -> Option<String> {
     while let Some(at) = lower[from..].find("<link") {
         let start = from + at;
         let end = lower[start..].find('>')? + start;
-        let tag = &lower[start..end];
-        // `rel="icon"`, `rel="shortcut icon"`, `rel="apple-touch-icon"`: all of
-        // them say "icon" in the rel, and `mask-icon` is the only one that
-        // could be confused for a word.
-        let names_an_icon = tag
-            .split_once("rel=")
-            .map(|(_, rest)| {
-                let rest = rest.trim_start_matches(['"', '\'']);
-                rest.starts_with("icon")
-                    || rest.starts_with("shortcut")
-                    || rest.starts_with("apple-touch-icon")
-            })
-            .unwrap_or(false);
-        if names_an_icon {
-            // Read from the original, so the path's own casing survives: paths
-            // are case-sensitive even when tags are not.
-            if let Some(href) = attribute(&html[start..end], "href") {
+        // Read from the original, so the path's own casing survives: paths are
+        // case-sensitive even when tags are not.
+        let tag = &html[start..end];
+        if names_an_icon(tag) {
+            if let Some(href) = attribute(tag, "href") {
                 if !href.trim().is_empty() {
                     return Some(href.trim().to_string());
                 }
@@ -166,19 +153,53 @@ pub fn icon_href(html: &str) -> Option<String> {
     None
 }
 
+/// Whether a `<link>` tag's `rel` names an icon.
+///
+/// `rel` is a whitespace-separated list of link types, so `icon`,
+/// `shortcut icon` and `apple-touch-icon` all name one and `rel="iconic"` names
+/// none. Matching the value's tokens rather than a substring is what keeps a
+/// stylesheet from being read as a favicon.
+fn names_an_icon(tag: &str) -> bool {
+    let Some(rel) = attribute(tag, "rel") else {
+        return false;
+    };
+    rel.split_ascii_whitespace().any(|token| {
+        // The tag was found case-insensitively, but its value kept its own
+        // casing: `REL="Icon"` is still an icon.
+        let token = token.to_ascii_lowercase();
+        token == "icon" || token == "apple-touch-icon" || token == "mask-icon"
+    })
+}
+
 /// One attribute's value from a tag's source, quoted either way.
+///
+/// The name has to start a word: `data-rel=` is not `rel=`, and an attribute's
+/// position in the tag is irrelevant — the whole tag is searched.
 fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let lower = tag.to_ascii_lowercase();
-    let at = lower.find(&format!("{name}="))?;
-    let rest = &tag[at + name.len() + 1..];
-    let quote = rest.chars().next()?;
-    if quote != '"' && quote != '\'' {
-        // An unquoted value ends at whitespace or the tag's own close.
-        return Some(rest.split(|c: char| c.is_whitespace() || c == '>').next().unwrap_or(""));
+    let needle = format!("{name}=");
+    let mut from = 0;
+    while let Some(at) = lower[from..].find(&needle) {
+        let start = from + at;
+        from = start + needle.len();
+        let boundary = tag[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| c.is_ascii_whitespace() || c == '<' || c == '/');
+        if !boundary {
+            continue;
+        }
+        let rest = &tag[start + needle.len()..];
+        let quote = rest.chars().next()?;
+        if quote != '"' && quote != '\'' {
+            // An unquoted value ends at whitespace or the tag's own close.
+            return Some(rest.split(|c: char| c.is_whitespace() || c == '>').next().unwrap_or(""));
+        }
+        let rest = &rest[1..];
+        let end = rest.find(quote)?;
+        return Some(&rest[..end]);
     }
-    let rest = &rest[1..];
-    let end = rest.find(quote)?;
-    Some(&rest[..end])
+    None
 }
 
 /// Where a declared href points, given the host whose page declared it.
@@ -242,7 +263,13 @@ fn client() -> Result<reqwest::blocking::Client, String> {
         .map_err(|e| format!("Unable to prepare the icon fetch: {e}"))
 }
 
-/// At most `cap` bytes from `url`, or nothing at all.
+/// At most `cap` bytes from `url`.
+///
+/// Three answers, and the difference matters to the caller: `Ok(Some(bytes))`
+/// is content, `Ok(None)` is "the site answered and has nothing here", and
+/// `Err` is "couldn't ask" — offline, timed out, refused. The last must never be
+/// mistaken for the second: a laptop opened without a network would otherwise
+/// pin a globe onto every link it could not reach, for the rest of the session.
 ///
 /// `prefix_is_useful` is what an over-long body means: a front page is worth
 /// having from its first byte — the `<head>` and its icon links come first —
@@ -253,63 +280,94 @@ fn get(
     url: &str,
     cap: usize,
     prefix_is_useful: bool,
-) -> Option<Vec<u8>> {
-    let response = client.get(url).send().ok()?;
+) -> Result<Option<Vec<u8>>, String> {
+    let response = client
+        .get(url)
+        .send()
+        .map_err(|e| format!("Couldn't reach {url}: {e}"))?;
     if !response.status().is_success() {
-        return None;
+        return Ok(None);
     }
     if !prefix_is_useful && response.content_length().is_some_and(|len| len > cap as u64) {
-        return None;
+        return Ok(None);
     }
     // One byte past the cap, so "too long" is distinguishable from "exactly
     // long enough".
     let mut bytes = Vec::new();
-    response.take(cap as u64 + 1).read_to_end(&mut bytes).ok()?;
+    response
+        .take(cap as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Couldn't read {url}: {e}"))?;
     if bytes.is_empty() {
-        return None;
+        return Ok(None);
     }
     if bytes.len() > cap {
         if !prefix_is_useful {
-            return None;
+            return Ok(None);
         }
         bytes.truncate(cap);
     }
-    Some(bytes)
+    Ok(Some(bytes))
 }
 
 /// The site's own icon, fetched: its named icon, else the well-known path.
-fn fetch(host: &str) -> Option<String> {
-    let client = client().ok()?;
+///
+/// `Ok(None)` — the site has no icon Klide can read. `Err` — the site could not
+/// be asked this time, which says nothing about whether it has one.
+fn fetch(host: &str) -> Result<Option<String>, String> {
+    let client = client()?;
     let page = format!("https://{host}/");
     let mut candidates: Vec<String> = Vec::new();
     // The front page knows best — it names the 180-pixel touch icon on the
-    // sites that bother, which reads far better than a 16-pixel .ico.
-    if let Some(html) = get(&client, &page, MAX_HTML_BYTES, true) {
-        if let Ok(text) = String::from_utf8(html) {
-            candidates.extend(icon_href(&text).and_then(|href| absolute(&href, host)));
+    // sites that bother, which reads far better than a 16-pixel .ico. A front
+    // page that can't be reached is not fatal on its own: `/favicon.ico` often
+    // answers from the same host, so the failure is only reported if nothing
+    // else worked.
+    let mut page_error: Option<String> = None;
+    match get(&client, &page, MAX_HTML_BYTES, true) {
+        Ok(Some(html)) => {
+            if let Ok(text) = String::from_utf8(html) {
+                candidates.extend(icon_href(&text).and_then(|href| absolute(&href, host)));
+            }
         }
+        Ok(None) => {}
+        Err(e) => page_error = Some(e),
     }
     candidates.push(format!("https://{host}/favicon.ico"));
     for url in candidates {
-        let Some(bytes) = get(&client, &url, MAX_ICON_BYTES, false) else {
-            continue;
-        };
-        if let Some(mime) = sniff_mime(&bytes) {
-            return Some(data_uri(mime, &bytes));
+        match get(&client, &url, MAX_ICON_BYTES, false) {
+            Ok(Some(bytes)) => {
+                if let Some(mime) = sniff_mime(&bytes) {
+                    return Ok(Some(data_uri(mime, &bytes)));
+                }
+                // The site answered with something that is not an image — an
+                // HTML error page where an icon should be. That is a site with
+                // no icon Klide can read, not a failure.
+            }
+            Ok(None) => {}
+            Err(e) => page_error = Some(e),
         }
     }
-    None
+    match page_error {
+        Some(e) => Err(e),
+        None => Ok(None),
+    }
 }
 
 /// The icon for `url`, from this session's memory, the disk, or the site.
-fn resolve(app: &tauri::AppHandle, url: &str) -> Option<String> {
-    let host = host_of(url)?;
+fn resolve(app: &tauri::AppHandle, url: &str) -> Result<Option<String>, String> {
+    let Some(host) = host_of(url) else {
+        // Not a website: nothing to ask, and nothing that could answer later.
+        return Ok(None);
+    };
     if let Ok(cache) = memory().lock() {
         if let Some(hit) = cache.get(&host) {
-            return Some(hit.clone());
+            return Ok(Some(hit.clone()));
         }
     }
-    let dir = cache_dir(app)?;
+    let Some(dir) = cache_dir(app) else {
+        return Ok(None);
+    };
     let file = cache_file(&dir, &host);
     if fresh(&file) {
         if let Ok(uri) = std::fs::read_to_string(&file) {
@@ -317,30 +375,36 @@ fn resolve(app: &tauri::AppHandle, url: &str) -> Option<String> {
                 if let Ok(mut cache) = memory().lock() {
                     cache.insert(host, uri.clone());
                 }
-                return Some(uri);
+                return Ok(Some(uri));
             }
         }
     }
-    let uri = fetch(&host)?;
+    let Some(uri) = fetch(&host)? else {
+        return Ok(None);
+    };
     let _ = std::fs::create_dir_all(&dir);
     let _ = crate::durable::write_atomic(&file, uri.as_bytes());
     if let Ok(mut cache) = memory().lock() {
         cache.insert(host, uri.clone());
     }
-    Some(uri)
+    Ok(Some(uri))
 }
 
 /// The icon of the site `url` points at, as a `data:` URI.
 ///
-/// `None` is a state, not a failure: a site with no icon Klide can read keeps
-/// the neutral globe, and the caller draws nothing else. Nothing here surfaces
-/// a network error to a conversation — a picture beside a link may be missing,
-/// and that is all there is to say about it.
+/// Three answers, because the caller caches them differently:
+///
+/// * `Ok(Some(uri))` — the icon, and it is good for a month on disk.
+/// * `Ok(None)` — the site has no icon Klide can read. Final for the session;
+///   asking again would only cost a request.
+/// * `Err(why)` — the site could not be asked just now (offline, timed out,
+///   refused). Nothing is known about its icon, so the renderer keeps the
+///   neutral globe and tries again later rather than pinning it.
 #[tauri::command]
-pub async fn favicon_for(app: tauri::AppHandle, url: String) -> Option<String> {
-    crate::blocking::run(move || Ok::<_, String>(resolve(&app, &url)))
-        .await
-        .unwrap_or_default()
+pub async fn favicon_for(app: tauri::AppHandle, url: String) -> Result<Option<String>, String> {
+    // `run` hands back the closure's own `Result`, which is already the shape
+    // the renderer needs: `Ok(None)` and `Err` stay distinguishable.
+    crate::blocking::run(move || resolve(&app, &url)).await
 }
 
 #[cfg(test)]
@@ -390,6 +454,9 @@ mod tests {
         assert_eq!(sniff_mime(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), Some("image/svg+xml"));
         assert_eq!(sniff_mime(b"<?xml version=\"1.0\"?><svg/>"), Some("image/svg+xml"));
         assert_eq!(sniff_mime(b"<!DOCTYPE html><html>"), None);
+        // An XML prolog is not enough to be an icon: a feed and an error page
+        // both open that way.
+        assert_eq!(sniff_mime(b"<?xml version=\"1.0\"?><rss version=\"2.0\">"), None);
         assert_eq!(sniff_mime(b""), None);
     }
 
@@ -405,6 +472,19 @@ mod tests {
         // Casing in a path survives; the tag's own casing does not matter.
         let page = r#"<LINK REL="Icon" HREF="/Static/Brand.svg">"#;
         assert_eq!(icon_href(page).as_deref(), Some("/Static/Brand.svg"));
+
+        // `rel` comes after `href` on plenty of real pages.
+        let page = r#"<link href="/brand.svg" rel="icon" type="image/svg+xml">"#;
+        assert_eq!(icon_href(page).as_deref(), Some("/brand.svg"));
+
+        // `rel` is a token list: `iconic` is not `icon`, and `data-rel` is not
+        // `rel`.
+        let page = r#"<link rel="iconic" href="/nope.png">"#;
+        assert_eq!(icon_href(page), None);
+        let page = r#"<link data-rel="icon" href="/nope.png">"#;
+        assert_eq!(icon_href(page), None);
+        let page = r#"<link rel="preload stylesheet" href="/a.css">"#;
+        assert_eq!(icon_href(page), None);
 
         assert_eq!(icon_href("<head></head>"), None);
         assert_eq!(icon_href(r#"<link rel="stylesheet" href="/a.css">"#), None);

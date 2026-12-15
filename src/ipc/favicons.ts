@@ -9,9 +9,14 @@ import { invoke } from "@tauri-apps/api/core";
 /**
  * The icon of the site `url` points at, as a `data:` URI.
  *
- * `null` when the site has no icon Klide can read. That is a state, not a
- * failure: the link keeps the neutral globe and nothing is reported to the
- * conversation.
+ * The two empty answers are not the same thing, and the caller caches them
+ * differently (mirrors `favicon_for` in `src-tauri/src/favicons.rs`):
+ *
+ * - `null` — the site has no icon Klide can read. Final: asking again would
+ *   only cost a request.
+ * - rejects — the site could not be asked just now (offline, timed out,
+ *   refused). Nothing is known about its icon, so it must not be remembered as
+ *   "none".
  */
 export function faviconFor(url: string): Promise<string | null> {
   return invoke<string | null>("favicon_for", { url });

@@ -31,9 +31,12 @@ const RETRY_AFTER_MS = 60_000;
 /**
  * The host a link names, or `null` when it names no website worth asking about.
  *
- * A mirror of `favicons::host_of` — the Rust side decides for real, but the
- * renderer needs the same answer to key its cache, and a link the backend would
- * refuse should not become a request at all.
+ * Covers the cases the renderer must decide before it asks — a scheme, a bare
+ * name, a machine-local address. It is not a strict copy of
+ * `favicons::host_of`: the backend also refuses labels that are too long or
+ * carry characters a DNS name cannot, and its answer is the one that counts.
+ * Repeating those rules here would be a second implementation to keep in step,
+ * so this one is deliberately the looser of the two.
  */
 export function siteHostOf(url: string): string | null {
   let parsed: URL;
@@ -102,8 +105,9 @@ export function ensureSiteIcon(host: string): void {
       cooling.delete(host);
     })
     .catch(() => {
-      // The network was the problem, not the site: leave the answer open so a
-      // later mount can try again, but not immediately.
+      // The backend could not ask the site — offline, a timeout, a refusal.
+      // That says nothing about whether the site has an icon, so the question
+      // stays open: a later mount may try again, though not immediately.
       cooling.set(host, Date.now() + RETRY_AFTER_MS);
     })
     .finally(() => {

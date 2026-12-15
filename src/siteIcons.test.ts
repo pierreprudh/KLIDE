@@ -78,6 +78,9 @@ describe("the icon a site wears", () => {
     expect(invoke).toHaveBeenCalledTimes(1);
     // Let the refusal land, so the cooldown is set before the next render.
     await new Promise((resolve) => setTimeout(resolve, 0));
+    // A refusal says nothing about whether the site has an icon: it must not
+    // be remembered as "none", or an offline launch pins a globe for good.
+    expect(siteHasNoIcon("example.com")).toBe(false);
     // Cooled off: a second render does not hammer a host that just refused.
     ensureSiteIcon("example.com");
     expect(invoke).toHaveBeenCalledTimes(1);
