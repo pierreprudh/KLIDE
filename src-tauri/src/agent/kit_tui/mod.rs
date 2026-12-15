@@ -112,6 +112,8 @@ struct App {
     view: Vec<Line>,
     view_width: usize,
     view_from: usize,
+    /// The header changed: render the whole view again at the next draw.
+    view_stale: bool,
     /// Rows scrolled up from the end; 0 follows new output.
     scroll: usize,
     /// Rows the conversation got in the last frame (a page).
@@ -261,6 +263,7 @@ async fn run(args: Args) -> i32 {
         view: vec![],
         view_width: 0,
         view_from: 0,
+        view_stale: false,
         scroll: 0,
         page: 20,
     };
@@ -343,7 +346,9 @@ impl App {
         let fresh = self.header();
         if self.header != fresh {
             self.header = fresh;
-            self.view.clear();
+            // Kept until `sync_view` renders it again: its length is how a
+            // reader's place carries over.
+            self.view_stale = true;
         }
     }
 
@@ -377,8 +382,9 @@ impl App {
     /// and a resized window (or a new header) renders it all again.
     fn sync_view(&mut self, w: usize) {
         let (old_len, old_scroll) = (self.view.len(), self.scroll);
-        let redo = w != self.view_width || self.view.is_empty();
+        let redo = w != self.view_width || self.view_stale || self.view.is_empty();
         if redo {
+            self.view_stale = false;
             self.view = self.header.iter().flat_map(|l| render::wrap(l, w, 0)).collect();
             (self.view_from, self.view_width) = (0, w);
         }
@@ -390,9 +396,9 @@ impl App {
         }
         self.view_from = self.transcript.len();
         if self.scroll > 0 {
-            self.scroll = if redo && old_len > 0 {
+            self.scroll = if redo {
                 // About the same place in the conversation at the new width.
-                old_scroll * self.view.len() / old_len
+                old_scroll * self.view.len() / old_len.max(1)
             } else {
                 // Reading back: stay on the same rows as new output arrives.
                 self.scroll + (self.view.len() - before)
