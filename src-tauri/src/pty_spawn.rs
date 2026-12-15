@@ -529,9 +529,8 @@ mod tests {
             )]
         );
         let json: serde_json::Value = serde_json::from_str(&files[0].1).unwrap();
-        // v2 nests servers under `mcp.servers`, v1 names them directly; the
-        // shape follows whichever CLI this machine has installed.
-        let server = json["mcp"].get("servers").unwrap_or(&json["mcp"]);
+        // Servers nest under `mcp.servers`.
+        let server = &json["mcp"]["servers"];
         assert_eq!(
             server["klide"]["command"],
             serde_json::json!(["/Applications/Klide.app/Contents/MacOS/klide", "mcp", "coordination"])

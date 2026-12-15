@@ -191,14 +191,15 @@ impl RunHost {
 
     /// Start a request already admitted as `kind`: grant it the command
     /// authority its kind draws on, and spawn its loop. (Manual and side
-    /// questions never reach this host; they would read as delegate grants.)
+    /// questions never reach this host; Kit in the terminal does, and gets
+    /// the workspace's approvals as the app's composer does.)
     fn start_admitted(self: &Arc<Self>, kind: RunKind, mut request: StartRunRequest, runs_dir: PathBuf, caller: impl AgentProviderCaller) -> Result<u64, String> {
         let id = request.run_id.clone().ok_or("Missing conversation id")?;
         validate_run_id(&id)?;
         std::fs::create_dir_all(&runs_dir).map_err(|e| e.to_string())?;
         request.command_allowlist = match kind.policy().authority {
-            Authority::WorkspaceApprovals => match request.workspace_root.as_deref() { Some(root) => command_allowlist::list(&runs_dir, root)?, None => Vec::new() },
-            Authority::DelegateGrants | Authority::Request => delegate_allowed_commands(
+            Authority::WorkspaceApprovals | Authority::Request => match request.workspace_root.as_deref() { Some(root) => command_allowlist::list(&runs_dir, root)?, None => Vec::new() },
+            Authority::DelegateGrants => delegate_allowed_commands(
                 &request.provider,
                 &runs_dir,
                 request.workspace_root.as_deref(),

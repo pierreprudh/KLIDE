@@ -30,6 +30,9 @@ pub(crate) enum RunKind {
     /// `klide run` (and the debug design pilot): a standalone Run whose
     /// request already says what it may do with nobody watching.
     Cli,
+    /// Kit in the terminal (`klide` at a TTY): a person is at the
+    /// keyboard and answers its cards, as at the app's composer.
+    Terminal,
     /// A side question beside a running conversation: read-only, bound to
     /// its parent.
     SideQuestion,
@@ -94,6 +97,7 @@ impl RunKind {
             RunKind::Schedule => (AwaitsReconnect, Refuse, WorkspaceApprovals),
             RunKind::CiWatch => (Absent, Detach, WorkspaceApprovals),
             RunKind::Cli => (Absent, Keep, DelegateGrants),
+            RunKind::Terminal => (Present, Keep, Request),
             RunKind::SideQuestion => (Present, Keep, Request),
         };
         Policy { attendance, lineage, authority }
@@ -136,7 +140,7 @@ pub(crate) fn scrub(kind: RunKind, request: &mut StartRunRequest) {
         request.native_permission_mode = None;
     }
     match kind {
-        RunKind::Manual | RunKind::Background | RunKind::Cli => {}
+        RunKind::Manual | RunKind::Background | RunKind::Cli | RunKind::Terminal => {}
         // Optional local helper models and CLI resume ids must not cross
         // Machines; the destination uses its own login and transcript.
         RunKind::Remote => {
@@ -357,6 +361,17 @@ mod tests {
         admit(RunKind::Cli, &mut full).unwrap();
         assert!(!off(&full, RUN_COMMAND_TOOL));
         assert!(full.command_allowlist.is_empty());
+    }
+
+    #[test]
+    fn kit_in_the_terminal_keeps_what_asks_the_person() {
+        let mut work = request("openrouter", "goal");
+        work.auto_approve_commands = Some(false);
+        work.require_diff_review = Some(true);
+        admit(RunKind::Terminal, &mut work).unwrap();
+        // A person answers its cards: commands ask, edits wait for review.
+        assert!(!off(&work, RUN_COMMAND_TOOL) && !off(&work, "write_file"));
+        assert_eq!((work.auto_approve_commands, work.require_diff_review), (Some(false), Some(true)));
     }
 
     #[test]

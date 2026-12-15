@@ -1,7 +1,7 @@
 //! A name for a conversation nobody has named.
 //!
 //! OpenCode names its sessions with a small model beside the first turn and
-//! Klide adopts the name (`delegate::opencode_v2`, `session.renamed`). Every
+//! Klide adopts the name (`delegate::opencode`, `session.renamed`). Every
 //! other Provider — Kit on an API or a local server, a Delegate that does not
 //! name its sessions — gets the same thing from here: one tool-less call on a
 //! light model, started beside the first turn so it costs the answer no time,

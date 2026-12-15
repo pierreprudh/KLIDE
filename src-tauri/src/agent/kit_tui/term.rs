@@ -128,6 +128,12 @@ impl Screen {
             if s.bold {
                 buf.queue(SetAttribute(Attribute::Bold))?;
             }
+            if s.italic {
+                buf.queue(SetAttribute(Attribute::Italic))?;
+            }
+            if s.underline {
+                buf.queue(SetAttribute(Attribute::Underlined))?;
+            }
             if s.caret {
                 buf.queue(SetAttribute(Attribute::Reverse))?;
             }
