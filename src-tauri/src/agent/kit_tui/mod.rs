@@ -18,7 +18,7 @@ use super::types::{AgentEvent, DiffProposal, PermissionRequest, StartRunRequest}
 use super::{daemon, routing, transcripts};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEventKind};
 use osc::Osc;
-use render::{Line, Mode, Tone};
+use render::{Line, Mode, Permission, Tone};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -58,7 +58,8 @@ enum Block {
 }
 
 const COMMANDS: &[(&str, &str)] = &[
-    ("/mode", "Plan or Work  Work lets Kit edit, with your review"),
+    ("/mode", "Plan or Work  ⇧⇥"),
+    ("/permissions", "reviewing edits, auto-accept edits or full auto  ctrl-p"),
     ("/model", "Pick a model  /model provider/model, or auto"),
     ("/resume", "Pick up an earlier conversation in this project"),
     ("/copy", "Copy Kit's last answer"),
@@ -75,6 +76,8 @@ struct App {
     scratch: PathBuf,
     run_id: String,
     mode: Mode,
+    /// What Work may do without asking (the app's foot-bar policy).
+    permission: Permission,
     route: Option<String>,
     screen: Screen,
     osc: Osc,
@@ -135,6 +138,9 @@ struct App {
     turn_tokens: u64,
     turn_chars: usize,
     thinking: bool,
+    /// The running turn's gates as it has them now: (edits reviewed,
+    /// commands auto-approved).
+    live_policy: Option<(bool, bool)>,
     /// Rows scrolled up from the end; 0 follows new output.
     scroll: usize,
     /// Rows the conversation got in the last frame (a page).
@@ -200,7 +206,12 @@ fn system_prompt(root: &Path, model: &str) -> String {
          apply. When something is genuinely theirs to decide, ask; otherwise decide and say what \
          you assumed.\n\n\
          Answer in Markdown that reads well in a terminal: short paragraphs, lists, `code`. \
-         Lead with the result, cite files as path:line, keep it short unless the task needs detail.{rules}",
+         Lead with the result, cite files as path:line, keep it short unless the task needs detail.\n\n\
+         The terminal shows text only: it can't display images, and Markdown image syntax shows as a \
+         path. When the person asks to see or open a file, image, folder or web page, run `{open} <path>` \
+         with run_command so it opens on their machine (they approve it first). Never say something is \
+         shown or opened unless you opened it.{rules}",
+        open = if cfg!(target_os = "macos") { "open" } else { "xdg-open" },
         root = root.display(),
         rules = match project_rules(root) {
             r if r.is_empty() => String::new(),
@@ -273,6 +284,7 @@ async fn run(args: Args) -> i32 {
         scratch,
         run_id: transcripts::run_id(),
         mode: Mode::Work,
+        permission: Permission::Review,
         route: None,
         screen,
         osc,
@@ -315,6 +327,7 @@ async fn run(args: Args) -> i32 {
         turn_tokens: 0,
         turn_chars: 0,
         thinking: false,
+        live_policy: None,
         scroll: 0,
         page: 20,
     };
@@ -387,7 +400,7 @@ impl App {
             place: place(&self.root),
             model: format!("{model}   /model to change"),
             mark: self.current_mark(),
-            mode: self.mode,
+            mode: render::mode_line(self.mode, self.permission),
         };
         render::header(&info, width())
     }
@@ -566,12 +579,16 @@ impl App {
             live.push(Line::new(vec![render::span(" ↑↓ choose   ⇥ or ⏎ attach   esc close", Tone::Dim)]));
         } else if menu.is_empty() {
             let left = match (self.running.is_some(), self.detail) {
-                (true, false) => "esc stop   ctrl-o details",
-                (true, true) => "esc stop   ctrl-o hide details",
-                (false, false) => "/ commands   ⇧⇥ mode   ctrl-o details",
-                (false, true) => "/ commands   ⇧⇥ mode   ctrl-o hide details",
+                (true, false) => "esc stop   ctrl-p permissions   ctrl-o details",
+                (true, true) => "esc stop   ctrl-p permissions   ctrl-o hide details",
+                (false, false) => "⇧⇥ mode   ctrl-p permissions   ctrl-o details",
+                (false, true) => "⇧⇥ mode   ctrl-p permissions   ctrl-o hide details",
             };
-            let right = format!("{}   ", self.mode.name());
+            // The permission only means something in Work.
+            let right = match self.mode {
+                Mode::Work => format!("{}  {}   ", self.mode.name(), self.permission.name()),
+                Mode::Plan => format!("{}   ", self.mode.name()),
+            };
             let mut after = self.model_label();
             if let Some((used, window)) = self.ctx {
                 after.push_str(&match window {
@@ -588,7 +605,7 @@ impl App {
             for (i, (cmd, desc)) in menu.iter().enumerate() {
                 let on = i == sel;
                 let mut line = Line::new(vec![
-                    render::span(format!(" {cmd:<10}"), if on { Tone::Accent } else { Tone::Strong }),
+                    render::span(format!(" {cmd:<14}"), if on { Tone::Accent } else { Tone::Strong }),
                     render::span(*desc, Tone::Dim),
                 ]);
                 if on {
@@ -973,11 +990,12 @@ impl App {
         }))
         .map_err(|e| e.to_string())?;
         r.max_turns = self.args.max_turns;
-        // A person reviews every edit and command here, and their "no" is
-        // final: a completion contract would retry what they refused.
+        // The app's Goal policy, as chosen with ⇧⇥. A person's "no" is final:
+        // a completion contract would retry what they refused.
         r.require_completion_verification = Some(false);
-        r.require_diff_review = Some(true);
-        r.auto_approve_commands = Some(false);
+        let (review, auto) = render::gates(self.mode, self.permission);
+        r.require_diff_review = Some(review);
+        r.auto_approve_commands = Some(auto);
         r.run_cost_cap_usd = self.args.max_cost_usd;
         r.num_predict = self.args.max_output_tokens;
         r.num_ctx = self.args.context_window;
@@ -1010,6 +1028,7 @@ impl App {
             }
         };
         self.running = Some(Instant::now());
+        self.live_policy = Some(render::gates(self.mode, self.permission));
         (self.frame, self.turn_tokens, self.turn_chars, self.thinking) = (0, 0, 0, false);
         let (host, runs, tx, id) = (self.host.clone(), self.runs.clone(), self.tx.clone(), self.run_id.clone());
         tokio::spawn(async move {
@@ -1020,7 +1039,7 @@ impl App {
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(25)).await;
             }
-            if let Err(e) = host.start_standalone(crate::agent::admission::RunKind::Cli, request, runs).await {
+            if let Err(e) = host.start_standalone(crate::agent::admission::RunKind::Terminal, request, runs).await {
                 let _ = tx.send(Msg::StartFailed(e));
             }
         });
@@ -1154,6 +1173,27 @@ impl App {
         }
     }
 
+    /// A new mode; a turn underway follows the Work policy at once, as the
+    /// app's foot bar does (a card already up is answered by the policy).
+    /// Plan and Work themselves take effect with the next message.
+    /// A turn's Mode itself is fixed at its start; stepping to Plan mid-turn
+    /// puts both gates back to asking, the safest the turn can be.
+    fn set_mode(&mut self, mode: Mode, permission: Permission) {
+        (self.mode, self.permission) = (mode, permission);
+        if self.running.is_none() {
+            return;
+        }
+        let Some((reviews, autos)) = self.live_policy else { return };
+        let (want_reviews, want_autos) = render::gates(mode, permission);
+        use crate::pty_wire::ChatControl;
+        if reviews != want_reviews && self.host.control(&self.run_id, ChatControl::EditPolicy { auto_apply: !want_reviews }).is_ok() {
+            self.live_policy = Some((want_reviews, autos));
+        }
+        if autos != want_autos && self.host.control(&self.run_id, ChatControl::CommandPolicy { auto_approve: want_autos }).is_ok() {
+            self.live_policy = self.live_policy.map(|(r, _)| (r, want_autos));
+        }
+    }
+
     fn stop(&mut self) {
         let _ = self.host.control(&self.run_id, crate::pty_wire::ChatControl::Stop);
     }
@@ -1162,12 +1202,26 @@ impl App {
         let (cmd, arg) = text.split_once(' ').map(|(c, a)| (c, a.trim())).unwrap_or((text, ""));
         match cmd {
             "/mode" => {
-                self.mode = match (arg, self.mode) {
+                let mode = match (arg, self.mode) {
                     ("plan", _) | ("", Mode::Work) => Mode::Plan,
-                    _ => Mode::Work,
+                    ("work", _) | ("", Mode::Plan) => Mode::Work,
+                    (other, _) => return self.commit_note(&format!("klide: /mode wants plan or work, not {other}"), Tone::Del),
                 };
-                let line = self.mode.line();
-                self.model_note(line);
+                self.set_mode(mode, self.permission);
+                let line = render::mode_line(self.mode, self.permission);
+                self.model_note(&line);
+            }
+            "/permissions" => {
+                let permission = match arg {
+                    "" => self.permission.next(),
+                    "review" => Permission::Review,
+                    "auto" | "auto-edits" => Permission::AutoEdits,
+                    "full" | "full-auto" => Permission::FullAuto,
+                    other => return self.commit_note(&format!("klide: /permissions wants review, auto or full, not {other}"), Tone::Del),
+                };
+                self.set_mode(self.mode, permission);
+                let line = format!("Permissions  {}: {}", permission.name(), permission.description());
+                self.model_note(&line);
             }
             "/model" => {
                 if arg.is_empty() {
@@ -1341,6 +1395,19 @@ impl App {
                 _ => {}
             }
         }
+        // ⇧⇥ (mode) and ctrl-p (permissions) work whatever is up, a card
+        // included: stepping to full auto answers a command card, as the
+        // app's foot bar does.
+        if !matches!(self.card, Some(Card::Pick { .. })) {
+            match k.code {
+                KeyCode::BackTab => {
+                    let mode = if self.mode == Mode::Work { Mode::Plan } else { Mode::Work };
+                    return self.set_mode(mode, self.permission);
+                }
+                KeyCode::Char('p') if ctrl => return self.set_mode(self.mode, self.permission.next()),
+                _ => {}
+            }
+        }
         // Cards with choices take the arrows, digits, ⏎ and esc.
         let choice_count = match &self.card {
             Some(Card::Permission { options, .. }) => options.len(),
@@ -1457,9 +1524,6 @@ impl App {
                 } else if self.running.is_some() {
                     self.stop();
                 }
-            }
-            KeyCode::BackTab => {
-                self.mode = if self.mode == Mode::Work { Mode::Plan } else { Mode::Work };
             }
             KeyCode::Tab if !menu.is_empty() => {
                 let cmd = menu[self.menu_sel.min(menu.len() - 1)].0;

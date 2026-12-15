@@ -37,6 +37,8 @@ pub struct Span {
     pub link: Option<String>,
     /// A provider mark (`logos::id`); `text` holds blanks of its width.
     pub image: Option<u32>,
+    pub italic: bool,
+    pub underline: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -47,7 +49,7 @@ pub struct Line {
 }
 
 pub fn span(text: impl Into<String>, tone: Tone) -> Span {
-    Span { text: text.into(), tone, bold: false, caret: false, fill: None, link: None, image: None }
+    Span { text: text.into(), tone, bold: false, caret: false, fill: None, link: None, image: None, italic: false, underline: false }
 }
 fn bold(text: impl Into<String>, tone: Tone) -> Span {
     Span { bold: true, ..span(text, tone) }
@@ -154,9 +156,12 @@ pub struct HeaderInfo {
     pub model: String,
     /// The Provider's mark, drawn before `model`.
     pub mark: Option<u32>,
-    pub mode: Mode,
+    /// `mode_line`.
+    pub mode: String,
 }
 
+/// The app's two Modes (`autonomyLadder.ts`): Plan reads and proposes,
+/// Work edits and runs commands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Plan,
@@ -170,11 +175,58 @@ impl Mode {
             Mode::Work => "Work",
         }
     }
-    pub fn line(self) -> &'static str {
+}
+
+/// What Work may do without asking: the app's Goal policies, by its names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Permission {
+    /// Every edit waits for you; commands ask.
+    Review,
+    /// Edits apply; commands ask.
+    AutoEdits,
+    /// Edits and commands, no prompts.
+    FullAuto,
+}
+
+impl Permission {
+    /// The app's cycle: each step escalates, then wraps to reviewing.
+    pub fn next(self) -> Permission {
         match self {
-            Mode::Plan => "Plan mode  reads and answers, no edits",
-            Mode::Work => "Work mode  edits shown before they apply",
+            Permission::Review => Permission::AutoEdits,
+            Permission::AutoEdits => Permission::FullAuto,
+            Permission::FullAuto => Permission::Review,
         }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Permission::Review => "reviewing edits",
+            Permission::AutoEdits => "auto-accept edits",
+            Permission::FullAuto => "full auto",
+        }
+    }
+    pub fn description(self) -> &'static str {
+        match self {
+            Permission::Review => "every edit waits for you",
+            Permission::AutoEdits => "edits apply, commands ask",
+            Permission::FullAuto => "edits and commands, no prompts",
+        }
+    }
+}
+
+/// The gates a Run gets: (edits reviewed, commands auto-approved). Plan
+/// edits nothing and asks before any command, whatever the permission.
+pub fn gates(mode: Mode, permission: Permission) -> (bool, bool) {
+    match mode {
+        Mode::Plan => (true, false),
+        Mode::Work => (permission == Permission::Review, permission == Permission::FullAuto),
+    }
+}
+
+/// How the header and notes say the mode and permission.
+pub fn mode_line(mode: Mode, permission: Permission) -> String {
+    match mode {
+        Mode::Plan => "Plan mode  read-only, proposes".into(),
+        Mode::Work => format!("Work mode  {}: {}", permission.name(), permission.description()),
     }
 }
 
@@ -187,7 +239,7 @@ pub fn header(info: &HeaderInfo, width: usize) -> Vec<Line> {
             Some(id) => vec![mark(id), span(" ", Tone::Dim), span(info.model.clone(), Tone::Dim)],
             None => vec![span(info.model.clone(), Tone::Dim)],
         }),
-        Line::new(vec![span(info.mode.line(), Tone::Dim)]),
+        Line::new(vec![span(info.mode.clone(), Tone::Dim)]),
     ];
     let logo: Vec<&str> = LOGO.lines().collect();
     let logo_w = logo.iter().map(|l| l.width()).max().unwrap_or(0);
@@ -209,7 +261,8 @@ pub fn header(info: &HeaderInfo, width: usize) -> Vec<Line> {
     }
     out.push(Line::blank());
     out.extend(wrap(&Line::new(vec![span("  Try ", Tone::Dim), span("explain this project", Tone::Fg), span("   ", Tone::Dim),
-        span("/", Tone::Fg), span(" commands   ", Tone::Dim), span("⇧⇥", Tone::Fg), span(" Plan or Work", Tone::Dim)]), width, 2));
+        span("/", Tone::Fg), span(" commands   ", Tone::Dim), span("⇧⇥", Tone::Fg), span(" Plan or Work   ", Tone::Dim),
+        span("ctrl-p", Tone::Fg), span(" permissions", Tone::Dim)]), width, 2));
     out.push(Line::blank());
     out
 }
@@ -374,7 +427,8 @@ pub fn answer_line(raw: &str, in_fence: &mut bool, width: usize) -> Vec<Line> {
     }
     if let Some(h) = trimmed.strip_prefix('#') {
         let h = h.trim_start_matches('#').trim();
-        return wrap(&Line::new(vec![bold(h, Tone::Strong)]), width, 0);
+        let spans = inline(h).into_iter().map(|s| Span { bold: true, tone: if s.tone == Tone::Fg { Tone::Strong } else { s.tone }, ..s }).collect();
+        return wrap(&Line::new(spans), width, 0);
     }
     let t = trimmed.trim_end();
     if t.len() >= 3 && ['-', '*', '_'].iter().any(|r| t.chars().all(|c| c == *r)) {
@@ -407,37 +461,97 @@ pub fn is_fence(raw: &str) -> bool {
     raw.trim_start().starts_with("```")
 }
 
+/// Inline Markdown: `code`, **bold**, *italic* / _italic_, [links](url)
+/// and ![images](path). Markers that don't close stay as typed.
 fn inline(text: &str) -> Vec<Span> {
     let mut out = vec![];
-    let mut rest = text;
-    while !rest.is_empty() {
-        let code = rest.find('`');
-        let strong = rest.find("**");
-        match (code, strong) {
-            (Some(c), s) if s.is_none_or(|s| c < s) => {
-                if let Some(end) = rest[c + 1..].find('`') {
-                    out.push(span(&rest[..c], Tone::Fg));
-                    out.push(span(&rest[c + 1..c + 1 + end], Tone::Accent));
-                    rest = &rest[c + 2 + end..];
-                    continue;
-                }
-                break;
-            }
-            (_, Some(s)) => {
-                if let Some(end) = rest[s + 2..].find("**") {
-                    out.push(span(&rest[..s], Tone::Fg));
-                    out.push(bold(&rest[s + 2..s + 2 + end], Tone::Strong));
-                    rest = &rest[s + 4 + end..];
-                    continue;
-                }
-                break;
-            }
-            _ => break,
+    let mut plain = String::new();
+    let mut i = 0;
+    let flush = |plain: &mut String, out: &mut Vec<Span>| {
+        if !plain.is_empty() {
+            out.push(span(std::mem::take(plain), Tone::Fg));
         }
+    };
+    while i < text.len() {
+        let rest = &text[i..];
+        let prev = text[..i].chars().next_back();
+        if let Some(body) = rest.strip_prefix('`') {
+            if let Some(end) = body.find('`') {
+                flush(&mut plain, &mut out);
+                out.push(span(&body[..end], Tone::Accent));
+                i += end + 2;
+                continue;
+            }
+        }
+        if let Some(body) = rest.strip_prefix("**").or_else(|| rest.strip_prefix("__")) {
+            let marker = &rest[..2];
+            // `__x__` around a bare name is code a model forgot to quote
+            // (__init__, src/__tests__): bold needs words, at word edges.
+            let words = |end: usize| {
+                marker == "**"
+                    || (body[..end].contains(' ')
+                        && !prev.is_some_and(|p| p.is_alphanumeric() || p == '_')
+                        && !body[end + 2..].starts_with(|n: char| n.is_alphanumeric() || n == '_'))
+            };
+            if let Some(end) = body.find(marker).filter(|e| *e > 0 && words(*e)) {
+                flush(&mut plain, &mut out);
+                out.extend(inline(&body[..end]).into_iter().map(|s| Span { bold: true, tone: if s.tone == Tone::Fg { Tone::Strong } else { s.tone }, ..s }));
+                i += end + 4;
+                continue;
+            }
+        }
+        // *x* and _x_, not `a * b` nor snake_case.
+        let m = rest.chars().next().unwrap_or(' ');
+        let doubled = rest[1..].starts_with(m);
+        if (m == '*' || m == '_') && !doubled && !prev.is_some_and(|p| p.is_alphanumeric() || p == m) {
+            let body = &rest[1..];
+            let close = body.char_indices().find(|(j, c)| {
+                *c == m && *j > 0 && !body[..*j].ends_with(' ') && !body[j + 1..].starts_with(|n: char| n.is_alphanumeric() || n == m)
+            });
+            if let Some((end, _)) = close.filter(|_| !body.starts_with(' ')) {
+                flush(&mut plain, &mut out);
+                out.extend(inline(&body[..end]).into_iter().map(|s| Span { italic: true, ..s }));
+                i += end + 2;
+                continue;
+            }
+        }
+        // [label](target) and ![alt](target).
+        let image = rest.starts_with("![");
+        if image || rest.starts_with('[') {
+            let open = if image { 2 } else { 1 };
+            // The label ends at its first `]`; the target's parentheses balance.
+            let close = rest[open..].find(']').map(|c| c + open).filter(|c| rest[*c..].starts_with("]("));
+            if let Some(close) = close {
+                let mut depth = 0usize;
+                let end = rest[close + 2..].char_indices().find_map(|(j, ch)| match ch {
+                    '(' => { depth += 1; None }
+                    ')' if depth == 0 => Some(j + close + 2),
+                    ')' => { depth -= 1; None }
+                    _ => None,
+                });
+                if let Some(end) = end {
+                    let (label, target) = (&rest[open..close], rest[close + 2..end].trim());
+                    flush(&mut plain, &mut out);
+                    let web = target.starts_with("http://") || target.starts_with("https://");
+                    let shown = if label.is_empty() { target.replace("%20", " ") } else { label.to_string() };
+                    if image {
+                        out.push(span("image ", Tone::Dim));
+                    }
+                    out.push(Span { underline: true, link: web.then(|| target.to_string()), ..span(shown.clone(), Tone::Accent) });
+                    // A local target can't be clicked: say where it points.
+                    if !web && target.replace("%20", " ") != shown {
+                        out.push(span(format!("  {}", target.replace("%20", " ")), Tone::Dim));
+                    }
+                    i = i + end + 1;
+                    continue;
+                }
+            }
+        }
+        let ch = rest.chars().next().unwrap();
+        plain.push(ch);
+        i += ch.len_utf8();
     }
-    if !rest.is_empty() {
-        out.push(span(rest, Tone::Fg));
-    }
+    flush(&mut plain, &mut out);
     out.retain(|s| !s.text.is_empty());
     out
 }
@@ -808,6 +922,26 @@ mod tests {
     }
 
     #[test]
+    fn inline_markdown_reads_as_styled_text() {
+        let h = answer_line("### **2. `v2 banner light.jpg`**", &mut false, 80);
+        assert_eq!(h[0].text(), "2. v2 banner light.jpg");
+        assert!(h[0].spans.iter().all(|s| s.bold));
+        let l = answer_line("*A night scene* with snake_case and 2 * 3 * 4", &mut false, 80);
+        assert_eq!(l[0].text(), "A night scene with snake_case and 2 * 3 * 4");
+        assert!(l[0].spans[0].italic);
+        let img = answer_line("![Dark Banner](Private/v2%20banner.png) and [docs](https://x.dev)", &mut false, 80);
+        assert_eq!(img[0].text(), "image Dark Banner  Private/v2 banner.png and docs");
+        assert_eq!(img[0].spans.iter().find(|s| s.text == "docs").and_then(|s| s.link.clone()).as_deref(), Some("https://x.dev"));
+        assert_eq!(answer_line("a [b c", &mut false, 80)[0].text(), "a [b c");
+        assert_eq!(answer_line("call __init__ in src/__tests__/a.rs, __really bold__", &mut false, 80)[0].text(), "call __init__ in src/__tests__/a.rs, really bold");
+        assert_eq!(answer_line("[x] done, see [docs](https://a.dev)", &mut false, 80)[0].text(), "[x] done, see docs");
+        let paren = answer_line("[Rust](https://en.wikipedia.org/wiki/Rust_(lang)) ok", &mut false, 80);
+        assert_eq!(paren[0].text(), "Rust ok");
+        assert_eq!(paren[0].spans[0].link.as_deref(), Some("https://en.wikipedia.org/wiki/Rust_(lang)"));
+        assert_eq!(answer_line("see [main.rs](src/main.rs#L40)", &mut false, 80)[0].text(), "see main.rs  src/main.rs#L40");
+    }
+
+    #[test]
     fn tool_output_folds_unless_asked() {
         assert!(tool_output("all good", true, false, 80, 5).is_empty());
         assert_eq!(tool_output("boom\nmore", false, false, 80, 5)[0].text(), "  boom");
@@ -820,6 +954,16 @@ mod tests {
     }
 
     #[test]
+    fn modes_follow_the_apps_ladder() {
+        let order: Vec<Permission> = std::iter::successors(Some(Permission::Review), |p| Some(p.next())).take(4).collect();
+        assert_eq!(order, [Permission::Review, Permission::AutoEdits, Permission::FullAuto, Permission::Review]);
+        let work: Vec<(bool, bool)> = order[..3].iter().map(|p| gates(Mode::Work, *p)).collect();
+        assert_eq!(work, [(true, false), (false, false), (false, true)]);
+        // Plan asks before everything, even under full auto.
+        assert_eq!(gates(Mode::Plan, Permission::FullAuto), (true, false));
+    }
+
+    #[test]
     fn diffs_count_and_cap() {
         let d = "--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n+more\n";
         let lines = diff_block("src/x.rs", d, false, 80, 2);
@@ -829,7 +973,7 @@ mod tests {
 
     #[test]
     fn header_fits_narrow_and_wide() {
-        let info = HeaderInfo { version: "0.8.1".into(), place: "~/x  main".into(), model: "auto".into(), mark: Some(1), mode: Mode::Work };
+        let info = HeaderInfo { version: "0.8.1".into(), place: "~/x  main".into(), model: "auto".into(), mark: Some(1), mode: mode_line(Mode::Work, Permission::Review) };
         assert!(header(&info, 120).iter().any(|l| l.text().contains("Kit  klide 0.8.1")));
         assert!(header(&info, 50).iter().all(|l| l.width() <= 50));
         // A narrow window wraps the side lines under themselves, not at column 0.
