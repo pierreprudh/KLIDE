@@ -1474,16 +1474,17 @@ mod tests {
         assert!(emitted.load(Ordering::Relaxed), "a provider rejection must prevent a cold retry");
     }
 
-    /// A line every 200 ms for a second, then a final answer. Under limits of
-    /// 400 ms quiet / 5 s in all it outlives the quiet window several times
-    /// over, so it only finishes if each line resets it.
+    /// A line every 400 ms for 2.4 s, then a final answer. Under limits of
+    /// 1.2 s quiet / 20 s in all it outlives the quiet window twice over, so it
+    /// only finishes if each line resets it. Each gap leaves 800 ms of slack:
+    /// a busy CI runner overran the old 200 ms.
     #[cfg(unix)]
     #[tokio::test]
     async fn a_streaming_turn_that_keeps_reporting_outlives_the_quiet_limit() {
         let mut command = TokioCommand::new("/bin/sh");
-        command.args(["-c", "cat >/dev/null; for i in 1 2 3 4 5; do printf '%s\\n' '{\"type\":\"item.started\",\"item\":{}}'; sleep 0.2; done; printf '%s\\n' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}'"]);
+        command.args(["-c", "cat >/dev/null; for i in 1 2 3 4 5 6; do printf '%s\\n' '{\"type\":\"item.started\",\"item\":{}}'; sleep 0.4; done; printf '%s\\n' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}'"]);
         let channel = Channel::new(|_| Ok(()));
-        let limits = TurnLimits { quiet: Duration::from_millis(400), ceiling: Duration::from_secs(5) };
+        let limits = TurnLimits { quiet: Duration::from_millis(1200), ceiling: Duration::from_secs(20) };
         let result = run_cli_streaming(&super::super::Codex, command, "test".into(), "Codex", "/tmp", None, &AtomicBool::new(false), &channel, limits).await;
         assert_eq!(result, Ok("done".to_string()));
     }
