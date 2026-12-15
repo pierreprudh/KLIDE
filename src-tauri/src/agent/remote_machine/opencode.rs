@@ -33,7 +33,10 @@ fn cli(args: &[&str]) -> Result<Vec<u8>, String> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => break,
-            Ok(Some(_)) => return Err(REQUIRED.into()),
+            // Some releases report an existing ID by exit status, others
+            // exit zero. Either way import must verify the stored messages.
+            Ok(Some(_)) if args.starts_with(&["session", "import"]) => break,
+            Ok(Some(_)) => return Err("OpenCode could not export the session".into()),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
             _ => {
                 let _ = child.kill();
@@ -52,7 +55,7 @@ fn check(id: &str) -> Result<(), String> {
     if !id.starts_with("ses_") || !crate::delegate::run_sessions::plain_id(id) {
         return Err(INVALID.into());
     }
-    let version = cli(&["--version"])?;
+    let version = cli(&["--version"]).map_err(|_| REQUIRED)?;
     let version = String::from_utf8_lossy(&version);
     let number = version.split_whitespace().last().unwrap_or_default();
     if !number.trim_start_matches('v').starts_with("2.") {

@@ -1631,15 +1631,18 @@ fn bring_back_from_machine(
             append_event(&staging, &run_id, seq as u64, event)?;
         }
 
-        // 2. Published here first — history, the CLI's session, then the
-        // placement — so a failure from here on never strands the
-        // conversation: either it is still the machine's, or it is this Mac's.
+        // 2. Verify OpenCode before publishing the local transcript. Its
+        // import is idempotent if the following rename fails and we retry.
+        let opencode_id = match &session {
+            Some((provider, id, text)) if provider == "opencode" =>
+                Some(opencode::import(text, id, Path::new(&workspace_root), &staging)?),
+            _ => None,
+        };
         if staged.exists() {
             std::fs::rename(&staged, transcript_path(&runs, &run_id)).map_err(|e| e.to_string())?;
         }
         if let Some((provider, session, text)) = session {
-            if provider == "opencode" {
-                let imported = opencode::import(&text, &session, Path::new(&workspace_root), &staging)?;
+            if let Some(imported) = opencode_id {
                 crate::delegate::adopt_session(&run_id, &provider, &imported);
             } else if folder_session(&provider) {
                 if let Some(sessions) = cli_sessions_dir(&provider) {

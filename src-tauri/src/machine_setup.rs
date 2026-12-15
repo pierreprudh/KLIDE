@@ -91,7 +91,8 @@ pub(crate) fn vibe_login_script(status: bool) -> String {
 
 /// Codex's own release binary for this machine — no Node, no sudo — into
 /// `~/.local/bin`, where the host finds it (`Codex::install_paths`).
-const INSTALL_CODEX: &str = r#"case "$(uname -s)-$(uname -m)" in
+const INSTALL_CODEX: &str = r#"set -eu
+case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) t=x86_64-unknown-linux-musl ;;
   Linux-aarch64) t=aarch64-unknown-linux-musl ;;
   Darwin-arm64) t=aarch64-apple-darwin ;;
@@ -336,9 +337,10 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         let cli = bin.join("codex");
         std::fs::write(&cli, "previous").unwrap();
+        let companion = bin.join("codex-code-mode-host");
+        std::fs::write(&companion, "previous host").unwrap();
         let run = |fail: bool| {
-            let fixture = r#"set -eu
-uname() { case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac; }
+            let fixture = r#"uname() { case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac; }
 curl() {
   case "$5" in
     */latest/download/codex-x86_64-unknown-linux-musl.tar.gz) name=codex ;;
@@ -359,9 +361,10 @@ curl() {
         };
         assert_eq!(run(true).status.code(), Some(22));
         assert_eq!(std::fs::read_to_string(&cli).unwrap(), "previous");
+        assert_eq!(std::fs::read_to_string(&companion).unwrap(), "previous host");
         let ok = run(false);
         assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
-        assert!(bin.join("codex-code-mode-host").is_file());
+        assert_ne!(std::fs::read_to_string(companion).unwrap(), "previous host");
         assert_ne!(std::fs::read_to_string(cli).unwrap(), "previous");
         std::fs::remove_dir_all(home).unwrap();
     }

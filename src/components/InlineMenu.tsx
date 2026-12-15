@@ -180,6 +180,7 @@ export function InlineMenu({
         icon: o.icon,
         active: o.value === selected,
         dimmed: o.dimmed,
+        disabled: o.disabled,
         leadout: !!o.resolve && o.resolve.showArrow !== false,
         title: o.resolve?.title,
         onPick: () => {
