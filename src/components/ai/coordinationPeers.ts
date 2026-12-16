@@ -236,11 +236,13 @@ export async function registerMissingRemotePeer(
  *  again on every `coordination:changed` for this Workspace — the receiving
  *  Run may be idle, so its own messages say nothing until its next turn, and
  *  the panel should not wait for that to show what arrived. */
-export function useCoordinationInbox(workspaceRoot: string | null, selfId: string, remoteMachine?: string | null): CoordinationEnvelopeSnapshot[] {
+export function useCoordinationInbox(workspaceRoot: string | null, selfId: string, remoteMachine?: string | null) {
+  const [senders, setSenders] = useState<string[]>([]);
   const [pending, setPending] = useState<CoordinationEnvelopeSnapshot[]>([]);
   useEffect(() => {
     if (!workspaceRoot) {
       setPending([]);
+      setSenders([]);
       return;
     }
     let cancelled = false;
@@ -250,6 +252,8 @@ export function useCoordinationInbox(workspaceRoot: string | null, selfId: strin
         .then((snapshot) => {
           if (cancelled) return;
           setPending(pendingInboxFor(snapshot, selfId));
+          setSenders(inboxSenders(snapshot.envelopes.filter(({ envelope, deliveryState }) =>
+            envelope.toRunId === selfId && envelope.kind === "question" && deliveryState === "acknowledged")));
           if (remoteMachine && !checked) {
             checked = true;
             void registerMissingRemotePeer(snapshot, remoteMachine, workspaceRoot, selfId)
@@ -268,7 +272,22 @@ export function useCoordinationInbox(workspaceRoot: string | null, selfId: strin
       scope.dispose();
     };
   }, [workspaceRoot, selfId, remoteMachine]);
-  return pending;
+  return { pending, senders };
+}
+
+/** A remote relay address is not another agent. The local journal retains
+ * the real conversation IDs through acceptance and acknowledgement. */
+export function inboxPresentation(msgs: Msg[], selfId: string, pending: CoordinationEnvelopeSnapshot[], senders: string[], remote: boolean) {
+  const peers = coordinationPeersOf(msgs).filter(id => !remote || !/^peer_[a-f0-9]{32}$/.test(id));
+  const participants = [...new Set([...peers, ...inboxSenders(pending), ...(remote ? senders : [])])]
+    .filter(id => id !== selfId);
+  // A delivery marker already owns the question above the response. Leave
+  // unrelated mail waiting below it, including later repeats of the same text.
+  const waiting = pending.filter(({ envelope, deliveryState }) =>
+    deliveryState !== "queued" && !(remote && envelope.kind === "question" && msgs.some(m =>
+      m.role === "system" && m.remoteQuestions && (m.ts ?? 0) >= envelope.createdAtMs
+      && Object.values(m.remoteQuestions).includes(envelope.body))));
+  return { participants, waiting };
 }
 
 /** Match the remote delegates that expose a native reply tool. */

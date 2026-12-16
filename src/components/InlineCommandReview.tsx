@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ProviderId } from "../agent/types";
-import { KlideMark, ProviderLogo } from "./ai/icons";
+import { ProviderLogo } from "./ai/icons";
 import { ConnectorMark } from "./linkMark";
 import { Kbd } from "./Kbd";
-import { AgentMark, PythonMark } from "./fileMarks";
-import { isDelegateProvider, providerName } from "../agent/providers";
+import { PythonMark } from "./fileMarks";
+import { codingAgentMark } from "./ai/agentMark";
 import { highlightCode } from "./markdown";
 import { parseScriptCommand, type ScriptCommand } from "./scriptCommand";
 
@@ -333,12 +333,7 @@ export function InlineCommandReview({
       : kind === "command" ? "Run"
         : "Allow";
   const rejectLabel = kind === "message" ? "Decline" : kind === "worker" ? "Cancel" : "Deny";
-  // The sender is the coding agent, independent of the model it runs.
-  const sender = peerProvider && isDelegateProvider(peerProvider)
-    ? { node: <ProviderLogo id={peerProvider} size={16} />, label: providerName(peerProvider) }
-    : peerProvider
-      ? { node: <KlideMark size={16} />, label: "Kit" }
-      : { node: <AgentMark size={16} />, label: "Klide agent" };
+  const sender = codingAgentMark(peerProvider);
   const hasScopeActions = !!onApproveForRun || !!onApproveForProject || (kind === "command" && canApprovePattern);
   const approveProjectLabel =
     kind === "connector" ? "Approve this tool for this project"

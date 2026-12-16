@@ -157,6 +157,8 @@ export type FoldedRow =
   | { kind: "workerReport"; childRunId: string; ok: boolean; worker?: string; role?: string; commit?: string; provider?: ProviderId; model?: string; ts?: number }
   | {
       kind: "steering";
+      remoteQuestions?: Record<string, string>;
+      ts?: number;
       reason: string;
       /** Set when the marker is a Work run's finish-line verdict rather than
        *  a course correction. */
@@ -391,7 +393,13 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
     const step = applyEvent(event, live);
     return resumed && !step.changed.includes(resumed.idx) ? { ...step, changed: [resumed.idx, ...step.changed] } : step;
   };
+  // The host journal has its own envelope IDs. Keep only the remote questions
+  // from the immediately preceding delivery, never the rest of the context.
+  let delivery: string | undefined;
   const applyEvent = (event: AgentEvent, live?: FoldLiveTiming): FoldStep => {
+    const previousDelivery = delivery;
+    delivery = event.type === "context_injected" && event.content.startsWith("[Delivered] ")
+      ? event.content : undefined;
     // Legacy markers count raw events, not rendered message rows.
     const before = eventTokenTotals.length - 1;
     let tokens = 0;
@@ -904,6 +912,20 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
       const marker: FoldedRow = event.type === "completion_checked"
         ? { kind: "steering", reason: event.summary, check: { verified: event.verified } }
         : { kind: "steering", reason: event.reason };
+      if (previousDelivery && event.type === "steering_injected" && event.reason.startsWith("Agent message")) {
+        const fence = previousDelivery.match(/\n\n<<(klide-delivery-[a-f0-9]+) \[/)?.[1];
+        if (fence) {
+          for (const match of event.reason.matchAll(/question from @(peer_[a-f0-9]{32}) \((env_[a-f0-9]+)\)/g)) {
+            const header = '\n\n<<' + fence + ' [question ' + match[2] + ' from @' + match[1] + ']\n';
+            const start = previousDelivery.indexOf(header);
+            if (start < 0) continue;
+            const end = previousDelivery.indexOf('\n' + fence + '>>', start + header.length);
+            if (end < 0) continue;
+            (marker.remoteQuestions ??= {})[match[2]] = previousDelivery.slice(start + header.length, end);
+            marker.ts = event.ts;
+          }
+        }
+      }
       // Budget bookkeeping stays in the event log. It is not a new speaker
       // or a response boundary, and must not split one stretch of tool work.
       // The coverage-review lines are the same kind of machinery; runs from
@@ -1116,6 +1138,7 @@ export function foldedRowToMsgs(row: FoldedRow, view: FoldedMsgView = {}): Msg[]
       {
         role: "system",
         content: row.reason,
+        ...(row.remoteQuestions && { remoteQuestions: row.remoteQuestions, ts: row.ts }),
         steering: row.check ? { reason: row.reason, check: row.check } : { reason: row.reason },
       },
     ];

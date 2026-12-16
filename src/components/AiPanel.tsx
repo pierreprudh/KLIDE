@@ -173,7 +173,7 @@ import {
 } from "./ai/modelSelection";
 import { modificationAcceptanceMode } from "./ai/panelHost";
 import { ModelPicker } from "./ai/ModelPicker";
-import { inboxSenders, remoteQuestionBlock, remoteQuestionHint, coordinationPeersOf, parseDeliveryReason, peerName, useCoordinationInbox, usePeerIndex } from "./ai/coordinationPeers";
+import { inboxPresentation, remoteQuestionBlock, remoteQuestionHint, parseDeliveryReason, peerName, useCoordinationInbox, usePeerIndex } from "./ai/coordinationPeers";
 import { AgentActivity } from "./ai/AgentActivity";
 import { approveMachineQuestion, reviewEnvelope } from "../agent/coordination";
 import { allFavModels, favModelsFor } from "../favModels";
@@ -2966,12 +2966,12 @@ This user request requires workspace inspection. Before answering, you MUST call
   // Messages other agents have queued for this thread that its Run has not
   // taken in yet — read from the journal, refreshed on its change event, so
   // they show here the moment they are sent rather than at the next turn.
-  const pendingInbox = useCoordinationInbox(workspaceRoot, currentId,
+  const { pending: pendingInbox, senders: previousSenders } = useCoordinationInbox(workspaceRoot, currentId,
     visible && !streaming && !remoteConnectionError && !remoteQuestionBlock(provider, "question")
       ? nativeRemoteMachine : null);
-  const coordinationPeers = useMemo(() =>
-    [...new Set([...coordinationPeersOf(msgs), ...inboxSenders(pendingInbox)])]
-      .filter((id) => id !== currentId), [msgs, pendingInbox, currentId]);
+  const { participants: coordinationPeers, waiting: waitingInbox } = useMemo(() =>
+    inboxPresentation(msgs, currentId, pendingInbox, previousSenders, !!nativeRemoteMachine),
+    [msgs, currentId, pendingInbox, previousSenders, nativeRemoteMachine]);
   const peerIndex = usePeerIndex();
 
   // Write a structured memory note to .klide/memory/. Delegates to
@@ -5041,6 +5041,7 @@ This user request requires workspace inspection. Before answering, you MUST call
           }
           return (
             <div key={i} data-observer-row={i} className="ai-msg-in" style={{ display: "flex", flexWrap: "wrap", gap: 10, margin: isResponseStart ? "14px 0 8px" : "3px 0", opacity: dimmed ? 0.4 : undefined, transition: "opacity var(--motion-med) var(--ease-out)" }}>
+              {hoistedInbox && <div style={{ flexBasis: "100%", minWidth: 0 }}>{renderMessageBody(hoistedInbox, false, { workspaceRoot })}</div>}
               {isResponseStart ? (
                 // A brand mark is worn bare — no disc, no ring, no tile, the
                 // rule every other pairing in the app follows. Klide's own mark
@@ -5055,7 +5056,6 @@ This user request requires workspace inspection. Before answering, you MUST call
                 <div aria-hidden="true" style={{ flexShrink: 0, width: 22 }} />
               )}
               <div style={{ flex: 1, minWidth: 0, color: "var(--fg-strong)", fontSize: 13, lineHeight: 1.6 }}>
-                {hoistedInbox && <div style={{ margin: "0 0 4px" }}>{renderMessageBody(hoistedInbox, false, { workspaceRoot })}</div>}
                 {isAssistantPlaceholder && !msgs.some((msg, idx) => idx > i && msg.role === "tool" && /^Running /.test(msg.content))
                   ? (m.delegateHeadless
                     ? <WorkingSince since={previous?.role === "user" ? previous.ts : undefined} />
@@ -5155,15 +5155,15 @@ This user request requires workspace inspection. Before answering, you MUST call
           let turnStartedAt: number | undefined;
           for (let i = lastExchangeIndex; i >= 0; i--) {
             const m = msgs[i];
-            if (m.role === "user" || (m.role === "system" && (m.workerReport || m.observer))) { turnStartedAt = m.ts; break; }
+            if (m.role === "user" || (m.role === "system" && (m.workerReport || m.observer || m.remoteQuestions))) { turnStartedAt = m.ts; break; }
           }
           // Straight under the row that woke it, the heartbeat says why.
           const label = last?.role === "system" && last.workerReport ? "Reading the report" : last?.role === "system" && last.observer ? "Reading the output" : "Working";
           return <WorkingRow label={label} since={turnStartedAt} />;
         })()}
-        {pendingInbox.some((e) => e.deliveryState !== "queued") && (
+        {waitingInbox.length > 0 && (
           <div className="ai-msg-in" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 4, margin: "8px 0" }}>
-            <PendingInboxRow pending={pendingInbox.filter((e) => e.deliveryState !== "queued")} />
+            <PendingInboxRow pending={waitingInbox} />
           </div>
         )}
         {serverStarting && (

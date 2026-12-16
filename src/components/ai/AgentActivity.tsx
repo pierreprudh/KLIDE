@@ -1,7 +1,8 @@
+import { conversationMark } from "../../modelIdentity";
 import { useEffect, useMemo, useState, type ReactNode, type ComponentProps } from "react";
 import { onCoordinationChanged, readCoordinationSnapshot, type CoordinationRunSnapshot } from "../../agent/coordination";
 import { createListenerScope } from "../../tauriEvents";
-import { conversationMark } from "../../modelIdentity";
+import { codingAgentMark } from "./agentMark";
 import type { PeerLink } from "./PeerLink";
 import { peerName, workerChildrenOf } from "./coordinationPeers";
 import { shellAgentsOf } from "./shellAgentEvidence";
@@ -123,7 +124,7 @@ export function AgentActivity({ msgs, onOpenRun, ...props }: ComponentProps<type
   const participantGroups = new Map<string, string[]>();
   for (const id of peers) {
     const identity = index.get(id);
-    const label = conversationMark(identity?.model, identity?.provider, 16)?.label ?? "Klide agent";
+    const label = codingAgentMark(identity?.provider).label;
     participantGroups.set(label, [...(participantGroups.get(label) ?? []), id]);
   }
   if (!peers.length && !shellAgents.length && !eyes.length) return null;
@@ -136,7 +137,7 @@ export function AgentActivity({ msgs, onOpenRun, ...props }: ComponentProps<type
         const open = child && onOpenRun ? () => onOpenRun(peer) : props.onOpen ? () => props.onOpen?.(peer) : undefined;
         return {
           name: peerName(peer, index),
-          mark: conversationMark(index.get(peer)?.model, index.get(peer)?.provider, 16)?.node ?? <AgentMark size={16} />,
+          mark: codingAgentMark(index.get(peer)?.provider).node,
           status: [child ? undefined : "Message peer", index.get(peer)?.model].filter(Boolean).join(" "),
           outcome: state === "done" ? "done" : state === "failed" || state === "cancelled" ? "failed" : undefined,
           stats: () => {

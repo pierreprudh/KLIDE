@@ -4,6 +4,7 @@ import type { CoordinationEnvelopeSnapshot, CoordinationSnapshot } from "../../a
 import {
   coordinationPeersOf,
   inboxSenders,
+  inboxPresentation,
   latestCoordinationPeer,
   parseDeliveryReason,
   parseHeadsUp,
@@ -140,6 +141,15 @@ describe("pendingInboxFor", () => {
 
   it("keeps what this Run has not taken in yet, oldest first, and nothing addressed elsewhere", () => {
     expect(pendingInboxFor(snapshot, "run_b").map((e) => e.envelope.id)).toEqual(["env_1", "env_3"]);
+  });
+
+  it("shows one sender and keeps a later repeat waiting after remote delivery", () => {
+    const reason = "Agent message delivered: question from @peer_" + "a".repeat(32) + " (env_abc)";
+    const msgs: Msg[] = [{ role: "system", content: reason, steering: { reason }, ts: 15, remoteQuestions: { env_abc: "ping" } }];
+    const first = entry("env_1", "kit", "codex", "accepted", 10);
+    const later = entry("env_2", "kit", "codex", "accepted", 20);
+    expect(inboxPresentation(msgs, "codex", [first, later], [], true)).toEqual({ participants: ["kit"], waiting: [later] });
+    expect(inboxPresentation(msgs, "codex", [], ["kit"], true)).toEqual({ participants: ["kit"], waiting: [] });
   });
 
   it("names the senders once each, in first-seen order", () => {

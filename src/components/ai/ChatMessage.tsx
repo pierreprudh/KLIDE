@@ -1330,14 +1330,16 @@ function foldIdentical<T>(items: T[], keyOf: (item: T) => string | null): { item
 // response it opened, so it shares that response's model mark.
 export function AgentInboxRow({
   delivered,
+  remoteQuestions,
   workspaceRoot,
 }: {
   delivered: DeliveredEnvelopeRef[];
+  remoteQuestions?: Record<string, string>;
   workspaceRoot?: string | null;
 }) {
   const titles = usePeerIndex();
   const bodies = useEnvelopeBodies(workspaceRoot, delivered.map((ref) => ref.envelopeId));
-  const bodyOf = (ref: DeliveredEnvelopeRef) => bodies.get(ref.envelopeId)?.body.replace(/\s+/g, " ").trim() ?? "";
+  const bodyOf = (ref: DeliveredEnvelopeRef) => (remoteQuestions?.[ref.envelopeId] ?? bodies.get(ref.envelopeId)?.body ?? "").replace(/\s+/g, " ").trim();
   return (
     <>
       {foldIdentical(delivered, (ref) => `${ref.kind}\n${ref.from}\n${bodyOf(ref)}`).map(({ item: ref, count }) => (
@@ -1345,7 +1347,7 @@ export function AgentInboxRow({
           key={ref.envelopeId}
           verb={inboundVerb(ref.kind)}
           peerId={ref.from}
-          peer={peerName(ref.from, titles)}
+          peer={remoteQuestions?.[ref.envelopeId] != null ? "Kit" : peerName(ref.from, titles)}
           body={bodyOf(ref)}
           count={count}
         />
@@ -1645,7 +1647,7 @@ function MessageBodyImpl({ m, active = false, workspaceRoot, results, onOpenRun,
   }
   if (m.role === "system" && m.steering) {
     const delivered = parseDeliveryReason(m.steering.reason);
-    if (delivered) return <AgentInboxRow delivered={delivered} workspaceRoot={workspaceRoot} />;
+    if (delivered) return <AgentInboxRow delivered={delivered} remoteQuestions={m.remoteQuestions} workspaceRoot={workspaceRoot} />;
     const headsUp = parseHeadsUp(m.steering.reason);
     if (headsUp) return <HeadsUpRow runId={headsUp.runId} text={headsUp.text} />;
     return <SteeringRow reason={m.steering.reason} check={m.steering.check} />;

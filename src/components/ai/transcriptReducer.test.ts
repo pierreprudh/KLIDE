@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRunTranscript, type RunTranscript } from "./transcriptReducer";
+import { foldAgentEvents, foldedToMsgs } from "../../agent/foldEvents";
 import type { Msg } from "./types";
 import type { AgentContentBlock, AgentEvent, AgentUsage } from "../../agent/types";
 
@@ -219,4 +220,21 @@ describe("createRunTranscript", () => {
     expect(p.transcript.assistantIndex()).toBe(3); // past bubble one + its tool card
     expect(p.state.msgs[3]).toMatchObject({ role: "assistant", content: "two" });
   });
+});
+
+it("keeps a VPS question above the reply on stream and replay without exposing other context", () => {
+  const peer = "peer_" + "a".repeat(32);
+  const fence = "klide-delivery-1234";
+  const content = '[Delivered] context\n\n<<' + fence + ' [question env_abc from @' + peer + ']\nping\n' + fence + '>>\n\n<<' + fence + ' [workspace feed]\nprivate\n' + fence + '>>';
+  const delivery: AgentEvent = { type: "context_injected", runId: "r", role: "user", content, ts: at() };
+  const events = [delivery, steered("Agent message delivered: question from @" + peer + " (env_abc)"), delta("pong")];
+  const { state, feed } = panel([{ role: "assistant", content: "" }]);
+  for (const event of events) feed(event);
+  for (const msgs of [state.msgs, foldedToMsgs(foldAgentEvents(events))]) {
+    expect(msgs[0]).toMatchObject({ role: "system", remoteQuestions: { env_abc: "ping" } });
+    expect(msgs[1]).toMatchObject({ role: "assistant", content: "pong" });
+    expect(JSON.stringify(msgs)).not.toContain("private");
+  }
+  expect(foldedToMsgs(foldAgentEvents([delivery, steered("Agent message delivered: question from @" + peer + " (env_def)")]))[0])
+    .not.toHaveProperty("remoteQuestions");
 });
