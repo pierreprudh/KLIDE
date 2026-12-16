@@ -10,6 +10,7 @@ import {
   peerName,
   pendingInboxFor,
   remoteQuestionBlock,
+  remoteQuestionHint,
   shortRunId,
   workerChildrenOf,
 } from "./coordinationPeers";
@@ -158,6 +159,13 @@ describe("latestCoordinationPeer", () => {
 });
 
 describe("remote question approval", () => {
+  it("warns about Codex reply restrictions without changing permissions", () => {
+    expect(remoteQuestionHint("codex", "goal")).toContain("Approve for me");
+    expect(remoteQuestionHint("codex", "chat", "auto-review")).toContain("Work mode");
+    expect(remoteQuestionHint("codex", "goal", "auto-review")).toContain("Send this question");
+    expect(remoteQuestionHint("claude-code", "goal")).toContain("Send this question");
+  });
+
   it("only offers approval for questions to delegates with a reply tool", () => {
     for (const provider of ["codex", "claude-code", "opencode"]) {
       expect(remoteQuestionBlock(provider, "question")).toBeNull();

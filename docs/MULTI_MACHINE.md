@@ -102,6 +102,13 @@ A matching folder name alone does not establish a project.
    envelope ID as `replyTo`. A regular chat response stays in that chat.
    Kit can receive the answer through `agent_wait` or at its next turn.
 
+For Codex, the tested setup is **Work** with **Approve for me**. This uses
+Codex’s automatic reviewer inside the workspace sandbox. In Chat, Codex may
+answer only in the conversation. A headless turn that requires interactive
+tool approval can also fail to send. Accepting a question never changes the
+agent’s permissions. If the reply was blocked, ask the delegate to retry
+`agent_send` for the same envelope once its tools are available.
+
 Klide sends only the approved question and an opaque address. The receiving
 host checks the checkout and conversation before each operation and assigns
 a peer identity. The reply returns as agent output. It grants no permissions.

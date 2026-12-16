@@ -258,3 +258,10 @@ export function remoteQuestionBlock(provider: string, kind: string): string | nu
     ? null
     : "Switch to Codex, Claude Code or OpenCode to answer a remote question";
 }
+
+export function remoteQuestionHint(provider: string, mode: string, permission?: string): string {
+  if (provider === "codex" && (mode !== "goal" || permission !== "auto-review")) {
+    return "Codex may be unable to reply. Work mode with “Approve for me” supports automatic review.";
+  }
+  return "Send this question to the remote conversation";
+}

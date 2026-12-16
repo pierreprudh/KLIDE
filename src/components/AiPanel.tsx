@@ -173,7 +173,7 @@ import {
 } from "./ai/modelSelection";
 import { modificationAcceptanceMode } from "./ai/panelHost";
 import { ModelPicker } from "./ai/ModelPicker";
-import { inboxSenders, remoteQuestionBlock, coordinationPeersOf, parseDeliveryReason, peerName, useCoordinationInbox, usePeerIndex } from "./ai/coordinationPeers";
+import { inboxSenders, remoteQuestionBlock, remoteQuestionHint, coordinationPeersOf, parseDeliveryReason, peerName, useCoordinationInbox, usePeerIndex } from "./ai/coordinationPeers";
 import { AgentActivity } from "./ai/AgentActivity";
 import { approveMachineQuestion, reviewEnvelope } from "../agent/coordination";
 import { allFavModels, favModelsFor } from "../favModels";
@@ -5440,7 +5440,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                 peerProvider={e.from.type === "run" ? peerIndex.get(e.from.runId)?.provider : undefined}
                 command={e.body}
                 detail={nativeRemoteMachine
-                  ? blocked ?? "Send this question to the remote conversation"
+                  ? blocked ?? remoteQuestionHint(provider, agentMode, launch.nativePermissionMode)
                   : delegateSession
                   ? `${e.kind} · read by this agent when it next calls agent_wait once approved`
                   : `${e.kind} · read by this conversation at its next turn once approved`}
