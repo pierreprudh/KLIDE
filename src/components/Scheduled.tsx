@@ -110,7 +110,6 @@ export function Scheduled(props: Props) {
   return <section className="scheduled-page shell-enter" aria-label="Scheduled">
     <header className="scheduled-header">
       {props.navigation ? <>
-        <h1 className="scheduled-mission-title">Mission Control</h1>
         <MissionViewTabs value="scheduled" {...props.navigation} />
         <span style={{ flex: 1 }} />
       </> : <h1>Scheduled</h1>}
