@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { renderMarkdown } from "./markdown";
+import { renderMarkdown, renderPlainLinks } from "./markdown";
 import { primeWorkspaceIndex, setIndexedProject } from "../workspaceIndex";
 
 const html = (text: string, streaming?: boolean) =>
@@ -168,6 +168,46 @@ describe("links in an answer", () => {
     const out = html("Click [here](javascript:alert(1)) now.");
     expect(out).not.toContain("<a ");
     expect(out).toContain("here");
+  });
+});
+
+describe("the links in your own message", () => {
+  const plain = (text: string) =>
+    renderToStaticMarkup(<Fragment>{renderPlainLinks(text)}</Fragment>);
+
+  it("makes a pasted address clickable, spelled as it was pasted", () => {
+    const out = plain(
+      "https://huggingface.co/blog/harness-adapters-at-scale\nhttps://huggingface-hub-harness-adapters-live.hf.space/#training",
+    );
+    expect(out.match(/<a /g) ?? []).toHaveLength(2);
+    expect(out).toContain('href="https://huggingface.co/blog/harness-adapters-at-scale"');
+    // The person's own words: the path stays, unlike an answer's naked URL,
+    // which reads as the name Klide gave it.
+    expect(out).toContain(">https://huggingface.co/blog/harness-adapters-at-scale</a>");
+  });
+
+  it("keeps the sentence's punctuation outside the link", () => {
+    const out = plain("Compare https://v2.tauri.app.");
+    expect(out).toContain('href="https://v2.tauri.app"');
+    expect(out).toContain("</a>.");
+  });
+
+  it("reads no Markdown into what they typed", () => {
+    const out = plain("2 * 3 * 4 and `backticks` and **stars** stay literal");
+    expect(out).not.toContain("<strong");
+    expect(out).not.toContain("<code");
+    expect(out).toContain("2 * 3 * 4 and `backticks` and **stars** stay literal");
+  });
+
+  it("leaves a scheme Klide will not open as plain text", () => {
+    const out = plain("javascript:alert(1) is not a link");
+    expect(out).not.toContain("<a ");
+  });
+
+  it("lets a pasted address break rather than push out of the bubble", () => {
+    const out = plain("https://huggingface-hub-harness-adapters-live.hf.space/#training");
+    expect(out).toContain("overflow-wrap:anywhere");
+    expect(out).not.toContain("white-space:nowrap");
   });
 });
 

@@ -79,6 +79,11 @@ fn supported_effort(level: &str) -> Option<&str> {
 }
 
 impl Delegate for ClaudeCode {
+    /// Claude Code's Read tool opens images but stays inside its working
+    /// directories unless granted another.
+    fn image_dir_flag(&self) -> Option<&'static str> {
+        Some("--add-dir")
+    }
     fn id(&self) -> &'static str {
         "claude-code"
     }
@@ -115,6 +120,55 @@ impl Delegate for ClaudeCode {
     /// or a keychain it could not reach).
     fn secret_files(&self, env: &dyn Env) -> Vec<std::path::PathBuf> {
         self.config_home(env).map(|d| vec![d.join(".credentials.json")]).unwrap_or_default()
+    }
+
+    /// A contained turn gets a config folder of its own, a fresh one under
+    /// `~/.klide/sandbox/claude` each turn, never the person's `~/.claude`: a
+    /// turn that could write there could plant a hook, an MCP server or a
+    /// plugin that the person's own, unsandboxed Claude Code later runs, and
+    /// a folder kept between turns would let one turn plant it for the next.
+    /// What it reads from the real folder (settings, `CLAUDE.md`, skills,
+    /// agents, commands) is linked in, read-only, and `.claude.json` is a
+    /// copy of the person's. Transcripts stay shared (`projects`), so Klide
+    /// still finds and resumes the run's sessions: what a run can put there
+    /// is text, as it already can in the checkout's own `CLAUDE.md`.
+    ///
+    /// The login can't be shared: a subscription login replaces its refresh
+    /// token each time it refreshes, so two copies log each other out. The
+    /// sandbox uses a long-lived token from `claude setup-token` instead
+    /// (`CLAUDE_CODE_OAUTH_TOKEN`), or an API key when the host has one.
+    ///
+    /// A command that chose its folder (a bridged source's own, under
+    /// Klide's data) gets that folder, the one it really writes.
+    fn contained_state(&self, env: &dyn Env, command: &dyn Env) -> Option<super::contain::ContainedState> {
+        use super::contain::{ContainedState, TokenLogin};
+        if let Some(dir) = command.var("CLAUDE_CONFIG_DIR") {
+            return Some(ContainedState { folders: vec![dir.into()], ..Default::default() });
+        }
+        let real = self.config_home(env)?;
+        let home = super::home_dir(env)?;
+        let own = super::contain::turn_folder(&home.join(".klide/sandbox/claude"));
+        let token = home.join(".klide/sandbox/claude-code.token");
+        let identity = self.user_state_file(env)?;
+        Some(ContainedState {
+            folders: vec![real.join("projects")],
+            turn_folder: Some(own.clone()),
+            env: vec![("CLAUDE_CONFIG_DIR", own.clone())],
+            copies: vec![(identity, own.join(".claude.json"))],
+            links: ["projects", "settings.json", "CLAUDE.md", "skills", "agents", "commands"]
+                .iter()
+                .map(|name| (own.join(name), real.join(name)))
+                .collect(),
+            login: Some(TokenLogin {
+                var: "CLAUDE_CODE_OAUTH_TOKEN",
+                or: &["ANTHROPIC_API_KEY"],
+                how: format!(
+                    "Claude Code runs sandboxed on this machine with a login of its own. Run `claude setup-token` there, save the token to {} (`chmod 600`), then retry.",
+                    token.display()
+                ),
+                file: token,
+            }),
+        })
     }
 
     fn supports_accounts(&self) -> bool {
@@ -255,7 +309,7 @@ impl Delegate for ClaudeCode {
     /// wait as long as the bridge holds the prompt open. Headless only: the
     /// TUI answers its own prompts and keeps its own timeout.
     fn chat_source_env(&self, cwd: &str, model: &str) -> Result<Vec<(String, String)>, String> {
-        crate::model_source_bridge::runtime_env(self.id(), model, cwd, false)
+        crate::model_source_bridge::runtime_env(self.id(), model, cwd)
     }
 
     fn headless_env(&self) -> Vec<(String, String)> {
@@ -337,10 +391,11 @@ impl Delegate for ClaudeCode {
                 Some("task_started" | "task_progress" | "task_notification") => subagent_status(&value).into_iter().collect(),
                 _ => Vec::new(),
             },
-            Some("assistant") => message_blocks(&value)
-                .iter()
-                .filter_map(assistant_block)
-                .collect(),
+            Some("assistant") => {
+                let mut items: Vec<StreamItem> = message_blocks(&value).iter().filter_map(assistant_block).collect();
+                items.extend(step_usage(&value));
+                items
+            }
             Some("user") => message_blocks(&value)
                 .iter()
                 .filter_map(tool_result_block)
@@ -371,10 +426,21 @@ impl Delegate for ClaudeCode {
                     .map(|text| vec![StreamItem::TextDelta(text.to_string())])
                     .unwrap_or_default()
             }
-            Some("result") => vec![StreamItem::Finished {
-                cost_usd: value.get("total_cost_usd").and_then(|v| v.as_f64()),
-                turns: value.get("num_turns").and_then(|v| v.as_i64()),
-            }],
+            Some("result") => {
+                let window = value
+                    .get("modelUsage")
+                    .and_then(|v| v.as_object())
+                    .and_then(|models| models.values().filter_map(|m| m.get("contextWindow").and_then(|w| w.as_u64())).max())
+                    .filter(|w| *w > 0);
+                window
+                    .map(StreamItem::ContextWindow)
+                    .into_iter()
+                    .chain([StreamItem::Finished {
+                        cost_usd: value.get("total_cost_usd").and_then(|v| v.as_f64()),
+                        turns: value.get("num_turns").and_then(|v| v.as_i64()),
+                    }])
+                    .collect()
+            }
             _ => Vec::new(),
         };
         match parent {
@@ -777,6 +843,27 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
     })
 }
 
+/// One API call's usage, from an `assistant` stream line. Everything the
+/// model read counts — fresh input, cache writes and cache reads — because
+/// that is what sits in the window; leaving out the cached prefix is what made
+/// a 75k conversation read as 9k. Lines of one message share its id, so the
+/// emitter keeps the last one.
+fn step_usage(value: &serde_json::Value) -> Vec<StreamItem> {
+    let Some(message) = value.get("message") else { return Vec::new() };
+    let Some(usage) = message.get("usage") else { return Vec::new() };
+    let n = |key: &str| usage.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
+    let (read, write) = (n("cache_read_input_tokens"), n("cache_creation_input_tokens"));
+    let prompt = n("input_tokens") + write + read;
+    if prompt == 0 {
+        return Vec::new();
+    }
+    let id = message.get("id").and_then(|v| v.as_str()).unwrap_or("claude-step").to_string();
+    vec![
+        StreamItem::CacheSplit { id: id.clone(), read, write },
+        StreamItem::Usage { id, prompt, completion: n("output_tokens"), cost: None, context_window: None },
+    ]
+}
+
 /// `<project>/<session>.jsonl` for a sub-agent log at
 /// `<project>/<session>/subagents/<agent>.jsonl`.
 fn parent_session_log(path: &std::path::Path) -> Option<std::path::PathBuf> {
@@ -1153,6 +1240,27 @@ mod tests {
                 }),
             ]
         );
+    }
+
+    #[test]
+    fn usage_counts_the_cached_prefix_and_the_result_names_the_window() {
+        let step = r#"{"type":"assistant","message":{"id":"msg_1","model":"claude-opus-5-5","usage":{"input_tokens":12,"cache_creation_input_tokens":800,"cache_read_input_tokens":74000,"output_tokens":40},"content":[{"type":"text","text":"Done."}]}}"#;
+        assert_eq!(
+            ClaudeCode.parse_stream_line(step),
+            vec![
+                StreamItem::Text("Done.".into()),
+                StreamItem::CacheSplit { id: "msg_1".into(), read: 74_000, write: 800 },
+                StreamItem::Usage { id: "msg_1".into(), prompt: 74_812, completion: 40, cost: None, context_window: None },
+            ]
+        );
+        let result = r#"{"type":"result","subtype":"success","total_cost_usd":0.1,"num_turns":1,"modelUsage":{"claude-opus-5-5":{"inputTokens":12,"contextWindow":1000000}}}"#;
+        assert_eq!(
+            ClaudeCode.parse_stream_line(result),
+            vec![StreamItem::ContextWindow(1_000_000), StreamItem::Finished { cost_usd: Some(0.1), turns: Some(1) }]
+        );
+        // A sub-agent's usage is its own window, not this conversation's.
+        let child = r#"{"type":"assistant","parent_tool_use_id":"toolu_A","message":{"id":"msg_c","usage":{"input_tokens":5000,"output_tokens":3},"content":[]}}"#;
+        assert!(ClaudeCode.parse_stream_line(child).is_empty());
     }
 
     #[test]

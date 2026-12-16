@@ -172,6 +172,24 @@ fn codex_identity(v: &serde_json::Value) -> AccountIdentity {
     }
 }
 
+/// Only an opaque comparison key and source label leave the host. An account
+/// ID can identify a shared workspace, so include the user when available.
+fn codex_hint(identity: AccountIdentity) -> Option<String> {
+    match identity.auth_mode.as_deref()? {
+        "chatgpt" => {
+            let id = identity.account_id.filter(|v| !v.trim().is_empty())?;
+            let email = identity.email.unwrap_or_default().to_lowercase();
+            Some(format!("ChatGPT · {}", fingerprint(&format!("{id}\0{email}"))))
+        }
+        "apikey" | "api_key" => Some(format!("API key · {}", identity.key_fingerprint?)),
+        _ => None,
+    }
+}
+
+pub(crate) fn live_codex_hint() -> Option<String> {
+    codex_hint(CodexProvider.live_identity()?)
+}
+
 fn opencode_identity(account_json: &serde_json::Value) -> AccountIdentity {
     // `active` is { serviceID: accountId }; take the first active account id.
     let active_id = account_json
@@ -971,6 +989,24 @@ mod tests {
         assert_eq!(id.detail.as_deref(), Some("plus"));
         assert!(id.is_recognised());
         assert_eq!(id.match_key().as_deref(), Some("acc-123"));
+    }
+
+    #[test]
+    fn machine_hint_distinguishes_users_without_exposing_login_data() {
+        let user = |email: &str| codex_hint(AccountIdentity {
+            auth_mode: Some("chatgpt".into()), account_id: Some("shared-org".into()),
+            email: Some(email.into()), ..Default::default()
+        }).unwrap();
+        let hint = user("person@example.org");
+        assert!(hint.starts_with("ChatGPT · "));
+        assert!(!hint.contains("person") && !hint.contains("shared-org"));
+        assert_ne!(hint, user("other@example.org"));
+        assert_eq!(hint, user("PERSON@example.org"));
+        assert!(codex_hint(AccountIdentity::default()).is_none());
+        let api = codex_hint(codex_identity(&serde_json::json!({
+            "auth_mode": "apikey", "OPENAI_API_KEY": "secret-key"
+        }))).unwrap();
+        assert!(api.starts_with("API key · ") && !api.contains("secret-key"));
     }
 
     #[test]

@@ -49,6 +49,11 @@ export function scheduleMachine(row: { target: ExecutionTarget }): string | null
   return row.target.kind === "remote" ? row.target.machine_id : null;
 }
 
+/** The owner verifies the occurrence and returns only its original answer. */
+export function scheduleReport(id: string, runId: string, machineId: string | null): Promise<string> {
+  return invoke("agent_schedule_report", { id, runId, machineId });
+}
+
 export function scheduleHistory(id: string, machineId: string | null = null): Promise<ScheduledRun[]> {
   return invoke("agent_schedule_history", { id, machineId });
 }

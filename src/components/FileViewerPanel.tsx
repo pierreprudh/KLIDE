@@ -51,7 +51,7 @@ export function FileViewerPanel({ filePath, workspaceRoot, onClose }: Props) {
             background: "none",
             border: "none",
             color: "var(--fg-subtle)",
-            cursor: "pointer",
+            cursor: "default",
             padding: "2px 6px",
             borderRadius: "var(--radius-xs)",
             fontSize: 14,

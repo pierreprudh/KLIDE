@@ -21,6 +21,7 @@ pub(crate) use chat::adopt_session;
 mod chat_server;
 pub(crate) mod chat_stream;
 mod child;
+pub(crate) mod contain;
 pub(crate) use chat_stream::summarize_call;
 mod claude_code;
 mod cli_commands;
@@ -31,7 +32,7 @@ mod hosted_sessions;
 pub(crate) mod run_sessions;
 mod omp;
 mod opencode;
-mod opencode_images;
+mod images;
 mod runs;
 pub mod status;
 mod vibe;
@@ -227,6 +228,16 @@ pub trait Delegate: Sync {
         self.auth_files(env)
     }
 
+    /// The folders and files this CLI writes as it works (sessions,
+    /// settings, its login), opened when a Linux Run host starts it inside
+    /// the sandbox (`contain.rs`). `None` means it hasn't been checked under
+    /// the sandbox yet, and runs uncontained until it is. `env` is the
+    /// host's environment; `command` holds only what the command itself sets
+    /// (a bridged source pointing the CLI at a folder of its own).
+    fn contained_state(&self, _env: &dyn Env, _command: &dyn Env) -> Option<contain::ContainedState> {
+        None
+    }
+
     /// The CLI's own on-disk model list, when it keeps one Klide reads.
     fn models_cache(&self, _env: &dyn Env) -> Option<std::path::PathBuf> {
         None
@@ -274,6 +285,11 @@ pub trait Delegate: Sync {
     /// and non-empty.
     fn model_arg(&self, model: &str) -> String;
 
+    /// Some CLIs take their model exclusively from the resumed session.
+    fn accepts_model_on_resume(&self) -> bool {
+        true
+    }
+
     /// The fragment continuing a past session, with a leading space.
     /// `session_id` arrives trimmed and non-empty.
     fn resume_arg(&self, session_id: &str) -> String;
@@ -316,7 +332,10 @@ pub trait Delegate: Sync {
 
         let prefix = self.spawn_prefix(task.is_some(), resume.is_some());
         let resume_arg = resume.map(|id| self.resume_arg(id)).unwrap_or_default();
-        let model_arg = model.map(|m| self.model_arg(m)).unwrap_or_default();
+        let model_arg = model
+            .filter(|_| resume.is_none() || self.accepts_model_on_resume())
+            .map(|m| self.model_arg(m))
+            .unwrap_or_default();
         let effort_arg = effort
             .and_then(|level| self.effort_arg(level, resume.is_some()))
             .unwrap_or_default();
@@ -405,6 +424,20 @@ pub trait Delegate: Sync {
     /// turn. An adapter that cannot resume ignores it and keeps working; the
     /// caller re-sends the full history whenever no adapter took the id.
     fn chat_stream_args(&self, _cwd: &str, _spec: &ChatSpec) -> Option<Vec<String>> {
+        None
+    }
+
+    /// The flag that attaches one photo file to a headless turn, repeated per
+    /// photo (`images.rs`). `None` — the default — means this CLI has none, and
+    /// the photo paths go in the prompt for its own file reader to open.
+    fn image_flag(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// For a CLI without [`Delegate::image_flag`] whose file reader is fenced
+    /// to its workspace: the flag that grants it one more folder, so it can
+    /// open the photos staged outside the workspace.
+    fn image_dir_flag(&self) -> Option<&'static str> {
         None
     }
 
@@ -1253,8 +1286,8 @@ mod tests {
         // only `run` accepts a message.
         let cmd = OpenCode.spawn_command(Some("add a feature"), Some("minimax-m3"), None, None);
         assert_eq!(
-            cmd.replacen(" --standalone", "", 1),
-            "opencode run -m 'minimax-m3' 'add a feature'"
+            cmd,
+            "opencode run --standalone -m 'minimax-m3' 'add a feature'"
         );
     }
 
@@ -1263,21 +1296,14 @@ mod tests {
         // In resume mode the TUI must come up interactive — `run` would make
         // it one-shot. The task still lands as the first prompt.
         let cmd = OpenCode.spawn_command(Some("continue"), None, Some("oss-42"), None);
-        assert!(
-            [
-                "opencode -s 'oss-42' 'continue'",
-                "opencode -s 'oss-42' --prompt 'continue'",
-            ]
-            .contains(&cmd.replacen(" --standalone", "", 1).as_str()),
-            "{cmd}"
-        );
+        assert_eq!(cmd, "opencode --standalone -s 'oss-42' --prompt 'continue'");
     }
 
     #[test]
     fn opencode_without_task_stays_bare_tui() {
         // `opencode run` with no message errors out — no task means no `run`.
         let cmd = OpenCode.spawn_command(None, None, None, None);
-        assert_eq!(cmd.replacen(" --standalone", "", 1), "opencode");
+        assert_eq!(cmd, "opencode --standalone");
     }
 
     #[test]
@@ -1303,9 +1329,8 @@ mod tests {
         assert_eq!(
             OpenCode
                 .mission_command(Some("fix the bug"), Some("opencode/minimax-m3"))
-                .unwrap()
-                .replacen(" --standalone", "", 1),
-            "opencode run -m 'opencode/minimax-m3' 'fix the bug'"
+                .unwrap(),
+            "opencode run --standalone -m 'opencode/minimax-m3' 'fix the bug'"
         );
         assert_eq!(
             Omp.mission_command(Some("fix the bug"), Some("default"))
@@ -1443,12 +1468,12 @@ mod tests {
         std::fs::create_dir_all(&oc).unwrap();
         let conn = rusqlite::Connection::open(oc.join("opencode.db")).unwrap();
         conn.execute_batch(
-            "CREATE TABLE session (id TEXT, title TEXT, directory TEXT, model TEXT, \
-                 time_updated INTEGER, time_created INTEGER, parent_id TEXT);
-             CREATE TABLE message (id TEXT, session_id TEXT, data TEXT, time_created INTEGER);
-             CREATE TABLE part (id TEXT, session_id TEXT, message_id TEXT, data TEXT, time_created INTEGER);
-             INSERT INTO session VALUES ('oss-new', 'newer', '/tmp', NULL, 2000, 2000, NULL);
-             INSERT INTO session VALUES ('oss-old', 'older', '/tmp', NULL, 1000, 1000, NULL);",
+            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, title TEXT, directory TEXT, model TEXT, \
+                 time_created INTEGER, time_updated INTEGER, parent_id TEXT, \
+                 tokens_input INTEGER, tokens_output INTEGER, cost REAL, idle_outcome TEXT); \
+             CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, data TEXT); \
+             INSERT INTO session_v2 VALUES ('oss-new', 'newer', '/tmp', '', 2000, 2000, NULL, 0, 0, 0, 'succeeded'); \
+             INSERT INTO session_v2 VALUES ('oss-old', 'older', '/tmp', '', 1000, 1000, NULL, 0, 0, 0, 'succeeded');",
         )
         .unwrap();
 
@@ -1523,15 +1548,15 @@ mod tests {
         std::fs::create_dir_all(&oc).unwrap();
         let conn = rusqlite::Connection::open(oc.join("opencode.db")).unwrap();
         conn.execute_batch(
-            "CREATE TABLE session (id TEXT, title TEXT, directory TEXT, model TEXT, \
-                 time_updated INTEGER, time_created INTEGER, parent_id TEXT);
-             CREATE TABLE message (id TEXT, session_id TEXT, data TEXT, time_created INTEGER);
-             CREATE TABLE part (id TEXT, session_id TEXT, message_id TEXT, data TEXT, time_created INTEGER);",
+            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, title TEXT, directory TEXT, model TEXT, \
+                 time_created INTEGER, time_updated INTEGER, parent_id TEXT, \
+                 tokens_input INTEGER, tokens_output INTEGER, cost REAL, idle_outcome TEXT); \
+             CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, data TEXT);",
         )
         .unwrap();
         for i in 0..25 {
             conn.execute(
-                "INSERT INTO session VALUES (?1, ?2, '/tmp/not-kide', NULL, ?3, ?3, NULL)",
+                "INSERT INTO session_v2 VALUES (?1, ?2, '/tmp/not-kide', '', ?3, ?3, NULL, 0, 0, 0, 'succeeded')",
                 (
                     format!("oss-{i}"),
                     format!("other {i}"),
@@ -1563,7 +1588,7 @@ mod tests {
 
         let attempt = format!("{}-worktrees/mission-attempt", workspace.display());
         conn.execute(
-            "INSERT INTO session VALUES ('mission-worker', 'Mission OpenCode worker', ?1, NULL, 4000, 3000, NULL)",
+            "INSERT INTO session_v2 VALUES ('mission-worker', 'Mission OpenCode worker', ?1, '', 3000, 4000, NULL, 0, 0, 0, 'succeeded')",
             [&attempt],
         ).unwrap();
         let scopes = [workspace.to_str().unwrap(), attempt.as_str(), attempt.as_str()];
@@ -1645,22 +1670,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    /// OpenCode stores the workspace as a column, so it narrows in SQL — and the
-    /// same keep-when-unknown rule applies to a NULL directory.
+    /// OpenCode stores the workspace as a column, so it narrows in SQL. A
+    /// NULL directory is excluded — the reader cannot parse such a row
+    /// anyway, so keeping it would only waste a parse.
     #[test]
-    fn opencode_narrows_in_sql_and_keeps_unknown_directories() {
+    fn opencode_narrows_in_sql() {
         let home = std::env::temp_dir().join("klide-delegate-test-oc-narrow");
         let _ = std::fs::remove_dir_all(&home);
         let oc = home.join(".local/share/opencode");
         std::fs::create_dir_all(&oc).unwrap();
         let conn = rusqlite::Connection::open(oc.join("opencode.db")).unwrap();
         conn.execute_batch(
-            "CREATE TABLE session (id TEXT, title TEXT, directory TEXT, model TEXT, \
-                 time_updated INTEGER, time_created INTEGER, parent_id TEXT);
-             INSERT INTO session VALUES ('oss-mine', 'mine', '/tmp/ws', NULL, 3000, 3000, NULL);
-             INSERT INTO session VALUES ('oss-slash', 'mine', '/tmp/ws/', NULL, 2500, 2500, NULL);
-             INSERT INTO session VALUES ('oss-other', 'other', '/tmp/elsewhere', NULL, 2000, 2000, NULL);
-             INSERT INTO session VALUES ('oss-null', 'unknown', NULL, NULL, 1000, 1000, NULL);",
+            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, title TEXT, directory TEXT, model TEXT, \
+                 time_created INTEGER, time_updated INTEGER, parent_id TEXT, \
+                 tokens_input INTEGER, tokens_output INTEGER, cost REAL, idle_outcome TEXT); \
+             CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, data TEXT); \
+             INSERT INTO session_v2 VALUES ('oss-mine', 'mine', '/tmp/ws', '', 3000, 3000, NULL, 0, 0, 0, 'succeeded'); \
+             INSERT INTO session_v2 VALUES ('oss-slash', 'mine', '/tmp/ws/', '', 2500, 2500, NULL, 0, 0, 0, 'succeeded'); \
+             INSERT INTO session_v2 VALUES ('oss-other', 'other', '/tmp/elsewhere', '', 2000, 2000, NULL, 0, 0, 0, 'succeeded'); \
+             INSERT INTO session_v2 VALUES ('oss-null', 'unknown', NULL, '', 1000, 1000, NULL, 0, 0, 0, 'succeeded');",
         )
         .unwrap();
 
@@ -1670,7 +1698,7 @@ mod tests {
             .map(|c| c.key)
             .collect();
         ids.sort();
-        assert_eq!(ids, vec!["oss-mine", "oss-null", "oss-slash"]);
+        assert_eq!(ids, vec!["oss-mine", "oss-slash"]);
 
         let _ = std::fs::remove_dir_all(&home);
     }

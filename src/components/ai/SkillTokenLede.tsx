@@ -106,7 +106,7 @@ export function SkillTokenLede({
         lineHeight: 1,
         color: "var(--accent)",
         whiteSpace: "nowrap",
-        cursor: "pointer",
+        cursor: "default",
         opacity: hidden ? 0 : hover ? 0.68 : 1,
         transform: `translateY(${-scrolled}px)`,
         transition: "opacity var(--motion-fast) var(--ease-out)",

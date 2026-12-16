@@ -324,10 +324,13 @@ pub async fn run_subscription_chat(
     let stale = stale_instructions(resume.is_some(), key.as_deref(), &messages);
     let prompt = match (&resume, &command_message) {
         (_, Some(message)) => message.clone(),
-        (Some(_), None) => match stale.as_deref() {
-            Some(system) => resumed_prompt_with_instructions(system, &latest_user_message(&messages)),
-            None => latest_user_message(&messages),
-        },
+        (Some(_), None) => {
+            let turn = resumed_turn_text(&messages);
+            match stale.as_deref() {
+                Some(system) => resumed_prompt_with_instructions(system, &turn),
+                None => turn,
+            }
+        }
         (None, None) => prompt_from_messages(&messages),
     };
 
@@ -343,9 +346,9 @@ pub async fn run_subscription_chat(
         // also reach the next ACP session rather than resume stale history.
         if let Some(key) = key.as_deref() { forget_session(key); }
     }
-    let images = if adapter.id() == "opencode" {
-        Some(super::opencode_images::Images::stage(&messages, resume.is_some()).await?)
-    } else { None };
+    let images = super::images::Images::stage(&messages, resume.is_some()).await?;
+    // A `/` command goes out as typed; a note would become its arguments.
+    let prompt = if cli_command.is_some() { prompt } else { images.with_prompt_note(adapter, prompt) };
     let content = if uses_acp {
         let emitted = AtomicBool::new(false);
         // No cold retry after an ACP prompt: tools may already have changed
@@ -360,7 +363,7 @@ pub async fn run_subscription_chat(
     } else { match adapter.chat_stream_invocation(&cwd, &spec) {
         Some(command) => {
             let mut command = configure(command?)?;
-            if let Some(images) = &images { images.attach(&mut command); }
+            images.attach(adapter, &mut command);
             let emitted = AtomicBool::new(false);
             match run_stream_turn(
                 adapter,
@@ -390,13 +393,13 @@ pub async fn run_subscription_chat(
                         .chat_stream_invocation(&cwd, &cold)
                         .ok_or_else(|| format!("{label} has no structured mode"))??;
                     let mut command = configure(command)?;
-                    let cold_images = if adapter.id() == "opencode" { Some(super::opencode_images::Images::stage(&messages, false).await?) } else { None };
-                    if let Some(images) = &cold_images { images.attach(&mut command); }
+                    let cold_images = super::images::Images::stage(&messages, false).await?;
+                    cold_images.attach(adapter, &mut command);
                     run_stream_turn(
                         adapter,
                         &cold,
                         with_command_instructions(command, adapter, cli_command.as_deref(), &messages),
-                        command_message.clone().unwrap_or_else(|| prompt_from_messages(&messages)),
+                        command_message.clone().unwrap_or_else(|| cold_images.with_prompt_note(adapter, prompt_from_messages(&messages))),
                         label,
                         &cwd,
                         key.as_deref(),
@@ -416,7 +419,11 @@ pub async fn run_subscription_chat(
                 }
             }
             run_cli_with_stdin(
-            with_command_instructions(command, adapter, cli_command.as_deref(), &messages),
+            super::contain::contain(
+                with_command_instructions(command, adapter, cli_command.as_deref(), &messages),
+                adapter,
+                std::path::Path::new(&cwd),
+            )?,
             prompt,
             label,
             on_chunk,
@@ -495,7 +502,7 @@ async fn run_stream_turn(
 #[allow(clippy::too_many_arguments)]
 async fn run_cli_streaming(
     adapter: &dyn Delegate,
-    mut command: TokioCommand,
+    command: TokioCommand,
     prompt: String,
     label: &str,
     cwd: &str,
@@ -504,6 +511,7 @@ async fn run_cli_streaming(
     on_chunk: &Channel<StreamChunk>,
     limits: TurnLimits,
 ) -> Result<String, String> {
+    let mut command = super::contain::contain(command, adapter, std::path::Path::new(cwd))?;
     command.stdin(Stdio::piped());
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
@@ -600,6 +608,15 @@ pub(super) struct Emitter<'a> {
     // repeats, no lost text if it does not.
     emitted_parts: HashMap<String, usize>,
     usage_steps: HashMap<String, (u64, Option<f64>)>,
+    // The newest step's prompt and the window the CLI reported, so a window
+    // that arrives after the steps can be sent with the usage it measures.
+    last_prompt: Option<u64>,
+    window: Option<u64>,
+    // The newest step's id, and each step's cached share of its prompt
+    // (read, write): the gauge counts only the newest step's output, and a
+    // priced run bills that prompt's cached part at cache rates.
+    last_step: Option<String>,
+    cache_split: HashMap<String, (u64, u64)>,
     // A new assistant message began after this one's prose, with no tool
     // call between them to split the rows: the next delta opens a paragraph.
     paragraph_due: bool,
@@ -628,6 +645,10 @@ impl<'a> Emitter<'a> {
             saw_delta: false,
             emitted_parts: HashMap::new(),
             usage_steps: HashMap::new(),
+            last_prompt: None,
+            window: None,
+            last_step: None,
+            cache_split: HashMap::new(),
             paragraph_due: false,
             prose_last: false,
             subagents: HashMap::new(),
@@ -667,22 +688,52 @@ impl<'a> Emitter<'a> {
         });
     }
 
+    fn send_usage(&self, prompt: u64) {
+        let completion = self.usage_steps.values().fold(0u64, |total, (tokens, _)| total.saturating_add(*tokens));
+        let costs: Vec<f64> = self.usage_steps.values().filter_map(|(_, cost)| *cost).collect();
+        let last = self.last_step.as_deref();
+        // What the window holds once the turn settles: the newest call's whole
+        // prompt plus that call's own output. Earlier steps' output is already
+        // inside that prompt, so adding the turn's summed completion would
+        // count it twice.
+        let last_completion = last.and_then(|id| self.usage_steps.get(id)).map(|(tokens, _)| *tokens).unwrap_or(0);
+        let split = last.and_then(|id| self.cache_split.get(id)).copied();
+        let _ = self.on_chunk.send(StreamChunk {
+            usage: Some(crate::providers::AiUsage {
+                prompt_tokens: Some(prompt), completion_tokens: Some(completion),
+                cost_usd: (!costs.is_empty()).then(|| costs.iter().sum()),
+                context_window: self.window,
+                context_tokens: Some(prompt.saturating_add(last_completion)),
+                cache_read_tokens: split.map(|(read, _)| read),
+                cache_write_tokens: split.map(|(_, write)| write),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+
     pub(super) fn handle(&mut self, item: super::chat_stream::StreamItem) {
         use super::chat_stream::StreamItem;
         match item {
             StreamItem::Usage { id, prompt, completion, cost, context_window } => {
                 self.emitted.store(true, Ordering::Relaxed);
-                self.usage_steps.insert(id, (completion, cost));
-                let completion = self.usage_steps.values().fold(0u64, |total, (tokens, _)| total.saturating_add(*tokens));
-                let costs: Vec<f64> = self.usage_steps.values().filter_map(|(_, cost)| *cost).collect();
-                let _ = self.on_chunk.send(StreamChunk {
-                    usage: Some(crate::providers::AiUsage {
-                        prompt_tokens: Some(prompt), completion_tokens: Some(completion),
-                        cost_usd: (!costs.is_empty()).then(|| costs.iter().sum()),
-                        context_window, ..Default::default()
-                    }),
-                    ..Default::default()
-                });
+                self.usage_steps.insert(id.clone(), (completion, cost));
+                self.last_step = Some(id);
+                self.last_prompt = Some(prompt);
+                if context_window.is_some() {
+                    self.window = context_window;
+                }
+                self.send_usage(prompt);
+            }
+            // Arrives just before the `Usage` with the same id, which sends it.
+            StreamItem::CacheSplit { id, read, write } => {
+                self.cache_split.insert(id, (read, write));
+            }
+            StreamItem::ContextWindow(window) => {
+                self.window = Some(window);
+                if let Some(prompt) = self.last_prompt {
+                    self.send_usage(prompt);
+                }
             }
             StreamItem::Error(message) => {
                 // A provider rejection is not a missing session: do not resend
@@ -851,6 +902,29 @@ fn latest_user_message(messages: &[serde_json::Value]) -> String {
         .to_string()
 }
 
+/// What a resumed session is sent: what Klide delivered at this turn
+/// boundary (agent mail, a worker's report, a workspace-feed heads-up —
+/// fenced user-role messages the loop set in front of the operator's), then
+/// the operator's newest message. Sending only the newest message dropped
+/// every delivery on the floor while the conversation showed it as read.
+fn resumed_turn_text(messages: &[serde_json::Value]) -> String {
+    let latest = latest_user_message(messages);
+    let since_answer = messages
+        .iter()
+        .rposition(|m| m.get("role").and_then(|r| r.as_str()) == Some("assistant"))
+        .map_or(0, |at| at + 1);
+    let deliveries: Vec<String> = messages[since_answer..]
+        .iter()
+        .filter(|m| m.get("role").and_then(|r| r.as_str()) == Some("user"))
+        .map(|m| text_from_message(m).trim().to_string())
+        .filter(|text| text.starts_with(crate::agent::delivery::DELIVERED_MARKER) && *text != latest)
+        .collect();
+    if deliveries.is_empty() {
+        return latest;
+    }
+    format!("{}\n\n{latest}", deliveries.join("\n\n"))
+}
+
 /// The first line of every prompt a cold headless turn folds — how a CLI's own
 /// session log is recognised as one Klide drove (`AgentRun::klide_hosted`).
 pub(crate) const KLIDE_PREAMBLE: &str = "You are running as a subscription CLI backend inside Klide.";
@@ -862,7 +936,13 @@ fn prompt_from_messages(messages: &[serde_json::Value]) -> String {
          Follow the active Klide mode described in the system message. In Work mode,\n\
          you may edit files directly in the current workspace; Klide will surface the\n\
          resulting file and git diffs after you finish. In Chat or Plan mode, do not\n\
-         edit files unless the mode instructions explicitly allow it.\n\n",
+         edit files unless the mode instructions explicitly allow it.\n\
+         Your working folder is the current directory, and it may be a worktree of\n\
+         the repository. Read and edit files only through paths inside it, relative\n\
+         paths preferred. An absolute path in the conversation that points into\n\
+         another checkout of the same repository means the same file here: rewrite\n\
+         it to its place under the current directory. Touching anything outside it\n\
+         stops the run for the user's approval.\n\n",
     );
 
     for message in messages {
@@ -1132,6 +1212,15 @@ mod tests {
         serde_json::json!({ "role": role, "content": text })
     }
 
+    // Dogfood: a worktree Run edited the main checkout's absolute path from
+    // pasted git status, and every edit stopped for approval.
+    #[test]
+    fn a_cold_turn_keeps_the_cli_inside_its_working_folder() {
+        let prompt = prompt_from_messages(&[msg("user", "fix it")]);
+        assert!(prompt.starts_with(KLIDE_PREAMBLE));
+        assert!(prompt.contains("rewrite\nit to its place under the current directory"), "{prompt}");
+    }
+
     #[test]
     fn a_cli_that_takes_the_command_as_a_flag_gets_the_name_there() {
         let messages = vec![msg("user", "/review main --staged")];
@@ -1183,6 +1272,23 @@ mod tests {
         // as "fall back to the full fold", never as a prompt to send.
         assert_eq!(latest_user_message(&[msg("assistant", "hi")]), "");
         assert_eq!(latest_user_message(&[]), "");
+    }
+
+    #[test]
+    fn a_resumed_turn_carries_what_was_delivered_in_front_of_it() {
+        let msg = |role: &str, content: &str| serde_json::json!({ "role": role, "content": content });
+        let messages = vec![
+            msg("user", "[Delivered] old news"),
+            msg("assistant", "noted"),
+            msg("user", "[Delivered] Delivered at this turn boundary.\n\n<<f [workspace feed]\n⚠ Kit also edited `a.md`\nf>>"),
+            msg("user", "keep going"),
+        ];
+        let text = resumed_turn_text(&messages);
+        assert!(text.starts_with("[Delivered] Delivered at this turn boundary."), "{text}");
+        assert!(text.ends_with("\n\nkeep going"), "{text}");
+        assert!(!text.contains("old news"), "the session already holds earlier turns: {text}");
+        assert_eq!(resumed_turn_text(&messages[..2]), "[Delivered] old news", "nothing new: just the message");
+        assert_eq!(resumed_turn_text(&[msg("assistant", "hi"), msg("user", "plain")]), "plain");
         assert_eq!(latest_user_message(&[msg("user", "   ")]), "");
     }
 
@@ -1373,16 +1479,17 @@ mod tests {
         assert!(emitted.load(Ordering::Relaxed), "a provider rejection must prevent a cold retry");
     }
 
-    /// A line every 200 ms for a second, then a final answer. Under limits of
-    /// 400 ms quiet / 5 s in all it outlives the quiet window several times
-    /// over, so it only finishes if each line resets it.
+    /// A line every 400 ms for 2.4 s, then a final answer. Under limits of
+    /// 1.2 s quiet / 20 s in all it outlives the quiet window twice over, so it
+    /// only finishes if each line resets it. Each gap leaves 800 ms of slack:
+    /// a busy CI runner overran the old 200 ms.
     #[cfg(unix)]
     #[tokio::test]
     async fn a_streaming_turn_that_keeps_reporting_outlives_the_quiet_limit() {
         let mut command = TokioCommand::new("/bin/sh");
-        command.args(["-c", "cat >/dev/null; for i in 1 2 3 4 5; do printf '%s\\n' '{\"type\":\"item.started\",\"item\":{}}'; sleep 0.2; done; printf '%s\\n' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}'"]);
+        command.args(["-c", "cat >/dev/null; for i in 1 2 3 4 5 6; do printf '%s\\n' '{\"type\":\"item.started\",\"item\":{}}'; sleep 0.4; done; printf '%s\\n' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}'"]);
         let channel = Channel::new(|_| Ok(()));
-        let limits = TurnLimits { quiet: Duration::from_millis(400), ceiling: Duration::from_secs(5) };
+        let limits = TurnLimits { quiet: Duration::from_millis(1200), ceiling: Duration::from_secs(20) };
         let result = run_cli_streaming(&super::super::Codex, command, "test".into(), "Codex", "/tmp", None, &AtomicBool::new(false), &channel, limits).await;
         assert_eq!(result, Ok("done".to_string()));
     }

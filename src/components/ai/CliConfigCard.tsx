@@ -123,7 +123,7 @@ export function CliConfigCard({ options, workspaceRoot, onApply, disabled = fals
           type="button"
           disabled={disabled || !message}
           onClick={() => { if (message) { sent.current = sendableConfigChanges(staged); onApply(message); } }}
-          style={textButton(message && !disabled ? "var(--accent)" : "var(--fg-dim)", !!message && !disabled)}
+          style={textButton(message && !disabled ? "var(--accent)" : "var(--fg-dim)")}
         >
           {count > 0 ? `Apply ${count} change${count === 1 ? "" : "s"}` : "Apply"}
         </button>
@@ -136,6 +136,6 @@ function isBoolean(choices: string[]): boolean {
   return choices.length === 2 && choices.includes("true") && choices.includes("false");
 }
 
-function textButton(color: string, enabled = true) {
-  return { font: "inherit", fontSize: 12, fontWeight: 500, border: 0, background: "none", padding: "4px 0", color, cursor: enabled ? "pointer" : "default" } as const;
+function textButton(color: string) {
+  return { font: "inherit", fontSize: 12, fontWeight: 500, border: 0, background: "none", padding: "4px 0", color, cursor: "default" } as const;
 }

@@ -255,7 +255,7 @@ export function ActionButton({
         color: disabled ? "var(--fg-subtle)" : primary ? "var(--control-primary-fg)" : "var(--fg)",
         background: primary && !disabled ? "var(--accent)" : "transparent",
         opacity: disabled ? 0.55 : 1,
-        cursor: disabled ? "default" : "pointer",
+        cursor: "default",
         transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), filter var(--motion-fast) var(--ease-out)",
       }}
       onMouseEnter={(e) => {
@@ -321,7 +321,7 @@ export function IconActionButton({
           color: accent ? "var(--accent)" : "var(--fg-subtle)",
           background: "transparent",
           opacity: disabled ? 0.45 : 1,
-          cursor: disabled ? "default" : "pointer",
+          cursor: "default",
           transition: "color 160ms var(--ease-out)",
         }}
         onMouseEnter={(e) => {

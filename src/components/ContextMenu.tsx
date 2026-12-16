@@ -19,6 +19,15 @@ type Props = {
    *  a ⋯ button hangs the menu from its trailing edge (`end`), so the sheet
    *  grows toward the room it has, not into the panel's border. */
   align?: "start" | "end";
+  /** Which edge of `y` the sheet hangs from. A pointer drops it below the
+   *  point; a control that lies at the foot of the window lifts it above, so
+   *  the sheet covers the empty room rather than its own button. */
+  placement?: "below" | "above";
+  /** Hung there by the pointer, the menu leaves focus where the click landed
+   *  and the first arrow press walks in. Asked for from the keyboard
+   *  (Shift+F10), it takes the first row instead — what the platform menus do,
+   *  and the only way Enter can reach it. */
+  fromKeyboard?: boolean;
   items: MenuItem[];
   onClose: () => void;
 };
@@ -33,7 +42,7 @@ const VIEWPORT_MARGIN = 8;
  *  native menu: arrows walk it, Home/End jump, a letter finds the row that
  *  starts with it, Enter takes it, Escape leaves it. Hover and the keyboard
  *  move one shared highlight, never two. */
-export function ContextMenu({ x, y, align = "start", items, onClose }: Props) {
+export function ContextMenu({ x, y, align = "start", placement = "below", fromKeyboard = false, items, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   // Anchor edge before the clamp; where the sheet unfolds from after it.
@@ -55,7 +64,8 @@ export function ContextMenu({ x, y, align = "start", items, onClose }: Props) {
     const maxLeft = window.innerWidth - rect.width - VIEWPORT_MARGIN;
     const maxTop = window.innerHeight - rect.height - VIEWPORT_MARGIN;
     const left = Math.max(VIEWPORT_MARGIN, Math.min(wantedLeft, maxLeft));
-    const top = Math.max(VIEWPORT_MARGIN, Math.min(y, maxTop));
+    const wantedTop = placement === "above" ? y - rect.height : y;
+    const top = Math.max(VIEWPORT_MARGIN, Math.min(wantedTop, maxTop));
     const fromRight = align === "end" ? left + rect.width <= x + 1 : left < wantedLeft;
     const fromBottom = top < y;
     setPlaced({
@@ -63,7 +73,7 @@ export function ContextMenu({ x, y, align = "start", items, onClose }: Props) {
       top,
       origin: `${fromBottom ? "bottom" : "top"} ${fromRight ? "right" : "left"}`,
     });
-  }, [x, y, align]);
+  }, [x, y, align, placement]);
 
   // A menu that follows the anchor cannot: close when the page under it moves.
   useEffect(() => {
@@ -80,6 +90,14 @@ export function ContextMenu({ x, y, align = "start", items, onClose }: Props) {
     setActive(index);
     if (index !== null) itemRefs.current[index]?.focus({ preventScroll: true });
   }
+
+  // Asked for from the keyboard, the menu arrives with its first row lit, so
+  // Enter takes it; opened by the pointer, it waits for an arrow. Waits for the
+  // placement, too: a row inside a `visibility: hidden` sheet cannot take focus.
+  useEffect(() => {
+    if (placed && fromKeyboard) focusItem(selectable[0] ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placed]);
 
   function step(delta: 1 | -1) {
     if (selectable.length === 0) return;

@@ -173,6 +173,10 @@ pub enum BridgeRequest {
     ReadResult {
         run_id: String,
     },
+    Feed {
+        #[serde(default)]
+        minutes: Option<u64>,
+    },
     PublishResult {
         status: String,
         summary: String,
@@ -431,6 +435,7 @@ fn execute_inner(
         BridgeRequest::List => ops::Operation::List,
         BridgeRequest::Cancel { run_id, reason } => ops::Operation::Cancel { run_id, reason },
         BridgeRequest::ReadResult { run_id } => ops::Operation::ReadResult { run_id },
+        BridgeRequest::Feed { minutes } => ops::Operation::Feed { minutes },
         BridgeRequest::Wait {
             from_run_id,
             reply_to,

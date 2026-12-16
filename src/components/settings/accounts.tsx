@@ -6,33 +6,15 @@ import { notify } from "../../toast";
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { invoke } from "@tauri-apps/api/core";
+import {
+  activateAccount, listAccounts, saveCurrentAccount,
+  type AccountIdentity, type AccountsView,
+} from "../../ipc/accounts";
 import { Z } from "../../zLayers";
 import { ChevronIcon } from "../../icons";
 import { LinkButton } from "./controls";
 
-// Account snapshots (mirrors `accounts::Account*` serde camelCase output).
-export type AccountIdentity = {
-  authMode?: string;
-  accountId?: string;
-  keyFingerprint?: string;
-  email?: string;
-  detail?: string;
-};
-export type AccountRow = {
-  name: string;
-  savedMs: number;
-  identity: AccountIdentity;
-  active: boolean;
-};
-export type AccountsView = {
-  provider: string;
-  accounts: AccountRow[];
-  currentUnsaved?: AccountIdentity;
-  present: boolean;
-  snapshotsSupported?: boolean;
-};
-
+export type { AccountIdentity, AccountRow, AccountsView } from "../../ipc/accounts";
 export { GitHubAccountRow } from "../GitHubAccountRow";
 
 // A short human label for a login: "email · detail" when an email is known,
@@ -111,7 +93,7 @@ export function AccountControl({
 
   async function refresh() {
     try {
-      setView(await invoke<AccountsView>("accounts_list", { provider }));
+      setView(await listAccounts(provider));
     } catch {
       setView(null);
     }
@@ -121,7 +103,7 @@ export function AccountControl({
     setBusy(name);
     setErr(null);
     try {
-      await invoke("account_activate", { provider, name });
+      await activateAccount(provider, name);
       await refresh();
       window.dispatchEvent(new Event("klide-accounts-changed"));
       setOpen(false);
@@ -138,7 +120,7 @@ export function AccountControl({
     setSaving(true);
     setErr(null);
     try {
-      await invoke("account_save_current", { provider, name });
+      await saveCurrentAccount(provider, name);
       setDraft(null);
       await refresh();
       window.dispatchEvent(new Event("klide-accounts-changed"));
@@ -205,7 +187,7 @@ export function AccountControl({
     swapping.current = true;
     setBusy("swapping");
     try {
-      const latest = await invoke<AccountsView>("accounts_list", { provider });
+      const latest = await listAccounts(provider);
       setView(latest);
       const index = latest.accounts.findIndex((account) => account.active);
       const next = index < 0 ? undefined : [...latest.accounts.slice(index + 1), ...latest.accounts.slice(0, index)].find((account) => !account.active);
@@ -213,7 +195,7 @@ export function AccountControl({
         notify(`Save both ${title} accounts in Settings before switching.`, { tone: "info" });
         return;
       }
-      await invoke("account_activate", { provider, name: next.name });
+      await activateAccount(provider, next.name);
       await refresh();
       window.dispatchEvent(new Event("klide-accounts-changed"));
       notify(`${title}: switched to ${next.name}.`, { tone: "success" });
@@ -312,7 +294,7 @@ export function AccountControl({
                 style={{
                   ...menuItemBase,
                   background: acc.active ? "var(--bg-hover)" : "transparent",
-                  cursor: acc.active || busy ? "default" : "pointer",
+                  cursor: "default",
                 }}
                 onMouseEnter={(e) => { if (!acc.active && !busy) e.currentTarget.style.background = "var(--bg-hover)"; }}
                 onMouseLeave={(e) => { if (!acc.active) e.currentTarget.style.background = "transparent"; }}
@@ -368,7 +350,7 @@ export function AccountControl({
                 disabled={!connected || busy !== null || saving}
                 style={{
                   ...menuItemBase,
-                  cursor: connected ? "pointer" : "not-allowed",
+                  cursor: connected ? "default" : "not-allowed",
                   color: connected ? "var(--fg)" : "var(--fg-subtle)",
                   fontSize: 12.5,
                   fontWeight: 600,

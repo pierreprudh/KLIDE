@@ -51,6 +51,12 @@ pub(crate) enum StreamItem {
     /// Provider usage for a completed assistant step. Replayed by history
     /// recovery under the same id, so totals must be upserted, not added twice.
     Usage { id: String, prompt: u64, completion: u64, cost: Option<f64>, context_window: Option<u64> },
+    /// The window the model ran in, reported once the turn is over (Claude
+    /// Code's `result.modelUsage[*].contextWindow`), after the steps' usage.
+    ContextWindow(u64),
+    /// How much of a step's prompt (the `Usage` with the same id) the cache
+    /// served and wrote, so a priced run bills cached input at cache rates.
+    CacheSplit { id: String, read: u64, write: u64 },
     /// A tool the CLI called on its own.
     ToolCall {
         id: String,

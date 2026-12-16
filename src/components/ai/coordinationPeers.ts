@@ -35,6 +35,7 @@ export const COORDINATION_TOOL_NAMES = new Set([
   "agent_wait",
   "agent_cancel",
   "agent_read_result",
+  "agent_feed",
 ]);
 
 export type DeliveredEnvelopeRef = {
@@ -59,6 +60,16 @@ export function parseDeliveryReason(reason: string): DeliveredEnvelopeRef[] | nu
     refs.push({ kind: m[1], from: m[2] ?? "operator", envelopeId: m[4] });
   }
   return refs.length > 0 ? refs : null;
+}
+
+/** Mirrors `feed::HEADS_UP_PREFIX`: another conversation (`@run …`) or the
+ *  operator touched a file this one changed. `null` for any other line. */
+const HEADS_UP_PREFIX = "Heads-up: ";
+export function parseHeadsUp(reason: string): { runId: string | null; text: string } | null {
+  if (!reason.startsWith(HEADS_UP_PREFIX)) return null;
+  const rest = reason.slice(HEADS_UP_PREFIX.length).replace(/`/g, "");
+  const peer = /^@(\S+) (.+)$/.exec(rest);
+  return peer ? { runId: peer[1], text: peer[2] } : { runId: null, text: rest };
 }
 
 export function shortRunId(runId: string): string {

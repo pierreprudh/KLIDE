@@ -9,7 +9,7 @@ export const MODEL_FILTER_STYLE: CSSProperties = {
 export const MODEL_ROW_STYLE: CSSProperties = {
   display: "block", width: "100%", padding: "7px 9px", border: "none",
   borderRadius: "var(--radius-sm)", background: "transparent", color: "var(--fg-strong)",
-  textAlign: "left", cursor: "pointer", font: "inherit", fontSize: 12, fontWeight: 500,
+  textAlign: "left", cursor: "default", font: "inherit", fontSize: 12, fontWeight: 500,
   transition: "background var(--motion-fast) var(--ease-out)",
 };
 export function ModelPickerHeader({ icon, title, caption }: { icon?: ReactNode; title: string; caption: string }) {

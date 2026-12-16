@@ -89,7 +89,7 @@ export function WelcomeFilmCards({ value, onChange }: { value: PixelNatureOrder;
               padding: 0,
               border: "none",
               background: "none",
-              cursor: "pointer",
+              cursor: "default",
               textAlign: "left",
               display: "grid",
               gap: 7,

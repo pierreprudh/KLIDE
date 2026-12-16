@@ -53,7 +53,7 @@ function ActionButton({
         color: tone === "primary" ? "var(--control-primary-fg)" : "var(--fg-strong)",
         fontSize: 12,
         fontWeight: 600,
-        cursor: inert ? "default" : "pointer",
+        cursor: "default",
         opacity: inert ? 0.6 : 1,
         transition: "opacity var(--motion-fast) var(--ease-out)",
       }}

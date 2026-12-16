@@ -70,13 +70,13 @@ const PAD = 5;
 const GAP = 6;
 const SIDE_WIDTH = 236;
 const SIDE_ROW: CSSProperties = { width: "100%", display: "flex", alignItems: "center", gap: 6, padding: "7px 9px", border: "none",
-  borderRadius: "var(--radius-sm)", color: "var(--fg-strong)", cursor: "pointer", font: "inherit", fontSize: 12, fontWeight: 500, textAlign: "left" };
+  borderRadius: "var(--radius-sm)", color: "var(--fg-strong)", cursor: "default", font: "inherit", fontSize: 12, fontWeight: 500, textAlign: "left" };
 /** A stack's eyebrow, as the provider picker draws it: small caps, a chevron
  *  that leans toward the open card, strong when open or holding the choice. */
 function Eyebrow({ label, open, held, quiet, ...rest }: { label: string; open: boolean; held: boolean; quiet?: boolean } & ButtonHTMLAttributes<HTMLButtonElement> & Record<`data-${string}`, unknown>) {
   return <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={open} className="stack-side-heading" {...rest}
     style={{ width: "100%", display: "flex", alignItems: "center", gap: 5, padding: "7px 9px", border: "none", borderRadius: "var(--radius-sm)",
-      background: open ? "var(--menu-row-hover)" : "transparent", cursor: "pointer", textAlign: "left", font: "inherit",
+      background: open ? "var(--menu-row-hover)" : "transparent", cursor: "default", textAlign: "left", font: "inherit",
       fontSize: 9.5, fontWeight: 600, letterSpacing: "0.07em", textTransform: "uppercase",
       color: open || held ? "var(--fg-strong)" : "var(--fg-dim)", opacity: quiet ? 0.5 : 1,
       transition: "color var(--motion-med) var(--ease-out), background var(--motion-med) var(--ease-out)" }}>
@@ -292,7 +292,7 @@ export function HarnessModelPicker({ harness = "hermes", model, onChange, disabl
       title={current ? `${current.provider} · ${current.model}` : model} style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: fluid ? "flex-start" : "flex-end", gap: 5,
         width: "100%", height: 26, padding: "0 22px 0 8px", borderRadius: 12, border: "1px solid transparent",
         background: menu.open && !bareHover ? "var(--bg-hover)" : "transparent", boxShadow: "none", color: menu.open ? "var(--fg-strong)" : "var(--fg-subtle)",
-        font: "inherit", fontSize: 11, fontWeight: 500, cursor: disabled ? "default" : "pointer",
+        font: "inherit", fontSize: 11, fontWeight: 500, cursor: "default",
         transition: "background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)" }}
       onMouseEnter={(e) => { if (!disabled && !menu.open) { e.currentTarget.style.background = bareHover ? "transparent" : "var(--bg-hover)"; e.currentTarget.style.color = "var(--fg-strong)"; } }}
       onMouseLeave={(e) => { if (!menu.open) { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "var(--fg-subtle)"; } }}

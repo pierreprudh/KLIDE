@@ -91,19 +91,34 @@ pub(crate) fn vibe_login_script(status: bool) -> String {
 
 /// Codex's own release binary for this machine — no Node, no sudo — into
 /// `~/.local/bin`, where the host finds it (`Codex::install_paths`).
-const INSTALL_CODEX: &str = r#"case "$(uname -s)-$(uname -m)" in
+const INSTALL_CODEX: &str = r#"set -eu
+case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) t=x86_64-unknown-linux-musl ;;
   Linux-aarch64) t=aarch64-unknown-linux-musl ;;
   Darwin-arm64) t=aarch64-apple-darwin ;;
   Darwin-x86_64) t=x86_64-apple-darwin ;;
   *) echo 'No Codex build for this machine.'; exit 1 ;;
 esac
-d=$(mktemp -d)
+bin="$HOME/.local/bin"
+mkdir -p "$bin"
+d=$(mktemp -d "$bin/.codex-install.XXXXXXXX")
 trap 'rm -rf "$d"' EXIT HUP INT TERM
-curl --fail --silent --show-error --location "https://github.com/openai/codex/releases/latest/download/codex-$t.tar.gz" | tar -xz -C "$d"
-mkdir -p "$HOME/.local/bin"
-install -m 0755 "$d/codex-$t" "$HOME/.local/bin/codex"
-codex --version
+release=https://github.com/openai/codex/releases
+fetch() {
+  curl --fail --silent --show-error --location "$release/$1/$2-$t.tar.gz" -o "$d/$2.tar.gz"
+  tar -xOzf "$d/$2.tar.gz" "$2-$t" > "$d/$2"
+  chmod 0755 "$d/$2"
+}
+fetch latest/download codex
+# Pin the companion to the downloaded CLI even if latest changes mid-install.
+version=$("$d/codex" --version)
+version=${version#codex-cli }
+case "$version" in ''|*[!0-9.]*) echo 'Unexpected Codex version.' >&2; exit 1 ;; esac
+fetch "download/rust-v$version" codex-code-mode-host
+"$d/codex-code-mode-host" --help >/dev/null
+mv -f "$d/codex-code-mode-host" "$bin/codex-code-mode-host"
+mv -f "$d/codex" "$bin/codex"
+"$bin/codex" --version
 printf '\nCodex installed. Sign in next, or route it to one of your synced API keys.\n'"#;
 
 /// OpenCode's own installer, into `~/.opencode/bin` (`OpenCode::install_paths`).
@@ -314,6 +329,46 @@ pub async fn machine_setup_spawn(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn codex_installs_a_matching_tool_host_and_preserves_existing_cli_on_download_failure() {
+        let home = std::env::temp_dir().join(crate::agent::transcripts::run_id());
+        let bin = home.join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let cli = bin.join("codex");
+        std::fs::write(&cli, "previous").unwrap();
+        let companion = bin.join("codex-code-mode-host");
+        std::fs::write(&companion, "previous host").unwrap();
+        let run = |fail: bool| {
+            let fixture = r#"uname() { case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac; }
+curl() {
+  case "$5" in
+    */latest/download/codex-x86_64-unknown-linux-musl.tar.gz) name=codex ;;
+    */download/rust-v0.172.0/codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz)
+      [ "$FAIL" = no ] || return 22
+      name=codex-code-mode-host ;;
+    *) exit 99 ;;
+  esac
+  printf '%s\n' '#!/bin/sh' 'echo codex-cli 0.172.0' > "$HOME/$name-$t"
+  tar -czf "$7" -C "$HOME" "$name-$t"
+}
+"#;
+            std::process::Command::new("sh")
+                .args(["-c", &format!("{fixture}{INSTALL_CODEX}")])
+                .env("HOME", &home)
+                .env("FAIL", if fail { "yes" } else { "no" })
+                .output().unwrap()
+        };
+        assert_eq!(run(true).status.code(), Some(22));
+        assert_eq!(std::fs::read_to_string(&cli).unwrap(), "previous");
+        assert_eq!(std::fs::read_to_string(&companion).unwrap(), "previous host");
+        let ok = run(false);
+        assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
+        assert_ne!(std::fs::read_to_string(companion).unwrap(), "previous host");
+        assert_ne!(std::fs::read_to_string(cli).unwrap(), "previous");
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
     #[test]
     fn personal_github_login_is_never_started_on_a_shared_remote_account() {
         let machine = crate::machines::Machine { id: "mini".into(), label: None, ssh_host: "dev@machine".into(), checkouts: Default::default(), inference: None, sync_keys: false, github_bot: false, helper_sha256: None, synced_fingerprints: None };

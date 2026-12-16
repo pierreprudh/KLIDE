@@ -62,6 +62,6 @@ const { CI_WATCH_ID } = await import("../src/components/missionControl/ciWatch")
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <div style={{ height: "100vh", display: "flex", background: "var(--bg-panel)" }}>
     <Scheduled workspaceRoot="/Users/pierre/KLIDE" defaultProvider="anthropic" defaultModel="claude-sonnet-5-5" harnessSettings={{} as never}
-      initialSelectedId={params.get("select") ?? CI_WATCH_ID} onShowRuns={() => {}} onOpenRun={() => {}} />
+      initialSelectedId={params.get("select") ?? CI_WATCH_ID} navigation={{ onChange: () => {} }} onOpenRun={() => {}} />
   </div>,
 );

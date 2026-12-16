@@ -5,11 +5,14 @@ pub(crate) mod design_feedback;
 pub(crate) mod approval_store;
 pub(crate) mod skill_resources;
 pub(crate) mod daemon;
+pub(crate) mod admission;
 pub(crate) mod cli_run;
+mod kit_tui;
 mod daemon_client;
 pub(crate) mod placement;
 pub(crate) mod remote_machine;
 mod run_host;
+mod run_host_client;
 mod dispatch_cancel;
 mod side_questions;
 mod stream_log;
@@ -56,6 +59,7 @@ pub(crate) mod delivery;
 mod glob_match;
 pub mod goal;
 mod completion;
+mod usage_ledger;
 #[cfg(test)]
 mod eval;
 #[cfg(test)]
@@ -957,16 +961,18 @@ fn last_run_error(runs_dir: &Path, run_id: &str) -> Option<String> {
 /// The child's answer: the text of the last `AssistantMessage` on its
 /// transcript. `None` when the child never produced one.
 pub(crate) fn last_assistant_text(runs_dir: &Path, run_id: &str) -> Option<String> {
-    read_events(runs_dir, run_id)
-        .ok()?
-        .into_iter()
+    assistant_text_in(&read_events(runs_dir, run_id).ok()?)
+}
+
+fn assistant_text_in(events: &[AgentEvent]) -> Option<String> {
+    events.iter()
         .rev()
         .find_map(|event| match event {
             AgentEvent::AssistantMessage { content, .. } => {
                 let text = content
-                    .into_iter()
+                    .iter()
                     .filter_map(|block| match block {
-                        AgentContentBlock::Text { text } => Some(text),
+                        AgentContentBlock::Text { text } => Some(text.as_str()),
                         _ => None,
                     })
                     .collect::<Vec<_>>()
@@ -1085,7 +1091,7 @@ fn settle_run(
             // commit, so without this the branch stays empty and merging a
             // winner would carry nothing. Guarded to linked worktrees only, so
             // this can never commit on the user's main checkout.
-            commit_worktree_on_done(summary);
+            commit_worktree_on_done(runs_dir, summary);
         }
         _ => {}
     }
@@ -1151,11 +1157,25 @@ pub(crate) fn klide_coauthor(model: Option<&str>) -> String {
     }
 }
 
-fn commit_worktree_on_done(summary: &AgentRunSummary) {
+/// Set by Kit's terminal UI: a person is at the keyboard and owns their
+/// commits, so a finished Run never commits for them (kit_tui).
+pub(crate) static PERSON_OWNS_COMMITS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn commit_worktree_on_done(runs_dir: &Path, summary: &AgentRunSummary) {
+    if PERSON_OWNS_COMMITS.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     let Some(cwd) = summary.cwd.as_deref() else {
         return;
     };
     if crate::delegate::worktree_label(cwd).is_none() {
+        return;
+    }
+    // A remote conversation uses a linked worktree too, but the person
+    // owns its Git history. Bring Back snapshots pending edits separately.
+    // If the marker cannot be checked, leave the index and HEAD alone.
+    let checkout = runs_dir.join(format!("{}.checkout.json", summary.id));
+    if !matches!(checkout.try_exists(), Ok(false)) {
         return;
     }
     let dirty = crate::git::cmd::git_in(cwd)
@@ -1615,6 +1635,7 @@ pub(super) fn agent_usage_from(usage: Option<AiUsage>, provider: &str, model: &s
         prompt_eval_duration_ms: u.prompt_eval_duration_ms,
         cost_usd,
         context_window: u.context_window,
+        context_tokens: u.context_tokens,
         cache_read_tokens: u.cache_read_tokens,
         cache_write_tokens: u.cache_write_tokens,
     })
@@ -1857,114 +1878,6 @@ struct ToolCtx<'a> {
     runs_dir: &'a std::path::Path,
 }
 
-/// Harness-authored checks use the ordinary command gate and the same
-/// replayable assistant/tool exchange. No model-supplied "passed" value is
-/// accepted, and no direct shell execution bypasses permissions here.
-#[allow(clippy::too_many_arguments)]
-async fn verify_completion<E: FnMut(AgentEvent) -> Result<(), String>>(
-    state: &completion::State,
-    ctx: &ToolCtx<'_>,
-    attempt: usize,
-    operator_check: Option<&goal::CheckOutcome>,
-    messages: &mut Vec<serde_json::Value>,
-    message_count: &mut u32,
-    project_hooks: &mut Option<hooks::Set>,
-    emit: &mut E,
-) -> Result<Option<completion::Verification>, String> {
-    let mut evidence = Vec::new();
-    if operator_check.is_none() && state.prepared.as_ref().is_some_and(|p|p.coverage_review.is_none()) {
-        evidence.push(completion::Evidence { id:"coverage-review".into(), passed:false,
-            detail:"The frozen contract has no independent coverage approval. Re-register it for review before claiming success.".into() });
-    }
-    let clock = std::time::Instant::now();
-    if let Some(prepared) = &state.prepared {
-        for (index, criterion) in prepared.contract.acceptance_criteria.iter().enumerate() {
-            let completion::Check::Command { command } = &criterion.check else { continue };
-            // An explicit operator check already executed at this finish
-            // boundary. Reuse that evidence; don't run it twice or shorten
-            // the operator's configured timeout to the native-check ceiling.
-            if let Some(check) = operator_check.filter(|check| check.ok && check.command == *command) {
-                let tail: String = check.output.chars().rev().take(2000).collect::<Vec<_>>().into_iter().rev().collect();
-                evidence.push(completion::Evidence { id:criterion.id.clone(), passed:true, detail:format!("Operator check `{command}` passed.\n{tail}") });
-                continue;
-            }
-            let remaining = completion::ROUND_SECONDS.saturating_sub(clock.elapsed().as_secs());
-            if remaining == 0 {
-                evidence.push(completion::Evidence { id:criterion.id.clone(), passed:false, detail:"Verification round exceeded its time limit".into() });
-                continue;
-            }
-            let call = NormalizedToolCall {
-                id: message_id(&format!("completion_{attempt}_{index}")), name: tools::RUN_COMMAND_TOOL.into(),
-                input: serde_json::json!({"command":command,"background":false}),
-            };
-            let text = format!("Verifying acceptance criterion {}: {}", criterion.id, criterion.description);
-            emit(AgentEvent::AssistantMessage {
-                run_id:ctx.id.into(), message_id:message_id("verification"),
-                content:vec![AgentContentBlock::Text { text:text.clone() }, AgentContentBlock::ToolCall {
-                    tool_call_id:call.id.clone(), name:call.name.clone(), input:call.input.clone(),
-                }], usage:None, timing:None, ts:now_ms(),
-            })?;
-            messages.push(assistant_provider_message(&text, &[wire_tool_call(&call.id, &call.name, &call.input)]));
-            *message_count += 1;
-            emit(AgentEvent::ToolCallStarted {
-                run_id:ctx.id.into(), tool_call_id:call.id.clone(), name:call.name.clone(), input:call.input.clone(),
-                summary:text, capability:Some("run_command".into()), ts:now_ms(),
-            })?;
-            let mut request = ctx.request.clone();
-            request.command_timeout_secs = Some(request.command_timeout_secs.unwrap_or(completion::CHECK_SECONDS)
-                .min(completion::CHECK_SECONDS).min(remaining).max(1));
-            let checked_ctx = ToolCtx { request:&request, ..*ctx };
-            let disabled = request.disabled_tools.iter().any(|name| name == tools::RUN_COMMAND_TOOL);
-            let mut refused = None;
-            if let (false, Some(set), Some(root)) = (disabled, project_hooks.as_ref(), request.workspace_root.as_deref()) {
-                let env = hooks::tool_env(hooks::On::PreTool, ctx.id, &call, None);
-                for hook in set.matching(hooks::On::PreTool, &call.name) {
-                    match hooks::run(hook, Path::new(root), &env, ctx.cancel).await {
-                        None => return Ok(None),
-                        Some(outcome) if !outcome.ok => { refused = Some(hooks::refusal(hook, &outcome)); break; }
-                        Some(_) => {}
-                    }
-                }
-            }
-            let run_post_hooks = !disabled && refused.is_none();
-            let mut result = if let Some(result) = refused { result }
-            else if disabled {
-                ToolResult { ok:false, content:"Verification command was not run: shell commands are disabled for this Run".into(), metadata:None }
-            } else {
-                match process_command_tool(&checked_ctx, &call, emit).await? {
-                    ToolOutcome::Produced(result) => result,
-                    ToolOutcome::Cancelled => return Ok(None),
-                }
-            };
-            if let (true, Some(set), Some(root)) = (run_post_hooks, project_hooks.as_mut(), request.workspace_root.as_deref()) {
-                let env = hooks::tool_env(hooks::On::PostTool, ctx.id, &call, Some(&result));
-                for hook in set.matching(hooks::On::PostTool, &call.name) {
-                    match hooks::run(hook, Path::new(root), &env, ctx.cancel).await {
-                        None => return Ok(None),
-                        Some(outcome) if !outcome.ok => hooks::note_failure(&mut result, hook, &outcome),
-                        Some(_) => {}
-                    }
-                }
-                if let Some(problem) = set.problem.take() { result.content.push_str(&format!("\n\n[Klide] {problem}")); }
-            }
-            emit(AgentEvent::ToolCallFinished { run_id:ctx.id.into(), tool_call_id:call.id.clone(), result:result.clone(), ts:now_ms() })?;
-            messages.push(tool_provider_message(&call, &result));
-            let tail: String = result.content.chars().rev().take(2000).collect::<Vec<_>>().into_iter().rev().collect();
-            evidence.push(completion::Evidence { id:criterion.id.clone(), passed:result.ok, detail:tail });
-        }
-    }
-    if ctx.cancel.is_cancelled() { return Ok(None); }
-    let native = match ctx.request.workspace_root.clone() {
-        Some(root) => {
-            let state = state.clone();
-            crate::blocking::run_infallible(move || state.native_evidence(&root)).await
-        }
-        None => vec![completion::Evidence { id:"workspace".into(), passed:false, detail:"No Workspace was supplied for verification".into() }],
-    };
-    evidence.extend(native);
-    Ok(Some(completion::report(state, attempt, evidence)))
-}
-
 /// What a per-tool handler hands back to the loop. `Produced` carries the
 /// result the loop will emit + append uniformly; `Cancelled` means the user
 /// cancelled during a pause, so the loop settles the run and returns — the
@@ -2191,32 +2104,12 @@ async fn start_run(
     let _storage_lease = crate::blocking::run(move || crate::process_lock::exclusive(&data.join("run-storage.lock"))).await?;
     let state = app.state::<AgentSupervisorState>();
     let runs_dir = app_runs_dir(&app)?;
-    // Never accept renderer-supplied trust. Only the private, fingerprint-bound
-    // approval store may populate this field.
-    request.command_allowlist.clear();
+    // Never accept renderer-supplied trust (only the private,
+    // fingerprint-bound approval store below may populate the allowlist),
+    // and hold attachments to what the wires take. Every producer enters
+    // here, so the composers' own rules stay UX and this stays the invariant.
+    admission::admit(admission::RunKind::Manual, &mut request)?;
     crate::delegate::native_permissions::validate(&request.provider, request.native_permission_mode.as_deref())?;
-    // Hold this turn's attachments to what the wires and the transcript can
-    // take, before either sees them. Every producer enters here, so the
-    // composers' own rules stay UX and this stays the invariant (see
-    // `run_core::clamp_attachments`). Drops are recorded in the context
-    // snapshot's `omitted`, which is where the panel already looks.
-    let clamped = run_core::clamp_attachments(std::mem::take(&mut request.attachments));
-    request.attachments = clamped.kept;
-    if !clamped.omitted.is_empty() {
-        let mut snapshot = request.context.take().unwrap_or_else(|| AgentContextSnapshot {
-            memory: None,
-            workspace_root: request.workspace_root.clone(),
-            attachments: request.attachments.clone(),
-            lens_items: Vec::new(),
-            estimated_tokens: 0,
-            omitted: Vec::new(),
-        });
-        // The snapshot the renderer sent describes what it *offered*; the run
-        // is about to proceed on what survived.
-        snapshot.attachments = request.attachments.clone();
-        snapshot.omitted.extend(clamped.omitted);
-        request.context = Some(snapshot);
-    }
     if let Some(root) = request.workspace_root.clone() {
         // Two git processes on a memo hit, a full-tree fingerprint on a miss
         // (approval_store.rs) — either way, not on the runtime thread.
@@ -2508,7 +2401,25 @@ async fn loop_body(
     // turn's input — and the thread keeps the title it had.
     let wake = resuming && request.initial_text.trim().is_empty() && request.attachments.is_empty();
 
+    // Every approved write becomes news for the Workspace's other
+    // conversations (`coordination::feed`). Best-effort: never fails the Run.
+    let feed_root = coordination_workspace_for(&request).map(str::to_string);
+    let feed_agent = crate::delegate::lookup(&request.provider)
+        .map(|delegate| delegate.label().to_string())
+        .unwrap_or_else(|| "Kit".to_string());
     let mut emit = |event: AgentEvent| -> Result<(), String> {
+        if let (AgentEvent::FileChanged { path, .. }, Some(root)) = (&event, feed_root.as_deref()) {
+            off_the_worker(|| {
+                crate::coordination::feed::record(
+                    root,
+                    crate::coordination::feed::FeedFact::Edited {
+                        run_id: id.clone(),
+                        agent: feed_agent.clone(),
+                        path: path.clone(),
+                    },
+                )
+            });
+        }
         let mut seq = sequence.lock().map_err(|_| "Transcript sequence unavailable")?;
         // The append fsyncs; run it off the worker (handing this worker's
         // other tasks away) so one slow disk stalls this run's stream, never
@@ -2640,11 +2551,7 @@ async fn loop_body(
         // the thread that borrowed them, not to nowhere.
         for description in &sighted.described {
             if let Some(u) = &description.usage {
-                summary.input_tokens = summary.input_tokens.saturating_add(u.prompt_tokens.unwrap_or(0) as i64);
-                summary.output_tokens = summary.output_tokens.saturating_add(u.completion_tokens.unwrap_or(0) as i64);
-                if let Some(c) = u.cost_usd {
-                    summary.cost_usd = Some(summary.cost_usd.unwrap_or(0.0) + c);
-                }
+                usage_ledger::bill(&mut summary, u);
             }
         }
         if !sighted.described.is_empty() {
@@ -2683,23 +2590,8 @@ async fn loop_body(
     let mut setup_timing = types::AgentSetupTiming::default();
     let context_clock = diagnostics_enabled.then(std::time::Instant::now);
     let mut opening_context: Vec<serde_json::Value> = Vec::new();
-    let completion_policy = completion::policy(&request);
-    let completion_required = completion_policy != completion::Policy::Off;
-    let completion_task = if completion_required && (wake || request.retry) {
-        completion::State::task_for_resume(&prior_events, &request.initial_text)?
-    } else { request.initial_text.clone() };
-    let mut completion_state = completion::State::restore(&prior_events, &completion_task)?;
-    let mut completion_attempts = 0usize;
-    let mut coverage_budget = completion::ReviewBudget::default();
-    if completion_required {
-        if request.goal.as_ref().is_some_and(|goal| goal.check_without_work) {
-            if let Some(command) = request.test_after_edit_command.as_deref() {
-                completion_state.configured(&completion_task, command);
-            }
-        }
-        let instruction = if completion_state.prepared.is_some() {
-            format!("The acceptance contract is already frozen for this task. Continue the work and satisfy it before success. Contract: {}", completion_state.summary())
-        } else { completion::instruction(completion_policy) };
+    let (mut completion, completion_opening) = completion::RunContract::open(&request, &prior_events, wake)?;
+    if let Some(instruction) = completion_opening {
         opening_context.push(user_provider_message(&instruction, &[]));
     }
     let mut shared_notes_context = None;
@@ -3006,14 +2898,7 @@ async fn loop_body(
                 // A failed or empty summary still frees the window: the
                 // stand-in is built from the turns themselves.
                 let response = response.ok();
-                let summary_usage = response.as_ref().and_then(|r| agent_usage_from(r.usage.clone(), &request.provider, &request.model));
-                if let Some(u) = &summary_usage {
-                    summary.input_tokens = summary.input_tokens.saturating_add(u.prompt_tokens.unwrap_or(0) as i64);
-                    summary.output_tokens = summary.output_tokens.saturating_add(u.completion_tokens.unwrap_or(0) as i64);
-                    if let Some(cost) = u.cost_usd {
-                        summary.cost_usd = Some(summary.cost_usd.unwrap_or(0.0) + cost);
-                    }
-                }
+                let summary_usage = response.as_ref().and_then(|r| usage_ledger::bill_response(&mut summary, r.usage.clone(), &request.provider, &request.model));
                 let notes = response.map(|r| r.content).unwrap_or_default();
                 // The folded turns' results go to the value store, so the
                 // summary's ledger can point at them and the model reopens a
@@ -3066,22 +2951,23 @@ async fn loop_body(
         // sees, plus a `SteeringInjected` marker so the transcript says why the
         // run changed shape near its cap rather than appearing to just stop.
         //
-        // An opt-in deadline adds the same two steps on the wall clock. The
-        // clock update is a `user` message appended to the tail and recorded as
-        // `ContextInjected`, never a rewrite of the system prompt: the prefix
-        // every earlier request sent stays byte-identical, and native Ollama
-        // (which folds system turns into its leading prompt) keeps its KV cache.
+        // A resumed CLI takes only the latest user message. A clock update
+        // in that slot would replace the operator's prompt. Delegate adapters
+        // already carry changed system instructions ahead of a resumed turn.
+        // For model APIs keep appending user context so native Ollama's
+        // system prefix (and its KV cache) stays stable.
+        let clock_role = if crate::delegate::lookup(&request.provider).is_some() { "system" } else { "user" };
         let deadline_finalizing = finalizing();
         if let Some(remaining) = request.execution_budget.map(|budget| budget.remaining()) {
             inject_context(&mut messages, &mut emit, &id, serde_json::json!({
-                "role": "user",
+                "role": clock_role,
                 "content": format!("Run deadline: {:.0} seconds remaining. Foreground commands have a bounded timeout; use focused checks. Do not start a broad test suite or repeat a failed check without a concrete fix. Finish the requested artifacts before explaining them.", remaining.as_secs_f64())
             }))?;
         }
         if deadline_finalizing && !deadline_notified {
             deadline_notified = true;
             inject_context(&mut messages, &mut emit, &id, serde_json::json!({
-                "role": "user",
+                "role": clock_role,
                 "content": "The run is in its final-answer reserve. No more tools are available. Report the work completed, checks actually run, and any unfinished items concisely."
             }))?;
             emit(AgentEvent::SteeringInjected {
@@ -3156,6 +3042,7 @@ async fn loop_body(
         // turn keeps it at 0 and reports no TTFT).
         let first_token_ms = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(0));
         let stream_first_token = first_token_ms.clone();
+        let stream_feed = feed_root.clone().map(|root| (root, feed_agent.clone()));
         let stream = Channel::<StreamChunk>::new(move |body| {
             if let Ok(chunk) = body.deserialize::<StreamChunk>() {
                 // The CLI's name for its session: the rail's business, not
@@ -3175,6 +3062,22 @@ async fn loop_body(
                 // happened, and kept separate so nothing downstream mistakes it
                 // for work this harness authorized.
                 if let Some(observed) = chunk.observed {
+                    // A Delegate's own write is news for the other
+                    // conversations, as a Kit write is (`coordination::feed`).
+                    if let (crate::providers::ObservedToolActivity::Call { name, input, .. }, Some((root, agent))) =
+                        (&observed, stream_feed.as_ref())
+                    {
+                        for path in crate::coordination::feed::edited_paths(name, input) {
+                            crate::coordination::feed::record(
+                                root,
+                                crate::coordination::feed::FeedFact::Edited {
+                                    run_id: stream_run_id.clone(),
+                                    agent: agent.clone(),
+                                    path,
+                                },
+                            );
+                        }
+                    }
                     // Counts as first output: a delegate that reads three files
                     // before speaking started working immediately, and timing
                     // TTFT to its first word reported the entire tool phase as
@@ -3312,6 +3215,13 @@ async fn loop_body(
             }
             None => Vec::new(),
         };
+        // What happened elsewhere in the Workspace since this Run's last
+        // boundary: other conversations' edits, the operator's saves, Runs
+        // that started or reported. Silent when nothing did.
+        let feed_digest = coordination_workspace_for(&request).and_then(|root| {
+            let snapshot = ops::CoordinationHost::snapshot(&SupervisorHost(sup), root).ok()?;
+            off_the_worker(|| crate::coordination::feed::for_turn(root, &id, &snapshot, now_ms()))
+        });
         // Observer completions are consumed once, at the first boundary, never
         // mid-response. A user send that wins against the scheduler can deliver
         // them, exactly once — unless the turn is on full auto: a completion is
@@ -3345,6 +3255,9 @@ async fn loop_body(
                     text: text.clone(),
                 }
             }))
+            .chain(feed_digest.iter().map(|digest| delivery::DeliveredItem::WorkspaceFeed {
+                text: digest.text.clone(),
+            }))
             .collect::<Vec<_>>();
         let delivery = if items.is_empty() {
             None
@@ -3371,6 +3284,15 @@ async fn loop_body(
             // Re-rendering would mint a new nonce and invalidate the cache.
             emit(event)?;
             append_injected_message(&mut messages, message, before_user);
+            if let (Some(digest), Some(root)) = (&feed_digest, coordination_workspace_for(&request)) {
+                off_the_worker(|| crate::coordination::feed::mark_seen(root, &id, digest.seen_until_ms));
+                // The operator sees what the model was told, in one line.
+                emit(AgentEvent::SteeringInjected {
+                    run_id: id.clone(),
+                    reason: format!("{}{}", crate::coordination::feed::HEADS_UP_PREFIX, digest.headline),
+                    ts: now_ms(),
+                })?;
+            }
             for (shell_id, text) in &completions {
                 emit(AgentEvent::ObserverCompleted {
                     run_id: id.clone(), shell_id: shell_id.clone(), text: text.clone(), context_recorded: true, ts: now_ms(),
@@ -3653,18 +3575,8 @@ async fn loop_body(
         // Resolve this turn's usage once, then fold it into the run totals so
         // Mission Control can show a running token + cost tally. The same
         // value is attached to the assistant_message event below.
-        let turn_usage = agent_usage_from(response.usage.clone(), &summary.provider, &summary.model);
-        if let Some(u) = &turn_usage {
-            summary.input_tokens = summary
-                .input_tokens
-                .saturating_add(u.prompt_tokens.unwrap_or(0) as i64);
-            summary.output_tokens = summary
-                .output_tokens
-                .saturating_add(u.completion_tokens.unwrap_or(0) as i64);
-            if let Some(c) = u.cost_usd {
-                summary.cost_usd = Some(summary.cost_usd.unwrap_or(0.0) + c);
-            }
-        }
+        let (provider, model) = (summary.provider.clone(), summary.model.clone());
+        let turn_usage = usage_ledger::bill_response(&mut summary, response.usage.clone(), &provider, &model);
 
         let tool_calls = match decision {
             TurnDecision::Runaway { .. } if runaway_resamples < MAX_RUNAWAY_RESAMPLES => {
@@ -3770,9 +3682,9 @@ async fn loop_body(
                 // with the failing check.
                 // A conversation that never asked to edit has nothing to
                 // verify: its answer ends the run like any other.
-                let completion_due = completion::due(completion_policy, &completion_state);
+                let completion_due = completion.due();
                 if completion_due {
-                    completion_attempts += 1;
+                    completion.start_attempt();
                 }
                 let mut goal_check_evidence = None;
                 let mut operator_check = None;
@@ -3801,7 +3713,7 @@ async fn loop_body(
                     let mut effective_spec = spec.clone();
                     let used = if completion_due {
                         effective_spec.max_rounds = Some(spec.rounds().min(completion::MAX_ATTEMPTS));
-                        completion_attempts.saturating_sub(1)
+                        completion.attempts().saturating_sub(1)
                     } else { goal_rounds_used };
                     match goal::verdict(&effective_spec, should_check, check.as_ref(), used) {
                         goal::GateVerdict::Retry { marker, message } => {
@@ -3847,15 +3759,15 @@ async fn loop_body(
                 let mut completion_report = None;
                 if completion_due {
                     let ctx = ToolCtx { sup, id:&id, request:&request, cancel:&cancel, runs_dir:&runs_dir };
-                    let Some(report) = verify_completion(&completion_state, &ctx, completion_attempts, operator_check.as_ref(),
+                    let Some(report) = completion.verify(&ctx, operator_check.as_ref(),
                         &mut messages, &mut message_count, &mut project_hooks, &mut emit).await? else {
                         finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
                         return Ok(());
                     };
                     if !report.verified {
                         let feedback = completion::feedback(&report);
-                        emit(AgentEvent::CompletionChecked { run_id:id.clone(), verified:false, summary:format!("attempt {} of {}", completion_attempts, completion::MAX_ATTEMPTS), ts:now_ms() })?;
-                        if completion_attempts < completion::MAX_ATTEMPTS && turn + 1 < max_turns {
+                        emit(AgentEvent::CompletionChecked { run_id:id.clone(), verified:false, summary:format!("attempt {} of {}", completion.attempts(), completion::MAX_ATTEMPTS), ts:now_ms() })?;
+                        if completion.attempts() < completion::MAX_ATTEMPTS && turn + 1 < max_turns {
                             inject_context(&mut messages, &mut emit, &id, user_provider_message(&feedback, &[]))?;
                             message_count += 1;
                             continue;
@@ -4015,11 +3927,9 @@ async fn loop_body(
                 }
             };
 
-            if completion_state.prepared.is_none()
-                && completion::needs_contract(completion_policy, kind,
+            if let Some(result) = completion.refuse_unregistered(kind,
                     matches!(tools::pause_flavor(&call.name), Some(tools::PauseFlavor::Subagent))
                         && subagents::spawn_may_edit(&call.input)) {
-                let result = ToolResult { ok:false, content:format!("Register the completion contract before changing files. {}", completion::instruction(completion_policy)), metadata:None };
                 turn_observations.push(steering::CallObservation { signature:steering::call_signature(&call), failed:true });
                 emit(AgentEvent::ToolCallFinished { run_id:id.clone(), tool_call_id:call.id.clone(), result:result.clone(), ts:now_ms() })?;
                 messages.push(tool_provider_message(&call, &result));
@@ -4157,104 +4067,18 @@ async fn loop_body(
                 }
             }
             if call.name == completion::TOOL && tool_result.ok {
-                let previous_state = completion_state.clone();
-                let mut state = std::mem::take(&mut completion_state);
-                let root = request.workspace_root.clone().unwrap_or_default();
-                let task = completion_task.clone();
-                let (updated, result) = crate::blocking::run(move || {
-                    let ws = crate::workspace::Workspace::new(&root)?;
-                    state.accept(&ws, &task, &mut tool_result);
-                    Ok((state, tool_result))
-                }).await?;
-                completion_state = updated;
-                tool_result = result;
-                if tool_result.ok && completion_state.prepared.as_ref().is_some_and(|p|p.coverage_review.is_none()) {
-                    let contract = completion_state.prepared.as_ref().unwrap().contract.clone();
-                    let mut review_messages = completion::review_messages(&completion_task, &contract);
-                    let outcome = if !coverage_budget.available() {
-                        Err("Independent coverage-review budget exhausted; no unchecked execution is allowed".into())
-                    } else {
-                        let clock = std::time::Instant::now();
-                        let mut repairs = 0;
-                        loop {
-                            let remaining = std::time::Duration::from_secs(120).saturating_sub(clock.elapsed());
-                            if !coverage_budget.available() || remaining.is_zero() {
-                                break Err("Independent coverage-review call/time budget exhausted".into());
-                            }
-                            // No marker: the contract's call stays open in the
-                            // conversation while its reviewer reads it, and every
-                            // review call is kept on that call's result.
-                            coverage_budget.calls += 1;
-                            let review_request = ProviderTurnRequest {
-                                provider:request.provider.clone(), model:request.model.clone(), allowed_models:router_pool(&request),
-                                messages:review_messages.clone(), tools:None, workspace_root:request.workspace_root.clone(),
-                                run_id:Some(id.clone()), delegate_session:None, allowed_commands:vec![], native_permission_mode:None,
-                                mcp:None, num_ctx, num_predict:reply_budget_override.or(request.num_predict),
-                                reflection_level:request.reflection_level.clone(), cache_hour:false,
-                                stream:Channel::new(|_| Ok(())),
-                            };
-                            let response = tokio::select! {
-                                _ = cancel.cancelled() => {
-                                    finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
-                                    return Ok(());
-                                }
-                                result = tokio::time::timeout(remaining, provider_caller.call(review_request)) =>
-                                    result.unwrap_or_else(|_|Err("Independent coverage review timed out".into())),
-                            };
-                            let response = match response {
-                                Ok(response) => response,
-                                Err(error) => {
-                                    let metadata = tool_result.metadata.as_mut().unwrap();
-                                    if metadata.get("coverageReviewCalls").is_none() { metadata["coverageReviewCalls"] = serde_json::json!([]); }
-                                    metadata["coverageReviewCalls"].as_array_mut().unwrap().push(serde_json::json!({"messages":review_messages,"error":error}));
-                                    break Err(format!("Independent coverage review failed: {error}"));
-                                }
-                            };
-                            let usage = agent_usage_from(response.usage.clone(), &summary.provider, &summary.model);
-                            if let Some(u) = &usage {
-                                summary.input_tokens = summary.input_tokens.saturating_add(u.prompt_tokens.unwrap_or(0) as i64);
-                                summary.output_tokens = summary.output_tokens.saturating_add(u.completion_tokens.unwrap_or(0) as i64);
-                                if let Some(c) = u.cost_usd { summary.cost_usd = Some(summary.cost_usd.unwrap_or(0.0) + c); }
-                            }
-                            let record = serde_json::json!({"messages":review_messages,"response":response.content,"stopReason":response.stop_reason,"usage":usage});
-                            let metadata = tool_result.metadata.as_mut().unwrap();
-                            metadata["coverageReviewCall"] = record.clone();
-                            if metadata.get("coverageReviewCalls").is_none() { metadata["coverageReviewCalls"] = serde_json::json!([]); }
-                            metadata["coverageReviewCalls"].as_array_mut().unwrap().push(record);
-                            let review = if response.stop_reason.as_deref().is_some_and(|s|matches!(s,"length"|"max_tokens"|"max_output_tokens")) || !response.tool_calls.is_empty() {
-                                Err(completion::ReviewFailure::Format("Review was incomplete; return a concise complete JSON verdict without tools".into()))
-                            } else { completion::decode_review(&response.content, &completion_task, &contract) };
-                            match review {
-                                Ok(review) => { coverage_budget.decisions += 1; break Ok(review); }
-                                Err(completion::ReviewFailure::Blocking(error)) => {
-                                    coverage_budget.decisions += 1; break Err(error);
-                                }
-                                Err(completion::ReviewFailure::Format(error)) => {
-                                    if repairs < completion::REVIEW_FORMAT_REPAIRS && coverage_budget.available() && clock.elapsed() < std::time::Duration::from_secs(120) {
-                                        repairs += 1;
-                                        completion::repair_review_messages(&mut review_messages, &response.content, &error);
-                                        continue;
-                                    }
-                                    break Err(error);
-                                }
-                            }
-                        }
-                    };
-                    match outcome {
-                        Ok(review) => {
-                            let prepared = completion_state.prepared.as_mut().unwrap();
-                            prepared.coverage_review = Some(review);
-                            tool_result.metadata.as_mut().unwrap()["completionContract"] = serde_json::to_value(prepared).map_err(|e|e.to_string())?;
-                            tool_result.content.push_str(" Independent coverage review approved every recorded obligation.");
-                        }
-                        Err(error) => {
-                            completion_state = previous_state;
-                            tool_result.ok = false;
-                            tool_result.content = format!("{error}\nRevise the contract to cover every user requirement with executable checks before doing work. No new contract has been frozen.");
-                            tool_result.metadata.as_mut().unwrap().as_object_mut().unwrap().remove("completionContract");
-                        }
+                let seat = completion::ReviewSeat {
+                    provider: request.provider.clone(), model: request.model.clone(), allowed_models: router_pool(&request),
+                    workspace_root: request.workspace_root.clone(), run_id: id.clone(), num_ctx,
+                    num_predict: reply_budget_override.or(request.num_predict), reflection_level: request.reflection_level.clone(),
+                };
+                tool_result = match completion.register(tool_result, &seat, &provider_caller, &cancel, &mut summary).await? {
+                    completion::Registered::Result(result) => result,
+                    completion::Registered::Cancelled => {
+                        finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
+                        return Ok(());
                     }
-                }
+                };
             }
             turn_observations.push(steering::CallObservation {
                 signature: steering::call_signature(&call),
@@ -5018,7 +4842,7 @@ mod worktree_commit_tests {
         let mut done = summary(&wt, "finish on pls");
         done.path = transcript.to_string_lossy().to_string();
 
-        commit_worktree_on_done(&done);
+        commit_worktree_on_done(&base, &done);
 
         let subject = git(&wt, &["log", "-1", "--format=%s"]);
         assert_eq!(subject.trim(), "klide: Add max character option");
@@ -5036,10 +4860,10 @@ mod worktree_commit_tests {
 
     #[test]
     fn commits_a_dirty_linked_worktree_onto_its_branch() {
-        let (_base, _main, wt) = repo_with_worktree("dirty-worktree");
+        let (base, _main, wt) = repo_with_worktree("dirty-worktree");
         std::fs::write(wt.join("b.txt"), "agent wrote this\n").unwrap();
 
-        commit_worktree_on_done(&summary(&wt, "Add the b file"));
+        commit_worktree_on_done(&base, &summary(&wt, "Add the b file"));
 
         assert_eq!(git(&wt, &["status", "--porcelain"]), "", "tree is clean");
         let log = git(&wt, &["log", "-1", "--format=%s%n%b"]);
@@ -5052,15 +4876,34 @@ mod worktree_commit_tests {
     }
 
     #[test]
+    fn remote_conversation_leaves_head_index_and_untracked_files_alone() {
+        let (base, main, wt) = repo_with_worktree("remote-conversation");
+        let done = summary(&wt, "Update trip files");
+        std::fs::write(base.join("run-1.checkout.json"), serde_json::to_vec(&main).unwrap()).unwrap();
+        let before = git(&wt, &["rev-parse", "HEAD"]);
+        std::fs::write(wt.join("a.txt"), "staged\n").unwrap();
+        git(&wt, &["add", "a.txt"]);
+        std::fs::write(wt.join("a.txt"), "staged\nVPS\n").unwrap();
+        std::fs::write(wt.join("receipt.txt"), "original\n").unwrap();
+        let index = git(&wt, &["write-tree"]);
+
+        commit_worktree_on_done(&base, &done);
+
+        assert_eq!(git(&wt, &["rev-parse", "HEAD"]), before);
+        assert_eq!(git(&wt, &["write-tree"]), index);
+        assert_eq!(git(&wt, &["status", "--porcelain"]), "MM a.txt\n?? receipt.txt");
+    }
+
+    #[test]
     fn never_commits_in_the_users_own_checkout() {
         // The guard. `worktree_label` returns None for a main working copy, so
         // a normal Klide run in Pierre's repo must leave his uncommitted work
         // exactly where it is.
-        let (_base, main, _wt) = repo_with_worktree("main-checkout");
+        let (base, main, _wt) = repo_with_worktree("main-checkout");
         std::fs::write(main.join("wip.txt"), "half-finished\n").unwrap();
         let before = git(&main, &["rev-parse", "HEAD"]);
 
-        commit_worktree_on_done(&summary(&main, "Should not commit"));
+        commit_worktree_on_done(&base, &summary(&main, "Should not commit"));
 
         assert_eq!(git(&main, &["rev-parse", "HEAD"]), before, "no new commit");
         assert!(
@@ -5071,7 +4914,7 @@ mod worktree_commit_tests {
 
     #[test]
     fn worker_checkout_reports_uncommitted_work_and_git_failures_honestly() {
-        let (_base, main, wt) = repo_with_worktree("worker-evidence");
+        let (base, main, wt) = repo_with_worktree("worker-evidence");
         let path = wt.to_str().unwrap();
         let initial = subagents::worker_checkout_evidence(path).unwrap();
         assert_eq!(initial.head_commit, git(&wt, &["rev-parse", "HEAD"]));
@@ -5082,7 +4925,7 @@ mod worktree_commit_tests {
         assert!(dirty.has_uncommitted_changes);
         assert!(dirty.description().contains("merging the branch alone will not include them"));
         assert_eq!(git(&wt, &["diff", "--cached", "--name-only"]), "", "inspection never stages");
-        commit_worktree_on_done(&summary(&wt, "Worker evidence"));
+        commit_worktree_on_done(&base, &summary(&wt, "Worker evidence"));
         let committed = subagents::worker_checkout_evidence(path).unwrap();
         assert!(!committed.has_uncommitted_changes);
         assert_ne!(initial.head_commit, committed.head_commit);
@@ -5092,17 +4935,17 @@ mod worktree_commit_tests {
 
     #[test]
     fn a_clean_worktree_and_a_missing_cwd_are_both_no_ops() {
-        let (_base, _main, wt) = repo_with_worktree("clean-worktree");
+        let (base, _main, wt) = repo_with_worktree("clean-worktree");
         let before = git(&wt, &["rev-parse", "HEAD"]);
 
-        commit_worktree_on_done(&summary(&wt, "Nothing changed"));
+        commit_worktree_on_done(&base, &summary(&wt, "Nothing changed"));
         assert_eq!(git(&wt, &["rev-parse", "HEAD"]), before, "no empty commit");
 
         // A run with no cwd (or one outside a repo) must not panic or shell out
         // against the process's own working directory.
         let mut no_cwd = summary(&wt, "No cwd");
         no_cwd.cwd = None;
-        commit_worktree_on_done(&no_cwd);
+        commit_worktree_on_done(&base, &no_cwd);
         assert_eq!(git(&wt, &["rev-parse", "HEAD"]), before);
     }
 }
@@ -7387,6 +7230,25 @@ mod run_loop_tests {
     }
 
     #[tokio::test]
+    async fn deadline_updates_keep_the_operators_prompt_last_for_a_resumed_cli() {
+        let (runs_dir, root) = sandbox("delegate-deadline");
+        let caller = ScriptedProviderCaller::new(vec![scripted_turn("Ready.", vec![]), scripted_turn("Amber.", vec![])]);
+        for prompt in ["Remember amber.", "What did I ask you to remember?"] {
+            let mut request = test_request(&root, &[]);
+            request.provider = "codex".into();
+            request.model = "default".into();
+            request.initial_text = prompt.into();
+            request.run_timeout_secs = Some(120);
+            drive_loop(Arc::new(FakeSupervisor::with_run("continuity")), &runs_dir, "continuity", request, caller.clone()).await;
+            let seen = caller.seen_messages.lock().unwrap();
+            let messages = seen.last().unwrap();
+            let latest = messages.iter().rev().find(|m| m["role"] == "user").unwrap();
+            assert_eq!(latest["content"], prompt);
+            assert!(messages.iter().any(|m| m["role"] == "system" && m["content"].as_str().is_some_and(|s| s.starts_with("Run deadline:"))));
+        }
+    }
+
+    #[tokio::test]
     async fn deadline_updates_do_not_extend_the_native_system_prefix() {
         let (runs_dir, root) = sandbox("deadline-prefix");
         std::fs::write(format!("{root}/a.txt"), "hello").unwrap();
@@ -9096,6 +8958,83 @@ mod run_loop_tests {
             AgentEvent::SteeringInjected { reason, .. }
                 if reason.starts_with("Agent message delivered") && reason.contains(envelope_id)
         )));
+    }
+
+    #[tokio::test]
+    async fn a_collision_on_my_file_reaches_the_next_turn_once() {
+        use crate::coordination::feed::{record, FeedFact};
+        let (runs_dir, root) = sandbox("workspace-feed");
+        let id = "workspace-feed-run";
+        let edit = |run: &str, agent: &str, path: &str| FeedFact::Edited { run_id: run.into(), agent: agent.into(), path: path.into() };
+        record(&root, edit(id, "Kit", "src/auth.rs"));
+        record(&root, edit("auth-refactor", "Claude Code", "src/auth.rs"));
+        // Ordinary news is not pushed: it waits for agent_feed.
+        record(&root, edit("docs-pass", "Codex", "README.md"));
+        let sup = Arc::new(FakeSupervisor::with_run(id));
+        let caller = ScriptedProviderCaller::new(vec![scripted_turn("Noted.", vec![])]);
+        drive_loop(sup.clone(), &runs_dir, id, test_request(&root, &[]), caller.clone()).await;
+
+        let seen = caller.seen_messages.lock().unwrap();
+        let news = seen[0]
+            .iter()
+            .find(|m| m["content"].as_str().is_some_and(|t| t.contains("[workspace feed]")))
+            .expect("the feed reached the provider on the first turn");
+        assert_eq!(news["role"], "user", "news is context, never system");
+        let text = news["content"].as_str().unwrap();
+        assert!(text.contains("⚠ Claude Code (@auth-refactor) also edited `src/auth.rs`"), "{text}");
+        assert!(!text.contains("README.md"), "only collisions are pushed: {text}");
+        assert!(read_events(&runs_dir, id).unwrap().iter().any(|e| matches!(
+            e, AgentEvent::SteeringInjected { reason, .. } if reason == "Heads-up: @auth-refactor also edited `src/auth.rs`"
+        )), "the operator sees the heads-up too");
+        drop(seen);
+        // Recorded for replay, and the cursor moved: the next boundary is silent.
+        assert!(read_events(&runs_dir, id).unwrap().iter().any(|e| matches!(
+            e, AgentEvent::ContextInjected { .. }
+        )));
+        let snapshot = sup.coordination_snapshot(&root).unwrap();
+        assert!(crate::coordination::feed::for_turn(&root, id, &snapshot, now_ms()).is_none());
+    }
+
+    /// A Delegate that reports one `Edit` of its own before answering.
+    #[derive(Clone)]
+    struct ObservedEditCaller(ScriptedProviderCaller);
+
+    impl AgentProviderCaller for ObservedEditCaller {
+        fn call<'a>(
+            &'a self,
+            request: ProviderTurnRequest,
+        ) -> Pin<Box<dyn Future<Output = Result<AiChatResponse, String>> + Send + 'a>> {
+            let path = format!("{}/src/login.ts", request.workspace_root.clone().unwrap_or_default());
+            let _ = request.stream.send(crate::providers::StreamChunk {
+                observed: Some(crate::providers::ObservedToolActivity::Call {
+                    id: "toolu_1".into(),
+                    provider: "claude-code".into(),
+                    name: "Edit".into(),
+                    input: serde_json::json!({ "file_path": path, "old_string": "a", "new_string": "b" }),
+                    summary: "Edit src/login.ts".into(),
+                    parent: None,
+                }),
+                ..Default::default()
+            });
+            self.0.call(request)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_delegates_own_edit_is_news_for_the_others() {
+        let (runs_dir, root) = sandbox("feed-delegate-edit");
+        let id = "feed-delegate-run";
+        let sup = Arc::new(FakeSupervisor::with_run(id));
+        let caller = ObservedEditCaller(ScriptedProviderCaller::new(vec![scripted_turn("Fixed.", vec![])]));
+        let mut request = test_request(&root, &[]);
+        request.provider = "claude-code".into();
+        run_agent_loop(sup.clone(), runs_dir.clone(), id.to_string(), request, Channel::new(|_| Ok(())), CancellationToken::new(), caller)
+            .await
+            .expect("run loop settles");
+
+        let snapshot = sup.coordination_snapshot(&root).unwrap();
+        let feed = crate::coordination::feed::read(&root, "someone-else", &snapshot, None, now_ms());
+        assert!(feed.contains("Claude Code") && feed.contains("edited `src/login.ts`"), "{feed}");
     }
 
     #[tokio::test]

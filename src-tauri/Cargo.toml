@@ -45,6 +45,9 @@ tauri-plugin-deep-link = "2"
 portable-pty = "0.9.0"
 tokio = { version = "1.52.3", features = ["full"] }
 tokio-util = "0.7"
+# `klide run` with no task: Kit's terminal UI (agent/kit_tui).
+crossterm = "0.29"
+unicode-width = "0.2"
 # Secrets live in the OS keychain, never a plaintext store. The backend is
 # chosen per target below (`[target.'cfg(...)'.dependencies]`): keyring
 # itself is platform-neutral, and a feature named here would be demanded on

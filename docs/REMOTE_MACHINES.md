@@ -106,6 +106,23 @@ You can save setup while the machine is off. Choose its system under
 correct helper. Once it is reachable, installation detects the actual system
 again rather than trusting that offline selection.
 
+### Continue from a second computer
+
+Connect the second computer to the same SSH account in **Settings → Machines**.
+Open the same project and select its remote checkout. Klide can also match
+the project by its GitHub origin when there is no explicit mapping.
+
+In Focus, choose **Where it runs → Open remote conversation…**, select
+the machine, and search by title. Opening a conversation reads its history
+and follows live output. It leaves the checkout and agent session on the
+remote host. Only sending a message starts a new turn.
+
+If the host predates conversation discovery, choose **Update and retry**
+when it is idle. Klide checks the conversation list again after installation.
+If the published helper still lacks this feature, open machine settings and
+choose a compatible newer build. An empty list means the host supports
+discovery but has no matching conversations for this project.
+
 ### Native host targets
 
 | Destination | Helper | Preparation |
@@ -411,15 +428,15 @@ A turn still running moves as soon as it ends. `agent_move_conversation`
   reads it against that base.
 - **History.** The whole Transcript, in wire-sized pages (`RemoteImport`),
   staged under `runs/.importing/` and published only by the last page, with the
-  Mac project root rewritten to the worktree path. The machine then owns the
-  conversation as if it had started there: Kit replays every turn, a CLI agent
-  starts a cold session with the conversation folded in. Nothing is
-  summarised.
+  Mac project root rewritten to the worktree path. Kit replays the
+  transcript. For Claude Code, Codex and Vibe, Klide can also carry the
+  native session when available. OpenCode requires version 2 with native session export and import on both machines. Returning to a machine with an older copy can create a new OpenCode ID.
 
-The binding is written only after the last page lands, so a move that fails
-partway leaves the conversation on this Mac. The Mac's files and its copy of
-the Transcript stay as they were. Not yet: moving back, moving several
-conversations at once, Windows hosts.
+The binding changes only after the last page lands. The source checkout
+and its transcript stay in place. Choose **Bring back to this Mac** to
+return the files, history and supported session. See
+[Machine swap](MACHINE_SWAP.md) for the formats and return behavior.
+Moving to a Windows host is still unsupported.
 
 ### Verification and remaining acceptance
 
@@ -641,6 +658,76 @@ What stays outside: another process of the same account that the host did
 not start — an interactive SSH login running alongside, or a line an agent
 leaves in `~/.profile` for the next one — and anyone with root on the machine (the hosting provider included). Use the dedicated `klide`
 account for the machine, and prefer provider keys with a spending limit.
+
+### Agent CLIs run sandboxed (2026-12-12)
+
+The wall hides keys; it doesn't stop an agent writing across the home
+directory. So a Linux Run host also starts the Delegate CLIs it runs turns
+with (a conversation, the companion, the night shift) inside
+bubblewrap (`delegate/contain.rs`), drawing the same policy as the command
+sandbox (`agent/sandbox.rs`, `Sandbox::bwrap_args`). The CLI runs its own
+tools, so everything it starts inherits the sandbox.
+
+- **Writable:** the conversation's checkout and its git directory (hooks and
+  config read-only, and the directory itself can't be moved aside), temp
+  folders, tool caches, and the CLI's own state (`Delegate::contained_state`).
+  The rest of the disk is read-only, so `~/.profile`, `~/.ssh` and other
+  checkouts can't be changed.
+- **Unreadable:** other CLIs' logins, SSH and cloud credentials, the host's
+  `ptyd.token` (it opens an unsandboxed shell), the companion's paired
+  devices, and other repositories' klide-bot tokens.
+- **Left open:** the network (the CLI must reach its model), the CLI's own
+  login, the klide-bot token in its environment, the coordination socket its
+  MCP server uses, and reading the rest of the disk.
+
+Only CLIs checked live get it. Claude Code first, verified on klide-vps
+(Ubuntu 26.04, bubblewrap 0.11): a real turn with the Klide MCP server
+worked; writes to `~/.profile`, another checkout and `~/.local/share/claude`
+were refused; `~/.ssh` read as empty; `ptyd.token` and Codex's login could
+not be read; the network stayed up. The others run as before until their
+state folders are named and checked. Ubuntu's own `bwrap-userns-restrict`
+AppArmor profile lets bubblewrap create its namespaces, inside the walled
+host too.
+
+**Its own settings folder.** A contained Claude Code never writes the
+person's `~/.claude`: a turn that could would be able to plant a hook, an
+MCP server or a plugin that their own, unsandboxed Claude Code runs later.
+Each turn runs with `CLAUDE_CONFIG_DIR` set to a fresh, empty folder under
+`~/.klide/sandbox/claude`, so nothing one turn saves there reaches another,
+and two turns running at once never share one. Its `settings.json`,
+`CLAUDE.md`, `skills`, `agents` and `commands` are symlinks into `~/.claude`
+(read-only there), and `.claude.json` is a copy of `~/.claude.json`.
+A folder no running process uses (read from `/proc/*/environ`) is removed
+once it is an hour old. Transcripts stay shared
+(`~/.claude/projects` is writable) so Klide finds and resumes the run's
+sessions. A bridged source that sets its own `CLAUDE_CONFIG_DIR` gets that
+folder instead.
+
+**Its own login.** A subscription login replaces its refresh token on each
+refresh, so a copy in the sandbox and the person's own would log each other
+out. The sandbox logs in with a long-lived token instead: run
+`claude setup-token` on the machine and save the token to
+`~/.klide/sandbox/claude-code.token` (`chmod 600`; the sandbox itself can't
+read the file, only the variable it is handed). `CLAUDE_CODE_OAUTH_TOKEN` or
+`ANTHROPIC_API_KEY` in the host's environment does the same. Without any of
+them a contained turn refuses to start and says so.
+
+Not covered yet: an interactive Claude Code terminal on a machine, which
+starts over SSH in tmux rather than through the host. A CLI's state
+folders are created before the first contained turn, since the rest of the
+home is read-only.
+
+Fail closed: a contained CLI refuses to start when its host lacks
+`/usr/bin/bwrap`, or when bubblewrap can't create its namespaces (checked
+before the turn, with a message naming the fix). **Prepare this server**
+installs bubblewrap and, where Ubuntu ships no `bwrap-userns-restrict`
+profile (24.04), an AppArmor profile `klide-bwrap` that allows it user
+namespaces: unconfined otherwise, the shape Ubuntu's 24.04 notes give for
+programs that sandbox themselves. A machine prepared before this needs
+**Prepare this server** again, or that profile installed by hand. The CI
+smoke test runs the host uncontained where bubblewrap can't start (GitHub's
+24.04 runners); with the profile it is exercised, as on klide-vps. The Settings switch for the command sandbox,
+or `KLIDE_COMMAND_SANDBOX=0`, turns both off.
 
 ### macOS: keys in memory (2026-12-08)
 

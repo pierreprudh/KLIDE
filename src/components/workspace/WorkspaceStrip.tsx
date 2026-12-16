@@ -17,7 +17,7 @@ import {
 import { morph } from "../../morph";
 import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
 import { setConversationDrag } from "../../conversationDrag";
-import { CloseIcon, FolderIcon, FolderOpenIcon, NewTaskIcon } from "../../icons";
+import { CloseIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
 
 /**
  * The Workspace strip — Focus's Workspace style puts every open project
@@ -33,6 +33,10 @@ import { CloseIcon, FolderIcon, FolderOpenIcon, NewTaskIcon } from "../../icons"
  *   the strip to meet it (`.klide-ws-current`), and picking another one slides
  *   that tab across. Every change here goes through `morph`.
  *
+ * - A group holds the conversations you opened, like browser tabs, in the
+ *   order you opened (or dragged) them — never the project's whole history.
+ *   One that needs you shows too, so a question is never hidden.
+ *
  * The strip owns no conversation state. It reads the stored index, the
  * attention and running stores, and hands clicks to the host, which opens
  * them through the same `openFocusConversation` the rail uses.
@@ -44,6 +48,9 @@ export type WorkspaceStripProps = {
   activeRoot: string | null;
   /** The conversation in the main half, when a chat is up. It joins the card. */
   primaryId: string | null;
+  /** True while the canvas shows the new-task home: the active project's
+   *  "+" becomes its tab and the card grows up to meet it. */
+  homeOpen?: boolean;
   /** The conversation in the split half, if any. It shows raised. */
   splitId: string | null;
   /** Open a conversation; `split` when ⌘ was held. */
@@ -57,10 +64,6 @@ export type WorkspaceStripProps = {
   /** Remove a project from the strip (history and recents untouched). */
   onCloseProject: (root: string) => void;
 };
-
-/** How many conversations an open group shows. Conversations that need you,
- *  are running, or are on screen always keep their place. */
-const GROUP_LIMIT = 4;
 
 function basename(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path;
@@ -218,72 +221,55 @@ function Mark({ convo, size = 15 }: { convo: Conversation; size?: number }) {
   return conversationViewMark(convo, "agent", size)?.node ?? <KlideMark size={size} />;
 }
 
-/** The conversations an open group shows: newest first, capped, with the ones
- *  that must stay visible claiming their slots before the newest fill in. */
+/** The conversations you have open in the strip, in tab order. A
+ *  conversation joins when it comes on screen (from here, the rail or
+ *  anywhere) and leaves when you close its tab. History is untouched. */
+const OPEN_KEY = "klide.workspaceStrip.open";
+
+function loadOpen(): readonly string[] {
+  try {
+    // The hidden/order pair this list replaced.
+    localStorage.removeItem("klide.workspaceStrip.hidden");
+    localStorage.removeItem("klide.workspaceStrip.order");
+    const raw = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveOpen(ids: readonly string[]) {
+  try {
+    localStorage.setItem(OPEN_KEY, JSON.stringify(ids));
+  } catch {
+    // Storage full or unavailable: the tabs still hold for this session.
+  }
+}
+
+/** A group's tabs: its open conversations in tab order, then any that needs
+ *  you without being open, newest first. */
 export function groupConversations(
-  all: readonly Conversation[],
-  keep: (id: string) => boolean,
-  limit = GROUP_LIMIT,
+  list: readonly Conversation[],
+  open: readonly string[],
+  needsYou: (id: string) => boolean,
 ): Conversation[] {
-  const newest = [...all].sort((a, b) => b.updatedAt - a.updatedAt);
-  if (newest.length <= limit) return newest;
-  const kept = newest.filter((c) => keep(c.id)).slice(0, limit);
-  const fill = newest.filter((c) => !keep(c.id)).slice(0, limit - kept.length);
-  const ids = new Set([...kept, ...fill].map((c) => c.id));
-  return newest.filter((c) => ids.has(c.id));
+  const byId = new Map(list.map((c) => [c.id, c]));
+  const opened = open.map((id) => byId.get(id)).filter((c): c is Conversation => !!c);
+  const openSet = new Set(open);
+  const asking = list
+    .filter((c) => !openSet.has(c.id) && needsYou(c.id))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  return [...opened, ...asking];
 }
 
-/** Conversations closed from the strip. The strip fills itself from each
- *  project's newest conversations, so a close is remembered: the conversation
- *  stays out until it is opened again (or needs you). History is untouched. */
-const HIDDEN_KEY = "klide.workspaceStrip.hidden";
-
-function loadHidden(): ReadonlySet<string> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]");
-    return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function saveHidden(ids: ReadonlySet<string>) {
-  try {
-    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...ids]));
-  } catch {
-    // Storage full or unavailable: the close still holds for this session.
-  }
-}
-
-/** The order you dragged each project's tabs into, by project root. A
- *  conversation you never placed (a new one) leads, newest first, so fresh
- *  work still shows up at the front. */
-const ORDER_KEY = "klide.workspaceStrip.order";
-
-function loadOrder(): Record<string, string[]> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(ORDER_KEY) ?? "{}");
-    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveOrder(order: Record<string, string[]>) {
-  try {
-    localStorage.setItem(ORDER_KEY, JSON.stringify(order));
-  } catch {
-    // Storage full or unavailable: the order still holds for this session.
-  }
-}
-
-/** `visible` (newest first) laid out in the saved order: unplaced ones first. */
-export function applyOrder<T extends { id: string }>(visible: readonly T[], saved: readonly string[] | undefined): T[] {
-  if (!saved || saved.length === 0) return [...visible];
-  const at = new Map(saved.map((id, i) => [id, i]));
-  const unplaced = visible.filter((c) => !at.has(c.id));
-  const placed = visible.filter((c) => at.has(c.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!);
-  return [...unplaced, ...placed];
+/** The open list with `ids` (one group's tabs, in their new order) moved to
+ *  its end — the other groups' relative order is untouched. Only the tab that
+ *  was `dragged` may join: a "needs you" or closing tab the drag merely passed
+ *  stays out, or it would outlive its reason to show. */
+export function reorderOpen(open: readonly string[], ids: readonly string[], dragged?: string): string[] {
+  const kept = ids.filter((id) => open.includes(id) || id === dragged);
+  const moved = new Set(kept);
+  return [...open.filter((id) => !moved.has(id)), ...kept];
 }
 
 /** `ids` with `moved` taken out and put back in front of slot `index`
@@ -349,6 +335,7 @@ export function WorkspaceStrip({
   projects,
   activeRoot,
   primaryId,
+  homeOpen = false,
   splitId,
   onOpenConversation,
   onCloseSplit,
@@ -366,22 +353,20 @@ export function WorkspaceStrip({
   /** Groups mid-fold: their drawer clips while it slides, then lets the
    *  current tab's flares out again once it has settled. */
   const [sliding, setSliding] = useState<Record<string, boolean>>({});
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(loadHidden);
-  const [order, setOrder] = useState<Record<string, string[]>>(loadOrder);
+  const [open, setOpen] = useState<readonly string[]>(loadOpen);
   /** The tab being dragged — `dragover` can't read the payload, only we can. */
   const dragging = useRef<{ id: string; root: string } | null>(null);
   /** Where a dragged tab would land: before tab `index` of `root`'s group. */
   const [slot, setSlot] = useState<{ root: string; index: number } | null>(null);
 
-  // Opening a closed conversation — from here, the rail or anywhere — brings
-  // its tab back.
+  // A conversation that comes on screen — from here, the rail or anywhere —
+  // gets its tab, at the end of its group.
   useEffect(() => {
-    const opened = [primaryId, splitId].filter((id): id is string => !!id && hidden.has(id));
+    const opened = [...new Set([primaryId, splitId])].filter((id): id is string => !!id && !open.includes(id));
     if (opened.length === 0) return;
-    const next = new Set(hidden);
-    for (const id of opened) next.delete(id);
-    saveHidden(next);
-    setHidden(next);
+    const next = [...open, ...opened];
+    saveOpen(next);
+    setOpen(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [primaryId, splitId]);
 
@@ -404,25 +389,20 @@ export function WorkspaceStrip({
     const onScreen = root === active || list.some((c) => shownIds.has(c.id));
     const folded = pinnedFold[root] ?? !onScreen;
     const waiting = list.filter((c) => needsYou.has(c.id));
-    // A closed conversation stays out unless it needs you, or is still the
-    // one on screen for the moment its close hands the view to a neighbour.
-    const listed = list.filter((c) => !hidden.has(c.id) || needsYou.has(c.id) || c.id === primaryId);
-    const visible = applyOrder(
-      groupConversations(
-        listed,
-        (id) => shownIds.has(id) || needsYou.has(id) || statusOf(id) === "running",
-      ),
-      order[root],
-    );
+    // The open tabs, plus — for the moment its close hands the view to a
+    // neighbour — the conversation still on screen.
+    const tabs = open.includes(primaryId ?? "") || !primaryId ? open : [...open, primaryId];
+    const visible = groupConversations(list, tabs, (id) => needsYou.has(id));
     return { rawRoot, root, list, folded, waiting, visible };
   });
+  const homeId = homeOpen && !primaryId && active ? `home:${active}` : null;
   useFitStrip(
     stripRef,
-    groups
+    `${homeId ?? ""}\n` + groups
       .map((g) => `${g.root}|${g.folded ? 1 : 0}|${g.waiting.length}|${g.visible.map((c) => `${c.id}:${c.title}`).join(",")}`)
       .join("\n"),
   );
-  useShapeSlide(stripRef, primaryId);
+  useShapeSlide(stripRef, primaryId ?? homeId);
 
   return (
     <nav
@@ -447,6 +427,7 @@ export function WorkspaceStrip({
     >
       {groups.map(({ rawRoot, root, folded, waiting, visible }) => {
         const name = basename(root);
+        const home = homeId !== null && root === active;
         const drawerId = transitionName("ws-drawer", root);
         return (
           <div
@@ -509,11 +490,12 @@ export function WorkspaceStrip({
                   const label = conversationViewMark(c)?.label;
                   const status = runStatus({ current, split, status: statusOf(c.id) });
                   const close = () => {
+                    // Tabs of deleted conversations drop out here too — not
+                    // on load, where the index may not have arrived yet.
                     const known = new Set(convos.map((x) => x.id));
-                    const next = new Set([...hidden].filter((id) => known.has(id)));
-                    next.add(c.id);
-                    saveHidden(next);
-                    setHidden(next);
+                    const next = open.filter((id) => id !== c.id && (known.size === 0 || known.has(id)));
+                    saveOpen(next);
+                    setOpen(next);
                     if (split) onCloseSplit();
                     if (!current) return;
                     const landing = closeLanding(visible, c.id);
@@ -552,11 +534,11 @@ export function WorkspaceStrip({
                         e.stopPropagation();
                         const ids = moveTo(visible.map((x) => x.id), drag.id, at.index);
                         if (ids.join() === visible.map((x) => x.id).join()) return;
-                        const next = { ...order, [root]: ids };
-                        saveOrder(next);
+                        const next = reorderOpen(open, ids, drag.id);
+                        saveOpen(next);
                         // The tabs carry view-transition names: they glide to
                         // their new places.
-                        morph(() => setOrder(next));
+                        morph(() => setOpen(next));
                       }}
                     >
                     <button
@@ -611,10 +593,21 @@ export function WorkspaceStrip({
                         }
                       }}
                     >
-                      <span className="klide-ws-run-mark" aria-hidden>
-                        <Mark convo={c} />
+                      {/* Waiting on you: the hand and the rail's warning tone,
+                          so the tab the rail's "waiting" line means is findable. */}
+                      <span
+                        className="klide-ws-run-mark"
+                        aria-hidden
+                        style={needsYou.has(c.id) ? { color: "var(--warning)" } : undefined}
+                      >
+                        {needsYou.has(c.id) ? <NeedsYouIcon size={15} /> : <Mark convo={c} />}
                       </span>
-                      <span className="klide-ws-run-title">{title}</span>
+                      <span
+                        className="klide-ws-run-title"
+                        style={needsYou.has(c.id) ? { color: "var(--warning)" } : undefined}
+                      >
+                        {title}
+                      </span>
                       {current && <span className="klide-ws-shape" aria-hidden />}
                       {(label || status.length > 0) && (
                         <span className="visual-sr-only">
@@ -627,7 +620,7 @@ export function WorkspaceStrip({
                       type="button"
                       className="klide-ws-tab-close"
                       aria-label={`Close ${title}`}
-                      title="Close — it comes back when you open it again"
+                      title="Close tab"
                       onClick={(e) => {
                         e.stopPropagation();
                         close();
@@ -639,16 +632,34 @@ export function WorkspaceStrip({
                   );
                 })}
 
-                <button
-                  type="button"
-                  className="klide-ws-icon"
-                  style={{ "--i": visible.length } as CSSProperties}
-                  aria-label={`New task in ${name}`}
-                  title={`New task in ${name}`}
-                  onClick={() => morph(() => onNewTask(rawRoot))}
-                >
-                  <NewTaskIcon size={14} />
-                </button>
+                {/* On the new-task home the "+" is that page's tab: it opens
+                    into "New task" and the card grows up to meet it. */}
+                {home ? (
+                  <button
+                    type="button"
+                    className="klide-ws-run klide-ws-current klide-ws-newtab"
+                    style={{ "--i": visible.length, ...vt("ws-current") } as CSSProperties}
+                    aria-current="page"
+                    title={`New task in ${name}`}
+                  >
+                    <span className="klide-ws-run-mark" aria-hidden>
+                      <NewTaskIcon size={14} />
+                    </span>
+                    <span className="klide-ws-run-title">New task</span>
+                    <span className="klide-ws-shape" aria-hidden />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="klide-ws-icon"
+                    style={{ "--i": visible.length } as CSSProperties}
+                    aria-label={`New task in ${name}`}
+                    title={`New task in ${name}`}
+                    onClick={() => morph(() => onNewTask(rawRoot))}
+                  >
+                    <NewTaskIcon size={14} />
+                  </button>
+                )}
               </div>
             </div>
 

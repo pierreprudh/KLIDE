@@ -1,0 +1,34 @@
+.klide-add-machine-dialog.klide-machine-history {
+  width: min(516px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: min(520px, calc(100dvh - 40px));
+}
+.klide-machine-history[open] { display: flex; flex-direction: column; }
+.klide-machine-history-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 18px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--fg-subtle);
+}
+.klide-machine-history-bar :is(input, select, button), .klide-machine-history-list button {
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  border: none;
+  border-radius: 8px;
+  padding: 6px;
+  min-width: 0;
+}
+.klide-machine-history-bar input { flex: 1; }
+.klide-machine-history-bar select { max-width: 33%; }
+.klide-machine-history-list { overflow: auto; padding: 8px 10px 14px; }
+.klide-machine-history-list p { padding: 12px; color: var(--fg-subtle); font-size: 13px; overflow-wrap: anywhere; }
+.klide-machine-history-list button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 11px 12px; text-align: left; }
+.klide-machine-history-list button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; }
+.klide-machine-history-list small { color: var(--fg-subtle); font-size: 12px; }
+.klide-machine-history :is(button, select):enabled:hover { background: var(--bg-hover); }
+.klide-machine-history :focus-visible { outline: 2px solid var(--accent); }

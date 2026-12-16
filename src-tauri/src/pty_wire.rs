@@ -140,7 +140,15 @@ pub enum Request {
         request: Box<crate::agent::types::StartRunRequest>,
         runs_dir: std::path::PathBuf,
     },
-    RemoteStart { request: Box<crate::agent::types::StartRunRequest>, checkout: String },
+    RemoteStart {
+        request: Box<crate::agent::types::StartRunRequest>,
+        checkout: String,
+        #[serde(default)]
+        expected_seq: Option<u64>,
+    },
+    /// A named checkout over an authenticated SSH connection. A single ID
+    /// revalidates the choice before a client publishes its local binding.
+    RemoteConversations { checkout: String, repo: Option<String>, run_id: Option<String> },
     /// A moved conversation's settings, so a phone paired with this machine
     /// can send its next turn (`remote_machine::keep_on_host`). Answers `Ok`.
     RemoteKeepForPhone { request: Box<crate::agent::types::StartRunRequest>, checkout: String },
@@ -150,6 +158,8 @@ pub enum Request {
     /// snapshot of the Mac's files, and resets it to `base` so uncommitted work
     /// stays uncommitted; `last` publishes the transcript the pages built.
     RemoteImport {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opencode_session: Option<String>,
         run_id: String,
         checkout: String,
         start: String,
@@ -238,6 +248,7 @@ pub(crate) const COMPANION_APPROVAL_REQUIRES_MAC: &str =
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
+    RemoteConversations { rows: Vec<RemoteConversation> },
     RemoteIdentity { source: String },
     RemoteChanges { diff: String, status: String, worktree: String },
     RemoteExported { commit: String, head: String, base: String, worktree: String, worktree_real: String, #[serde(default)] session: Option<(String, String)> },
@@ -486,4 +497,14 @@ mod tests {
             );
         }
     }
+}
+
+/// Project-scoped metadata only. The transcript stays on the machine until opened.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteConversation {
+    pub id: String,
+    pub title: String,
+    pub updated_at: i64,
+    pub active: bool,
 }

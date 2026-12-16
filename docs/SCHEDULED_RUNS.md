@@ -1,8 +1,7 @@
 # Scheduled Runs
 
 **Mission Control → Scheduled** is the home for schedules, in both Focus and
-the workbench. Mission Control has Runs and Scheduled tabs; there is no separate
-Scheduled sidebar row. **View: Scheduled** in the command palette opens it directly.
+the workbench. Mission Control groups Runs, Scheduled and Night shift. **View: Scheduled** in the command palette opens it directly.
 A failed schedule is indicated on the tab and Mission Control sidebar row. Create a named schedule with instructions, a Workspace, agent/provider,
 model, mode, local start time, and Once, Every hour, Every 24 hours, or Every
 7 days. Select a schedule to edit it, run it now, pause/resume, cancel, or remove
@@ -24,6 +23,49 @@ status, error, and an Open Run action. Opening a Run uses the existing transcrip
 and live reattachment path, including permission and edit-review cards. The
 schedule is independent of manual Conversations: deleting or continuing an
 occurrence's conversation does not delete or change the schedule.
+
+## Codebase scans
+
+In **Mission Control → Night shift**, pick one or more areas and optionally
+name a folder, feature or problem. Without a focus the agent starts with
+recent changes. Architecture uses the exploration stage of
+`/improve-codebase-architecture`, including the project's glossary, design
+decisions, deletion test and tests through the module's interface. The scan
+carries these instructions so it also works on a machine without that skill.
+
+**Choose schedule** suggests a single run at the next local 02:00.
+Choose **Run on** first. This Mac needs to stay awake and logged in. A
+Linux machine uses its own clock and checkout while the Mac sleeps.
+If the helper predates report support, choose **Update helper**. The
+machine must be reachable and its scheduler running to save a scan.
+
+Under **Runner**, pick a signed-in CLI agent or **Kit**. A remote CLI starts
+with its own default model. When the machine reports its model catalog,
+you can select a specific model. Kit offers providers authorized on that
+machine. Select a model from the provider list or enter its exact ID if
+the Mac’s catalog differs. Check the provider, time and spending cap under
+Advanced before saving. Klide rechecks the machine and account on save.
+Use **Recheck** to review a changed login. No remote job falls back to this Mac.
+**Schedule scan** saves a read-only Plan run. For an immediate check, select
+the saved scan and choose **Run now**. **Manage schedule** opens its controls
+in Scheduled. The scan stays in Night shift while its instructions start
+with `Night shift scan · ` and its mode is Plan.
+
+Select a scan to read the report and choose an earlier completed run from
+the report menu. Each report comes from the original answer in that run's
+transcript. Deleting the transcript removes access to the report.
+**Discuss findings** reopens the local conversation. For a remote scan,
+the machine returns only the report. **Discuss in new chat** prepares a
+draft in the current project with those findings for you to review before
+sending. Remote reports require an updated helper in Settings → Machines.
+
+Scans ask for ranked recommendations, file references, before-and-after
+diagrams or comparisons, and verification steps. Performance estimates
+need measurement. Security covers maintenance, permissions and safe
+configuration. Scans do not run shell commands, change code or open PRs.
+
+**PR recaps** opens the separate [klide-bot review flow](SOFTWARE_FACTORY.md#night-shift).
+Links in recap emails still select their original repository and issue.
 
 ## Persistent local service
 

@@ -82,7 +82,7 @@ export function MissionGraph({ tasks, meta, editable, savingTaskId, onToggleDepe
             <button
               onClick={() => setSelected(null)}
               aria-label="Close detail"
-              style={{ marginLeft: "auto", background: "transparent", border: "none", color: "var(--fg-dim)", cursor: "pointer", fontSize: 16, lineHeight: 1, padding: 0 }}
+              style={{ marginLeft: "auto", background: "transparent", border: "none", color: "var(--fg-dim)", cursor: "default", fontSize: 16, lineHeight: 1, padding: 0 }}
             >
               ×
             </button>
@@ -138,7 +138,7 @@ export function MissionGraph({ tasks, meta, editable, savingTaskId, onToggleDepe
                         borderColor: linked ? "var(--accent)" : "var(--border)",
                         background: linked ? "color-mix(in srgb, var(--accent-soft) 40%, transparent)" : "transparent",
                         color: linked ? "var(--fg-strong)" : "var(--fg-subtle)",
-                        cursor: editable && !blocked ? "pointer" : "default",
+                        cursor: "default",
                         opacity: blocked ? 0.4 : 1,
                         fontSize: "var(--fs-xs)",
                       }}

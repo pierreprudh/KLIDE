@@ -6,6 +6,7 @@ import {
   inboxSenders,
   latestCoordinationPeer,
   parseDeliveryReason,
+  parseHeadsUp,
   peerName,
   pendingInboxFor,
   shortRunId,
@@ -68,6 +69,14 @@ describe("parseDeliveryReason", () => {
   it("leaves every other steering line alone", () => {
     expect(parseDeliveryReason("Loop detected — `read_file` called 3×")).toBeNull();
     expect(parseDeliveryReason("Agent message delivered: garbage")).toBeNull();
+  });
+});
+
+describe("parseHeadsUp", () => {
+  it("reads a pushed workspace-feed collision and nothing else", () => {
+    expect(parseHeadsUp("Heads-up: @run_cc also edited `src/auth.rs` (+1 more)")).toEqual({ runId: "run_cc", text: "also edited src/auth.rs (+1 more)" });
+    expect(parseHeadsUp("Heads-up: you saved `a.md` in the editor")).toEqual({ runId: null, text: "you saved a.md in the editor" });
+    expect(parseHeadsUp("Loop detected — `read_file` called 3×")).toBeNull();
   });
 });
 

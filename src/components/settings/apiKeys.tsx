@@ -670,7 +670,7 @@ export const BalanceDonut = memo(function BalanceDonut({
         borderColor: selected ? "var(--border-strong)" : "transparent",
         borderRadius: 10,
         background: selected ? "var(--bg-hover)" : "transparent",
-        cursor: "pointer",
+        cursor: "default",
         transition:
           "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)",
       }}
@@ -725,7 +725,7 @@ export const BalanceDonut = memo(function BalanceDonut({
             fontFamily: "var(--font-mono)",
             fontSize: 11,
             whiteSpace: "nowrap",
-            cursor: "pointer",
+            cursor: "default",
           }}
         >
           <PencilIcon size={11} />
@@ -977,7 +977,7 @@ export function ProviderBalanceBlock() {
                   color: "var(--fg-strong)",
                   fontSize: 12,
                   fontWeight: 500,
-                  cursor: loading ? "default" : "pointer",
+                  cursor: "default",
                 }}
               >
                 {loading ? "Loading…" : "Load usage"}
@@ -1096,7 +1096,7 @@ export function MethodToggle({
           color: active ? "var(--fg-strong)" : "var(--fg-subtle)",
           fontSize: 11.5,
           fontWeight: active ? 600 : 500,
-          cursor: "pointer",
+          cursor: "default",
           transition: "background 120ms ease, color 120ms ease",
         }}
       >

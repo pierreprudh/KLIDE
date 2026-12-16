@@ -2,7 +2,7 @@
 // composer, Mission Control, the AI panel's machine row). Its own module so a
 // surface can use the menu without loading all of Focus mode with it.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Z } from "../zLayers";
 import { StackSideMenu, type Stack } from "./ai/StackSideMenu";
@@ -20,6 +20,8 @@ export type MenuOption = {
   /** Quiet the row (or a whole stack's eyebrow): it exists but isn't usable
    *  yet — a provider with no API key resolved, for instance. */
   dimmed?: boolean;
+  /** A flat row waiting for a check. Keep the menu open until it settles. */
+  disabled?: boolean;
   /** Turns the row into a way out instead of a choice: it grows a trailing ↗
    *  and clicking anywhere on it runs this rather than selecting the value.
    *  Focus uses it to send keyless providers to Settings → API keys. */
@@ -108,6 +110,7 @@ export function InlineMenu({
    *  centred under it (a trigger centred in a card). */
   align?: "start" | "center";
 }) {
+  const menuId = useId();
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState(false);
   const [focusIdx, setFocusIdx] = useState(-1);
@@ -134,7 +137,7 @@ export function InlineMenu({
     if (!r) return;
     const anchor = align === "center" ? r.left + r.width / 2 - width / 2 : r.left;
     const left = Math.max(8, Math.min(Math.round(anchor), window.innerWidth - width - 8));
-    const estimate = Math.min(340, options.length * 32 + 12 + (header ? 46 : 0));
+    const estimate = Math.min(340, options.reduce((h, o) => h + (o.caption ? 54 : 32), 12) + (header ? 46 : 0));
     setMenuPos(r.top - 8 < estimate + 8
       ? { top: Math.round(r.bottom + 8), left }
       : { bottom: Math.round(window.innerHeight - r.top + 8), left });
@@ -177,6 +180,7 @@ export function InlineMenu({
         icon: o.icon,
         active: o.value === selected,
         dimmed: o.dimmed,
+        disabled: o.disabled,
         leadout: !!o.resolve && o.resolve.showArrow !== false,
         title: o.resolve?.title,
         onPick: () => {
@@ -213,7 +217,7 @@ export function InlineMenu({
             borderRadius: "50%",
             background: open || hover ? "var(--bg-hover)" : "transparent",
             color: "var(--accent)",
-            cursor: "pointer",
+            cursor: "default",
             transition:
               "background var(--motion-fast) var(--ease-out), color var(--motion-med) var(--ease-out)",
           }}
@@ -261,7 +265,7 @@ export function InlineMenu({
           fontWeight: 500,
           fontFamily: mono ? "var(--font-mono)" : "inherit",
           color: open || hover ? "var(--fg-strong)" : "var(--fg-subtle)",
-          cursor: "pointer",
+          cursor: "default",
           minWidth: 0,
           transition:
             "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
@@ -387,7 +391,10 @@ export function InlineMenu({
                   type="button"
                   role="option"
                   aria-selected={active}
-                  title={o.resolve?.title}
+                  disabled={o.disabled}
+                  aria-label={o.caption ? o.label : undefined}
+                  aria-describedby={o.caption ? `${menuId}-${idx}` : undefined}
+                  title={o.resolve?.title ?? o.caption}
                   onClick={() => {
                     setOpen(false);
                     if (o.resolve) {
@@ -411,7 +418,7 @@ export function InlineMenu({
                         : "transparent",
                     color: "var(--fg-strong)",
                     textAlign: "left",
-                    cursor: "pointer",
+                    cursor: "default",
                     transition: "background var(--motion-fast) var(--ease-out)",
                   }}
                 >
@@ -459,6 +466,7 @@ export function InlineMenu({
                   </div>
                   {o.caption && (
                     <div
+                      id={`${menuId}-${idx}`}
                       style={{
                         marginTop: 2,
                         marginLeft: hasIcons ? 26 : 0,

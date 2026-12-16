@@ -43,10 +43,14 @@ task adds a brake and no speed.
    pass without a run.
 2. **Does** — Klide's own agent (`klide run`, the Linux binary from the
    newest `host-<source>` release) runs read-only — Plan mode, no edits, commands,
-   connectors or subagents, 40 tool turns at most — on `REVIEW_MODEL` through
-   OpenRouter (a draft PR is not reviewed until it is marked ready). It
-   judges the diff against `REVIEW.md` — after a passing
-   review, only the commits since it — and writes no PR comment: the findings
+   connectors or subagents — on `REVIEW_MODEL` through OpenRouter, as one
+   bounded pass: the diff in the prompt, 10 tool turns, 6 minutes and $0.50
+   at most (`REVIEW_MAX_TURNS`, `REVIEW_TIMEOUT_SECS`, `REVIEW_MAX_COST_USD`).
+   The model runs only once CI is green on the head (a `workflow_run` on CI,
+   a re-run included); until then `review` is pending. A draft PR is not
+   reviewed until it is marked ready. It judges the diff against `REVIEW.md`
+   — after a passing review, only the commits since it, and nothing when
+   those only touch Markdown or `docs/` — and writes no PR comment: the findings
    are the **Review findings** check on the commit (summary + notes on the
    lines in "Files changed"), and the `review` commit status is what `main`
    requires: `success`, `failure` (blocking findings) or `error` (no verdict,
@@ -92,6 +96,9 @@ that turns repeated misses into new `REVIEW.md` lines.
 
 ## Night shift
 
+Mission Control → Night shift opens [read-only codebase scans](SCHEDULED_RUNS.md#codebase-scans).
+Choose **PR recaps** to review work from the separate klide-bot workflow below.
+
 An overnight run on a Remote machine opens PRs; the review reads them; one
 email in the morning says what is ready. Built 2026-12-03.
 
@@ -116,9 +123,9 @@ email in the morning says what is ready. Built 2026-12-03.
    refreshes one.
 5. **The email** — one per recap, Klide-styled (`.github/recap/email.html`,
    rendered from the machine block by `email.jq`: headline "N pull requests,
-   M ready to merge", each PR with "Passed review" / "Needs a fix" and the
+   M open with passing reviews", each PR with "Passed review" / "Needs a fix" and the
    fix, or "Merged" / "Closed"; "Open in Klide" is
-   `klide://night-shift?recap=<n>`, which opens Mission Control › Night shift
+   `klide://night-shift?recap=<n>&repo=<owner>/<name>`, which opens Mission Control › Night shift
    on that recap). The Recap workflow sends it through Resend the first time
    every PR has a final verdict (or is merged or closed), and before a recap
    closes itself — never on a later refresh. The label `klide-recap-emailed`

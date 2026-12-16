@@ -74,7 +74,7 @@ export function RaceFollowUpBar({
           font: "inherit",
           fontSize: 11.5,
           color: text.trim() ? "var(--fg-strong)" : "var(--fg-dim)",
-          cursor: text.trim() ? "pointer" : "default",
+          cursor: "default",
           padding: 0,
           transition: "color var(--motion-fast) var(--ease-out)",
         }}
@@ -93,7 +93,7 @@ export function RaceFollowUpBar({
           fontSize: 12,
           lineHeight: 1,
           color: "var(--fg-dim)",
-          cursor: "pointer",
+          cursor: "default",
           padding: "0 0 0 2px",
           transition: "color var(--motion-fast) var(--ease-out)",
         }}

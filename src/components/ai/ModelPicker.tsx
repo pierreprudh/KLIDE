@@ -413,7 +413,7 @@ function StandardModelPicker({
           font: "inherit",
           fontSize: 11,
           fontWeight: 500,
-          cursor: disabled ? "default" : "pointer",
+          cursor: "default",
           transition:
             "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)",
         }}
@@ -614,7 +614,7 @@ function StandardModelPicker({
                       color: "var(--fg-strong)",
                       font: "inherit",
                       textAlign: "left",
-                      cursor: "pointer",
+                      cursor: "default",
                       transition: "background var(--motion-fast) var(--ease-out)",
                     }}
                   >

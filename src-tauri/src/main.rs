@@ -16,6 +16,15 @@ fn main() {
         klide_lib::design_pilot_main();
         return;
     }
+    // Bare `klide` at a terminal: Kit (agent/kit_tui). Finder, the Dock and
+    // `tauri dev` still get the window; `klide app` asks for it.
+    if klide_lib::kit_wanted() {
+        klide_lib::kit_main();
+    }
+    #[cfg(unix)]
+    if std::env::args().nth(1).as_deref() == Some("install-cli") {
+        std::process::exit(klide_lib::install_cli_main());
+    }
     // `klide run "<task>"` — Klide's own agent from a terminal or CI, no
     // window (agent/cli_run.rs, docs/KLIDE_RUN.md).
     if std::env::args().nth(1).as_deref() == Some("run") {
@@ -110,7 +119,9 @@ fn main() {
                 let mut capabilities = vec![klide_lib::machine_inference::CAPABILITY, klide_lib::machine_inference::API_CAPABILITY, klide_lib::machine_inference::SYNC_CAPABILITY, klide_lib::machine_inference::VIBE_CAPABILITY, klide_lib::machine_credentials::CAPABILITY, klide_lib::machine_github::CAPABILITY];
                 // A macOS helper holds synced keys in its Run host's memory.
                 if cfg!(target_os = "macos") { capabilities.push(klide_lib::machine_inference::MEMORY_CAPABILITY); }
-                if cfg!(target_os = "linux") { capabilities.push(klide_lib::machine_clock::CAPABILITY); }
+                if cfg!(target_os = "linux") {
+                    capabilities.extend([klide_lib::machine_clock::CAPABILITY, klide_lib::machine_clock::REPORT_CAPABILITY]);
+                }
                 println!("{}", capabilities.join(" "));
                 return;
             }

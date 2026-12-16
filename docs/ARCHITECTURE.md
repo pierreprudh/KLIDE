@@ -305,6 +305,7 @@ Klide/
     │   ├── spreadsheet.rs        File persistence for the sheet surface — containment, size, conflict checks
     │   ├── pdf_text.rs           A dropped PDF's text, page by page — refuses scans and passwords by name
     │   ├── attachment_store.rs   Where a dropped PDF is kept — app data `attachments/<sha256>/<name>.pdf`, opened as a document root
+    │   ├── favicons.rs          A link's site icon — the site's own `/favicon.ico` or the one its page names, never a third-party service; cached in app data `favicons/<host>.txt` and handed over as a `data:` URI
     │   ├── documents.rs          Open / Reveal / Refuse — what may leave the app, by kind, mode bits and header
     │   ├── run_documents.rs      Recover read-only document references from older transcripts
     │   ├── preview.rs            A picture of what Klide can't render (deck, PDF) via macOS `qlmanage`

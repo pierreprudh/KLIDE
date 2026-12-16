@@ -621,7 +621,7 @@ export function CommitDetailPane({
         <button
           onClick={copyHash}
           title={hashCopied ? "Copied!" : `Copy full hash\n${detail.hash}`}
-          style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0, border: "none", background: "transparent", padding: "2px 4px", margin: "0 0 0 -4px", borderRadius: "var(--radius-xs)", cursor: "pointer", fontFamily: "var(--font-mono)", fontSize: 11, color: hashCopied ? "var(--accent)" : "var(--fg-subtle)" }}
+          style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0, border: "none", background: "transparent", padding: "2px 4px", margin: "0 0 0 -4px", borderRadius: "var(--radius-xs)", cursor: "default", fontFamily: "var(--font-mono)", fontSize: 11, color: hashCopied ? "var(--accent)" : "var(--fg-subtle)" }}
           onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
           onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
         >
@@ -644,7 +644,7 @@ export function CommitDetailPane({
         <button
           onClick={onToggleCollapsed}
           title={collapsed ? "Expand commit details" : "Collapse to see the graph"}
-          style={{ width: 24, height: 24, display: "grid", placeItems: "center", border: "none", background: "transparent", color: "var(--fg-subtle)", cursor: "pointer", borderRadius: "var(--radius-xs)", flexShrink: 0 }}
+          style={{ width: 24, height: 24, display: "grid", placeItems: "center", border: "none", background: "transparent", color: "var(--fg-subtle)", cursor: "default", borderRadius: "var(--radius-xs)", flexShrink: 0 }}
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
             {collapsed ? <path d="M6 14l6-6 6 6" /> : <path d="M6 10l6 6 6-6" />}
@@ -653,7 +653,7 @@ export function CommitDetailPane({
         <button
           onClick={onClose}
           title="Close commit details"
-          style={{ width: 24, height: 24, display: "grid", placeItems: "center", border: "none", background: "transparent", color: "var(--fg-subtle)", cursor: "pointer", borderRadius: "var(--radius-xs)", flexShrink: 0 }}
+          style={{ width: 24, height: 24, display: "grid", placeItems: "center", border: "none", background: "transparent", color: "var(--fg-subtle)", cursor: "default", borderRadius: "var(--radius-xs)", flexShrink: 0 }}
         >
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
@@ -850,7 +850,7 @@ const GitHistoryGraphInner = memo(function GitHistoryGraphInner({ workspaceRoot,
             : density === "compact" ? "Zoom out more — dense rows"
             : "Zoom back in — roomy rows"
           }
-          style={{ width: 22, height: 22, marginLeft: 8, display: "grid", placeItems: "center", border: "none", background: "transparent", color: "var(--fg-subtle)", cursor: "pointer", borderRadius: "var(--radius-xs)", flexShrink: 0 }}
+          style={{ width: 22, height: 22, marginLeft: 8, display: "grid", placeItems: "center", border: "none", background: "transparent", color: "var(--fg-subtle)", cursor: "default", borderRadius: "var(--radius-xs)", flexShrink: 0 }}
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden>
             {density === "roomy" ? (

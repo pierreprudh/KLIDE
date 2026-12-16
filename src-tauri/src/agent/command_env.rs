@@ -61,8 +61,22 @@ fn capture_login_env() -> Option<Vec<(OsString, OsString)>> {
     use std::io::Read;
     use std::process::{Command, Stdio};
 
+    use std::os::unix::process::CommandExt;
+
     let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
-    let mut child = Command::new(&shell)
+    let mut cmd = Command::new(&shell);
+    // An interactive shell takes the terminal's foreground for job control
+    // and leaves it to its dead group on exit: Kit in a terminal (or
+    // `klide run`) could then no longer read a key. In a session of its
+    // own the shell has no terminal to take.
+    // SAFETY: setsid is async-signal-safe; nothing else runs after fork.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut child = cmd
         .args(["-l", "-i", "-c"])
         .arg(format!("printf '%s' '{MARKER}'; command env -0"))
         // A dotfile can test this to skip work a command doesn't need.

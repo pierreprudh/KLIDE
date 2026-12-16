@@ -122,7 +122,7 @@ export function PreciseNumber({ value, suffix }: { value: number; suffix?: strin
         border: "none",
         padding: 0,
         margin: 0,
-        cursor: "pointer",
+        cursor: "default",
         font: "inherit",
         color: "inherit",
       }}
@@ -184,7 +184,7 @@ export function MetricToggle({
             fontSize: 11,
             fontWeight: 500,
             border: "none",
-            cursor: "pointer",
+            cursor: "default",
             background: value === m ? "var(--bg-hover)" : "transparent",
             color: value === m ? "var(--fg-strong)" : "var(--fg-subtle)",
           }}
@@ -277,7 +277,7 @@ function ScaleSwitch({
             background: "transparent",
             font: "inherit",
             fontSize: 11.5,
-            cursor: "pointer",
+            cursor: "default",
             color: value === s ? "var(--fg-strong)" : "var(--fg-subtle)",
             transition: "color var(--motion-fast) var(--ease-out)",
           }}
@@ -1030,7 +1030,7 @@ export function StatsSkeleton({
                   padding: "8px 18px",
                   fontSize: 13,
                   fontWeight: 600,
-                  cursor: "pointer",
+                  cursor: "default",
                 }}
               >
                 Load stats
@@ -1229,7 +1229,7 @@ export function StatsSection() {
                     background: "none",
                     border: "none",
                     padding: 0,
-                    cursor: "pointer",
+                    cursor: "default",
                     color: "var(--fg-subtle)",
                     fontSize: 11,
                   }}

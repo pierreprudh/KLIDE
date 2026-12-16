@@ -1,10 +1,11 @@
 //! Native conversations whose sole writer lives on an SSH machine. The Mac
 //! stores placement, never an authoritative copy of the remote transcript.
+pub(crate) mod continuity;
+mod opencode;
 use super::*;
 use crate::machine_connection::MachineConnection;
 use super::placement;
-use crate::pty_wire::{ChatControl, Event, Request, Response};
-use std::io::BufRead;
+use crate::pty_wire::{ChatControl, Request, Response};
 use std::sync::OnceLock;
 
 pub(crate) const HOST_DATA: &str = "~/.klide/run-host";
@@ -31,34 +32,17 @@ fn query(binding: &Binding, request: &Request) -> Result<Response, String> {
 
 /// One Run host request through `conn`; a host's `Err` reply is an `Err`.
 fn query_on(conn: &dyn MachineConnection, binding: &Binding, request: &Request) -> Result<Response, String> {
-    match conn.request(&binding.ssh_host, binding.os, request)? {
-        Response::Err { message } => Err(message),
-        response => Ok(response),
-    }
+    run_host_client::request(|r| conn.request(&binding.ssh_host, binding.os, r), request)
 }
 
 pub(crate) fn control(binding: &Binding, id: &str, control: ChatControl) -> Result<bool, String> {
-    match query(
-        binding,
-        &Request::ChatControl {
-            run_id: id.into(),
-            control,
-        },
-    )? {
-        Response::ChatControlled { answered } => Ok(answered),
-        _ => Err("Unexpected remote control response".into()),
-    }
+    run_host_client::control(|r| query(binding, r), id, control)
 }
 
 type Cache = Mutex<HashMap<String, Vec<AgentEvent>>>;
 static CACHE: OnceLock<Cache> = OnceLock::new();
 fn cache() -> &'static Cache {
     CACHE.get_or_init(Default::default)
-}
-static WATCHED: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
-static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-fn watched() -> &'static Mutex<HashMap<String, u64>> {
-    WATCHED.get_or_init(Default::default)
 }
 
 fn fetch(binding: &Binding, id: &str, from: u64) -> Result<Vec<AgentEvent>, String> {
@@ -208,12 +192,15 @@ pub(super) async fn start(
         let reader = crate::pty_client::subscribe_on(&transport(&binding))?;
         // Optional local helper models and CLI resume ids must not cross
         // machines. The destination uses its own Claude login and transcript.
-        request.naming = None; request.eyes = None; request.preferred_models.clear();
-        request.delegate_session = None; request.command_allowlist.clear();
+        super::admission::scrub(super::admission::RunKind::Remote, &mut request);
         if cancel.is_cancelled() { return Err("Cancelled before the remote task started".into()); }
         let kit = !crate::machines::is_remote_agent(&request.provider);
         let vibe = request.provider == "vibe";
-        let from = match query(&binding, &Request::RemoteStart { request: Box::new(request), checkout: binding.checkout.clone() }) {
+        let expected_seq = cache().lock().map_err(|_| "Remote replay cache unavailable")?
+            .get(&id).map(|events| events.len() as u64);
+        let from = match query(&binding, &Request::RemoteStart {
+            request: Box::new(request), checkout: binding.checkout.clone(), expected_seq,
+        }) {
             Ok(Response::ChatStarted { from_seq }) => from_seq,
             Ok(_) => return Err("Unexpected remote start response".into()),
             // A host from before `remote-api` refuses anything but Claude Code.
@@ -252,27 +239,44 @@ pub(super) async fn state(
     .await
 }
 
-fn terminal(event: &AgentEvent) -> bool {
-    matches!(
-        event,
-        AgentEvent::RunResult { .. } | AgentEvent::RunError { .. }
-    )
+/// A Remote machine as a `run_host_client::Host`: the same wire over SSH,
+/// its transcript read back page by page into the replay cache.
+struct Machine {
+    app: tauri::AppHandle,
+    id: String,
+    binding: Binding,
 }
 
-fn replay_snapshot(
-    events: Vec<AgentEvent>,
-    next: &mut u64,
-    deliver: &impl Fn(AgentEvent, u64),
-) -> bool {
-    for (seq, event) in events.into_iter().enumerate().skip(*next as usize) {
-        let done = terminal(&event);
-        deliver(event, seq as u64);
-        *next = seq as u64 + 1;
-        if done {
-            return true;
+impl run_host_client::Host for Machine {
+    fn subscribe(&self) -> Result<run_host_client::Reader, String> {
+        crate::pty_client::subscribe_on(&transport(&self.binding))
+    }
+    fn snapshot(&self, id: &str) -> Result<Vec<AgentEvent>, String> {
+        refresh(&self.binding, id)
+    }
+    fn owns(&self, id: &str) -> Result<bool, String> {
+        Ok(!matches!(
+            query(&self.binding, &Request::ChatStatus { run_id: id.into() })?,
+            Response::ChatStatus { status: None, .. }
+        ))
+    }
+    fn reconnect(&self) -> run_host_client::Reconnect {
+        run_host_client::Reconnect::Forever(std::time::Duration::from_secs(3))
+    }
+    fn connection(&self, connected: bool, error: Option<String>) {
+        let _ = self.app.emit(
+            &format!("remote-run-connection:{}", self.id),
+            serde_json::json!({ "connected": connected, "error": error }),
+        );
+    }
+    fn observed(&self, seq: u64, event: &AgentEvent) {
+        if let Ok(mut cache) = cache().lock() {
+            let stored = cache.entry(self.id.clone()).or_default();
+            if stored.len() == seq as usize {
+                stored.push(event.clone());
+            }
         }
     }
-    false
 }
 
 fn ensure_watch(
@@ -280,112 +284,12 @@ fn ensure_watch(
     id: String,
     binding: Binding,
     channel: Option<Channel<AgentEvent>>,
-    reader: Option<Box<dyn BufRead + Send>>,
+    reader: Option<run_host_client::Reader>,
     from: u64,
 ) -> Result<(), String> {
-    let mut guard = watched().lock().map_err(|_| "Remote watcher unavailable")?;
-    if reader.is_none() && guard.contains_key(&id) {
-        return Ok(());
-    }
-    let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    guard.insert(id.clone(), generation);
-    std::thread::spawn(move || {
-        let deliver = |event: AgentEvent, seq: u64| {
-            attention::emit(&app, &id, seq, &event);
-            let _ = app.emit(
-                &format!("agent-run:{id}"),
-                RunEventEnvelope {
-                    seq,
-                    event: event.clone(),
-                },
-            );
-            if let Some(channel) = &channel {
-                let _ = channel.send(event);
-            }
-        };
-        let connection = |connected: bool, error: Option<String>| {
-            let _ = app.emit(
-                &format!("remote-run-connection:{id}"),
-                serde_json::json!({ "connected": connected, "error": error }),
-            );
-        };
-        let mut ready = reader;
-        let mut next = from;
-        'reconnect: loop {
-            let attempt = (|| -> Result<(), String> {
-                let mut reader = match ready.take() {
-                    Some(reader) => reader,
-                    None => crate::pty_client::subscribe_on(&transport(&binding))?,
-                };
-                // Subscribe before snapshot: events arriving during replay
-                // remain buffered; sequence numbers remove the overlap.
-                let events = refresh(&binding, &id)?;
-                connection(true, None);
-                if replay_snapshot(events, &mut next, &deliver) {
-                    return Ok(());
-                }
-                if matches!(
-                    query(&binding, &Request::ChatStatus { run_id: id.clone() })?,
-                    Response::ChatStatus { status: None, .. }
-                ) {
-                    // The task may have settled after the first snapshot.
-                    // Its final event was written before owner retirement,
-                    // so read that durable tail before declaring interruption.
-                    let final_events = refresh(&binding, &id)?;
-                    if replay_snapshot(final_events, &mut next, &deliver) {
-                        return Ok(());
-                    }
-                    // A reachable host with no owner and no durable result
-                    // after that second snapshot is an interrupted task.
-                    deliver(AgentEvent::RunError { run_id: id.clone(), error: AgentError {
-                        code: error_code::RUN_HOST_FAILED.into(),
-                        message: "The remote host no longer owns this task and did not record a final result. Inspect its worktree before retrying.".into(),
-                        detail: None, retryable: false,
-                    }, ts: now_ms() }, next);
-                    return Ok(());
-                }
-                loop {
-                    let Some(line) = crate::pty_wire::read_line_capped(&mut reader).map_err(|e| e.to_string())? else {
-                        return Err("SSH connection closed; reconnecting".into());
-                    };
-                    if let Ok(Event::Chat { run_id, seq, event }) = serde_json::from_str(&line) {
-                        if run_id != id || seq < next {
-                            continue;
-                        }
-                        if seq != next {
-                            return Err("Remote stream gap; replaying".into());
-                        }
-                        {
-                            let mut cache =
-                                cache().lock().map_err(|_| "Replay cache unavailable")?;
-                            let stored = cache.entry(id.clone()).or_default();
-                            if stored.len() == seq as usize {
-                                stored.push(event.clone());
-                            }
-                        }
-                        next = seq + 1;
-                        let done = terminal(&event);
-                        deliver(event, seq);
-                        if done {
-                            return Ok(());
-                        }
-                    }
-                }
-            })();
-            match attempt {
-                Ok(()) => break 'reconnect,
-                Err(error) => {
-                    connection(false, Some(error));
-                    std::thread::sleep(std::time::Duration::from_secs(3));
-                }
-            }
-        }
-        let mut guard = watched().lock().unwrap();
-        if guard.get(&id) == Some(&generation) {
-            guard.remove(&id);
-        }
-    });
-    Ok(())
+    let deliver = run_host_client::app_delivery(app.clone(), id.clone(), channel);
+    let host = Machine { app, id: id.clone(), binding };
+    run_host_client::watch(host, id, deliver, reader, from)
 }
 
 fn ensure_no_local_history(runs: &Path, id: &str) -> Result<(), String> {
@@ -500,8 +404,9 @@ pub(crate) fn start_on_host(
     data: &Path,
     request: StartRunRequest,
     checkout: &str,
+    expected_seq: Option<u64>,
 ) -> Result<u64, String> {
-    let (request, runs) = place_on_host(data, request, checkout, true)?;
+    let (request, runs) = place_on_host(data, request, checkout, Some((host, expected_seq)))?;
     host.start_remote(request, runs)
 }
 
@@ -514,17 +419,18 @@ pub(crate) fn keep_on_host(
     request: StartRunRequest,
     checkout: &str,
 ) -> Result<(), String> {
-    let (request, runs) = place_on_host(data, request, checkout, false)?;
+    let (request, runs) = place_on_host(data, request, checkout, None)?;
     host.keep_remote_for_phone(request, &runs)
 }
 
-/// The request rewritten for this host and its transcript folder. `create`:
-/// a first turn may add the conversation's worktree; otherwise it must exist.
+/// The request rewritten for this host and its transcript folder. `start`:
+/// a turn about to run here, checked as the conversation's writer (it may
+/// add the conversation's worktree); `None` only reads an existing placement.
 fn place_on_host(
     data: &Path,
     mut request: StartRunRequest,
     checkout: &str,
-    create: bool,
+    start: Option<(&Arc<daemon::RunHost>, Option<u64>)>,
 ) -> Result<(StartRunRequest, PathBuf), String> {
     if let Some(provider) = validate_request(&request)?.api() {
         if crate::machine_inference::configured_key_for(provider)?.is_none() {
@@ -541,6 +447,12 @@ fn place_on_host(
     let root = worktrees.join(&id);
     let runs = data.join("runs");
     std::fs::create_dir_all(&runs).map_err(|e| e.to_string())?;
+    // The daemon serializes this comparison and admission with other starts,
+    // moves and releases. An idle host may still be ahead of this client.
+    if let Some((host, expected_seq)) = start {
+        continuity::check_writer(&runs, &id, expected_seq, host.status(&id).0.is_some())?;
+    }
+    let create = start.is_some();
     let placement = runs.join(format!("{id}.checkout.json"));
     if !placement.exists()
         && std::process::Command::new("tmux")
@@ -635,16 +547,8 @@ fn place_on_host(
         context.memory = None;
         context.lens_items.clear();
     }
-    request.command_allowlist.clear();
-    request.naming = None;
-    request.eyes = None;
-    request.delegate_session = None;
-    request.preferred_models.clear();
-    let clamped = run_core::clamp_attachments(std::mem::take(&mut request.attachments));
-    request.attachments = clamped.kept;
-    for attachment in &mut request.attachments {
-        attachment.stored = None;
-    }
+    // Admitted as a `RunKind::Remote` by `start_remote`: machine-local
+    // fields, stored attachment paths and renderer trust are dropped there.
     if let Some(history) = request.conversation_history.take() {
         conversation_search::store_history(&runs, &root, &id, history)?;
     }
@@ -861,12 +765,12 @@ fn replace_whole_path(text: &str, from: &str, to: &str) -> String {
 // Vibe's session is a folder (`logs/session/unified/<id>/`) whose files
 // are checksummed, so it travels byte for byte as a zip, base64 in chunks
 // ([`folder_session_lines`]) over the same pages, and never has its paths
-// rewritten; Vibe resumes it from any working directory. Codex keeps one
+// rewritten. Vibe resolves the pinned plugins on the destination. Codex keeps one
 // jsonl per thread, `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`, found
 // by its id, with paths rewritten like Claude Code's. Other agents keep the
 // folded history.
 
-const CARRIED_SESSION_PROVIDERS: &[&str] = &["claude-code", "vibe", "codex"];
+const CARRIED_SESSION_PROVIDERS: &[&str] = &["claude-code", "vibe", "codex", "opencode"];
 
 /// A CLI whose session is a folder named by its id, not one jsonl file.
 fn folder_session(provider: &str) -> bool {
@@ -1019,14 +923,32 @@ fn cli_sessions_dir(provider: &str) -> Option<PathBuf> {
     crate::delegate::lookup(provider)?.sessions_dir(&crate::delegate::home::ProcessEnv)
 }
 
-/// The conversation's CLI session on this Mac, if it has one to carry:
-/// (provider, session id, file).
-fn carried_session(run_id: &str) -> Option<(String, String, PathBuf)> {
-    CARRIED_SESSION_PROVIDERS.iter().find_map(|provider| {
-        let session = crate::delegate::run_sessions::get(run_id, provider)?;
-        let file = find_session(provider, &cli_sessions_dir(provider)?, &session)?;
-        Some((provider.to_string(), session, file))
+// The agent emits RunStarted for every turn (including provider switches).
+// A nested run's events cannot choose the parent conversation's session.
+fn last_turn_provider<'a>(id: &str, events: &'a [AgentEvent]) -> Option<&'a str> {
+    events.iter().rev().find_map(|event| match event {
+        AgentEvent::RunStarted { run_id, provider, .. } if run_id == id => Some(provider.as_str()),
+        _ => None,
     })
+}
+
+// A run may have session IDs for several agents. Never substitute an older
+// agent when the latest one is unsupported or its session has disappeared.
+fn session_for_move(run_id: &str, events: &[AgentEvent]) -> Option<(String, String)> {
+    use crate::delegate::run_sessions;
+    let (provider, id) = match last_turn_provider(run_id, events) {
+        Some(provider) => (provider.to_owned(), run_sessions::get(run_id, provider)?),
+        None => run_sessions::sole_session(run_id)?,
+    };
+    CARRIED_SESSION_PROVIDERS.contains(&provider.as_str()).then_some((provider, id))
+}
+
+fn carried_session(run_id: &str, events: &[AgentEvent]) -> Option<(String, String)> {
+    let (provider, session) = session_for_move(run_id, events)?;
+    if provider != "opencode" {
+        find_session(&provider, &cli_sessions_dir(&provider)?, &session)?;
+    }
+    Some((provider, session))
 }
 
 /// `<projects>/<any project>/<session>.jsonl` — found by id rather than by
@@ -1068,8 +990,20 @@ pub(crate) struct SessionPage<'a> {
 }
 
 pub(crate) fn import_session_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str, page: SessionPage<'_>) -> Result<(), String> {
+    if page.provider == "opencode" {
+        return import_session_into(host, data, data, id, page);
+    }
     let projects = cli_sessions_dir(page.provider).ok_or("This machine has no home for the agent's sessions")?;
     import_session_into(host, data, &projects, id, page)
+}
+
+fn record_moved_session(id: &str, provider: &str, session: &str) -> Result<(), String> {
+    use crate::delegate::run_sessions;
+    run_sessions::record(id, provider, session);
+    if run_sessions::get(id, provider).as_deref() != Some(session) {
+        return Err("Could not save the moved conversation's session".into());
+    }
+    Ok(())
 }
 
 fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path, id: &str, page: SessionPage<'_>) -> Result<(), String> {
@@ -1091,11 +1025,14 @@ fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path
     let staging = import_staging(&runs);
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
     let staged = staging.join(format!("{id}.session.jsonl"));
+    let ready = staging.join(format!("{id}.opencode.ready"));
     if page.from_line == 0 {
-        match std::fs::remove_file(&staged) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.to_string()),
+        for path in [&staged, &ready] {
+            match std::fs::remove_file(path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.to_string()),
+            }
         }
     } else {
         let have = std::fs::read_to_string(&staged).map(|t| t.lines().count() as u64).unwrap_or(0);
@@ -1113,18 +1050,28 @@ fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path
     let mut text = String::new();
     for line in page.lines {
         // A folder's chunks are opaque bytes; only a jsonl names paths.
-        let line = if folder { line } else { rewrite_root_in_json(&line, page.local_root, &remote_root)?.unwrap_or(line) };
+        let line = if folder || page.provider == "opencode" { line } else { rewrite_root_in_json(&line, page.local_root, &remote_root)?.unwrap_or(line) };
         text.push_str(&line);
         text.push('\n');
     }
     use std::io::Write;
     std::fs::OpenOptions::new().create(true).append(true).open(&staged).and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| e.to_string())?;
+    if page.provider == "opencode" {
+        // Seal only a complete export. import_on_host creates the worktree
+        // and verifies the CLI binding before publishing the transcript.
+        if page.last {
+            let text = std::fs::read_to_string(&staged).map_err(|e| e.to_string())?;
+            opencode::decode(&text, page.session)?;
+            std::fs::rename(&staged, ready).map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
     if page.last && folder {
         let staged_text = std::fs::read_to_string(&staged).map_err(|e| e.to_string())?;
         let lines: Vec<String> = staged_text.lines().map(str::to_string).collect();
         unpack_folder_session(&lines, projects, page.session)?;
         let _ = std::fs::remove_file(&staged);
-        crate::delegate::run_sessions::record(id, page.provider, page.session);
+        record_moved_session(id, page.provider, page.session)?;
     } else if page.last {
         let staged_text = std::fs::read_to_string(&staged).map_err(|e| e.to_string())?;
         let target = session_file_target(page.provider, projects, &root.to_string_lossy(), page.session, &staged_text)?;
@@ -1135,12 +1082,13 @@ fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path
             std::fs::copy(&staged, &target).map_err(|e| e.to_string())?;
             let _ = std::fs::remove_file(&staged);
         }
-        crate::delegate::run_sessions::record(id, page.provider, page.session);
+        record_moved_session(id, page.provider, page.session)?;
     }
     Ok(())
 }
 
 pub(crate) struct ImportPage<'a> {
+    pub opencode_session: Option<String>,
     pub checkout: &'a str,
     pub start: &'a str,
     pub base: &'a str,
@@ -1235,6 +1183,13 @@ pub(crate) fn import_on_host(
     if page.last {
         let staged = transcript_path(&staging, id);
         let count = if staged.exists() { read_events(&staging, id)?.len() } else { 0 };
+        if let Some(session) = page.opencode_session {
+            let path = staging.join(format!("{id}.opencode.ready"));
+            let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            let imported = opencode::import(&text, &session, &root, &staging)?;
+            record_moved_session(id, "opencode", &imported)?;
+            let _ = std::fs::remove_file(path);
+        }
         crate::durable::write_atomic_private(&marker, format!("{count}\n").as_bytes())?;
         if staged.exists() {
             std::fs::rename(&staged, transcript_path(&runs, id)).map_err(|e| e.to_string())?;
@@ -1396,8 +1351,12 @@ fn move_to_machine(
 
         // The CLI's own session first: the Transcript's last page publishes
         // the conversation there, so everything it needs is already in place.
-        if let Some((provider, session, file)) = carried_session(&run_id) {
-            let pages = session_pages(session_lines(&provider, &file)?)?;
+        let mut opencode_session = None;
+        if let Some((provider, session)) = carried_session(&run_id, &events) {
+            if provider == "opencode" {
+                opencode_session = Some(session.clone());
+            }
+            let pages = session_pages(transfer_lines(&provider, &session)?)?;
             let count = pages.len();
             let mut from_line = 0u64;
             for (index, lines) in pages.into_iter().enumerate() {
@@ -1425,6 +1384,7 @@ fn move_to_machine(
         for (index, events) in pages.into_iter().enumerate() {
             let len = events.len() as u64;
             let request = Request::RemoteImport {
+                opencode_session: opencode_session.clone(),
                 run_id: run_id.clone(),
                 checkout: binding.checkout.clone(),
                 start: start.clone(),
@@ -1492,13 +1452,17 @@ pub(crate) fn export_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str)
         crate::git::cmd::git_in(&root)?.args(["update-ref", &format!("refs/klide/returns/{id}"), &commit]).output().map_err(|e| e.to_string())?,
         "Could not keep the conversation's files for the trip back",
     )?;
-    let session = CARRIED_SESSION_PROVIDERS.iter().find_map(|provider| {
-        let session = crate::delegate::run_sessions::get(id, provider)?;
-        find_session(provider, &cli_sessions_dir(provider)?, &session)?;
-        Some((provider.to_string(), session))
-    });
+    let session = carried_session(id, &read_events(&runs, id)?);
     let worktree_real = std::fs::canonicalize(&root).map_err(|e| e.to_string())?.to_string_lossy().into_owned();
     Ok(Exported { commit, head, base, worktree: root.to_string_lossy().into_owned(), worktree_real, session })
+}
+
+fn transfer_lines(provider: &str, session: &str) -> Result<Vec<String>, String> {
+    if provider == "opencode" {
+        return opencode::export(session);
+    }
+    let file = cli_sessions_dir(provider).and_then(|dir| find_session(provider, &dir, session)).ok_or("The agent's session is no longer on this machine")?;
+    session_lines(provider, &file)
 }
 
 pub(crate) fn read_session_on_host(id: &str, provider: &str, session: &str, from_line: u64) -> Result<(Vec<String>, u64, bool), String> {
@@ -1506,8 +1470,7 @@ pub(crate) fn read_session_on_host(id: &str, provider: &str, session: &str, from
     if !CARRIED_SESSION_PROVIDERS.contains(&provider) || crate::delegate::run_sessions::get(id, provider).as_deref() != Some(session) {
         return Err("That session isn't this conversation's".into());
     }
-    let file = cli_sessions_dir(provider).and_then(|dir| find_session(provider, &dir, session)).ok_or("The agent's session is no longer on this machine")?;
-    let all = session_lines(provider, &file)?;
+    let all = transfer_lines(provider, session)?;
     let start = usize::try_from(from_line).map_err(|_| "Invalid session line")?.min(all.len());
     let budget = crate::pty_wire::MAX_WIRE_LINE.saturating_sub(64 * 1024) / 2;
     let (mut lines, mut bytes) = (Vec::new(), 0);
@@ -1685,7 +1648,12 @@ fn bring_back_from_machine(
             .into_iter()
             .map(|event| rewrite_back(event, &exported, &workspace_root))
             .collect::<Result<Vec<_>, _>>()?;
-        let session = match &exported.session {
+        // Older helpers selected the first known agent in a fixed order.
+        // Never adopt a mismatched session from one of those helpers.
+        let session = match exported.session.as_ref().filter(|(provider, _)| {
+            CARRIED_SESSION_PROVIDERS.contains(&provider.as_str())
+                && last_turn_provider(&run_id, &events).is_none_or(|last| last == provider)
+        }) {
             Some((provider, session)) => {
                 let mut text = String::new();
                 let mut from_line = 0;
@@ -1696,7 +1664,7 @@ fn bring_back_from_machine(
                     };
                     for line in lines {
                         // A folder's chunks are opaque bytes; only a jsonl names paths.
-                        let line = if folder_session(provider) { line } else { rewrite_line_back(line, &exported, &workspace_root)? };
+                        let line = if provider == "opencode" || folder_session(provider) { line } else { rewrite_line_back(line, &exported, &workspace_root)? };
                         text.push_str(&line);
                         text.push('\n');
                     }
@@ -1721,27 +1689,30 @@ fn bring_back_from_machine(
             append_event(&staging, &run_id, seq as u64, event)?;
         }
 
-        // 2. Published here first — history, the CLI's session, then the
-        // placement — so a failure from here on never strands the
-        // conversation: either it is still the machine's, or it is this Mac's.
+        // 2. Install and verify the session before publishing local history.
+        // Leave placement on the machine if any required CLI store is missing.
+        if let Some((provider, session, text)) = session {
+            let imported = if provider == "opencode" {
+                opencode::import(&text, &session, Path::new(&workspace_root), &staging)?
+            } else {
+                let projects = cli_sessions_dir(&provider).ok_or("This Mac has no home for the agent's sessions")?;
+                if folder_session(&provider) {
+                    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+                    unpack_folder_session(&lines, &projects, &session)?;
+                } else {
+                    let target = session_file_target(&provider, &projects, &workspace_root, &session, &text)?;
+                    if let Some(dir) = target.parent() {
+                        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                    }
+                    crate::durable::write_atomic_private(&target, text.as_bytes())?;
+                }
+                session
+            };
+            record_moved_session(&run_id, &provider, &imported)?;
+            crate::delegate::adopt_session(&run_id, &provider, &imported);
+        }
         if staged.exists() {
             std::fs::rename(&staged, transcript_path(&runs, &run_id)).map_err(|e| e.to_string())?;
-        }
-        if let Some((provider, session, text)) = session {
-            if folder_session(&provider) {
-                if let Some(sessions) = cli_sessions_dir(&provider) {
-                    let lines: Vec<String> = text.lines().map(str::to_string).collect();
-                    unpack_folder_session(&lines, &sessions, &session)?;
-                    crate::delegate::adopt_session(&run_id, &provider, &session);
-                }
-            } else if let Some(projects) = cli_sessions_dir(&provider) {
-                let target = session_file_target(&provider, &projects, &workspace_root, &session, &text)?;
-                if let Some(dir) = target.parent() {
-                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-                }
-                crate::durable::write_atomic_private(&target, text.as_bytes())?;
-                crate::delegate::adopt_session(&run_id, &provider, &session);
-            }
         }
         // The machine still has to let go; remembered until it has.
         placement::bring_back(&base, &run_id, &binding)?;
@@ -1776,6 +1747,35 @@ pub(crate) fn read_on_host(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moves_follow_the_last_turn_even_when_other_sessions_survive() {
+        use crate::delegate::run_sessions;
+        let dir = directory("move-provider");
+        run_sessions::use_test_dir(Some(dir.clone()));
+        let start = |name: &str| AgentEvent::RunStarted {
+            run_id: "thread".into(), cwd: None, provider: name.into(),
+            mode: AgentMode::Goal, model: "default".into(), ts: 1,
+        };
+        let selected = |events: &[AgentEvent]| session_for_move("thread", events);
+        run_sessions::record("thread", "claude-code", "old");
+        assert_eq!(selected(&[]), Some(("claude-code".into(), "old".into())));
+        assert_eq!(selected(&[start("claude-code"), start("codex")]), None);
+        run_sessions::record("thread", "codex", "current");
+        assert_eq!(selected(&[]), None);
+        assert_eq!(selected(&[start("claude-code"), start("codex")]), Some(("codex".into(), "current".into())));
+        assert_eq!(selected(&[start("codex"), start("claude-code")]), Some(("claude-code".into(), "old".into())));
+        let mut nested = start("claude-code");
+        if let AgentEvent::RunStarted { run_id, .. } = &mut nested {
+            *run_id = "child".into();
+        }
+        assert_eq!(selected(&[start("codex"), nested]), Some(("codex".into(), "current".into())));
+        run_sessions::record("thread", "opencode", "other");
+        assert_eq!(selected(&[start("codex"), start("opencode")]), Some(("opencode".into(), "other".into())));
+        assert_eq!(selected(&[start("codex"), start("openai")]), None);
+        run_sessions::use_test_dir(None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn a_folder_session_travels_byte_for_byte() {
@@ -1828,7 +1828,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    fn directory(label: &str) -> PathBuf {
+    pub(super) fn directory(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "klide-remote-{label}-{}-{}",
             std::process::id(),
@@ -1916,7 +1916,7 @@ mod tests {
         let data = dir.join("host");
         let host = daemon::RunHost::new(data.clone(), Arc::new(|_, _, _| {}));
         let local_root = mac.to_string_lossy().into_owned();
-        let page = |from_seq, events, last| ImportPage { checkout: checkout.to_str().unwrap(), start: &start, base: &head, local_root: &local_root, from_seq, events, last };
+        let page = |from_seq, events, last| ImportPage { opencode_session: None, checkout: checkout.to_str().unwrap(), start: &start, base: &head, local_root: &local_root, from_seq, events, last };
         import_on_host(&host, &data, "convo", page(0, vec![delta(&format!("edited {local_root}/a.txt"))], false)).unwrap();
         assert!(import_on_host(&host, &data, "convo", page(5, vec![delta("lost")], true)).unwrap_err().contains("lost its place"));
         import_on_host(&host, &data, "convo", page(1, vec![delta("done")], true)).unwrap();
@@ -1983,7 +1983,7 @@ mod tests {
         let data = dir.join("host");
         let host = daemon::RunHost::new(data.clone(), Arc::new(|_, _, _| {}));
         let local_root = mac.to_string_lossy().into_owned();
-        let page = ImportPage { checkout: checkout.to_str().unwrap(), start: &start, base: &base, local_root: &local_root, from_seq: 0, events: vec![delta("hello")], last: true };
+        let page = ImportPage { opencode_session: None, checkout: checkout.to_str().unwrap(), start: &start, base: &base, local_root: &local_root, from_seq: 0, events: vec![delta("hello")], last: true };
         import_on_host(&host, &data, "convo", page).unwrap();
 
         // The machine commits one change and leaves others uncommitted.
@@ -2084,6 +2084,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[test]
+    fn only_a_complete_matching_opencode_export_is_ready_for_the_worktree() {
+        use base64::Engine;
+        let data = directory("opencode-staging");
+        let host = daemon::RunHost::new(data.clone(), Arc::new(|_, _, _| {}));
+        let send = |from_line, text: &str, last| import_session_into(&host, &data, &data, "oc", SessionPage {
+            provider: "opencode", session: "ses_a", local_root: "/project",
+            from_line, lines: vec![text.into()], last,
+        });
+        let ready = import_staging(&data.join("runs")).join("oc.opencode.ready");
+        let export = |id| base64::engine::general_purpose::STANDARD.encode(
+            serde_json::json!({"info":{"id":id},"messages":[]}).to_string());
+        let payload = export("ses_a");
+        send(0, &payload[..8], false).unwrap();
+        assert!(!ready.exists());
+        send(1, &payload[8..], true).unwrap();
+        assert!(ready.is_file());
+        assert!(send(0, &export("ses_wrong"), true).is_err());
+        assert!(!ready.exists());
+        let _ = std::fs::remove_dir_all(data);
+    }
+
     // Moves leave from and land on Unix machines only.
     #[cfg(unix)]
     #[test]
@@ -2113,42 +2135,11 @@ mod tests {
         assert_eq!(crate::delegate::run_sessions::get("convo", "claude-code").as_deref(), Some("sess-1"));
         // Never another agent's session, never an id a CLI would read as a flag.
         let bad = |provider, session| SessionPage { provider, session, local_root: mac, from_line: 0, lines: vec![], last: true };
-        assert!(import_session_into(&host, &data, &projects, "convo", bad("opencode", "sess-1")).is_err());
+        assert!(import_session_into(&host, &data, &projects, "convo", bad("unsupported", "sess-1")).is_err());
         assert!(import_session_into(&host, &data, &projects, "convo", bad("claude-code", "--x")).is_err());
         assert_eq!(claude_project_dir_name("/Users/a.b/c_d"), "-Users-a-b-c-d");
         crate::delegate::run_sessions::use_test_dir(None);
         let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn completion_between_snapshot_and_owner_check_is_replayed_as_success() {
-        let seen = Mutex::new(Vec::new());
-        let deliver = |event, seq| seen.lock().unwrap().push((seq, event));
-        let mut next = 1;
-        assert!(!replay_snapshot(
-            vec![delta("old"), delta("current")],
-            &mut next,
-            &deliver
-        ));
-        // The owner retires only after writing this result. The second read
-        // must include it even though the earlier snapshot did not.
-        assert!(replay_snapshot(
-            vec![
-                delta("old"),
-                delta("current"),
-                AgentEvent::RunResult {
-                    run_id: "convo".into(),
-                    result: serde_json::json!({"status":"done"}),
-                    ts: 1,
-                }
-            ],
-            &mut next,
-            &deliver
-        ));
-        let seen = seen.lock().unwrap();
-        assert_eq!(seen.len(), 2);
-        assert!(matches!(seen[1], (2, AgentEvent::RunResult { .. })));
-        assert_eq!(next, 3);
     }
 
     #[test]
@@ -2334,8 +2325,8 @@ mod tests {
             match request {
                 Request::Ping => Ok(Response::Pong { version: env!("CARGO_PKG_VERSION").into(), pid: 1, protocol: crate::pty_wire::PROTOCOL_VERSION, build: String::new() }),
                 Request::ChatStatus { run_id } => { let (status, from_seq) = host.status(&run_id); Ok(Response::ChatStatus { status, from_seq }) }
-                Request::RemoteImport { run_id, checkout, start, base, local_root, from_seq, events, last } => {
-                    reply(import_on_host(&host, &data, &run_id, ImportPage { checkout: &checkout, start: &start, base: &base, local_root: &local_root, from_seq, events, last }))
+                Request::RemoteImport { opencode_session, run_id, checkout, start, base, local_root, from_seq, events, last } => {
+                    reply(import_on_host(&host, &data, &run_id, ImportPage { opencode_session, checkout: &checkout, start: &start, base: &base, local_root: &local_root, from_seq, events, last }))
                 }
                 Request::RemoteExportPrepare { run_id } => Ok(match export_on_host(&host, &data, &run_id) {
                     Ok(e) => Response::RemoteExported { commit: e.commit, head: e.head, base: e.base, worktree: e.worktree, worktree_real: e.worktree_real, session: e.session },

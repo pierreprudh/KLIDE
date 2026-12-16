@@ -65,6 +65,16 @@ pub(crate) fn get(run_id: &str, provider: &str) -> Option<String> {
     read(run_id).remove(provider).filter(|s| plain_id(s))
 }
 
+/// A conversation imported before its first Klide turn has no RunStarted
+/// event. Only an unambiguous binding can identify its original agent.
+pub(crate) fn sole_session(run_id: &str) -> Option<(String, String)> {
+    let sessions = read(run_id);
+    if sessions.len() != 1 {
+        return None;
+    }
+    sessions.into_iter().next().filter(|(_, id)| plain_id(id))
+}
+
 /// Remember the session `provider` is on for this conversation. Best effort:
 /// losing it costs one cold turn.
 pub(crate) fn record(run_id: &str, provider: &str, session: &str) {

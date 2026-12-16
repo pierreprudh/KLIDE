@@ -602,8 +602,7 @@ impl SessionHost {
                 routed_env.extend(env);
             } else if matches!(spec.provider.as_str(), "claude-code" | "codex" | "opencode") && key == crate::harness_source::ENV {
                 let model = format!("{}{}", crate::harness_source::PREFIX, value);
-                let v2 = spec.provider == "opencode" && crate::cli_update::version_of(crate::delegate::lookup("opencode").unwrap()).version.is_some_and(|v| v.starts_with("2."));
-                let env = crate::model_source_bridge::runtime_env(&spec.provider, &model, spec.cwd.as_deref().unwrap_or("."), v2)?;
+                let env = crate::model_source_bridge::runtime_env(&spec.provider, &model, spec.cwd.as_deref().unwrap_or("."))?;
                 for arg in crate::model_source_bridge::launch_args(&spec.provider, &model, &env)? { command.push(' '); command.push_str(&crate::delegate::shell_quote(&arg)); }
                 for (name, value) in &env { cmd.env(format!("KLIDE_ROUTE_{name}"), value); }
                 routed_env.extend(env);

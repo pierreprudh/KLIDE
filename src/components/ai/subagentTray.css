@@ -190,7 +190,7 @@
   color: var(--fg-dim);
   font: inherit;
   font-size: 12px;
-  cursor: pointer;
+  cursor: default;
   transition: color var(--motion-fast) var(--ease-soft), background var(--motion-fast) var(--ease-soft);
 }
 .klide-mission-text-action:hover:not(:disabled) {
@@ -219,7 +219,7 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--fg-subtle);
-  cursor: pointer;
+  cursor: default;
 }
 
 .klide-mission-review-icon[data-accept] {

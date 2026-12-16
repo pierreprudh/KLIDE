@@ -15,6 +15,12 @@ pub(super) const ROUND_SECONDS: u64 = 120;
 pub(super) const REVIEW_LIMIT: usize = 3;
 pub(super) const REVIEW_CALL_LIMIT: usize = 6;
 pub(super) const REVIEW_FORMAT_REPAIRS: usize = 1;
+/// The wall-clock ceiling on one contract's independent coverage review,
+/// repairs included.
+pub(super) const REVIEW_SECONDS: u64 = 120;
+
+mod run;
+pub(super) use run::{Registered, ReviewSeat, RunContract};
 
 #[derive(Default)]
 pub(super) struct ReviewBudget {
@@ -349,6 +355,46 @@ fn normalized(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Command criteria run through `sh -c` (see `process.rs`). `sh -n` parses
+/// without executing, so a bash-only check (`<(...)`, `[[ ]]`, arrays) is
+/// caught here instead of failing every verification after it is frozen.
+/// Err when `sh` itself cannot start: the check could not run either, so
+/// that is never read as "parses".
+pub(super) fn sh_syntax_error(command: &str) -> Result<Option<String>, String> {
+    let output = std::process::Command::new("sh")
+        .args(["-n", "-c", command])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("Could not start sh to check a command criterion: {e}"))?;
+    Ok((!output.status.success()).then(|| String::from_utf8_lossy(&output.stderr).trim().to_string()))
+}
+
+/// A frozen contract may only change where a command criterion can never
+/// run: same artifacts, same criteria (id, description, quote), and every
+/// changed check replaces a command `sh` cannot parse with another command.
+/// A check that cannot run verifies nothing, so replacing it weakens nothing.
+fn only_commands_differ(old: &Contract, new: &Contract) -> bool {
+    old.required_artifacts == new.required_artifacts
+        && old.acceptance_criteria.len() == new.acceptance_criteria.len()
+        && old.acceptance_criteria.iter().zip(&new.acceptance_criteria).all(|(a, b)| {
+            a.id == b.id
+                && a.description == b.description
+                && a.source_quote == b.source_quote
+                && (a.check == b.check
+                    || matches!((&a.check, &b.check), (Check::Command { .. }, Check::Command { .. })))
+        })
+}
+
+fn repairs_unrunnable_commands(old: &Contract, new: &Contract) -> bool {
+    only_commands_differ(old, new)
+        && old.acceptance_criteria.iter().zip(&new.acceptance_criteria).all(|(a, b)| {
+            a.check == b.check
+                || matches!(&a.check, Check::Command { command } if matches!(sh_syntax_error(command), Ok(Some(_))))
+        })
+}
+
 fn validate_shape(contract: &Contract) -> Result<(), String> {
     if serde_json::to_vec(contract)
         .map_err(|e| e.to_string())?
@@ -410,7 +456,14 @@ pub(super) fn propose(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
                 Check::FileContains { path, .. } => {
                     resolved(ws, path)?;
                 }
-                Check::Command { .. } => {}
+                Check::Command { command } => {
+                    if let Some(error) = sh_syntax_error(command)? {
+                        return Err(format!(
+                            "Criterion {} does not parse under POSIX sh, which runs every command check: {error}\nRewrite it without bash-only syntax such as <(...), e.g. pipe into `diff - file` or compare with `test \"$(...)\" = ...`.",
+                            criterion.id
+                        ));
+                    }
+                }
             }
         }
         Ok(Prepared {
@@ -533,7 +586,14 @@ impl State {
                             &prepared.contract,
                         )?;
                     }
-                    if state.prepared.as_ref().is_some_and(|old: &Prepared| {
+                    // A recorded repair of an unparseable command check,
+                    // held to the same gate `accept` used.
+                    let repaired = state.prepared.as_ref().is_some_and(|old: &Prepared| {
+                        old.contract != prepared.contract
+                            && old.snapshots == prepared.snapshots
+                            && repairs_unrunnable_commands(&old.contract, &prepared.contract)
+                    });
+                    if !repaired && state.prepared.as_ref().is_some_and(|old: &Prepared| {
                         old.contract != prepared.contract
                             || old.snapshots != prepared.snapshots
                             || old
@@ -587,7 +647,16 @@ impl State {
                 serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
             if let Some(old) = &self.prepared {
                 if old.contract != proposed.contract {
-                    return Err("The completion contract is frozen. Repair the work to meet its criteria; do not remove or weaken them.".into());
+                    if repairs_unrunnable_commands(&old.contract, &proposed.contract) {
+                        // Keep the original baselines; the new commands go
+                        // back through the independent coverage review.
+                        return Ok(Prepared {
+                            contract: proposed.contract,
+                            coverage_review: None,
+                            ..old.clone()
+                        });
+                    }
+                    return Err("The completion contract is frozen. Repair the work to meet its criteria; do not remove or weaken them. Only a command check that does not parse under sh may be rewritten, keeping its id, description and source_quote.".into());
                 }
                 // Repeating a registration never recaptures an unchanged-file
                 // baseline after edits have occurred.
@@ -767,6 +836,78 @@ mod tests {
             "id":"content","description":"The output contains the requested value","source_quote":quote,
             "check":{"type":"file_contains","path":path,"text":"ready"}
         }]})
+    }
+
+    fn command_contract(quote: &str, command: &str) -> serde_json::Value {
+        serde_json::json!({"required_artifacts":[],"acceptance_criteria":[{
+            "id":"check","description":"The file keeps its lines","source_quote":quote,
+            "check":{"type":"command","command":command}
+        }]})
+    }
+
+    fn frozen_with(task: &str, command: &str) -> State {
+        let prepared: Prepared = serde_json::from_value(serde_json::json!({
+            "schema_version":1,"contract":command_contract(task, command),
+            "task_fingerprint":fingerprint(task),"snapshots":{},"coverage_review":null
+        })).unwrap();
+
+        State { prepared: Some(prepared) }
+    }
+
+    #[test]
+    fn bash_only_command_check_is_refused_before_it_freezes() {
+        let f = Fixture::new();
+        let task = "add another line on top of it pls";
+        let bash = propose(&f.ws, &command_contract(task, "diff - <(tail -n 2 feedtest.md)"));
+        assert!(!bash.ok);
+        assert!(bash.content.contains("POSIX sh"), "{}", bash.content);
+        assert!(propose(&f.ws, &command_contract(task, "tail -n 2 feedtest.md | diff - expected")).ok);
+    }
+
+    #[test]
+    fn frozen_unparseable_command_may_be_rewritten_but_nothing_else() {
+        let f = Fixture::new();
+        let task = "add another line on top of it pls";
+        let mut state = frozen_with(task, "diff - <(tail -n 2 feedtest.md)");
+        // A different id is still a weakening, even when the old check is broken.
+        let mut renamed = propose(&f.ws, &serde_json::json!({"required_artifacts":[],"acceptance_criteria":[{
+            "id":"other","description":"The file keeps its lines","source_quote":task,
+            "check":{"type":"command","command":"true"}}]}));
+        state.accept(&f.ws, task, &mut renamed);
+        assert!(!renamed.ok);
+        let mut fixed = propose(&f.ws, &command_contract(task, "tail -n 2 feedtest.md | diff - expected"));
+        state.accept(&f.ws, task, &mut fixed);
+        assert!(fixed.ok, "{}", fixed.content);
+        let prepared = state.prepared.as_ref().unwrap();
+        assert!(prepared.coverage_review.is_none(), "the new command goes back to review");
+        assert_eq!(prepared.contract.acceptance_criteria[0].check,
+            Check::Command { command: "tail -n 2 feedtest.md | diff - expected".into() });
+        // The repaired contract restores from the Transcript.
+        let events = vec![
+            AgentEvent::ToolCallFinished { run_id:"r".into(), tool_call_id:"a".into(), ts:0, result: ToolResult {
+                ok:true, content:String::new(),
+                metadata:Some(serde_json::json!({"completionContract":frozen_with(task, "diff - <(tail -n 2 feedtest.md)").prepared}))}},
+            AgentEvent::ToolCallFinished { run_id:"r".into(), tool_call_id:"b".into(), ts:0, result: fixed },
+        ];
+        let restored = State::restore(&events, task).unwrap();
+        assert_eq!(restored.prepared.unwrap().contract, prepared.contract);
+        // A Transcript swapping a runnable check for a weaker one is a conflict.
+        let forged = |command: &str| AgentEvent::ToolCallFinished { run_id:"r".into(), tool_call_id:"c".into(), ts:0, result: ToolResult {
+            ok:true, content:String::new(),
+            metadata:Some(serde_json::json!({"completionContract":frozen_with(task, command).prepared}))}};
+        let swapped = vec![forged("tail -n 2 feedtest.md | diff - expected"), forged("true")];
+        assert!(State::restore(&swapped, task).is_err());
+    }
+
+    #[test]
+    fn frozen_runnable_command_stays_locked() {
+        let f = Fixture::new();
+        let task = "add another line on top of it pls";
+        let mut state = frozen_with(task, "tail -n 2 feedtest.md | diff - expected");
+        let mut weaker = propose(&f.ws, &command_contract(task, "true"));
+        state.accept(&f.ws, task, &mut weaker);
+        assert!(!weaker.ok);
+        assert!(weaker.content.contains("frozen"));
     }
 
     #[test]

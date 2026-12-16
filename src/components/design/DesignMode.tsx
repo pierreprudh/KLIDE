@@ -398,7 +398,7 @@ function ReviewBar({ items, epoch, open, setOpen, undo, resolve, send, hint, ins
             </button>
           )}
           <button disabled={!canSend} onClick={go} aria-label="Send to Kit" title="Send to Kit"
-            style={{ ...plain, width: 32, height: 32, borderRadius: 999, display: "grid", placeItems: "center", background: "var(--control-primary-bg)", color: "var(--control-primary-fg)", opacity: canSend ? 1 : 0.35, cursor: canSend ? "pointer" : "default", transition: `opacity 200ms ${EASE}` }}>
+            style={{ ...plain, width: 32, height: 32, borderRadius: 999, display: "grid", placeItems: "center", background: "var(--control-primary-bg)", color: "var(--control-primary-fg)", opacity: canSend ? 1 : 0.35, cursor: "default", transition: `opacity 200ms ${EASE}` }}>
             <SendIcon size={16} />
           </button>
         </div>
@@ -449,7 +449,7 @@ function CommentBox({ target, onCancel, onSave }: { target: Facts; onCancel: () 
 }
 
 // ── parts ────────────────────────────────────────────────────────────────────
-const plain: CSSProperties = { border: 0, background: "transparent", cursor: "pointer", font: "inherit" };
+const plain: CSSProperties = { border: 0, background: "transparent", cursor: "default", font: "inherit" };
 const field: CSSProperties = { boxSizing: "border-box", minWidth: 0, background: "transparent", color: "var(--fg)", border: "1px solid var(--panel-border)", borderRadius: 8, padding: "5px 8px", font: "inherit", fontSize: "var(--fs-base)", outline: "none" };
 
 /** Keeps rendering the last value while a surface fades out. */
@@ -483,7 +483,7 @@ function Steps({ tokens, current, onPick }: { tokens: { name: string; value: str
 function Swatches({ tokens, current, onPick }: { tokens: { name: string; value: string; rgb: string }[]; current: string; onPick: (t: { name: string }) => void }) {
   return <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
     {tokens.map(t => <button key={t.name} title={t.name} aria-label={t.name} onClick={() => onPick(t)}
-      style={{ width: 24, height: 24, borderRadius: 999, background: t.value, border: "1px solid var(--panel-border)", boxShadow: t.rgb === current ? "0 0 0 2px var(--bg-elevated), 0 0 0 3.5px var(--accent)" : "none", cursor: "pointer", padding: 0, transition: `box-shadow 160ms ${EASE}` }} />)}
+      style={{ width: 24, height: 24, borderRadius: 999, background: t.value, border: "1px solid var(--panel-border)", boxShadow: t.rgb === current ? "0 0 0 2px var(--bg-elevated), 0 0 0 3.5px var(--accent)" : "none", cursor: "default", padding: 0, transition: `box-shadow 160ms ${EASE}` }} />)}
   </div>;
 }
 /** One ring that glides from element to element and fades when it has none. */

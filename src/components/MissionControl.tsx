@@ -1,8 +1,7 @@
 import { RunActivityTabs, type RunActivityView } from "./missionControl/RunActivityTabs";
 import { runOutcomeLabel, useRunOutcome, type RunOutcome } from "../ipc/runOutcomes";
 import { RunTimeline } from "./missionControl/RunTimeline";
-import { MissionLibrary } from "./missionControl/MissionLibrary";
-import { MissionViewTabs } from "./missionControl/MissionViewTabs";
+import { MissionViewTabs, type MissionNavigation } from "./missionControl/MissionViewTabs";
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listProviderModels } from "../ipc/aiProviders";
@@ -710,7 +709,7 @@ function RunRow({
           fontFamily: "var(--font-mono)",
           textTransform: "uppercase",
           letterSpacing: "0.05em",
-          cursor: "pointer",
+          cursor: "default",
           opacity: Math.min(1, Math.abs(dragX) / actionWidth),
           pointerEvents: swipeOpen || dragX <= -24 ? "auto" : "none",
           transition: dragging ? "none" : "opacity 260ms cubic-bezier(.18,.88,.22,1)",
@@ -934,7 +933,7 @@ function RaceCompareTable({
               border: "none",
               background: "transparent",
               textAlign: "left",
-              cursor: current || !entry ? "default" : "pointer",
+              cursor: "default",
               color: "var(--fg-strong)",
               fontWeight: current ? 600 : 400,
             }}
@@ -1269,7 +1268,7 @@ function ConversationView({ run, preloaded }: { run: Run; preloaded?: RunMessage
           border: "1px solid var(--border)",
           borderRadius: "var(--radius-sm)",
           padding: "2px 10px",
-          cursor: "pointer",
+          cursor: "default",
         }}
       >
         Retry
@@ -1516,7 +1515,7 @@ function ReviewToggle({
         border: "none",
         background: "transparent",
         color: active ? "var(--fg-strong)" : "var(--fg-dim)",
-        cursor: "pointer",
+        cursor: "default",
         transition: "color var(--motion-fast) var(--ease-out)",
       }}
       onMouseEnter={(e) => {
@@ -1564,7 +1563,7 @@ function ProcessNoteStack({ notes, defaultOpen }: { notes: string[]; defaultOpen
       >
         <summary
           style={{
-            cursor: "pointer",
+            cursor: "default",
             listStyle: "none",
             padding: "5px 10px",
             textAlign: "center",
@@ -1748,7 +1747,7 @@ function ToolDisclosure({ tool }: { tool: RunToolCall }) {
     >
       <summary
         style={{
-          cursor: "pointer",
+          cursor: "default",
           listStyle: "none",
           padding: "4px 9px",
           display: "flex",
@@ -1823,7 +1822,7 @@ function ToolCard({ name, summary }: { name: string; summary?: string }) {
           display: "inline-flex",
           alignItems: "center",
           gap: 6,
-          cursor: "pointer",
+          cursor: "default",
           listStyle: "none",
         }}
       >
@@ -1895,7 +1894,7 @@ function TaskComposer({
           background: "transparent",
           border: "1px dashed var(--border)",
           borderRadius: "var(--radius-md)",
-          cursor: "pointer",
+          cursor: "default",
           transition:
             "border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)",
         }}
@@ -2040,7 +2039,7 @@ function RaceAgentRow({
             background: "transparent",
             border: "none",
             outline: "none",
-            cursor: "pointer",
+            cursor: "default",
           }}
         >
           {providers.map((p) => (
@@ -2154,7 +2153,7 @@ function RaceComposer({
           background: "transparent",
           border: "1px dashed var(--border)",
           borderRadius: "var(--radius-md)",
-          cursor: "pointer",
+          cursor: "default",
           transition:
             "border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)",
         }}
@@ -2228,7 +2227,7 @@ function RaceComposer({
             gap: 6,
             fontSize: 11.5,
             color: watchLive ? "var(--fg-strong)" : "var(--fg-subtle)",
-            cursor: "pointer",
+            cursor: "default",
             userSelect: "none",
             marginRight: "auto",
             transition: "color var(--motion-fast) var(--ease-out)",
@@ -2392,7 +2391,7 @@ function ModelSelect({
           fontFamily: "var(--font-mono)",
           minWidth: 220,
           maxWidth: 320,
-          cursor: "pointer",
+          cursor: "default",
         }}
       >
         <span
@@ -2484,7 +2483,7 @@ function ModelSelect({
                         color: isSelected ? "var(--accent)" : "var(--fg)",
                         background: isSelected ? "var(--bg-selected)" : "transparent",
                         border: "none",
-                        cursor: "pointer",
+                        cursor: "default",
                         fontFamily: "var(--font-mono)",
                       }}
                       onMouseEnter={(e) => {
@@ -2966,7 +2965,7 @@ function RunDetail({
                     border: "none",
                     background: "transparent",
                     color: "var(--fg-strong)",
-                    cursor: onSelectLineageRun ? "pointer" : "default",
+                    cursor: "default",
                     textAlign: "left",
                     font: "inherit",
                   }}
@@ -3039,7 +3038,7 @@ function RunDetail({
                   fontSize: 11.5,
                   color: "var(--fg-dim)",
                   padding: 0,
-                  cursor: "pointer",
+                  cursor: "default",
                   transition: "color var(--motion-fast) var(--ease-out)",
                 }}
                 onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; }}
@@ -3336,7 +3335,7 @@ function RunDetail({
                         background: "transparent",
                         textAlign: "left",
                         font: "inherit",
-                        cursor: onOpenArtifact ? "pointer" : "default",
+                        cursor: "default",
                       }}
                     >
                       <span style={{ color: "var(--fg-subtle)", fontFamily: "var(--font-mono)" }}>{file.status}</span>
@@ -3363,7 +3362,7 @@ function RunDetail({
               </div>
               {branchDiff.diff.trim() && (
                 <details style={{ borderTop: "1px solid var(--border)" }}>
-                  <summary style={{ cursor: "pointer", padding: "8px 10px", color: "var(--fg-subtle)", fontSize: 12 }}>
+                  <summary style={{ cursor: "default", padding: "8px 10px", color: "var(--fg-subtle)", fontSize: 12 }}>
                     Raw diff
                   </summary>
                   <pre
@@ -3582,7 +3581,7 @@ function ProjectSwitcher({
   const label = value === "all" ? "All projects" : value;
   const pick = (v: ProjectFilter) => { onChange(v); setOpen(false); };
   return (
-    <div ref={ref} style={{ position: "relative", minWidth: 0 }}>
+    <div ref={ref} className="mc-project" style={{ position: "relative", minWidth: 0 }}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -3593,7 +3592,7 @@ function ProjectSwitcher({
           display: "inline-flex", alignItems: "center", gap: 5, maxWidth: 130,
           height: 22, padding: "0 7px", borderRadius: 6, border: "none",
           background: open ? "var(--bg-hover)" : "transparent",
-          color: "var(--fg)", fontFamily: "inherit", fontSize: 12, cursor: "pointer",
+          color: "var(--fg)", fontFamily: "inherit", fontSize: 12, cursor: "default",
           transition: "background var(--motion-fast) var(--ease-out)",
         }}
         onMouseEnter={(e) => { if (!open) e.currentTarget.style.background = "var(--bg-hover)"; }}
@@ -3632,7 +3631,7 @@ function ProjectOption({ label, active, muted, onClick }: { label: string; activ
       style={{
         width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "7px 9px",
         borderRadius: 6, border: "none", background: active ? "var(--bg-hover)" : "transparent",
-        color: "var(--fg-strong)", fontFamily: "inherit", fontSize: 12.5, textAlign: "left", cursor: "pointer",
+        color: "var(--fg-strong)", fontFamily: "inherit", fontSize: 12.5, textAlign: "left", cursor: "default",
       }}
       onMouseEnter={(e) => { if (!active) e.currentTarget.style.background = "var(--bg-hover)"; }}
       onMouseLeave={(e) => { if (!active) e.currentTarget.style.background = "transparent"; }}
@@ -3746,7 +3745,7 @@ function LiveSessionsStrip({
           borderRadius: "var(--radius-sm)",
           border: "none",
           background: restBg,
-          cursor: canReattach ? "pointer" : "default",
+          cursor: "default",
           font: "inherit",
           transition: "background var(--motion-fast) var(--ease-out)",
         }}
@@ -3853,7 +3852,7 @@ function LiveSessionsStrip({
               borderRadius: "var(--radius-sm)",
               border: "none",
               background: "transparent",
-              cursor: "pointer",
+              cursor: "default",
               font: "inherit",
               transition: "background var(--motion-fast) var(--ease-out)",
             }}
@@ -3952,7 +3951,7 @@ function LiveSessionsStrip({
                   borderRadius: "var(--radius-sm)",
                   border: "none",
                   background: "transparent",
-                  cursor: canReopen ? "pointer" : "default",
+                  cursor: "default",
                   font: "inherit",
                   transition: "background var(--motion-fast) var(--ease-out)",
                 }}
@@ -4036,21 +4035,11 @@ export function MissionControl({
   summarizingFromRunId,
   onSelectedRunChange,
   initialSelectedRunId,
-  onShowScheduled,
-  scheduledNote,
-  onShowNightShift,
-  nightShiftNote,
+  navigation,
 }: {
   workspaceRoot: string | null;
   theme: ThemeId;
-  /** Switch to the Scheduled view. Absent where Mission Control is drawn
-   *  without one, and then the Runs / Scheduled tabs are not shown. */
-  onShowScheduled?: () => void;
-  /** Something wrong with a schedule, in words — rides on the Scheduled tab. */
-  scheduledNote?: string;
-  /** Switch to the Night shift view (klide-bot's recaps). */
-  onShowNightShift?: () => void;
-  nightShiftNote?: string;
+  navigation?: MissionNavigation;
   onResumeKlideRun?: (runId: string) => void;
   /** The Run the detail pane is showing, as it changes — null when none, and
    *  again when this surface unmounts. The host lights the matching row in
@@ -4592,14 +4581,14 @@ export function MissionControl({
         /* Header: status chips, source-logo toggles, icon buttons. */
         .mc-chip { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 9px 0 7px; border-radius: 999px; background: var(--bg-hover); font-family: var(--font-mono); font-size: 11px; color: var(--fg-strong); font-variant-numeric: tabular-nums; }
         .mc-chip i { width: 6px; height: 6px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
-        .mc-iconbtn { width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; border: none; background: transparent; color: var(--fg-subtle); border-radius: 6px; cursor: pointer; transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
+        .mc-iconbtn { width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; border: none; background: transparent; color: var(--fg-subtle); border-radius: 6px; cursor: default; transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
         .mc-iconbtn:hover { background: var(--bg-hover); color: var(--fg-strong); }
         /* source filter — agent logos as toggles; "All" is the resting state.
            Every present source shows; the strip scrolls horizontally rather
            than squeezing search or wrapping. */
         .mc-srcscroll { display: flex; align-items: center; gap: 1px; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; scroll-snap-type: x proximity; }
         .mc-srcscroll::-webkit-scrollbar { height: 0; width: 0; display: none; }
-        .mc-src { height: 28px; min-width: 28px; flex-shrink: 0; padding: 0 7px; border: none; background: transparent; border-radius: 7px; cursor: pointer; display: grid; place-items: center; font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle); opacity: 0.42; transition: opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
+        .mc-src { height: 28px; min-width: 28px; flex-shrink: 0; padding: 0 7px; border: none; background: transparent; border-radius: 7px; cursor: default; display: grid; place-items: center; font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle); opacity: 0.42; transition: opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
         .mc-src:hover { opacity: 1; }
         .mc-src.active { opacity: 1; background: var(--bg-hover); color: var(--fg-strong); }
         .mc-srcdiv { width: 1px; height: 16px; background: var(--border); margin: 0 4px; flex-shrink: 0; }
@@ -4619,14 +4608,12 @@ export function MissionControl({
           like the commit field, the icon actions on the right. No hairline:
           the cards below carry the structure. No back chevron — Esc returns
           to the editor and the rail stays reachable. */}
-      <header style={{ minHeight: 56, padding: "0 20px", display: "flex", alignItems: "center", gap: 16, flexShrink: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flexShrink: 0 }}>
+      <header className="mc-header">
+        <div className="mc-views">
           <h1 style={{ fontSize: 14, fontWeight: 600, color: "var(--fg-strong)", margin: 0, flexShrink: 0 }}>
             Mission Control
           </h1>
-          {onShowScheduled ? (
-            <MissionViewTabs value="runs" scheduledNote={scheduledNote} nightShiftNote={nightShiftNote} onChange={(view) => { if (view === "scheduled") onShowScheduled(); else if (view === "night-shift") onShowNightShift?.(); }} />
-          ) : null}
+          {navigation && <MissionViewTabs value="runs" {...navigation} />}
           {projectOptions.length > 0 && (
             <ProjectSwitcher value={projectFilter} options={projectOptions} onChange={setProjectFilter} />
           )}
@@ -4636,7 +4623,7 @@ export function MissionControl({
             <span style={{ fontSize: 11, color: "var(--fg-dim)", whiteSpace: "nowrap" }}>refreshing…</span>
           )}
         </div>
-        <div style={{ position: "relative", flex: 1, minWidth: 0 }}>
+        <div className="mc-search">
           <span aria-hidden style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", display: "grid", placeItems: "center", color: "var(--fg-subtle)", pointerEvents: "none" }}>
             <SearchIcon />
           </span>
@@ -4680,11 +4667,10 @@ export function MissionControl({
 
       {/* Body — the board and the detail as two cards on the page, the same
           recipe and gutter as Git Review's panes (tokens.css). */}
-      <div style={{ flex: 1, display: "flex", minHeight: 0, overflow: "hidden", padding: "0 10px 10px" }}>
+      <div className="mc-panes">
       <div
         className="mission-control-board"
         style={{
-          width: artifactOpen ? 320 : 340,
           flexShrink: 0,
           display: "flex",
           flexDirection: "column",
@@ -4729,7 +4715,6 @@ export function MissionControl({
           onReattach={onReattachLiveSession}
         />
 
-        <MissionLibrary workspaceRoot={workspaceRoot} onOpenRun={setSelectedId} />
         <div style={{ overflowY: "auto", overflowX: "hidden", padding: "8px 8px 16px", minHeight: 0, flex: 1 }}>
           <TaskComposer
             workspaceRoot={workspaceRoot}
@@ -4953,7 +4938,7 @@ export function MissionControl({
                                   margin: "-1px 0 0",
                                   border: "none",
                                   background: "transparent",
-                                  cursor: "pointer",
+                                  cursor: "default",
                                   padding: 0,
                                 }}
                               >
@@ -5116,7 +5101,7 @@ export function MissionControl({
                 border: "none",
                 borderRadius: "var(--radius-md)",
                 background: "transparent",
-                cursor: "pointer",
+                cursor: "default",
               }}
               onMouseEnter={(e) => {
                 if (!loadingMore) e.currentTarget.style.background = "var(--bg-hover)";
@@ -5145,7 +5130,7 @@ export function MissionControl({
       </div>
 
       {/* Right: detail */}
-      <div className="mission-control-detail" style={{ flex: 1, minWidth: 0, marginLeft: 8 }}>
+      <div className="mission-control-detail">
         {selectedTask ? (
           <TaskDetail task={selectedTask} theme={theme} />
         ) : selectedRun ? (

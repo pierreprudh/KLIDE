@@ -45,6 +45,10 @@ pub struct AgentFact {
     pub version: Option<String>,
     pub signed_in: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_hint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub models: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
 }
 
@@ -368,6 +372,7 @@ pub struct SetupFacts {
     /// The machine's clock for scheduled Runs (`machine_clock.rs`):
     /// `running` | `needsLinger` | `stopped` | `unsupported` | `unknown`.
     pub clock: String,
+    pub schedule_reports: bool,
     /// The CLI agents of [`REMOTE_AGENTS`], installed or not.
     pub agents: Vec<AgentFact>,
     pub credentials: String,
@@ -639,7 +644,7 @@ fn base_status(machine: &Machine, checkout: Option<String>) -> MachineStatus {
         project_only: false,
         facts: Vec::new(),
         target: None,
-        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), clock: "unknown".into(), agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
+        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), clock: "unknown".into(), schedule_reports: false, agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
         checkout,
     }
 }
@@ -741,6 +746,7 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
     status.setup.api_keys = got("apiKeys").map(|v| v.split_whitespace().filter(|p| crate::machine_inference::remote_api_provider(p)).map(String::from).collect()).unwrap_or_default();
     status.setup.wall = wall_word(got("wall")).into();
     status.setup.clock = clock_word(got("clock")).into();
+    status.setup.schedule_reports = has_capability(capabilities, crate::machine_clock::REPORT_CAPABILITY);
     if let Some(fact) = clock_fact(&status.setup.clock, &machine.ssh_host) { status.facts.push(fact); }
     if let Some(local) = &seen.local_keys {
         // A key changed on this Mac shows as "pending" until the person sends
@@ -767,9 +773,16 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
     status.setup.host = helper.word().into();
     status.setup.host_behind = helper == HelperVerdict::Behind;
     status.setup.agents = [("claude-code", "claude", got("login") == Some("true")), ("codex", "codex", got("codexLogin") == Some("true")), ("opencode", "opencode", got("opencodeLogin") == Some("true")), ("vibe", "vibe", got("vibeLogin") == Some("true"))]
-        .into_iter().map(|(id, key, signed_in)| AgentFact { id: id.into(), version: got(key).map(String::from), signed_in: got(key).is_some() && signed_in, state: None }).collect();
+        .into_iter().map(|(id, key, signed_in)| AgentFact { id: id.into(), version: got(key).map(String::from), signed_in: got(key).is_some() && signed_in, ..Default::default() }).collect();
     if let Some(agents) = got("agentStatus").and_then(crate::machine_credentials::parse_inventory) {
-        status.setup.agents = agents.into_iter().map(|agent| AgentFact { id: agent.id, version: agent.version, signed_in: agent.state == "ready", state: Some(agent.state) }).collect();
+        status.setup.agents = agents.into_iter().map(|agent| AgentFact {
+            id: agent.id,
+            version: agent.version,
+            signed_in: agent.state == "ready",
+            state: Some(agent.state),
+            account_hint: agent.account_hint,
+            models: agent.models,
+        }).collect();
     }
     status.setup.claude = match (got("claude"), got("login")) { (Some(_), Some("true")) => "ready", (Some(_), _) => "needsLogin", _ => "missing" }.into();
     let any_agent = status.setup.agents.iter().any(|agent| agent.signed_in);
@@ -1206,6 +1219,30 @@ mod tests {
     /// A machine with everything in place, as one probe answer.
     fn healthy() -> String {
         format!("host={}\nhostApi=remote-api remote-vibe key-sync\napiKeys=openrouter\nwall=ready\nclaude=2.1 (Claude Code)\nlogin=true\nrepositoryAccess=ready\ncheckout=yes\nbranch=main\ndirty=0\n", current_host())
+    }
+
+    #[test]
+    fn scan_reports_need_a_capable_helper_even_when_the_clock_runs() {
+        let old = format!("{}clock=running\n", healthy());
+        assert!(!read(&old).setup.schedule_reports);
+        assert!(read(&old.replace("hostApi=", "hostApi=schedule-reports ")).setup.schedule_reports);
+    }
+
+    #[test]
+    fn probe_preserves_the_codex_source_and_catalog_across_ssh() {
+        let json = serde_json::json!([
+            { "id": "claude-code", "state": "ready", "version": "2" },
+            { "id": "codex", "state": "ready", "version": "1",
+              "accountHint": "ChatGPT · 12ab34cd56ef", "models": ["gpt-5.3-codex"] },
+            { "id": "opencode", "state": "missing", "version": null },
+            { "id": "vibe", "state": "unknown", "version": "3" }
+        ]);
+        let status = read(&format!("{}agentStatus={json}\n", healthy()));
+        let wire = serde_json::to_value(status.setup.agents).unwrap();
+        assert_eq!(wire[1]["accountHint"], "ChatGPT · 12ab34cd56ef");
+        assert_eq!(wire[1]["models"][0], "gpt-5.3-codex");
+        assert_eq!(wire[1]["signedIn"], true);
+        assert!(wire[0].get("accountHint").is_none());
     }
 
     #[test]

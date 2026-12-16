@@ -50,6 +50,7 @@ mod self_hosted_probe;
 mod delegate;
 mod documents;
 mod durable;
+mod favicons;
 mod file_memo;
 mod gateway;
 mod git;
@@ -643,7 +644,10 @@ async fn write_text_file(workspace_root: String, path: String, content: String) 
     blocking::run(move || {
         let ws = workspace::Workspace::new(&workspace_root)?;
         let target = ws.resolve_abs_readwrite(&path)?;
-        ws.write_text(&target, &content, workspace::Access::User)
+        ws.write_text(&target, &content, workspace::Access::User)?;
+        // The operator's save is news for every live conversation here.
+        coordination::feed::record(&workspace_root, coordination::feed::FeedFact::Saved { path });
+        Ok(())
     })
     .await
 }
@@ -1355,6 +1359,7 @@ pub fn run() {
             list_dir,
             read_text_file,
             read_file_data_uri,
+            favicons::favicon_for,
             spreadsheet::save_spreadsheet,
             spreadsheet::spreadsheet_version,
             path_exists,
@@ -1482,6 +1487,8 @@ pub fn run() {
             agent::remote_machine::agent_move_conversation,
             agent::remote_machine::agent_bring_back_conversation,
             agent::placement::agent_conversation_placements,
+            agent::remote_machine::continuity::machine_conversations,
+            agent::remote_machine::continuity::open_machine_conversation,
             custom_cli_upsert,
             custom_cli_remove,
             accounts_list,
@@ -1541,6 +1548,7 @@ pub fn run() {
             agent::schedules::agent_schedule_list,
             agent::schedules::agent_schedule_list_machine,
             agent::schedules::agent_schedule_history,
+            agent::schedules::agent_schedule_report,
             scheduled_service::agent_schedule_service_status,
             scheduled_service::agent_schedule_service_enable,
             agent::schedules::agent_schedule_action,
@@ -1574,6 +1582,8 @@ pub fn run() {
             skills::list_filesystem_skills,
             memory::proposals::memory_proposals_list,
             memory::proposals::memory_proposal_review,
+            memory::tidy::memory_tidy,
+            memory::tidy::memory_tidy_apply,
             memory_write,
             memory_list,
             memory_read,
@@ -1596,6 +1606,8 @@ pub fn run() {
             git::git_commit_details,
             git::github::github_current_user,
             git::github::github_accounts,
+            git::github::github_sign_in,
+            git::github::github_repositories,
             git::github::github_set_account,
             git::github::github_commit_avatars,
             git::recaps::github_recaps,
@@ -1948,3 +1960,8 @@ mod plugin_registration_tests {
 pub fn design_pilot_main() { agent::design_pilot::cli_main(); }
 /// `klide run` — Klide's Harness as a one-shot CLI agent (agent/cli_run.rs).
 pub fn cli_run_main() -> ! { agent::cli_run::main() }
+/// Bare `klide` at a terminal: Kit's terminal UI (agent/kit_tui).
+pub fn kit_wanted() -> bool { agent::cli_run::kit_wanted() }
+pub fn kit_main() -> ! { agent::cli_run::kit_main() }
+#[cfg(unix)]
+pub fn install_cli_main() -> i32 { agent::cli_run::install_cli_main() }

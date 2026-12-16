@@ -280,7 +280,7 @@ export function LayoutBento({
                 background: mode.active ? "var(--accent-soft)" : "transparent",
                 color: mode.active ? "var(--accent)" : "var(--fg-strong)",
                 fontSize: 12,
-                cursor: "pointer",
+                cursor: "default",
                 textAlign: "left",
               }}
               onMouseEnter={(e) => {
@@ -341,7 +341,7 @@ export function LayoutBento({
                     border: `1px solid ${isActive ? "var(--accent)" : "var(--border)"}`,
                     background: isActive ? "var(--accent-soft)" : "transparent",
                     color: "var(--fg)",
-                    cursor: "pointer",
+                    cursor: "default",
                     textAlign: "left",
                   }}
                   onMouseEnter={(e) => {
@@ -397,7 +397,7 @@ export function LayoutBento({
                 color: "var(--accent)",
                 background: "transparent",
                 border: "none",
-                cursor: "pointer",
+                cursor: "default",
                 padding: 0,
               }}
             >

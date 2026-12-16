@@ -8,11 +8,11 @@ import { VisualExpandIcon, DownloadIcon, CodeIcon, CopyIcon, CheckIcon } from ".
 import { fitVisualCanvases, fitViewerCanvas } from "./visualLayout";
 import { saveVisualPng } from "./visualExport";
 import { BARE_URL_RE, openExternal, safeLinkHref, splitUrlTail } from "../externalLink";
-import { linkIdentity, type LinkSite } from "../linkIdentity";
+import { linkIdentity } from "../linkIdentity";
+import { SiteIcon } from "./siteIcon";
 import { pathFromCodeSpan, pathLabel } from "../filePaths";
 import { openWrittenPath } from "../revealPath";
 import { ensureWorkspaceIndex, repoHasPath, subscribeWorkspaceIndex, workspaceIndexVersion } from "../workspaceIndex";
-import { LinkMark } from "./linkMark";
 
 type MdNode = string | ReactElement;
 
@@ -183,7 +183,7 @@ function BlockAction({
         borderRadius: "var(--radius-xs)",
         background: "transparent",
         border: "none",
-        cursor: "pointer",
+        cursor: "default",
         transition: "color var(--motion-fast) var(--ease-out)",
       }}
       onMouseEnter={(e) => {
@@ -588,18 +588,26 @@ export { safeLinkHref };
 // handed to `openExternal`, which sends it to the system browser. The href is
 // still set so the URL shows in a hover, and copy-link keeps working.
 //
-// `mark` is drawn only where there is a brand to draw. A glyph in front of
+// `mark` is drawn only where a mark has something to say. A glyph in front of
 // words the author chose ("see the docs") would be decoration; a mark in front
-// of a name Klide supplied for a naked URL is what makes the name legible.
+// of a name Klide supplied for a naked URL is what makes the name legible —
+// and the site's own icon makes it recognisable at a glance.
 function ExternalLink({
   href,
   title,
   mark,
+  wrap,
   children,
 }: {
   href: string;
   title?: string;
-  mark?: LinkSite | null;
+  /** Whether a mark sits before the words at all. Which mark is `SiteIcon`'s
+   *  question: the site's own icon, or the drawing Klide already has. */
+  mark?: boolean;
+  /** Let the words break across lines. A name Klide supplied is short enough to
+   *  keep whole; an address someone pasted into their own message is not, and
+   *  keeping that whole would push it out of the bubble. */
+  wrap?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -615,10 +623,10 @@ function ExternalLink({
         textDecoration: "underline",
         textDecorationColor: "color-mix(in srgb, var(--accent) 35%, transparent)",
         textUnderlineOffset: 2,
-        cursor: "pointer",
+        cursor: "default",
         // The mark rides with the name: inline-flex keeps them one unit, so a
         // wrap never leaves a lone glyph at the end of a line.
-        ...(mark !== undefined
+        ...(mark
           ? {
               display: "inline-flex",
               alignItems: "center",
@@ -626,15 +634,51 @@ function ExternalLink({
               // Keeps the line's rhythm — an inline-flex box would otherwise
               // sit on its own box's baseline and ride low against the prose.
               verticalAlign: "baseline",
-              whiteSpace: "nowrap" as const,
+              whiteSpace: wrap ? ("normal" as const) : ("nowrap" as const),
+              overflowWrap: wrap ? ("anywhere" as const) : undefined,
             }
           : null),
       }}
     >
-      {mark !== undefined ? <LinkMark site={mark} /> : null}
+      {mark ? <SiteIcon href={href} /> : null}
       {children}
     </a>
   );
+}
+
+// The user's own message, made clickable.
+//
+// What they typed is not Markdown and must not be read as any: an asterisk they
+// typed is an asterisk, and the line breaks they typed are the line breaks (the
+// bubble keeps `pre-wrap`). Only the addresses in it change — each one becomes
+// the link it already looked like, wearing its site's icon, opening in the
+// system browser like every other link in the app. The words stay the words:
+// unlike an answer's naked URL, which reads as its name, this is the person's
+// own writing, so a pasted `/blog/harness-adapters-at-scale` keeps its path.
+export function renderPlainLinks(text: string, keyBase = "plain"): MdNode[] {
+  const out: MdNode[] = [];
+  const re = new RegExp(BARE_URL_RE.source, "g");
+  let last = 0;
+  let key = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    // The punctuation that ended the sentence stays outside the link.
+    const [raw, trailing] = splitUrlTail(m[0]);
+    const href = safeLinkHref(raw);
+    if (!href) out.push(m[0]);
+    else {
+      out.push(
+        <ExternalLink key={`${keyBase}-${key++}`} href={href} mark wrap>
+          {raw}
+        </ExternalLink>,
+      );
+      if (trailing) out.push(trailing);
+    }
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
 }
 
 const INLINE_CODE_STYLE: CSSProperties = {
@@ -752,7 +796,7 @@ function renderInline(text: string, keyBase: string): MdNode[] {
           key={`${keyBase}-${key++}`}
           href={href}
           title={m[8]}
-          mark={brand ?? undefined}
+          mark={brand !== null}
         >
           {m[6]}
         </ExternalLink>
@@ -771,7 +815,7 @@ function renderInline(text: string, keyBase: string): MdNode[] {
           <ExternalLink
             key={`${keyBase}-${key++}`}
             href={href}
-            mark={id.bare ? undefined : id.site}
+            mark={!id.bare}
           >
             {id.label}
           </ExternalLink>

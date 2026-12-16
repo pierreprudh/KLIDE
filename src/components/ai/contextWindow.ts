@@ -14,6 +14,8 @@
 // is testable and the same for the Focus composer, Settings and the panel.
 
 import { providerHasNumCtx } from "../../agent/providerCatalog";
+import { isDelegateProvider } from "../../agent/providers";
+import type { ProviderId } from "../../agent/types";
 
 /** Whether the Provider exposes a per-request window (`num_ctx`) — the
  *  registry row says (`hasNumCtx`; today only Ollama). Every other provider's
@@ -52,7 +54,9 @@ export type GaugeWindowInput = {
 /** The number usage is measured against. */
 export function resolveGaugeWindow(input: GaugeWindowInput): number {
   const { provider, detected, override, reported, estimatedPromptTokens } = input;
-  if (provider === "opencode" && reported !== null && reported > 0) return reported;
+  // A delegate CLI knows the model it actually ran (Claude Code's 1M Opus, not
+  // the 200k a catalog row assumes), so the window it reports is the real one.
+  if (isDelegateProvider(provider as ProviderId) && reported !== null && reported > 0) return reported;
   if (!providerHasContextWindowSetting(provider)) return detected;
   const ceiling = override && override > 0 ? override : detected;
   if (reported !== null && reported > 0) return reported;

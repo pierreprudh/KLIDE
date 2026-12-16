@@ -473,7 +473,7 @@ export function Stepper({
         background: "transparent",
         borderRadius: 999,
         color: atEdge ? "var(--fg-dim)" : "var(--fg-strong)",
-        cursor: atEdge ? "not-allowed" : "pointer",
+        cursor: atEdge ? "not-allowed" : "default",
         fontSize: 16,
         lineHeight: 1,
       }}
@@ -838,7 +838,7 @@ export function IconButton({
         border: "1px solid transparent",
         background: "transparent",
         color: "var(--fg-subtle)",
-        cursor: "pointer",
+        cursor: "default",
       }}
       onMouseEnter={(e) => {
         e.currentTarget.style.background = "var(--bg-hover)";

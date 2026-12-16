@@ -62,7 +62,7 @@
   color: var(--fg-subtle);
   font: inherit;
   font-size: 12px;
-  cursor: pointer;
+  cursor: default;
 }
 
 .klide-mission-report-full-evidence {

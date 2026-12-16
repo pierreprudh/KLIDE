@@ -9,6 +9,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { DelegateId } from "../delegates";
 
+export type RecapTarget = { repo: string | null; recap: number | null };
+
 export type LinkAction =
   /** A new conversation with `prompt` in the composer — pre-filled, never sent. */
   | { kind: "new"; prompt: string; project: string | null }
@@ -21,7 +23,7 @@ export type LinkAction =
   | { kind: "resume"; provider: DelegateId; session: string; project: string | null }
   /** Mission Control › Night shift, with that recap issue selected when given
    *  — the recap email's "Open in Klide". */
-  | { kind: "nightShift"; recap: number | null };
+  | ({ kind: "nightShift" } & RecapTarget);
 
 export const DEEP_LINK_EVENT = "deep-link";
 export const DEEP_LINK_ERROR_EVENT = "deep-link:error";

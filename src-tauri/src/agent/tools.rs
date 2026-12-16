@@ -63,6 +63,8 @@ const MAX_WEB_REDIRECTS: usize = 5;
 /// both Plan and Goal (unlike other Pause tools, which are Goal-only). Named
 /// once here so the offer filter, the mode gate, and the loop dispatch agree.
 pub const ADVISOR_TOOL: &str = "consult_advisor";
+/// Starts a child Run (a subagent or a worker) — a Goal-only Pause tool.
+pub const SPAWN_SUBAGENT_TOOL: &str = "spawn_subagent";
 /// The builtin shell-command tool name. Every other command-capability tool
 /// is a dynamic tool from `.agents/tools.json`.
 pub const RUN_COMMAND_TOOL: &str = "run_command";
@@ -107,6 +109,7 @@ pub enum CoordinationFlavor {
     Wait,
     Cancel,
     ReadResult,
+    Feed,
 }
 
 pub fn coordination_flavor(name: &str) -> Option<CoordinationFlavor> {
@@ -119,6 +122,7 @@ pub fn coordination_flavor(name: &str) -> Option<CoordinationFlavor> {
         ops::AGENT_WAIT => Some(CoordinationFlavor::Wait),
         ops::AGENT_CANCEL => Some(CoordinationFlavor::Cancel),
         ops::AGENT_READ_RESULT => Some(CoordinationFlavor::ReadResult),
+        ops::AGENT_FEED => Some(CoordinationFlavor::Feed),
         _ => None,
     }
 }
@@ -822,7 +826,7 @@ fn registry() -> Vec<ToolEntry> {
         ToolEntry {
             kind: ToolKind::Completion,
             schema: schema(super::completion::TOOL,
-                "Register the required artifacts and acceptance criteria before editing or running commands. Copy paths from the user's request exactly. Artifacts are workspace-rooted; use an approved command criterion for outputs outside the workspace. The contract is frozen; do not weaken checks to make them pass. The Harness rechecks every artifact and criterion before success. Commands need ordinary shell permission and must assert/exit nonzero on failure. Prefer file_contains/file_unchanged when shell commands are unavailable. Empty artifacts are allowed for tasks with no file deliverables, but at least one executable criterion is required.",
+                "Register the required artifacts and acceptance criteria before editing or running commands. Copy paths from the user's request exactly. Artifacts are workspace-rooted; use an approved command criterion for outputs outside the workspace. The contract is frozen; do not weaken checks to make them pass. The Harness rechecks every artifact and criterion before success. Commands run under sh -c and are syntax-checked with sh -n at registration, so avoid bash-only syntax such as <(...); they need ordinary shell permission and must assert/exit nonzero on failure. Prefer file_contains/file_unchanged when shell commands are unavailable. Empty artifacts are allowed for tasks with no file deliverables, but at least one executable criterion is required.",
                 serde_json::json!({
                     "required_artifacts":{"type":"array","maxItems":16,"items":{"type":"object","properties":{
                         "path":{"type":"string"},"kind":{"type":"string","enum":["file","directory","missing"]},"min_bytes":{"type":"integer","minimum":0}
@@ -1276,6 +1280,13 @@ fn registry() -> Vec<ToolEntry> {
             summary: |call| call.input.get("runId").and_then(|v| v.as_str())
                 .map(|id| format!("result ← @{id}"))
                 .unwrap_or_else(|| "read agent result".to_string()),
+        },
+        ToolEntry {
+            kind: ToolKind::Coordination,
+            schema: function_schema(&crate::coordination::ops::tool(crate::coordination::ops::AGENT_FEED)),
+            run_read: None,
+            run_write_preview: None,
+            summary: |_| "read the workspace feed".to_string(),
         },
         ToolEntry {
             kind: ToolKind::Write,
@@ -5494,7 +5505,7 @@ mod tests {
                 (_, None) => {}
             }
         }
-        assert_eq!(seen.len(), 7, "expected seven native coordination Tools: five peers, orchestrate, plan");
+        assert_eq!(seen.len(), 8, "expected eight native coordination Tools: six peer operations, orchestrate, plan");
         assert!(tool_allowed_in_mode(
             &AgentMode::Plan,
             ToolKind::Coordination

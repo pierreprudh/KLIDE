@@ -73,7 +73,7 @@ export function WorkerBranchActions({ workspaceRoot, branch: named, path: namedP
     }
   };
 
-  const action = { background: "none", border: "none", padding: 0, fontSize: 12, cursor: busy ? "default" : "pointer", opacity: busy ? 0.5 : 1 } as const;
+  const action = { background: "none", border: "none", padding: 0, fontSize: 12, cursor: "default", opacity: busy ? 0.5 : 1 } as const;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 6 }}>
       {!discardOnly && (

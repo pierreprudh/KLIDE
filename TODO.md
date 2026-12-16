@@ -6,6 +6,40 @@ mode, provider, context, skills, rules, diffs, and history. Avoid always-visible
 dashboards, seeded demos, and telemetry panels unless the user explicitly opens
 them.
 
+## Dec 9 architecture leftovers — merged 2026-12-14
+
+The four "Worth" candidates from the Dec 9 review, finished from agent worktrees
+(backups: `archive/arch-*-2026-12-09`).
+
+- [ ] Provider menu: Focus (`buildProviderOptions`), Watch CI and the schedule picker still build their own rows; move them onto `useProviderMenu` + `providerMenuOptions` / `providerScheduleOptions`.
+
+## Delegate attachments — photos and documents for every CLI, 2026-12-13
+
+PR #841: headless Delegate runs take photos and documents (`delegate/images.rs`).
+
+- [ ] Dogfood in the app: drop a photo and a PDF on a Claude Code, Codex and Vibe conversation in Focus.
+- [ ] Codex `-i`: untested (local ChatGPT login rejected every model); confirm a photo reaches it.
+- [ ] omp, Hermes, Antigravity: untested; they get the photo paths in the prompt — confirm their file reader opens images.
+- [ ] Live terminal sessions (AI panel PTY): a dropped file types its path into the terminal, the way Claude Code and Codex take a pasted image.
+- [ ] Remote machine Focus on a non-native host becomes a PTY session; check the composer refuses attachments there instead of sending them nowhere.
+
+## Workspace feed — live conversations keep up with each other, 2026-12-12
+
+Every live conversation keeps up with the others: a shared workspace feed, so
+nobody works blind and you never play messenger. Plan: `docs/WORKSPACE_FEED.md`.
+
+- [x] Slice 1 (2026-12-12) — facts (run lifecycle from the journal, Kit file
+  writes, editor saves) in `.klide/coordination/feed.jsonl`; Klide pushes
+  only collisions into Kit's next turn, `agent_feed` (both doors) reads the
+  rest on demand; the file trims itself to a day. A pushed ⚠ also shows in
+  the conversation as a quiet "Heads-up" line.
+- [x] Slice 2 (2026-12-12) — Delegate edits as facts (each CLI's own
+  write calls, read from `ObservedToolCall`); `agent_list` rows carry
+  `recentFiles`. Edits a Delegate makes through its shell are not seen.
+- [ ] Slice 3 — `agent_post` announcements, quoted, never instructions.
+- [ ] Slice 4 — Delegate next-turn digest.
+- [ ] Slice 5 — collision toast; commits and merged PRs as facts.
+
 ## Dependency audit follow-up, 2026-11-18
 
 - [x] Removed the dev-only picomatch advisory exception (2026-11-24): GitHub
@@ -56,6 +90,18 @@ bring back to this Mac (#679, #681). Plan: `docs/MACHINE_SWAP.md`.
   ARM VM.
 - [x] Conversations started on a machine begin from the fetched upstream, not
   the checkout's stale HEAD (#813).
+- [ ] **Agent CLIs sandboxed on a Linux Run host** (`delegate/contain.rs`,
+  docs/REMOTE_MACHINES.md › Agent CLIs run sandboxed).
+  - [x] Claude Code, verified live on klide-vps 2026-12-12.
+  - [ ] Codex, OpenCode, Vibe, Omp, Copilot, Hermes: name each one's state
+    folders (`contained_state`) and check a real turn on the machine.
+  - [x] Through a real host: `tests/remote-machine-smoke.py` with this build on
+    klide-vps passed, the CLI under `/usr/bin/bwrap` in `ps` (2026-12-12).
+  - [ ] klide-vps's own host after the helper updates; then Ubuntu 24.04
+    machines need **Prepare this server** again (the `klide-bwrap` profile).
+  - [ ] Interactive Claude Code terminals on a machine (SSH + tmux,
+    `pty_spawn::remote_spawn_spec`) start outside the host: wrap them too.
+  - [ ] Kit's own `run_command` on Linux could use `Sandbox::bwrap_args` too.
 - [ ] **GitHub access for the VPS that can open PRs but never merge.** Pierre
   wants an overnight run to push branches and open PRs by itself. Decided
   2026-12-03: as **klide-bot** (the App), the way hosted agents do it, not a
@@ -615,6 +661,10 @@ time, workspace trust first (every competitor has closed it).
     sha256, full auto refused from the phone.
   - [ ] iOS app with Tauri 2 from the same React components (needs the Apple
     developer account the signed macOS bundle also needs).
+  - [ ] Native QR scanner in the iPhone app using Apple VisionKit. Add a
+    **Pair a Mac** screen with camera guidance and QR highlighting. Scan the
+    existing one-time QR, show the Mac's name for confirmation, then pair
+    over Tailscale. Verify the flow on a physical iPhone with Xcode.
   - Open: push for "Waiting on you" needs an APNs sender (minimal relay).
 
 Research and implementation audit: `docs/competitors-orb.md` (local notes).

@@ -15,6 +15,11 @@ use std::collections::HashSet;
 pub struct Codex;
 
 impl Delegate for Codex {
+    /// `codex exec -i <file>`, also after `resume`; it follows the `-`
+    /// stdin marker, so its list of files cannot swallow it.
+    fn image_flag(&self) -> Option<&'static str> {
+        Some("-i")
+    }
     fn id(&self) -> &'static str {
         "codex"
     }
@@ -196,7 +201,7 @@ impl Delegate for Codex {
     }
 
     fn chat_source_env(&self, cwd: &str, model: &str) -> Result<Vec<(String, String)>, String> {
-        crate::model_source_bridge::runtime_env(self.id(), model, cwd, false)
+        crate::model_source_bridge::runtime_env(self.id(), model, cwd)
     }
     fn chat_source_args(&self, model: &str, env: &[(String,String)]) -> Result<Vec<String>, String> {
         crate::model_source_bridge::launch_args(self.id(), model, env)

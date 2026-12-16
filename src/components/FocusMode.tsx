@@ -1,3 +1,4 @@
+import type { Machine } from "../ipc/machines";
 import { AddMachineDialog } from "./AddMachineDialog";
 import { useWhereItRuns } from "./WhereItRuns";
 import { composerDraftKey, useComposerDraft } from "./ai/composerDraft";
@@ -21,12 +22,16 @@ import { sideQuestionDirective } from "./ai/sideQuestions";
 // surface. All of it collapses under prefers-reduced-motion.
 
 import {
+  lazy,
+  Suspense,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -59,6 +64,10 @@ import { Z } from "../zLayers";
 import {
   AttachIcon,
   GitIcon,
+  CheckIcon,
+  FirstTaskIcon,
+  RepositoryGuideIcon,
+  RunProjectIcon,
   SendIcon,
   VibeThinkingIcon,
 } from "../icons";
@@ -199,20 +208,6 @@ type Props = {
 function basename(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path;
 }
-
-/* ------------------------------------------------------------------ icons */
-
-const iconProps = {
-  width: 15,
-  height: 15,
-  viewBox: "0 0 24 24",
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: 1.7,
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
-  "aria-hidden": true,
-} as const;
 
 /* ----------------------------------------------------------------- screen */
 
@@ -614,9 +609,6 @@ function effortOptionsFor(levels: readonly string[], vibeThinking: boolean): Men
 
 /* ------------------------------------------------------------------- home */
 
-type StarterKind = "explore" | "build" | "review" | "fix" | "resume";
-
-/** Exported for `preview/home-cards.tsx`, which draws the real cards in a browser tab. */
 /** Keyed providers with no saved key — the menu greys them with a
  *  "needs a key" row. Shared by the composer and Watch CI. */
 export function useKeylessProviders(): ReadonlySet<string> {
@@ -645,78 +637,50 @@ export function useKeylessProviders(): ReadonlySet<string> {
   return keylessProviders;
 }
 
-export const STARTERS: { title: string; sub: string; prompt: string; kind: StarterKind }[] = [
+export const STARTERS = [
   {
-    title: "Explore the codebase",
-    sub: "Understand the architecture and key decisions",
-    prompt: "Give me a tour of this codebase: the structure, the key modules, and how they fit together.",
-    kind: "explore",
+    title: "Explain this repository",
+    sub: "See how the key files fit together.",
+    prompt: "Read this repository and explain what it does. Show me where to start reading and trace one example through the key files. Leave the files unchanged.",
+    icon: RepositoryGuideIcon,
   },
   {
-    title: "Build a feature",
-    sub: "Turn an idea into a working implementation",
-    prompt: "Help me build a feature. Start by asking what outcome I want, then inspect the codebase and propose a focused implementation.",
-    kind: "build",
+    title: "Help me run this project",
+    sub: "Find the steps to run it locally.",
+    prompt: "Check the README and project configuration. Show me the prerequisites, the commands to run this project locally, and how to tell if it worked. Ask before installing anything or running commands.",
+    icon: RunProjectIcon,
   },
   {
-    title: "Review changes",
-    sub: "Find risks and improvements before commit",
-    prompt: "Review my uncommitted changes and point out bugs, risks, and cleanups before I commit.",
-    kind: "review",
+    title: "Start my first task",
+    sub: "Plan a small change and test it.",
+    prompt: "Help me choose a small first task in this project. Ask what I want to accomplish, then suggest a change and how to test it. Wait for my approval before making changes.",
+    icon: FirstTaskIcon,
   },
-  {
-    title: "Fix a problem",
-    sub: "Diagnose a bug, failure, or regression",
-    prompt: "Help me diagnose and fix a problem. Ask for the symptoms, reproduce it, and propose the smallest reliable fix.",
-    kind: "fix",
-  },
-];
+] as const;
 
-function StarterIcon({ kind }: { kind: StarterKind }) {
-  if (kind === "build") {
-    return (
-      <svg {...iconProps} width={17} height={17}>
-        <path d="m14 4 6 6-10 10H4v-6z" />
-        <path d="m12 6 6 6" />
-      </svg>
-    );
-  }
-  if (kind === "review") {
-    return (
-      <svg {...iconProps} width={17} height={17}>
-        <path d="M4 5h10" />
-        <path d="M4 10h8" />
-        <path d="M4 15h6" />
-        <path d="m15 16 2 2 4-5" />
-      </svg>
-    );
-  }
-  if (kind === "fix") {
-    return (
-      <svg {...iconProps} width={17} height={17}>
-        <path d="m14 6 4-4 4 4-4 4" />
-        <path d="M18 6h-7a7 7 0 1 0 7 7" />
-      </svg>
-    );
-  }
-  if (kind === "resume") {
-    return (
-      <svg {...iconProps} width={17} height={17}>
-        <path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.6" />
-        <path d="M4 4v4.6h4.6" />
-      </svg>
-    );
-  }
+function TaskStarters({ root, input }: { root: string; input: RefObject<HTMLTextAreaElement | null> }) {
+  const { text, attachments, setText } = useComposerDraft(composerDraftKey(root, "focus-start"));
+  // Let people try another suggestion until they start editing their own draft.
+  const hidden = attachments.length > 0 || (!!text && !STARTERS.some(s => s.prompt === text));
+
   return (
-    <svg {...iconProps} width={17} height={17}>
-      <circle cx="11" cy="11" r="7" />
-      <path d="m20 20-4-4" />
-      <path d="M8 11h6" />
-      <path d="M11 8v6" />
-    </svg>
+    <div className="klide-focus-card-area klide-focus-starters" inert={hidden} aria-hidden={hidden}>
+      <div className="klide-focus-rise" data-beat="1">
+        <div className="klide-focus-card-label">Choose a prompt to edit or write your own.</div>
+        <div className="klide-focus-card-grid">
+          {STARTERS.map(({ title, sub, prompt, icon }, index) => (
+            <HomeCard key={title} title={title} sub={sub} icon={icon} index={index} current={text === prompt}
+              onClick={() => {
+                setText(prompt);
+                input.current?.focus();
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
-
 
 /** Focus home's counterpart to the live AI panel's + menu. It persists the
  *  selected mode before the first message hands off to AiPanel, so the first
@@ -1076,14 +1040,20 @@ export type FocusComposerControls = {
 
 /** The bottom-anchored task dock: context strip, textarea, and the provider /
  *  model / effort / context controls that decide how a new run is dispatched. */
+const MachineConversations = lazy(() => import("./MachineConversations"));
+
 export function FocusComposer({
+  onOpenConversation,
   controls,
   branch,
   onPingGit,
   onSubmit,
   placeholder = "Describe a task or ask a question…",
   autoFocus = true,
+  inputRef,
 }: {
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
+  onOpenConversation?: (conversation: Conversation) => void;
   controls: FocusComposerControls;
   branch?: string | null;
   onPingGit?: () => void;
@@ -1151,7 +1121,8 @@ export function FocusComposer({
   // API has no request field for a smaller window, and a self-hosted server
   // owns its own. 0 until detected.
   const [detectedWindow, setDetectedWindow] = useState(0);
-  const taRef = useRef<HTMLTextAreaElement>(null);
+  const localRef = useRef<HTMLTextAreaElement>(null);
+  const taRef = inputRef ?? localRef;
   // The same element as taRef, in state: the skill lede reads the textarea's
   // own metrics, and a ref doesn't re-render when it lands.
   const [taEl, setTaEl] = useState<HTMLTextAreaElement | null>(null);
@@ -1205,6 +1176,7 @@ export function FocusComposer({
   const { missing: missingDelegateClis, installable: installableClis, refresh: refreshMissingClis } = useMissingDelegates();
   // Which missing CLI's install window is open — Settings › Coding agents' window.
   const [installFor, setInstallFor] = useState<string | null>(null);
+  const [browse, setBrowse] = useState<{ machines: Machine[]; initial: string; root: string } | null>(null);
   const [addMachineOpen, setAddMachineOpen] = useState(false);
   const providerMenuOptions = useMemo(
     () => buildProviderOptions(customProviders, keylessProviders, () => onOpenSettingsSection("api"), llamaSetupMode, missingDelegateClis,
@@ -1345,8 +1317,9 @@ export function FocusComposer({
     if (autoFocus) taRef.current?.focus();
   }, [autoFocus]);
 
-  // OpenCode accepts native file attachments in Focus, as in the AI panel.
-  const canAttachFiles = !isDelegateProvider(provider) || provider === "opencode";
+  // Focus runs every agent headless, and a headless Delegate takes photos and
+  // documents like any model (`delegate/images.rs`).
+  const canAttachFiles = true;
 
   // A wired skill typed into the composer reads as itself. The draft still
   // holds `/visualise ` — that is what the model is sent — and the textarea
@@ -1365,12 +1338,64 @@ export function FocusComposer({
     const ta = taEl;
     if (!ta) return;
     if (draftBody === "") { ta.style.height = ""; ta.style.maxHeight = ""; return; }
-    if (ta.clientWidth === 0) return;
-    const cap = Math.max(168, Math.round(window.innerHeight * 0.4));
-    ta.style.maxHeight = `${cap}px`;
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, cap)}px`;
+    // Resizing the window or sidebar can wrap a starter onto more lines.
+    // Ignore height changes caused by our own measurement.
+    let width = 0;
+    const fit = () => {
+      if (!ta.clientWidth || ta.clientWidth === width) return;
+      width = ta.clientWidth;
+      const cap = Math.max(168, Math.round(window.innerHeight * 0.4));
+      ta.style.maxHeight = `${cap}px`;
+      ta.style.height = "auto";
+      ta.style.height = `${Math.min(ta.scrollHeight, cap)}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(ta);
+    return () => observer.disconnect();
   }, [taEl, draftBody]);
+
+  const whereItRuns = useWhereItRuns({
+    workspaceRoot, provider, model,
+    onAddMachine: () => setAddMachineOpen(true),
+    onBrowse: onOpenConversation && workspaceRoot
+      ? (machines, initial) => setBrowse({ machines, initial, root: workspaceRoot }) : undefined,
+    onOpenMachineSettings: () => onOpenSettingsSection("machines"),
+  });
+
+  const [checking, setChecking] = useState(false);
+  const inFlight = useRef(false);
+  const revision = useRef(0);
+  // A slow SSH check must never clear newer edits or submit after navigation.
+  useLayoutEffect(() => () => { revision.current++; }, [
+    workspaceRoot, whereItRuns.selected, provider, model, draft, attachments, artifactOutput, nextSendMode,
+  ]);
+
+  const sendChecked: FocusSubmit = async (...args) => {
+    if (inFlight.current) return;
+    if (whereItRuns.remote) {
+      const before = revision.current;
+      inFlight.current = true;
+      setChecking(true);
+      try {
+        await whereItRuns.verify();
+        if (revision.current !== before) return;
+      } catch (error) {
+        if (revision.current === before) {
+          const reason = error instanceof Error ? error.message : String(error);
+          notify(`Couldn’t start on ${whereItRuns.display}. ${reason.replace(/[. ]+$/, "")}. Your draft is still here. Try again.`, { tone: "warn" });
+        }
+        return;
+      } finally {
+        inFlight.current = false;
+        setChecking(false);
+      }
+    }
+    clearDraft();
+    setAttachments([]);
+    setNextSendMode(null);
+    onSubmit(...args);
+  };
 
   function submit() {
     const text = draft.trim();
@@ -1389,12 +1414,7 @@ export function FocusComposer({
       textOnly: false,
     }).kind === "reject") return;
     const mode = nextSendMode ?? undefined;
-    setDraft("");
-    setAttachments([]);
-    setSlash(null);
-    setMention(null);
-    setNextSendMode(null);
-    onSubmit(artifactPrompt(text, artifactOutput), attachments, artifactOutput ? { mode: "goal" } : mode ? { mode } : undefined);
+    sendChecked(artifactPrompt(text, artifactOutput), attachments, artifactOutput ? { mode: "goal" } : mode ? { mode } : undefined);
   }
 
   function changeDraft(value: string, caret: number = value.length) {
@@ -1484,8 +1504,7 @@ export function FocusComposer({
   }, {
     btw: () => {
       const text = draft.trim();
-      clearDraft();
-      onSubmit(sideQuestionDirective(text) !== null ? text : "/btw", []);
+      sendChecked(sideQuestionDirective(text) !== null ? text : "/btw", []);
     },
     plan: () => { selectAgentMode("plan"); clearDraft(); },
     work: () => { selectAgentMode(goalOrPlan()); clearDraft(); },
@@ -1541,12 +1560,10 @@ export function FocusComposer({
       setOpenFilesRequest((n) => n + 1);
     },
     init: () => {
-      clearDraft();
-      onSubmit(SLASH_PROMPTS.init.text, [], { mode: SLASH_PROMPTS.init.mode });
+      sendChecked(SLASH_PROMPTS.init.text, [], { mode: SLASH_PROMPTS.init.mode });
     },
     interview: () => {
-      clearDraft();
-      onSubmit(SLASH_PROMPTS.interview.text, [], { mode: SLASH_PROMPTS.interview.mode });
+      sendChecked(SLASH_PROMPTS.interview.text, [], { mode: SLASH_PROMPTS.interview.mode });
     },
   });
   // Skills follow the built-ins; on Claude Code the CLI's own commands join
@@ -1587,12 +1604,7 @@ export function FocusComposer({
     });
   }
 
-  const whereItRuns = useWhereItRuns({
-    workspaceRoot, provider, onProviderChange: (p) => onProviderChange(p as ProviderId),
-    onAddMachine: () => setAddMachineOpen(true),
-    onOpenMachineSettings: () => onOpenSettingsSection("machines"),
-  });
-  const canSend = (provider !== "ollama" || !!model) &&
+  const canSend = !checking && (provider !== "ollama" || !!model) &&
     ((skillToken ? draftBody.trim().length > 0 : draft.trim().length > 0) || attachments.length > 0);
   const remoteMachine = whereItRuns.remote;
   const remoteSetup = whereItRuns.setup;
@@ -1608,6 +1620,11 @@ export function FocusComposer({
   // bottom-anchored composer.
   return (
     <div className="klide-focus-composer-dock">
+      {browse && browse.root === workspaceRoot && onOpenConversation && (
+        <Suspense fallback={null}>
+          <MachineConversations {...browse} onOpenSettings={() => onOpenSettingsSection("machines")} onClose={() => setBrowse(null)} onOpen={onOpenConversation} />
+        </Suspense>
+      )}
       {addMachineOpen && <AddMachineDialog workspaceRoot={workspaceRoot} onClose={() => setAddMachineOpen(false)} />}
       {installFor && (
         <DelegateLoginModal
@@ -1631,7 +1648,12 @@ export function FocusComposer({
         <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 12, minHeight: 34 }}>
           {whereItRuns && (
             <div className="klide-where-it-runs">
-              <InlineMenu label="Where it runs" width={220} menuClassName="klide-where-menu" {...whereItRuns} />
+              <InlineMenu label="Where it runs" width={whereItRuns.options.length > 2 ? 280 : 220} menuClassName="klide-where-menu" {...whereItRuns} />
+              {whereItRuns.detail && (
+                <span className="klide-machine-detail" role="status" title={whereItRuns.detail}>
+                  {checking ? "Checking…" : whereItRuns.detail}
+                </span>
+              )}
             </div>
           )}
           <ArtifactOutputSelection value={artifactOutput} onClear={() => setArtifactOutput(null)} />
@@ -1956,6 +1978,7 @@ function FocusHome({
   onSubmit: FocusSubmit;
   controls: FocusComposerControls;
 }) {
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   return (
     <div className="klide-focus-home">
       <div className="klide-focus-rise klide-focus-hero-mark" aria-hidden="true">
@@ -1966,9 +1989,7 @@ function FocusHome({
           {projectName ? `What should we build in ${projectName}?` : "What should we build?"}
         </h1>
 
-        {/* Only what this project has actually used. A fresh project gets the
-            question and the composer, not canned directions. */}
-        {recent.length > 0 && (
+        {recent.length > 0 ? (
           <div className="klide-focus-rise klide-focus-card-area" data-beat="1">
             <div className="klide-focus-card-label">Continue where you left off</div>
             <div className="klide-focus-card-grid">
@@ -1977,7 +1998,6 @@ function FocusHome({
                   key={c.id}
                   title={conversationTitle(c)}
                   sub={relativeTime(c.updatedAt)}
-                  kind="resume"
                   model={c.model}
                   provider={c.provider}
                   index={index}
@@ -1986,10 +2006,14 @@ function FocusHome({
               ))}
             </div>
           </div>
-        )}
+        ) : controls.workspaceRoot && !controls.seed ? (
+          <TaskStarters root={controls.workspaceRoot} input={inputRef} />
+        ) : null}
       </section>
 
       <FocusComposer
+        onOpenConversation={onOpenConversation}
+        inputRef={inputRef}
         controls={controls}
         branch={branch}
         onPingGit={onPingGit}
@@ -2028,7 +2052,8 @@ export function resumeMark(
 export function HomeCard({
   title,
   sub,
-  kind,
+  icon: StarterIcon,
+  current,
   model,
   provider,
   index,
@@ -2039,33 +2064,31 @@ export function HomeCard({
    *  moved. It used to read "3 hours ago · Resume": the middot separated two
    *  facts, and the second one was already said by the card being there. */
   sub: string;
-  kind: StarterKind;
+  current?: boolean;
+  icon?: (typeof STARTERS)[number]["icon"];
   model?: string | null;
   provider?: ProviderId | null;
   index: number;
   onClick: () => void;
 }) {
-  const mark = kind === "resume" ? resumeMark(model, provider) : null;
+  const mark = StarterIcon ? { node: <StarterIcon />, label: undefined } : resumeMark(model, provider);
 
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-current={current || undefined}
       className="klide-focus-home-card"
       style={{ "--focus-card-delay": `${index * 35}ms` } as CSSProperties}
     >
-      {mark ? (
-        <span className="klide-focus-home-card-icon" title={mark.label} aria-hidden="true">
-          {mark.node}
-        </span>
-      ) : (
-        <span className="klide-focus-home-card-icon" aria-hidden="true">
-          <StarterIcon kind={kind} />
-        </span>
-      )}
+      <span className="klide-focus-home-card-icon" title={mark.label} aria-hidden="true">
+        {mark.node}
+      </span>
       <span className="klide-focus-home-card-title">{title}</span>
       <span className="klide-focus-home-card-sub">{sub}</span>
-      <span className="klide-focus-home-card-arrow" aria-hidden="true">↗</span>
+      {StarterIcon
+        ? <CheckIcon size={16} className="klide-focus-starter-check" />
+        : <span className="klide-focus-home-card-arrow" aria-hidden="true">↗</span>}
     </button>
   );
 }

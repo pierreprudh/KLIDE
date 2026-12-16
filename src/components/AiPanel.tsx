@@ -12,12 +12,12 @@ import { SideQuestionText } from "./ai/SideQuestionText";
 import { SideQuestionResize } from "./ai/SideQuestionResize";
 import "./ai/sideQuestions.css";
 import { sideQuestionDirective, sideQuestionModel, sideQuestionContext } from "./ai/sideQuestions";
-import { useMissingDelegates, useSignedOutDelegates } from "../hooks/useMissingDelegateClis";
+import { useProviderMenu } from "../hooks/useProviderMenu";
+import { providerMenuStacks } from "./providerMenuViews";
 import { useRemoteRunConnection } from "./ai/useRemoteRunConnection";
 import { appendMissionReports } from "./ai/missionReports";
 import { MissionLibrary } from "./missionControl/MissionLibrary";
 import { listDurableMissions } from "../agent/durableMissions";
-import { useLlamaSetupMode, isSelectedLlamaProvider } from "../hooks/useLlamaSetupMode";
 import { assistantPlaceholder } from "./ai/assistantPlaceholder";
 import { ObserverConnections } from "./ai/ObserverConnections";
 import { TranscriptSkeleton, isHeavyTranscript } from "./ai/TranscriptSkeleton";
@@ -59,7 +59,6 @@ import {
   readModelCapabilities,
   readModelPricing,
   readLocalProviderStatus,
-  readProviderKeyStatus,
   readSubscriptionStatus,
   resolveEyes,
   startLocalProvider,
@@ -125,22 +124,13 @@ import {
   isDelegateProvider,
   isManagedLocalProvider,
   normalizeAgentMode,
-  providerGroupsWithCustom,
   providerName,
 } from "../agent/providers";
 import { DELEGATE_IDS, isDelegateId } from "../delegates";
 import { tailCliSession } from "../runs";
 import { runMessagesToMsgs } from "./ai/replayConversation";
 import { providerCaps } from "../agent/providerCatalog";
-import {
-  isCustomProvider,
-  refreshCustomProviders,
-} from "../customProviders";
-import { useCustomProviders } from "../hooks/useCustomProviders";
-import {
-  refreshCustomCli,
-  type CustomCli,
-} from "../customCli";
+import { isCustomProvider } from "../customProviders";
 import type {
   AgentAttachment as Attachment,
   AgentMode,
@@ -163,7 +153,7 @@ import { designDockWidth, isInterfaceConversation } from "./design/designReview"
 import { PendingInboxRow, delegationThinking, renderMessageBody, CompactionRow, ToolRunRow, ThinkingBlock, extractThinking, RunInterruptedRow, RunFailedRow, MessageMeta, WorkingSince } from "./ai/ChatMessage";
 import { CompletionCard } from "./ai/CompletionCard";
 import { VisualIsland } from "./ai/VisualIsland";
-import { visualBlocksOf } from "./markdown";
+import { renderPlainLinks, visualBlocksOf } from "./markdown";
 import { completionDocuments, latestReviewCompletion, type RunCompletion } from "../agent/completion";
 import { groupToolRuns, missionPlanningRows, pairToolResults, questionVerdicts, toolRunLabel, turnsAfterQuestions } from "./ai/toolRuns";
 import { runFailurePresentation } from "./ai/runFailurePresentation";
@@ -269,6 +259,7 @@ import { Z } from "../zLayers";
 import { notify } from "../toast";
 import { delegateSessionId, stopDelegatePty, writeDelegatePty } from "../ipc/delegatePty";
 import { cancelConversationMachineRequest, conversationMachine, conversationMachineIsNative, refreshConversationMachines, requestConversationMachine, requestedConversationMachine, subscribeConversationMachines } from "../conversationMachines";
+import type { MachineChoice } from "../machineChoice";
 import { THIS_MAC, isRemoteProvider } from "../ipc/machines";
 import { openSettingsSection } from "../settingsNavigation";
 import { initialsOf, useUserInfo } from "../hooks/useUserInfo";
@@ -589,7 +580,7 @@ function menuActionStyle(disabled: boolean): CSSProperties {
     font: "inherit",
     fontSize: 12,
     textAlign: "left",
-    cursor: disabled ? "default" : "pointer",
+    cursor: "default",
     opacity: disabled ? 0.58 : 1,
   };
 }
@@ -1498,12 +1489,12 @@ export function AiPanel({
   const isLocalProvider = isManagedLocalProvider(provider);
   // Moving a conversation that ran here to a Remote machine (`MoveToMachine`).
   // A turn still running moves as soon as it ends.
-  const [pendingMove, setPendingMove] = useState<{ id: string; machineId: string } | null>(null);
+  const [pendingMove, setPendingMove] = useState<{ id: string; machineId: string; choice?: MachineChoice } | null>(null);
   const [moving, setMoving] = useState(false);
   const canMove = !remoteMachine && !!workspaceRoot && isRemoteProvider(provider) && !delegateSession && !sideQuestionParent && msgs.length > 0;
   // …and bringing one that runs on a machine back here.
   const canBringBack = !!nativeRemoteMachine && !!workspaceRoot && !sideQuestionParent;
-  async function moveConversation(id: string, machineId: string) {
+  async function moveConversation(id: string, machineId: string, choice?: MachineChoice) {
     if (!workspaceRoot) return;
     setMoving(true);
     try {
@@ -1517,7 +1508,11 @@ export function AiPanel({
           const away = conversationMachine(id);
           if (away) await runConversationBringBack(id, away, workspaceRoot);
         }
-      } else await runConversationMove(id, machineId, workspaceRoot);
+      } else if (choice && choice.root === workspaceRoot && choice.provider === provider && choice.model === model) {
+        await runConversationMove(id, choice, workspaceRoot);
+      } else {
+        notify("The conversation changed. Choose the destination again.", { tone: "warn" });
+      }
     } finally {
       // Rust owns placement: the cache follows it whatever the reply said, so
       // a lost reply can't leave Move offered for a conversation already moved.
@@ -1530,7 +1525,7 @@ export function AiPanel({
   useEffect(() => {
     if (!pendingMove || pendingMove.id !== currentId || streaming || movingRef.current) return;
     movingRef.current = true;
-    void moveConversation(pendingMove.id, pendingMove.machineId).finally(() => { movingRef.current = false; });
+    void moveConversation(pendingMove.id, pendingMove.machineId, pendingMove.choice).finally(() => { movingRef.current = false; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingMove, currentId, streaming]);
   // A panel handed an explicit conversation — a Mission Control reattach, a
@@ -1796,63 +1791,21 @@ export function AiPanel({
   const lastProviderMenuPos = useRef(providerMenuPos);
   if (providerMenuPos) lastProviderMenuPos.current = providerMenuPos;
   const shownProviderMenuPos = providerMenuPos ?? (providerPresence.leaving ? lastProviderMenuPos.current : null);
-  // Self-hosted endpoints, read from the shared store. It refreshes on mount
-  // and whenever the picker opens (so endpoints added in Settings show up
-  // without a panel reload), and it publishes changes — a rename in Settings
-  // repaints the header name and the picker while the panel stays open.
-  const customProviders = useCustomProviders();
-  const [customCli, setCustomCli] = useState<CustomCli[]>([]);
-  useEffect(() => {
-    void refreshCustomCli().then(setCustomCli).catch(() => {});
-  }, []);
-  const llamaSetupMode = useLlamaSetupMode();
-  const providerGroups = useMemo(
-    () => providerGroupsWithCustom(customProviders, customCli).map(group => ({
-      ...group, items: group.items.filter(item => isSelectedLlamaProvider(item.id, llamaSetupMode) && (!sideQuestionParent || !isDelegateProvider(item.id))),
-    })),
-    [customProviders, customCli, llamaSetupMode, sideQuestionParent]
-  );
-  // Focus offers the same stacks the workbench does, delegates included: the
-  // canvas hosts their session the same way a panel does, and they are the one
-  // route that runs on a subscription instead of an API key.
-  const providerGroupsForSurface = providerGroups;
-  const delegateIdsInMenu = providerGroups.flatMap((group) => group.items.filter((item) => isDelegateProvider(item.id)).map((item) => item.id));
+  // The provider menu (agent/providerMenu.ts) — built to be the one set of
+  // rows and reasons every picker shows; Focus, Watch CI and a schedule still
+  // build their own (TODO.md). Its facts — keys, self-hosted endpoints,
+  // custom CLIs, installed and signed-in CLIs — are re-probed each time the
+  // menu opens, so one added in Settings shows up without a panel reload. A
+  // side question offers no CLI rows: it can't host a CLI session.
+  const providerMenuState = useProviderMenu(sideQuestionParent ? "sideQuestion" : "panel", { open: providerOpen });
   // A missing CLI with an official installer opens the install window (same
   // one Settings › Coding agents uses) instead of only dimming.
-  const { missing: missingDelegateClis, installable: installableClis, refresh: refreshMissingClis } = useMissingDelegates(providerOpen, delegateIdsInMenu);
   const [installFor, setInstallFor] = useState<string | null>(null);
-  // Installed but not signed in: the row gets a "Log in" hint that opens the
-  // CLI's own login in a popup terminal instead of selecting a provider that
-  // would fail on send.
-  const { signedOut: signedOutClis, refresh: refreshDelegateAuth } = useSignedOutDelegates(providerOpen, delegateIdsInMenu);
+  // Installed but not signed in: the row opens the CLI's own login in a popup
+  // terminal instead of selecting a provider that would fail on send.
   const [loginFor, setLoginFor] = useState<string | null>(null);
-  // Hosted ("API") providers that have no key configured — badged in the picker
-  // so a missing key is visible *before* selecting + sending, not after a failed
-  // run. Populated when the menu opens.
-  const [keylessProviders, setKeylessProviders] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    if (!providerOpen) return;
-    void refreshCustomProviders().catch(() => {});
-    void refreshCustomCli().then(setCustomCli).catch(() => {});
-    // Probe key status for hosted ("API") providers so we can badge the ones
-    // that aren't configured yet. Best-effort; a failed probe just isn't badged.
-    void (async () => {
-      const apiGroup = providerGroupsForSurface.find((g) => g.label === "API");
-      if (!apiGroup) return;
-      const missing = new Set<string>();
-      await Promise.all(
-        apiGroup.items.map(async (it) => {
-          try {
-            const st = await readProviderKeyStatus(it.id);
-            if (!st.hasKey) missing.add(it.id);
-          } catch { /* unreachable status → leave unbadged */ }
-        }),
-      );
-      setKeylessProviders(missing);
-    })();
-    // (Outside-click close lives in usePortalMenu; the side card opens on the
-    // stack holding the active provider — StackSideMenu.)
-  }, [providerOpen]);
+  // (Outside-click close lives in usePortalMenu; the side card opens on the
+  // stack holding the active provider — StackSideMenu.)
   function selectProvider(id: ProviderId) {
     if (sideQuestionParent && isDelegateProvider(id)) return;
     // A Conversation that began in a Delegate stays in it. Picking an API,
@@ -2181,9 +2134,10 @@ export function AiPanel({
     if (attachments.length) setPendingAttachments((prev) => [...prev, ...attachments]);
   }
 
-  // Focus can attach files through OpenCode's native file flag. Interactive
-  // terminals still take text through their PTY.
-  const canAttachFiles = !providerDelegatesWork || (provider === "opencode" && !delegateSession);
+  // A headless Delegate run takes photos and documents like any model
+  // (`delegate/images.rs` hands photos to the CLI). Interactive terminals
+  // still take text through their PTY.
+  const canAttachFiles = !delegateSession;
 
   // Vision is a per-model fact, but a blind model no longer refuses a photo
   // on its own: ask Rust who would describe it (the same question Focus's
@@ -2983,7 +2937,11 @@ This user request requires workspace inspection. Before answering, you MUST call
     // runs Claude Code or Kit with the message as its task. The user line is
     // kept so the conversation is saved and named like any other.
     const session = conversationSessionRef.current;
-    if (hostMachine && isRemoteProvider(session.provider) && turn.text.trim()) {
+    if (hostMachine) {
+      if (!isRemoteProvider(session.provider)) {
+        notify("This agent cannot run on the chosen machine.", { tone: "warn" });
+        return;
+      }
       requestConversationMachine(session.conversationId, hostMachine);
     }
     void send({ text: turn.text, attachments: turn.attachments, mode: turn.mode });
@@ -4345,7 +4303,7 @@ This user request requires workspace inspection. Before answering, you MUST call
           title={providerName(loginFor as ProviderId)}
           workspaceRoot={workspaceRoot}
           onClose={() => setLoginFor(null)}
-          onExited={refreshDelegateAuth}
+          onExited={providerMenuState.refreshClis}
         />
       ) : null}
       {installFor ? (
@@ -4357,8 +4315,7 @@ This user request requires workspace inspection. Before answering, you MUST call
           onClose={() => setInstallFor(null)}
           onExited={() => {
             const id = installFor;
-            refreshMissingClis();
-            refreshDelegateAuth();
+            providerMenuState.refreshClis();
             // Installed now → pick it; a cancelled or failed install changes nothing.
             void readSubscriptionStatus(id).then((status) => { if (status.installed) selectProvider(id as ProviderId); }).catch(() => {});
           }}
@@ -4368,7 +4325,7 @@ This user request requires workspace inspection. Before answering, you MUST call
         title={isLocalProvider ? (connected ? `${providerName(provider)} · connected` : `${providerName(provider)} · not reachable`) : isDelegateProvider(provider) ? (connected ? `${providerName(provider)} · CLI available` : `${providerName(provider)} · check CLI install/auth`) : (connected ? `${providerName(provider)} · connected` : `${providerName(provider)} · check API key`)}
         aria-label={`Provider: ${providerName(provider)}`}
         aria-haspopup="menu" aria-expanded={providerOpen}
-        style={{ display: "flex", alignItems: "center", gap: 7, maxWidth: 200, height: 26, padding: "0 9px 0 8px", borderRadius: 12, border: "1px solid transparent", background: providerOpen ? "var(--bg-hover)" : "transparent", color: providerOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: "pointer", transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)" }}
+        style={{ display: "flex", alignItems: "center", gap: 7, maxWidth: 200, height: 26, padding: "0 9px 0 8px", borderRadius: 12, border: "1px solid transparent", background: providerOpen ? "var(--bg-hover)" : "transparent", color: providerOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: "default", transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)" }}
         onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
         onMouseLeave={(e) => { if (!providerOpen) { e.currentTarget.style.color = "var(--fg-subtle)"; e.currentTarget.style.background = "transparent"; } }}>
         <ProviderLogo id={provider} size={14} />
@@ -4383,46 +4340,15 @@ This user request requires workspace inspection. Before answering, you MUST call
           <StackSideMenu
             leaving={providerPresence.leaving}
             origin={shownProviderMenuPos.bottom !== undefined ? "bottom left" : "top left"}
-            stacks={providerGroupsForSurface.flatMap((group) => {
-              const items = group.items.filter((it) => it.available).sort((a, b) => Number(missingDelegateClis.has(a.id)) - Number(missingDelegateClis.has(b.id)));
-              if (items.length === 0) return [];
-              return [{
-                label: group.label,
-                rows: items.map((item) => {
-                  // No key Rust can resolve → the row can't run. Quiet it and
-                  // (when the host wired Settings) send the click to API keys
-                  // instead of selecting a provider that would fail on send.
-                  const keyless = keylessProviders.has(item.id);
-                  const missingCli = missingDelegateClis.has(item.id);
-                  const installCli = missingCli && installableClis.has(item.id);
-                  const signedOutCli = signedOutClis.has(item.id);
-                  const routesToSettings = keyless && !!onOpenSettingsSection;
-                  return {
-                    id: item.id,
-                    label: item.name,
-                    icon: <ProviderLogo id={item.id} size={17} />,
-                    active: item.id === provider,
-                    dimmed: keyless || missingCli,
-                    leadout: routesToSettings,
-                    hint: installCli ? "Install" : signedOutCli ? "Log in" : undefined,
-                    title: installCli
-                      ? `${item.name} CLI is not installed — click to install`
-                      : missingCli
-                      ? `${item.name} CLI is not installed`
-                      : signedOutCli
-                        ? `${item.name} is installed but not signed in — click to log in`
-                        : keyless
-                          ? `${item.name} has no API key — open Settings`
-                          : undefined,
-                    onPick: () => {
-                      if (routesToSettings) { closeProviderMenu(); onOpenSettingsSection?.("api"); return; }
-                      if (installCli) { closeProviderMenu(); setInstallFor(item.id); return; }
-                      if (signedOutCli) { closeProviderMenu(); setLoginFor(item.id); return; }
-                      selectProvider(item.id);
-                    },
-                  };
-                }),
-              }];
+            stacks={providerMenuStacks(providerMenuState.groups, {
+              active: provider,
+              select: selectProvider,
+              // No key Rust can resolve → the row can't run. Quiet it and (when
+              // the host wired Settings) send the click to API keys instead of
+              // selecting a provider that would fail on send.
+              openKeySettings: onOpenSettingsSection ? () => { closeProviderMenu(); onOpenSettingsSection("api"); } : undefined,
+              install: (id) => { closeProviderMenu(); setInstallFor(id); },
+              login: (id) => { closeProviderMenu(); setLoginFor(id); },
             })}
           />
         </div>,
@@ -4703,7 +4629,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                         if (ta) { ta.focus(); ta.setSelectionRange(p.length, p.length); }
                       });
                     }}
-                    style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--border)", background: "var(--bg-elevated)", color: "var(--fg)", fontSize: 12, lineHeight: 1.4, cursor: "pointer", transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)" }}
+                    style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--border)", background: "var(--bg-elevated)", color: "var(--fg)", fontSize: 12, lineHeight: 1.4, cursor: "default", transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)" }}
                     onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; e.currentTarget.style.borderColor = "var(--border-strong)"; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = "var(--bg-elevated)"; e.currentTarget.style.borderColor = "var(--border)"; }}
                   >
@@ -4736,7 +4662,7 @@ This user request requires workspace inspection. Before answering, you MUST call
         {!delegateSession && !showSkeleton && transcriptStart > 0 && (
           <div style={{ textAlign: "center", margin: "4px 0 16px" }}>
             <button type="button" onClick={showEarlierMessages}
-              style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--bg-elevated)", color: "var(--fg-subtle)", padding: "6px 12px", fontSize: 12, cursor: "pointer" }}>
+              style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--bg-elevated)", color: "var(--fg-subtle)", padding: "6px 12px", fontSize: 12, cursor: "default" }}>
               Show earlier messages
             </button>
           </div>
@@ -4925,7 +4851,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       beside(
                         <div
                           style={{ minWidth: 0, background: queued ? "color-mix(in srgb, var(--accent-soft) 48%, var(--bg))" : "var(--accent-soft)", color: queued ? "var(--fg-subtle)" : "var(--fg-strong)", border: (queued || running) ? "1px solid color-mix(in srgb, var(--accent) 36%, var(--border))" : "1px solid transparent", borderRadius: "12px 12px 4px 12px", padding: "8px 12px", fontSize: 14, lineHeight: 1.58, whiteSpace: "pre-wrap", wordBreak: "break-word", opacity: queued ? 0.82 : 1 }}>
-                          {sideQuestionParent ? m.content : <SideQuestionText text={m.content} onOpen={() => openSideQuestion()} />}
+                          {sideQuestionParent ? renderPlainLinks(m.content) : <SideQuestionText text={m.content} onOpen={() => openSideQuestion()} />}
                         </div>,
                       )
                     ) : (
@@ -4946,7 +4872,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       type="button"
                       title="Stop the background work and send this now"
                       onClick={() => controller.interrupt()}
-                      style={{ background: "none", border: "none", padding: 0, font: "inherit", color: "var(--fg-muted)", cursor: "pointer" }}
+                      style={{ background: "none", border: "none", padding: 0, font: "inherit", color: "var(--fg-muted)", cursor: "default" }}
                     >
                       Send now
                     </button>
@@ -5156,7 +5082,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                         title={`Review memory draft: ${autoMemoryNotice}`}
                         aria-label="Review memory draft"
                         onClick={() => onOpenMemory()}
-                        style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 22, marginTop: 6, padding: "0 7px", borderRadius: "var(--radius-sm)", border: "none", background: "transparent", color: "var(--fg-subtle)", fontSize: 11, cursor: "pointer", transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)" }}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 22, marginTop: 6, padding: "0 7px", borderRadius: "var(--radius-sm)", border: "none", background: "transparent", color: "var(--fg-subtle)", fontSize: 11, cursor: "default", transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)" }}
                         onMouseEnter={(e) => { e.currentTarget.style.color = "var(--accent)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-subtle)"; e.currentTarget.style.background = "transparent"; }}
                       >
@@ -5326,7 +5252,7 @@ This user request requires workspace inspection. Before answering, you MUST call
               padding: 4,
               borderRadius: 6,
               color: streaming ? "var(--accent)" : "var(--fg-subtle)",
-              cursor: "pointer",
+              cursor: "default",
               opacity: 0.7,
               transition: "opacity var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), bottom var(--motion-med) var(--ease-out), left 420ms cubic-bezier(0.32, 0.72, 0, 1)",
             }}
@@ -5431,7 +5357,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                   borderRadius: "var(--radius-sm)",
                   background: "transparent",
                   color: "var(--fg-dim)",
-                  cursor: "pointer",
+                  cursor: "default",
                   transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
                 }}
                 onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
@@ -5697,18 +5623,18 @@ This user request requires workspace inspection. Before answering, you MUST call
                 </div>
               ) : (
                 <div style={{ position: "relative", flexShrink: 0 }}>
-                  <button ref={modeTriggerRef} type="button" onClick={() => { if (!streaming) { if (modeOpen) closeModeMenu(); else openModeMenu(); } }} disabled={streaming}
+                  <button ref={modeTriggerRef} type="button" onClick={() => { if (modeOpen) closeModeMenu(); else openModeMenu(); }}
                     title="Add context · choose mode"
                     aria-haspopup="menu" aria-expanded={modeOpen} aria-label="Add context and choose mode"
-                    style={{ display: "grid", placeItems: "center", height: 26, width: 26, flexShrink: 0, padding: 0, border: "none", background: "transparent", color: modeOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: streaming ? "default" : "pointer", transform: modeOpen ? "rotate(45deg)" : "none", transition: "color var(--motion-fast) var(--ease-out), transform var(--motion-med) var(--ease-out)" }}
-                    onMouseEnter={(e) => { if (!streaming) e.currentTarget.style.color = "var(--fg-strong)"; }}
+                    style={{ display: "grid", placeItems: "center", height: 26, width: 26, flexShrink: 0, padding: 0, border: "none", background: "transparent", color: modeOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: "default", transform: modeOpen ? "rotate(45deg)" : "none", transition: "color var(--motion-fast) var(--ease-out), transform var(--motion-med) var(--ease-out)" }}
+                    onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; }}
                     onMouseLeave={(e) => { if (!modeOpen) e.currentTarget.style.color = "var(--fg-subtle)"; }}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                   </button>
                   {modeOpen && modeMenuPos && createPortal(
                     <div ref={modeMenuRef} role="menu" aria-label="Add context and mode" className="popover-enter" style={{ position: "fixed", left: modeMenuPos.left, bottom: modeMenuPos.bottom, width: 238, maxHeight: `calc(100vh - ${modeMenuPos.bottom + 8}px)`, overflowY: "auto", padding: 5, borderRadius: "var(--radius-md)", border: "1px solid var(--border)", background: "var(--bg-elevated)", boxShadow: "0 18px 44px rgba(0, 0, 0, 0.28)", zIndex: Z.popover }}>
                       <button type="button" role="menuitem" onClick={addFileMention} title="Add a file to the conversation context"
-                        style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: "var(--fg)", font: "inherit", fontSize: 13, cursor: "pointer" }}
+                        style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: "var(--fg)", font: "inherit", fontSize: 13, cursor: "default" }}
                         onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
                         <span style={{ flex: 1, textAlign: "left" }}>Add file</span>
@@ -5718,8 +5644,8 @@ This user request requires workspace inspection. Before answering, you MUST call
                           photo or document from anywhere on disk. */}
                       <button type="button" role="menuitem" disabled={!canAttachFiles}
                         onClick={() => { closeModeMenu(); filePickerRef.current?.click(); }}
-                        title={canAttachFiles ? photoGate.menuTitle : "This CLI takes text only"}
-                        style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: canAttachFiles ? "var(--fg)" : "var(--fg-dim)", font: "inherit", fontSize: 13, cursor: canAttachFiles ? "pointer" : "default" }}
+                        title={canAttachFiles ? photoGate.menuTitle : "A live terminal session takes text only"}
+                        style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: canAttachFiles ? "var(--fg)" : "var(--fg-dim)", font: "inherit", fontSize: 13, cursor: "default" }}
                         onMouseEnter={(e) => { if (canAttachFiles) e.currentTarget.style.background = "var(--bg-hover)"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
                         <span style={{ flex: 1, textAlign: "left" }}>{photoGate.menuLabel}</span>
@@ -5736,8 +5662,8 @@ This user request requires workspace inspection. Before answering, you MUST call
                         return (
                           <button key={rung.mode} type="button" role="menuitemradio" aria-checked={active} disabled={disabled}
                             onClick={() => { if (!disabled) selectMode(rung.mode); }}
-                            title={disabled ? sideQuestionParent ? "Side questions are read-only." : `${model} cannot use edit tools.` : rung.description}
-                            style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", font: "inherit", fontSize: 13, cursor: disabled ? "default" : "pointer" }}
+                            title={disabled ? sideQuestionParent ? "Side questions are read-only." : `${model} cannot use edit tools.` : streaming ? `${rung.description} · from your next message` : rung.description}
+                            style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", font: "inherit", fontSize: 13, cursor: "default" }}
                             onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "var(--bg-hover)"; }}
                             onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
                             <span style={{ flex: 1, textAlign: "left", color: disabled ? "var(--fg-dim)" : active ? "var(--fg-strong)" : "var(--fg-subtle)", fontWeight: active ? 500 : 400, whiteSpace: "nowrap" }}>{rung.label}</span>
@@ -5747,7 +5673,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       })}
                       <div style={{ height: 1, background: "var(--border)", margin: "4px 8px" }} />
                       <button type="button" role="menuitem" onClick={openCommandsMenu} title="Browse slash commands"
-                        style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: "var(--fg)", font: "inherit", fontSize: 13, cursor: "pointer" }}
+                        style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: "var(--fg)", font: "inherit", fontSize: 13, cursor: "default" }}
                         onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
                         <span style={{ flex: 1, textAlign: "left" }}>Commands</span>
@@ -5818,7 +5744,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       fontSize: 11,
                       fontWeight: 500,
                       letterSpacing: 0,
-                      cursor: streaming || !modelSupportsReflection ? "default" : "pointer",
+                      cursor: "default",
 	                      transition: "background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)",
                     }}
                     onMouseEnter={(e) => { if (!streaming && modelSupportsReflection) e.currentTarget.style.color = "var(--fg-strong)"; }}
@@ -5845,7 +5771,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                             role="menuitemradio"
                             aria-checked={active}
 	                            onClick={() => selectReflectionLevel(option.value)}
-		                            style={{ width: "100%", minHeight: 30, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "4px 7px", border: "none", borderRadius: "var(--radius-sm)", background: active ? "var(--bg-hover)" : "transparent", color: active ? "var(--fg-strong)" : "var(--fg-subtle)", font: "inherit", textAlign: "left", cursor: "pointer" }}
+		                            style={{ width: "100%", minHeight: 30, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "4px 7px", border: "none", borderRadius: "var(--radius-sm)", background: active ? "var(--bg-hover)" : "transparent", color: active ? "var(--fg-strong)" : "var(--fg-subtle)", font: "inherit", textAlign: "left", cursor: "default" }}
 		                          >
 		                            <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
 	                              {!vibeThinking && <ReflectionBars level={option.level} size="menu" />}
@@ -6032,7 +5958,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       <button type="button" className="klide-pill-action" disabled={compacting || !canCompact}
                         onClick={() => { closeContextTooltip(); void compactConversation(); }}
                         title={canCompact ? "Fold the older turns into notes now; the newest stay" : "Nothing to compact yet"}
-                        style={{ height: 26, padding: "0 11px", display: "inline-flex", alignItems: "center", gap: 6, borderRadius: 999, border: "none", color: canCompact || compacting ? "var(--fg-strong)" : "var(--fg-dim)", fontSize: 12, fontFamily: "var(--font-ui)", cursor: canCompact && !compacting ? "pointer" : "default", opacity: compacting ? 0.7 : 1 }}
+                        style={{ height: 26, padding: "0 11px", display: "inline-flex", alignItems: "center", gap: 6, borderRadius: 999, border: "none", color: canCompact || compacting ? "var(--fg-strong)" : "var(--fg-dim)", fontSize: 12, fontFamily: "var(--font-ui)", cursor: "default", opacity: compacting ? 0.7 : 1 }}
                         onPointerDown={(e) => { if (canCompact) e.currentTarget.style.transform = "scale(0.96)"; }}
                         onPointerUp={(e) => { e.currentTarget.style.transform = ""; }}
                         onPointerLeave={(e) => { e.currentTarget.style.transform = ""; }}>
@@ -6046,7 +5972,7 @@ This user request requires workspace inspection. Before answering, you MUST call
               </button>
             {(streaming || serverStarting) && !sideQuestionDraft ? (
               <button onClick={stopCurrentStream} aria-label="Stop generation" title={serverStarting ? "Cancel (Esc)" : "Stop (Esc)"}
-                style={{ width: 30, height: 30, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: "50%", color: "var(--fg-strong)", background: "var(--bg-elevated)", border: "1px solid var(--border)", cursor: "pointer", transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)" }}
+                style={{ width: 30, height: 30, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: "50%", color: "var(--fg-strong)", background: "var(--bg-elevated)", border: "1px solid var(--border)", cursor: "default", transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)" }}
                 onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; e.currentTarget.style.borderColor = "var(--border-strong)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "var(--bg-elevated)"; e.currentTarget.style.borderColor = "var(--border)"; }}>
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
@@ -6074,7 +6000,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       }}
                       title="Send this message to every racer in this race"
                       className="klide-enter-rise"
-                      style={{ whiteSpace: "nowrap", fontSize: 11.5, fontFamily: "inherit", color: "var(--fg-strong)", background: "var(--bg-elevated)", border: "1px solid var(--border-strong)", borderRadius: "var(--radius-sm)", padding: "4px 9px", cursor: "pointer", transition: "background var(--motion-fast) var(--ease-out)" }}
+                      style={{ whiteSpace: "nowrap", fontSize: 11.5, fontFamily: "inherit", color: "var(--fg-strong)", background: "var(--bg-elevated)", border: "1px solid var(--border-strong)", borderRadius: "var(--radius-sm)", padding: "4px 9px", cursor: "default", transition: "background var(--motion-fast) var(--ease-out)" }}
                       onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
                       onMouseLeave={(e) => { e.currentTarget.style.background = "var(--bg-elevated)"; }}
                     >
@@ -6083,7 +6009,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                   </span>
                 )}
                 <button onClick={() => send()} disabled={!canSend} aria-label="Send message" title={serverStarting ? `Starting ${providerName(provider)}...` : "Send (Enter)"}
-                  style={{ width: 30, height: 30, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: "50%", color: canSend ? "var(--control-primary-fg)" : "var(--fg-dim)", background: canSend ? "var(--accent)" : "var(--bg-elevated)", border: canSend ? "none" : "1px solid var(--border)", cursor: canSend ? "pointer" : "default", transition: "background var(--motion-med) var(--ease-out), color var(--motion-med) var(--ease-out), filter var(--motion-fast) var(--ease-out)" }}
+                  style={{ width: 30, height: 30, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: "50%", color: canSend ? "var(--control-primary-fg)" : "var(--fg-dim)", background: canSend ? "var(--accent)" : "var(--bg-elevated)", border: canSend ? "none" : "1px solid var(--border)", cursor: "default", transition: "background var(--motion-med) var(--ease-out), color var(--motion-med) var(--ease-out), filter var(--motion-fast) var(--ease-out)" }}
                   onMouseEnter={(e) => { if (canSend) e.currentTarget.style.filter = "brightness(1.08)"; }}
                   onMouseLeave={(e) => (e.currentTarget.style.filter = "none")}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5" /><path d="M6 11l6-6 6 6" /></svg>
@@ -6179,8 +6105,8 @@ This user request requires workspace inspection. Before answering, you MUST call
               pending={pendingMove?.id === currentId ? pendingMove.machineId : null}
               moving={moving}
               onOpenMachineSettings={() => { openSettingsSection("machines"); }}
-              onMove={(machineId) => {
-                setPendingMove(machineId ? { id: currentId, machineId } : null);
+              onMove={(machineId, choice) => {
+                setPendingMove(machineId ? { id: currentId, machineId, choice } : null);
               }}
             />
           )}

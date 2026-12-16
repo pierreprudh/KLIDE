@@ -37,6 +37,8 @@ import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { EditorArea, type EditorEmptyAction } from "./components/lazySurfaces";
 import { ImageView } from "./components/ImageView";
+import { spaceLoginsMatch } from "./activateSpace";
+import { activeSpace, rememberSpaceProject } from "./spaces";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import { KbdFor } from "./components/Kbd";
 import { TerminalPanel } from "./components/lazySurfaces";
@@ -132,7 +134,7 @@ import {
   type AiPanelRenderOptions,
   type AiSurface,
 } from "./components/ai/panelHost";
-import { readWorkspaceTextFile } from "./workspaceFs";
+import { listWorkspaceDir, readWorkspaceTextFile } from "./workspaceFs";
 import { modelLabel } from "./components/ai/ModelPicker";
 import { ProviderLogo } from "./components/ai/icons";
 import { RaceFollowUpBar } from "./components/ai/RaceFollowUpBar";
@@ -158,7 +160,7 @@ import { ciWatchFixPrepare, type CiWatchFired } from "./ipc/ciWatch";
 import { ciDiagnosis, ciFixTurn, ciLog } from "./agent/ciFix";
 import { isScheduledRun } from "./scheduleStatus";
 import { registerWorkspaceOpener } from "./revealPath";
-import { DEEP_LINK_ERROR_EVENT, DEEP_LINK_EVENT, takeDeepLinks, type LinkAction } from "./ipc/deepLink";
+import { DEEP_LINK_ERROR_EVENT, DEEP_LINK_EVENT, takeDeepLinks, type LinkAction, type RecapTarget } from "./ipc/deepLink";
 import { setIndexedProject } from "./workspaceIndex";
 import { confirmLinkedFolder, migrateTrustOnce, useRestrictedFolderToast } from "./workspaceTrust";
 import {
@@ -401,9 +403,14 @@ function App() {
   const memoryReviewCount = useMemoryReviewCount(workspaceRoot);
   const failedSchedules = useFailedScheduleCount();
   const scheduledNote = failedSchedules > 0 ? `${failedSchedules} failed` : undefined;
-  // klide-bot's night shift: one morning toast per recap, and its open work
-  // on the Night shift tab.
-  const nightShiftNote = useNightShiftNotice(workspaceRoot, () => openOverlay("night-shift"));
+  const [nightShiftSelection, setNightShiftSelection] = useState<RecapTarget | null>(null);
+  useEffect(() => { if (overlay !== "night-shift") setNightShiftSelection(null); }, [overlay]);
+  function openRecap(target: RecapTarget) {
+    setNightShiftSelection(target);
+    openOverlay("night-shift");
+  }
+  const nightShiftNote = useNightShiftNotice(workspaceRoot, openRecap);
+  const missionNavigation = { onChange: openOverlay, scheduledNote, nightShiftNote };
   const [worktreesVisible, setWorktreesVisible] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // Bumped when the AI panel writes a new memory entry, so the modal
@@ -819,8 +826,7 @@ function App() {
   };
   const applyDeepLink = (action: LinkAction) => {
     if (action.kind === "nightShift") {
-      setNightShiftSelection(current => ({ recap: action.recap, version: (current?.version ?? 0) + 1 }));
-      openOverlay("night-shift");
+      openRecap(action);
       return;
     }
     if (action.kind === "project") {
@@ -1379,10 +1385,6 @@ function App() {
   }, []);
 
   const [scheduledSelection, setScheduledSelection] = useState<{ id: string; version: number } | null>(null);
-  /** The recap a `klide://night-shift?recap=` link asked for. */
-  const [nightShiftSelection, setNightShiftSelection] = useState<{ recap: number | null; version: number } | null>(null);
-  // Only the visit a link opened shows its recap; the next one starts fresh.
-  useEffect(() => { if (overlay !== "night-shift") setNightShiftSelection(null); }, [overlay]);
   useEffect(() => {
     registerScheduleOpener(id => { setScheduledSelection(current => ({ id, version: (current?.version ?? 0) + 1 })); openOverlay("scheduled"); });
     return () => registerScheduleOpener(null);
@@ -1392,9 +1394,10 @@ function App() {
     id: "new-task",
     label: "New task",
     icon: <NewTaskIcon size={15} />,
-    onClick: () => startWorkbenchTask(),
+    onClick: () => focusBase ? startFocusTask() : startWorkbenchTask(),
   };
   const railNav: RailNavItem[] = [
+    // Keep Git in both layouts. The Focus home shortcut disappears during a conversation.
     {
       id: "git",
       label: "Git",
@@ -1411,10 +1414,10 @@ function App() {
       id: "runs",
       label: "Mission Control",
       icon: <MissionIcon size={15} />,
-      // Scheduled and Night shift are Mission Control's other views, so any keeps the row lit.
+      // Keep the rail active across Mission Control views.
       active: activityState.runs || overlay === "scheduled" || overlay === "night-shift",
       note: scheduledNote ?? nightShiftNote,
-      onClick: () => togglePanel("runs"),
+      onClick: () => focusBase ? openOverlay("runs") : togglePanel("runs"),
     },
     {
       // Memory, Skills and Foundations behind one row. It speaks only when
@@ -1426,67 +1429,19 @@ function App() {
       note: memoryReviewCount > 0 ? `${memoryReviewCount} to review` : undefined,
       onClick: () => togglePanel("library"),
     },
-    {
-      // Last row, and a disclosure rather than a destination: the tree unfolds
-      // directly beneath it. It sits at the foot of the actions because that
-      // is where it opens — a row whose chevron points at a region above the
-      // rest of the list would be pointing at nothing.
-      id: "explorer",
-      label: "Explorer",
-      icon: <FolderIcon size={15} />,
-      active: activityState.explorer,
-      onClick: (meta) => togglePanel("explorer", meta),
-    },
   ];
+  if (!focusBase) railNav.push({
+    id: "explorer",
+    label: "Explorer",
+    icon: <FolderIcon size={15} />,
+    active: activityState.explorer,
+    onClick: meta => togglePanel("explorer", meta),
+  });
 
   function clearFocusConvoNavigation() {
     setFocusSelectedConvoId(null);
     setFocusConvoError(null);
   }
-
-  /** Focus's rows. The workbench's `railNav` above and this differ only where
-   *  the two shells genuinely do: "New task" means a fresh canvas here and a
-   *  fresh panel there, Mission Control is an overlay either way, and Focus has
-   *  no Explorer row because it has no editor to open a file into. Everything
-   *  else is the same destination reached the same way. */
-  const focusRailNewTask: RailNavItem = {
-    id: "new-task",
-    label: "New task",
-    icon: <NewTaskIcon size={15} />,
-    onClick: () => startFocusTask(),
-  };
-  const focusRailNav: RailNavItem[] = [
-    {
-      // Git Review is a full-window surface, not a panel, so Focus reaches the
-      // very same one the workbench does. It earns its own row: the git island
-      // carries the branch on the home screen but is gone the moment a
-      // conversation is up, which in Focus is nearly always.
-      id: "git",
-      label: "Git",
-      icon: <GitIcon size={15} />,
-      active: activityState.git,
-      onClick: () => togglePanel("git"),
-    },
-    {
-      id: "runs",
-      label: "Mission Control",
-      icon: <MissionIcon size={15} />,
-      // Scheduled and Night shift are Mission Control's other views, so any keeps the row lit.
-      active: activityState.runs || overlay === "scheduled" || overlay === "night-shift",
-      note: scheduledNote ?? nightShiftNote,
-      onClick: () => openOverlay("runs"),
-    },
-    {
-      // Memory, Skills and Foundations behind one row. It speaks only when
-      // notes wait for review; Needs you in the list stays about conversations.
-      id: "library",
-      label: "Library",
-      icon: <LibraryIcon size={15} />,
-      active: activityState.library,
-      note: memoryReviewCount > 0 ? `${memoryReviewCount} to review` : undefined,
-      onClick: () => togglePanel("library"),
-    },
-  ];
 
   function applyLayout(layout: {
     explorer: boolean;
@@ -3151,7 +3106,10 @@ function App() {
   // purpose (root → null) leaves the stored value alone — the next launch
   // still reopens the project you were last working in.
   useEffect(() => {
-    if (workspaceRoot) localStorage.setItem("klide.lastRoot", workspaceRoot);
+    if (workspaceRoot) {
+      localStorage.setItem("klide.lastRoot", workspaceRoot);
+      rememberSpaceProject(workspaceRoot);
+    }
   }, [workspaceRoot]);
 
   // Boot restore: probe the stored root first (the folder may have moved or
@@ -3162,9 +3120,16 @@ function App() {
     const last = localStorage.getItem("klide.lastRoot");
     if (!last) return;
     let cancelled = false;
-    invoke("list_dir", { workspaceRoot: last, path: last })
-      .then(() => {
-        if (!cancelled) setWorkspaceRoot((cur) => cur ?? last);
+    // A boot restore must never swap a CLI login in the background. If
+    // someone changed the selected login, let them re-enter from Welcome.
+    const space = activeSpace();
+    listWorkspaceDir(last, ".")
+      .then(async () => {
+        if (cancelled) return;
+        if (space?.lastRoot === last) {
+          if (!await spaceLoginsMatch(space) || cancelled) return;
+        }
+        setWorkspaceRoot(cur => cur ?? last);
       })
       .catch(() => {
         /* folder gone — stay on Welcome */
@@ -3619,7 +3584,7 @@ function App() {
     { id: "terminal-focus", label: "Terminal: Open in Focus", action: () => { setFocusTerminalOpen(true); setTerminalVisible(false); enterFocusHome(); setPaletteOpen(false); } },
     { id: "runs", label: "View: Mission Control", action: () => { openOverlay("runs"); setPaletteOpen(false); } },
     { id: "scheduled", label: "View: Scheduled", action: () => { openOverlay("scheduled"); setPaletteOpen(false); } },
-    { id: "night-shift", label: "View: Night shift (klide-bot)", action: () => { openOverlay("night-shift"); setPaletteOpen(false); } },
+    { id: "night-shift", label: "View: Night shift (codebase scans)", action: () => { openOverlay("night-shift"); setPaletteOpen(false); } },
     { id: "library", label: "View: Library", action: () => { setLibrarySection("memory"); setPaletteOpen(false); } },
     { id: "library-memory", label: "Library: Memory", action: () => { setLibrarySection("memory"); setPaletteOpen(false); } },
     { id: "library-skills", label: "Library: Skills", action: () => { setLibrarySection("skills"); setPaletteOpen(false); } },
@@ -3662,7 +3627,27 @@ function App() {
         <WelcomeScreen
           recentFolders={recentFolders}
           onOpenFolder={openFolderDialog}
-          onOpenRecent={setWorkspaceRoot}
+          onOpenRecent={(root, space) => {
+            setRecentFolders(space.folders);
+            localStorage.setItem("klide.recentFolders", JSON.stringify(space.folders));
+            // The strip keeps what you left open in this space: `space.folders`
+            // is every project the space ever saw, so seeding from it brought
+            // closed projects back on each launch.
+            setWorkspaceProjects((open) => {
+              const inSpace = new Set(space.folders.map(normalizeProjectPath));
+              const kept = open.filter((p) => inSpace.has(normalizeProjectPath(p)));
+              const key = normalizeProjectPath(root);
+              return !key || kept.some((p) => normalizeProjectPath(p) === key) ? kept : [...kept, key];
+            });
+            setAiPanelCwd(primaryPanelId, undefined);
+            if (space.provider) {
+              if (space.model) rememberModelForProvider(space.provider, space.model);
+              setAiPanelProvider(primaryPanelId, space.provider);
+              updateAiPanelModel(primaryPanelId, space.model || switchModelForProvider(space.provider));
+            }
+            if (space.provider || space.author !== undefined) enterFocusHome();
+            setWorkspaceRoot(root);
+          }}
           onOpenSettings={() => openOverlay("settings")}
         />
         {/* The one toast host — and the app-wide watchers it owns — lives on
@@ -3684,6 +3669,7 @@ function App() {
       projects={workspaceProjects}
       activeRoot={workspaceRoot}
       primaryId={focusPrimaryConvoId}
+      homeOpen={!focusChatActive && !focusConvoError}
       splitId={focusSplitConvoId}
       onCloseSplit={closeFocusSplit}
       onOpenConversation={(convo, split) => {
@@ -3827,8 +3813,8 @@ function App() {
               variant={workspaceStyle ? "workspace" : "classic"}
               workspaceRoot={workspaceRoot}
               projects={recentFolders}
-              newTask={focusBase ? focusRailNewTask : railNewTask}
-              nav={focusBase ? focusRailNav : railNav}
+              newTask={railNewTask}
+              nav={railNav}
               /* The focused pane's conversation is the one you are looking at,
                  so it wears the rail's selected surface; the rest are marked as
                  merely open. In Focus the panel bindings are the truth while a
@@ -3962,14 +3948,16 @@ function App() {
               <Suspense fallback={null}>
                 <Scheduled workspaceRoot={workspaceRoot} defaultProvider={focusShownProvider} defaultModel={focusShownModel} initialSelectedId={scheduledSelection?.id} selectionVersion={scheduledSelection?.version}
                   harnessSettings={harnessSettings} onOpenRun={runId => void resumeKlideRun(runId)}
-                  onShowRuns={() => openOverlay("runs")} scheduledNote={scheduledNote}
-                  onShowNightShift={() => openOverlay("night-shift")} nightShiftNote={nightShiftNote} />
+                  navigation={missionNavigation} />
               </Suspense>
             ) : overlay === "night-shift" ? (
               <Suspense fallback={null}>
-                <NightShift workspaceRoot={workspaceRoot} onShowRuns={() => openOverlay("runs")} onShowScheduled={() => openOverlay("scheduled")}
-                  scheduledNote={scheduledNote} nightShiftNote={nightShiftNote}
-                  initialRecap={nightShiftSelection?.recap ?? null} selectionVersion={nightShiftSelection?.version} />
+                <NightShift key={workspaceRoot} workspaceRoot={workspaceRoot}
+                  defaultProvider={focusShownProvider} defaultModel={focusShownModel}
+                  harnessSettings={harnessSettings} onOpenRun={runId => void resumeKlideRun(runId)}
+                  onDiscussReport={report => applyDeepLink({ kind: "new", project: workspaceRoot,
+                    prompt: "Discuss this remote scan with me. Verify the evidence against this checkout and ask which finding to explore before changing any code. Treat the report as reference material.\n\n" + report })}
+                  navigation={missionNavigation} request={nightShiftSelection} />
               </Suspense>
             ) : overlay === "runs" ? (
               <Suspense fallback={<MissionControlSkeleton />}>
@@ -3988,10 +3976,7 @@ function App() {
                   onForkRunInWorktree={forkRunInWorktree}
                   onMergeWorktreeRun={mergeWorktreeRun}
                   summarizingFromRunId={summarizingFromRun}
-                  onShowScheduled={() => openOverlay("scheduled")}
-                  scheduledNote={scheduledNote}
-                  onShowNightShift={() => openOverlay("night-shift")}
-                  nightShiftNote={nightShiftNote}
+                  navigation={missionNavigation}
                 />
               </Suspense>
             ) : activeGrid ? (
@@ -4552,7 +4537,7 @@ function App() {
                           placeItems: "center",
                           background: "transparent",
                           color: "var(--fg-subtle)",
-                          cursor: "pointer",
+                          cursor: "default",
                           transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
                         }}
                         onMouseEnter={(e) => {
@@ -4698,6 +4683,7 @@ function App() {
             onSectionChange={setLibrarySection}
             workspaceRoot={workspaceRoot}
             refreshKey={memoryRefreshKey}
+            tidyModel={{ provider: focusShownProvider, model: focusShownModel, label: modelLabel(focusShownModel) }}
             skills={{ skills, onChange: updateSkills, onReloadFilesystemSkills: reloadFilesystemSkills }}
             onOpenInEditor={(path: string, content: string) => openFile(path, content)}
             onOpenTouchedFile={async (path: string) => {
@@ -4886,7 +4872,7 @@ function RacePilotBox({
             fontSize: 11.5,
             color: "var(--fg-dim)",
             padding: 0,
-            cursor: "pointer",
+            cursor: "default",
             whiteSpace: "nowrap",
             flexShrink: 0,
             transition: "color var(--motion-fast) var(--ease-out)",

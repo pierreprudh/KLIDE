@@ -456,6 +456,11 @@ pub struct AgentUsage {
     /// window is a fixed property of the model.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub context_window: Option<u64>,
+    /// What the window holds once the turn settles, when the provider can say
+    /// it exactly (the last call's prompt plus its own output). The gauge's
+    /// numerator when present; `prompt + completion` otherwise.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub context_tokens: Option<u64>,
     /// Prompt tokens the provider served from its prompt cache — a part of
     /// `prompt_tokens`, not added to it. What says the cache is working.
     #[serde(skip_serializing_if = "Option::is_none", default)]
@@ -1222,7 +1227,7 @@ mod tests {
             eval_duration_ms: Some(450),
             prompt_eval_duration_ms: None,
             cost_usd: None,
-            context_window: Some(32_768),cache_read_tokens: None, cache_write_tokens: None,
+            context_window: Some(32_768), context_tokens: None, cache_read_tokens: None, cache_write_tokens: None,
         };
         let v = serde_json::to_value(&u).expect("serialize");
         assert_eq!(v["promptTokens"], 120);
@@ -1263,7 +1268,7 @@ mod tests {
                 eval_duration_ms: Some(200),
                 prompt_eval_duration_ms: None,
                 cost_usd: None,
-                context_window: None,cache_read_tokens: None, cache_write_tokens: None,
+                context_window: None, context_tokens: None, cache_read_tokens: None, cache_write_tokens: None,
             }),
             timing: None,
             ts: 1_700_000_000,

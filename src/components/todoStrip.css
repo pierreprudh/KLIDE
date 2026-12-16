@@ -103,7 +103,7 @@
   padding: 0 10px 0 9px;
   border-radius: 10px;
   color: var(--fg-subtle);
-  cursor: pointer;
+  cursor: default;
   font: inherit;
   transition:
     border-color var(--motion-fast) var(--ease-out),
@@ -137,7 +137,7 @@
   font: inherit;
   text-align: left;
   width: 100%;
-  cursor: pointer;
+  cursor: default;
   border-radius: 6px;
   transition: background var(--motion-fast) var(--ease-out);
 }

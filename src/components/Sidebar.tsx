@@ -819,7 +819,7 @@ export function Sidebar({
               style={{
                 paddingLeft: indent,
                 color: decoration ? decoration.color : isDir ? "var(--fg)" : "var(--fg-strong)",
-                cursor: isVirtual && !isDir ? "default" : "pointer",
+                cursor: "default",
               }}
             >
               <span className="klide-explorer-chevron" data-open={isExpanded}>
@@ -896,7 +896,7 @@ export function Sidebar({
                           });
                         }
                       }}
-                      style={{ paddingLeft: indent + 22, color: "var(--fg-dim)", cursor: "pointer" }}
+                      style={{ paddingLeft: indent + 22, color: "var(--fg-dim)", cursor: "default" }}
                     >
                       <span className="klide-explorer-chevron" />
                       <span className="klide-explorer-icon" />

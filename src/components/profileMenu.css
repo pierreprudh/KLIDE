@@ -55,7 +55,7 @@
 .profile-account-cli[data-provider="codex"] { --usage-color: #7885eb; }
 .profile-account-cli[data-provider="opencode"] { --usage-color: #738cf2; }
 .profile-account-head {
-  cursor: pointer;
+  cursor: default;
   outline: none;
 }
 .profile-account-head:focus-visible {

@@ -1,3 +1,4 @@
+import type { MissionView } from "../components/missionControl/MissionViewTabs";
 import { useCallback, useEffect, useState } from "react";
 
 /**
@@ -35,7 +36,7 @@ import { useCallback, useEffect, useState } from "react";
 
 /** The full-window views that sit over the base surface. This is the old
  *  `view` enum minus "workbench" (which is the absence of an overlay). */
-export type OverlayView = "runs" | "scheduled" | "night-shift" | "settings" | "git-review";
+export type OverlayView = MissionView | "settings" | "git-review";
 
 /** What the main canvas is when no overlay covers it. `panels` means the
  *  anchored/free workbench — which of the two is the panel-layout store's
@@ -172,19 +173,9 @@ export function showsRail(surface: Surface): boolean {
   );
 }
 
-/** The status bar shows everywhere but Focus (chrome-free), Welcome (its own
- *  full-screen page), Settings — which, like Welcome, renders its own full
- *  shell (its own rail, its own back affordance) and has no file, branch or
- *  editor state for the bar to report — Git Review, whose header already
- *  names the branch, so the bar would only repeat it under the panes, and
- *  Mission Control, a full-view board with no open file for the bar to
- *  describe. */
+/** Only the workbench has editor and file status to show. */
 export function showsStatusBar(surface: Surface): boolean {
-  return (
-    surface.kind !== "focus" &&
-    surface.kind !== "welcome" &&
-    !(surface.kind === "overlay" && (surface.view === "settings" || surface.view === "git-review" || surface.view === "runs" || surface.view === "scheduled" || surface.view === "night-shift"))
-  );
+  return surface.kind === "workbench";
 }
 
 /** The base canvas (Focus or workbench) is what's showing — no overlay over

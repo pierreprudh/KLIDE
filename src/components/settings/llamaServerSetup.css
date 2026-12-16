@@ -43,7 +43,7 @@
   align-items: center;
   gap: 6px;
   width: fit-content;
-  cursor: pointer;
+  cursor: default;
   list-style: none;
 }
 
@@ -95,7 +95,7 @@
 .klide-llama-card[data-selected="true"] { border-color: var(--border-strong); background: var(--bg-elevated); }
 .klide-llama-card:has(input:not(:disabled)):hover { border-color: var(--border-strong); }
 .klide-llama-card:has(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
-.klide-llama-card-choice { display: grid; gap: 12px; position: relative; cursor: pointer; }
+.klide-llama-card-choice { display: grid; gap: 12px; position: relative; cursor: default; }
 .klide-llama-card-choice input { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .klide-llama-card-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .klide-llama-card-art { display: inline-flex; flex-shrink: 0; color: var(--fg-strong); }

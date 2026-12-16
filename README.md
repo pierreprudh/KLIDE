@@ -48,11 +48,11 @@ Klide opens on the surface that matches the task, and all three share the same r
 
 ### Welcome — choose your space
 
-A space is who you are working as: Personal, Work, a client. Welcome shows each one as a circle with its GitHub picture; choose one and Klide reopens its last project. `+ Add space` walks three steps beside the film (who, agent logins, folders). Arrow keys and `Return` choose without the mouse, `⌘1`–`⌘9` open a space directly, and a framed big-pixel nature film drifts through five scenes on the left.
+On first launch, create a Personal or Work space, connect an agent, then open a folder or clone a repository. You can skip agent setup or open a folder immediately. GitHub sign-in uses GitHub CLI (`gh`). Choose a signed-in account to browse its repositories. The Git author you enter applies to commits and pull requests created through Git Review.
 
 <img src=".github/assets/welcome.png" alt="Klide welcome screen: a framed pixel-art pagoda among autumn trees on the left; on the right the Klide logo, Choose your space, a Personal space with its GitHub picture, an Add space circle, and Settings with arrow keys at the foot" width="900" />
 
-Spaces are remembered on this Mac today; switching the GitHub account and agent logins with the space is the next step.
+Choose a space to reopen its last project. **Edit a space** changes its project, GitHub account and default agent and model. A saved CLI login is activated on this Mac when you open the space. Klide refuses to replace an unsaved login or switch a live CLI session. Choosing **Current Mac login** follows the CLI’s active account. API keys remain shared across Klide. Spaces organize your projects and preferences and do not isolate processes or credentials.
 
 ### Focus — one task, one conversation
 

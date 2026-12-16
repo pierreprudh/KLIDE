@@ -146,8 +146,8 @@ deliver() {
   n=$(jq -r '.number // "daily"' <<<"$issue")
   dir=$(mktemp -d)
   if [ -n "${RESEND_API_KEY:-}" ] && [ -n "${RECAP_EMAIL:-}" ]; then
-    msg=$(jq -c -L "$LIB" --rawfile template "$LIB/email.html" --argjson recap "$recap" \
-      'include "email"; {number, url: .html_url, recap: $recap} | email_message($template)' <<<"$issue") || { rm -rf "$dir"; return 1; }
+    msg=$(jq -c -L "$LIB" --rawfile template "$LIB/email.html" --argjson recap "$recap" --arg repo "$REPO" \
+      'include "email"; {number, repo: $repo, url: .html_url, recap: $recap} | email_message($template)' <<<"$issue") || { rm -rf "$dir"; return 1; }
     # The address and the key reach curl through files, never argv or logs.
     ( umask 077
       RECAP_FROM="${RECAP_FROM:-klide-bot <onboarding@resend.dev>}" \

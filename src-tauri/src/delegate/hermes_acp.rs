@@ -298,6 +298,7 @@ pub(super) async fn run(
         if value.is_none() { command.env_remove(key); }
     }
     command.env("HERMES_ACP_SKIP_CONFIGURED_MCP", "1");
+    let mut command = super::contain::contain(command, adapter, std::path::Path::new(cwd))?;
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

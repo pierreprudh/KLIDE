@@ -1,5 +1,5 @@
 //! Remote account inventory. Reuse the same adapters as local account settings;
-//! only installation, authentication state and version cross the SSH boundary.
+//! include only a pseudonymous Codex source and its local model catalog.
 use serde::{Deserialize, Serialize};
 
 pub const CAPABILITY: &str = "agent-credentials-v1";
@@ -11,6 +11,10 @@ pub struct AgentCredentials {
     pub id: String,
     pub state: String,
     pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_hint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<Vec<String>>,
 }
 
 pub fn inventory() -> Vec<AgentCredentials> {
@@ -23,6 +27,8 @@ pub fn inventory() -> Vec<AgentCredentials> {
                     id: (*id).into(),
                     state: "missing".into(),
                     version: None,
+                    account_hint: None,
+                    models: None,
                 };
             };
             let state = if *id == "vibe" && cfg!(target_os = "linux") {
@@ -46,7 +52,11 @@ pub fn inventory() -> Vec<AgentCredentials> {
                         .map(|line| line.trim().chars().take(120).collect::<String>())
                 })
                 .filter(|text| !text.is_empty());
+            let codex = *id == "codex" && state == "ready";
             AgentCredentials {
+                account_hint: codex.then(crate::accounts::live_codex_hint).flatten(),
+                models: codex.then(crate::models::codex_cached_models).flatten()
+                    .filter(|list| list.len() <= 256 && list.iter().all(|m| m.len() <= 128)),
                 id: (*id).into(),
                 state: state.into(),
                 version,
@@ -112,6 +122,7 @@ mod tests {
         let json = r#"[{"id":"claude-code","state":"ready","version":"2"},{"id":"codex","state":"needsLogin","version":"1"},{"id":"opencode","state":"missing","version":null},{"id":"vibe","state":"unknown","version":"3"}]"#;
         let agents = parse_inventory(json).unwrap();
         assert_eq!(agents[3].state, "unknown");
+        assert!(agents[1].account_hint.is_none() && agents[1].models.is_none());
         assert!(parse_inventory(&json.replace("unknown", "invalid")).is_none());
         assert!(parse_inventory(&json.replace("opencode", "codex")).is_none());
         assert!(parse_inventory("[]").is_none());

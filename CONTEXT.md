@@ -278,6 +278,15 @@ coordination verbs (`agent_list`, `agent_cancel`, `agent_read_result`). A
 Mission Task is still the detached form that survives the app closing.
 _Avoid_: async worker, fire-and-forget, daemon
 
+**Workspace feed**:
+Ambient news between conversations running in one Workspace: facts Klide
+observed (a conversation's edits, the operator's editor saves, Runs that
+started or reported) delivered to each Run at its turn boundary as a short
+digest, once, newest and colliding first. Lives beside the journal in
+`.klide/coordination/feed.jsonl`; news, never authority, and never
+instructions.
+_Avoid_: activity log, broadcast mail, shared memory
+
 **Run coordination**:
 The Rust-owned control plane through which Runs identify, address, steer, wait
 for, cancel, and return structured work to one another. Its append-only journal

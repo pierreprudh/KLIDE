@@ -4,12 +4,13 @@ import { DelegateConsole } from "../lazySurfaces";
 import {
   COORDINATION_TOOL_NAMES,
   parseDeliveryReason,
+  parseHeadsUp,
   peerName,
   usePeerIndex,
   type DeliveredEnvelopeRef,
 } from "./coordinationPeers";
 import { readCoordinationSnapshot, type CoordinationEnvelope, type CoordinationEnvelopeSnapshot } from "../../agent/coordination";
-import { DotGridLoader, ProviderLogo, ToolIcon } from "./icons";
+import { DotGridLoader, KlideMark, ProviderLogo, ToolIcon } from "./icons";
 import { AskIcon, CheckIcon, CompactIcon } from "../../icons";
 import "./askCard.css";
 import { SIGHT_TOOL } from "../../agent/foldEvents";
@@ -18,7 +19,7 @@ import { formatCost } from "../../runs";
 import type { ResponseCost, ResponseStats } from "./responseCost";
 import { ConnectorMark } from "../linkMark";
 import { renderMarkdown, splitThinking, stripPlanJson } from "../markdown";
-import { providerName } from "../../agent/providers";
+import { isDelegateProvider, providerName } from "../../agent/providers";
 import type { ProviderId } from "../../agent/types";
 import { conversationMark } from "../../modelIdentity";
 import { AgentMark } from "../fileMarks";
@@ -419,7 +420,7 @@ function WorkerReportRow({ report }: { report: NonNullable<Extract<Msg, { role: 
         font: "inherit",
         fontSize: 12,
         color: "var(--fg-dim)",
-        cursor: "pointer",
+        cursor: "default",
         textAlign: "left",
         opacity: hover ? 1 : 0.78,
         transition: "opacity var(--motion-fast) var(--ease-out)",
@@ -524,7 +525,9 @@ function AgentCoordinationCallRow({ name, args, count = 1 }: { name: string; arg
         ? "Cancelling"
         : name === "agent_read_result"
           ? "Reading result from"
-          : "Checked agent network";
+          : name === "agent_feed"
+            ? "Caught up on the project"
+            : "Checked agent network";
   return <CoordinationLine verb={action} peerId={targetId} peer={target} body={body} count={count} />;
 }
 
@@ -568,7 +571,7 @@ function CoordinationLine({
           alignItems: "center",
           gap: 7,
           padding: 0,
-          cursor: folds ? "pointer" : "default",
+          cursor: "default",
           listStyle: "none",
           userSelect: "none",
           minWidth: 0,
@@ -751,7 +754,7 @@ function ToolCallDisclosure({ name, args }: { name: string; args: unknown }) {
           alignItems: "center",
           gap: 8,
           padding: "0",
-          cursor: "pointer",
+          cursor: "default",
           listStyle: "none",
           userSelect: "none",
           minWidth: 0,
@@ -863,7 +866,7 @@ export function ToolRunRow({
         className="klide-tool-run-row"
         onClick={onToggle}
         aria-expanded={expanded}
-        style={{ ...foldLineStyle, flexShrink: 0, padding: 0, background: "transparent", cursor: "pointer", textAlign: "left" }}
+        style={{ ...foldLineStyle, flexShrink: 0, padding: 0, background: "transparent", cursor: "default", textAlign: "left" }}
       >
         <FoldLine expanded={expanded}>
           {working ? <LiveLabel label="Working" startedAt={working.since} /> : label}
@@ -939,7 +942,7 @@ function ToolResultRow({
           alignItems: "center",
           gap: 6,
           padding: 0,
-          cursor: pending ? "default" : "pointer",
+          cursor: "default",
           listStyle: "none",
           userSelect: "none",
           minWidth: 0,
@@ -1231,7 +1234,7 @@ export function CompactionRow({
   const [open, setOpen] = useState(false);
   const line = expandable ? (
     <details className="klide-compaction" style={{ margin: 0 }} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary style={{ ...foldLineStyle, width: "fit-content", padding: 0, cursor: "pointer", listStyle: "none", userSelect: "none" }}>
+      <summary style={{ ...foldLineStyle, width: "fit-content", padding: 0, cursor: "default", listStyle: "none", userSelect: "none" }}>
         <FoldLine expanded={open}>{text}</FoldLine>
       </summary>
       {compactSummaryCard(summary, source === "manual")}
@@ -1251,7 +1254,7 @@ export function CompactionRow({
     if (expandable) {
       return (
         <details className="klide-compaction" style={{ margin: "12px 0" }}>
-          <summary style={{ display: "flex", alignItems: "center", gap: 12, cursor: "pointer", listStyle: "none", userSelect: "none" }}>
+          <summary style={{ display: "flex", alignItems: "center", gap: 12, cursor: "default", listStyle: "none", userSelect: "none" }}>
             <Hairline />
             {head}
             <Hairline />
@@ -1426,6 +1429,34 @@ export function SteeringRow({ reason, check }: { reason: string; check?: { verif
   );
 }
 
+/** Klide told the model that another conversation touched a file this one
+ *  changed (the workspace feed): that conversation's own mark and title, then
+ *  what it did. Plain type — news, not a course correction. */
+export function HeadsUpRow({ runId, text }: { runId: string | null; text: string }) {
+  const peers = usePeerIndex();
+  const info = runId ? peers.get(runId) : undefined;
+  // Who did it, not which model: a Delegate wears its CLI's mark, a Kit
+  // conversation Klide's own, whatever model it ran on.
+  const delegate = info?.provider && isDelegateProvider(info.provider);
+  const mark = delegate ? conversationMark(info.model, info.provider, 14) : null;
+  const line = runId ? text : text.charAt(0).toUpperCase() + text.slice(1);
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, margin: "5px 0", minWidth: 0, fontSize: 12, color: "var(--fg-subtle)" }}>
+      {runId && (
+        <span title={mark?.label} style={{ display: "grid", placeItems: "center", flexShrink: 0 }}>
+          {mark?.node ?? <KlideMark size={13} />}
+        </span>
+      )}
+      {runId && (
+        <span title={runId} style={{ color: "var(--fg)", flexShrink: 1, minWidth: 0, maxWidth: "50%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {peerName(runId, peers)}
+        </span>
+      )}
+      <span title={line} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{line}</span>
+    </div>
+  );
+}
+
 /** The quiet underlined action both terminal rows wear — Retry, Try again. */
 function RowAction({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
   return (
@@ -1439,7 +1470,7 @@ function RowAction({ label, onClick, disabled }: { label: string; onClick: () =>
         border: 0,
         padding: 0,
         color: disabled ? "var(--fg-dim)" : "var(--fg)",
-        cursor: disabled ? "default" : "pointer",
+        cursor: "default",
         textDecoration: "underline",
         textDecorationColor: "var(--border)",
         textUnderlineOffset: 3,
@@ -1614,6 +1645,8 @@ function MessageBodyImpl({ m, active = false, workspaceRoot, results, onOpenRun,
   if (m.role === "system" && m.steering) {
     const delivered = parseDeliveryReason(m.steering.reason);
     if (delivered) return <AgentInboxRow delivered={delivered} workspaceRoot={workspaceRoot} />;
+    const headsUp = parseHeadsUp(m.steering.reason);
+    if (headsUp) return <HeadsUpRow runId={headsUp.runId} text={headsUp.text} />;
     return <SteeringRow reason={m.steering.reason} check={m.steering.check} />;
   }
   if (m.role === "system" && m.runError) {

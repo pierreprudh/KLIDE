@@ -4,11 +4,13 @@ use super::runs::{
 };
 use super::cli_commands::{CliCommands, SlashProbe};
 use super::chat_stream::{result_text, StreamItem};
-use super::{shell_quote, AgentRun, ChatSpec, Delegate, Env, McpServerSpec, McpWiring, RunCandidate, RunMessage, RunParser};
-use std::collections::{HashMap, HashSet};
+use super::{
+    shell_quote, AgentRun, ChatSpec, Delegate, Env, McpServerSpec, McpWiring, RunCandidate,
+    RunMessage, RunParser,
+};
 
-#[path = "opencode_v2.rs"]
-mod v2;
+#[path = "opencode_native.rs"]
+mod native;
 
 /// The only URL a CLI-printed "listening on …" line may name: plain
 /// `http://127.0.0.1:<port>` (or `[::1]`), with an explicit port and no
@@ -58,16 +60,21 @@ fn model_variant(model: &str, effort: Option<&str>) -> String {
 /// - Resume is `-s <session-id>`: the positional `[project]` arg is ignored
 ///   when -s is set, so the TUI comes up in the run's cwd with that
 ///   session's history loaded.
+/// - `--standalone` gives each launch a private host, so its MCP bridge and
+///   status callbacks never land on a shared one.
 /// - It announces its own session id on startup, which Mission Control needs
 ///   to link the run back to its parent.
-/// - History lives in SQLite (opencode.db), not JSONL — three tables we care
-///   about: `session` (one row per run), `message` (user/assistant turns),
-///   and `part` (text/tool fragments per message). The CLI's `opencode
-///   session list` only emits a text table with no timestamps, so we read
+/// - History lives in SQLite (opencode.db), not JSONL — `session_v2` (one
+///   row per run, its cost and outcome) and `session_message` (the turns).
+///   The CLI's `opencode session list` only emits a text table, so we read
 ///   the DB directly, SQLITE_OPEN_READ_ONLY — never write to it.
 pub struct OpenCode;
 
 impl Delegate for OpenCode {
+    /// `opencode run --file <path>`, once per photo.
+    fn image_flag(&self) -> Option<&'static str> {
+        Some("--file")
+    }
     fn id(&self) -> &'static str {
         "opencode"
     }
@@ -128,9 +135,9 @@ impl Delegate for OpenCode {
     }
 
     fn account_snapshots_available(&self) -> bool {
-        // V2 owns credentials in SQLite. The file-snapshot account switcher
-        // must not pretend restoring V1 auth.json changes a V2 credential.
-        !installed_v2()
+        // Credentials live in the CLI's SQLite database; a file snapshot
+        // would only shuffle a stale auth.json.
+        false
     }
 
     /// Keys are session ids looked up in the DB, not files.
@@ -149,7 +156,7 @@ impl Delegate for OpenCode {
     }
 
     fn spawn_prefix(&self, has_task: bool, resuming: bool) -> String {
-        launch_prefix(has_task, resuming, installed_v2())
+        launch_prefix(has_task, resuming)
     }
 
     fn model_arg(&self, model: &str) -> String {
@@ -157,14 +164,14 @@ impl Delegate for OpenCode {
     }
 
     fn spawn_command(&self, task: Option<&str>, model: Option<&str>, resume: Option<&str>, effort: Option<&str>) -> String {
-        pty_command(task, model, resume, effort, installed_v2())
+        pty_command(task, model, resume, effort)
     }
 
     fn spawn_env(&self, model: Option<&str>, effort: Option<&str>) -> Result<Vec<(String, String)>, String> {
         let Some(model) = model.map(str::trim).filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case(super::CLI_DEFAULT_MODEL)) else { return Ok(vec![]); };
         // Routed sources supply this configuration at the process host, where
         // their provider endpoint and credentials are resolved.
-        if !installed_v2() || crate::harness_source::selection(model)?.is_some() { return Ok(vec![]); }
+        if crate::harness_source::selection(model)?.is_some() { return Ok(vec![]); }
         crate::model_source_bridge::opencode_model_env(&model_variant(model, effort))
     }
 
@@ -173,7 +180,7 @@ impl Delegate for OpenCode {
     /// per-session file and the env var, not in `~/.config/opencode`.
     fn mcp_wiring(&self, spec: &McpServerSpec) -> Option<McpWiring> {
         let path = format!("{}/{}.opencode.json", spec.config_dir, spec.file_stem);
-        let content = mcp_config(spec, installed_v2());
+        let content = mcp_config(spec);
         Some(McpWiring {
             args: vec![],
             env: vec![("OPENCODE_CONFIG".to_string(), path.clone())],
@@ -189,8 +196,7 @@ impl Delegate for OpenCode {
         if let Some(model) = model { crate::harness_source::cli_model(self.id(), model)?; }
         let task = self.mission_task(task)?;
         let model_arg = self.mission_model_arg(model);
-        let private = if installed_v2() { " --standalone" } else { "" };
-        Ok(format!("opencode run{private}{model_arg} {}", shell_quote(task)))
+        Ok(format!("opencode run --standalone{model_arg} {}", shell_quote(task)))
     }
 
     /// `opencode run` with no message argument reads the prompt from stdin and
@@ -234,7 +240,7 @@ impl Delegate for OpenCode {
     }
 
     fn chat_source_env(&self, cwd: &str, model: &str) -> Result<Vec<(String, String)>, String> {
-        crate::model_source_bridge::runtime_env(self.id(), model, cwd, installed_v2())
+        crate::model_source_bridge::runtime_env(self.id(), model, cwd)
     }
 
     /// `opencode run -s <id>` continues the named session.
@@ -251,7 +257,7 @@ impl Delegate for OpenCode {
 
     /// OpenCode lists its commands — built-ins (`init`, `review`), the user's
     /// and the project's, and skills — only over its local server
-    /// (`GET /command`). The probe starts `opencode serve` in the workspace
+    /// (`GET /api/command`). The probe starts `opencode serve` in the workspace
     /// long enough to ask, behind a password minted for this probe alone (its
     /// API can run the agent), then it is killed. No session is created.
     fn slash_command_probe(&self, cwd: &str) -> Option<Result<SlashProbe, String>> {
@@ -273,9 +279,7 @@ impl Delegate for OpenCode {
 
     fn probe_fetch_url(&self, line: &str) -> Option<String> {
         let url = line.split_once("listening on ")?.1.split_whitespace().next()?;
-        let origin = loopback_server_origin(url)?;
-        let path = if line.starts_with("server listening on ") { "/api/command" } else { "/command" };
-        Some(format!("{origin}{path}"))
+        Some(format!("{}{}", loopback_server_origin(url)?, "/api/command"))
     }
 
     fn parse_probe_body(&self, body: &str) -> Option<CliCommands> {
@@ -421,16 +425,13 @@ impl Delegate for OpenCode {
         vec!["opencode auth login".to_string()]
     }
 
-    /// OpenCode has no status command, so this reads the same `auth.json`
-    /// the account switcher snapshots: a saved credential means logged in.
-    /// Keys from the shell environment still work without one — the detail
-    /// says so rather than calling that state broken.
+    /// OpenCode has no status command, so login is read from its own
+    /// database: a saved credential means logged in. Keys from the shell
+    /// environment still work without one — the detail says so rather than
+    /// calling that state broken.
     fn check_auth(&self, _command_path: &str) -> Result<(bool, String), String> {
-        if installed_v2() {
-            let count = self.connect(&super::ProcessEnv).and_then(|conn| conn.query_row("SELECT COUNT(*) FROM credential", [], |row| row.get::<_, i64>(0)).ok()).unwrap_or(0);
-            return Ok((count > 0, if count > 0 { format!("Logged in — {count} provider credentials saved by OpenCode 2.") } else { "No saved login yet; keys from your shell environment still work.".into() }));
-        }
-        Ok(auth_state(&self.auth_files(&super::ProcessEnv)))
+        let count = self.connect(&super::ProcessEnv).and_then(|conn| conn.query_row("SELECT COUNT(*) FROM credential", [], |row| row.get::<_, i64>(0)).ok()).unwrap_or(0);
+        Ok((count > 0, if count > 0 { format!("Logged in — {count} provider credentials saved by OpenCode.") } else { "No saved login yet; keys from your shell environment still work.".into() }))
     }
 
     fn install_paths(&self, home: &str) -> Vec<String> {
@@ -439,7 +440,7 @@ impl Delegate for OpenCode {
             format!("{home}/.local/bin/opencode"),
         ]
     }
-    /// OpenCode's installer — the v2 one opencode.ai offers today (the bare
+    /// OpenCode's installer — the one opencode.ai offers today (the bare
     /// `/install` refuses 2.x) — which puts `opencode` in `~/.opencode/bin`,
     /// then `opencode` by that path, since a fresh install is not on the login
     /// shell's PATH yet. `pipefail`: a failed download must not reach bash as
@@ -461,7 +462,7 @@ impl Delegate for OpenCode {
     }
 
     fn release_package(&self) -> Option<&'static str> {
-        Some(if installed_v2() { "@opencode/cli" } else { "opencode-ai" })
+        Some("@opencode/cli")
     }
 
     /// One candidate per session row. The mtime is the session's own
@@ -469,51 +470,19 @@ impl Delegate for OpenCode {
     /// is being flushed). The key holds the session id, not a file path; the
     /// parser reads it back as an id and looks the row up in the DB.
     fn discover_runs(&self, env: &dyn Env) -> Vec<RunCandidate> {
-        let mut out = Vec::new();
-        if let Some(conn) = self.connect(env) {
-            out.extend(v2::discover(&conn, None));
-            if let Ok(mut stmt) = conn.prepare("SELECT id, time_updated FROM session") {
-                if let Ok(rows) = stmt.query_map([], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-                }) {
-                    for (id, time_updated) in rows.flatten() {
-                        out.push(RunCandidate {
-                            key: id,
-                            mtime_ms: time_updated,
-                        });
-                    }
-                }
-            }
-        }
-        out
+        self.connect(env)
+            .map(|conn| native::discover(&conn, None))
+            .unwrap_or_default()
     }
 
     /// OpenCode stores the workspace as a column, so narrowing is a `WHERE`
     /// clause rather than a per-candidate probe. The trailing-slash tolerance
-    /// matches `normalize_path`; sessions with a NULL directory are kept, since
-    /// the contract says an unknown workspace must not exclude a candidate.
+    /// matches `normalize_path`.
     fn discover_runs_for_workspace(&self, env: &dyn Env, workspace_root: &str) -> Vec<RunCandidate> {
         let want = crate::delegate::normalize_path(workspace_root);
-        let mut out = Vec::new();
-        if let Some(conn) = self.connect(env) {
-            out.extend(v2::discover(&conn, Some(&want)));
-            if let Ok(mut stmt) = conn.prepare(
-                "SELECT id, time_updated FROM session \
-                 WHERE directory IS NULL OR rtrim(directory, '/') = ?1",
-            ) {
-                if let Ok(rows) = stmt.query_map([&want], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-                }) {
-                    for (id, time_updated) in rows.flatten() {
-                        out.push(RunCandidate {
-                            key: id,
-                            mtime_ms: time_updated,
-                        });
-                    }
-                }
-            }
-        }
-        out
+        self.connect(env)
+            .map(|conn| native::discover(&conn, Some(&want)))
+            .unwrap_or_default()
     }
 
     /// The connection is opened once per page — opening the SQLite file for
@@ -528,69 +497,7 @@ impl Delegate for OpenCode {
         let conn = self
             .connect(env)
             .ok_or_else(|| "OpenCode session database is unavailable".to_string())?;
-        if v2::has_session(&conn, key) { return v2::read_run(&conn, key); }
-
-        let mut msg_stmt = conn
-            .prepare(
-                "SELECT id, data FROM message WHERE session_id = ?1 \
-                 ORDER BY time_created ASC, id ASC",
-            )
-            .map_err(|e| format!("Unable to query opencode messages: {e}"))?;
-        let messages: Vec<(String, serde_json::Value)> = msg_stmt
-            .query_map([key], |row| {
-                let id: String = row.get(0)?;
-                let raw: String = row.get(1)?;
-                let data: serde_json::Value =
-                    serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
-                Ok((id, data))
-            })
-            .map_err(|e| format!("Unable to read opencode messages: {e}"))?
-            .filter_map(|r| r.ok())
-            .collect();
-
-        let mut part_stmt = conn
-            .prepare(
-                "SELECT message_id, data FROM part WHERE session_id = ?1 \
-                 ORDER BY time_created ASC, id ASC",
-            )
-            .map_err(|e| format!("Unable to query opencode parts: {e}"))?;
-        let part_iter = part_stmt
-            .query_map([key], |row| {
-                let msg_id: String = row.get(0)?;
-                let raw: String = row.get(1)?;
-                let data: serde_json::Value =
-                    serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
-                Ok((msg_id, data))
-            })
-            .map_err(|e| format!("Unable to read opencode parts: {e}"))?
-            .filter_map(|r| r.ok());
-        let mut parts_by_message: std::collections::HashMap<String, Vec<serde_json::Value>> =
-            std::collections::HashMap::new();
-        for (msg_id, data) in part_iter {
-            parts_by_message.entry(msg_id).or_default().push(data);
-        }
-
-        let mut msgs: Vec<RunMessage> = Vec::new();
-        for (msg_id, data) in messages {
-            let role = data.get("role").and_then(|r| r.as_str()).unwrap_or("");
-            if role != "user" && role != "assistant" {
-                continue;
-            }
-            let parts = parts_by_message.get(&msg_id);
-            if let Some((text, tools)) = message_text(parts.map(|v| v.as_slice()).unwrap_or(&[])) {
-                if role == "user" && text.starts_with('<') {
-                    continue;
-                }
-                msgs.push(RunMessage {
-                    role: role.to_string(),
-                    text,
-                    tools,
-                    images: vec![],
-                });
-            }
-        }
-        cap_messages(&mut msgs);
-        Ok(msgs)
+        native::read_run(&conn, key)
     }
 }
 
@@ -608,34 +515,6 @@ impl OpenCode {
     }
 }
 
-/// Logged in when `auth.json` (the first auth file) names at least one
-/// provider credential. Pure over the paths so a fixture can stand in for
-/// a real login.
-fn auth_state(auth_files: &[std::path::PathBuf]) -> (bool, String) {
-    let Some(auth) = auth_files.first() else {
-        return (false, "Could not resolve OpenCode's data directory.".to_string());
-    };
-    let providers = std::fs::read(auth)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .and_then(|v| v.as_object().map(|o| o.len()))
-        .unwrap_or(0);
-    if providers > 0 {
-        (
-            true,
-            format!(
-                "Logged in — {providers} provider credential{} saved by OpenCode.",
-                if providers == 1 { "" } else { "s" }
-            ),
-        )
-    } else {
-        (
-            false,
-            "No saved login yet; keys from your shell environment still work.".to_string(),
-        )
-    }
-}
-
 // The `model` column on `session` is JSON: {"id":"minimax-m3","providerID":"opencode-go"}.
 // Flatten to "opencode-go/minimax-m3" so the user can tell the paid `opencode-go/*`
 // models apart from the free `opencode/*` ones on the board.
@@ -650,79 +529,64 @@ fn model_label(raw: &str) -> Option<String> {
 }
 
 /// OpenCode's server, as one turn uses it: `opencode serve` on a free port,
-/// `run --attach` against it, and its `/event` stream read into the same
+/// `run --server` against it, and its `/api/event` stream read into the same
 /// [`StreamItem`]s its stdout would have produced — only sooner.
 ///
 /// The stream carries everything the server does, so it is narrowed to this
-/// turn: one root session (the resumed one, or the first created without a
-/// parent — a subagent's child session has one), assistant messages only (the
-/// prompt comes back as a text part too), and text parts only (reasoning
-/// streams through the same delta event).
+/// turn by [`native::Turn`]: one root session (the resumed one, or the first
+/// created without a parent — a subagent's child session has one), assistant
+/// messages only (the prompt comes back as a text part too), and text parts
+/// only (reasoning streams through the same delta event).
 struct OpenCodeServer {
-    v2: Option<v2::Turn>,
-    session: Option<String>,
-    assistant_messages: HashSet<String>,
-    part_types: HashMap<String, String>,
-    /// Each text part as written so far. Reported whole, as
-    /// [`StreamItem::TextPart`], so the runner's per-part bookkeeping streams
-    /// only what is new — and the finished part, which arrives again whole,
-    /// adds nothing.
-    text: HashMap<String, String>,
-    settled: bool,
+    turn: native::Turn,
 }
 
 impl OpenCodeServer {
     fn new(resume: Option<&str>) -> Self {
         Self {
-            v2: None,
-            session: resume.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
-            assistant_messages: Default::default(),
-            part_types: HashMap::new(),
-            text: HashMap::new(),
-            settled: false,
+            turn: native::Turn::new(
+                resume
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string),
+            ),
         }
     }
 }
 
 impl super::chat_server::ChatServer for OpenCodeServer {
-    fn configure_version(&mut self, version: &str) {
-        if super::first_version_token(version).is_some_and(|v| v.starts_with("2.")) {
-            self.v2 = Some(v2::Turn::new(self.session.clone()));
-        }
-    }
-
     fn standalone_args(&self) -> Vec<String> {
-        if self.v2.is_some() { vec!["--standalone".into()] } else { Vec::new() }
+        vec!["--standalone".into()]
     }
 
-    fn native_commands(&self) -> bool { self.v2.is_some() }
+    fn native_commands(&self) -> bool { true }
 
     fn run_command<'a>(&'a mut self, turn: super::chat_server::CommandTurn<'a>) -> super::chat_server::CommandFuture<'a> {
-        Box::pin(v2::run_command(self, turn))
+        Box::pin(native::run_command(self, turn))
     }
 
     fn feed_stdout(&mut self, line: &str) -> Option<Vec<StreamItem>> {
-        self.v2.as_mut().map(|turn| turn.feed_stdout(line))
+        Some(self.turn.feed_stdout(line))
     }
 
     fn history_path(&self) -> Option<String> {
-        self.v2.as_ref()?.history_path()
+        self.turn.history_path()
     }
 
     fn session_path(&self) -> Option<String> {
-        self.v2.as_ref()?.session_path()
+        self.turn.session_path()
     }
 
     fn set_history_boundary(&mut self, id: Option<String>) {
-        if let Some(turn) = &mut self.v2 { turn.boundary = id; }
+        self.turn.boundary = id;
     }
 
     fn history_boundary(&self) -> Option<&str> {
-        self.v2.as_ref()?.boundary.as_deref()
+        self.turn.boundary.as_deref()
     }
 
     fn recover_history(&mut self, messages: &[serde_json::Value]) -> Vec<StreamItem> {
-        self.v2.as_mut().map(|turn| turn.recover(messages)).unwrap_or_default()
+        self.turn.recover(messages)
     }
     fn serve_args(&self) -> Vec<String> {
         ["serve", "--port", "0", "--hostname", "127.0.0.1"].map(String::from).to_vec()
@@ -733,14 +597,14 @@ impl super::chat_server::ChatServer for OpenCodeServer {
         loopback_server_origin(url)
     }
 
-    /// `run --attach` reads the password from the same env var the server
+    /// `run --server` reads the password from the same env var the server
     /// does, so it never appears in an argument list.
     fn attach_args(&self, url: &str) -> Vec<String> {
-        vec![if self.v2.is_some() { "--server" } else { "--attach" }.to_string(), url.to_string()]
+        vec!["--server".to_string(), url.to_string()]
     }
 
     fn events_url(&self, url: &str) -> String {
-        format!("{url}{}", if self.v2.is_some() { "/api/event" } else { "/event" })
+        format!("{url}/api/event")
     }
 
     fn username(&self) -> &'static str {
@@ -755,119 +619,11 @@ impl super::chat_server::ChatServer for OpenCodeServer {
     }
 
     fn feed(&mut self, data: &str) -> Vec<StreamItem> {
-        if let Some(turn) = &mut self.v2 { return turn.feed(data); }
-        let Ok(event) = serde_json::from_str::<serde_json::Value>(data) else {
-            return Vec::new();
-        };
-        let kind = event.get("type").and_then(|v| v.as_str()).unwrap_or_default();
-        let props = event.get("properties").cloned().unwrap_or_default();
-        let str_at = |v: &serde_json::Value, key: &str| v.get(key).and_then(|x| x.as_str()).map(str::to_string);
-
-        if kind == "session.created" && self.session.is_none() {
-            let info = props.get("info").cloned().unwrap_or_default();
-            if info.get("parentID").is_none() {
-                if let Some(id) = str_at(&info, "id") {
-                    self.session = Some(id.clone());
-                    return vec![StreamItem::Session(id)];
-                }
-            }
-            return Vec::new();
-        }
-        // Everything else must belong to this turn's session.
-        let event_session = str_at(&props, "sessionID")
-            .or_else(|| props.get("info").and_then(|info| str_at(info, "sessionID")))
-            .or_else(|| props.get("part").and_then(|part| str_at(part, "sessionID")));
-        if self.session.is_none() || event_session != self.session {
-            return Vec::new();
-        }
-        match kind {
-            "session.error" => {
-                self.settled = true;
-                vec![StreamItem::Error(opencode_error(props.get("error")))]
-            }
-            // v1 names its sessions too; the name rides the session record.
-            "session.updated" => props
-                .get("info")
-                .and_then(|info| info.get("title"))
-                .and_then(serde_json::Value::as_str)
-                .and_then(super::chat_server::named_title)
-                .map(StreamItem::Title)
-                .into_iter()
-                .collect(),
-            "message.updated" => {
-                let info = props.get("info").cloned().unwrap_or_default();
-                if str_at(&info, "role").as_deref() == Some("assistant") {
-                    if let Some(error) = info.get("error").filter(|e| !e.is_null()) {
-                        return vec![StreamItem::Error(opencode_error(Some(error)))];
-                    }
-                    if let Some(id) = str_at(&info, "id") {
-                        self.assistant_messages.insert(id);
-                    }
-                }
-                Vec::new()
-            }
-            "message.part.updated" => {
-                let Some(part) = props.get("part") else { return Vec::new() };
-                let Some(message) = str_at(part, "messageID") else { return Vec::new() };
-                if !self.assistant_messages.contains(&message) {
-                    return Vec::new();
-                }
-                let (Some(id), Some(part_type)) = (str_at(part, "id"), str_at(part, "type")) else {
-                    return Vec::new();
-                };
-                self.part_types.insert(id.clone(), part_type.clone());
-                match part_type.as_str() {
-                    "text" => {
-                        let text = part.get("text").and_then(|v| v.as_str()).unwrap_or_default();
-                        // An update never takes back what the deltas wrote.
-                        let known = self.text.entry(id.clone()).or_default();
-                        if text.len() >= known.len() {
-                            *known = text.to_string();
-                        }
-                        if known.is_empty() {
-                            return Vec::new();
-                        }
-                        vec![StreamItem::TextPart { id, text: known.clone() }]
-                    }
-                    // The same object stdout prints as `tool_use`; one reader.
-                    "tool" => OpenCode.parse_stream_line(
-                        &serde_json::json!({ "type": "tool_use", "part": part }).to_string(),
-                    ),
-                    _ => Vec::new(),
-                }
-            }
-            "message.part.delta" => {
-                if str_at(&props, "field").as_deref() != Some("text") {
-                    return Vec::new();
-                }
-                let (Some(id), Some(delta)) = (str_at(&props, "partID"), str_at(&props, "delta")) else {
-                    return Vec::new();
-                };
-                let is_answer = self.part_types.get(&id).map(String::as_str) == Some("text")
-                    && str_at(&props, "messageID").is_some_and(|m| self.assistant_messages.contains(&m));
-                if !is_answer || delta.is_empty() {
-                    return Vec::new();
-                }
-                let known = self.text.entry(id.clone()).or_default();
-                known.push_str(&delta);
-                vec![StreamItem::TextPart { id, text: known.clone() }]
-            }
-            "session.status" => {
-                if props.get("status").and_then(|s| s.get("type")).and_then(|v| v.as_str()) == Some("idle") {
-                    self.settled = true;
-                }
-                Vec::new()
-            }
-            "session.idle" => {
-                self.settled = true;
-                Vec::new()
-            }
-            _ => Vec::new(),
-        }
+        self.turn.feed(data)
     }
 
     fn settled(&self) -> bool {
-        self.v2.as_ref().map(|turn| turn.settled).unwrap_or(self.settled)
+        self.turn.settled
     }
 }
 
@@ -886,234 +642,7 @@ struct OpenCodeRunParser {
 impl RunParser for OpenCodeRunParser {
     fn parse(&self, key: &str) -> Option<AgentRun> {
         let conn = self.conn.as_ref()?;
-        v2::parse_run(conn, key).or_else(|| parse_run(conn, key))
-    }
-}
-
-// One round-trip per row: pull everything the board needs, including the
-// message count via subquery so we don't fan out one extra query per session.
-fn parse_run(conn: &rusqlite::Connection, session_id: &str) -> Option<AgentRun> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT s.id, s.title, s.directory, s.model, s.time_updated, \
-                    (SELECT COUNT(*) FROM message WHERE session_id = s.id) AS message_count, \
-                    s.parent_id, s.time_created, \
-                    (SELECT COALESCE(SUM(json_extract(data, '$.tokens.input')), 0) \
-                       FROM message WHERE session_id = s.id) AS input_tokens, \
-                    (SELECT COALESCE(SUM(json_extract(data, '$.tokens.output')), 0) \
-                       FROM message WHERE session_id = s.id) AS output_tokens \
-             FROM session s WHERE s.id = ?1",
-        )
-        .ok()?;
-    let mut rows = stmt.query([session_id]).ok()?;
-    let row = match rows.next() {
-        Ok(Some(r)) => r,
-        _ => return None,
-    };
-    let id: String = row.get(0).ok()?;
-    let title: String = row.get(1).ok()?;
-    let cwd: Option<String> = row.get(2).ok()?;
-    let model_raw: Option<String> = row.get(3).ok()?;
-    let time_updated: i64 = row.get(4).ok()?;
-    let message_count: i64 = row.get(5).ok()?;
-    // Sub-agent sessions ("(@explore subagent)" etc.) carry the spawning
-    // session's id in parent_id — the board nests them under that run.
-    let parent_id: Option<String> = row.get(6).ok().flatten();
-    let time_created: i64 = row.get(7).unwrap_or(time_updated);
-    let input_tokens: i64 = row.get(8).unwrap_or(0);
-    let output_tokens: i64 = row.get(9).unwrap_or(0);
-
-    // The latest message is OpenCode's provider-specific turn marker. A user
-    // message starts work; an assistant message settles the turn. Recency only
-    // bounds the active case so an abandoned/crashed external process cannot
-    // leave a historical row "running" forever. A fresh session with no
-    // messages has no work and is already done.
-    let status = {
-        let latest_role: Option<String> = (|| -> Option<String> {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT data FROM message WHERE session_id = ?1 \
-                     ORDER BY time_created DESC LIMIT 1",
-                )
-                .ok()?;
-            let mut rows = stmt
-                .query_map([session_id], |row| {
-                    let raw: String = row.get(0)?;
-                    let value: serde_json::Value =
-                        serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
-                    Ok(value
-                        .get("role")
-                        .and_then(|r| r.as_str())
-                        .unwrap_or("")
-                        .to_string())
-                })
-                .ok()?;
-            rows.next().and_then(|r| r.ok())
-        })();
-        match latest_role.as_deref() {
-            Some("user") => transcript_status(time_updated, TranscriptState::Working),
-            _ => "done".to_string(),
-        }
-    };
-
-    let branch: Option<String> = cwd
-        .as_deref()
-        .and_then(|cwd| {
-            crate::git::cmd::git_in(cwd)
-                .ok()?
-                .args(["branch", "--show-current"])
-                .output()
-                .ok()
-        })
-        .and_then(|out| {
-            if !out.status.success() {
-                return None;
-            }
-            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if s.is_empty() {
-                None
-            } else {
-                Some(s)
-            }
-        });
-    let project = cwd.as_deref().and_then(project_name);
-
-    // Walk every tool part in the session and accumulate the unique file
-    // paths the agent touched. We do this in Rust rather than a single
-    // SELECT DISTINCT json_extract(...) so the same `tool_file_path`
-    // heuristic the JSONL adapters use applies — keeping the three
-    // adapters in lockstep on what counts as "touched".
-    let files_touched: u32 = (|| -> Option<u32> {
-        let mut stmt = conn
-            .prepare(
-                "SELECT data FROM part WHERE session_id = ?1 \
-                 AND json_extract(data, '$.type') = 'tool'",
-            )
-            .ok()?;
-        let mut rows = stmt.query([session_id]).ok()?;
-        let mut files: HashSet<String> = HashSet::new();
-        while let Some(row) = rows.next().ok()? {
-            let raw: String = row.get(0).ok()?;
-            let value: serde_json::Value =
-                serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
-            let name = value.get("tool").and_then(|n| n.as_str()).unwrap_or("");
-            let args = value.get("args").unwrap_or(&serde_json::Value::Null);
-            if let Some(path) = tool_file_path(name, args) {
-                files.insert(path);
-            }
-        }
-        Some(files.len() as u32)
-    })()
-    .unwrap_or(0);
-
-    let cost_usd = crate::pricing::list_price_cost(
-        model_raw.as_deref().unwrap_or(""),
-        input_tokens,
-        output_tokens,
-    );
-
-    // "What the run last did": the newest assistant message's text parts,
-    // assembled the same way read_run does. Same schema (part.message_id +
-    // time_created) the detail reader uses.
-    let last_event: Option<String> = (|| -> Option<String> {
-        let msg_id: String = conn
-            .query_row(
-                "SELECT id FROM message WHERE session_id = ?1 \
-                 AND json_extract(data, '$.role') = 'assistant' \
-                 ORDER BY time_created DESC, id DESC LIMIT 1",
-                [session_id],
-                |row| row.get(0),
-            )
-            .ok()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT data FROM part WHERE message_id = ?1 \
-                 ORDER BY time_created ASC, id ASC",
-            )
-            .ok()?;
-        let parts: Vec<serde_json::Value> = stmt
-            .query_map([&msg_id], |row| {
-                let raw: String = row.get(0)?;
-                Ok(serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null))
-            })
-            .ok()?
-            .filter_map(|r| r.ok())
-            .collect();
-        message_text(&parts).map(|(t, _)| clean_title(&t))
-    })();
-
-    Some(AgentRun {
-        status,
-        project,
-        id,
-        // The session id is the only "path" an opencode run has — it's what
-        // the user types after `opencode export` to read the full transcript.
-        path: session_id.to_string(),
-        source: "opencode".to_string(),
-        title: {
-            let trimmed = title.trim();
-            if trimmed.is_empty() {
-                "Untitled session".to_string()
-            } else {
-                clean_title(trimmed)
-            }
-        },
-        model: model_raw.as_deref().and_then(model_label),
-        cwd,
-        git_branch: branch,
-        worktree: None, // filled centrally in list_agent_runs from cwd
-        created_ms: time_created,
-        updated_ms: time_updated,
-        message_count: message_count as u32,
-        input_tokens,
-        output_tokens,
-        files_touched,
-        cost_usd,
-        // OpenCode nests sub-agents as their own sessions (linked via
-        // `parent_id`), so they show as rows rather than an inline count.
-        subagent_count: 0,
-        last_event,
-        parent_id,
-        klide_hosted: false,
-    })
-}
-
-// Walk a message's parts into readable text plus structured tool calls: text
-// parts concatenate; tool parts become structured RunToolCall entries (no
-// longer folded into text as "[tool: <name>]"). Step/reasoning/control parts
-// are dropped — they're noise in a résumé view. Returns None only when there is
-// neither text nor a tool call to show.
-fn message_text(parts: &[serde_json::Value]) -> Option<(String, Vec<RunToolCall>)> {
-    let mut buf = String::new();
-    let mut tools: Vec<RunToolCall> = Vec::new();
-    for part in parts {
-        match part.get("type").and_then(|t| t.as_str()) {
-            Some("text") => {
-                if let Some(t) = part.get("text").and_then(|x| x.as_str()) {
-                    let t = t.trim();
-                    if !t.is_empty() {
-                        if !buf.is_empty() {
-                            buf.push('\n');
-                        }
-                        buf.push_str(t);
-                    }
-                }
-            }
-            Some("tool") => {
-                let name = part.get("tool").and_then(|n| n.as_str()).unwrap_or("tool");
-                tools.push(RunToolCall {
-                    name: name.to_string(),
-                    ..Default::default()
-                });
-            }
-            _ => {}
-        }
-    }
-    let t = buf.trim().to_string();
-    if t.is_empty() && tools.is_empty() {
-        None
-    } else {
-        Some((t, tools))
+        native::parse_run(conn, key)
     }
 }
 
@@ -1123,7 +652,7 @@ fn probe_password() -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// `GET /command`: every command with its description. Each runs headless
+/// `GET /api/command`: every command with its description. Each runs headless
 /// through `--command`, so none is terminal-only.
 fn parse_command_list(body: &str) -> Option<CliCommands> {
     let value: serde_json::Value = serde_json::from_str(body).ok()?;
@@ -1139,65 +668,53 @@ fn parse_command_list(body: &str) -> Option<CliCommands> {
     Some(out)
 }
 
-/// PTY/mission launches also need a private V2 service: their MCP bridge and
+/// PTY/mission launches also need a private service: their MCP bridge and
 /// status callback belong to this launch's environment, never a shared host.
-/// The per-session config file that names Klide's MCP server. v2 still reads
-/// the v1 `mcp.<name>` + `enabled` shape (it migrates it on load), but its own
-/// shape is `mcp.servers.<name>` + `disabled`, so a v2 install gets that one
-/// rather than leaning on the migration. Both were seen to connect on 2.0.27.
-fn mcp_config(spec: &McpServerSpec, v2: bool) -> serde_json::Value {
+/// The per-session config file that names Klide's MCP server, in the CLI's
+/// own `mcp.servers.<name>` + `disabled` shape.
+fn mcp_config(spec: &McpServerSpec) -> serde_json::Value {
     let mut servers = vec![("klide", spec.args.clone())];
     if let Some(args) = spec.connectors_args() {
         servers.push((crate::connector_relay::SERVER_NAME, args));
     }
-    let entry = |args: &[String]| {
-        let mut command = vec![spec.command.clone()];
-        command.extend(args.iter().cloned());
-        let mut server = serde_json::json!({
-            "type": "local",
-            "command": command,
-            "environment": spec.env_json(),
-        });
-        // V2 says `disabled: false`, V1 `enabled: true`.
-        if v2 { server["disabled"] = false.into() } else { server["enabled"] = true.into() }
-        server
-    };
-    let map: serde_json::Map<String, serde_json::Value> =
-        servers.iter().map(|(name, args)| (name.to_string(), entry(args))).collect();
-    if v2 {
-        return serde_json::json!({ "mcp": { "servers": map } });
-    }
-    serde_json::json!({
-        "$schema": "https://opencode.ai/config.json",
-        "mcp": map
-    })
+    let map: serde_json::Map<String, serde_json::Value> = servers
+        .iter()
+        .map(|(name, args)| {
+            let mut command = vec![spec.command.clone()];
+            command.extend(args.iter().cloned());
+            (
+                name.to_string(),
+                serde_json::json!({
+                    "type": "local",
+                    "command": command,
+                    "environment": spec.env_json(),
+                    "disabled": false,
+                }),
+            )
+        })
+        .collect();
+    serde_json::json!({ "mcp": { "servers": map } })
 }
 
-fn installed_v2() -> bool {
-    crate::cli_update::version_of(&OpenCode).version
-        .is_some_and(|version| version.starts_with("2."))
+fn launch_prefix(has_task: bool, resuming: bool) -> String {
+    format!("opencode{} --standalone", if has_task && !resuming { " run" } else { "" })
 }
 
-fn launch_prefix(has_task: bool, resuming: bool, v2: bool) -> String {
-    let private = if v2 { " --standalone" } else { "" };
-    format!("opencode{}{private}", if has_task && !resuming { " run" } else { "" })
-}
-
-fn pty_command(task: Option<&str>, model: Option<&str>, resume: Option<&str>, effort: Option<&str>, v2: bool) -> String {
+fn pty_command(task: Option<&str>, model: Option<&str>, resume: Option<&str>, effort: Option<&str>) -> String {
     let task = task.map(str::trim).filter(|v| !v.is_empty());
     let model = model.map(str::trim).filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case(super::CLI_DEFAULT_MODEL));
     let resume = resume.map(str::trim).filter(|v| !v.is_empty());
     let interactive = task.is_none() || resume.is_some();
-    // V2's classic TUI has no --model flag. spawn_env carries the selection
+    // The classic TUI has no --model flag. spawn_env carries the selection
     // in per-process config, preserving the interface and persistent settings.
-    let prefix = launch_prefix(task.is_some(), resume.is_some(), v2);
+    let prefix = launch_prefix(task.is_some(), resume.is_some());
     let resume_arg = resume.map(|v| OpenCode.resume_arg(v)).unwrap_or_default();
-    let model_arg = if v2 && interactive { String::new() } else {
+    let model_arg = if interactive { String::new() } else {
         model.map(|v| OpenCode.model_arg(&model_variant(v, effort))).unwrap_or_default()
     };
     match task {
-        // In V2 a resumed interactive prompt is a flag, not a directory.
-        Some(task) if v2 && interactive => format!("{prefix}{resume_arg}{model_arg} --prompt {}", shell_quote(task)),
+        // A resumed interactive prompt is a flag, not a directory.
+        Some(task) if interactive => format!("{prefix}{resume_arg}{model_arg} --prompt {}", shell_quote(task)),
         Some(task) => format!("{prefix}{resume_arg}{model_arg} {}", shell_quote(task)),
         None => format!("{prefix}{resume_arg}{model_arg}"),
     }
@@ -1218,7 +735,7 @@ mod tests {
     /// isolated model. Focus's streaming path is exercised by chat_server.rs.
     #[test]
     #[ignore = "requires scripts/opencode-smoke.py and its local mock model"]
-    fn v2_mock_interactive_terminal_starts_and_resumes() {
+    fn mock_interactive_terminal_starts_and_resumes() {
         use portable_pty::{native_pty_system, CommandBuilder, PtySize};
         use std::io::{Read, Write};
         use std::time::{Duration, Instant};
@@ -1227,7 +744,7 @@ mod tests {
         let mut resume = None;
         for turn in 0..2 {
             let pair = native_pty_system().openpty(PtySize { rows: 30, cols: 100, pixel_width: 0, pixel_height: 0 }).unwrap();
-            let launch = pty_command(if turn == 0 { None } else { Some("hello again") }, Some("mock/mock"), resume.as_deref(), Some("high"), true);
+            let launch = pty_command(if turn == 0 { None } else { Some("hello again") }, Some("mock/mock"), resume.as_deref(), Some("high"));
             let mut command = CommandBuilder::new("/bin/sh");
             command.args(["-c", &format!("{}{}", shell_quote(&binary), launch.strip_prefix("opencode").unwrap())]);
             command.cwd(&root);
@@ -1253,7 +770,7 @@ mod tests {
                 if let Ok(chunk) = receive.recv_timeout(Duration::from_millis(100)) { output.push_str(&chunk); }
                 if !sent && output.contains("Ask anything") && output.contains("Build") && output.contains("Mock") {
                     // Wait for the agent and catalog, not just the early
-                    // placeholder: V2 rejects Enter until its input queue is
+                    // placeholder: OpenCode rejects Enter until its input queue is
                     // ready. Input goes through the same PTY
                     // writer the Free layout's xterm forwards keystrokes to.
                     writer.write_all(b"hello\r").unwrap();
@@ -1278,23 +795,16 @@ mod tests {
     }
 
     #[test]
-    fn v2_interactive_launch_keeps_the_classic_interface() {
-        assert_eq!(pty_command(None, Some("opencode-go/minimax-m3"), None, Some("thinking"), true),
+    fn interactive_launch_keeps_the_classic_interface() {
+        assert_eq!(pty_command(None, Some("opencode-go/minimax-m3"), None, Some("thinking")),
             "opencode --standalone");
-        assert_eq!(pty_command(Some("continue working"), Some("mock/mock"), Some("ses_1"), None, true),
+        assert_eq!(pty_command(Some("continue working"), Some("mock/mock"), Some("ses_1"), None),
             "opencode --standalone -s 'ses_1' --prompt 'continue working'");
-        assert_eq!(pty_command(Some("continue working"), None, Some("ses_1"), None, true),
+        assert_eq!(pty_command(Some("continue working"), None, Some("ses_1"), None),
             "opencode --standalone -s 'ses_1' --prompt 'continue working'");
-        assert_eq!(pty_command(None, Some("default"), None, None, true), "opencode --standalone");
-        assert_eq!(pty_command(Some("do work"), Some("mock/mock"), None, None, true),
+        assert_eq!(pty_command(None, Some("default"), None, None), "opencode --standalone");
+        assert_eq!(pty_command(Some("do work"), Some("mock/mock"), None, None),
             "opencode run --standalone -m 'mock/mock' 'do work'");
-    }
-
-    #[test]
-    fn v1_interactive_launch_retains_its_model_and_resume_arguments() {
-        assert_eq!(pty_command(None, Some("mock/mock"), None, None, false), "opencode -m 'mock/mock'");
-        assert_eq!(pty_command(Some("continue"), Some("mock/mock"), Some("ses_1"), None, false),
-            "opencode -s 'ses_1' -m 'mock/mock' 'continue'");
     }
 
     #[test]
@@ -1320,8 +830,8 @@ mod tests {
     #[test]
     fn probe_reads_the_server_url_and_its_command_list() {
         assert_eq!(
-            OpenCode.probe_fetch_url("opencode server listening on http://127.0.0.1:52011"),
-            Some("http://127.0.0.1:52011/command".to_string())
+            OpenCode.probe_fetch_url("server listening on http://127.0.0.1:52011"),
+            Some("http://127.0.0.1:52011/api/command".to_string())
         );
         // Only loopback is ever asked; warnings are not URLs.
         assert_eq!(OpenCode.probe_fetch_url("listening on http://0.0.0.0:4096"), None);
@@ -1345,11 +855,11 @@ mod tests {
         assert_eq!(OpenCode.probe_fetch_url("listening on http://127.0.0.1.evil.com:1234"), None);
         assert_eq!(OpenCode.probe_fetch_url("listening on https://127.0.0.1:1234"), None);
         assert_eq!(OpenCode.probe_fetch_url("listening on http://127.0.0.1"), None);
-        assert_eq!(OpenCode.probe_fetch_url("listening on http://127.0.0.1:1234/steal"), Some("http://127.0.0.1:1234/command".into()));
+        assert_eq!(OpenCode.probe_fetch_url("listening on http://127.0.0.1:1234/steal"), Some("http://127.0.0.1:1234/api/command".into()));
         // A sane line still parses, path rebuilt from the origin only.
         assert_eq!(
             OpenCode.probe_fetch_url("listening on http://127.0.0.1:52011/"),
-            Some("http://127.0.0.1:52011/command".to_string())
+            Some("http://127.0.0.1:52011/api/command".to_string())
         );
         let server = OpenCodeServer::new(None);
         assert_eq!(server.listening_url("listening on http://127.0.0.1:@evil.com:4096"), None);
@@ -1359,10 +869,9 @@ mod tests {
     }
 
     #[test]
-    fn v2_selects_its_private_server_and_native_command_contract() {
+    fn the_server_speaks_the_native_command_contract() {
         use super::super::chat_server::ChatServer;
-        let mut server = OpenCodeServer::new(Some("ses_resume"));
-        server.configure_version("opencode v2.0.27");
+        let server = OpenCodeServer::new(Some("ses_resume"));
         assert_eq!(server.standalone_args(),["--standalone"]);
         assert_eq!(server.attach_args("http://127.0.0.1:1234"),["--server","http://127.0.0.1:1234"]);
         assert_eq!(server.events_url("http://127.0.0.1:1234"),"http://127.0.0.1:1234/api/event");
@@ -1374,19 +883,7 @@ mod tests {
     }
 
     #[test]
-    fn v1_keeps_its_original_server_contract() {
-        use super::super::chat_server::ChatServer;
-        let mut server = OpenCodeServer::new(None);
-        server.configure_version("1.19.0");
-        assert!(server.standalone_args().is_empty());
-        assert_eq!(server.attach_args("http://127.0.0.1:1234"),["--attach","http://127.0.0.1:1234"]);
-        assert_eq!(server.events_url("http://127.0.0.1:1234"),"http://127.0.0.1:1234/event");
-        assert!(!server.native_commands());
-        assert!(server.history_path().is_none());
-    }
-
-    #[test]
-    fn the_mcp_config_file_speaks_the_installed_versions_shape() {
+    fn the_mcp_config_file_names_its_servers_under_mcp_servers() {
         let spec = McpServerSpec {
             command: "/k/klide".into(),
             args: vec!["mcp".into(), "coordination".into()],
@@ -1397,28 +894,21 @@ mod tests {
             file_stem: "c".into(),
             connectors: false,
         };
-        let v1 = mcp_config(&spec, false);
-        assert_eq!(v1["mcp"]["klide"]["command"], serde_json::json!(["/k/klide", "mcp", "coordination"]));
-        assert!(v1["mcp"].get("connectors").is_none());
+        let config = mcp_config(&spec);
+        assert!(config["mcp"].get("klide").is_none(), "server names live under mcp.servers");
+        assert_eq!(config["mcp"]["servers"]["klide"]["command"], serde_json::json!(["/k/klide", "mcp", "coordination"]));
+        assert_eq!(config["mcp"]["servers"]["klide"]["disabled"], false);
+        assert!(config["mcp"].get("connectors").is_none());
         let with = McpServerSpec { connectors: true, ..spec.clone() };
-        assert_eq!(mcp_config(&with, false)["mcp"]["connectors"]["command"], serde_json::json!(["/k/klide", "mcp", "connectors"]));
-        assert_eq!(mcp_config(&with, false)["mcp"]["connectors"]["enabled"], true);
-        assert_eq!(mcp_config(&with, true)["mcp"]["servers"]["connectors"]["disabled"], false);
-        assert_eq!(v1["mcp"]["klide"]["enabled"], true);
-        let v2 = mcp_config(&spec, true);
-        assert!(v2["mcp"].get("klide").is_none(), "v2 has no top-level server names");
-        assert_eq!(v2["mcp"]["servers"]["klide"]["command"], v1["mcp"]["klide"]["command"]);
-        assert_eq!(v2["mcp"]["servers"]["klide"]["disabled"], false);
-        assert_eq!(v2["mcp"]["servers"]["klide"]["environment"], v1["mcp"]["klide"]["environment"]);
+        assert_eq!(mcp_config(&with)["mcp"]["servers"]["connectors"]["command"], serde_json::json!(["/k/klide", "mcp", "connectors"]));
+        assert_eq!(mcp_config(&with)["mcp"]["servers"]["connectors"]["disabled"], false);
     }
 
     #[test]
-    fn v2_pty_launches_keep_their_environment_on_a_private_host() {
-        assert_eq!(launch_prefix(true,false,true),"opencode run --standalone");
-        assert_eq!(launch_prefix(true,true,true),"opencode --standalone");
-        assert_eq!(launch_prefix(false,false,true),"opencode --standalone");
-        assert_eq!(launch_prefix(true,false,false),"opencode run");
-        assert_eq!(launch_prefix(true,true,false),"opencode");
+    fn pty_launches_keep_their_environment_on_a_private_host() {
+        assert_eq!(launch_prefix(true,false),"opencode run --standalone");
+        assert_eq!(launch_prefix(true,true),"opencode --standalone");
+        assert_eq!(launch_prefix(false,false),"opencode --standalone");
     }
 
     #[test]
@@ -1535,183 +1025,6 @@ mod tests {
         dir
     }
 
-    /// Build a fixture DB at the XDG path with one session, one user turn
-    /// and one assistant turn.
-    fn seed_db(home: &std::path::Path) {
-        let dir = home.join(".local/share/opencode");
-        std::fs::create_dir_all(&dir).unwrap();
-        let conn = rusqlite::Connection::open(dir.join("opencode.db")).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE session (id TEXT, title TEXT, directory TEXT, model TEXT, \
-                 time_updated INTEGER, time_created INTEGER, parent_id TEXT);
-             CREATE TABLE message (id TEXT, session_id TEXT, data TEXT, time_created INTEGER);
-             CREATE TABLE part (id TEXT, session_id TEXT, message_id TEXT, data TEXT, time_created INTEGER);",
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO session VALUES ('oss-1', 'Fix the bug', '/tmp/proj', \
-                 '{\"id\":\"minimax-m3\",\"providerID\":\"opencode-go\"}', 2000, 1000, NULL)",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO message VALUES \
-                 ('m1', 'oss-1', '{\"role\":\"user\",\"tokens\":{\"input\":10,\"output\":0}}', 1),
-                 ('m2', 'oss-1', '{\"role\":\"assistant\",\"tokens\":{\"input\":0,\"output\":25}}', 2)",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO part VALUES \
-                 ('p1', 'oss-1', 'm1', '{\"type\":\"text\",\"text\":\"please fix\"}', 1),
-                 ('p2', 'oss-1', 'm2', '{\"type\":\"tool\",\"tool\":\"grep\"}', 2),
-                 ('p3', 'oss-1', 'm2', '{\"type\":\"text\",\"text\":\"done\"}', 3)",
-            [],
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn chat_runs_headless_with_the_prompt_on_stdin() {
-        // `opencode run` with no message argument reads stdin, so OpenCode can
-        // hold a Focus conversation. This used to assert the opposite.
-        let args = OpenCode.chat_args("/tmp/ws", "minimax/minimax-m3").unwrap();
-        assert_eq!(args.join(" "), "run --model minimax/minimax-m3 --auto");
-        // `-p` is `--password` for this CLI — passing it as "print" would ask
-        // for a prompt on the wrong flag entirely.
-        assert!(!args.contains(&"-p".to_string()));
-    }
-
-    #[test]
-    fn chat_without_model_leaves_the_cli_default() {
-        assert_eq!(OpenCode.chat_args("/tmp/ws", "").unwrap().join(" "), "run --auto");
-    }
-
-    #[test]
-    fn discovers_sessions_with_their_own_timestamps() {
-        let home = temp_home("discover");
-        seed_db(&home);
-        let found = OpenCode.discover_runs(&crate::delegate::home::test_env(&home));
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].key, "oss-1");
-        assert_eq!(found[0].mtime_ms, 2000);
-    }
-
-    #[test]
-    fn parses_a_session_row() {
-        let home = temp_home("parse");
-        seed_db(&home);
-        let parser = OpenCode.run_parser(&crate::delegate::home::test_env(&home));
-        let run = parser.parse("oss-1").unwrap();
-        assert_eq!(run.source, "opencode");
-        assert_eq!(run.title, "Fix the bug");
-        assert_eq!(run.model.as_deref(), Some("opencode-go/minimax-m3"));
-        assert_eq!(run.message_count, 2);
-        assert_eq!(run.input_tokens, 10);
-        assert_eq!(run.output_tokens, 25);
-        // The seed DB has no file-touching tool parts; the file-touched
-        // test below covers the extraction path.
-        assert_eq!(run.files_touched, 0);
-        // opencode-go is passthrough — no known per-model price.
-        assert_eq!(run.cost_usd, None);
-        // Latest message is the assistant's → the agent finished its turn.
-        assert_eq!(run.status, "done");
-    }
-
-    #[test]
-    fn status_is_running_while_user_waits_on_the_agent() {
-        let home = temp_home("status");
-        seed_db(&home);
-        let conn =
-            rusqlite::Connection::open(home.join(".local/share/opencode/opencode.db")).unwrap();
-        conn.execute(
-            "INSERT INTO message VALUES ('m3', 'oss-1', '{\"role\":\"user\"}', 3)",
-            [],
-        )
-        .unwrap();
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as i64;
-        conn.execute("UPDATE session SET time_updated = ?1 WHERE id = 'oss-1'", [now])
-            .unwrap();
-        let parser = OpenCode.run_parser(&crate::delegate::home::test_env(&home));
-        assert_eq!(parser.parse("oss-1").unwrap().status, "running");
-    }
-
-    #[test]
-    fn stale_user_message_does_not_stay_running_forever() {
-        let home = temp_home("stale-status");
-        seed_db(&home);
-        let conn =
-            rusqlite::Connection::open(home.join(".local/share/opencode/opencode.db")).unwrap();
-        conn.execute(
-            "INSERT INTO message VALUES ('m3', 'oss-1', '{\"role\":\"user\"}', 3)",
-            [],
-        )
-        .unwrap();
-
-        let parser = OpenCode.run_parser(&crate::delegate::home::test_env(&home));
-        assert_eq!(
-            parser.parse("oss-1").unwrap().status,
-            "done",
-            "the fixture's ancient time_updated bounds an interrupted turn"
-        );
-    }
-
-    #[test]
-    fn read_run_assembles_parts_per_message() {
-        let home = temp_home("read");
-        seed_db(&home);
-        let msgs = OpenCode.read_run(&crate::delegate::home::test_env(&home), "oss-1").unwrap();
-        assert_eq!(msgs.len(), 2);
-        assert_eq!(msgs[0].text, "please fix");
-        assert_eq!(msgs[1].text, "done");
-        assert_eq!(msgs[1].tools.len(), 1);
-        assert_eq!(msgs[1].tools[0].name, "grep");
-    }
-
-    #[test]
-    fn parses_files_touched_from_tool_parts() {
-        // Three file-touching tool parts across two messages, plus one
-        // re-touch of an already-counted path and one grep tool (not a
-        // file tool). Should resolve to 2 unique paths.
-        let home = temp_home("files");
-        let dir = home.join(".local/share/opencode");
-        std::fs::create_dir_all(&dir).unwrap();
-        let conn = rusqlite::Connection::open(dir.join("opencode.db")).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE session (id TEXT, title TEXT, directory TEXT, model TEXT, \
-                 time_updated INTEGER, time_created INTEGER, parent_id TEXT);
-             CREATE TABLE message (id TEXT, session_id TEXT, data TEXT, time_created INTEGER);
-             CREATE TABLE part (id TEXT, session_id TEXT, message_id TEXT, data TEXT, time_created INTEGER);",
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO session VALUES ('oss-1', 't', '/proj', \
-                 '{\"id\":\"minimax-m3\",\"providerID\":\"opencode-go\"}', 2000, 1000, NULL)",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO message VALUES ('m1', 'oss-1', '{\"role\":\"assistant\"}', 1)",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO part VALUES \
-                 ('p1', 'oss-1', 'm1', '{\"type\":\"tool\",\"tool\":\"read\",\"args\":{\"filePath\":\"/proj/src/main.rs\"}}', 1), \
-                 ('p2', 'oss-1', 'm1', '{\"type\":\"tool\",\"tool\":\"read\",\"args\":{\"filePath\":\"/proj/src/main.rs\"}}', 2), \
-                 ('p3', 'oss-1', 'm1', '{\"type\":\"tool\",\"tool\":\"edit\",\"args\":{\"filePath\":\"/proj/Cargo.toml\"}}', 3), \
-                 ('p4', 'oss-1', 'm1', '{\"type\":\"tool\",\"tool\":\"grep\",\"args\":{\"pattern\":\"foo\"}}', 4)",
-            [],
-        )
-        .unwrap();
-        let parser = OpenCode.run_parser(&crate::delegate::home::test_env(&home));
-        let run = parser.parse("oss-1").unwrap();
-        assert_eq!(run.files_touched, 2, "dedupe + skip grep");
-    }
-
     #[test]
     fn missing_db_yields_no_candidates_and_no_parse() {
         let home = temp_home("missing");
@@ -1721,82 +1034,12 @@ mod tests {
         assert!(OpenCode.read_run(&crate::delegate::home::test_env(&home), "oss-1").is_err());
     }
 
-    // The shapes below are trimmed from a real `opencode serve` /event stream
-    // (1.18.33): a turn that reasons, calls bash, then answers — plus the
-    // prompt echoed back as a text part and a subagent's child session.
     #[test]
-    fn the_server_stream_types_out_the_answer_and_nothing_else() {
-        use super::super::chat_server::ChatServer;
-        let events = [
-            r#"{"type":"server.connected","properties":{}}"#,
-            r#"{"type":"session.created","properties":{"sessionID":"ses_A","info":{"id":"ses_A"}}}"#,
-            r#"{"type":"message.updated","properties":{"sessionID":"ses_A","info":{"id":"msg_U","role":"user"}}}"#,
-            r#"{"type":"message.part.updated","properties":{"sessionID":"ses_A","part":{"type":"text","text":"the prompt","messageID":"msg_U","id":"prt_P"}}}"#,
-            r#"{"type":"message.updated","properties":{"sessionID":"ses_A","info":{"id":"msg_A","role":"assistant"}}}"#,
-            r#"{"type":"message.part.updated","properties":{"sessionID":"ses_A","part":{"id":"prt_R","messageID":"msg_A","type":"reasoning","text":""}}}"#,
-            r#"{"type":"message.part.delta","properties":{"sessionID":"ses_A","messageID":"msg_A","partID":"prt_R","field":"text","delta":"thinking…"}}"#,
-            r#"{"type":"message.part.updated","properties":{"sessionID":"ses_A","part":{"type":"tool","tool":"bash","callID":"c1","state":{"status":"completed","input":{"command":"echo hi"},"output":"hi\n"},"id":"prt_T","messageID":"msg_A"}}}"#,
-            r#"{"type":"session.created","properties":{"sessionID":"ses_C","info":{"id":"ses_C","parentID":"ses_A"}}}"#,
-            r#"{"type":"message.part.delta","properties":{"sessionID":"ses_C","messageID":"msg_C","partID":"prt_C","field":"text","delta":"child"}}"#,
-            r#"{"type":"message.part.updated","properties":{"sessionID":"ses_A","part":{"id":"prt_X","messageID":"msg_A","type":"text","text":""}}}"#,
-            r#"{"type":"message.part.delta","properties":{"sessionID":"ses_A","messageID":"msg_A","partID":"prt_X","field":"text","delta":"Hel"}}"#,
-            r#"{"type":"message.part.delta","properties":{"sessionID":"ses_A","messageID":"msg_A","partID":"prt_X","field":"text","delta":"lo!"}}"#,
-            r#"{"type":"message.part.updated","properties":{"sessionID":"ses_A","part":{"id":"prt_X","messageID":"msg_A","type":"text","text":"Hello!"}}}"#,
-            r#"{"type":"session.status","properties":{"sessionID":"ses_A","status":{"type":"idle"}}}"#,
-        ];
-        let mut server = OpenCodeServer::new(None);
-        let items: Vec<StreamItem> = events.iter().flat_map(|e| server.feed(e)).collect();
-
-        assert_eq!(items.first(), Some(&StreamItem::Session("ses_A".into())));
-        let texts: Vec<&str> = items
-            .iter()
-            .filter_map(|i| match i {
-                StreamItem::TextPart { id, text } => Some((id.as_str(), text.as_str())),
-                _ => None,
-            })
-            .inspect(|(id, _)| assert_eq!(*id, "prt_X", "only the answer part streams"))
-            .map(|(_, text)| text)
-            .collect();
-        // Fragment by fragment, then the finished part repeating what is known.
-        assert_eq!(texts, ["Hel", "Hello!", "Hello!"]);
-        assert!(items.iter().any(|i| matches!(i, StreamItem::ToolResult { id, ok: true, .. } if id == "c1")));
-        assert!(server.settled());
-    }
-
-    #[test]
-    fn a_resumed_turn_listens_to_the_session_it_continues() {
-        use super::super::chat_server::ChatServer;
-        let mut server = OpenCodeServer::new(Some("ses_OLD"));
-        for e in [
-            r#"{"type":"message.updated","properties":{"sessionID":"ses_OLD","info":{"id":"m","role":"assistant"}}}"#,
-            r#"{"type":"message.part.updated","properties":{"sessionID":"ses_OLD","part":{"id":"p","messageID":"m","type":"text","text":""}}}"#,
-        ] {
-            server.feed(e);
-        }
-        let got = server.feed(r#"{"type":"message.part.delta","properties":{"sessionID":"ses_OLD","messageID":"m","partID":"p","field":"text","delta":"again"}}"#);
-        assert_eq!(got, vec![StreamItem::TextPart { id: "p".into(), text: "again".into() }]);
-        assert_eq!(server.listening_url("opencode server listening on http://127.0.0.1:4096"), Some("http://127.0.0.1:4096".into()));
-        assert_eq!(server.listening_url("listening on http://0.0.0.0:4096"), None);
-    }
-
-    #[test]
-    fn a_v1_session_name_arrives_on_its_feed() {
-        use super::super::chat_server::ChatServer;
-        let mut server = OpenCodeServer::new(Some("ses_A"));
-        assert!(server.feed(r#"{"type":"session.updated","properties":{"info":{"sessionID":"ses_A","id":"ses_A","title":"New session - 2026-10-15T14:05:23.616Z"}}}"#).is_empty());
-        assert_eq!(server.feed(r#"{"type":"session.updated","properties":{"info":{"sessionID":"ses_A","id":"ses_A","title":"Picker row order"}}}"#), vec![StreamItem::Title("Picker row order".into())]);
-        assert!(server.feed(r#"{"type":"session.updated","properties":{"info":{"sessionID":"ses_B","id":"ses_B","title":"Theirs"}}}"#).is_empty());
-    }
-
-    #[test]
-    fn provider_errors_survive_stdout_and_server_streams() {
-        use super::super::chat_server::ChatServer;
+    fn provider_errors_survive_the_stdout_stream() {
         let error = serde_json::json!({"name":"APIError","data":{"message":"This Go model requires Global regions.","isRetryable":false}});
-        let expected = vec![StreamItem::Error("This Go model requires Global regions.".into())];
-        assert_eq!(OpenCode.parse_stream_line(&serde_json::json!({"type":"error","error":error}).to_string()), expected);
-        let mut server = OpenCodeServer::new(Some("ses_A"));
-        assert!(server.feed(&serde_json::json!({"type":"session.error","properties":{"sessionID":"ses_other","error":error}}).to_string()).is_empty());
-        assert_eq!(server.feed(&serde_json::json!({"type":"session.error","properties":{"sessionID":"ses_A","error":error}}).to_string()), expected);
-        assert_eq!(server.feed(&serde_json::json!({"type":"message.updated","properties":{"info":{"sessionID":"ses_A","id":"m","role":"assistant","error":error}}}).to_string()), expected);
+        assert_eq!(
+            OpenCode.parse_stream_line(&serde_json::json!({"type":"error","error":error}).to_string()),
+            vec![StreamItem::Error("This Go model requires Global regions.".into())]
+        );
     }
 }

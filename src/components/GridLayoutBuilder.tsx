@@ -349,7 +349,7 @@ export function GridLayoutBuilder() {
                   color: "var(--fg-subtle)",
                   fontSize: 12,
                   lineHeight: "14px",
-                  cursor: "pointer",
+                  cursor: "default",
                 }}
               >
                 ×
@@ -458,7 +458,7 @@ export function GridLayoutBuilder() {
             background: areas.length ? "var(--accent)" : "var(--bg-hover)",
             color: areas.length ? "var(--control-primary-fg)" : "var(--fg-subtle)",
             fontSize: 13,
-            cursor: areas.length ? "pointer" : "not-allowed",
+            cursor: areas.length ? "default" : "not-allowed",
           }}
         >
           {editingId ? "Save changes" : "Save grid"}

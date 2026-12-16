@@ -69,11 +69,20 @@ export type MachineStatus = {
     apiKeys?: string[];
     keySync?: "off" | "inSync" | "pending" | "unavailable" | "unknown";
     /** Each of `REMOTE_AGENTS` as the probe found it. */
-    agents?: { id: string; version: string | null; signedIn: boolean; state?: "ready" | "needsLogin" | "missing" | "unknown" }[];
+    agents?: {
+      id: string;
+      version: string | null;
+      signedIn: boolean;
+      state?: "ready" | "needsLogin" | "missing" | "unknown";
+      /** Host-local Codex identity fingerprint and cached catalog, absent on older helpers. */
+      accountHint?: string;
+      models?: string[];
+    }[];
     /** Whether commands there can't read the keys (Rust `secret_wall`). */
     wall?: "ready" | "needsSetup" | "unsupported" | "unknown";
     /** The machine's clock for scheduled Runs (Rust `machine_clock`). */
     clock?: "running" | "needsLinger" | "stopped" | "unsupported" | "unknown";
+    scheduleReports?: boolean;
     credentials?: "ready" | "needsLogin" | "unknown";
     github?: "ready" | "needsLogin" | "missing" | "unknown";
     githubScope?: "repository" | "account";

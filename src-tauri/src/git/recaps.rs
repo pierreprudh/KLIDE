@@ -48,11 +48,18 @@ pub(crate) struct LivePr {
     /// The `review` status on the head commit: "pass" | "fail" | "pending" |
     /// "error" (no verdict) | "none" (not reviewed yet).
     review: String,
-    /// The status description ("Blocking findings (model)").
-    review_description: String,
-    head_oid: String,
-    is_draft: bool,
-    author: String,
+    /// Present only for an open, reviewed, non-draft klide-bot change.
+    merge_head: Option<String>,
+}
+
+impl LivePr {
+    fn check_head(&self, expected: &str) -> Result<(), String> {
+        match self.merge_head.as_deref() {
+            Some(head) if head == expected => Ok(()),
+            Some(_) => Err("The pull request changed. Refresh and review the new commit.".into()),
+            None => Err("This pull request is no longer eligible to merge. Refresh the recap.".into()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -79,14 +86,6 @@ pub(crate) struct RecapList {
     recaps: Vec<Recap>,
     /// The live PR read failed; rows fall back to what the recap says.
     live_error: Option<String>,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RecapMergeOutcome {
-    /// Your approval landed (false when GitHub refused it — e.g. your own PR).
-    approved: bool,
-    message: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -217,7 +216,7 @@ pub(crate) fn live_query(numbers: &[u32]) -> String {
         .map(|n| {
             format!(
                 "p{n}: pullRequest(number: {n}) {{ number state isDraft headRefOid author {{ login }} \
-commits(last: 1) {{ nodes {{ commit {{ status {{ contexts {{ context state description }} }} }} }} }} }}"
+commits(last: 1) {{ nodes {{ commit {{ oid status {{ contexts {{ context state }} }} }} }} }} }}"
             )
         })
         .collect::<Vec<_>>()
@@ -238,69 +237,37 @@ pub(crate) fn parse_live(json: &str) -> Result<std::collections::HashMap<u32, Li
     for pr in repo.values() {
         let Some(number) = pr.get("number").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok()) else { continue };
         let field = |key: &str| pr.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let state = match field("state").as_str() {
+        let raw_state = field("state");
+        let state = match raw_state.as_str() {
             "MERGED" => "merged",
             "CLOSED" => "closed",
             _ => "open",
         }
         .to_string();
-        let review = pr
-            .pointer("/commits/nodes/0/commit/status/contexts")
+        let head = field("headRefOid");
+        let commit = pr.pointer("/commits/nodes/0/commit")
+            .filter(|c| !head.is_empty() && c["oid"].as_str() == Some(head.as_str()));
+        let review = commit
+            .and_then(|c| c.pointer("/status/contexts"))
             .and_then(|v| v.as_array())
             .and_then(|contexts| {
                 contexts.iter().find(|c| c.get("context").and_then(|v| v.as_str()) == Some("review"))
             });
-        let (review_state, review_description) = match review {
-            None => ("none".to_string(), String::new()),
-            Some(c) => (
-                match c.get("state").and_then(|v| v.as_str()).unwrap_or("") {
-                    "SUCCESS" => "pass",
-                    "FAILURE" => "fail",
-                    "PENDING" | "EXPECTED" => "pending",
-                    _ => "error",
-                }
-                .to_string(),
-                c.get("description").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-            ),
+        let review = match review.and_then(|c| c.get("state")).and_then(|v| v.as_str()) {
+            Some("SUCCESS") => "pass",
+            Some("FAILURE") => "fail",
+            Some("PENDING" | "EXPECTED") => "pending",
+            None => "none",
+            _ => "error",
         };
-        out.insert(
-            number,
-            LivePr {
-                state,
-                review: review_state,
-                review_description,
-                head_oid: field("headRefOid"),
-                is_draft: pr.get("isDraft").and_then(|v| v.as_bool()).unwrap_or(false),
-                author: pr.pointer("/author/login").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-            },
-        );
+        let author = pr.pointer("/author/login").and_then(|v| v.as_str()).unwrap_or("");
+        let merge_head = (raw_state == "OPEN"
+            && review == "pass"
+            && pr.get("isDraft").and_then(|v| v.as_bool()) == Some(false)
+            && (author == BOT_LOGIN || author == BOT_LOGIN.trim_end_matches("[bot]"))).then_some(head);
+        out.insert(number, LivePr { state, review: review.into(), merge_head });
     }
     Ok(out)
-}
-
-fn is_bot_author(login: &str) -> bool {
-    login == BOT_LOGIN || login == BOT_LOGIN.trim_end_matches("[bot]")
-}
-
-/// May the panel merge this PR? Only klide-bot's own, open, not a draft, and
-/// passed on the commit GitHub has now — never on what the recap remembered.
-pub(crate) fn merge_refusal(live: &LivePr) -> Option<String> {
-    if live.state != "open" {
-        return Some(format!("This pull request is already {}.", live.state));
-    }
-    if !is_bot_author(&live.author) {
-        return Some("Only klide-bot's pull requests merge from here.".to_string());
-    }
-    if live.is_draft {
-        return Some("This pull request is still a draft.".to_string());
-    }
-    if live.review != "pass" {
-        return Some("The latest commit has not passed review.".to_string());
-    }
-    if live.head_oid.is_empty() {
-        return Some("GitHub did not say which commit is the head.".to_string());
-    }
-    None
 }
 
 /// The comment that asks klide-bot to fix one PR (its workflow answers it).
@@ -315,6 +282,14 @@ pub(crate) fn fix_request_body(pr: u32) -> String {
 fn repo_slug(workspace_root: &str) -> Result<String, String> {
     let raw = gh_output(workspace_root, &["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"])?;
     parse_repo_slug(&raw)
+}
+
+fn checked_repo(root: &str, expected: &str) -> Result<String, String> {
+    let repo = repo_slug(root)?;
+    if !repo.eq_ignore_ascii_case(expected) {
+        return Err("The project repository changed. Refresh the recap.".into());
+    }
+    Ok(repo)
 }
 
 fn read_live(workspace_root: &str, repo: &str, numbers: &[u32]) -> Result<std::collections::HashMap<u32, LivePr>, String> {
@@ -367,34 +342,31 @@ pub(crate) async fn github_recaps(workspace_root: String) -> Result<RecapList, S
 /// Approve a passed klide-bot PR as you (the pinned account), then
 /// squash-merge exactly the commit that passed.
 #[tauri::command]
-pub(crate) async fn github_recap_merge(workspace_root: String, number: u32) -> Result<RecapMergeOutcome, String> {
+pub(crate) async fn github_recap_merge(
+    workspace_root: String, repo: String, number: u32, head: String,
+) -> Result<(), String> {
     blocking(move || {
-        let repo = repo_slug(&workspace_root)?;
+        let repo = checked_repo(&workspace_root, &repo)?;
         let live = read_live(&workspace_root, &repo, &[number])?
             .remove(&number)
             .ok_or_else(|| format!("GitHub has no pull request #{number}."))?;
-        if let Some(reason) = merge_refusal(&live) {
-            return Err(reason);
-        }
+        live.check_head(&head)?;
         let n = number.to_string();
         // A refused approval (your own PR, already approved by you) is not
         // fatal: the merge's own answer says whether the ruleset was met.
-        let approved = gh_output(
+        let _ = gh_output(
             &workspace_root,
-            &["pr", "review", &n, "--approve", "--body", "Passed klide-bot's review; merged from Klide."],
-        )
-        .is_ok();
-        let out = gh_output(
+            &["api", &format!("repos/{repo}/pulls/{n}/reviews"), "-f", "event=APPROVE",
+              "-f", &format!("commit_id={head}"), "-f", "body=Passed klide-bot's review."],
+        );
+        gh_output(
             &workspace_root,
-            &["pr", "merge", &n, "--squash", "--delete-branch", "--match-head-commit", &live.head_oid],
+            &["pr", "merge", &n, "--repo", &repo, "--squash", "--delete-branch", "--match-head-commit", &head],
         )?;
-        // The merge happened on GitHub; let this checkout hear of it.
+        // A queue can accept the request before the change lands. The next
+        // live read decides whether to show it as merged.
         let _ = super::run_git(&workspace_root, &["fetch", "--prune"]);
-        let message = out.trim();
-        Ok(RecapMergeOutcome {
-            approved,
-            message: if message.is_empty() { format!("Merged #{number}") } else { message.to_string() },
-        })
+        Ok(())
     })
     .await
 }
@@ -402,9 +374,9 @@ pub(crate) async fn github_recap_merge(workspace_root: String, number: u32) -> R
 /// Ask klide-bot to fix a failed PR: one comment on the recap issue, as you.
 /// Returns the comment's URL.
 #[tauri::command]
-pub(crate) async fn github_recap_request_fix(workspace_root: String, issue: u32, pr: u32) -> Result<String, String> {
+pub(crate) async fn github_recap_request_fix(workspace_root: String, repo: String, issue: u32, pr: u32) -> Result<String, String> {
     blocking(move || {
-        let repo = repo_slug(&workspace_root)?;
+        let repo = checked_repo(&workspace_root, &repo)?;
         let out = gh_output(
             &workspace_root,
             &["issue", "comment", &issue.to_string(), "--repo", &repo, "--body", &fix_request_body(pr)],
@@ -514,11 +486,11 @@ mod tests {
     fn live_json() -> &'static str {
         r#"{"data":{"repository":{
           "p711":{"number":711,"state":"OPEN","isDraft":false,"headRefOid":"abc","author":{"login":"klide-bot"},
-            "commits":{"nodes":[{"commit":{"status":{"contexts":[{"context":"ci","state":"SUCCESS","description":""},{"context":"review","state":"SUCCESS","description":"Passed (m)"}]}}}]}},
+            "commits":{"nodes":[{"commit":{"oid":"abc","status":{"contexts":[{"context":"ci","state":"SUCCESS","description":""},{"context":"review","state":"SUCCESS","description":"Passed (m)"}]}}}]}},
           "p712":{"number":712,"state":"OPEN","isDraft":false,"headRefOid":"def","author":{"login":"klide-bot"},
-            "commits":{"nodes":[{"commit":{"status":{"contexts":[{"context":"review","state":"FAILURE","description":"Blocking findings (m)"}]}}}]}},
+            "commits":{"nodes":[{"commit":{"oid":"def","status":{"contexts":[{"context":"review","state":"FAILURE","description":"Blocking findings (m)"}]}}}]}},
           "p713":{"number":713,"state":"MERGED","isDraft":false,"headRefOid":"ghi","author":{"login":"klide-bot"},
-            "commits":{"nodes":[{"commit":{"status":null}}]}},
+            "commits":{"nodes":[{"commit":{"oid":"ghi","status":null}}]}},
           "p714":null
         }}}"#
     }
@@ -528,7 +500,6 @@ mod tests {
         let live = parse_live(live_json()).unwrap();
         assert_eq!(live.len(), 3);
         assert_eq!(live[&711].review, "pass");
-        assert_eq!(live[&711].review_description, "Passed (m)");
         assert_eq!(live[&712].review, "fail");
         assert_eq!(live[&713].state, "merged");
         assert_eq!(live[&713].review, "none");
@@ -536,19 +507,23 @@ mod tests {
 
     #[test]
     fn only_a_passed_open_klide_bot_pr_may_merge() {
-        let live = parse_live(live_json()).unwrap();
-        assert_eq!(merge_refusal(&live[&711]), None);
-        assert!(merge_refusal(&live[&712]).unwrap().contains("not passed"));
-        assert!(merge_refusal(&live[&713]).unwrap().contains("already merged"));
-        let mut theirs = live[&711].clone();
-        theirs.author = "someone".into();
-        assert!(merge_refusal(&theirs).unwrap().contains("klide-bot"));
-        let mut draft = live[&711].clone();
-        draft.is_draft = true;
-        assert!(merge_refusal(&draft).unwrap().contains("draft"));
-        let mut rest = live[&711].clone();
-        rest.author = "klide-bot[bot]".into();
-        assert_eq!(merge_refusal(&rest), None);
+        let json = live_json();
+        let live = parse_live(json).unwrap();
+        assert_eq!(live[&711].merge_head.as_deref(), Some("abc"));
+        assert!(live[&712].merge_head.is_none());
+        assert!(live[&713].merge_head.is_none());
+        assert!(live[&711].check_head("abc").is_ok());
+        assert!(live[&711].check_head("old").is_err());
+        assert!(live[&712].check_head("def").is_err());
+        for (from, to) in [
+            ("klide-bot", "someone"), ("false", "true"), ("isDraft", "missing"),
+            (r#""oid":"abc""#, r#""oid":"old""#), ("oid", "missing"),
+            ("OPEN", "UNKNOWN"), ("abc", ""), ("SUCCESS", "PENDING"),
+        ] {
+            assert!(parse_live(&json.replace(from, to)).unwrap()[&711].merge_head.is_none(), "{from}");
+        }
+        let rest = parse_live(&json.replace("klide-bot", "klide-bot[bot]")).unwrap();
+        assert_eq!(rest[&711].merge_head.as_deref(), Some("abc"));
     }
 
     #[test]

@@ -2513,6 +2513,12 @@ pub(crate) struct AiUsage {
     /// not something a request can set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) context_window: Option<u64>,
+    /// What the window holds once the turn settles, when a provider can say
+    /// it exactly: the last call's prompt plus that call's output. A turn of
+    /// several calls sums their output in `completion_tokens`, which would
+    /// count every earlier step's output twice. The gauge prefers this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) context_tokens: Option<u64>,
     /// Prompt tokens served from the provider's prompt cache. A *part* of
     /// `prompt_tokens`, never added to it: every adapter reports
     /// `prompt_tokens` as the whole prompt, so the gauge reads the same number
@@ -2538,6 +2544,7 @@ impl AiUsage {
             && self.prompt_eval_duration_ms.is_none()
             && self.cost_usd.is_none()
             && self.context_window.is_none()
+            && self.context_tokens.is_none()
             && self.cache_read_tokens.is_none()
             && self.cache_write_tokens.is_none()
     }

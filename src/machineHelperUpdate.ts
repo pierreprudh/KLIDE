@@ -40,8 +40,12 @@ export function updateMachineHelper(
   const label = machineLabel(machine);
   const note = pushToast(`Updating Klide on ${label}…`, { tone: "info", duration: 0 });
   const job = machineInstallHost(machine.id)
-    .then(async () => {
+    .then(async (installed) => {
       dismissToast(note);
+      if (!installed) {
+        failed.add(machine.id);
+        return null;
+      }
       pushToast(`${label} is up to date`, { tone: "success" });
       return lastKnownStatus(await recheckMachineStatus(machine.id, workspaceRoot));
     })
