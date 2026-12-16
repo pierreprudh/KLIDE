@@ -9,6 +9,7 @@ import {
   parseHeadsUp,
   peerName,
   pendingInboxFor,
+  remoteQuestionBlock,
   shortRunId,
   workerChildrenOf,
 } from "./coordinationPeers";
@@ -153,5 +154,15 @@ describe("latestCoordinationPeer", () => {
     ];
     expect(latestCoordinationPeer(msgs)).toBe("run_b");
     expect(latestCoordinationPeer([])).toBeNull();
+  });
+});
+
+describe("remote question approval", () => {
+  it("only offers approval for questions to delegates with a reply tool", () => {
+    for (const provider of ["codex", "claude-code", "opencode"]) {
+      expect(remoteQuestionBlock(provider, "question")).toBeNull();
+      expect(remoteQuestionBlock(provider, "instruction")).toContain("Only questions");
+    }
+    expect(remoteQuestionBlock("vibe", "question")).toContain("Switch");
   });
 });

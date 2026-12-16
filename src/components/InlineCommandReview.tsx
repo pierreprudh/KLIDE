@@ -26,7 +26,7 @@ type Props = {
    *  the command gets (command_env.rs). Shown on a script's card. */
   interpreter?: CommandInterpreter;
   onReject: () => void;
-  onApproveOnce: () => void;
+  onApproveOnce?: () => void;
   /** Approve this exact command for the rest of the run (allowlist, session). */
   onApproveForRun?: () => void;
   /** Approve this exact command for future runs in this workspace (project
@@ -312,7 +312,7 @@ export function InlineCommandReview({
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || targetIsEditable(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "Enter") { e.preventDefault(); onApproveOnce(); }
+      if (e.key === "Enter" && onApproveOnce) { e.preventDefault(); onApproveOnce(); }
       else if (e.key === "Escape") { e.preventDefault(); onReject(); }
     };
     window.addEventListener("keydown", onKey);
@@ -471,7 +471,7 @@ export function InlineCommandReview({
           />
         )}
         <WordAction label={rejectLabel} tone="danger" keycap={hotkeys ? "Esc" : undefined} onClick={onReject} />
-        <WordAction label={approveOnceLabel} tone="accent" keycap={hotkeys ? "↵" : undefined} onClick={onApproveOnce} />
+        {onApproveOnce && <WordAction label={approveOnceLabel} tone="accent" keycap={hotkeys ? "↵" : undefined} onClick={onApproveOnce} />}
       </span>
       {script && <ScriptBody script={script} />}
     </div>

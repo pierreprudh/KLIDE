@@ -2,6 +2,7 @@
 //! stores placement, never an authoritative copy of the remote transcript.
 pub(crate) mod continuity;
 mod opencode;
+pub(crate) mod peer;
 use super::*;
 use crate::machine_connection::MachineConnection;
 use super::placement;
@@ -196,6 +197,7 @@ pub(super) async fn start(
         if cancel.is_cancelled() { return Err("Cancelled before the remote task started".into()); }
         let kit = !crate::machines::is_remote_agent(&request.provider);
         let vibe = request.provider == "vibe";
+        let peer = (request.workspace_root.clone(), request.provider.clone());
         let expected_seq = cache().lock().map_err(|_| "Remote replay cache unavailable")?
             .get(&id).map(|events| events.len() as u64);
         let from = match query(&binding, &Request::RemoteStart {
@@ -208,6 +210,9 @@ pub(super) async fn start(
             Err(error) if vibe && error.contains("Remote tasks support") => return Err("Update the Run host in Settings → Machines to run Vibe on this machine".into()),
             Err(error) => return Err(format!("Could not confirm remote task start: {error}. Reopen this conversation to check before retrying.")),
         };
+        if let (Some(root), provider) = peer {
+            peer::advertise(&app, &root, &id, &provider);
+        }
         ensure_watch(app, id.clone(), binding, Some(channel), Some(reader), from)?;
         Ok(StartRunResponse { run_id: id })
     }).await

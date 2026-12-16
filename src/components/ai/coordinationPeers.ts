@@ -250,3 +250,11 @@ export function useCoordinationInbox(workspaceRoot: string | null, selfId: strin
   }, [workspaceRoot, selfId]);
   return pending;
 }
+
+/** Match the remote delegates that expose a native reply tool. */
+export function remoteQuestionBlock(provider: string, kind: string): string | null {
+  if (kind !== "question") return "Only questions can be sent across machines";
+  return ["codex", "claude-code", "opencode"].includes(provider)
+    ? null
+    : "Switch to Codex, Claude Code or OpenCode to answer a remote question";
+}

@@ -2070,11 +2070,16 @@ pub async fn coordination_apply_command(
 
 #[tauri::command]
 pub async fn coordination_snapshot(
+    app: tauri::AppHandle,
     state: tauri::State<'_, CoordinationStoreState>,
     workspace_root: String,
 ) -> Result<CoordinationSnapshot, String> {
     let state = state.inner().clone();
-    blocking(move || read_snapshot(&state, &workspace_root)).await
+    blocking(move || {
+        let snapshot = read_snapshot(&state, &workspace_root)?;
+        crate::agent::remote_machine::peer::resume(&app, &workspace_root, &snapshot);
+        Ok(snapshot)
+    }).await
 }
 
 #[tauri::command]

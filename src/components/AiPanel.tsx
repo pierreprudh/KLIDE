@@ -173,9 +173,9 @@ import {
 } from "./ai/modelSelection";
 import { modificationAcceptanceMode } from "./ai/panelHost";
 import { ModelPicker } from "./ai/ModelPicker";
-import { inboxSenders, coordinationPeersOf, parseDeliveryReason, peerName, useCoordinationInbox, usePeerIndex } from "./ai/coordinationPeers";
+import { inboxSenders, remoteQuestionBlock, coordinationPeersOf, parseDeliveryReason, peerName, useCoordinationInbox, usePeerIndex } from "./ai/coordinationPeers";
 import { AgentActivity } from "./ai/AgentActivity";
-import { reviewEnvelope } from "../agent/coordination";
+import { approveMachineQuestion, reviewEnvelope } from "../agent/coordination";
 import { allFavModels, favModelsFor } from "../favModels";
 import { forgetModelForProvider, isForeignModelFor, rememberedModelForProvider, storedModelForProvider, switchModelForProvider } from "./ai/rememberedModel";
 import { agentPickForConversation, routedModelString } from "../agent/harnessSource";
@@ -5430,23 +5430,32 @@ This user request requires workspace inspection. Before answering, you MUST call
             Klide's MCP server (agent_wait), so approval needs no wake turn. */}
         {workspaceRoot && pendingInbox
           .filter((e) => e.deliveryState === "queued" && e.envelope.id !== pendingPermission?.envelopeId)
-          .map(({ envelope: e }) => (
-            <InlineCommandReview
-              key={e.id}
-              kind="message"
-              peer={peerName(e.from.type === "run" ? e.from.runId : "operator", peerIndex)}
-              command={e.body}
-              detail={delegateSession
-                ? `${e.kind} · read by this agent when it next calls agent_wait once approved`
-                : `${e.kind} · read by this conversation at its next turn once approved`}
-              onReject={() => { void reviewEnvelope(workspaceRoot, currentId, e.id, false).catch((err) => notify(`Couldn't decline the message: ${errMessage(err)}`, { tone: "error" })); }}
-              onApproveOnce={() => {
-                void reviewEnvelope(workspaceRoot, currentId, e.id, true)
-                  .then(() => { if (!delegateSession) return wakeForInbox(); })
-                  .catch((err) => notify(`Couldn't approve the message: ${errMessage(err)}`, { tone: "error" }));
-              }}
-            />
-          ))}
+          .map(({ envelope: e }) => {
+            const blocked = nativeRemoteMachine && remoteQuestionBlock(provider, e.kind);
+            return (
+              <InlineCommandReview
+                key={e.id}
+                kind="message"
+                peer={peerName(e.from.type === "run" ? e.from.runId : "operator", peerIndex)}
+                command={e.body}
+                detail={nativeRemoteMachine
+                  ? blocked ?? "Send this question to the remote conversation"
+                  : delegateSession
+                  ? `${e.kind} · read by this agent when it next calls agent_wait once approved`
+                  : `${e.kind} · read by this conversation at its next turn once approved`}
+                onReject={() => { void reviewEnvelope(workspaceRoot, currentId, e.id, false).catch((err) => notify(`Couldn't decline the message: ${errMessage(err)}`, { tone: "error" })); }}
+                onApproveOnce={blocked ? undefined : () => {
+                  if (e.toRunId !== currentId) return;
+                  const approved = nativeRemoteMachine
+                    ? approveMachineQuestion(workspaceRoot, nativeRemoteMachine, e)
+                    : reviewEnvelope(workspaceRoot, currentId, e.id, true);
+                  void approved
+                    .then(() => { if (!delegateSession) return wakeForInbox(); })
+                    .catch((err) => notify(`Couldn't approve the message: ${errMessage(err)}`, { tone: "error" }));
+                }}
+              />
+            );
+          })}
         {pendingPermission && (
           <InlineCommandReview
             command={pendingPermission.command}

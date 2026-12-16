@@ -655,7 +655,7 @@ fn respond(writer: &mut HostStream, response: &Response) -> std::io::Result<()> 
 }
 
 fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
-    let mut admission = if matches!(&request, Request::RemoteStart { .. } | Request::RemoteImport { .. } | Request::RemoteImportSession { .. } | Request::RemoteExportPrepare { .. } | Request::RemoteRelease { .. } | Request::ChatStart { .. } | Request::Spawn { .. } | Request::PrepareUpgrade) {
+    let mut admission = if matches!(&request, Request::RemotePeer { .. } | Request::RemoteStart { .. } | Request::RemoteImport { .. } | Request::RemoteImportSession { .. } | Request::RemoteExportPrepare { .. } | Request::RemoteRelease { .. } | Request::ChatStart { .. } | Request::Spawn { .. } | Request::PrepareUpgrade) {
         Some(state.upgrading.lock().unwrap())
     } else { None };
     if admission.as_deref().is_some_and(|upgrading| *upgrading) {
@@ -688,6 +688,12 @@ fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
         Request::RemoteStart { request, checkout, expected_seq } => {
             match crate::agent::remote_machine::start_on_host(&state.chats, &state.data_dir, *request, &checkout, expected_seq) {
                 Ok(from_seq) => Response::ChatStarted { from_seq },
+                Err(message) => Response::Err { message },
+            }
+        }
+        Request::RemotePeer { checkout, repo, run_id, key, action } => {
+            match crate::agent::remote_machine::peer::on_host(state.chats.as_ref(), &state.data_dir, &checkout, repo.as_deref(), &run_id, &key, action) {
+                Ok(answer) => Response::RemotePeer { answer },
                 Err(message) => Response::Err { message },
             }
         }
@@ -874,6 +880,22 @@ fn new_state(data_dir: PathBuf, token: String) -> Arc<DaemonState> {
             token,
         }
     })
+}
+
+/// Serve one authenticated request, then drop the socket and the in-memory
+/// state. The next request must recover from the host's on-disk journal.
+#[cfg(test)]
+pub(crate) fn test_round_trip(data: &Path, request: &Request) -> Result<Response, String> {
+    let listener = bind_socket(data)?;
+    let state = test_state(data.to_owned());
+    let server = std::thread::spawn(move || {
+        let stream = listener.incoming().next().unwrap().unwrap();
+        handle_client(stream, state);
+    });
+    let reply = crate::pty_client::request(data, request);
+    server.join().unwrap();
+    let _ = std::fs::remove_file(socket_path(data));
+    reply
 }
 
 /// Test-only constructor so integration tests can serve without the process
