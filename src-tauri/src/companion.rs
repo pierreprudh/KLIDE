@@ -1360,6 +1360,28 @@ async fn wait_for_serve(cli: &str, host: &str, target: &str) -> Result<(), Strin
     Err("Tailscale did not register the private companion route. Check the Tailscale CLI output above.".into())
 }
 
+/// The session ends cleanly on Ctrl-C (Klide's own Stop), and on SIGTERM or
+/// SIGHUP too (logout, a force quit, `kill`): returning drops the
+/// `tailscale serve` child (`kill_on_drop`). Dying on the signal instead left
+/// that child holding port 8443, so the next Show code found it taken.
+async fn shutdown_signal() -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut terminate = signal(SignalKind::terminate())?;
+        let mut hangup = signal(SignalKind::hangup())?;
+        tokio::select! {
+            result = tokio::signal::ctrl_c() => result,
+            _ = terminate.recv() => Ok(()),
+            _ = hangup.recv() => Ok(()),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        tokio::signal::ctrl_c().await
+    }
+}
+
 /// `machine`: a Remote machine's session, with the label Klide gives it.
 /// `service`: the machine's phone service (`start_service`), which prints
 /// nothing and takes its codes from `companion start` (`hand_offer`).
@@ -1418,7 +1440,7 @@ async fn serve(data: &Path, runs_dir: PathBuf, for_app: bool, machine: Option<St
     let offer_session = session.clone();
     tokio::select! {
         result = http_server(listener, session) => result,
-        result = tokio::signal::ctrl_c() => result.map_err(|error| error.to_string()),
+        result = shutdown_signal() => result.map_err(|error| error.to_string()),
         result = proxy.wait() => {
             let status = result.map_err(|error| error.to_string())?;
             Err(format!("Tailscale Serve exited ({status}). Check Tailscale HTTPS setup."))
