@@ -11,7 +11,7 @@ import { lastKnownStatus, machineStatusCheck, machineStatusVersion, machineUnrea
 import { pushToast } from "../toast";
 import { helperOutdated, updateMachineHelper } from "../machineHelperUpdate";
 import { remoteNeed } from "../machineReadiness";
-import { choiceChanged, machineBlock, machineChoice, machineSource, verifyMachineChoice, type MachineChoice } from "../machineChoice";
+import { choiceChanged, machineBlock, machineChoice, machinePickerCaption, verifyMachineChoice, type MachineChoice } from "../machineChoice";
 
 /** The menu value for this Mac (a Remote machine's value is its id). */
 export const THIS_MAC = "__this-mac__";
@@ -129,9 +129,8 @@ export function useWhereItRuns({
   const rows = machines.map((target) => {
     const current = machineStatusCheck(target.id, workspaceRoot);
     const answer = lastKnownStatus(current);
-    const why = answer ? machineBlock(answer, provider, model)
+    const caption = answer ? machinePickerCaption(answer, provider, model)
       : current?.state === "failed" ? current.error : "Checking SSH connection…";
-    const caption = why ?? (answer && machineSource(answer, provider, model));
     return { target, answer, caption, outdated: helperOutdated(answer) };
   });
   const selected = rows.find((row) => row.target.id === machine);
