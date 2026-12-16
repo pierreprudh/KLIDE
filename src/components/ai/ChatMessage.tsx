@@ -569,6 +569,7 @@ function CoordinationLine({
         style={{
           display: "flex",
           alignItems: "center",
+          justifyContent: "center",
           gap: 7,
           padding: 0,
           cursor: "default",
@@ -579,12 +580,12 @@ function CoordinationLine({
       >
         <span style={{ fontSize: 12, color: "var(--fg-subtle)", flexShrink: 0 }}>{verb}</span>
         {peer && (
-          <span title={peerId} style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, fontWeight: 500, color: "var(--accent)", flexShrink: 0 }}>
+          <span title={peerId} style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, fontWeight: 500, color: "var(--accent)", maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             @{peer}
           </span>
         )}
         {preview && (
-          <span style={{ fontSize: 12, color: "var(--fg-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <span title={body} style={{ fontSize: 12, color: "var(--fg-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             · {preview}
           </span>
         )}
@@ -593,7 +594,7 @@ function CoordinationLine({
             · ×{count}
           </span>
         )}
-        {trailing && <span style={{ ...COMPACT_MONO, marginLeft: "auto", color: "var(--fg-dim)", flexShrink: 0 }}>{trailing}</span>}
+        {trailing && <span style={{ ...COMPACT_MONO, color: "var(--fg-dim)", flexShrink: 0 }}>{trailing}</span>}
       </summary>
       {folds && (
         <div style={{ margin: "3px 0 3px 13px", padding: "6px 10px", fontSize: 12, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", whiteSpace: "pre-wrap" }}>

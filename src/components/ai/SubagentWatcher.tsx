@@ -16,6 +16,7 @@ import { DotGridLoader } from "./icons";
 import { useElapsed } from "./WorkingRow";
 import { subagentActivity, watchSubagentRun, type SubagentActivity } from "./subagentWatch";
 import { permissionCard } from "./permissionCard";
+import { usePeerIndex } from "./coordinationPeers";
 import { InlineCommandReview } from "../InlineCommandReview";
 import { resolvePermission, setRunCommandPolicy, stopAgentRun } from "../../agent/client";
 import { notify } from "../../toast";
@@ -244,7 +245,8 @@ export function WorkerCancelButton({ runId, active = true }: { runId?: string; a
  * there is one, owns ⏎ and esc.
  */
 export function SubagentPermissionCard({ runId, request }: { runId: string; request: PermissionRequest }) {
-  const card = useMemo(() => permissionCard(runId, request), [runId, request]);
+  const peers = usePeerIndex();
+  const card = useMemo(() => permissionCard(runId, request, peers), [runId, request, peers]);
   const [answered, setAnswered] = useState<string | null>(null);
   if (answered === request.id) return null;
   const answer = (decision: PermissionDecision) => {
@@ -273,6 +275,7 @@ export function SubagentPermissionCard({ runId, request }: { runId: string; requ
         externalPaths={card.externalPaths}
         interpreter={card.interpreter}
         peer={card.peer}
+        peerInfo={card.peerInfo}
         worker={card.worker}
         connector={card.connector}
         onReject={() => answer({ behavior: "deny" })}

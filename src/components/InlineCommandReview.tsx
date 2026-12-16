@@ -3,7 +3,9 @@ import type { ProviderId } from "../agent/types";
 import { ProviderLogo } from "./ai/icons";
 import { ConnectorMark } from "./linkMark";
 import { Kbd } from "./Kbd";
-import { PythonMark } from "./fileMarks";
+import { AgentMark, PythonMark } from "./fileMarks";
+import { conversationMark } from "../modelIdentity";
+import type { PeerInfo } from "./ai/coordinationPeers";
 import { highlightCode } from "./markdown";
 import { parseScriptCommand, type ScriptCommand } from "./scriptCommand";
 
@@ -17,6 +19,7 @@ type Props = {
    *  dispatch: who is being sent and as what — "Claude Code implementer", two
    *  facts set apart by a space, not a dot. */
   peer?: string;
+  peerInfo?: PeerInfo;
   /** For a worker dispatch: the Delegate's provider id, so the card wears its
    *  mark in front of the name — the same logo the picker and the rail use. */
   worker?: ProviderId;
@@ -285,6 +288,7 @@ export function InlineCommandReview({
   command,
   kind = "command",
   peer,
+  peerInfo,
   worker,
   connector,
   detail,
@@ -330,6 +334,9 @@ export function InlineCommandReview({
       : kind === "command" ? "Run"
         : "Allow";
   const rejectLabel = kind === "message" ? "Decline" : kind === "worker" ? "Cancel" : "Deny";
+  const sender = kind === "message" && peer && peer !== "operator"
+    ? conversationMark(peerInfo?.model, peerInfo?.provider, 16) ?? { node: <AgentMark size={16} />, label: "Klide agent" }
+    : null;
   const hasScopeActions = !!onApproveForRun || !!onApproveForProject || (kind === "command" && canApprovePattern);
   const approveProjectLabel =
     kind === "connector" ? "Approve this tool for this project"
@@ -391,7 +398,12 @@ export function InlineCommandReview({
               {connector !== "github" && peer && <span style={{ color: "var(--accent)", fontWeight: 500 }}>{peer}</span>}
             </span>
           )}
-          {kind === "message" && peer && <span style={{ color: "var(--accent)", fontWeight: 500 }}>@{peer} </span>}
+          {kind === "message" && peer && (
+            <span style={{ display: "inline-flex", verticalAlign: "bottom", alignItems: "center", gap: 6, marginRight: 7, color: "var(--accent)", fontWeight: 500 }}>
+              {sender && <span role="img" aria-label={sender.label} title={sender.label} style={{ display: "inline-flex" }}>{sender.node}</span>}
+              @{peer}
+            </span>
+          )}
           {kind === "worker" && peer && (
             <span style={{ color: "var(--accent)", fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 6, verticalAlign: "bottom" }}>
               {worker && <ProviderLogo id={worker} size={14} />}

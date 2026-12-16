@@ -5160,7 +5160,7 @@ This user request requires workspace inspection. Before answering, you MUST call
           return <WorkingRow label={label} since={turnStartedAt} />;
         })()}
         {pendingInbox.some((e) => e.deliveryState !== "queued") && (
-          <div className="ai-msg-in" style={{ display: "grid", gap: 4, margin: "8px 0 8px 32px" }}>
+          <div className="ai-msg-in" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 4, margin: "8px 0" }}>
             <PendingInboxRow pending={pendingInbox.filter((e) => e.deliveryState !== "queued")} />
           </div>
         )}
@@ -5437,6 +5437,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                 key={e.id}
                 kind="message"
                 peer={peerName(e.from.type === "run" ? e.from.runId : "operator", peerIndex)}
+                peerInfo={e.from.type === "run" ? peerIndex.get(e.from.runId) : undefined}
                 command={e.body}
                 detail={nativeRemoteMachine
                   ? blocked ?? "Send this question to the remote conversation"
@@ -5466,6 +5467,7 @@ This user request requires workspace inspection. Before answering, you MUST call
             onReject={rejectCommand}
             onApproveOnce={() => approveCommand("once")}
             peer={pendingPermission.peer}
+            peerInfo={pendingPermission.peerInfo}
             worker={pendingPermission.worker}
             connector={pendingPermission.connector}
             onApproveForRun={pendingPermission.kind === "worker" || pendingPermission.kind === "hooks" ? undefined : () => approveCommand("run")}
