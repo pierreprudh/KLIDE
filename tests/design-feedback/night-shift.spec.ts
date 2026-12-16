@@ -152,8 +152,11 @@ test("schedule a focused scan once without starting work on selection", async ({
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Read-only report in Night shift")).toBeVisible();
   await expect(dialog.locator('input[type="time"]')).toHaveValue("02:00");
-  await dialog.getByText("Review scan instructions").click();
-  await expect(dialog).toContainText("Workspace startup");
+  await dialog.getByRole("button", { name: "Review scan instructions" }).click();
+  await expect(dialog.locator(".scan-instructions")).toBeVisible();
+  await expect(dialog.locator(".scan-instructions")).toContainText("Workspace startup");
+  await dialog.getByRole("button", { name: "Hide instructions" }).click();
+  await expect(dialog.locator(".scan-instructions")).toBeHidden();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await next.click();
   await dialog.getByRole("button", { name: "Schedule scan" }).click();
@@ -181,9 +184,45 @@ test("read a selected remote report and discuss that occurrence", async ({ page 
   await expect(page.getByRole("table")).toContainText("One shared hook");
   await page.getByRole("button", { name: "Discuss in new chat" }).click();
   await expect(page).toHaveTitle("Discuss report-1");
-  await page.getByRole("combobox", { name: "Choose a report" }).selectOption("report-0");
+  const history = page.getByRole("region", { name: "Run history" });
+  const latest = history.getByRole("button", { name: /Latest run/ });
+  await expect(latest).toHaveAttribute("aria-pressed", "true");
+  const older = history.getByRole("button", { name: /Completed · 49m/ });
+  await older.press("Enter");
+  await expect(older).toHaveAttribute("aria-pressed", "true");
+  await expect(latest).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByText("Previous findings")).toBeVisible();
   await expect(page.getByText("Share one schedule reader")).toHaveCount(0);
+  await page.getByRole("button", { name: "Discuss in new chat" }).click();
+  await expect(page).toHaveTitle("Previous findings");
+  await latest.click();
+  await expect(page.getByText("Share one schedule reader")).toBeVisible();
+});
+
+test("a previous report stays highlighted after collapsing history on a narrow screen", async ({ page }) => {
+  await page.goto("/preview/night-shift.html?report&kit&many&theme=sage-garden-dark");
+  await expect(page.getByRole("heading", { name: "Previous runs" })).toBeVisible();
+  await page.getByRole("button", { name: /Architecture scan/ }).click();
+  await expect(page.locator('.scan-identity img[src="/klide-logo-dark.svg"]')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 800 });
+  const history = page.getByRole("region", { name: "Run history" });
+  await history.getByRole("button", { name: "Show all 16" }).click();
+  await history.getByRole("button", { name: /Completed/ }).last().click();
+  await expect(page.getByText("Archived findings 14")).toBeVisible();
+  await history.getByRole("button", { name: "Show fewer" }).click();
+  await expect(history.getByRole("button", { pressed: true })).toContainText("2h 27m");
+  await expect(history.getByRole("button", { pressed: true })).toBeInViewport();
+  expect(await history.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("completed reports remain available during an active scan without reading partial output", async ({ page }) => {
+  await page.goto("/preview/night-shift.html?report&running");
+  await page.getByRole("button", { name: /Architecture scan/ }).click();
+  await page.getByRole("button", { name: /Completed · 49m/ }).click();
+  await expect(page.getByText("Previous findings")).toBeVisible();
+  await page.getByRole("button", { name: /In progress/ }).click();
+  await expect(page.getByRole("heading", { name: "Scan in progress" })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).scanCalls.filter((c: any) => c.cmd === "agent_schedule_report").map((c: any) => c.args.runId))).toEqual(["report-0"]);
 });
 
 test("scans stay available separately from GitHub recaps and fit narrow windows", async ({ page }) => {
@@ -258,7 +297,14 @@ test("VPS runner lists only supported CLIs and saves the machine's CLI default",
 test("Kit uses a selected model and only the VPS's authorized providers", async ({ page }) => {
   const dialog = await openRemoteScan(page);
   await dialog.getByRole("button", { name: "Runner: Codex" }).click();
-  await page.getByRole("option", { name: /Kit/ }).click();
+  const kit = page.getByRole("option", { name: /Kit/ });
+  const logo = 'img[src="/klide-logo-light.svg"]';
+  await expect(kit.locator(logo)).toBeVisible();
+  await kit.click();
+  await expect(dialog.getByRole("button", { name: "Runner: Kit" }).locator(logo)).toBeVisible();
+  await dialog.getByRole("button", { name: "Enter a model ID" }).click();
+  await expect(dialog.getByRole("textbox", { name: "Model ID" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Browse models" }).click();
   await dialog.getByRole("button", { name: /^Provider:/ }).click();
   await expect(page.getByRole("option")).toHaveCount(2);
   await page.getByRole("option", { name: /OpenAI/ }).click();
