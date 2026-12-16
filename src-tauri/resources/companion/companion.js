@@ -544,6 +544,29 @@ function showScreen(name, motion) {
   }
 }
 
+/* Liquid Glass morph: the shared shapes (title, mark, dock) flow from one
+   screen into the next. Safari 18's View Transitions; older Safari and
+   Reduce Motion fall back to the directional slide. */
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const canMorph = () => typeof document.startViewTransition === "function" && !still();
+function morph(update) {
+  if (!canMorph()) return update(true);
+  document.documentElement.dataset.morphing = "";
+  const transition = document.startViewTransition(() => update(false));
+  transition.finished.finally(() => {
+    delete document.documentElement.dataset.morphing;
+    nameRow(null);
+  });
+}
+/* Only one element may carry a shared name: the row being opened or returned to. */
+function nameRow(id) {
+  lists.querySelectorAll("[style*=view-transition-name]").forEach(element => { element.style.viewTransitionName = ""; });
+  const row = id && lists.querySelector(`.chat[data-id="${CSS.escape(id)}"]`);
+  if (!row) return;
+  row.querySelector("strong").style.viewTransitionName = "title";
+  row.querySelector("img").style.viewTransitionName = "mark";
+}
+
 /* The list plays its entrance once per arrival, not on every refresh. */
 function animateList() {
   lists.dataset.animate = "";
@@ -562,11 +585,6 @@ function showPairing(message, canPair) {
   // A machine is already named in the title; a Mac's own name says which one.
   pairHost.hidden = !canPair || where.machine;
   pair.hidden = !canPair;
-}
-
-function showConversation() {
-  showScreen("conversation", "push");
-  fitComposer();
 }
 
 function reset() {
@@ -594,6 +612,7 @@ function forget(message) {
 function chatRow(item) {
   const row = make("button", "chat");
   row.type = "button";
+  row.dataset.id = item.id;
   const mark = make("img");
   mark.src = "/claude-code.png";
   mark.alt = "";
@@ -690,29 +709,42 @@ async function loadList() {
   }
 }
 
-function showChats(motion = "back") {
+function showChats(motion = "back", animate = true) {
   clearTimeout(retry);
   const arriving = chats.hidden;
-  showScreen("chats", motion);
-  if (arriving) animateList();
-  document.title = "Klide";
-  drawChats();
+  const update = fallback => {
+    showScreen("chats", fallback && animate ? motion : null);
+    document.title = "Klide";
+    if (arriving && fallback && animate) animateList();
+    drawChats();
+    if (!fallback) nameRow(current);
+  };
+  if (arriving && !conversation.hidden && animate && motion === "back") morph(update);
+  else update(true);
   void loadList();
 }
 
 /* Opening pushes a history entry, so Safari's back swipe returns to Chats. */
-function openConversation(id, push = true) {
+function openConversation(id, push = true, animate = true) {
   if (!id) return showChats();
   if (push) history.pushState({ id }, "");
-  if (id !== current || !cursor) {
-    current = id;
-    localStorage.setItem(OPEN, id);
-    reset();
-    const item = list.find(entry => entry.id === id);
-    title.textContent = item?.title || "Claude Code";
-  }
-  document.title = title.textContent;
-  showConversation();
+  const update = fallback => {
+    if (id !== current || !cursor) {
+      current = id;
+      localStorage.setItem(OPEN, id);
+      reset();
+      const item = list.find(entry => entry.id === id);
+      title.textContent = item?.title || "Claude Code";
+    }
+    document.title = title.textContent;
+    showScreen("conversation", fallback && animate ? "push" : null);
+    fitComposer();
+    scrollTo({ top: 0 });
+  };
+  if (!chats.hidden && animate) {
+    nameRow(id);
+    morph(update);
+  } else update(true);
   title.focus({ preventScroll: true });
   void read();
 }
@@ -729,11 +761,26 @@ back.addEventListener("click", () => {
   if (history.state?.id) history.back();
   else showChats();
 });
-addEventListener("popstate", () => {
+addEventListener("popstate", event => {
   if (!token || code) return;
-  if (history.state?.id) openConversation(history.state.id, false);
-  else showChats();
+  // An edge swipe already animated the page: don't play a second motion.
+  const animate = !event.hasUAVisualTransition;
+  if (history.state?.id) openConversation(history.state.id, false, animate);
+  else showChats("back", animate);
 });
+
+/* Liquid Glass on scroll: going down, the tab bar minimizes to its active tab
+   and the running strip joins its row; going up, it opens again. In a
+   conversation the title pill drops its subtitle. */
+let lastY = scrollY;
+addEventListener("scroll", () => {
+  const y = scrollY;
+  const down = y > lastY + 4;
+  const up = y < lastY - 4;
+  if (down && y > 24) document.documentElement.dataset.compact = "";
+  else if (up || y <= 24) delete document.documentElement.dataset.compact;
+  if (down || up) lastY = y;
+}, { passive: true });
 tabs.forEach(button => button.addEventListener("click", () => {
   if (tab === button.dataset.tab) return;
   tab = button.dataset.tab;
