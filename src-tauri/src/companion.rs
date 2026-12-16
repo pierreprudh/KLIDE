@@ -905,15 +905,29 @@ pub struct CompanionOffer {
 }
 
 fn conversation_title(runs: &Path, id: &str) -> String {
-    crate::agent::transcripts::read_events(runs, id)
-        .ok()
-        .and_then(|events| {
-            events.into_iter().rev().find_map(|event| match event {
-                AgentEvent::ConversationTitled { title, .. } if !title.trim().is_empty() => Some(title),
-                _ => None,
-            })
-        })
-        .unwrap_or_else(|| "Untitled conversation".into())
+    conversation_summary(runs, id).0
+}
+
+/// One read of the transcript: its title, and whether a Claude Code card
+/// the phone can see is still open (asked, not yet answered).
+fn conversation_summary(runs: &Path, id: &str) -> (String, bool) {
+    let events = crate::agent::transcripts::read_events(runs, id).unwrap_or_default();
+    let mut title = None;
+    let mut open = std::collections::HashSet::new();
+    for event in events {
+        match event {
+            AgentEvent::ConversationTitled { title: named, .. } if !named.trim().is_empty() => title = Some(named),
+            AgentEvent::PermissionRequested { request, auto_answered: false, .. }
+                if request.id.starts_with("delegate-permission-") => { open.insert(request.id); }
+            AgentEvent::UserQuestionRequested { request_id, .. }
+                if request_id.starts_with("delegate-question-") => { open.insert(request_id); }
+            AgentEvent::PermissionResolved { request_id, .. } | AgentEvent::UserQuestionResolved { request_id, .. } => {
+                open.remove(&request_id);
+            }
+            _ => {}
+        }
+    }
+    (title.unwrap_or_else(|| "Untitled conversation".into()), !open.is_empty())
 }
 
 fn live_conversations(data: &Path) -> Result<Vec<String>, String> {
@@ -940,8 +954,10 @@ fn conversation_list(data: &Path, runs: &Path) -> Result<Vec<Value>, String> {
                 .ok()
                 .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
                 .map_or(0, |since| since.as_millis());
-            let title = conversation_title(&runs, &id);
-            (updated, json!({"id": id, "title": title, "updated": updated as u64, "working": status != "idle"}))
+            let working = status != "idle";
+            let (title, open) = conversation_summary(&runs, &id);
+            // A turn that ended closed its cards on the phone; only a live one waits.
+            (updated, json!({"id": id, "title": title, "updated": updated as u64, "working": working, "waiting": working && open}))
         })
         .collect();
     list.sort_by(|a, b| b.0.cmp(&a.0));

@@ -15,16 +15,18 @@ const composer = $("#composer");
 const message = $("#message");
 const sendButton = $("#send");
 const composerNote = $("#composer-note");
-const menu = $("#menu");
-const drawer = $("#drawer");
-const scrim = $("#scrim");
-const threads = $("#threads");
-const empty = $("#empty");
+const chats = $("#chats");
+const lists = $("#lists");
+const chatsEmpty = $("#chats-empty");
+const running = $("#running");
+const back = $("#back");
+const tabs = [...document.querySelectorAll(".tab")];
 
 const STORE = "klide-device";
 const OPEN = "klide-conversation";
 let current = localStorage.getItem(OPEN); // the conversation on screen
-let list = [];                            // [{ id, title, updated, working }]
+let list = [];                            // [{ id, title, updated, working, waiting }]
+let tab = "all";                          // the Chats tab: "all" or "waiting"
 const messages = new Map(); // message id → { element, text }
 const cards = new Map();    // card id → card controller
 let turn = null;            // the turn being written to
@@ -526,13 +528,18 @@ addEventListener("scroll", () => { if (nearEnd()) latest.hidden = true; }, { pas
 
 /* ── screens ─────────────────────────────────────────────────────────── */
 
+function showScreen(name) {
+  pairing.hidden = name !== "pairing";
+  chats.hidden = name !== "chats";
+  conversation.hidden = name !== "conversation";
+}
+
 function showPairing(message, canPair) {
-  pairing.hidden = false;
-  conversation.hidden = true;
+  showScreen("pairing");
   pairStatus.replaceChildren();
   if (message) pairStatus.textContent = message;
   else if (where.machine) pairStatus.textContent = `In Klide on your Mac, pick Continue on phone for a conversation on ${where.name}, then scan its code.`;
-  else pairStatus.append("On your Mac, open Settings › Phone in Klide, or run ", make("code", "", "klide companion serve"), ", and scan its code with the camera.");
+  else pairStatus.append("In Klide, open Settings › Phone, or run ", make("code", "", "klide companion serve"), ", and scan its code with the camera.");
   pairTitle.textContent = `Pair with ${place()}`;
   pairHost.textContent = canPair ? where.name : "";
   // A machine is already named in the title; a Mac's own name says which one.
@@ -541,8 +548,7 @@ function showPairing(message, canPair) {
 }
 
 function showConversation() {
-  pairing.hidden = true;
-  conversation.hidden = false;
+  showScreen("conversation");
   fitComposer();
 }
 
@@ -562,35 +568,76 @@ function forget(message) {
   token = null;
   list = [];
   reset();
-  closeDrawer();
   showPairing(message, false);
 }
 
 /* ── conversations ───────────────────────────────────────────────────── */
 
-function ago(ms) {
-  const minutes = Math.round((Date.now() - ms) / 60000);
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+/* One row: the model's mark bare, the title, then what it is doing. */
+function chatRow(item) {
+  const row = make("button", "chat");
+  row.type = "button";
+  const mark = make("img");
+  mark.src = "/claude-code.png";
+  mark.alt = "";
+  mark.width = mark.height = 22;
+  const text = make("span", "chat-text");
+  const top = make("span", "chat-top");
+  top.append(make("strong", "", item.title || "Claude Code"), make("time", "", item.working ? "" : short(item.updated)));
+  const meta = make("span", "chat-meta");
+  const state = make("span", "", item.waiting ? "Needs you" : item.working ? "Working" : "Claude Code");
+  if (item.waiting) state.dataset.waiting = "";
+  meta.append(state, make("span", "", ` · ${where.name}`));
+  text.append(top, meta);
+  row.append(mark, text);
+  row.addEventListener("click", () => openConversation(item.id));
+  return row;
 }
 
-function drawThreads() {
-  if (!list.length) {
-    threads.replaceChildren(make("p", "threads-empty", `Claude Code conversations on ${place()} show up here.`));
-    return;
+function group(label, items) {
+  if (!items.length) return [];
+  return [make("p", "group", label), ...items.map(chatRow)];
+}
+
+function drawChats() {
+  const waiting = list.filter(item => item.waiting);
+  $("#waiting-count").textContent = waiting.length ? ` ${waiting.length}` : "";
+  tabs.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.tab === tab)));
+  const shown = tab === "waiting" ? waiting : list;
+  if (tab === "waiting") {
+    lists.replaceChildren(...shown.map(chatRow));
+  } else {
+    lists.replaceChildren(
+      ...group("Needs you", waiting),
+      ...group("Running", list.filter(item => item.working && !item.waiting)),
+      ...group("Earlier", list.filter(item => !item.working)),
+    );
   }
-  threads.replaceChildren(...list.map(item => {
-    const row = make("button", "thread");
-    row.type = "button";
-    row.setAttribute("aria-current", String(item.id === current));
-    row.toggleAttribute("data-working", item.working);
-    row.append(make("strong", "", item.title || "Claude Code"), make("span", "", item.working ? "Working…" : ago(item.updated)));
-    row.addEventListener("click", () => { closeDrawer(); openConversation(item.id); });
-    return row;
-  }));
+  chatsEmpty.hidden = shown.length > 0;
+  $("#chats-empty-title").textContent = tab === "waiting" ? "Nothing needs you" : "Nothing to open yet";
+  $("#empty-hint").hidden = tab === "waiting";
+  // The mini-player slot: the newest run still working. One already listed
+  // under Needs you is not repeated here unless nothing else runs.
+  const live = list.find(item => item.working && !item.waiting) ?? list.find(item => item.working);
+  running.hidden = !live;
+  if (live) {
+    $("#running-title").textContent = live.title || "Claude Code";
+    $("#running-where").textContent = ` · ${where.name}`;
+    $("#running-state").textContent = live.waiting ? "Needs you" : "Working";
+    $("#running-state").toggleAttribute("data-waiting", live.waiting);
+    running.onclick = () => openConversation(live.id);
+  }
+}
+
+function short(ms) {
+  if (!ms) return "";
+  const minutes = Math.round((Date.now() - ms) / 60000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  if (hours < 48) return "Yesterday";
+  return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
 async function loadList() {
@@ -608,58 +655,61 @@ async function loadList() {
     }
     if (!response.ok) return false;
     list = result.conversations;
-    drawThreads();
+    drawChats();
     return true;
   } catch {
     return false;
   }
 }
 
-function showEmpty(on) {
-  empty.hidden = !on;
-  composer.hidden = on;
-  if (on) {
-    title.textContent = "Claude Code";
-    status.textContent = "No conversation yet";
-  }
+function showChats() {
+  clearTimeout(retry);
+  showScreen("chats");
+  document.title = "Klide";
+  drawChats();
+  void loadList();
 }
 
-function openConversation(id) {
-  if (id === current && cursor) return;
-  current = id;
-  if (id) localStorage.setItem(OPEN, id);
-  reset();
-  showEmpty(!id);
-  if (!id) return;
-  const item = list.find(entry => entry.id === id);
-  title.textContent = item?.title || "Claude Code";
+/* Opening pushes a history entry, so Safari's back swipe returns to Chats. */
+function openConversation(id, push = true) {
+  if (!id) return showChats();
+  if (push) history.pushState({ id }, "");
+  if (id !== current || !cursor) {
+    current = id;
+    localStorage.setItem(OPEN, id);
+    reset();
+    const item = list.find(entry => entry.id === id);
+    title.textContent = item?.title || "Claude Code";
+  }
   document.title = title.textContent;
-  drawThreads();
+  showConversation();
+  title.focus({ preventScroll: true });
   void read();
 }
 
 async function start() {
   await loadList();
   if (!token) return;
-  openConversation(list.some(item => item.id === current) ? current : list[0]?.id ?? null);
+  const state = history.state;
+  if (state?.id && list.some(item => item.id === state.id)) openConversation(state.id, false);
+  else showChats();
 }
 
-function openDrawer() {
-  drawer.hidden = false;
-  scrim.hidden = false;
-  menu.setAttribute("aria-expanded", "true");
-  void loadList();
-}
+back.addEventListener("click", () => {
+  if (history.state?.id) history.back();
+  else showChats();
+});
+addEventListener("popstate", () => {
+  if (!token || code) return;
+  if (history.state?.id) openConversation(history.state.id, false);
+  else showChats();
+});
+tabs.forEach(button => button.addEventListener("click", () => {
+  tab = button.dataset.tab;
+  drawChats();
+  scrollTo({ top: 0 });
+}));
 
-function closeDrawer() {
-  drawer.hidden = true;
-  scrim.hidden = true;
-  menu.setAttribute("aria-expanded", "false");
-}
-
-menu.addEventListener("click", openDrawer);
-scrim.addEventListener("click", closeDrawer);
-addEventListener("keydown", event => { if (event.key === "Escape") closeDrawer(); });
 /* ── where it runs ────────────────────────────────────────────────────── */
 
 function confirmLine() {
@@ -669,16 +719,13 @@ function confirmLine() {
 function cap(text) { return text.charAt(0).toUpperCase() + text.slice(1); }
 
 function showWhere() {
-  $("#where-name").textContent = where.name;
-  $("#where-kind").textContent = where.machine ? "Remote machine" : "This Mac";
-  // SVG elements have no `hidden` property: set the attribute itself.
-  $("#where-mac").toggleAttribute("hidden", where.machine);
-  $("#where-machine").toggleAttribute("hidden", !where.machine);
+  $("#chats-where").textContent = where.machine ? `On ${where.name} · keeps working while your Mac sleeps` : `On ${where.name}`;
   $("#empty-hint").textContent = where.machine
     ? `Move a Claude Code conversation to ${where.name} in Klide, then pick Continue on phone.`
     : "Start a Claude Code conversation in Klide on your Mac. It shows up here.";
   if (!pairing.hidden) showPairing(code ? confirmLine() : "", Boolean(code));
   if (!conversation.hidden && current) showStatus();
+  if (!chats.hidden) drawChats();
 }
 
 async function loadWhere() {
@@ -697,7 +744,7 @@ async function loadWhere() {
 /* ── the transcript poll ─────────────────────────────────────────────── */
 
 async function read() {
-  if (!token || !current || reading || document.hidden) return;
+  if (!token || !current || reading || document.hidden || conversation.hidden) return;
   clearTimeout(retry);
   reading = true;
   try {
@@ -718,8 +765,7 @@ async function read() {
       if (reading_id !== current) return; // switched while this page was in flight
       if (response.status === 404) {
         // The Mac no longer holds it: fall back to what it does hold.
-        await loadList();
-        openConversation(list[0]?.id ?? null);
+        showChats();
         return;
       }
       if (!response.ok) {
@@ -749,7 +795,7 @@ async function read() {
   } finally {
     reading = false;
     // A finished turn is quiet until the next one starts: poll slower.
-    if (token && current) retry = setTimeout(read, turn && !turn.ended ? 1500 : 4000);
+    if (token && current && !conversation.hidden) retry = setTimeout(read, turn && !turn.ended ? 1500 : 4000);
   }
 }
 
@@ -775,8 +821,8 @@ if (code) {
       token = result.token;
       localStorage.setItem(STORE, token);
       code = null;
-      showConversation();
-      title.focus({ preventScroll: true });
+      showChats();
+      $("#chats-title").focus({ preventScroll: true });
       void start();
     } catch {
       pairStatus.textContent = `Couldn't reach ${place()}. Try again.`;
@@ -785,7 +831,7 @@ if (code) {
     }
   });
 } else if (token) {
-  showConversation();
+  showScreen("chats");
   void start();
 } else {
   showPairing("", false);
@@ -796,5 +842,6 @@ document.addEventListener("visibilitychange", () => {
   void loadList();
   void read();
 });
-// New conversations on the Mac appear without a reload.
-setInterval(() => { if (token && !document.hidden && !code) void loadList(); }, 15000);
+// Chats stays current while it is on screen; a conversation polls its own transcript.
+setInterval(() => { if (token && !document.hidden && !code && !chats.hidden) void loadList(); }, 5000);
+setInterval(() => { if (token && !document.hidden && !code && chats.hidden) void loadList(); }, 15000);
