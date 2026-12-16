@@ -147,6 +147,7 @@ function showWork(current) {
   if (current.ended) return;
   const last = [...current.tools.values()].at(-1);
   current.worked.hidden = false;
+  current.worked.dataset.live = "";
   current.label.textContent = last ? `Working · ${last.text}` : "Working";
 }
 
@@ -172,6 +173,7 @@ function copyAction(owner) {
 
 function endTurn(current, event) {
   current.ended = true;
+  delete current.worked.dataset.live;
   copyAction(current);
   const steps = current.tools.size;
   const failed = event.text !== "Finished";
@@ -528,10 +530,25 @@ addEventListener("scroll", () => { if (nearEnd()) latest.hidden = true; }, { pas
 
 /* ── screens ─────────────────────────────────────────────────────────── */
 
-function showScreen(name) {
+/* A screen arrives with its direction: a conversation pushes in from the
+   right, Chats returns from the left. Fades and eases, never a bounce. */
+function showScreen(name, motion) {
+  const next = { pairing, chats, conversation }[name];
+  const was = next.hidden;
   pairing.hidden = name !== "pairing";
   chats.hidden = name !== "chats";
   conversation.hidden = name !== "conversation";
+  if (was && motion) {
+    next.dataset.enter = motion;
+    next.addEventListener("animationend", () => delete next.dataset.enter, { once: true });
+  }
+}
+
+/* The list plays its entrance once per arrival, not on every refresh. */
+function animateList() {
+  lists.dataset.animate = "";
+  clearTimeout(animateList.timer);
+  animateList.timer = setTimeout(() => delete lists.dataset.animate, 600);
 }
 
 function showPairing(message, canPair) {
@@ -548,7 +565,7 @@ function showPairing(message, canPair) {
 }
 
 function showConversation() {
-  showScreen("conversation");
+  showScreen("conversation", "push");
   fitComposer();
 }
 
@@ -587,6 +604,7 @@ function chatRow(item) {
   const meta = make("span", "chat-meta");
   const state = make("span", "", item.waiting ? "Needs you" : item.working ? "Working" : "Claude Code");
   if (item.waiting) state.dataset.waiting = "";
+  else if (item.working) state.className = "live";
   meta.append(state, make("span", "", ` · ${where.name}`));
   text.append(top, meta);
   row.append(mark, text);
@@ -599,26 +617,36 @@ function group(label, items) {
   return [make("p", "group", label), ...items.map(chatRow)];
 }
 
+function stagger(children) {
+  children.forEach((child, index) => child.style.setProperty("--i", Math.min(index, 8)));
+  return children;
+}
+
 function drawChats() {
   const waiting = list.filter(item => item.waiting);
   $("#waiting-count").textContent = waiting.length ? ` ${waiting.length}` : "";
   tabs.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.tab === tab)));
   const shown = tab === "waiting" ? waiting : list;
   if (tab === "waiting") {
-    lists.replaceChildren(...shown.map(chatRow));
+    lists.replaceChildren(...stagger(shown.map(chatRow)));
   } else {
-    lists.replaceChildren(
+    lists.replaceChildren(...stagger([
       ...group("Needs you", waiting),
       ...group("Running", list.filter(item => item.working && !item.waiting)),
       ...group("Earlier", list.filter(item => !item.working)),
-    );
+    ]));
   }
+  $(".tabs").dataset.active = tab;
   chatsEmpty.hidden = shown.length > 0;
   $("#chats-empty-title").textContent = tab === "waiting" ? "Nothing needs you" : "Nothing to open yet";
   $("#empty-hint").hidden = tab === "waiting";
   // The mini-player slot: the newest run still working. One already listed
   // under Needs you is not repeated here unless nothing else runs.
   const live = list.find(item => item.working && !item.waiting) ?? list.find(item => item.working);
+  if (live && running.hidden) {
+    running.dataset.enter = "";
+    running.addEventListener("animationend", () => delete running.dataset.enter, { once: true });
+  }
   running.hidden = !live;
   if (live) {
     $("#running-title").textContent = live.title || "Claude Code";
@@ -662,9 +690,11 @@ async function loadList() {
   }
 }
 
-function showChats() {
+function showChats(motion = "back") {
   clearTimeout(retry);
-  showScreen("chats");
+  const arriving = chats.hidden;
+  showScreen("chats", motion);
+  if (arriving) animateList();
   document.title = "Klide";
   drawChats();
   void loadList();
@@ -692,7 +722,7 @@ async function start() {
   if (!token) return;
   const state = history.state;
   if (state?.id && list.some(item => item.id === state.id)) openConversation(state.id, false);
-  else showChats();
+  else { animateList(); drawChats(); showChats("rise"); }
 }
 
 back.addEventListener("click", () => {
@@ -705,7 +735,9 @@ addEventListener("popstate", () => {
   else showChats();
 });
 tabs.forEach(button => button.addEventListener("click", () => {
+  if (tab === button.dataset.tab) return;
   tab = button.dataset.tab;
+  animateList();
   drawChats();
   scrollTo({ top: 0 });
 }));
@@ -821,7 +853,7 @@ if (code) {
       token = result.token;
       localStorage.setItem(STORE, token);
       code = null;
-      showChats();
+      showChats("rise");
       $("#chats-title").focus({ preventScroll: true });
       void start();
     } catch {

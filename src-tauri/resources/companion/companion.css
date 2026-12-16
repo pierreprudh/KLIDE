@@ -168,7 +168,7 @@ button.round:active { transform: scale(.95); }
 .chats-head p { margin-top: 2px; color: var(--fg-subtle); font-size: .875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chats-head picture, .chats-head img { display: block; }
 
-.group { padding: 18px max(20px, env(safe-area-inset-left)) 4px; color: var(--fg-dim); font-size: .8125rem; animation: rise var(--motion-slow) var(--ease-out) both; }
+.group { padding: 18px max(20px, env(safe-area-inset-left)) 4px; color: var(--fg-dim); font-size: .8125rem; }
 .chat {
   display: flex;
   align-items: center;
@@ -178,10 +178,12 @@ button.round:active { transform: scale(.95); }
   border: 0;
   background: none;
   text-align: left;
-  transition: background var(--motion-fast) var(--ease-out);
-  animation: rise var(--motion-slow) var(--ease-out) both;
+  transition: background var(--motion-fast) var(--ease-out), transform 200ms var(--ease-out);
 }
-.chat:active { background: var(--bg-hover); }
+/* A list is a stagger, not a cascade: 30ms apart, capped. */
+.lists[data-animate] > * { animation: rise var(--motion-slow) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 30ms); }
+/* Down is immediate, up settles: the row lifts a hair, its text never shrinks. */
+.chat:active { background: var(--bg-hover); transform: scale(.995); transition-duration: var(--motion-fast); }
 .chat > img { flex: none; display: block; width: 22px; height: 22px; object-fit: contain; }
 .chat-text { flex: 1; min-width: 0; }
 .chat-top { display: flex; align-items: baseline; gap: 10px; }
@@ -216,16 +218,33 @@ button.round:active { transform: scale(.95); }
   border-radius: 24px;
   text-align: left;
   font-size: .875rem;
-  animation: rise var(--motion-slow) var(--ease-out) both;
+  transition: transform 200ms var(--ease-out);
 }
+.running[data-enter] { animation: rise var(--motion-slow) var(--ease-out) both; }
+.running:active { transform: scale(.985); transition-duration: var(--motion-fast); }
 .running img { flex: none; display: block; }
 .running-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .running-text strong { font-weight: 400; }
 .running-text span { color: var(--fg-subtle); }
-.running-state { flex: none; color: var(--fg-subtle); font-size: .8125rem; }
+.running-state { flex: none; color: var(--fg-subtle); font-size: .8125rem; transition: color var(--motion-med) var(--ease-out); }
+/* Working breathes: a slow opacity swell, the only motion that loops. */
+.running-state:not([data-waiting]), .chat-meta .live, .worked[data-live] summary span { animation: breathe 2.4s var(--ease-soft) infinite; }
 .running-state[data-waiting] { color: var(--accent-strong); }
-.tabs { display: flex; height: 62px; padding: 4px; border-radius: 31px; }
+.tabs { position: relative; display: flex; height: 62px; padding: 4px; border-radius: 31px; }
+.tabs::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 27px;
+  background: var(--bg-hover);
+  transition: transform var(--sheet-enter) var(--ease-soft);
+}
+.tabs[data-active="waiting"]::before { transform: translateX(100%); }
 .tab {
+  position: relative;
   flex: 1;
   display: grid;
   place-items: center;
@@ -237,9 +256,10 @@ button.round:active { transform: scale(.95); }
   color: var(--fg-subtle);
   font-size: .65625rem;
   font-weight: 500;
-  transition: background var(--motion-med) var(--ease-out), color var(--motion-med) var(--ease-out);
+  transition: color var(--motion-med) var(--ease-out), transform 200ms var(--ease-out);
 }
-.tab[aria-pressed="true"] { background: var(--bg-hover); color: var(--fg-strong); font-weight: 600; }
+.tab:active { transform: scale(.96); transition-duration: var(--motion-fast); }
+.tab[aria-pressed="true"] { color: var(--fg-strong); font-weight: 600; }
 .tab b { color: var(--accent-strong); font-weight: inherit; }
 
 /* ── conversation ─────────────────────────────────────────────────────── */
@@ -479,6 +499,16 @@ button.round:active { transform: scale(.95); }
 .composer-note { padding: 0 12px 8px; font-size: .8125rem; line-height: 1.4; color: var(--fg-subtle); text-align: center; animation: fade var(--motion-med) var(--ease-out) both; }
 .composer-note[data-tone="error"] { color: var(--warning); }
 
+/* Screens: push from the right, return from the left, first arrival rises. */
+/* Only the page travels: the fixed glass layer (header, composer, dock) would
+   be re-anchored by a transformed parent, so it fades in place instead. */
+[data-enter="push"] > .transcript { animation: push var(--sheet-enter) var(--ease-soft) both; }
+[data-enter="back"] > :is(.chats-head, .lists, .empty) { animation: back var(--sheet-enter) var(--ease-soft) both; }
+[data-enter="rise"] > :is(.chats-head, .lists, .empty, .dock) { animation: rise var(--motion-slow) var(--ease-out) both; }
+[data-enter="push"] > :is(.bar, .composer) { animation: fade var(--motion-slow) var(--ease-out) both; }
+@keyframes push { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes back { from { opacity: 0; transform: translateX(-20px); } to { opacity: 1; transform: none; } }
+@keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
@@ -487,7 +517,10 @@ button.round:active { transform: scale(.95); }
 /* Reduce Motion is a promise: cross-fade, never travel. */
 @media (prefers-reduced-motion: reduce) {
   .user, .card, .sheet, .sheet h1, .pair-status, .sheet .pill, .sheet-mark, .record svg, .chat, .group, .running, .chats-head h1 { animation: fade 120ms linear both; }
-  .tab { transition: none; }
+  .tab, .tabs::before { transition: none; }
+  [data-enter] > *, .running[data-enter], .lists[data-animate] > * { animation: fade 120ms linear both; }
+  .running-state, .chat-meta .live, .worked[data-live] summary span { animation: none; }
+  .chat:active, .running:active, .tab:active { transform: none; }
   .collapse, .chevron, .pill, .send { transition: none; }
   .pill:active:not(:disabled) { transform: none; }
   .latest:active:not(:disabled) { transform: translateX(-50%); }
