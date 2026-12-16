@@ -275,7 +275,7 @@ export function SubagentPermissionCard({ runId, request }: { runId: string; requ
         externalPaths={card.externalPaths}
         interpreter={card.interpreter}
         peer={card.peer}
-        peerInfo={card.peerInfo}
+        peerProvider={card.peerProvider}
         worker={card.worker}
         connector={card.connector}
         onReject={() => answer({ behavior: "deny" })}

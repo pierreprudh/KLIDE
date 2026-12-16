@@ -12,7 +12,7 @@
 
 import type { PermissionRequest, ProviderId } from "../../agent/types";
 import type { CommandInterpreter } from "../InlineCommandReview";
-import { peerName, type PeerIndex, type PeerInfo } from "./coordinationPeers";
+import { peerName, type PeerIndex } from "./coordinationPeers";
 
 export type PermissionCardKind = "command" | "network" | "message" | "worker" | "connector" | "hooks";
 
@@ -36,7 +36,7 @@ export type PermissionCard = {
   connector?: string;
   command: string;
   peer?: string;
-  peerInfo?: PeerInfo;
+  peerProvider?: ProviderId | null;
   worker?: ProviderId;
   envelopeId?: string;
   summary: string;
@@ -97,7 +97,7 @@ export function permissionCard(runId: string, req: PermissionRequest, peerIndex:
       : isWorker ? `${input.workerLabel ?? input.worker} ${input.subagent ?? "worker"}`
         : isConnector ? input.connectorLabel ?? input.connector
           : undefined,
-    peerInfo: isMessage ? peerIndex.get(input.fromRunId!) : undefined,
+    peerProvider: isMessage ? peerIndex.get(input.fromRunId!)?.provider : undefined,
     worker: isWorker ? (input.worker as ProviderId) : undefined,
     envelopeId: isMessage ? input.envelopeId : undefined,
     summary: req.summary ?? command,

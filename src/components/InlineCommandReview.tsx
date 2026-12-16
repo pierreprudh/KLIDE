@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ProviderId } from "../agent/types";
-import { ProviderLogo } from "./ai/icons";
+import { KlideMark, ProviderLogo } from "./ai/icons";
 import { ConnectorMark } from "./linkMark";
 import { Kbd } from "./Kbd";
 import { AgentMark, PythonMark } from "./fileMarks";
-import { conversationMark } from "../modelIdentity";
-import type { PeerInfo } from "./ai/coordinationPeers";
+import { isDelegateProvider, providerName } from "../agent/providers";
 import { highlightCode } from "./markdown";
 import { parseScriptCommand, type ScriptCommand } from "./scriptCommand";
 
@@ -19,7 +18,7 @@ type Props = {
    *  dispatch: who is being sent and as what — "Claude Code implementer", two
    *  facts set apart by a space, not a dot. */
   peer?: string;
-  peerInfo?: PeerInfo;
+  peerProvider?: ProviderId | null;
   /** For a worker dispatch: the Delegate's provider id, so the card wears its
    *  mark in front of the name — the same logo the picker and the rail use. */
   worker?: ProviderId;
@@ -288,7 +287,7 @@ export function InlineCommandReview({
   command,
   kind = "command",
   peer,
-  peerInfo,
+  peerProvider,
   worker,
   connector,
   detail,
@@ -334,9 +333,12 @@ export function InlineCommandReview({
       : kind === "command" ? "Run"
         : "Allow";
   const rejectLabel = kind === "message" ? "Decline" : kind === "worker" ? "Cancel" : "Deny";
-  const sender = kind === "message" && peer && peer !== "operator"
-    ? conversationMark(peerInfo?.model, peerInfo?.provider, 16) ?? { node: <AgentMark size={16} />, label: "Klide agent" }
-    : null;
+  // The sender is the coding agent, independent of the model it runs.
+  const sender = peerProvider && isDelegateProvider(peerProvider)
+    ? { node: <ProviderLogo id={peerProvider} size={16} />, label: providerName(peerProvider) }
+    : peerProvider
+      ? { node: <KlideMark size={16} />, label: "Kit" }
+      : { node: <AgentMark size={16} />, label: "Klide agent" };
   const hasScopeActions = !!onApproveForRun || !!onApproveForProject || (kind === "command" && canApprovePattern);
   const approveProjectLabel =
     kind === "connector" ? "Approve this tool for this project"
@@ -400,7 +402,7 @@ export function InlineCommandReview({
           )}
           {kind === "message" && peer && (
             <span style={{ display: "inline-flex", verticalAlign: "bottom", alignItems: "center", gap: 6, marginRight: 7, color: "var(--accent)", fontWeight: 500 }}>
-              {sender && <span role="img" aria-label={sender.label} title={sender.label} style={{ display: "inline-flex" }}>{sender.node}</span>}
+              {peer !== "operator" && <span role="img" aria-label={sender.label} title={sender.label} style={{ display: "inline-flex" }}>{sender.node}</span>}
               @{peer}
             </span>
           )}

@@ -5437,7 +5437,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                 key={e.id}
                 kind="message"
                 peer={peerName(e.from.type === "run" ? e.from.runId : "operator", peerIndex)}
-                peerInfo={e.from.type === "run" ? peerIndex.get(e.from.runId) : undefined}
+                peerProvider={e.from.type === "run" ? peerIndex.get(e.from.runId)?.provider : undefined}
                 command={e.body}
                 detail={nativeRemoteMachine
                   ? blocked ?? "Send this question to the remote conversation"
@@ -5467,7 +5467,7 @@ This user request requires workspace inspection. Before answering, you MUST call
             onReject={rejectCommand}
             onApproveOnce={() => approveCommand("once")}
             peer={pendingPermission.peer}
-            peerInfo={pendingPermission.peerInfo}
+            peerProvider={pendingPermission.peerProvider}
             worker={pendingPermission.worker}
             connector={pendingPermission.connector}
             onApproveForRun={pendingPermission.kind === "worker" || pendingPermission.kind === "hooks" ? undefined : () => approveCommand("run")}
