@@ -129,9 +129,10 @@ export function useWhereItRuns({
   const rows = machines.map((target) => {
     const current = machineStatusCheck(target.id, workspaceRoot);
     const answer = lastKnownStatus(current);
-    const caption = answer ? machinePickerCaption(answer, provider, model)
+    const detail = answer ? machineBlock(answer, provider, model)
       : current?.state === "failed" ? current.error : "Checking SSH connection…";
-    return { target, answer, caption, outdated: helperOutdated(answer) };
+    const caption = detail ?? (answer && machinePickerCaption(answer, provider, model));
+    return { target, answer, detail, caption, outdated: helperOutdated(answer) };
   });
   const selected = rows.find((row) => row.target.id === machine);
   const removed = loaded && machine && !chosen;
@@ -139,7 +140,7 @@ export function useWhereItRuns({
   return {
     remote: !!machine,
     setup: status?.setup ?? null,
-    detail: removed ? "Machine removed. Choose another destination." : machine ? changed ?? selected?.caption ?? "Checking SSH connection…" : null,
+    detail: removed ? "Machine removed. Choose another destination." : machine ? changed ?? (selected ? selected.detail : "Checking SSH connection…") : null,
     verify: async () => {
       if (!machine || !chosen) throw new Error("Choose an available machine.");
       // First usable answer must be visible before the user can approve it.

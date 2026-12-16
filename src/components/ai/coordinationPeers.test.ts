@@ -9,6 +9,7 @@ import {
   parseHeadsUp,
   peerName,
   pendingInboxFor,
+  registerMissingRemotePeer,
   remoteQuestionBlock,
   remoteQuestionHint,
   shortRunId,
@@ -159,6 +160,15 @@ describe("latestCoordinationPeer", () => {
 });
 
 describe("remote question approval", () => {
+  it("reopens only the missing sidebar run even when another remote peer exists", async () => {
+    const snapshot = { runs: [{ registration: { runId: "other" } }] } as CoordinationSnapshot;
+    const opened: string[][] = [];
+    const open = async (...args: string[]) => { opened.push(args); return []; };
+    await registerMissingRemotePeer(snapshot, "vps", "/app", "original", open);
+    await registerMissingRemotePeer(snapshot, "vps", "/app", "other", open);
+    expect(opened).toEqual([["vps", "/app", "original"]]);
+  });
+
   it("warns about Codex reply restrictions without changing permissions", () => {
     expect(remoteQuestionHint("codex", "goal")).toContain("Approve for me");
     expect(remoteQuestionHint("codex", "chat", "auto-review")).toContain("Work mode");

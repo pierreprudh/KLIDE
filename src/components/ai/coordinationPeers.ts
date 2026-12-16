@@ -21,6 +21,7 @@ import {
   type CoordinationEnvelopeSnapshot,
   type CoordinationSnapshot,
 } from "../../agent/coordination";
+import { openMachineConversation } from "../../ipc/placement";
 import { createListenerScope } from "../../tauriEvents";
 import type { Conversation, Msg } from "./types";
 import { CONVERSATIONS_CHANGED_EVENT, loadConversations } from "./storedConversations";
@@ -221,11 +222,21 @@ export function inboxSenders(pending: CoordinationEnvelopeSnapshot[]): string[] 
   return senders;
 }
 
+/** Older conversations opened from the sidebar may predate remote messaging.
+ * Reuse the same project and placement checks as the remote history picker. */
+export async function registerMissingRemotePeer(
+  snapshot: CoordinationSnapshot, machine: string, root: string, id: string,
+  open = openMachineConversation,
+) {
+  if (snapshot.runs.some(run => run.registration.runId === id)) return;
+  await open(machine, root, id);
+}
+
 /** The live pending inbox of one conversation. Reads the journal on mount and
  *  again on every `coordination:changed` for this Workspace — the receiving
  *  Run may be idle, so its own messages say nothing until its next turn, and
  *  the panel should not wait for that to show what arrived. */
-export function useCoordinationInbox(workspaceRoot: string | null, selfId: string): CoordinationEnvelopeSnapshot[] {
+export function useCoordinationInbox(workspaceRoot: string | null, selfId: string, remoteMachine?: string | null): CoordinationEnvelopeSnapshot[] {
   const [pending, setPending] = useState<CoordinationEnvelopeSnapshot[]>([]);
   useEffect(() => {
     if (!workspaceRoot) {
@@ -233,9 +244,18 @@ export function useCoordinationInbox(workspaceRoot: string | null, selfId: strin
       return;
     }
     let cancelled = false;
+    let checked = false;
     const refresh = () => {
       readCoordinationSnapshot(workspaceRoot)
-        .then((snapshot) => { if (!cancelled) setPending(pendingInboxFor(snapshot, selfId)); })
+        .then((snapshot) => {
+          if (cancelled) return;
+          setPending(pendingInboxFor(snapshot, selfId));
+          if (remoteMachine && !checked) {
+            checked = true;
+            void registerMissingRemotePeer(snapshot, remoteMachine, workspaceRoot, selfId)
+              .catch(error => console.warn("Could not register remote conversation", error));
+          }
+        })
         .catch(() => { /* No journal yet, or unreadable — nothing pending to show. */ });
     };
     refresh();
@@ -247,7 +267,7 @@ export function useCoordinationInbox(workspaceRoot: string | null, selfId: strin
       cancelled = true;
       scope.dispose();
     };
-  }, [workspaceRoot, selfId]);
+  }, [workspaceRoot, selfId, remoteMachine]);
   return pending;
 }
 

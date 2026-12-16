@@ -2966,7 +2966,9 @@ This user request requires workspace inspection. Before answering, you MUST call
   // Messages other agents have queued for this thread that its Run has not
   // taken in yet — read from the journal, refreshed on its change event, so
   // they show here the moment they are sent rather than at the next turn.
-  const pendingInbox = useCoordinationInbox(workspaceRoot, currentId);
+  const pendingInbox = useCoordinationInbox(workspaceRoot, currentId,
+    visible && !streaming && !remoteConnectionError && !remoteQuestionBlock(provider, "question")
+      ? nativeRemoteMachine : null);
   const coordinationPeers = useMemo(() =>
     [...new Set([...coordinationPeersOf(msgs), ...inboxSenders(pendingInbox)])]
       .filter((id) => id !== currentId), [msgs, pendingInbox, currentId]);
