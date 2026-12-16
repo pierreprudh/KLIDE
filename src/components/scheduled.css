@@ -19,7 +19,6 @@
 .scheduled-header { min-height: 56px; padding: 0 20px; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .scheduled-header h1 { font-size: 14px; font-weight: 500; color: var(--fg-strong); }
 /* Drawn as Mission Control's Scheduled view: its title, same weight and gap. */
-.scheduled-header h1.scheduled-mission-title { font-weight: 600; margin: 0; }
 .scheduled-new, .scheduled-run, .scheduled-cancel, .scheduled-choose {
   height: 30px;
   display: inline-flex;
@@ -190,7 +189,7 @@
 @media (max-width: 400px) { .scheduled-task-next { display: none; } }
 @container (max-width: 700px) {
   .scheduled-header:has(.mission-view-tabs) { padding: 8px 10px; gap: 4px; flex-wrap: wrap; }
-  .scheduled-header:has(.mission-view-tabs) .scheduled-mission-title, .scheduled-header .mission-view-note { display: none; }
+  .scheduled-header .mission-view-note { display: none; }
   .scheduled-header .mission-view-tabs button { padding: 0 8px; }
 }
 

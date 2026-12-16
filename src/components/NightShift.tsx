@@ -55,7 +55,6 @@ export function NightShift(props: NightShiftProps) {
   useEffect(() => { if (props.request) setRecaps(true); }, [props.request]);
   return <section className="scheduled-page night-shift-page shell-enter" aria-label="Night shift">
     <header className="scheduled-header">
-      <h1 className="scheduled-mission-title">Mission Control</h1>
       <MissionViewTabs value="night-shift" {...props.navigation} />
       <button type="button" className="scheduled-new" onClick={() => setRecaps(!recaps)}>
         {recaps ? "Scans" : "PR recaps"}

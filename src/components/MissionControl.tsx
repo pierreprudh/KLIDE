@@ -4610,9 +4610,6 @@ export function MissionControl({
           to the editor and the rail stays reachable. */}
       <header className="mc-header">
         <div className="mc-views">
-          <h1 style={{ fontSize: 14, fontWeight: 600, color: "var(--fg-strong)", margin: 0, flexShrink: 0 }}>
-            Mission Control
-          </h1>
           {navigation && <MissionViewTabs value="runs" {...navigation} />}
           {projectOptions.length > 0 && (
             <ProjectSwitcher value={projectFilter} options={projectOptions} onChange={setProjectFilter} />

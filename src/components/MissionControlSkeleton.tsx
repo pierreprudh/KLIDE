@@ -345,13 +345,9 @@ export function MissionControlSkeleton() {
       style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, background: "var(--bg)" }}
     >
       <style>{SKELETON_CSS}</style>
-      {/* Header band — the title is real text, not a placeholder: it can be
-          painted before anything is known, and seeing it lands the view. The
-          search field fills the middle; archive + refresh sit right. */}
+      {/* Header band — no title (the view tabs name the page); the search
+          field fills the middle, archive + refresh sit right. */}
       <header style={{ minHeight: 56, padding: "0 20px", display: "flex", alignItems: "center", gap: 16, flexShrink: 0 }}>
-        <h1 style={{ fontSize: 14, fontWeight: 600, color: "var(--fg-strong)", margin: 0, flexShrink: 0 }}>
-          Mission Control
-        </h1>
         <div className="mc-skel" style={{ flex: 1, display: "flex", alignItems: "center", gap: 16, minWidth: 0 }}>
           <Bar grow height={32} radius={10} />
           <Bar width={60} height={28} radius={6} delay={60} />
