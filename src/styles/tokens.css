@@ -3186,6 +3186,7 @@ textarea.klide-diff-comment-input:focus-visible {
   display: none !important;
 }
 
+:root[data-theme="sage-garden-dark"] .opencode-logo-light,
 :root[data-theme="cursor-dark"] .opencode-logo-light,
 :root[data-theme="dark"] .opencode-logo-light,
 :root[data-theme="vscode-dark"] .opencode-logo-light,
@@ -3203,6 +3204,7 @@ textarea.klide-diff-comment-input:focus-visible {
   filter: none;
 }
 
+:root[data-theme="sage-garden-dark"] .provider-logo-img,
 :root[data-theme="cursor-dark"] .provider-logo-img,
 :root[data-theme="dark"] .provider-logo-img,
 :root[data-theme="vscode-dark"] .provider-logo-img,
@@ -3210,6 +3212,7 @@ textarea.klide-diff-comment-input:focus-visible {
   filter: invert(1);
 }
 
+:root[data-theme="sage-garden-dark"] .opencode-logo-dark,
 :root[data-theme="cursor-dark"] .opencode-logo-dark,
 :root[data-theme="dark"] .opencode-logo-dark,
 :root[data-theme="vscode-dark"] .opencode-logo-dark,
@@ -3222,6 +3225,7 @@ textarea.klide-diff-comment-input:focus-visible {
   filter: invert(1);
 }
 
+:root[data-theme="sage-garden-dark"] .white-logo-img,
 :root[data-theme="cursor-dark"] .white-logo-img,
 :root[data-theme="dark"] .white-logo-img,
 :root[data-theme="vscode-dark"] .white-logo-img,

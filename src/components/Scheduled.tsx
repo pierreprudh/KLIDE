@@ -232,6 +232,7 @@ export function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fieldId = useId();
+  const [showInstructions, setShowInstructions] = useState(false);
   const dueDate = new Date(due);
   const validDate = Number.isFinite(dueDate.getTime());
   const sourceLabel = agentSourceLabel(provider);
@@ -292,16 +293,25 @@ export function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFo
     <form className="scheduled-task-form" onSubmit={e => { e.preventDefault(); void save(); }}>
       <header className="scheduled-dialog-header"><div className="scheduled-dialog-heading"><h2 id={`${fieldId}-title`}><ClockIcon size={15} />{scan ? name || "Schedule scan" : schedule ? "Edit scheduled task" : "Schedule a task"}</h2><p title={root}>{root ? workspaceName(root) : "Choose a workspace"}<span aria-hidden="true"> · </span>{runOnLabel}</p></div><button type="button" className="klide-cmd-esc" aria-label="Close schedule" disabled={busy} onClick={onCancel}>Esc</button></header>
       <div className="scheduled-dialog-scroll klide-scroll-slim">
-        {scan ? <div className="scheduled-task-prompt-heading"><span>Read-only report in Night shift</span></div> :
-        <div className="scheduled-task-prompt-heading"><label htmlFor={`${fieldId}-instructions`}>Instructions</label><span>{mode === "goal" ? "Edits with review" : mode === "chat" ? "No tools" : "Read only"}</span></div>}
+        {scan ? <>
+          <div className="scheduled-task-prompt-heading">
+            <span>Read-only report in Night shift</span>
+            <button type="button" className="scan-text-action" aria-expanded={showInstructions}
+              aria-controls={`${fieldId}-instructions`} onClick={() => setShowInstructions(!showInstructions)}>
+              {showInstructions ? "Hide instructions" : "Review scan instructions"}
+            </button>
+          </div>
+          <p hidden={!showInstructions} id={`${fieldId}-instructions`} className="scan-instructions klide-scroll-slim">{text}</p>
+        </> : <>
+        <div className="scheduled-task-prompt-heading"><label htmlFor={`${fieldId}-instructions`}>Instructions</label><span>{mode === "goal" ? "Edits with review" : mode === "chat" ? "No tools" : "Read only"}</span></div>
         <div className="scheduled-task-composer">
-          {scan ? <details className="scan-instructions"><summary>Review scan instructions</summary><p>{text}</p></details> :
-          <textarea id={`${fieldId}-instructions`} className="scheduled-task-instructions" aria-label="Instructions" required autoFocus rows={5} placeholder="What should the agent do each time?" value={text} onChange={e => setText(e.target.value)} disabled={busy} />}
-          {!scan && <div className="scheduled-task-composer-toolbar">
+          <textarea id={`${fieldId}-instructions`} className="scheduled-task-instructions" aria-label="Instructions" required autoFocus rows={5} placeholder="What should the agent do each time?" value={text} onChange={e => setText(e.target.value)} disabled={busy} />
+          <div className="scheduled-task-composer-toolbar">
             <div className="scheduled-task-agent" title={`${sourceLabel} · ${providerName(provider)}`}><ScheduleSelect label="Subscription / provider" value={provider} options={agentOptions} searchable compact disabled={busy} portalContainer={dialog} onChange={next => chooseProvider(next as ProviderId)} /><span className="scheduled-task-source">{sourceLabel}</span></div>
             <div className="scheduled-task-model" role="group" aria-label="Model"><ModelPicker provider={provider} model={model} availableModels={models} onChange={setModel} direction="down" fluid bareHover disabled={busy} portalContainer={dialog} /></div>
-          </div>}
+          </div>
         </div>
+        </>}
         {scan && <ScanRunner runOn={runOn} machines={machines} fixed={!!schedule} machine={machine} root={root}
           onRetry={() => { setError(null); machine.retry(); }}
           provider={provider} model={model} agents={agentOptions} models={models} busy={busy} dialog={dialog}

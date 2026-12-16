@@ -44,9 +44,9 @@ const list = {
 const root = "/Users/pierre/KLIDE";
 const machine = { id: "linux", label: "Build server", sshHost: "fixture.invalid" };
 const remote: Schedule = {
-  ...scanDraft(["architecture"], ""), id: "night", provider: "codex", model: "gpt-5.4", mode: "plan",
+  ...scanDraft(["architecture"], ""), id: "night", provider: params.has("kit") ? "openai" : "codex", model: params.has("kit") ? "gpt-4.1" : "gpt-5.4", mode: "plan",
   target: { kind: "remote", machine_id: machine.id }, sourceRoot: root, workspaceRoot: "/home/build/KLIDE",
-  dueAt: now + 800000, intervalMs: 86400000, runId: "report-1", activeRunId: null, status: "pending", error: null,
+  dueAt: now + 20 * 3600000, intervalMs: 86400000, runId: "report-1", activeRunId: params.has("running") ? "report-1" : null, status: params.has("running") ? "running" : "pending", error: null,
 };
 let checks = 0;
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
@@ -85,13 +85,19 @@ Object.assign(window, {
       saved = { ...saved, status: "running", activeRunId: "local-1", runId: "local-1" };
       return;
     }
-    if (cmd === "agent_schedule_history") return args.machineId === machine.id ? [
-      { runId: "report-0", startedAt: now - 86400000, status: "completed", target: remote.target },
-    ] : [];
+    if (cmd === "agent_schedule_history") {
+      if (args.machineId !== machine.id || args.id !== remote.id) return [];
+      return Array.from({ length: params.has("many") ? 16 : 3 }, (_, i) => {
+        const startedAt = remote.dueAt - (i + 1) * 86400000;
+        const status = i === 0 && params.has("interrupted") ? "failed" : i === 0 && remote.activeRunId ? "running" : "completed";
+        return { runId: "report-" + (1 - i), startedAt, finishedAt: status === "running" ? null : startedAt + (42 + i * 7) * 60000, status, target: remote.target };
+      }).reverse();
+    }
     if (cmd === "agent_schedule_report") {
       if (args.id === "mac" && args.runId === "local-report" && args.machineId === null) return "Local findings";
       if (args.id !== remote.id || args.machineId !== machine.id) throw Error("Wrong scan");
       if (args.runId === "report-0") return "Previous findings";
+      if (String(args.runId).startsWith("report--")) return "Archived findings " + String(args.runId).slice(8);
       if (args.runId !== remote.runId) throw Error("Wrong run");
       if (params.has("interrupted")) throw Error("The scan was interrupted.");
       return "## Share one schedule reader\n\n**Strong** · `src/components/Scheduled.tsx` and `src/components/NightScans.tsx`\n\nTwo views need the same live events. Let one hook reconcile revisions so a slow read cannot overwrite a pause.\n\n| Before | After |\n| --- | --- |\n| Separate listeners | One shared hook |\n\n**Verify** by replaying a late read after a pause.";
@@ -126,7 +132,7 @@ function Preview() {
   const note = useNightShiftNotice(params.has("toast") ? root : null, setRequest);
   return <>
     <NightShift workspaceRoot={params.has("no-workspace") ? null : root} defaultProvider="codex" defaultModel="gpt-5.4"
-      onDiscussReport={text => { if (text.startsWith("## Share one schedule reader")) document.title = "Discuss report-1"; }}
+      onDiscussReport={text => { document.title = text.startsWith("## Share one schedule reader") ? "Discuss report-1" : text; }}
       harnessSettings={{}} onOpenRun={id => { document.title = "Opened " + id; }} navigation={{ onChange: openMissionPreview, nightShiftNote: list.recaps.length ? note ?? "2 PRs need fixes" : undefined }} request={request} />
     <ToastHost />
   </>;

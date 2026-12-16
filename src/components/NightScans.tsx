@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { mergeScheduleRows, scheduleReport, scheduleHistory, scheduleMachine, type ScheduledRun, type Schedule } from "../agent/schedules";
 import { errMessage } from "../errors";
 import { useScheduleRows } from "../hooks/useScheduleRows";
-import { ArrowRightIcon, ClockIcon, DiagramIcon, FocusLayoutIcon, NewTaskIcon, ReviewIcon, ShieldCheckIcon } from "../icons";
+import { ArrowRightIcon, CheckIcon, ChevronIcon, ClockIcon, DiagramIcon, FocusLayoutIcon, NewTaskIcon, ReviewIcon, ShieldCheckIcon } from "../icons";
 import { machineLabel } from "../ipc/machines";
 import { isProjectScan, scanAreas, scanDraft, type ScanArea } from "../nightScans";
 import { openSchedule } from "../scheduleNavigation";
+import { formatDayStamp, formatSpan } from "../time";
 import { renderMarkdown } from "./markdown";
-import { scanRunnerLabel } from "./ScanRunner";
+import { scanRunnerLabel, ScanRunnerMark } from "./ScanRunner";
 import { ScheduleEditor, type ScheduleDefaults } from "./Scheduled";
 
 const icons = { architecture: DiagramIcon, security: ShieldCheckIcon, performance: ClockIcon, quality: ReviewIcon, ux: FocusLayoutIcon };
@@ -16,6 +17,7 @@ const states = { pending: "Scheduled", dispatching: "Starting", running: "Scanni
 export function NightScans(props: ScheduleDefaults & { workspaceRoot: string; onDiscussReport: (report: string) => void }) {
   const { rows, setRows, applyAction, machines, unavailable, refresh, reads, error } = useScheduleRows();
   const scans = rows.filter(row => isProjectScan(row, props.workspaceRoot));
+  const previous = scans.filter(row => row.runId && !row.activeRunId);
   const [id, select] = useState<string | null>(null);
   const [areas, setAreas] = useState<ScanArea[]>(["architecture"]);
   const [focus, setFocus] = useState("");
@@ -47,19 +49,21 @@ export function NightScans(props: ScheduleDefaults & { workspaceRoot: string; on
     </div>)}
     <div className="scheduled-body night-shift-body">
       {!!scans.length && <nav className="scheduled-pane scheduled-list" aria-label="Project scans">
-        <select className="night-shift-picker" aria-label="Choose a scan" value={current?.id ?? ""} onChange={e => select(e.target.value || null)}>
-          <option value="">New scan</option>
-          {scans.map(row => <option key={row.id} value={row.id}>{row.name} · {states[row.status]}</option>)}
-        </select>
+        <div className="scan-picker">
+          <select className="night-shift-picker" aria-label="Choose a scan" value={current?.id ?? ""} onChange={e => select(e.target.value || null)}>
+            <option value="">New scan</option>
+            {scans.map(row => <option key={row.id} value={row.id}>{row.name} · {states[row.status]}</option>)}
+          </select>
+          <ChevronIcon size={14} />
+        </div>
         <div className="scheduled-pane-heading"><h2>Scans</h2><span>{scans.length}</span></div>
         <div className="scheduled-list-scroll klide-scroll-slim">
           <button type="button" className="scheduled-list-row scan-new" aria-current={!current ? "page" : undefined} onClick={() => select(null)}>
             <NewTaskIcon size={15} /> New scan
           </button>
-          {scans.map(row => <button type="button" key={row.id} className="scheduled-list-row" aria-current={row.id === id ? "page" : undefined} onClick={() => select(row.id)}>
-            <strong>{row.name}</strong>
-            <span className="scheduled-list-row-meta"><span data-failed={row.status === "failed" || undefined}>{row.runId && !row.activeRunId && row.status === "pending" ? "View last run" : states[row.status]}</span><span>{host(row)}</span></span>
-          </button>)}
+          {scans.filter(row => !row.runId || row.activeRunId).map(scanRow)}
+          {!!previous.length && <h3 className="scan-previous">Previous runs</h3>}
+          {previous.map(scanRow)}
         </div>
       </nav>}
       <main className="scheduled-pane scheduled-detail">
@@ -96,6 +100,14 @@ export function NightScans(props: ScheduleDefaults & { workspaceRoot: string; on
     {editing && <ScheduleEditor {...props} scan={scanDraft(areas, focus)} machines={machines} returnFocusTo={opener.current}
       onSaved={saved} onCancel={() => setEditing(false)} />}
   </>;
+
+  function scanRow(row: Schedule) {
+    return <button type="button" key={row.id} className="scheduled-list-row scan-row" aria-current={row.id === id ? "page" : undefined} onClick={() => select(row.id)}>
+      <ScanRunnerMark provider={row.provider} />
+      <strong>{row.name}</strong>
+      <span className="scheduled-list-row-meta"><span data-failed={row.status === "failed" || undefined}>{states[row.status]}</span><span>{host(row)}</span></span>
+    </button>;
+  }
 }
 
 function ScanResult({ row, host, offline, onStart, onOpenRun, onDiscussReport }: {
@@ -120,7 +132,7 @@ function ScanResult({ row, host, offline, onStart, onOpenRun, onDiscussReport }:
     let live = true;
     setHistoryError(undefined);
     void scheduleHistory(id, machine).then(runs => {
-      if (live) setHistory(runs.filter(r => r.runId !== immediate && r.status === "completed" && scheduleMachine(r) === machine).reverse());
+      if (live) setHistory(runs.filter(r => scheduleMachine(r) === machine && (r.runId === immediate || r.status === "completed")).reverse());
     }).catch(e => { if (live) setHistoryError(errMessage(e)); });
     return () => { live = false; };
   }, [id, machine, immediate, offline, retry]);
@@ -155,18 +167,19 @@ function ScanResult({ row, host, offline, onStart, onOpenRun, onDiscussReport }:
     </div>
     <div className="night-shift-meta">
       <span>{states[row.status]}</span><span>{host}</span>
-      <span>{scanRunnerLabel(row.provider, row.model)}</span>
-      {row.status === "pending" && <span>Next run {new Date(row.dueAt).toLocaleString()}</span>}
+      <span className="scan-identity"><ScanRunnerMark provider={row.provider} />{scanRunnerLabel(row.provider, row.model)}</span>
+      {row.status === "pending" && <time>Next run {formatDayStamp(row.dueAt)}</time>}
     </div>
     {actionError && <p role="alert" className="scheduled-error">{actionError}</p>}
     {row.error && <p className="scheduled-error" role="status">{row.error}</p>}
     {!immediate && row.status === "pending" && <p className="night-shift-note">Your report will appear here. You can close Klide while the scan runs.{!machine && " Keep this Mac awake and logged in."}</p>}
     {selected && <section className="scan-report">
+      {immediate && history.some(run => run.runId !== immediate) && <RunHistory history={history} latest={immediate} selected={selected} running={!!activeRunId} offline={offline}
+        onSelect={runId => { setPreviousId(runId === immediate ? "" : runId); setError(undefined); }} />}
       <div className="night-shift-heading">
-        {history.length ? <select aria-label="Choose a report" value={previousId} disabled={offline} onChange={event => { setPreviousId(event.target.value); setError(undefined); }}>
-          <option value="">{activeRunId ? "Scan in progress" : "Latest run"}</option>
-          {history.map(run => <option key={run.runId} value={run.runId}>{new Date(run.startedAt).toLocaleString()}</option>)}
-        </select> : <h3>{activeRunId ? "Scan in progress" : "Latest run"}</h3>}
+        <h3>{selected === activeRunId ? "Scan in progress" : previousId ? "Previous report" : "Latest report"}
+          {history.length === 1 && history[0].runId === immediate && <span className="scan-history-stamp">{formatDayStamp(history[0].startedAt)}{duration(history[0])}</span>}
+        </h3>
         {machine ? answer && <button type="button" className="night-shift-action" data-primary onClick={() => onDiscussReport(answer)}>Discuss in new chat</button>
           : <button type="button" className="night-shift-action" data-primary onClick={() => onOpenRun(selected)}>{answer ? "Discuss findings" : "Open run"}</button>}
       </div>
@@ -176,4 +189,42 @@ function ScanResult({ row, host, offline, onStart, onOpenRun, onDiscussReport }:
       </div>}
     </section>}
   </div>;
+}
+
+function duration(run: ScheduledRun) {
+  return run.finishedAt == null ? "" : ` · ${formatSpan(run.finishedAt - run.startedAt)}`;
+}
+
+function RunHistory({ history, latest, selected, running, offline, onSelect }: {
+  history: ScheduledRun[]; latest: string; selected: string; running: boolean; offline: boolean; onSelect: (id: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const newest = history.find(run => run.runId === latest);
+  const runs = [newest, ...history.filter(run => run.runId !== latest)];
+  const chosen = runs.findIndex(run => run?.runId === selected);
+  // Keep the selected report visible when collapsing a long history.
+  const visible = expanded ? runs : chosen > 2 ? [newest, runs[1], runs[chosen]] : runs.slice(0, 3);
+  return <section className="scan-history" aria-label="Run history">
+    <div className="night-shift-heading">
+      <h3>Run history</h3>
+      {runs.length > 3 && <button className="scan-text-action" type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {expanded ? "Show fewer" : `Show all ${runs.length}`}
+      </button>}
+    </div>
+    <div className="scan-history-list klide-scroll-slim">
+      {visible.map((run, index) => {
+        const runId = run?.runId ?? latest;
+        const active = selected === runId;
+        const status = run ? states[run.status] : "Current scan";
+        const latestStatus = running ? "In progress" : run?.status === "completed" ? "Latest run" : status;
+        return <button type="button" key={runId} aria-pressed={active} disabled={offline}
+          onClick={() => { if (!active) onSelect(runId); }}>
+          <strong>{run ? formatDayStamp(run.startedAt) : "Latest run"}
+            {active && <CheckIcon size={14} />}
+          </strong>
+          <span>{index === 0 ? latestStatus : status}{run && duration(run)}</span>
+        </button>;
+      })}
+    </div>
+  </section>;
 }
