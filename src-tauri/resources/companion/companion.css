@@ -229,6 +229,7 @@ button.round:active { transform: scale(.95); }
 }
 /* Minimized: the strip slides down into the tab bar's row, beside it. */
 [data-compact] .chats .running { width: calc(100% - 70px); transform: translate(70px, 63px); }
+[data-compact] .chats .dock:has(.compose:not([hidden])) .running { width: calc(100% - 140px); }
 .running { view-transition-name: running; }
 .running[data-enter] { animation: rise var(--motion-slow) var(--ease-out) both; }
 .running:active { transform: scale(.985); transition-duration: var(--motion-fast); }
@@ -240,6 +241,8 @@ button.round:active { transform: scale(.95); }
 /* Working breathes: a slow opacity swell, the only motion that loops. */
 .running-state:not([data-waiting]), .chat-meta .live, .worked[data-live] summary span { animation: breathe 2.4s var(--ease-soft) infinite; }
 .running-state[data-waiting] { color: var(--accent-strong); }
+.dock-row { display: flex; align-items: center; gap: 8px; }
+.compose { width: 62px; height: 62px; border-radius: 31px; }
 .tabs { position: relative; display: flex; width: 100%; height: 62px; padding: 4px; border-radius: 31px; view-transition-name: dock; }
 /* Minimized: only the active tab, icon alone; the others give way. */
 [data-compact] .chats .tabs { width: 62px; }
@@ -294,6 +297,9 @@ button.round:active { transform: scale(.95); }
   margin: 0 auto;
   padding: calc(env(safe-area-inset-top) + 6px) max(16px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
 }
+.heading { position: relative; }
+.heading .pick { display: inline; margin-left: 3px; vertical-align: -1px; }
+.project { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; }
 .heading { flex: 1; min-width: 0; min-height: 44px; display: grid; align-content: center; padding: 0 16px; border-radius: 22px; text-align: center; view-transition-name: title; }
 .heading h1 { font-size: .875rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .heading h1:focus { outline: none; }

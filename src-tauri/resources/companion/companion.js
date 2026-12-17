@@ -21,11 +21,15 @@ const chatsEmpty = $("#chats-empty");
 const running = $("#running");
 const back = $("#back");
 const tabs = [...document.querySelectorAll(".tab")];
+const newButton = $("#new");
+const projectPicker = $("#project");
 
 const STORE = "klide-device";
 const OPEN = "klide-conversation";
 let current = localStorage.getItem(OPEN); // the conversation on screen
-let list = [];                            // [{ id, title, updated, working, waiting }]
+let list = [];                            // [{ id, title, updated, working, waiting, project }]
+let draft = null;                         // a new conversation: { from, project }
+let fresh = 0;                            // until when a just-started conversation may 404
 let tab = "all";                          // the Chats tab: "all" or "waiting"
 const messages = new Map(); // message id → { element, text }
 const cards = new Map();    // card id → card controller
@@ -449,7 +453,7 @@ function noteComposer(text, tone) {
 }
 
 function updateComposer() {
-  message.placeholder = working() ? "Claude Code is working…" : "Reply to Claude Code";
+  message.placeholder = draft ? "Ask Claude Code" : working() ? "Claude Code is working…" : "Reply to Claude Code";
   sendButton.disabled = sending || working() || !message.value.trim();
 }
 
@@ -469,7 +473,8 @@ message.addEventListener("keydown", event => {
 composer.addEventListener("submit", async event => {
   event.preventDefault();
   const text = message.value.trim();
-  if (!text || sending || working() || !current) return;
+  if (!text || sending || working() || !(current || draft)) return;
+  if (draft) return startConversation(text);
   sending = true;
   updateComposer();
   noteComposer(`Sending to ${place()}…`);
@@ -504,7 +509,102 @@ composer.addEventListener("submit", async event => {
   }
 });
 
+/* A new conversation takes the project, model and mode of the newest one in
+   that project: the Mac's own settings, nothing chosen on the phone. */
+async function startConversation(text) {
+  sending = true;
+  updateComposer();
+  noteComposer(`Starting on ${place()}…`);
+  try {
+    const response = await fetch("/api/new", {
+      method: "POST",
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: draft.from, text }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (response.status === 401 || response.status === 403) {
+      forget(result.error);
+      return;
+    }
+    if (!response.ok || !result.id) {
+      noteComposer(result.error || `${cap(place())} could not start that conversation.`, "error");
+      return;
+    }
+    context = draft.project || "";
+    draft = null;
+    projectPicker.hidden = true;
+    current = result.id;
+    fresh = Date.now() + 10000;
+    localStorage.setItem(OPEN, current);
+    history.replaceState({ id: current }, "");
+    message.value = "";
+    noteComposer("");
+    message.blur();
+  } catch {
+    noteComposer(`Couldn't reach ${place()}. Try again.`, "error");
+  } finally {
+    sending = false;
+    fitComposer();
+    updateComposer();
+    void read();
+  }
+}
+
+/* One entry per project, from its newest conversation (the list is newest first). */
+function projects() {
+  const seen = new Map();
+  for (const item of list) {
+    if (item.project && !seen.has(item.project)) seen.set(item.project, { from: item.id, project: item.project });
+  }
+  return [...seen.values()];
+}
+
+function openDraft(push = true) {
+  const choices = projects();
+  if (!choices.length) return showChats();
+  if (push) history.pushState({ draft: true }, "");
+  const update = fallback => {
+    current = null;
+    localStorage.removeItem(OPEN);
+    reset();
+    draft = choices[0];
+    projectPicker.replaceChildren(...choices.map(choice => {
+      const option = make("option", "", choice.project);
+      option.value = choice.from;
+      return option;
+    }));
+    projectPicker.hidden = choices.length < 2;
+    title.textContent = "New conversation";
+    document.title = title.textContent;
+    showScreen("conversation", fallback ? "push" : null);
+    showStatus();
+    fitComposer();
+    updateComposer();
+    scrollTo({ top: 0 });
+  };
+  if (!chats.hidden) morph(update);
+  else update(true);
+  message.focus();
+}
+
+projectPicker.addEventListener("change", () => {
+  draft = projects().find(choice => choice.from === projectPicker.value) ?? draft;
+  showStatus();
+});
+newButton.addEventListener("click", () => openDraft());
+
 function showStatus() {
+  if (draft) {
+    status.textContent = [`On ${where.name}`, draft.project].join(" · ");
+    if (projects().length > 1) {
+      const more = glyph("M4 6l4 4 4-4", 10);
+      more.classList.add("pick");
+      status.append(more);
+    }
+    return;
+  }
   if (!connected) status.textContent = `Reconnecting to ${place()}…`;
   // "On klide-personal-vps · KIDE": where it runs, then its project.
   else status.textContent = [`On ${where.name}`, context.split(" · ")[0]].filter(Boolean).join(" · ");
@@ -656,6 +756,7 @@ function drawChats() {
     ]));
   }
   $(".tabs").dataset.active = tab;
+  newButton.hidden = !projects().length;
   chatsEmpty.hidden = shown.length > 0;
   $("#chats-empty-title").textContent = tab === "waiting" ? "Nothing needs you" : "Nothing to open yet";
   $("#empty-hint").hidden = tab === "waiting";
@@ -711,6 +812,8 @@ async function loadList() {
 
 function showChats(motion = "back", animate = true) {
   clearTimeout(retry);
+  draft = null;
+  projectPicker.hidden = true;
   const arriving = chats.hidden;
   const update = fallback => {
     showScreen("chats", fallback && animate ? motion : null);
@@ -728,6 +831,8 @@ function showChats(motion = "back", animate = true) {
 function openConversation(id, push = true, animate = true) {
   if (!id) return showChats();
   if (push) history.pushState({ id }, "");
+  draft = null;
+  projectPicker.hidden = true;
   const update = fallback => {
     if (id !== current || !cursor) {
       current = id;
@@ -758,14 +863,15 @@ async function start() {
 }
 
 back.addEventListener("click", () => {
-  if (history.state?.id) history.back();
+  if (history.state?.id || history.state?.draft) history.back();
   else showChats();
 });
 addEventListener("popstate", event => {
   if (!token || code) return;
   // An edge swipe already animated the page: don't play a second motion.
   const animate = !event.hasUAVisualTransition;
-  if (history.state?.id) openConversation(history.state.id, false, animate);
+  if (history.state?.draft) openDraft(false);
+  else if (history.state?.id) openConversation(history.state.id, false, animate);
   else showChats("back", animate);
 });
 
@@ -842,6 +948,10 @@ async function read() {
         return;
       }
       if (reading_id !== current) return; // switched while this page was in flight
+      if (response.status === 404 && Date.now() < fresh) {
+        status.textContent = `Starting on ${where.name}…`;
+        return; // a new conversation shows up once its first turn is written
+      }
       if (response.status === 404) {
         // The Mac no longer holds it: fall back to what it does hold.
         showChats();
@@ -874,7 +984,7 @@ async function read() {
   } finally {
     reading = false;
     // A finished turn is quiet until the next one starts: poll slower.
-    if (token && current && !conversation.hidden) retry = setTimeout(read, turn && !turn.ended ? 1500 : 4000);
+    if (token && current && !conversation.hidden) retry = setTimeout(read, (turn && !turn.ended) || Date.now() < fresh ? 1500 : 4000);
   }
 }
 

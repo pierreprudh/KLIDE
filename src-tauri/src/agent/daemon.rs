@@ -250,17 +250,38 @@ impl RunHost {
         let (mut request, runs_dir, remote) = self
             .kept_for_phone(id)
             .ok_or("Send this conversation's next message from the Mac once, then the phone can write to it.")?;
-        request.run_id = Some(id.to_owned());
-        request.initial_text = text.to_owned();
-        request.attachments.clear();
-        request.retry = false;
-        request.conversation_history = None;
+        phone_turn(&mut request, id, text);
         request.naming = None;
-        if let Some(context) = &mut request.context {
-            context.attachments.clear();
-            context.lens_items.clear();
-            context.omitted.clear();
+        if remote { self.start_remote(request, runs_dir) } else { self.start(request, runs_dir) }
+    }
+
+    /// A paired phone's new conversation `id`: `from`'s last request here
+    /// (its project, model and mode), as a first turn of its own. Nothing of
+    /// `from`'s thread goes along: no history, no CLI session, no goal.
+    pub fn companion_new(self: &Arc<Self>, from: &str, id: &str, text: &str) -> Result<u64, String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("Write a message first.".into());
         }
+        validate_run_id(id)?;
+        let (mut request, runs_dir, remote) = self
+            .kept_for_phone(from)
+            .ok_or("Send a message from the Mac once, then the phone can start conversations.")?;
+        if self.runs.lock().map_err(|_| "Agent state is unavailable")?.contains_key(id)
+            || crate::agent::transcripts::transcript_path(&runs_dir, id).exists()
+        {
+            return Err("That conversation already exists.".into());
+        }
+        phone_turn(&mut request, id, text);
+        request.naming = Some(Default::default());
+        request.delegate_session = None;
+        request.goal = None;
+        request.parent_id = None;
+        request.side_question_of = None;
+        request.mission_id = None;
+        request.mission_task_id = None;
+        request.mission_root = None;
+        request.routed = None;
         if remote { self.start_remote(request, runs_dir) } else { self.start(request, runs_dir) }
     }
 
@@ -547,6 +568,21 @@ impl RunSupervisor for RunHost {
     }
     fn release_delegate_session(&self, id: &str, provider: &str) {
         self.bridge.forget_session(&format!("{id}:{provider}"));
+    }
+}
+
+/// `request`, a kept turn, as the phone's turn `id` with `text`: none of the
+/// kept turn's own attachments, context items or retry.
+fn phone_turn(request: &mut StartRunRequest, id: &str, text: &str) {
+    request.run_id = Some(id.to_owned());
+    request.initial_text = text.to_owned();
+    request.attachments.clear();
+    request.retry = false;
+    request.conversation_history = None;
+    if let Some(context) = &mut request.context {
+        context.attachments.clear();
+        context.lens_items.clear();
+        context.omitted.clear();
     }
 }
 
@@ -854,6 +890,21 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_conversation_needs_text_a_new_id_and_a_kept_turn() {
+        let dir = std::env::temp_dir().join(format!("klide-companion-new-{}", std::process::id()));
+        let host = RunHost::new(dir.clone(), Arc::new(|_, _, _| {}));
+        assert!(host.companion_new("old", "fresh", " ").unwrap_err().contains("Write a message"));
+        assert!(host.companion_new("old", "../x", "hi").unwrap_err().contains("Invalid"));
+        assert!(host.companion_new("old", "fresh", "hi").unwrap_err().contains("from the Mac"));
+        let mut request = crate::agent::test_support::test_request("/srv/work", &[]);
+        request.run_id = Some("old".into());
+        host.keep_remote_for_phone(request, &dir).unwrap();
+        std::fs::write(crate::agent::transcripts::transcript_path(&dir, "taken"), b"").unwrap();
+        assert!(host.companion_new("old", "taken", "hi").unwrap_err().contains("already exists"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_moved_conversation_kept_for_the_phone_is_listed_and_remembered_as_remote() {
         let dir = std::env::temp_dir().join(format!("klide-companion-keep-{}", std::process::id()));
         let host = RunHost::new(dir.clone(), Arc::new(|_, _, _| {}));
@@ -866,3 +917,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+

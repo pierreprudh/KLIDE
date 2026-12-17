@@ -160,6 +160,14 @@ struct SendRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct NewRequest {
+    /// The conversation whose project, model and mode the new one takes.
+    from: String,
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AnswerRequest {
     id: String,
     card_id: String,
@@ -411,6 +419,39 @@ impl Session {
         }
     }
 
+    /// The phone's new conversation, on the settings of `from`'s last turn.
+    fn new_conversation(&self, headers: &HeaderMap, body: &[u8]) -> HttpResponse {
+        let _lease = match self.authorize_write(headers) {
+            Ok(lease) => lease,
+            Err(response) => return response,
+        };
+        let Ok(message) = serde_json::from_slice::<NewRequest>(body) else {
+            return error(StatusCode::BAD_REQUEST, "Invalid message.");
+        };
+        if message.text.trim().is_empty() {
+            return error(StatusCode::BAD_REQUEST, "Write a message first.");
+        }
+        let daemon_dir = match self.locate(&message.from) {
+            Ok(dir) => dir,
+            Err(response) => return response,
+        };
+        let Ok(id) = conversation_id() else {
+            return unavailable();
+        };
+        let request = DaemonRequest::CompanionNew { from_run_id: message.from, run_id: id.clone(), text: message.text };
+        match crate::pty_client::request(&daemon_dir, &request) {
+            Ok(DaemonResponse::ChatStarted { .. }) => json_response(StatusCode::OK, json!({"id": id})),
+            Ok(DaemonResponse::Err { message }) if !message.starts_with("bad request") => {
+                error(StatusCode::CONFLICT, &message)
+            }
+            Ok(DaemonResponse::Err { .. }) => error(
+                StatusCode::CONFLICT,
+                &format!("Restart Klide on {} so the phone can start conversations.", self.place()),
+            ),
+            _ => unavailable(),
+        }
+    }
+
     /// "the Mac", or the machine's label.
     fn place(&self) -> String {
         if self.machine { self.name.clone() } else { "the Mac".into() }
@@ -647,6 +688,16 @@ fn random<const N: usize>() -> Result<String, String> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+/// A fresh conversation id, shaped like the app's (a v4 UUID).
+fn conversation_id() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]))
 }
 
 fn digest(secret: &str) -> [u8; 32] {
@@ -956,8 +1007,13 @@ fn conversation_list(data: &Path, runs: &Path) -> Result<Vec<Value>, String> {
                 .map_or(0, |since| since.as_millis());
             let working = status != "idle";
             let (title, open) = conversation_summary(&runs, &id);
+            let project = desktop_hosts(data)
+                .iter()
+                .find_map(|dir| kept_request(dir, &id))
+                .and_then(|request| request.workspace_root)
+                .and_then(|root| Path::new(&root).file_name().map(|name| name.to_string_lossy().into_owned()));
             // A turn that ended closed its cards on the phone; only a live one waits.
-            (updated, json!({"id": id, "title": title, "updated": updated as u64, "working": working, "waiting": working && open}))
+            (updated, json!({"id": id, "title": title, "updated": updated as u64, "working": working, "waiting": working && open, "project": project}))
         })
         .collect();
     list.sort_by(|a, b| b.0.cmp(&a.0));
@@ -1260,7 +1316,7 @@ async fn http_server(
                 async move {
                     let (parts, body) = request.into_parts();
                     let answering = parts.method == Method::POST
-                        && matches!(parts.uri.path(), "/api/answer" | "/api/send");
+                        && matches!(parts.uri.path(), "/api/answer" | "/api/send" | "/api/new");
                     let body = if answering {
                         if let Some(response) = session.peer_error(&parts.headers) {
                             return Ok::<_, Infallible>(response);
@@ -1280,6 +1336,8 @@ async fn http_server(
                     let response = tokio::task::spawn_blocking(move || {
                         if answering && parts.uri.path() == "/api/send" {
                             session.send_message(&parts.headers, &body)
+                        } else if answering && parts.uri.path() == "/api/new" {
+                            session.new_conversation(&parts.headers, &body)
                         } else if answering {
                             session.answer_card(&parts.headers, &body)
                         } else {

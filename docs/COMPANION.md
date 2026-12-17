@@ -65,8 +65,11 @@ Safari. The code works once and expires in five minutes. Leave
 close. The menu lists every conversation Claude Code ran in Klide's background
 host, newest first; Safari remembers the one it had open. The composer sends
 the next message as a new turn on the settings of the turn the Mac last started
-there (the host keeps them in `companion-turns/`, the 32 newest). Starting a
-new conversation from the phone waits on the Mac app listing it. Safari catches
+there (the host keeps them in `companion-turns/`, the 32 newest). The compose
+button starts a new conversation in a project the phone already lists: it takes
+the project, model and mode of that project's newest conversation, and none of
+its history or Claude Code session (`/api/new`, `CompanionNew`). The Mac app's
+sidebar does not list a conversation the phone started yet. Safari catches
 up from its last received event when it reconnects and follows the conversation
 across turns: each turn shows its steps as one
 "Worked for …" line, and a card stays in place as the record of its answer. For Claude Code turns in Plan or
