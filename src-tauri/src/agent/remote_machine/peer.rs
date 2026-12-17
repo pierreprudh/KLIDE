@@ -149,22 +149,11 @@ pub(crate) fn on_host(
         return Ok(None);
     }
     let question = find_question(&snapshot, &peer, id, key)?;
-    let answer = snapshot.envelopes.iter().find(|row| {
-        let msg = &row.envelope;
-        msg.kind == Kind::Answer
-            && msg.reply_to.as_deref() == Some(&question.id)
-            && msg.from == (Actor::Run { run_id: id.into() })
-            && msg.to_run_id == peer
-            && matches!(
-                row.delivery_state,
-                Delivery::Accepted | Delivery::Delivered | Delivery::Acknowledged
-            )
-    });
-    if let Some(row) = answer {
+    if let Some(answer) = crate::coordination::ops::accepted_answer(&snapshot, question) {
         if matches!(action, Exchange::Received) {
-            acknowledge(host, root, &peer, &row.envelope.id)?;
+            acknowledge(host, root, &peer, &answer.id)?;
         }
-        return Ok(Some(row.envelope.body.clone()));
+        return Ok(Some(answer.body.clone()));
     }
     Ok(None)
 }

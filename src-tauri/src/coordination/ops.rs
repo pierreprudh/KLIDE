@@ -55,6 +55,34 @@ pub const WAIT_FLOOR: Duration = Duration::from_secs(2);
 const TIMEOUT_TEXT: &str =
     "No coordination message answering this wait arrived within the wait window.";
 
+/// The same durable receipt drives remote collection and turn completion.
+/// A tool invocation alone does not establish that the answer was accepted.
+pub(crate) fn accepted_answer<'a>(
+    snapshot: &'a CoordinationSnapshot,
+    question: &CoordinationEnvelope,
+) -> Option<&'a CoordinationEnvelope> {
+    let CoordinationActor::Run { run_id: sender } = &question.from else {
+        return None;
+    };
+    if question.kind != CoordinationEnvelopeKind::Question {
+        return None;
+    }
+    snapshot.envelopes.iter().find_map(|row| {
+        let msg = &row.envelope;
+        (msg.kind == CoordinationEnvelopeKind::Answer
+            && msg.reply_to.as_deref() == Some(&question.id)
+            && matches!(&msg.from, CoordinationActor::Run { run_id } if run_id == &question.to_run_id)
+            && &msg.to_run_id == sender
+            && matches!(
+                row.delivery_state,
+                CoordinationDeliveryState::Accepted
+                    | CoordinationDeliveryState::Delivered
+                    | CoordinationDeliveryState::Acknowledged
+            ))
+        .then_some(msg)
+    })
+}
+
 /// The Run an operation acts as, already authenticated by the door.
 #[derive(Clone, Copy, Debug)]
 pub struct Actor<'a> {

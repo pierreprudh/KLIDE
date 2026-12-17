@@ -3527,6 +3527,30 @@ async fn loop_body(
             assistant_message,
             decision,
         } = decide_turn(&response, prior_turns, turn);
+        // A delegate can answer entirely via MCP. Only an inbox-only wake
+        // can finish this way. Never substitute a receipt for a user response.
+        let decision = if matches!(decision, TurnDecision::Empty { .. })
+            && wake && turn == 0 && !request.retry
+            && completions.is_empty() && worker_reports.is_empty()
+            && !coordination_inbox.is_empty()
+            && coordination_workspace_for(&request)
+                .and_then(|root| sup.coordination_snapshot(root).ok())
+                .is_some_and(|snapshot| coordination_inbox.iter().all(|row| {
+                    ops::accepted_answer(&snapshot, &row.envelope).is_some()
+                }))
+        {
+            TurnDecision::Final {
+                content: vec![AgentContentBlock::Text {
+                    text: if coordination_inbox.len() == 1 {
+                        "Replied to the peer.".into()
+                    } else {
+                        format!("Replied to {} questions.", coordination_inbox.len())
+                    },
+                }],
+            }
+        } else {
+            decision
+        };
         messages.push(assistant_message);
         message_count += 1;
 
@@ -8535,6 +8559,72 @@ mod run_loop_tests {
         let events = read_events(&runs_dir, id).unwrap();
         assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::UserMessage { .. })).count(), 1);
         assert!(events.iter().any(|e| matches!(e, AgentEvent::ContextInjected { content, .. } if content.contains("Continue the user's latest request"))));
+    }
+
+    #[tokio::test]
+    async fn empty_reply_after_a_confirmed_peer_answer_completes_only_that_wake() {
+        use super::run_supervisor_tests::{coordination_sandbox, unsolicited};
+        // Model the delegate's MCP call while its provider request is in flight.
+        #[derive(Clone)]
+        struct AnswerOnce(Arc<FakeSupervisor>, String, ScriptedProviderCaller);
+        impl AgentProviderCaller for AnswerOnce {
+            fn call<'a>(
+                &'a self,
+                request: ProviderTurnRequest,
+            ) -> Pin<Box<dyn Future<Output = Result<AiChatResponse, String>> + Send + 'a>> {
+                let root = request.workspace_root.as_deref().unwrap();
+                self.0.coordination_apply(root, CoordinationCommand::SendEnvelope {
+                    from: CoordinationActor::Run { run_id: "run_parent".into() },
+                    to_run_id: "run_peer".into(),
+                    kind: CoordinationEnvelopeKind::Answer,
+                    body: "687".into(),
+                    reply_to: Some(self.1.clone()),
+                    correlation_id: None,
+                    idempotency_key: None,
+                    source_refs: vec![],
+                }).unwrap();
+                self.2.call(request)
+            }
+        }
+
+        let id = "run_parent";
+        let sup = Arc::new(FakeSupervisor::with_run(id));
+        let (dir, root) = coordination_sandbox("receipt-wake", &sup);
+        let runs = dir.join("runs");
+        std::fs::create_dir_all(&runs).unwrap();
+        let mut request = test_request(&root, &[]);
+        request.initial_text = "run_parent thread".into();
+        request.mode = AgentMode::Chat;
+        let first = ScriptedProviderCaller::new(vec![scripted_turn("Ready.", vec![])]);
+        drive_loop(sup.clone(), &runs, id, request.clone(), first).await;
+        request.initial_text.clear();
+        let ask = |key| {
+            let envelope_id = unsolicited(&sup, &root, key, "What is the sum?");
+            sup.coordination_apply(&root, CoordinationCommand::ReviewEnvelope {
+                actor: CoordinationActor::Operator,
+                run_id: id.into(),
+                envelope_id: envelope_id.clone(),
+                accept: true,
+            }).unwrap();
+            envelope_id
+        };
+        let question = ask("first");
+        let caller = ScriptedProviderCaller::new(vec![scripted_turn("", vec![])]);
+        run_agent_loop(
+            sup.clone(), runs.clone(), id.into(), request.clone(), Channel::new(|_| Ok(())),
+            CancellationToken::new(), AnswerOnce(sup.clone(), question, caller.clone()),
+        ).await.unwrap();
+        assert_eq!(caller.seen_messages.lock().unwrap().len(), 1);
+        assert_eq!(last_assistant_text(&runs, id).unwrap(), "Replied to the peer.");
+        assert!(!read_events(&runs, id).unwrap().iter().any(|e| matches!(e,
+            AgentEvent::SteeringInjected { reason, .. } if reason.contains("empty reply"))));
+
+        // Same peers and body, different envelope. The old receipt cannot satisfy it.
+        ask("second");
+        let retry = ScriptedProviderCaller::new(vec![scripted_turn("", vec![]), scripted_turn("Retry.", vec![])]);
+        drive_loop(sup.clone(), &runs, id, request, retry.clone()).await;
+        assert_eq!(retry.seen_messages.lock().unwrap().len(), 2);
+        assert_eq!(last_assistant_text(&runs, id).unwrap(), "Retry.");
     }
 
     /// Woken for mail another turn already read: the model still gets a user
