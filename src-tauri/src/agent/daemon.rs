@@ -282,7 +282,22 @@ impl RunHost {
         request.mission_task_id = None;
         request.mission_root = None;
         request.routed = None;
-        if remote { self.start_remote(request, runs_dir) } else { self.start(request, runs_dir) }
+        let started = serde_json::json!({
+            "id": id,
+            "workspaceRoot": request.workspace_root,
+            "provider": request.provider,
+            "model": request.model,
+        });
+        let from = if remote { self.start_remote(request, runs_dir)? } else { self.start(request, runs_dir)? };
+        // The app's sidebar is written by the app: leave it a note to list this one.
+        let dir = self.data_dir.join(PHONE_STARTED_DIR);
+        let noted = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| {
+            crate::durable::write_atomic_private(&dir.join(format!("{id}.json")), started.to_string().as_bytes())
+        });
+        if let Err(error) = noted {
+            eprintln!("[ptyd] could not note {id} for the app: {error}");
+        }
+        Ok(from)
     }
 
     /// A turn the Mac placed here (`remote_machine::start_on_host`), kept so a
@@ -570,6 +585,10 @@ impl RunSupervisor for RunHost {
         self.bridge.forget_session(&format!("{id}:{provider}"));
     }
 }
+
+/// Conversations a phone started on this host, one `<id>.json` each, until
+/// the app has listed them (`companion::companion_started`).
+pub(crate) const PHONE_STARTED_DIR: &str = "companion-started";
 
 /// `request`, a kept turn, as the phone's turn `id` with `text`: none of the
 /// kept turn's own attachments, context items or retry.

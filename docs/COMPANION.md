@@ -68,8 +68,11 @@ the next message as a new turn on the settings of the turn the Mac last started
 there (the host keeps them in `companion-turns/`, the 32 newest). The compose
 button starts a new conversation in a project the phone already lists: it takes
 the project, model and mode of that project's newest conversation, and none of
-its history or Claude Code session (`/api/new`, `CompanionNew`). The Mac app's
-sidebar does not list a conversation the phone started yet. Safari catches
+its history or Claude Code session (`/api/new`, `CompanionNew`). The host
+leaves a note in `companion-started/`, and the Mac app files the conversation in
+its sidebar from the Transcript at launch, on focus and every 20 s
+(`phoneConversations.ts`). A conversation started on a Remote machine's phone
+session is not filed on the Mac yet. Safari catches
 up from its last received event when it reconnects and follows the conversation
 across turns: each turn shows its steps as one
 "Worked for …" line, and a card stays in place as the record of its answer. For Claude Code turns in Plan or

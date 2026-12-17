@@ -1287,6 +1287,53 @@ pub async fn companion_stop() -> Result<(), String> {
     crate::blocking::run(|| stop_session(&data_dir()?.join("companion"))).await
 }
 
+/// A conversation a phone started, for the app's sidebar.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartedConversation {
+    id: String,
+    workspace_root: Option<String>,
+    provider: String,
+    model: String,
+}
+
+fn started_conversations(data: &Path) -> Vec<StartedConversation> {
+    desktop_hosts(data)
+        .iter()
+        .map(|host| host.join(crate::agent::daemon::PHONE_STARTED_DIR))
+        .filter_map(|dir| std::fs::read_dir(dir).ok())
+        .flatten()
+        .flatten()
+        .filter_map(|entry| serde_json::from_slice::<StartedConversation>(&std::fs::read(entry.path()).ok()?).ok())
+        .filter(|started| validate_run_id(&started.id).is_ok())
+        .collect()
+}
+
+fn forget_started(data: &Path, id: &str) -> Result<(), String> {
+    validate_run_id(id)?;
+    for host in desktop_hosts(data) {
+        let path = host.join(crate::agent::daemon::PHONE_STARTED_DIR).join(format!("{id}.json"));
+        match std::fs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Ok(())
+}
+
+/// Conversations a paired phone started that the sidebar has not listed yet.
+#[tauri::command]
+pub async fn companion_started() -> Result<Vec<StartedConversation>, String> {
+    crate::blocking::run(|| Ok(started_conversations(&data_dir()?))).await
+}
+
+/// The sidebar now lists `id`: stop offering it.
+#[tauri::command]
+pub async fn companion_started_listed(id: String) -> Result<(), String> {
+    crate::blocking::run(move || forget_started(&data_dir()?, &id)).await
+}
+
 #[tauri::command]
 pub async fn companion_revoke(id: String) -> Result<(), String> {
     crate::blocking::run(move || {

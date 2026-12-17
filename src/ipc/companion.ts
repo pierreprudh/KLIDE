@@ -42,3 +42,20 @@ export function stopCompanionOnMachine(machineId: string): Promise<void> {
 export function revokeCompanionDevice(id: string): Promise<void> {
   return invoke("companion_revoke", { id });
 }
+
+/** A conversation a paired phone started, not yet in this Mac's sidebar. */
+export type StartedConversation = {
+  id: string;
+  workspaceRoot: string | null;
+  provider: string;
+  model: string;
+};
+
+export function companionStarted(): Promise<StartedConversation[]> {
+  return invoke<StartedConversation[]>("companion_started");
+}
+
+/** The sidebar lists `id` now: the backend stops offering it. */
+export function companionStartedListed(id: string): Promise<void> {
+  return invoke("companion_started_listed", { id });
+}
