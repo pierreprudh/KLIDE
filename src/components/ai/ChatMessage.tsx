@@ -8,6 +8,7 @@ import {
   peerName,
   usePeerIndex,
   type DeliveredEnvelopeRef,
+  type PeerAgent,
   type PeerIndex,
 } from "./coordinationPeers";
 import { readCoordinationSnapshot, type CoordinationEnvelope, type CoordinationEnvelopeSnapshot } from "../../agent/coordination";
@@ -530,7 +531,7 @@ function AgentCoordinationCallRow({ name, args, count = 1 }: { name: string; arg
           : name === "agent_feed"
             ? "Caught up on the project"
             : "Checked agent network";
-  return <CoordinationLine verb={action} peerId={targetId} peer={target} body={body} count={count} />;
+  return <CoordinationLine verb={action} peerId={targetId} peer={target} peerAgent={titles.get(targetId)?.provider} body={body} count={count} />;
 }
 
 // The one line every agent-to-agent event is drawn as — the sender's call
@@ -541,6 +542,7 @@ function CoordinationLine({
   verb,
   peerId,
   peer,
+  peerAgent,
   body,
   count = 1,
   trailing,
@@ -549,6 +551,7 @@ function CoordinationLine({
   verb: string;
   peerId: string;
   peer: string;
+  peerAgent?: PeerAgent | null;
   body: string;
   /** How many identical messages this one line stands for. */
   count?: number;
@@ -556,6 +559,7 @@ function CoordinationLine({
   trailing?: ReactNode;
   margin?: string;
 }) {
+  const mark = peerAgent && codingAgentMark(peerAgent, 13);
   const preview = body.length > 96 ? `${body.slice(0, 95)}…` : body;
   const folds = body.length > 96;
   const [hover, setHover] = useState(false);
@@ -582,8 +586,12 @@ function CoordinationLine({
       >
         <span style={{ fontSize: 12, color: "var(--fg-subtle)", flexShrink: 0 }}>{verb}</span>
         {peer && (
-          <span title={peerId} style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 11.5, fontWeight: 500, color: "var(--accent)", maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            @{peer}
+          <span
+            title={peerId}
+            style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, maxWidth: "40%", fontFamily: "var(--font-mono)", fontSize: 11.5, fontWeight: 500, color: "var(--accent)" }}
+          >
+            {mark && <span aria-hidden="true" style={{ display: "inline-flex", flexShrink: 0 }}>{mark.node}</span>}
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>@{peer}</span>
           </span>
         )}
         {preview && (
@@ -1349,6 +1357,7 @@ export function AgentInboxRow({
           verb={inboundVerb(ref.kind)}
           peerId={ref.from}
           peer={remoteQuestions?.[ref.envelopeId] != null ? "Kit" : peerName(ref.from, titles)}
+          peerAgent={remoteQuestions?.[ref.envelopeId] != null ? "kit" : titles.get(ref.from)?.provider}
           body={bodyOf(ref)}
           count={count}
           margin="0"
