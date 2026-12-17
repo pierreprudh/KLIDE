@@ -9397,7 +9397,7 @@ input.klide-rail-search:focus-visible {
 .mission-control-board,
 .mission-control-detail {
   border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  border-radius: 20px; /* Design.md rounded groups */
   background: var(--bg-panel);
   overflow: hidden;
   --bg-elevated: var(--bg-panel);
