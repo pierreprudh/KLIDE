@@ -1250,15 +1250,47 @@ fn snapshot_for(request: &StartRunRequest) -> AgentContextSnapshot {
         })
 }
 
-/// Add a message nobody typed to the live prompt and record it, in that
-/// order of truth: the transcript is what the next turn's prompt is rebuilt
-/// from, so whatever the provider reads must be in it.
+/// Correlate Codex's tool result with the exact peer question. A rejected
+/// MCP call is diagnostic only. Success still requires a journal receipt.
+#[derive(Default)]
+struct PeerSendReview {
+    calls: HashMap<String, String>,
+    denied: Vec<String>,
+}
+
+impl PeerSendReview {
+    fn observe(&mut self, activity: &crate::providers::ObservedToolActivity) {
+        use crate::providers::ObservedToolActivity::{Call, Result};
+        match activity {
+            Call { id, name, input, parent: None, .. } => {
+                self.calls.remove(id);
+                if name == "mcp__klide__agent_send" && input["kind"] == "answer" {
+                    if let Some(question) = input["replyTo"].as_str() {
+                        self.calls.insert(id.clone(), question.into());
+                    }
+                }
+            }
+            Result { id, ok, content, parent: None } => {
+                if let Some(question) = self.calls.remove(id) {
+                    if !ok && content.contains("MCP tool call requires approval, but approval policy is never") {
+                        self.denied.push(question);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// A wake turn's input when the mail it was woken for is already gone.
 const NOTHING_WAITING: &str =
     "[Agent messages] Nothing is waiting for you after all. Reply in one short sentence.";
 const RETRY_FAILED_TURN: &str =
     "Continue the user's latest request from the recorded progress after the previous failure. Check what already completed before acting; do not repeat completed commands or edits. Finish the remaining work and report the outcome.";
 
+/// Add a message nobody typed to the live prompt and record it, in that
+/// order of truth: the transcript is what the next turn's prompt is rebuilt
+/// from, so whatever the provider reads must be in it.
 fn inject_context(
     messages: &mut Vec<serde_json::Value>,
     emit: &mut impl FnMut(AgentEvent) -> Result<(), String>,
@@ -2999,6 +3031,9 @@ async fn loop_body(
         let first_token_ms = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(0));
         let stream_first_token = first_token_ms.clone();
         let stream_feed = feed_root.clone().map(|root| (root, feed_agent.clone()));
+        let peer_review = (wake && turn == 0 && !request.retry && request.provider == "codex")
+            .then(|| Arc::new(Mutex::new(PeerSendReview::default())));
+        let stream_review = peer_review.clone();
         let stream = Channel::<StreamChunk>::new(move |body| {
             if let Ok(chunk) = body.deserialize::<StreamChunk>() {
                 // The CLI's name for its session: the rail's business, not
@@ -3018,6 +3053,11 @@ async fn loop_body(
                 // happened, and kept separate so nothing downstream mistakes it
                 // for work this harness authorized.
                 if let Some(observed) = chunk.observed {
+                    if let Some(review) = &stream_review {
+                        if let Ok(mut state) = review.lock() {
+                            state.observe(&observed);
+                        }
+                    }
                     // A Delegate's own write is news for the other
                     // conversations, as a Kit write is (`coordination::feed`).
                     if let (crate::providers::ObservedToolActivity::Call { name, input, .. }, Some((root, agent))) =
@@ -3533,20 +3573,26 @@ async fn loop_body(
             && wake && turn == 0 && !request.retry
             && completions.is_empty() && worker_reports.is_empty()
             && !coordination_inbox.is_empty()
-            && coordination_workspace_for(&request)
-                .and_then(|root| sup.coordination_snapshot(root).ok())
-                .is_some_and(|snapshot| coordination_inbox.iter().all(|row| {
-                    ops::accepted_answer(&snapshot, &row.envelope).is_some()
-                }))
         {
-            TurnDecision::Final {
-                content: vec![AgentContentBlock::Text {
-                    text: if coordination_inbox.len() == 1 {
-                        "Replied to the peer.".into()
+            let snapshot = coordination_workspace_for(&request)
+                .and_then(|root| sup.coordination_snapshot(root).ok());
+            let receipt = snapshot.as_ref().and_then(|snapshot| {
+                if coordination_inbox.iter().all(|row| ops::accepted_answer(snapshot, &row.envelope).is_some()) {
+                    return Some(if coordination_inbox.len() == 1 {
+                        "Replied to the peer.".to_string()
                     } else {
                         format!("Replied to {} questions.", coordination_inbox.len())
-                    },
-                }],
+                    });
+                }
+                let [question] = coordination_inbox.as_slice() else { return None };
+                let review = peer_review.as_ref()?.lock().ok()?;
+                review.denied.contains(&question.envelope.id).then(|| {
+                    "Codex blocked the reply because tool approvals are disabled. The question reached Codex, but the answer was not sent.".to_string()
+                })
+            });
+            match receipt {
+                Some(text) => TurnDecision::Final { content: vec![AgentContentBlock::Text { text }] },
+                None => decision,
             }
         } else {
             decision
@@ -8559,6 +8605,65 @@ mod run_loop_tests {
         let events = read_events(&runs_dir, id).unwrap();
         assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::UserMessage { .. })).count(), 1);
         assert!(events.iter().any(|e| matches!(e, AgentEvent::ContextInjected { content, .. } if content.contains("Continue the user's latest request"))));
+    }
+
+    #[tokio::test]
+    async fn codex_approval_denial_ends_the_peer_wake_without_a_retry() {
+        use super::run_supervisor_tests::{coordination_sandbox, unsolicited};
+        use crate::providers::ObservedToolActivity;
+        #[derive(Clone)]
+        struct Denied(String, ScriptedProviderCaller);
+        impl AgentProviderCaller for Denied {
+            fn call<'a>(
+                &'a self,
+                request: ProviderTurnRequest,
+            ) -> Pin<Box<dyn Future<Output = Result<AiChatResponse, String>> + Send + 'a>> {
+                let call = ObservedToolActivity::Call {
+                    id: "item_0".into(),
+                    provider: "codex".into(),
+                    name: "mcp__klide__agent_send".into(),
+                    input: serde_json::json!({"kind":"answer", "replyTo": self.0}),
+                    summary: "agent_send".into(),
+                    parent: None,
+                };
+                let denied = ObservedToolActivity::Result {
+                    id: "item_0".into(),
+                    ok: false,
+                    content: "MCP tool call requires approval, but approval policy is never".into(),
+                    parent: None,
+                };
+                for observed in [call, denied] {
+                    request.stream.send(StreamChunk { observed: Some(observed), ..Default::default() }).unwrap();
+                }
+                self.1.call(request)
+            }
+        }
+
+        let id = "run_parent";
+        let sup = Arc::new(FakeSupervisor::with_run(id));
+        let (dir, root) = coordination_sandbox("denied-wake", &sup);
+        let runs = dir.join("runs");
+        std::fs::create_dir_all(&runs).unwrap();
+        let mut request = test_request(&root, &[]);
+        request.initial_text = "run_parent thread".into();
+        let first = ScriptedProviderCaller::new(vec![scripted_turn("Ready.", vec![])]);
+        drive_loop(sup.clone(), &runs, id, request.clone(), first).await;
+        request.initial_text.clear();
+        request.provider = "codex".into();
+        let question = unsolicited(&sup, &root, "denied", "What is the sum?");
+        sup.coordination_apply(&root, CoordinationCommand::ReviewEnvelope {
+            actor: CoordinationActor::Operator,
+            run_id: id.into(),
+            envelope_id: question.clone(),
+            accept: true,
+        }).unwrap();
+        let caller = ScriptedProviderCaller::new(vec![scripted_turn("", vec![])]);
+        run_agent_loop(
+            sup, runs.clone(), id.into(), request, Channel::new(|_| Ok(())),
+            CancellationToken::new(), Denied(question, caller.clone()),
+        ).await.unwrap();
+        assert_eq!(caller.seen_messages.lock().unwrap().len(), 1);
+        assert!(last_assistant_text(&runs, id).unwrap().contains("answer was not sent"));
     }
 
     #[tokio::test]
