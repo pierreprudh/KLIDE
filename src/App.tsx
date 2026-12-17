@@ -2548,12 +2548,27 @@ function App() {
     return "Resumed run";
   }
 
+  // Panel layouts belong to the open workspace. Wait for the source folder
+  // to become active before admitting its conversation into the fleet.
+  const [pendingScan, setPendingScan] = useState<{ project: string; convo: Conversation } | null>(null);
+  useEffect(() => {
+    if (!pendingScan) return;
+    setPendingScan(null);
+    if (pendingScan.project === workspaceRoot) {
+      admit({ kind: "resume-run", runId: pendingScan.convo.id, convo: pendingScan.convo });
+    }
+  }, [pendingScan, workspaceRoot, admit]);
+
   async function resumeKlideRun(runId: string, project?: string) {
     try {
-      if (project && project !== workspaceRoot && !await confirmLinkedFolder(project)) return;
+      if (project && project !== workspaceRoot && !(await confirmLinkedFolder(project))) return;
       const events = await readAgentRunEvents(runId);
       const convo = eventsToConversation(events, runId, eventsToTitle(events));
-      if (project) convo.cwd = project;
+      if (project) {
+        changeRoot(project);
+        setPendingScan({ project, convo: { ...convo, cwd: project } });
+        return;
+      }
       // Open one fresh panel and land the resumed run in it — never broadcast
       // to existing panels. The fleet reveals the workbench AI surface and
       // de-dupes by run id: re-clicking Resume focuses the existing panel

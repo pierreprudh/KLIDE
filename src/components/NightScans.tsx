@@ -23,6 +23,9 @@ export function NightScans(props: NightShiftProps) {
   const projects = scanProjects(allScans, props.workspaceRoot);
   const labels = new Map(projects.map(p => [p.value, p.label]));
   const scope = labels.has(filter) ? filter : "";
+  useEffect(() => {
+    if (filter && !scope) setFilter("");
+  }, [filter, scope]);
   const scans = scope ? allScans.filter(row => scanProject(row).key === scope) : allScans;
   const label = (row: Schedule) => labels.get(scanProject(row).key)!;
   const previous = scans.filter(row => row.runId && !row.activeRunId);

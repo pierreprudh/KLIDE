@@ -33,7 +33,15 @@ test.beforeEach(async ({ page }) => {
             case "github_recap_merge":
               if (args.repo !== "studio/atlas" || args.number !== 731 || args.head !== "abc") throw Error("Wrong target");
               throw Error("The pull request changed. Refresh and review the new commit.");
-            case "machines_list": case "list_dir": case "agent_worker_statuses": case "agent_schedule_list": return [];
+            case "agent_schedule_list": return params.has("otherScan") ? [{
+              id: "local", target: { kind: "local" }, name: "Architecture scan", mode: "plan",
+              text: "Night shift scan · Architecture", provider: "codex", model: "default",
+              workspaceRoot: "/Code/KIDE", runId: "local-occurrence-1", status: "completed", dueAt: now,
+            }] : [];
+            case "workspace_trust_status": return { trusted: true, gitPaused: false };
+            case "agent_schedule_report": return "Local findings";
+            case "agent_read_run": return [{ type: "user_message", text: "Review KIDE architecture", ts: now }];
+            case "agent_schedule_history": case "machines_list": case "list_dir": case "agent_worker_statuses": return [];
             case "conversations_load": return { json: "[]", skipped: 0 };
             case "app_user_info": return { username: "Alex", hostname: "Mac" };
             case "git_status": return { branch: "main", files: [], ahead: 0, behind: 0 };
@@ -69,6 +77,17 @@ test("a recap link without an open project asks for a project", async ({ page })
   await page.goto("/preview/night-shift.html?no-workspace&recaps");
   await expect(page.getByRole("main")).toHaveText("Open a project to see its night shifts.");
   await expect(page.getByRole("button", { name: "Choose schedule" })).toHaveCount(0);
+});
+
+test("discussing a local scan switches to the original workspace before resuming the run", async ({ page }) => {
+  await page.setViewportSize({ width: 1370, height: 900 });
+  await page.goto("/?repo=studio/atlas&recap=733&otherScan");
+  await expect(page.getByRole("main").getByRole("heading", { name: "Night 733" })).toBeVisible();
+  await page.getByRole("button", { name: "Scans", exact: true }).click();
+  await page.getByRole("button", { name: /Architecture scan KIDE/ }).click();
+  await page.getByRole("button", { name: "Discuss findings" }).click();
+  await expect(page.getByRole("complementary").getByRole("button", { name: "KIDE", exact: true })).toBeVisible();
+  await expect(page.getByText("Review KIDE architecture", { exact: true }).first()).toBeVisible();
 });
 
 test("global history shows the VPS scan from a different folder and discusses it in the source project", async ({ page }) => {
