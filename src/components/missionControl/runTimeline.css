@@ -1,9 +1,9 @@
 /* Neutral action buttons, matching the controls used by the trace card. */
-.run-detail-tabs { display: flex; align-items: center; gap: 8px; margin: 16px 0; }
-.run-detail-tabs button { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 6px 13px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elevated); color: var(--fg-subtle); font: inherit; font-size: 12px; line-height: 1.3; cursor: default; box-shadow: 0 1px 2px #00000008; transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease; }
-.run-detail-tabs button:hover { color: var(--fg-strong); border-color: color-mix(in srgb, var(--fg-strong) 22%, var(--border)); }
-.run-detail-tabs button[aria-selected="true"] { background: var(--fg-strong); color: var(--bg); border-color: var(--fg-strong); box-shadow: inset 0 1px 0 #ffffff24, 0 1px 3px #00000016; }
-.run-detail-tabs button:active { box-shadow: inset 0 1px 3px #00000020; }
+.run-detail-tabs { display: flex; align-items: center; gap: 2px; margin: 32px 0 20px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.run-detail-tabs button { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--fg-subtle); font: inherit; font-size: 13px; cursor: default; transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
+.run-detail-tabs button:hover { color: var(--fg-strong); background: color-mix(in srgb, var(--bg-hover) 45%, transparent); }
+.run-detail-tabs button[aria-selected="true"] { background: var(--bg-hover); color: var(--fg-strong); font-weight: 500; }
+.run-detail-tabs button em { font-style: normal; font-weight: 400; color: var(--fg-dim); margin-left: 6px; font-variant-numeric: tabular-nums; }
 .run-detail-tabs button:focus-visible { outline: 2px solid color-mix(in srgb, var(--fg-strong) 45%, transparent); outline-offset: 3px; }
 .run-timeline :is(button, input, select, [role="separator"]):focus-visible, .trace-popover button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .run-timeline { container-type: inline-size; border: 1px solid var(--border); border-radius: 16px; background: var(--bg); color: var(--fg-strong); font-size: 13px; overflow: hidden; box-shadow: 0 1px 2px #00000005; }

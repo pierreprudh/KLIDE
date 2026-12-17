@@ -396,6 +396,7 @@ export const MergeGlyph = <Glyph><circle cx="6" cy="6" r="2.5" /><circle cx="6" 
 export const CompareGlyph = <Glyph><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="18" r="2.5" /><path d="M13 6h3a2 2 0 0 1 2 2v7" /><path d="m16 9-3-3 3-3" /><path d="M11 18H8a2 2 0 0 1-2-2V9" /><path d="m8 15 3 3-3 3" /></Glyph>;
 export const DiffGlyph = <Glyph><path d="M12 4v8" /><path d="M8 8h8" /><path d="M6 20h12" /></Glyph>;
 export const MemoryGlyph = <Glyph><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z" /></Glyph>;
+export const MoreGlyph = <Glyph fill><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></Glyph>;
 export const CopyGlyph = <Glyph><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></Glyph>;
 // A document bearing a check — the run's proof, not just its words.
 

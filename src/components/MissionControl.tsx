@@ -18,6 +18,7 @@ import {
   type RecentDelegateSession,
 } from "../ipc/delegatePty";
 import { Tooltip } from "./Tooltip";
+import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { Kbd } from "./Kbd";
 import { keysFor } from "../shortcuts";
 import { Terminal } from "@xterm/xterm";
@@ -101,23 +102,16 @@ import { providerBrandColor } from "./ai/icons";
 import {
   ActionButton,
   AnthropicMark,
-  ArchiveGlyph,
   CheckGlyph,
   ClaudeCodeLogo,
   CodexLogo,
-  CompareGlyph,
   CopyGlyph,
-  DiffGlyph,
   DismissIcon,
   ExportGlyph,
-  ForkGlyph,
+  MoreGlyph,
   IconActionButton,
-  KlideLogo,
-  MemoryGlyph,
-  MergeGlyph,
   ModelBadge,
   NotesGlyph,
-  PencilGlyph,
   providerMark,
   RefreshIcon,
   RunAvatar,
@@ -127,7 +121,6 @@ import {
   SourceMark,
   ToolRunGlyph,
   TurnsGlyph,
-  WorktreeGlyph,
 } from "./missionControl/glyphs";
 import { ChevronIcon } from "../icons";
 import { CheckpointPanel } from "./CheckpointPanel";
@@ -211,23 +204,7 @@ function patchForFile(diff: string, path: string): string {
  */
 /** How many "Open in {agent}" marks a run's action row shows before its
  *  chevron opens the rest. */
-const HANDOFF_PREVIEW = 3;
 
-function RowStatusSpacer({ run, compact }: { run: Run; compact?: boolean }) {
-  if (compact) return null;
-  if (boardSectionForRun(run) === "ready_for_review") return null;
-  return (
-    <span
-      title={BOARD_SECTION_LABEL[boardSectionForRun(run)]}
-      style={{
-        display: "inline-flex",
-        flexShrink: 0,
-        width: 7,
-        height: 7,
-      }}
-    />
-  );
-}
 
 function boardReasonChipStyle(tone: RunBoardReasonTone): React.CSSProperties {
   const fg = reasonToneColor(tone);
@@ -451,11 +428,9 @@ function RunRow({
         flexShrink: 0,
       }}
     >
-      {hovered ? action : <RowStatusSpacer run={run} compact={compact || run.status === "running"} />}
+      {hovered ? action : null}
     </span>
-  ) : (
-    <RowStatusSpacer run={run} compact={compact} />
-  );
+  ) : null;
   const row = (
     <button
       onClick={(e) => {
@@ -521,18 +496,20 @@ function RunRow({
       onMouseLeave={() => setHovered(false)}
       style={{
         display: "flex",
-        alignItems: "center",
-        gap: compact ? 6 : 10,
+        gap: compact ? 6 : 12,
         width: "100%",
         textAlign: "left",
-        padding: compact ? "6px 10px" : "8px 10px",
-        borderRadius: "var(--radius-sm)",
-        background: selected
-          ? "var(--bg-selected)"
-          : hovered
+        padding: compact ? "6px 10px" : "11px 12px",
+        alignItems: compact ? "center" : "flex-start",
+        borderRadius: compact ? "var(--radius-sm)" : 14,
+        // The card around a top-level row carries selection (a lifted white
+        // surface); the row itself only answers the pointer.
+        background: selected && compact
           ? "var(--bg-hover)"
+          : hovered && !selected
+          ? "color-mix(in srgb, var(--bg-hover) 55%, transparent)"
           : dismissAction
-          ? "var(--bg-elevated)"
+          ? (selected ? "var(--bg-elevated)" : "var(--bg)")
           : "transparent",
         transform: dismissAction ? `translateX(${dragX}px)` : undefined,
         touchAction: dismissAction ? "pan-y" : undefined,
@@ -544,7 +521,11 @@ function RunRow({
         zIndex: swipeOpen ? 1 : 3,
       }}
     >
-      {!compact && <RunAvatar source={run.source} kind={run.kind} model={run.model} provider={run.provider} />}
+      {!compact && (
+        <span style={{ marginTop: 1, display: "grid" }}>
+          <RunAvatar source={run.source} kind={run.kind} model={run.model} provider={run.provider} size={20} />
+        </span>
+      )}
       <span style={{ display: "flex", flexDirection: "column", gap: 3, flex: 1, minWidth: 0 }}>
         <span
           style={{
@@ -573,19 +554,26 @@ function RunRow({
           <span
             style={{
               fontSize: 13,
+              fontWeight: compact ? 400 : 500,
               color: "var(--fg-strong)",
-              lineHeight: 1.3,
+              lineHeight: 1.35,
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
               minWidth: 0,
+              flex: 1,
             }}
           >
             {run.title}
           </span>
           {run.archived && (
             <span style={{ fontSize: 11, color: "var(--fg-subtle)", flexShrink: 0 }}>
-              · archived
+              archived
+            </span>
+          )}
+          {!compact && (
+            <span style={{ fontSize: 12, color: "var(--fg-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+              {relativeTime(run.updatedMs).replace(" ago", "")}
             </span>
           )}
         </span>
@@ -596,26 +584,30 @@ function RunRow({
                 display: "flex",
                 alignItems: "center",
                 gap: 6,
-                fontSize: 11.5,
+                fontSize: 12.5,
                 // For a live run the last event IS the current activity — colour
                 // it accent so it reads as "now", not "last did". Finished runs
                 // keep the quiet muted treatment.
-                color: run.status === "running" ? "var(--accent)" : "var(--fg-muted)",
-                lineHeight: 1.3,
+                color: run.status === "running" ? "var(--accent)" : "var(--fg-subtle)",
+                lineHeight: 1.4,
                 overflow: "hidden",
                 minWidth: 0,
               }}
             >
+              <RunReasonChip run={run} />
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
                 {run.lastEvent}
               </span>
             </span>
           ) : null}
-          <span
+          {/* Who ran it and on what: the avatar already says the agent, and
+              the model sits in the detail's facts — so top-level rows drop
+              this line. Sub-agent rows (no avatar) keep it. */}
+          {(compact || !run.lastEvent) && <span
             style={{
-              fontSize: 11,
-              color: "var(--fg-subtle)",
-              fontFamily: "var(--font-mono)",
+              fontSize: compact ? 11 : 12,
+              color: compact ? "var(--fg-subtle)" : "var(--fg-dim)",
+              fontFamily: compact ? "var(--font-mono)" : "inherit",
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
@@ -627,7 +619,7 @@ function RunRow({
             {/* Provider-backed Klide rows keep their provider/harness mark;
                 model-backed rows keep the model mark. External runs keep
                 their product/model mark inline. */}
-            <RunReasonChip run={run} />
+            {(compact || !run.lastEvent) && <RunReasonChip run={run} />}
             <RunSubtitleMark run={run} compact={compact} />
             {run.source === "opencode" && run.model ? (
               <>
@@ -655,8 +647,8 @@ function RunRow({
             )}
             {/* Row stays minimal: status + provider + model. Branch, cost,
                 tokens, files, worktree, memory and last-seen all live in the
-                run detail pane (RunEvidenceStrip), one click away. */}
-          </span>
+                run detail pane (RunFacts), one click away. */}
+          </span>}
       </span>
       {rightRail}
     </button>
@@ -667,8 +659,7 @@ function RunRow({
       style={{
         position: "relative",
         overflow: "hidden",
-        borderRadius: "var(--radius-sm)",
-        background: "var(--bg-elevated)",
+        borderRadius: compact ? "var(--radius-sm)" : 14,
       }}
     >
       <button
@@ -828,16 +819,6 @@ function FilterChip({
   );
 }
 
-function MetaRow({ label, value }: { label: string; value: string }) {
-  return (
-    <>
-      <dt style={{ color: "var(--fg-subtle)" }}>{label}</dt>
-      <dd style={{ margin: 0, color: "var(--fg-strong)", fontFamily: "var(--font-mono)" }}>
-        {value}
-      </dd>
-    </>
-  );
-}
 
 /** Side-by-side stats for a race's members: metric labels down the left, one
  *  column per agent. The numbers come from each run's ledger entry (validation
@@ -974,191 +955,71 @@ function formatRaceDuration(ms: number): string {
   return `${secs}s`;
 }
 
-function EvidenceMeta({ label, value, title }: { label: string; value: string; title?: string }) {
-  return (
-    <div
-      style={{
-        minWidth: 0,
-        display: "flex",
-        flexDirection: "column",
-        gap: 3,
-      }}
-      title={title}
-    >
-      <span
-        style={{
-          color: "var(--fg-subtle)",
-          fontSize: 9,
-          letterSpacing: "0.05em",
-          textTransform: "uppercase",
-          fontFamily: "var(--font-mono)",
-        }}
-      >
-        {label}
-      </span>
-      <span
-        style={{
-          color: "var(--fg-strong)",
-          fontFamily: "var(--font-mono)",
-          fontSize: 11.5,
-          minWidth: 0,
-          maxWidth: 220,
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        }}
-      >
-        {value}
-      </span>
-    </div>
-  );
-}
 
-function RunEvidenceStrip({ run, hasMemory, outcome }: { run: Run; hasMemory?: boolean; outcome?: RunOutcome | null }) {
-  const reason = runBoardReason(run);
-  const section = boardSectionForRun(run);
-  const files = formatFilesTouched(run.filesTouched);
-  const cost = formatCost(run.costUsd);
-  const tokens = runTokenSummary(run);
+/** One quiet line of facts under a Run's title: what ran it, where, how
+ *  long, and what came of it. Replaces the boxed evidence strip and the
+ *  Model/Project/Branch list below it, which said the same things twice. */
+function RunFacts({ run, hasMemory, outcome }: { run: RunLedgerEntry; hasMemory?: boolean; outcome?: RunOutcome | null }) {
+  const files = run.status !== "error" ? formatFilesTouched(run.filesTouched) : null;
   const validation = formatValidationStatus(run.validation);
-  const meta: React.ReactNode[] = [
-    <EvidenceMeta key="section" label="Board" value={BOARD_SECTION_LABEL[section]} title={BOARD_SECTION_HINT[section]} />,
-  ];
-  if (run.branch) meta.push(<EvidenceMeta key="branch" label="Branch" value={run.branch} />);
+  const modelMark = !run.model
+    ? null
+    : run.source === "opencode"
+    ? <ModelProviderBadge model={run.model} />
+    : run.source === "klide" && run.provider
+    ? (isDelegateId(run.provider) ? makerMark(run.model, run.provider as ProviderId, 13) : null) ?? providerMark(run.provider, 13)
+    : run.source === "klide"
+    ? resolveModelLogo(run.model, 13) ?? <ProviderLogo id={run.source as any} size={13} />
+    : <ProviderLogo id={run.source as any} size={13} />;
+  const modelText = run.source === "opencode" && run.model
+    ? `${modelProvider(run.model)}/${modelShortName(run.model)}`
+    : runModelLabel(run);
+  const facts: { key: string; icon: React.ReactNode; text: React.ReactNode; title?: string }[] = [];
+  if (modelText)
+    facts.push({ key: "model", icon: modelMark, text: <code style={{ font: "12px var(--font-mono)", color: "var(--fg)" }}>{modelText}</code> });
+  if (run.project) facts.push({ key: "project", icon: FactFolder, text: run.project, title: run.cwd ?? undefined });
+  if (run.branch)
+    facts.push({ key: "branch", icon: FactBranch, text: run.branch, title: run.worktree ? `Worktree ${run.worktree}` : undefined });
+  if (run.updatedMs > run.createdMs)
+    facts.push({ key: "duration", icon: FactClock, text: formatSpan(run.updatedMs - run.createdMs), title: `Started ${new Date(run.createdMs).toLocaleString()}` });
+  if (run.messageCount > 0)
+    facts.push({ key: "messages", icon: FactBubble, text: `${run.messageCount} message${run.messageCount === 1 ? "" : "s"}` });
+  if (files) facts.push({ key: "files", icon: FactFile, text: files });
   if (outcome)
-    meta.push(
-      <EvidenceMeta
-        key="outcome"
-        label="Outcome"
-        value={runOutcomeLabel(outcome)}
-        title={outcome.settledMs ? `${outcome.state === "merged" ? "Merged" : "Closed"} ${new Date(outcome.settledMs).toLocaleString()}\n${outcome.prUrl}` : outcome.prUrl}
-      />,
-    );
+    facts.push({ key: "outcome", icon: FactMerge, text: runOutcomeLabel(outcome), title: outcome.prUrl });
+  if (validation) facts.push({ key: "validation", icon: FactCheck, text: validation, title: formatValidationTitle(run.validation) });
   if (run.forkedFrom)
-    meta.push(
-      <EvidenceMeta
-        key="forked"
-        label="Forked"
-        value={`${run.forkedFrom.mode === "worktree" ? "Worktree" : "Chat"} · #${run.forkedFrom.messageIndex + 1}`}
-        title={`Forked from ${run.forkedFrom.title}`}
-      />,
-    );
-  if (run.worktree)
-    meta.push(
-      <EvidenceMeta
-        key="worktree"
-        label="Worktree"
-        value={run.worktree}
-        title="Ran in a linked git worktree, not the repo's main checkout"
-      />,
-    );
-  if (validation)
-    meta.push(
-      <EvidenceMeta
-        key="validation"
-        label="Validation"
-        value={validation}
-        title={formatValidationTitle(run.validation)}
-      />,
-    );
-  if (run.status !== "error") {
-    if (files) meta.push(<EvidenceMeta key="files" label="Files" value={files} />);
-    if (cost) meta.push(<EvidenceMeta key="cost" label="Cost" value={cost} />);
-    if (tokens) meta.push(<EvidenceMeta key="tokens" label="Tokens" value={tokens} />);
-    if (run.subagentCount)
-      meta.push(<EvidenceMeta key="subagents" label="Sub-agents" value={String(run.subagentCount)} />);
-  }
-  // Memory status closes the review loop: a finished run with no note is a
-  // candidate for "Save memory". Saved notes are shown whatever the status.
-  if (hasMemory) {
-    meta.push(<EvidenceMeta key="memory" label="Memory" value="Saved" />);
-  } else if (run.status === "done") {
-    meta.push(<EvidenceMeta key="memory" label="Memory" value="Not saved" />);
-  }
-  meta.push(<EvidenceMeta key="activity" label="Seen" value={relativeTime(run.updatedMs)} />);
-
+    facts.push({ key: "forked", icon: FactFork, text: `Forked at #${run.forkedFrom.messageIndex + 1}`, title: `Forked from ${run.forkedFrom.title}` });
+  if (hasMemory) facts.push({ key: "memory", icon: FactBookmark, text: "Memory saved" });
+  if (facts.length === 0) return null;
   return (
-    <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "minmax(180px, 1.35fr) minmax(260px, 2fr)",
-        gap: 14,
-        alignItems: "stretch",
-        margin: "0 0 16px",
-        padding: "12px 14px",
-        border: "1px solid var(--border)",
-        borderRadius: "var(--radius-md)",
-        background: "color-mix(in srgb, var(--bg-elevated) 72%, var(--bg))",
-      }}
-    >
-      <div
-        title={reason.detail}
-        style={{
-          minWidth: 0,
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          paddingRight: 14,
-          borderRight: "1px solid var(--border)",
-        }}
-      >
-        <span
-          style={{
-            width: 72,
-            flexShrink: 0,
-            color: reason.tone === "danger" ? "var(--danger)" : "var(--fg-subtle)",
-            fontFamily: "var(--font-mono)",
-            fontSize: 10,
-            letterSpacing: "0.06em",
-            textTransform: "uppercase",
-          }}
-        >
-          {reason.label}
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 22px", marginTop: 14, fontSize: 12.5, color: "var(--fg-subtle)" }}>
+      {facts.map((f) => (
+        <span key={f.key} title={f.title} style={{ display: "inline-flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+          {f.icon && <span style={{ display: "grid", color: "var(--fg-dim)" }}>{f.icon}</span>}
+          {f.text}
         </span>
-        <span style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
-          <span
-            style={{
-              fontSize: 12.5,
-              color: "var(--fg-strong)",
-              lineHeight: 1.35,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {/* Headline is the short state; the detail is the sub-line below.
-                Both used to render `reason.detail`, so a non-error row printed
-                the same sentence twice, one above the other. */}
-            {run.status === "error" ? "Run did not complete" : reason.label}
-          </span>
-          <span
-            style={{
-              fontSize: 11.5,
-              color: "var(--fg-subtle)",
-              lineHeight: 1.35,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {reason.detail}
-          </span>
-        </span>
-      </div>
-      <div
-        style={{
-          minWidth: 0,
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(86px, 1fr))",
-          gap: "10px 14px",
-          alignItems: "center",
-        }}
-      >
-        {meta}
-      </div>
+      ))}
     </div>
   );
 }
+
+function factGlyph(children: React.ReactNode) {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+const FactFolder = factGlyph(<path d="M2 4.5a1 1 0 0 1 1-1h3.3l1.4 1.5H13a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />);
+const FactBranch = factGlyph(<><circle cx="5" cy="4" r="1.6" /><circle cx="5" cy="12" r="1.6" /><circle cx="11" cy="6" r="1.6" /><path d="M5 5.6v4.8M11 7.6c0 2-3 2-5.2 3.2" /></>);
+const FactClock = factGlyph(<><circle cx="8" cy="8" r="5.8" /><path d="M8 5v3l2 1.5" /></>);
+const FactBubble = factGlyph(<path d="M3 3.5h10v7H7l-3 2.5v-2.5H3z" />);
+const FactFile = factGlyph(<><path d="M4 2.5h5l3 3v8H4z" /><path d="M9 2.5v3h3" /></>);
+const FactMerge = factGlyph(<><circle cx="4.5" cy="4" r="1.6" /><circle cx="4.5" cy="12" r="1.6" /><circle cx="11.5" cy="8" r="1.6" /><path d="M4.5 5.6v4.8M4.5 6c0 2 2 2 5.4 2" /></>);
+const FactCheck = factGlyph(<path d="M3.5 8.5l3 3 6-7" />);
+const FactFork = factGlyph(<><circle cx="4.5" cy="3.5" r="1.5" /><circle cx="11.5" cy="3.5" r="1.5" /><circle cx="8" cy="12.5" r="1.5" /><path d="M4.5 5v1a1.5 1.5 0 0 0 1.5 1.5h4A1.5 1.5 0 0 0 11.5 6V5M8 7.5V11" /></>);
+const FactBookmark = factGlyph(<path d="M4.5 2.5h7v11L8 11l-3.5 2.5z" />);
 
 async function messagesForRun(run: Run, preloaded?: RunMessage[]): Promise<RunMessage[]> {
   if (preloaded) return preloaded;
@@ -1854,11 +1715,15 @@ function ToolCard({ name, summary }: { name: string; summary?: string }) {
 function TaskComposer({
   workspaceRoot,
   onAdded,
+  open: editing,
+  onOpenChange: setEditing,
 }: {
   workspaceRoot: string | null;
   onAdded: (id: string) => void;
+  /** Opened from the header's New task button; closed by Esc, blur or add. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -1875,45 +1740,7 @@ function TaskComposer({
     onAdded(task.id);
   }
 
-  if (!editing) {
-    return (
-      <button
-        type="button"
-        onClick={() => setEditing(true)}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 7,
-          width: "calc(100% - 16px)",
-          margin: "0 8px 10px",
-          padding: "8px 9px",
-          fontSize: 12.5,
-          fontFamily: "inherit",
-          textAlign: "left",
-          color: "var(--fg-subtle)",
-          background: "transparent",
-          border: "1px dashed var(--border)",
-          borderRadius: "var(--radius-md)",
-          cursor: "default",
-          transition:
-            "border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)",
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.borderColor = "var(--border-strong)";
-          e.currentTarget.style.color = "var(--fg-strong)";
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.borderColor = "var(--border)";
-          e.currentTarget.style.color = "var(--fg-subtle)";
-        }}
-      >
-        <span aria-hidden style={{ fontSize: 14, lineHeight: 1, marginTop: -1 }}>
-          +
-        </span>
-        Add a task
-      </button>
-    );
-  }
+  if (!editing) return null;
 
   return (
     <div style={{ margin: "0 8px 10px" }}>
@@ -2073,14 +1900,18 @@ function RaceComposer({
   workspaceRoot,
   onStarted,
   onWatch,
+  open: editing,
+  onOpenChange: setEditing,
 }: {
   workspaceRoot: string | null;
   onStarted: (firstRunId: string) => void;
   /** "Watch live" — open every racer in its own AI panel (free-mode split /
    *  Focus tabs) right after dispatch, instead of headless-only. */
   onWatch?: (group: RaceGroup) => void;
+  /** Opened from the header's New task menu. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [editing, setEditing] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [starting, setStarting] = useState(false);
   const [watchLive, setWatchLive] = useState(
@@ -2134,43 +1965,7 @@ function RaceComposer({
     }
   }
 
-  if (!editing) {
-    return (
-      <button
-        type="button"
-        onClick={() => setEditing(true)}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 7,
-          width: "calc(100% - 16px)",
-          margin: "0 8px 10px",
-          padding: "8px 9px",
-          fontSize: 12.5,
-          fontFamily: "inherit",
-          textAlign: "left",
-          color: "var(--fg-subtle)",
-          background: "transparent",
-          border: "1px dashed var(--border)",
-          borderRadius: "var(--radius-md)",
-          cursor: "default",
-          transition:
-            "border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)",
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.borderColor = "var(--border-strong)";
-          e.currentTarget.style.color = "var(--fg-strong)";
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.borderColor = "var(--border)";
-          e.currentTarget.style.color = "var(--fg-subtle)";
-        }}
-      >
-        <RaceMark size={12} />
-        Race two agents on one task
-      </button>
-    );
-  }
+  if (!editing) return null;
 
   return (
     <div
@@ -2777,11 +2572,14 @@ function RunDetail({
   // The full set of CLI sources we can offer as "Open in {source}". Klide
   // runs hand off to one of these with compact task state as the prompt.
   const cliSources: DelegateId[] = handoffTargetsFor(run);
-  const [handoffsExpanded, setHandoffsExpanded] = useState(false);
   // What became of the run's work: the PR from its branch, if any.
   const outcome = useRunOutcome(run);
-  const shownHandoffs = handoffsExpanded ? cliSources : cliSources.slice(0, HANDOFF_PREVIEW);
-  const hiddenHandoffs = cliSources.length - HANDOFF_PREVIEW;
+  const boardReason = runBoardReason(run);
+  const [menu, setMenu] = useState<{ kind: "open-in" | "more"; x: number; y: number } | null>(null);
+  function openMenu(kind: "open-in" | "more", el: HTMLElement) {
+    const rect = el.getBoundingClientRect();
+    setMenu({ kind, x: kind === "more" ? rect.right : rect.left, y: rect.bottom + 6 });
+  }
   const [activityTab, setActivityTab] = useState<RunActivityView>("conversation");
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState(run.title);
@@ -2797,6 +2595,108 @@ function RunDetail({
     setBranchDiff(null);
     setCompareError(null);
   }, [run.id, run.source, run.title]);
+
+  // The one way to carry on, in the order the old icon row put first:
+  // the run's own agent, Klide's resume, then Kit picking it up in Focus.
+  const klideResumable = run.source === "klide" && run.capabilities.canResume && !!onResumeKlide;
+  const continueInFocus =
+    onContinueInFocus && run.capabilities.canFork && (cliAgent || !klideResumable)
+      ? () => onContinueInFocus(run, messages, { withKit: !!cliAgent })
+      : null;
+  const continueLabel = cliAgent ? "Continue with Kit" : "Continue in Klide";
+  const primaryAction: { label: string; icon: React.ReactNode; run: () => void } | null =
+    resumable && onOpenInAiPanel
+      ? {
+          label: `Resume in ${SOURCE_LABEL[run.source]}`,
+          icon: <SourceLogo source={run.source} size={14} />,
+          run: () =>
+            onOpenInAiPanel({
+              provider: run.source as TaskSource,
+              workspaceRoot: run.cwd,
+              resumeSessionId: run.id,
+              model: run.model,
+            }),
+        }
+      : klideResumable
+      ? {
+          label: cliAgent ? `Resume in ${SOURCE_LABEL[cliAgent]}` : "Resume",
+          // Klide's own mark is drawn in ink and vanishes on the dark button.
+          icon: cliAgent ? <SourceLogo source={cliAgent} size={14} /> : null,
+          run: () => onResumeKlide!(run.id),
+        }
+      : continueInFocus
+      ? { label: continueLabel, icon: null, run: continueInFocus }
+      : null;
+  const openInItems: MenuItem[] = [];
+  if (continueInFocus && primaryAction?.run !== continueInFocus) {
+    openInItems.push({ type: "item", label: cliAgent ? "Kit, in Focus" : "Klide, in Focus", onSelect: continueInFocus });
+  }
+  if (onOpenInAiPanel && run.capabilities.canOpenInOtherAgent) {
+    for (const s of cliSources) {
+      openInItems.push({
+        type: "item",
+        label: SOURCE_LABEL[s],
+        onSelect: () =>
+          onContinueInFocus && run.capabilities.canFork
+            ? onContinueInFocus(run, messages, { agent: s })
+            : onOpenInAiPanel({
+                provider: s,
+                workspaceRoot: run.cwd,
+                initialTask: run.source === "klide" && handoffPrompt ? handoffPrompt : undefined,
+              }),
+      });
+    }
+  }
+  const moreGroups: MenuItem[][] = [
+    [
+      ...(onFork && run.capabilities.canFork
+        ? [{ type: "item" as const, label: "Fork", onSelect: () => onFork(run, messages) }]
+        : []),
+      ...(onForkInWorktree && run.capabilities.canFork && (run.cwd || run.source === "klide")
+        ? [{ type: "item" as const, label: "Fork in worktree", onSelect: () => onForkInWorktree(run, messages) }]
+        : []),
+      ...(onMergeWorktree && run.worktree && run.branch
+        ? [{ type: "item" as const, label: "Merge worktree", onSelect: () => onMergeWorktree(run) }]
+        : []),
+      ...(run.worktree && run.branch
+        ? [{
+            type: "item" as const,
+            label: compareState === "loading" ? "Comparing…" : branchDiff ? "Refresh compare" : "Compare with base",
+            onSelect: () => void compareBranchWithBase(),
+          }]
+        : []),
+    ],
+    [
+      ...(onSaveMemory && run.source === "klide" && run.capabilities.canSaveMemory && summarizingFromRunId !== run.id
+        ? [{
+            type: "item" as const,
+            label: hasMemory ? "Save memory again" : "Save memory",
+            onSelect: () =>
+              onSaveMemory({ id: run.id, source: run.source, provider: run.provider ?? null, model: run.model, cwd: run.cwd }),
+          }]
+        : []),
+      ...(onRename && run.capabilities.canRename
+        ? [{ type: "item" as const, label: "Rename", onSelect: () => setRenaming(true) }]
+        : []),
+    ],
+    // What "More details" used to unfold: the paths, one copy away.
+    [
+      ...(run.cwd
+        ? [{ type: "item" as const, label: "Copy directory path", onSelect: () => void navigator.clipboard.writeText(run.cwd!) }]
+        : []),
+      ...(run.path
+        ? [{ type: "item" as const, label: "Copy log path", onSelect: () => void navigator.clipboard.writeText(run.path!) }]
+        : []),
+    ],
+    [
+      ...(onArchive && run.capabilities.canArchive
+        ? [{ type: "item" as const, label: run.archived ? "Unarchive" : "Archive", onSelect: () => onArchive(run, !run.archived) }]
+        : []),
+    ],
+  ];
+  const moreItems: MenuItem[] = moreGroups
+    .filter((group) => group.length > 0)
+    .flatMap((group, i) => (i === 0 ? group : [{ type: "separator" as const }, ...group]));
 
   function commitRename() {
     const title = renameDraft.trim();
@@ -2843,33 +2743,24 @@ function RunDetail({
   }
 
   return (
-    <div style={{ padding: "20px 24px", overflowY: "auto", height: "100%" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
-        <RunAvatar source={run.source} kind={run.kind} model={run.model} provider={run.provider} size={30} />
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <span
-            style={{ fontSize: 12, color: "var(--fg-strong)", fontFamily: "var(--font-mono)" }}
-          >
-            {runAgentLabel(run)}
-          </span>
-          <span
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              fontSize: 11,
-              letterSpacing: "0.04em",
-              textTransform: "uppercase",
-              color: LIFECYCLE_COLOR[run.lifecycle],
-              fontFamily: "var(--font-mono)",
-            }}
-          >
-            {LIFECYCLE_LABEL[run.lifecycle]}
-          </span>
-        </div>
+    <div className="mc-detail" style={{ padding: "36px 48px 24px", overflowY: "auto", height: "100%" }}>
+      <div style={{ maxWidth: 880 }}>
+      {/* Eyebrow — who ran it and when on the left, its one state word on
+          the right. The state used to appear four times (header, strip,
+          strip again, Board); once is enough. */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--fg-dim)" }}>
+        <RunAvatar source={run.source} kind={run.kind} model={run.model} provider={run.provider} size={18} />
+        <span style={{ color: "var(--fg-strong)", fontWeight: 500 }}>{runAgentLabel(run)}</span>
+        <span>{relativeTime(run.updatedMs)}</span>
+        <span
+          title={boardReason.detail}
+          style={{ marginLeft: "auto", fontWeight: 500, color: LIFECYCLE_COLOR[run.lifecycle] }}
+        >
+          {LIFECYCLE_LABEL[run.lifecycle]}
+        </span>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "0 0 14px", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "12px 0 0", flexWrap: "wrap" }}>
         {renaming ? (
           <input
             value={renameDraft}
@@ -2887,27 +2778,111 @@ function RunDetail({
             style={{
               minWidth: "min(420px, 100%)",
               flex: "1 1 260px",
-              height: 32,
-              padding: "0 9px",
-              borderRadius: "var(--radius-sm)",
+              height: 38,
+              padding: "0 10px",
+              borderRadius: 10,
               border: "1px solid var(--border-strong)",
               background: "var(--bg)",
               color: "var(--fg-strong)",
-              fontSize: 18,
+              fontSize: 22,
               fontWeight: 600,
               fontFamily: "inherit",
               outline: "none",
             }}
           />
         ) : (
-          <h2 style={{ fontSize: 18, fontWeight: 600, color: "var(--fg-strong)", margin: 0 }}>
+          <h2
+            style={{
+              fontSize: 22,
+              lineHeight: 1.3,
+              fontWeight: 600,
+              letterSpacing: "-0.015em",
+              color: "var(--fg-strong)",
+              margin: 0,
+              display: "-webkit-box",
+              WebkitLineClamp: 3,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+            }}
+          >
             {run.title}
           </h2>
         )}
         <RoutineBadge run={run} />
       </div>
 
-      <RunEvidenceStrip run={run} hasMemory={hasMemory} outcome={outcome} />
+      <RunFacts run={run} hasMemory={hasMemory} outcome={outcome} />
+      {run.status === "error" && boardReason.detail && (
+        <div style={{ marginTop: 10, fontSize: 12.5, color: "var(--danger)" }}>{boardReason.detail}</div>
+      )}
+      {/* Actions — one way to carry on, named; every other agent behind
+          "Open in"; review as words; the rest of the verbs in ⋯. */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", margin: "24px 0 0" }}>
+        {primaryAction && (
+          <button type="button" className="mc-act mc-act-primary" onClick={primaryAction.run}>
+            {primaryAction.icon}
+            {primaryAction.label}
+          </button>
+        )}
+        {openInItems.length > 0 && (
+          <button
+            type="button"
+            className="mc-act"
+            aria-haspopup="menu"
+            aria-expanded={menu?.kind === "open-in"}
+            onClick={(e) => openMenu("open-in", e.currentTarget)}
+          >
+            Open in…
+            <ChevronIcon open={menu?.kind === "open-in"} size={11} />
+          </button>
+        )}
+        {onReviewRun && run.capabilities.canReviewDiff && (
+          <button type="button" className="mc-act" onClick={() => onReviewRun(run)}>
+            Review changes
+          </button>
+        )}
+        <span style={{ flex: 1 }} />
+        {run.capabilities.canExportTranscript && (
+          <IconActionButton
+            tone={exportState === "copied" ? "success" : "default"}
+            label={
+              exportState === "copying"
+                ? "Exporting…"
+                : exportState === "copied"
+                ? "Copied transcript"
+                : exportState === "error"
+                ? "Export failed — try again"
+                : "Copy transcript"
+            }
+            icon={exportState === "copied" ? CheckGlyph : ExportGlyph}
+            disabled={exportState === "copying"}
+            onClick={() => void exportTranscript()}
+          />
+        )}
+        {moreItems.length > 0 && (
+          <Tooltip label="More">
+            <button
+              type="button"
+              className="mc-act-icon"
+              aria-label="More"
+              aria-haspopup="menu"
+              aria-expanded={menu?.kind === "more"}
+              onClick={(e) => openMenu("more", e.currentTarget)}
+            >
+              {MoreGlyph}
+            </button>
+          </Tooltip>
+        )}
+      </div>
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          align={menu.kind === "more" ? "end" : "start"}
+          items={menu.kind === "more" ? moreItems : openInItems}
+          onClose={() => setMenu(null)}
+        />
+      )}
 
       {(forkParent || forkChildren.length > 0) && (
         <div
@@ -3072,198 +3047,6 @@ function RunDetail({
         </div>
       )}
 
-      {/* Icon-only action bar — no chrome, just two purpose-grouped clusters
-          pushed to opposite edges. LEFT (ragged-right) = continue this run:
-          resume / hand off / fork / review. RIGHT (ragged-left) = manage it:
-          memory, export, rename, archive, copy. Every control carries a
-          tooltip + aria-label so the meaning stays one hover away. */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: 20,
-          rowGap: 10,
-          marginBottom: 16,
-          flexWrap: "wrap",
-        }}
-      >
-        {/* LEFT cluster — act on / continue the run */}
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          {/* Headline: resume this same agent (CLI runs reopen the delegate,
-              Klide runs reopen the AI panel) — wears the agent's own logo. */}
-          {resumable && onOpenInAiPanel && (
-            <IconActionButton
-              tone="primary"
-              label={`Resume in ${SOURCE_LABEL[run.source]}`}
-              description="Its live session, as a terminal in the workbench."
-              icon={<SourceLogo source={run.source} size={16} />}
-              onClick={() =>
-                onOpenInAiPanel({
-                  provider: run.source as TaskSource,
-                  workspaceRoot: run.cwd,
-                  resumeSessionId: run.id,
-                  model: run.model,
-                })
-              }
-            />
-          )}
-          {/* A Klide conversation keeps the agent it ran on — one that ran on
-              a CLI agent (Hermes, Claude Code…) resumes on that agent, so the
-              button names it and wears its mark rather than Klide's. */}
-          {run.source === "klide" && run.capabilities.canResume && onResumeKlide && (
-            <IconActionButton
-              tone="primary"
-              label={cliAgent ? `Resume in ${SOURCE_LABEL[cliAgent]}` : "Resume in Klide"}
-              icon={cliAgent ? <SourceLogo source={cliAgent} size={16} /> : <KlideLogo size={16} />}
-              onClick={() => onResumeKlide(run.id)}
-            />
-          )}
-          {/* The other way to continue: carry the transcript into Focus and
-              keep talking there. The CLI's interactive session is a terminal
-              and Focus hosts none — this replays the conversation instead, so
-              the next turn runs the same delegate headless with the whole
-              thread behind it. */}
-          {/* The Klide mark means Kit. A run a CLI agent drove is handed to
-              Kit (its transcript carried onto the Focus canvas); a Kit run
-              that can't resume in place is carried there as it is. */}
-          {onContinueInFocus &&
-            run.capabilities.canFork &&
-            (cliAgent || !(run.source === "klide" && run.capabilities.canResume && onResumeKlide)) && (
-            <IconActionButton
-              label={cliAgent ? "Continue with Kit" : "Continue in Klide"}
-              description="Its conversation, carried onto the Focus canvas."
-              icon={<KlideLogo size={16} />}
-              onClick={() => onContinueInFocus(run, messages, { withKit: !!cliAgent })}
-            />
-          )}
-          {/* "Open in {other CLI}" opens a new Focus conversation on that
-              agent with this run's messages as history — it waits for the next
-              message rather than acting on a take-over prompt. Where the
-              transcript can't be carried, it falls back to a fresh delegate
-              TUI seeded with compact task state. Each wears the CLI's logo. */}
-          {onOpenInAiPanel &&
-            run.capabilities.canOpenInOtherAgent &&
-            shownHandoffs.map((s) => (
-              <IconActionButton
-                key={s}
-                label={`Open in ${SOURCE_LABEL[s]}`}
-                description="A new conversation with this one's history, in Focus."
-                icon={<SourceLogo source={s} size={16} />}
-                onClick={() =>
-                  onContinueInFocus && run.capabilities.canFork
-                    ? onContinueInFocus(run, messages, { agent: s })
-                    : onOpenInAiPanel({
-                        provider: s,
-                        workspaceRoot: run.cwd,
-                        initialTask:
-                          run.source === "klide" && handoffPrompt ? handoffPrompt : undefined,
-                      })
-                }
-              />
-            ))}
-          {/* Every other agent is a hand-off target, so the row would list
-              them all; the first few stay, the chevron opens the rest. */}
-          {onOpenInAiPanel && run.capabilities.canOpenInOtherAgent && hiddenHandoffs > 0 && (
-            <IconActionButton
-              label={handoffsExpanded ? "Fewer agents" : `${hiddenHandoffs} more agent${hiddenHandoffs === 1 ? "" : "s"}`}
-              description={handoffsExpanded ? undefined : "Open this run in another agent."}
-              icon={<span style={{ display: "grid", transform: "rotate(-90deg)" }}><ChevronIcon open={handoffsExpanded} size={14} /></span>}
-              onClick={() => setHandoffsExpanded((v) => !v)}
-            />
-          )}
-          {onReviewRun && run.capabilities.canReviewDiff && (
-            <IconActionButton
-              label="Review changes"
-              icon={DiffGlyph}
-              onClick={() => onReviewRun(run)}
-            />
-          )}
-          {onFork && run.capabilities.canFork && (
-            <IconActionButton label="Fork" icon={ForkGlyph} onClick={() => onFork(run, messages)} />
-          )}
-          {onForkInWorktree && run.capabilities.canFork && (run.cwd || run.source === "klide") && (
-            <IconActionButton
-              label="Fork in worktree"
-              icon={WorktreeGlyph}
-              onClick={() => onForkInWorktree(run, messages)}
-            />
-          )}
-          {onMergeWorktree && run.worktree && run.branch && (
-            <IconActionButton label="Merge worktree" icon={MergeGlyph} onClick={() => onMergeWorktree(run)} />
-          )}
-          {run.worktree && run.branch && (
-            <IconActionButton
-              label={
-                compareState === "loading"
-                  ? "Comparing…"
-                  : branchDiff
-                  ? "Refresh compare"
-                  : "Compare with base"
-              }
-              icon={CompareGlyph}
-              disabled={compareState === "loading"}
-              onClick={() => void compareBranchWithBase()}
-            />
-          )}
-        </div>
-
-        {/* RIGHT cluster — manage / meta utilities */}
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          {onSaveMemory && run.source === "klide" && run.capabilities.canSaveMemory && (
-            <IconActionButton
-              label={summarizingFromRunId === run.id ? "Saving memory…" : "Save memory"}
-              icon={MemoryGlyph}
-              disabled={summarizingFromRunId === run.id}
-              onClick={() =>
-                onSaveMemory({
-                  id: run.id,
-                  source: run.source,
-                  provider: run.provider ?? null,
-                  model: run.model,
-                  cwd: run.cwd,
-                })
-              }
-            />
-          )}
-          {run.capabilities.canExportTranscript && (
-            <IconActionButton
-              tone={exportState === "copied" ? "success" : "default"}
-              label={
-                exportState === "copying"
-                  ? "Exporting…"
-                  : exportState === "copied"
-                  ? "Copied transcript"
-                  : exportState === "error"
-                  ? "Export failed — try again"
-                  : "Export transcript"
-              }
-              icon={exportState === "copied" ? CheckGlyph : ExportGlyph}
-              disabled={exportState === "copying"}
-              onClick={() => void exportTranscript()}
-            />
-          )}
-          {onRename && run.capabilities.canRename && (
-            <IconActionButton
-              tone={renaming ? "success" : "default"}
-              label={renaming ? "Save name" : "Rename"}
-              icon={renaming ? CheckGlyph : PencilGlyph}
-              onClick={() => {
-                if (renaming) commitRename();
-                else setRenaming(true);
-              }}
-            />
-          )}
-          {onArchive && run.capabilities.canArchive && (
-            <IconActionButton
-              label={run.archived ? "Unarchive" : "Archive"}
-              icon={ArchiveGlyph}
-              onClick={() => onArchive(run, !run.archived)}
-            />
-          )}
-        </div>
-      </div>
-
       {(branchDiff || compareError) && (
         <div
           style={{
@@ -3391,114 +3174,12 @@ function RunDetail({
         </div>
       )}
 
-      <div
-        style={{
-          height: 1,
-          background: "var(--border)",
-          margin: "0 0 16px",
-        }}
-        aria-hidden="true"
-      />
-
-      <dl
-        style={{
-          display: "grid",
-          gridTemplateColumns: "auto 1fr",
-          gap: "7px 18px",
-          fontSize: 12,
-          margin: "0 0 12px",
-        }}
-      >
-        <dt style={{ color: "var(--fg-subtle)" }}>Model</dt>
-        <dd
-          style={{
-            margin: 0,
-            color: "var(--fg-strong)",
-            fontFamily: "var(--font-mono)",
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-          }}
-        >
-          {run.source === "opencode" && run.model ? (
-            <>
-              <ModelProviderBadge model={run.model} />
-              {modelProvider(run.model)} . {modelShortName(run.model)}
-            </>
-          ) : run.model ? (
-            <>
-              {/* Klide rows show the model's own provider logo; external
-                  product runs (claude-code/codex) keep their product mark. */}
-              {run.source === "klide" && run.provider
-                ? (isDelegateId(run.provider) ? makerMark(run.model, run.provider as ProviderId, 13) : null) ?? providerMark(run.provider, 13)
-                : run.source === "klide"
-                ? resolveModelLogo(run.model, 13) ?? <ProviderLogo id={run.source as any} size={13} />
-                : <ProviderLogo id={run.source as any} size={13} />}
-              {runModelLabel(run)}
-            </>
-          ) : null}
-        </dd>
-        <MetaRow label="Project" value={run.project ?? "—"} />
-        <MetaRow label="Branch" value={run.branch ?? "—"} />
-        <MetaRow label="Messages" value={String(run.messageCount)} />
-        <MetaRow label="Started" value={new Date(run.createdMs).toLocaleString()} />
-        {/* Klide conversations only got a real start once `createdMs` stopped
-            being a copy of `updatedMs`; without it every row read as instant. */}
-        {run.updatedMs > run.createdMs ? (
-          <MetaRow label="Duration" value={formatSpan(run.updatedMs - run.createdMs)} />
-        ) : null}
-        <MetaRow label="Updated" value={relativeTime(run.updatedMs)} />
-      </dl>
-
-      {/* Secondary facts — fork lineage and the long log/cwd paths — are the
-          noisiest rows but the least-glanced-at, so they sit behind a
-          disclosure rather than pushing the conversation further down. */}
-      {(run.forkedFrom || run.path || run.cwd) && (
-        <details className="klide-disclosure" style={{ margin: "0 0 22px" }}>
-          <summary
-            style={{
-              color: "var(--fg-subtle)",
-              fontSize: 12,
-              marginBottom: 8,
-            }}
-          >
-            <span className="klide-disclosure-chevron" aria-hidden>
-              <svg width="9" height="9" viewBox="0 0 10 10" fill="none">
-                <path d="M3.5 2L7 5L3.5 8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </span>
-            More details
-          </summary>
-          <dl
-            style={{
-              display: "grid",
-              gridTemplateColumns: "auto 1fr",
-              gap: "7px 18px",
-              fontSize: 12,
-              margin: 0,
-            }}
-          >
-            {run.forkedFrom && (
-              <>
-                <MetaRow label="Forked from" value={run.forkedFrom.title} />
-                <MetaRow
-                  label="Fork point"
-                  value={`${run.forkedFrom.mode === "worktree" ? "worktree" : "chat"} message #${run.forkedFrom.messageIndex + 1}`}
-                />
-              </>
-            )}
-            {run.path && <MetaRow label="Log" value={run.path} />}
-            {run.cwd && <MetaRow label="Directory" value={run.cwd} />}
-          </dl>
-        </details>
-      )}
-
       {run.source === "klide" && (
         <>
-          <DetailLabel id={`klide-checkpoints-${run.id}`}>Checkpoints</DetailLabel>
-          <div style={{ marginBottom: 22 }}>
+          <div style={{ marginTop: 28 }}>
             <CheckpointPanel
               runId={run.id}
+              heading={<DetailLabel id={`klide-checkpoints-${run.id}`}>Checkpoints</DetailLabel>}
               onOpenFile={
                 onOpenArtifact
                   ? (entry) =>
@@ -3529,9 +3210,10 @@ function RunDetail({
         </>
       )}
 
-      <RunActivityTabs idPrefix={`run-${run.id}`} value={activityTab} onChange={setActivityTab} />
+      <RunActivityTabs idPrefix={`run-${run.id}`} value={activityTab} onChange={setActivityTab} costLabel={formatCost(run.costUsd)} />
       <div role="tabpanel" id={`run-${run.id}-activity`} aria-labelledby={`run-${run.id}-${activityTab}-tab`} tabIndex={0}>
         {activityTab === "conversation" ? <ConversationView run={run} preloaded={messages} /> : <RunTimeline key={`${run.source}:${run.id}`} run={run} view={activityTab} />}
+      </div>
       </div>
     </div>
   );
@@ -4502,6 +4184,9 @@ export function MissionControl({
     setPinnedId(run.id);
   }
 
+  const [composer, setComposer] = useState<"task" | "race" | null>(null);
+  const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
+
   function toggleSubagentStack(parentId: string) {
     setExpandedSubagentParents((prev) => {
       const next = new Set(prev);
@@ -4587,11 +4272,28 @@ export function MissionControl({
            Every present source shows; the strip scrolls horizontally rather
            than squeezing search or wrapping. */
         .mc-srcscroll { display: flex; align-items: center; gap: 1px; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; scroll-snap-type: x proximity; }
+        .mc-srcscroll { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); padding-right: 24px; }
         .mc-srcscroll::-webkit-scrollbar { height: 0; width: 0; display: none; }
-        .mc-src { height: 28px; min-width: 28px; flex-shrink: 0; padding: 0 7px; border: none; background: transparent; border-radius: 7px; cursor: default; display: grid; place-items: center; font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle); opacity: 0.42; transition: opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
-        .mc-src:hover { opacity: 1; }
-        .mc-src.active { opacity: 1; background: var(--bg-hover); color: var(--fg-strong); }
-        .mc-srcdiv { width: 1px; height: 16px; background: var(--border); margin: 0 4px; flex-shrink: 0; }
+        .mc-src { height: 28px; flex-shrink: 0; padding: 0 9px; border: none; background: transparent; border-radius: 9px; cursor: default; display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12.5px; white-space: nowrap; color: var(--fg-subtle); transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
+        .mc-src:hover { color: var(--fg-strong); background: color-mix(in srgb, var(--bg-hover) 45%, transparent); }
+        .mc-src.active { background: var(--bg-hover); color: var(--fg-strong); font-weight: 500; }
+        .mc-srcdiv { display: none; }
+        /* Run detail actions: one dark primary, soft-fill secondaries, quiet icons. */
+        .mc-act { height: 32px; padding: 0 13px; border: none; border-radius: 10px; display: inline-flex; align-items: center; gap: 7px; font: inherit; font-size: 13px; font-weight: 500; color: var(--fg-strong); background: var(--bg-hover); cursor: default; white-space: nowrap; transition: background var(--motion-fast) var(--ease-out); }
+        .mc-act:hover { background: color-mix(in srgb, var(--fg-strong) 8%, transparent); }
+        .mc-act svg { color: var(--fg-dim); }
+        .mc-act-primary { background: var(--fg-strong); color: var(--bg-panel, #fff); box-shadow: rgba(255,255,255,.2) 0 .5px 0 inset, rgba(0,0,0,.2) 0 0 0 .5px inset, rgba(0,0,0,.05) 0 1px 2px; }
+        .mc-act-primary:hover { background: color-mix(in srgb, var(--fg-strong) 88%, var(--bg)); }
+        .mc-act-primary svg { color: inherit; }
+        .mc-act-icon { width: 28px; height: 28px; display: grid; place-items: center; border: none; padding: 0; border-radius: 8px; background: transparent; color: var(--fg-subtle); cursor: default; transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
+        .mc-act-icon:hover, .mc-act-icon[aria-expanded="true"] { background: var(--bg-hover); color: var(--fg-strong); }
+        .mc-act-icon svg { width: 15px; height: 15px; }
+        /* Header New task split button. */
+        .mc-new { display: inline-flex; align-items: center; height: 32px; margin-left: 6px; border-radius: 10px; background: var(--fg-strong); color: var(--bg-panel, #fff); box-shadow: rgba(255,255,255,.2) 0 .5px 0 inset, rgba(0,0,0,.2) 0 0 0 .5px inset, rgba(0,0,0,.05) 0 1px 2px; }
+        .mc-new button { height: 100%; border: none; background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 12px; cursor: default; border-radius: 10px; }
+        .mc-new button + .mc-new-sep + button { padding: 0 10px 0 8px; }
+        .mc-new button:hover { background: color-mix(in srgb, var(--bg) 12%, transparent); }
+        .mc-new-sep { width: 1px; height: 14px; background: color-mix(in srgb, var(--bg) 28%, transparent); }
         /* Live-strip hover swap — the row rests as data (relative time) and
            offers its action (Reattach) in the same footprint under the
            pointer. Rows without an action keep the timestamp. */
@@ -4658,6 +4360,40 @@ export function MissionControl({
               <RefreshIcon />
             </button>
           </Tooltip>
+          {/* One way to start work, where every app puts it: a task by
+              default, a race behind the chevron. Replaces the two dashed
+              rows that sat on top of the run list. */}
+          <div className="mc-new" role="group" aria-label="New">
+            <button type="button" onClick={() => setComposer("task")}>
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+              New task
+            </button>
+            <span className="mc-new-sep" aria-hidden />
+            <button
+              type="button"
+              aria-label="More ways to start"
+              aria-haspopup="menu"
+              aria-expanded={newMenu !== null}
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setNewMenu({ x: r.right, y: r.bottom + 6 });
+              }}
+            >
+              <ChevronIcon open={newMenu !== null} size={11} />
+            </button>
+          </div>
+          {newMenu && (
+            <ContextMenu
+              x={newMenu.x}
+              y={newMenu.y}
+              align="end"
+              items={[
+                { type: "item", label: "New task", onSelect: () => setComposer("task") },
+                { type: "item", label: "Race two agents on one task", onSelect: () => setComposer("race") },
+              ]}
+              onClose={() => setNewMenu(null)}
+            />
+          )}
         </div>
       </header>
       <TerminalProgramActivity />
@@ -4699,7 +4435,8 @@ export function MissionControl({
                 title={SOURCE_LABEL[s]}
                 onClick={() => setSourceFilter(sourceFilter === s ? "all" : s)}
               >
-                <SourceMark source={s} size={16} />
+                <SourceMark source={s} size={14} />
+                {SOURCE_LABEL[s]}
               </button>
             ))}
           </div>
@@ -4716,9 +4453,13 @@ export function MissionControl({
           <TaskComposer
             workspaceRoot={workspaceRoot}
             onAdded={(id) => setSelectedId(id)}
+            open={composer === "task"}
+            onOpenChange={(open) => setComposer(open ? "task" : null)}
           />
           <RaceComposer
             workspaceRoot={workspaceRoot}
+            open={composer === "race"}
+            onOpenChange={(open) => setComposer(open ? "race" : null)}
             onStarted={(id) => {
               setSelectedId(id);
               void load();
@@ -4747,7 +4488,7 @@ export function MissionControl({
                 <div style={{ color: "var(--fg-strong)", marginBottom: 5 }}>
                   No runs yet.
                 </div>
-                Add a task above to queue work for an agent, or start a
+                Use New task to queue work for an agent, or start a
                 conversation in the AI panel — every run lands on this board.
                 <div
                   style={{
@@ -4786,12 +4527,10 @@ export function MissionControl({
                       alignItems: "center",
                       gap: 6,
                       height: 28,
-                      padding: "0 10px",
-                      fontSize: 11,
-                      fontWeight: 700,
-                      letterSpacing: "0.04em",
-                      textTransform: "uppercase",
-                      color: "var(--fg)",
+                      padding: "0 16px",
+                      fontSize: 12,
+                      fontWeight: 500,
+                      color: "var(--fg-subtle)",
                     }}
                   >
                     {BOARD_SECTION_LABEL[section]}
@@ -4842,7 +4581,7 @@ export function MissionControl({
                         className="mc-row"
                         style={{
                           position: "relative",
-                          margin: race && !raceLast ? "0 8px 0" : "0 8px 10px",
+                          margin: race && !raceLast ? "0 4px 0" : "0 4px 2px",
                           // Capped stagger — long lists (Done) still settle fast.
                           animationDelay: `${Math.min(i, 6) * 35}ms`,
                         }}
@@ -4871,9 +4610,9 @@ export function MissionControl({
                           style={{
                             position: "relative",
                             zIndex: children.length + 1,
-                            border: "1px solid var(--border)",
+                            border: race ? "1px solid var(--border)" : "1px solid transparent",
                             borderTop:
-                              race && !raceFirst ? "none" : "1px solid var(--border)",
+                              race && !raceFirst ? "none" : race ? "1px solid var(--border)" : "1px solid transparent",
                             borderRadius: race
                               ? raceFirst && raceLast
                                 ? "var(--radius-md)"
@@ -4882,9 +4621,13 @@ export function MissionControl({
                                 : raceLast
                                 ? "0 0 var(--radius-md) var(--radius-md)"
                                 : "0"
-                              : "var(--radius-md)",
-                            background: "var(--bg-elevated)",
+                              : 14,
+                            background: parentSelected || race ? "var(--bg-elevated)" : "transparent",
+                            boxShadow: parentSelected && !race
+                              ? "0 0 0 0.5px color-mix(in srgb, var(--fg-strong) 12%, transparent), 0 1px 2px color-mix(in srgb, var(--fg-strong) 5%, transparent), 0 8px 24px color-mix(in srgb, var(--fg-strong) 5%, transparent)"
+                              : undefined,
                             overflow: "hidden",
+                            transition: "background var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out)",
                           }}
                         >
                           <RunRow

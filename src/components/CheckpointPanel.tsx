@@ -27,6 +27,10 @@ function groupByTurn(entries: CheckpointEntry[]): GroupedCheckpoints {
 }
 
 type Props = {
+  /** Shown above the list. With a heading, the panel draws nothing at all
+   *  while it loads or when the run changed no files — an empty section is
+   *  noise on the run detail. */
+  heading?: ReactNode;
   runId: string;
   /** Mission Control supplies these to keep file inspection in its docked
    *  Artifact Inspector. Other hosts keep the existing modal fallback. */
@@ -179,7 +183,7 @@ function QuietAction({
   );
 }
 
-export function CheckpointPanel({ runId, onOpenFile, onOpenDiff }: Props) {
+export function CheckpointPanel({ runId, onOpenFile, onOpenDiff, heading }: Props) {
   const [entries, setEntries] = useState<CheckpointEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -263,11 +267,11 @@ export function CheckpointPanel({ runId, onOpenFile, onOpenDiff }: Props) {
 
   const muted = { fontSize: 12, color: "var(--fg-subtle)" } as const;
 
-  if (loading) return <div style={muted}>Loading checkpoints…</div>;
+  if (loading) return heading ? null : <div style={muted}>Loading checkpoints…</div>;
   if (error) return <div style={{ ...muted, color: "var(--danger)" }}>{error}</div>;
-  if (entries.length === 0) return <div style={muted}>No file changes to revert.</div>;
+  if (entries.length === 0) return heading ? null : <div style={muted}>No file changes to revert.</div>;
 
-  return (
+  const list = (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {groups.map(({ turn, entries: group }, groupIdx) => {
         const open = expanded[turn] ?? groupIdx === 0;
@@ -470,4 +474,5 @@ export function CheckpointPanel({ runId, onOpenFile, onOpenDiff }: Props) {
       )}
     </div>
   );
+  return heading ? <>{heading}{list}</> : list;
 }

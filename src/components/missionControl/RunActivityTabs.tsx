@@ -4,11 +4,11 @@ const TABS = [
   { id: "conversation", label: "Conversation" },
   { id: "timeline", label: "Timeline" },
   { id: "context", label: "Context" },
-  { id: "usage", label: "Tokens & cost" },
+  { id: "usage", label: "Cost" },
 ] as const;
 export type RunActivityView = typeof TABS[number]["id"];
 
-export function RunActivityTabs({ idPrefix, value, onChange }: { idPrefix: string; value: RunActivityView; onChange: (view: RunActivityView) => void }) {
+export function RunActivityTabs({ idPrefix, value, onChange, costLabel }: { idPrefix: string; value: RunActivityView; onChange: (view: RunActivityView) => void; /** Shown after "Cost" when the run has one. */ costLabel?: string | null }) {
   return <div className="run-detail-tabs" role="tablist" aria-label="Run activity">
     {TABS.map(({ id, label }) => <button key={id} id={`${idPrefix}-${id}-tab`} role="tab"
       aria-selected={value === id} aria-controls={`${idPrefix}-activity`} tabIndex={value === id ? 0 : -1}
@@ -20,6 +20,6 @@ export function RunActivityTabs({ idPrefix, value, onChange }: { idPrefix: strin
         const next = TABS[nextIndex].id;
         onChange(next);
         document.getElementById(`${idPrefix}-${next}-tab`)?.focus();
-      }}>{label}</button>)}
+      }}>{label}{id === "usage" && costLabel ? <em>{costLabel}</em> : null}</button>)}
   </div>;
 }
