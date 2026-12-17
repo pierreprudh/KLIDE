@@ -89,7 +89,13 @@
         <img src="/claude-code.png" alt="" width="20" height="20">
       </span>
     </header>
-    <section id="transcript" class="transcript" aria-label="Conversation"></section>
+    <section id="transcript" class="transcript" aria-label="Conversation">
+      <!-- Kept last in the transcript: what the project holds uncommitted. -->
+      <button id="changes-row" class="changes-row" type="button" hidden>
+        <span id="changes-row-text"></span><span id="changes-row-stat" class="stat"></span>
+        <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+      </button>
+    </section>
     <button id="latest" class="pill glass latest" hidden>Jump to latest</button>
     <form id="composer" class="composer" autocomplete="off">
       <p id="composer-note" class="composer-note" role="status" hidden></p>
@@ -100,6 +106,24 @@
         </button>
       </div>
     </form>
+  </main>
+  <!-- Changes: the project's uncommitted work, read-only (preview/companion-2026.tsx). -->
+  <main id="changes" class="changes" hidden>
+    <header class="bar">
+      <button id="changes-back" class="round glass" type="button" aria-label="Conversation">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>
+      </button>
+      <div class="heading glass">
+        <h1 id="changes-title" tabindex="-1">Changes</h1>
+        <p id="changes-sub"></p>
+      </div>
+      <span class="bare-mark" aria-hidden="true"></span>
+    </header>
+    <section class="changes-body">
+      <div class="changes-sum"><strong id="changes-count"></strong><span id="changes-stat" class="stat"></span></div>
+      <div id="files" class="files"></div>
+      <p id="changes-note" class="changes-note" hidden></p>
+    </section>
   </main>
 </body>
 </html>

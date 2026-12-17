@@ -22,6 +22,9 @@ const running = $("#running");
 const back = $("#back");
 const tabs = [...document.querySelectorAll(".tab")];
 const newButton = $("#new");
+const changesScreen = $("#changes");
+const changesRow = $("#changes-row");
+const files = $("#files");
 const projectPicker = $("#project");
 
 const STORE = "klide-device";
@@ -30,6 +33,8 @@ let current = localStorage.getItem(OPEN); // the conversation on screen
 let list = [];                            // [{ id, title, updated, working, waiting, project }]
 let draft = null;                         // a new conversation: { from, project }
 let fresh = 0;                            // until when a just-started conversation may 404
+let changes = null;                       // the open conversation's project: /api/changes
+let changesAt = -1;                       // the transcript position they were read at
 let tab = "all";                          // the Chats tab: "all" or "waiting"
 const messages = new Map(); // message id → { element, text }
 const cards = new Map();    // card id → card controller
@@ -552,6 +557,99 @@ async function startConversation(text) {
   }
 }
 
+/* ── changes ─────────────────────────────────────────────────────────── */
+
+function stat(add, remove) {
+  const element = make("span", "stat");
+  if (add != null) element.append(make("span", "add", `+${add}`));
+  if (add != null && remove != null) element.append(" ");
+  if (remove != null) element.append(make("span", "remove", `−${remove}`));
+  return element;
+}
+
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+async function loadChanges() {
+  const id = current;
+  const at = cursor;
+  if (!id) return;
+  try {
+    const response = await fetch(`/api/changes?id=${encodeURIComponent(id)}`, {
+      cache: "no-store",
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (id !== current) return;
+    changesAt = at;
+    changes = response.ok ? await response.json() : null;
+  } catch {
+    return;
+  }
+  const total = changes?.total ?? 0;
+  changesRow.hidden = !total;
+  if (!total) return;
+  $("#changes-row-text").textContent = `${plural(total, "file")} changed`;
+  $("#changes-row-stat").replaceChildren(...stat(changes.add, changes.remove).childNodes);
+  if (!changesScreen.hidden) drawChanges();
+}
+
+function fileView(file) {
+  const view = make("div", "file");
+  const row = make("button", "file-row");
+  row.type = "button";
+  const path = make("span", "file-path");
+  // bdi keeps "src/" reading left to right inside the right-to-left ellipsis.
+  path.append(make("bdi", "", file.path));
+  row.append(chevron(), path, file.add == null ? make("span", "stat binary", "Binary") : stat(file.add, file.remove));
+  view.append(row);
+  row.addEventListener("click", () => {
+    const open = view.toggleAttribute("data-open");
+    view.querySelector(".code")?.remove();
+    if (!open) return;
+    const paper = make("div", "code");
+    const lines = (file.patch ?? "").split("\n");
+    for (const line of file.patch ? lines : []) {
+      const kind = line.startsWith("@@") ? "hunk" : line.startsWith("+") ? "add" : line.startsWith("-") ? "remove" : line.startsWith("\\") ? "more" : "same";
+      const text = kind === "add" || kind === "remove" ? `${kind === "add" ? "+" : "−"} ${line.slice(1)}` : kind === "same" ? `  ${line.slice(1)}` : line;
+      paper.append(make("div", kind, text));
+    }
+    if (!file.patch) paper.append(make("div", "more", file.add == null ? "Not shown: a binary file." : "Too large to show here."));
+    paper.classList.add("diff");
+    view.append(paper);
+  });
+  return view;
+}
+
+function drawChanges() {
+  if (!changes) return;
+  $("#changes-title").textContent = changes.project ? `Changes in ${changes.project}` : "Changes";
+  $("#changes-sub").textContent = [changes.branch, where.name].filter(Boolean).join(" · ");
+  $("#changes-count").textContent = plural(changes.total, "file");
+  $("#changes-stat").replaceChildren(...stat(changes.add, changes.remove).childNodes);
+  files.replaceChildren(...stagger(changes.files.map(fileView)));
+  const note = $("#changes-note");
+  const hidden = changes.total - changes.files.length;
+  note.hidden = !hidden;
+  note.textContent = hidden ? `${plural(hidden, "more file")} on ${where.name}.` : "";
+}
+
+function openChanges(push = true) {
+  if (!changes?.total) return;
+  if (push) history.pushState({ id: current, changes: true }, "");
+  drawChanges();
+  document.title = $("#changes-title").textContent;
+  showScreen("changes", "push");
+  scrollTo({ top: 0 });
+  $("#changes-title").focus({ preventScroll: true });
+}
+
+changesRow.addEventListener("click", () => openChanges());
+$("#changes-back").addEventListener("click", () => {
+  if (history.state?.changes) history.back();
+  else openConversation(current, false);
+});
+
 /* One entry per project, from its newest conversation (the list is newest first). */
 function projects() {
   const seen = new Map();
@@ -633,11 +731,12 @@ addEventListener("scroll", () => { if (nearEnd()) latest.hidden = true; }, { pas
 /* A screen arrives with its direction: a conversation pushes in from the
    right, Chats returns from the left. Fades and eases, never a bounce. */
 function showScreen(name, motion) {
-  const next = { pairing, chats, conversation }[name];
+  const next = { pairing, chats, conversation, changes: changesScreen }[name];
   const was = next.hidden;
   pairing.hidden = name !== "pairing";
   chats.hidden = name !== "chats";
   conversation.hidden = name !== "conversation";
+  changesScreen.hidden = name !== "changes";
   if (was && motion) {
     next.dataset.enter = motion;
     next.addEventListener("animationend", () => delete next.dataset.enter, { once: true });
@@ -688,7 +787,10 @@ function showPairing(message, canPair) {
 }
 
 function reset() {
-  transcript.replaceChildren();
+  transcript.replaceChildren(changesRow);
+  changesRow.hidden = true;
+  changes = null;
+  changesAt = -1;
   messages.clear();
   cards.clear();
   turn = null;
@@ -870,7 +972,8 @@ addEventListener("popstate", event => {
   if (!token || code) return;
   // An edge swipe already animated the page: don't play a second motion.
   const animate = !event.hasUAVisualTransition;
-  if (history.state?.draft) openDraft(false);
+  if (history.state?.changes && history.state.id === current && changes?.total) openChanges(false);
+  else if (history.state?.draft) openDraft(false);
   else if (history.state?.id) openConversation(history.state.id, false, animate);
   else showChats("back", animate);
 });
@@ -971,6 +1074,7 @@ async function read() {
       }
       cursor = page.next;
       more = page.more;
+      transcript.append(changesRow);
       showStatus();
       updateComposer();
       if (page.events.length) {
@@ -978,6 +1082,8 @@ async function read() {
         else if (!nearEnd()) latest.hidden = false;
       }
     } while (more && !document.hidden);
+    // Between turns, and only when the transcript moved: what the project holds now.
+    if (!working() && changesAt !== cursor) void loadChanges();
   } catch {
     connected = false;
     showStatus();

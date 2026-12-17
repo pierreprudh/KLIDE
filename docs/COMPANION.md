@@ -72,7 +72,11 @@ its history or Claude Code session (`/api/new`, `CompanionNew`). The host
 leaves a note in `companion-started/`, and the Mac app files the conversation in
 its sidebar from the Transcript at launch, on focus and every 20 s
 (`phoneConversations.ts`). A conversation started on a Remote machine's phone
-session is not filed on the Mac yet. Safari catches
+session is not filed on the Mac yet. Between turns, a conversation ends with
+"N files changed +x −y" when its project holds uncommitted work; it opens
+Changes, the project's diff against HEAD with new files, read-only
+(`/api/changes`: at most 60 files and 400 lines each, symlinks never
+followed). Safari catches
 up from its last received event when it reconnects and follows the conversation
 across turns: each turn shows its steps as one
 "Worked for …" line, and a card stays in place as the record of its answer. For Claude Code turns in Plan or

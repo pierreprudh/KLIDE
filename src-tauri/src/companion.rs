@@ -275,6 +275,22 @@ impl Session {
                     ),
                 }
             }
+            (&Method::GET, "/api/changes") => {
+                let token = single_header(headers, "authorization")
+                    .and_then(|value| value.strip_prefix("Bearer "))
+                    .unwrap_or_default();
+                match self.devices.authorize(token) {
+                    Ok(true) => self.changes(uri.query()),
+                    Ok(false) => error(
+                        StatusCode::UNAUTHORIZED,
+                        "Scan a new pairing code on the Mac.",
+                    ),
+                    Err(_) => error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Device storage is unavailable.",
+                    ),
+                }
+            }
             (&Method::GET, "/api/conversations") => {
                 let token = single_header(headers, "authorization")
                     .and_then(|value| value.strip_prefix("Bearer "))
@@ -455,6 +471,30 @@ impl Session {
     /// "the Mac", or the machine's label.
     fn place(&self) -> String {
         if self.machine { self.name.clone() } else { "the Mac".into() }
+    }
+
+    /// What the conversation's project holds uncommitted, read-only.
+    fn changes(&self, query: Option<&str>) -> HttpResponse {
+        let Some(id) = query.and_then(|query| query.split('&').find_map(|pair| pair.strip_prefix("id="))) else {
+            return error(StatusCode::BAD_REQUEST, "Choose a conversation.");
+        };
+        if let Err(response) = self.locate(id) {
+            return response;
+        }
+        let Some(root) = desktop_hosts(&self.data)
+            .iter()
+            .find_map(|dir| kept_request(dir, id))
+            .and_then(|request| request.workspace_root)
+        else {
+            return error(StatusCode::NOT_FOUND, "This conversation has no project.");
+        };
+        match workspace_changes(&root) {
+            Ok(changes) => json_response(StatusCode::OK, changes),
+            Err(_) => error(
+                StatusCode::CONFLICT,
+                &format!("{} could not read this project's changes.", capitalized(&self.place())),
+            ),
+        }
     }
 
     fn read_page(&self, query: Option<&str>) -> HttpResponse {
@@ -688,6 +728,80 @@ fn random<const N: usize>() -> Result<String, String> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+/// At most this many files, and this many diff lines per file, reach the phone.
+const MAX_CHANGED_FILES: usize = 60;
+const MAX_PATCH_LINES: usize = 400;
+/// An untracked file larger than this is listed, not shown.
+const MAX_NEW_FILE_BYTES: u64 = 256 * 1024;
+
+/// A project's uncommitted work against HEAD: tracked edits and new files,
+/// each with its counts and a capped patch. Symlinks are never followed, so
+/// a link out of the project can't carry another file's contents to the phone.
+fn workspace_changes(root: &str) -> Result<Value, String> {
+    use crate::git::git_output;
+    let branch = git_output(root, &["branch", "--show-current"]).unwrap_or_default().trim().to_owned();
+    let has_head = git_output(root, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok();
+    let mut files = Vec::new();
+    if has_head {
+        let numstat = git_output(root, &["diff", "HEAD", "--numstat", "-z", "--no-renames", "--no-ext-diff"])?;
+        for record in numstat.split('\0').filter(|record| !record.is_empty()) {
+            let mut fields = record.splitn(3, '\t');
+            let (Some(add), Some(remove), Some(path)) = (fields.next(), fields.next(), fields.next()) else { continue };
+            files.push((path.to_owned(), add.parse::<u64>().ok(), remove.parse::<u64>().ok(), None::<String>));
+        }
+    }
+    let untracked = git_output(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    for path in untracked.split('\0').filter(|path| !path.is_empty()) {
+        let full = Path::new(root).join(path);
+        let meta = std::fs::symlink_metadata(&full).ok();
+        let text = meta
+            .filter(|meta| meta.is_file() && meta.len() <= MAX_NEW_FILE_BYTES)
+            .and_then(|_| std::fs::read(&full).ok())
+            .and_then(|bytes| String::from_utf8(bytes).ok());
+        let lines = text.as_ref().map(|text| text.lines().count() as u64);
+        let patch = text.map(|text| {
+            let body: Vec<String> = text.lines().take(MAX_PATCH_LINES).map(|line| format!("+{line}")).collect();
+            format!("@@ new file @@\n{}", body.join("\n"))
+        });
+        files.push((path.to_owned(), lines, Some(0), patch));
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let total = files.len();
+    let (mut added, mut removed) = (0, 0);
+    let mut shown = Vec::new();
+    for (path, add, remove, patch) in files {
+        added += add.unwrap_or(0);
+        removed += remove.unwrap_or(0);
+        if shown.len() == MAX_CHANGED_FILES {
+            continue;
+        }
+        let patch = match patch {
+            Some(patch) => Some(patch),
+            None if add.is_some() => git_output(root, &["diff", "HEAD", "--no-ext-diff", "--no-color", "-U2", "--", &path])
+                .ok()
+                .map(|diff| {
+                    // Hunks only: the header repeats what the row says.
+                    diff.lines()
+                        .skip_while(|line| !line.starts_with("@@"))
+                        .take(MAX_PATCH_LINES)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                }),
+            None => None, // binary
+        };
+        shown.push(json!({"path": path, "add": add, "remove": remove, "patch": patch}));
+    }
+    let project = Path::new(root).file_name().map(|name| name.to_string_lossy().into_owned());
+    Ok(json!({
+        "project": project,
+        "branch": branch,
+        "files": shown,
+        "total": total,
+        "add": added,
+        "remove": removed,
+    }))
 }
 
 /// A fresh conversation id, shaped like the app's (a v4 UUID).
@@ -1674,6 +1788,38 @@ pub fn cli_main(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn changes_list_edits_and_new_files_but_never_follow_a_link_out() {
+        let dir = std::env::temp_dir().join(format!("klide-companion-changes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").current_dir(&dir).args(args).output().unwrap().status.success());
+        git(&["init", "-q", "-b", "work"]);
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "user.name", "t"]);
+        std::fs::write(dir.join("kept.rs"), "one\ntwo\nthree\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "start"]);
+        std::fs::write(dir.join("kept.rs"), "one\n2\nthree\n").unwrap();
+        std::fs::write(dir.join("new.md"), "hello\nworld\n").unwrap();
+        let secret = std::env::temp_dir().join(format!("klide-companion-secret-{}", std::process::id()));
+        std::fs::write(&secret, "do not send").unwrap();
+        std::os::unix::fs::symlink(&secret, dir.join("link")).unwrap();
+
+        let changes = workspace_changes(dir.to_str().unwrap()).unwrap();
+        assert_eq!(changes["branch"], "work");
+        assert_eq!(changes["total"], 3);
+        assert_eq!((changes["add"].as_u64(), changes["remove"].as_u64()), (Some(3), Some(1)));
+        let files = changes["files"].as_array().unwrap();
+        let file = |path: &str| files.iter().find(|file| file["path"] == path).unwrap().clone();
+        assert!(file("kept.rs")["patch"].as_str().unwrap().contains("-two\n+2"));
+        assert_eq!(file("new.md")["patch"], "@@ new file @@\n+hello\n+world");
+        assert!(file("link")["patch"].is_null());
+        assert!(!changes.to_string().contains("do not send"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_file(secret);
+    }
+
     use super::*;
     use crate::agent::{transcripts::append_event, types::AgentMode};
     use http_body_util::BodyExt;
