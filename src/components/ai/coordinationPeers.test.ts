@@ -5,6 +5,7 @@ import {
   coordinationPeersOf,
   inboxSenders,
   inboxPresentation,
+  withRegisteredKit,
   latestCoordinationPeer,
   parseDeliveryReason,
   parseHeadsUp,
@@ -193,4 +194,17 @@ describe("remote question approval", () => {
     }
     expect(remoteQuestionBlock("vibe", "question")).toContain("Switch");
   });
+});
+
+it("identifies terminal Kit without overriding saved delegates or guessing unknown agents", () => {
+  const saved = new Map([["codex", { title: "Test", provider: "codex" as const, model: "default" }]]);
+  const runs = ["cli", "codex", "other"].map(runId => ({
+    registration: { runId, workerKind: runId === "other" ? "delegate" as const : "harness" as const },
+    state: "done" as const, registeredAtMs: 1, stateChangedAtMs: 2,
+  }));
+  const index = withRegisteredKit(saved, runs);
+  expect(index.get("cli")?.provider).toBe("kit");
+  expect(index.get("codex")?.provider).toBe("codex");
+  expect(index.has("other")).toBe(false);
+  expect(saved.has("cli")).toBe(false);
 });

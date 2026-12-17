@@ -8669,18 +8669,25 @@ input.klide-rail-search:focus-visible {
   margin: 6px 0;
 }
 .ai-inbox-waiting summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  list-style: none;
   width: fit-content;
   margin: auto;
   padding: 4px 8px;
   cursor: default;
 }
+.ai-inbox-waiting summary::-webkit-details-marker { display: none; }
+.ai-inbox-waiting:not([open]) summary > svg { rotate: -90deg; }
+.ai-inbox-waiting summary > svg { transition: rotate var(--motion-med) var(--ease-soft); }
 .ai-inbox-waiting summary:hover { color: var(--fg-strong); }
 .ai-inbox-waiting > div {
   padding: 9px 0;
   border-top: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
-.ai-inbox-waiting strong { display: block; font-weight: 500; margin-bottom: 4px; }
+.ai-inbox-waiting strong { display: flex; align-items: center; gap: 6px; font-weight: 500; margin-bottom: 4px; }
 .ai-inbox-waiting span { color: var(--fg); line-height: 1.5; }
 
 .klide-ai-worktree-label {

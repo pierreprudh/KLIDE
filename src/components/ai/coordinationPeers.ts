@@ -13,7 +13,7 @@
 // line here is what lets the panel show an inbox row instead of a generic
 // "Steered" line, and fetch the message bodies from the journal on demand.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ProviderId } from "../../agent/types";
 import {
   onCoordinationChanged,
@@ -79,9 +79,10 @@ export function shortRunId(runId: string): string {
 }
 
 /** What the stored index knows about a peer thread. */
+export type PeerAgent = ProviderId | "kit";
 export type PeerInfo = {
   title: string;
-  provider: ProviderId | null;
+  provider: PeerAgent | null;
   model: string | null;
 };
 
@@ -100,6 +101,17 @@ export function peerIndex(): PeerIndex {
     });
   }
   return index;
+}
+
+/** Terminal Kit runs have a journal registration but no saved desktop chat. */
+export function withRegisteredKit(index: PeerIndex, runs: CoordinationSnapshot["runs"]): PeerIndex {
+  const merged = new Map(index);
+  for (const { registration: { runId, workerKind, label } } of runs) {
+    if (workerKind !== "harness" || merged.get(runId)?.provider) continue;
+    const saved = merged.get(runId);
+    merged.set(runId, { title: saved?.title || label || "Kit", provider: "kit", model: saved?.model ?? null });
+  }
+  return merged;
 }
 
 export function peerName(runId: string, index: PeerIndex): string {
@@ -237,12 +249,16 @@ export async function registerMissingRemotePeer(
  *  Run may be idle, so its own messages say nothing until its next turn, and
  *  the panel should not wait for that to show what arrived. */
 export function useCoordinationInbox(workspaceRoot: string | null, selfId: string, remoteMachine?: string | null) {
+  const saved = usePeerIndex();
+  const [runs, setRuns] = useState<CoordinationSnapshot["runs"]>([]);
+  const index = useMemo(() => withRegisteredKit(saved, runs), [saved, runs]);
   const [senders, setSenders] = useState<string[]>([]);
   const [pending, setPending] = useState<CoordinationEnvelopeSnapshot[]>([]);
   useEffect(() => {
     if (!workspaceRoot) {
       setPending([]);
       setSenders([]);
+      setRuns([]);
       return;
     }
     let cancelled = false;
@@ -251,6 +267,7 @@ export function useCoordinationInbox(workspaceRoot: string | null, selfId: strin
       readCoordinationSnapshot(workspaceRoot)
         .then((snapshot) => {
           if (cancelled) return;
+          setRuns(snapshot.runs);
           setPending(pendingInboxFor(snapshot, selfId));
           setSenders(inboxSenders(snapshot.envelopes.filter(({ envelope, deliveryState }) =>
             envelope.toRunId === selfId && envelope.kind === "question" && deliveryState === "acknowledged")));
@@ -272,7 +289,7 @@ export function useCoordinationInbox(workspaceRoot: string | null, selfId: strin
       scope.dispose();
     };
   }, [workspaceRoot, selfId, remoteMachine]);
-  return { pending, senders };
+  return { pending, senders, index };
 }
 
 /** A remote relay address is not another agent. The local journal retains

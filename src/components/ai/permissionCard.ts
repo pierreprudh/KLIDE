@@ -12,7 +12,7 @@
 
 import type { PermissionRequest, ProviderId } from "../../agent/types";
 import type { CommandInterpreter } from "../InlineCommandReview";
-import { peerName, type PeerIndex } from "./coordinationPeers";
+import { peerName, type PeerAgent, type PeerIndex } from "./coordinationPeers";
 
 export type PermissionCardKind = "command" | "network" | "message" | "worker" | "connector" | "hooks";
 
@@ -36,7 +36,7 @@ export type PermissionCard = {
   connector?: string;
   command: string;
   peer?: string;
-  peerProvider?: ProviderId | null;
+  peerProvider?: PeerAgent | null;
   worker?: ProviderId;
   envelopeId?: string;
   summary: string;

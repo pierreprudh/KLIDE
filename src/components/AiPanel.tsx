@@ -173,7 +173,7 @@ import {
 } from "./ai/modelSelection";
 import { modificationAcceptanceMode } from "./ai/panelHost";
 import { ModelPicker } from "./ai/ModelPicker";
-import { inboxPresentation, remoteQuestionBlock, remoteQuestionHint, parseDeliveryReason, peerName, useCoordinationInbox, usePeerIndex } from "./ai/coordinationPeers";
+import { inboxPresentation, remoteQuestionBlock, remoteQuestionHint, parseDeliveryReason, peerName, useCoordinationInbox } from "./ai/coordinationPeers";
 import { AgentActivity } from "./ai/AgentActivity";
 import { approveMachineQuestion, reviewEnvelope } from "../agent/coordination";
 import { allFavModels, favModelsFor } from "../favModels";
@@ -2964,13 +2964,12 @@ This user request requires workspace inspection. Before answering, you MUST call
   // Messages other agents have queued for this thread that its Run has not
   // taken in yet — read from the journal, refreshed on its change event, so
   // they show here the moment they are sent rather than at the next turn.
-  const { pending: pendingInbox, senders: previousSenders } = useCoordinationInbox(workspaceRoot, currentId,
+  const { pending: pendingInbox, senders: previousSenders, index: peerIndex } = useCoordinationInbox(workspaceRoot, currentId,
     visible && !streaming && !remoteConnectionError && !remoteQuestionBlock(provider, "question")
       ? nativeRemoteMachine : null);
   const { participants: coordinationPeers, waiting: waitingInbox } = useMemo(() =>
     inboxPresentation(msgs, currentId, pendingInbox, previousSenders, !!nativeRemoteMachine),
     [msgs, currentId, pendingInbox, previousSenders, nativeRemoteMachine]);
-  const peerIndex = usePeerIndex();
 
   // Write a structured memory note to .klide/memory/. Delegates to
   // summarizeAndHandoff so the prompt + parsing live in one place; we
@@ -5149,7 +5148,7 @@ This user request requires workspace inspection. Before answering, you MUST call
         })()}
         {waitingInbox.length > 0 && (
           <div className="ai-msg-in" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 4, margin: "8px 0" }}>
-            <PendingInboxRow pending={waitingInbox} />
+            <PendingInboxRow pending={waitingInbox} titles={peerIndex} />
           </div>
         )}
         {serverStarting && (

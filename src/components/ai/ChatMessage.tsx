@@ -8,10 +8,11 @@ import {
   peerName,
   usePeerIndex,
   type DeliveredEnvelopeRef,
+  type PeerIndex,
 } from "./coordinationPeers";
 import { readCoordinationSnapshot, type CoordinationEnvelope, type CoordinationEnvelopeSnapshot } from "../../agent/coordination";
-import { DotGridLoader, KlideMark, ProviderLogo, ToolIcon } from "./icons";
-import { AskIcon, CheckIcon, CompactIcon } from "../../icons";
+import { DotGridLoader, ProviderLogo, ToolIcon } from "./icons";
+import { AskIcon, CheckIcon, ChevronIcon, CompactIcon } from "../../icons";
 import "./askCard.css";
 import { SIGHT_TOOL } from "../../agent/foldEvents";
 import { eyesName } from "./sight";
@@ -19,10 +20,11 @@ import { formatCost } from "../../runs";
 import type { ResponseCost, ResponseStats } from "./responseCost";
 import { ConnectorMark } from "../linkMark";
 import { renderMarkdown, splitThinking, stripPlanJson } from "../markdown";
-import { isDelegateProvider, providerName } from "../../agent/providers";
+import { providerName } from "../../agent/providers";
 import type { ProviderId } from "../../agent/types";
 import { conversationMark } from "../../modelIdentity";
 import { AgentMark } from "../fileMarks";
+import { codingAgentMark } from "./agentMark";
 import { formatElapsed, useElapsed } from "./WorkingRow";
 import { MissionCard, MissionReportCard, parsePlanMissionReceipt } from "./MissionCard";
 import { liftLetteredChoices } from "./QuestionCard";
@@ -1372,10 +1374,7 @@ function inboundVerb(kind: string): string {
 // not taken in yet, once the user has let them through — the ones still to be
 // reviewed sit on the approval card by the composer instead. They arrive at
 // the next turn boundary; until then the panel would otherwise show nothing.
-// Same slim idiom as the sender's call row: the verb, the peer by name, the
-// sentence. The right end says what is left to happen.
-export function PendingInboxRow({ pending }: { pending: CoordinationEnvelopeSnapshot[] }) {
-  const titles = usePeerIndex();
+export function PendingInboxRow({ pending, titles }: { pending: CoordinationEnvelopeSnapshot[]; titles: PeerIndex }) {
   const fromOf = (e: CoordinationEnvelopeSnapshot) => (e.envelope.from.type === "run" ? e.envelope.from.runId : "operator");
   const bodyOf = (e: CoordinationEnvelopeSnapshot) => e.envelope.body.replace(/\s+/g, " ").trim();
   const questions = pending.every(e => e.envelope.kind === "question");
@@ -1384,14 +1383,22 @@ export function PendingInboxRow({ pending }: { pending: CoordinationEnvelopeSnap
   return (
     <details className="ai-inbox-waiting">
       <summary>
+        <ChevronIcon size={13} aria-hidden="true" />
         {pending.length} {noun}{pending.length === 1 ? "" : "s"} {delivered ? "delivered" : "pending"}
       </summary>
-      {pending.map(e => (
-        <div key={e.envelope.id}>
-          <strong title={fromOf(e)}>{peerName(fromOf(e), titles)}</strong>
-          <span>{bodyOf(e)}</span>
-        </div>
-      ))}
+      {pending.map(e => {
+        const sender = fromOf(e);
+        const provider = titles.get(sender)?.provider;
+        const agent = provider && codingAgentMark(provider, 14);
+        return (
+          <div key={e.envelope.id}>
+            <strong title={peerName(sender, titles)}>
+              {agent ? <>{agent.node}{agent.label}</> : peerName(sender, titles)}
+            </strong>
+            <span>{bodyOf(e)}</span>
+          </div>
+        );
+      })}
     </details>
   );
 }
@@ -1438,16 +1445,13 @@ export function SteeringRow({ reason, check }: { reason: string; check?: { verif
 export function HeadsUpRow({ runId, text }: { runId: string | null; text: string }) {
   const peers = usePeerIndex();
   const info = runId ? peers.get(runId) : undefined;
-  // Who did it, not which model: a Delegate wears its CLI's mark, a Kit
-  // conversation Klide's own, whatever model it ran on.
-  const delegate = info?.provider && isDelegateProvider(info.provider);
-  const mark = delegate ? conversationMark(info.model, info.provider, 14) : null;
+  const mark = codingAgentMark(info?.provider ?? "kit", 14);
   const line = runId ? text : text.charAt(0).toUpperCase() + text.slice(1);
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, margin: "5px 0", minWidth: 0, fontSize: 12, color: "var(--fg-subtle)" }}>
       {runId && (
         <span title={mark?.label} style={{ display: "grid", placeItems: "center", flexShrink: 0 }}>
-          {mark?.node ?? <KlideMark size={13} />}
+          {mark.node}
         </span>
       )}
       {runId && (

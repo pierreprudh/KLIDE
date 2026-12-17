@@ -1,3 +1,4 @@
+import type { PeerAgent } from "./ai/coordinationPeers";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ProviderId } from "../agent/types";
 import { ProviderLogo } from "./ai/icons";
@@ -18,7 +19,7 @@ type Props = {
    *  dispatch: who is being sent and as what — "Claude Code implementer", two
    *  facts set apart by a space, not a dot. */
   peer?: string;
-  peerProvider?: ProviderId | null;
+  peerProvider?: PeerAgent | null;
   /** For a worker dispatch: the Delegate's provider id, so the card wears its
    *  mark in front of the name — the same logo the picker and the rail use. */
   worker?: ProviderId;
