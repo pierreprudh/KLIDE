@@ -1651,7 +1651,7 @@ export function AiPanel({
       if (working) {
         for (let i = run.start - 1; i >= 0; i--) {
           const m = msgs[i];
-          if (m.role === "user") { turnStartedAt = m.ts; break; }
+          if (m.role === "user" || (m.role === "system" && (m.workerReport || m.observer || m.remoteQuestions))) { turnStartedAt = m.ts; break; }
         }
       }
       const { label } = toolRunLabel(run);
@@ -2699,9 +2699,7 @@ This user request requires workspace inspection. Before answering, you MUST call
   const conversationSearchRef = useRef<ConversationSearchHandle>(null);
   const messageReveal = useConversationReveal(currentId, msgs, scrollRef, !delegateSession && (!!fill || visible));
   function revealConversationMessage(index: number, match?: ConversationMatch) {
-    const message = msgs[index];
-    const owner = message?.role === "system" && message.steering && parseDeliveryReason(message.steering.reason) && msgs[index + 1]?.role === "assistant"
-      ? index + 1 : toolPairing.claimed.get(index) ?? index;
+    const owner = toolPairing.claimed.get(index) ?? index;
     const range = rangeAroundMessage(msgs, owner);
     stickToBottomRef.current = false;
     setStickToBottom(false);
@@ -4916,15 +4914,13 @@ This user request requires workspace inspection. Before answering, you MUST call
             return <div key={i} className="ai-msg-in" style={{ margin: activeToolRunning ? "2px 0 3px 32px" : "1px 0 2px 32px", opacity: dimmed ? 0.4 : undefined, transition: "opacity var(--motion-med) var(--ease-out)" }}>{renderMessageBody(m, activeToolRunning)}</div>;
           }
 
-          // Steering marker: a loop-monitor intervention, not an assistant
-          // utterance — render it indented to align with tool output. A
-          // delivered agent message is the exception: it opens the response
-          // that follows, so that response draws it at its top, under one
-          // mark, and nothing is drawn here.
+          // A delivery belongs above the whole response, outside the tool
+          // disclosure so collapsing the work cannot hide the question.
           if (m.role === "system" && m.steering) {
-            if (parseDeliveryReason(m.steering.reason) && msgs[i + 1]?.role === "assistant") return null;
+            const delivery = parseDeliveryReason(m.steering.reason);
             return (
-              <div key={i} className="ai-msg-in" style={{ margin: "8px 0 8px 32px" }}>
+              <div key={i} data-observer-row={i} className={delivery ? "ai-msg-in ai-inbox-delivery" : "ai-msg-in"}
+                style={delivery ? undefined : { margin: "8px 0 8px 32px" }}>
                 {renderMessageBody(m, false, { workspaceRoot })}
               </div>
             );
@@ -4995,17 +4991,8 @@ This user request requires workspace inspection. Before answering, you MUST call
           // message after a user message carries Kit's K mark; the rest get a
           // 22px spacer so bodies stay column-aligned with tool rows.
           const prevMsg = msgs[i - 1];
-          // The agent messages delivered right before this response, hoisted
-          // in from the marker above (which drew nothing for itself). For the
-          // "one mark per response" rule the marker is transparent: what came
-          // before it decides.
-          const hoistedInbox =
-            m.role === "assistant" && prevMsg?.role === "system" && prevMsg.steering && parseDeliveryReason(prevMsg.steering.reason)
-              ? prevMsg
-              : null;
-          const before = hoistedInbox ? msgs[i - 2] : prevMsg;
           const isResponseStart =
-            (!!(m.role === "assistant" && m.missionReportId) || !before || (before.role !== "assistant" && before.role !== "tool")) &&
+            (!!(m.role === "assistant" && m.missionReportId) || !prevMsg || (prevMsg.role !== "assistant" && prevMsg.role !== "tool")) &&
             // …unless a folded run's header is already wearing this turn's
             // mark, in which case this row draws the spacer and keeps the
             // column aligned without a second one.
@@ -5041,7 +5028,6 @@ This user request requires workspace inspection. Before answering, you MUST call
           }
           return (
             <div key={i} data-observer-row={i} className="ai-msg-in" style={{ display: "flex", flexWrap: "wrap", gap: 10, margin: isResponseStart ? "14px 0 8px" : "3px 0", opacity: dimmed ? 0.4 : undefined, transition: "opacity var(--motion-med) var(--ease-out)" }}>
-              {hoistedInbox && <div style={{ flexBasis: "100%", minWidth: 0 }}>{renderMessageBody(hoistedInbox, false, { workspaceRoot })}</div>}
               {isResponseStart ? (
                 // A brand mark is worn bare — no disc, no ring, no tile, the
                 // rule every other pairing in the app follows. Klide's own mark
@@ -6034,95 +6020,82 @@ This user request requires workspace inspection. Before answering, you MUST call
           </div>
         </div>
         <div className="klide-ai-conversation-status">
-          {worktreeName ? (
-            <div
-              className="klide-ai-worktree-label"
-              title={`This panel runs in the git worktree "${worktreeName}" — its edits and commands stay on that branch, not the main checkout.`}
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M6 9v6" /><path d="M18 6a9 9 0 0 1-9 9" /><circle cx="18" cy="6" r="3" /></svg>
-              <span>worktree {worktreeName}</span>
-            </div>
-          ) : displayedBranch ? (
-            <span
-              className="klide-ai-local-branch"
-              title={`Conversation branch: ${displayedBranch}`}
-            >
-              {displayedBranch}
-            </span>
-          ) : null}
-          {/* The Goal policy's decider. The + menu picks the Mode; this note
-              names the policy and a click cycles it (review → auto-accept →
-              full auto → review). Review is the calm default and stays
-              branch-label monochrome; the two silenced-gate rungs carry the
-              accent so they never read as default. */}
-          {effectiveMode === "goal" && !providerDelegatesWork && onRequireDiffReviewChange && (
-            <button
-              type="button"
-              className={
-                goalPolicy.key === "review"
-                  ? "klide-ai-mode-note klide-ai-mode-note--muted"
-                  : "klide-ai-mode-note"
-              }
-              onClick={() => {
-                const next = nextGoalPolicy(goalPolicy.key);
-                onRequireDiffReviewChange(next.review);
-                onAutoApproveCommandsChange?.(next.commands);
-              }}
-              title={
-                goalPolicy.key === "review"
-                  ? "Review: each edit pauses for your approval; commands ask too. Click: auto-accept edits."
-                  : goalPolicy.key === "auto"
-                    ? "Auto-accept: edits apply without a prompt (still checkpointed); commands still ask. Click: full auto."
-                    : "Full auto: edits apply, shell commands and web fetches run without asking. Click: back to reviewing every edit."
-              }
-            >
-              <span key={goalPolicy.key} className="klide-ai-mode-note-label">
-                {goalPolicy.label}
+          <div className="klide-status-context">
+            {worktreeName ? (
+              <div
+                className="klide-ai-worktree-label"
+                title={`This panel runs in the git worktree "${worktreeName}" — its edits and commands stay on that branch, not the main checkout.`}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M6 9v6" /><path d="M18 6a9 9 0 0 1-9 9" /><circle cx="18" cy="6" r="3" /></svg>
+                <span>worktree {worktreeName}</span>
+              </div>
+            ) : displayedBranch ? (
+              <span
+                className="klide-ai-local-branch"
+                title={`Conversation branch: ${displayedBranch}`}
+              >
+                {displayedBranch}
               </span>
-            </button>
-          )}
-          {/* The output this turn will create stands after the Mode note. */}
-          <ArtifactOutputSelection value={artifactOutput} onClear={() => setArtifactOutput(null)} />
-          {/* Only while there is something to act on. The idle placeholder
-              used to sit here disabled, permanently saying "Accept
-              modification" — which read as a review-mode promise even in the
-              auto rungs, not as the dormant action it was. */}
-          {acceptanceMode && (
-            <button
-              type="button"
-              className="klide-ai-accept-modification"
-              onClick={() => {
-                void (
+            ) : null}
+            {/* The Goal policy's decider. The + menu picks the Mode; this note
+                names the policy and a click cycles it (review → auto-accept →
+                full auto → review). Review is the calm default and stays
+                branch-label monochrome; the two silenced-gate rungs carry the
+                accent so they never read as default. */}
+            {effectiveMode === "goal" && !providerDelegatesWork && onRequireDiffReviewChange && (
+              <button
+                type="button"
+                className={
+                  goalPolicy.key === "review"
+                    ? "klide-ai-mode-note klide-ai-mode-note--muted"
+                    : "klide-ai-mode-note"
+                }
+                onClick={() => {
+                  const next = nextGoalPolicy(goalPolicy.key);
+                  onRequireDiffReviewChange(next.review);
+                  onAutoApproveCommandsChange?.(next.commands);
+                }}
+                title={
+                  goalPolicy.key === "review"
+                    ? "Review: each edit pauses for your approval; commands ask too. Click: auto-accept edits."
+                    : goalPolicy.key === "auto"
+                      ? "Auto-accept: edits apply without a prompt (still checkpointed); commands still ask. Click: full auto."
+                      : "Full auto: edits apply, shell commands and web fetches run without asking. Click: back to reviewing every edit."
+                }
+              >
+                <span key={goalPolicy.key} className="klide-ai-mode-note-label">
+                  {goalPolicy.label}
+                </span>
+              </button>
+            )}
+            {/* The output this turn will create stands after the Mode note. */}
+            <ArtifactOutputSelection value={artifactOutput} onClear={() => setArtifactOutput(null)} />
+            {/* Only while there is something to act on. The idle placeholder
+                used to sit here disabled, permanently saying "Accept
+                modification" — which read as a review-mode promise even in the
+                auto rungs, not as the dormant action it was. */}
+            {acceptanceMode && (
+              <button
+                type="button"
+                className="klide-ai-accept-modification"
+                onClick={() => {
+                  void (
+                    acceptanceMode === "pending-diff"
+                      ? handleDiffApply()
+                      : acceptThisRunChanges()
+                  );
+                }}
+                disabled={reverting || acceptingChanges}
+                title={
                   acceptanceMode === "pending-diff"
-                    ? handleDiffApply()
-                    : acceptThisRunChanges()
-                );
-              }}
-              disabled={reverting || acceptingChanges}
-              title={
-                acceptanceMode === "pending-diff"
-                  ? `Apply the proposed modification to ${pendingDiff?.path ?? "this file"}`
-                  : `Keep ${revertableFiles} modified file${revertableFiles === 1 ? "" : "s"} and dismiss the rollback shortcut`
-              }
-            >
-              {acceptingChanges ? "Accepting…" : "Accept modification"}
-            </button>
-          )}
-          {(canMove || canBringBack) && workspaceRoot && (
-            <MoveToMachine
-              workspaceRoot={workspaceRoot}
-              provider={provider}
-              model={model}
-              current={canBringBack ? nativeRemoteMachine : null}
-              pending={pendingMove?.id === currentId ? pendingMove.machineId : null}
-              moving={moving}
-              onOpenMachineSettings={() => { openSettingsSection("machines"); }}
-              onMove={(machineId, choice) => {
-                setPendingMove(machineId ? { id: currentId, machineId, choice } : null);
-              }}
-            />
-          )}
-          {remoteMachine && <RemoteRunChanges key={currentId} machineId={remoteMachine} runId={nativeRemoteMachine ? currentId : undefined} connectionError={remoteConnectionError} showMachine={!canBringBack} />}
+                    ? `Apply the proposed modification to ${pendingDiff?.path ?? "this file"}`
+                    : `Keep ${revertableFiles} modified file${revertableFiles === 1 ? "" : "s"} and dismiss the rollback shortcut`
+                }
+              >
+                {acceptingChanges ? "Accepting…" : "Accept modification"}
+              </button>
+            )}
+          </div>
           {/* Recorded participants and direct CLI invocation evidence. */}
           <AgentActivity
             msgs={msgs}
@@ -6137,6 +6110,23 @@ This user request requires workspace inspection. Before answering, you MUST call
             onOpen={onOpenPeerConversation}
             onOpenRun={onOpenRunInMissionControl}
           />
+          <div className="klide-status-destination">
+            {(canMove || canBringBack) && workspaceRoot && (
+              <MoveToMachine
+                workspaceRoot={workspaceRoot}
+                provider={provider}
+                model={model}
+                current={canBringBack ? nativeRemoteMachine : null}
+                pending={pendingMove?.id === currentId ? pendingMove.machineId : null}
+                moving={moving}
+                onOpenMachineSettings={() => { openSettingsSection("machines"); }}
+                onMove={(machineId, choice) => {
+                  setPendingMove(machineId ? { id: currentId, machineId, choice } : null);
+                }}
+              />
+            )}
+            {remoteMachine && <RemoteRunChanges key={currentId} machineId={remoteMachine} runId={nativeRemoteMachine ? currentId : undefined} connectionError={remoteConnectionError} showMachine={!canBringBack} />}
+          </div>
         </div>
       </div>
       )}

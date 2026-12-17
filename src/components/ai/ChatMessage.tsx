@@ -580,13 +580,13 @@ function CoordinationLine({
       >
         <span style={{ fontSize: 12, color: "var(--fg-subtle)", flexShrink: 0 }}>{verb}</span>
         {peer && (
-          <span title={peerId} style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, fontWeight: 500, color: "var(--accent)", maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <span title={peerId} style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 11.5, fontWeight: 500, color: "var(--accent)", maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             @{peer}
           </span>
         )}
         {preview && (
-          <span title={body} style={{ fontSize: 12, color: "var(--fg-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            · {preview}
+          <span title={body} className="ai-coordination-preview">
+            {preview}
           </span>
         )}
         {count > 1 && (
@@ -1326,8 +1326,7 @@ function foldIdentical<T>(items: T[], keyOf: (item: T) => string | null): { item
 
 // Messages another agent left for this conversation, delivered at a turn
 // boundary. Drawn in the same line as the sender's call, from the other side:
-// "Asked by @peer · body". The panel hoists this row into the top of the
-// response it opened, so it shares that response's model mark.
+// The delivery remains visible above the response even when its tools fold.
 export function AgentInboxRow({
   delivered,
   remoteQuestions,
@@ -1350,6 +1349,7 @@ export function AgentInboxRow({
           peer={remoteQuestions?.[ref.envelopeId] != null ? "Kit" : peerName(ref.from, titles)}
           body={bodyOf(ref)}
           count={count}
+          margin="0"
         />
       ))}
     </>
@@ -1378,21 +1378,21 @@ export function PendingInboxRow({ pending }: { pending: CoordinationEnvelopeSnap
   const titles = usePeerIndex();
   const fromOf = (e: CoordinationEnvelopeSnapshot) => (e.envelope.from.type === "run" ? e.envelope.from.runId : "operator");
   const bodyOf = (e: CoordinationEnvelopeSnapshot) => e.envelope.body.replace(/\s+/g, " ").trim();
+  const questions = pending.every(e => e.envelope.kind === "question");
+  const delivered = pending.every(e => e.deliveryState === "delivered");
+  const noun = questions ? "question" : "message";
   return (
-    <>
-      {foldIdentical(pending, (e) => `${e.envelope.kind}\n${fromOf(e)}\n${bodyOf(e)}\n${e.deliveryState}`).map(({ item: e, count }) => (
-        <CoordinationLine
-          key={e.envelope.id}
-          verb={inboundVerb(e.envelope.kind)}
-          peerId={fromOf(e)}
-          peer={peerName(fromOf(e), titles)}
-          body={bodyOf(e)}
-          count={count}
-          trailing={e.deliveryState === "delivered" ? "delivered" : "for its next turn"}
-          margin="0"
-        />
+    <details className="ai-inbox-waiting">
+      <summary>
+        {pending.length} {noun}{pending.length === 1 ? "" : "s"} {delivered ? "delivered" : "pending"}
+      </summary>
+      {pending.map(e => (
+        <div key={e.envelope.id}>
+          <strong title={fromOf(e)}>{peerName(fromOf(e), titles)}</strong>
+          <span>{bodyOf(e)}</span>
+        </div>
       ))}
-    </>
+    </details>
   );
 }
 

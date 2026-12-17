@@ -424,6 +424,8 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
     }
 
     if (event.type === "run_started") {
+      // Inbox wakes have no user_message to reset the previous turn's clock.
+      turnStartTs = event.ts;
       sightCostUsd = 0;
       completionMode = event.mode;
       completed = false;

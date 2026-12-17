@@ -8582,15 +8582,106 @@ input.klide-rail-search:focus-visible {
 /* Quiet location context under a live conversation. It stays peripheral until
    the pointer asks for it; worktree-pinned panels keep their explicit label. */
 .klide-ai-conversation-status {
-  display: flex;
+  container: conversation-status / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 15px;
-  width: calc(100% - 30px);
+  column-gap: 12px;
   min-height: 34px;
   min-width: 0;
-  margin: -1px auto 0;
-  padding: 1px 16px 0;
+  margin: 0 16px;
+  padding: 2px 0;
 }
+
+.klide-status-context,
+.klide-status-destination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.klide-status-destination {
+  grid-column: 3;
+  justify-content: flex-end;
+}
+
+.klide-status-destination > .klide-remote-controls {
+  margin-left: 0;
+  max-width: 100%;
+}
+
+.klide-ai-conversation-status > .ai-agent-activity {
+  grid-column: 2;
+  justify-self: center;
+  margin: 0;
+  max-width: 22cqi;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+@container conversation-status (max-width: 560px) {
+  .klide-status-context { grid-column: 1; }
+  .klide-ai-conversation-status > .ai-agent-activity { grid-column: 2; }
+  .klide-status-destination { grid-column: 1 / -1; }
+  .klide-status-destination:empty, .klide-status-context:empty { display: none; }
+}
+
+.ai-inbox-delivery {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 18px 0 10px;
+}
+.ai-inbox-delivery::before, .ai-inbox-delivery::after {
+  content: "";
+  flex: 1 0 14px;
+  height: 1px;
+  background: var(--border);
+}
+.ai-inbox-delivery > details { min-width: 0; max-width: 100%; }
+.ai-inbox-delivery summary { flex-wrap: wrap; }
+.ai-inbox-delivery .ai-coordination-preview {
+  color: var(--fg-subtle);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.ai-coordination-preview::before { content: "· "; }
+.ai-inbox-delivery .ai-coordination-preview::before { content: none; }
+.ai-coordination-preview {
+  font-size: 12px;
+  color: var(--fg-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-inbox-delivery:has(details + details) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.ai-inbox-delivery:has(details + details)::before,
+.ai-inbox-delivery:has(details + details)::after { display: none; }
+
+.ai-inbox-waiting {
+  font-size: 12px;
+  color: var(--fg-subtle);
+  min-width: 0;
+  margin: 6px 0;
+}
+.ai-inbox-waiting summary {
+  width: fit-content;
+  margin: auto;
+  padding: 4px 8px;
+  cursor: default;
+}
+.ai-inbox-waiting summary:hover { color: var(--fg-strong); }
+.ai-inbox-waiting > div {
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.ai-inbox-waiting strong { display: block; font-weight: 500; margin-bottom: 4px; }
+.ai-inbox-waiting span { color: var(--fg); line-height: 1.5; }
 
 .klide-ai-worktree-label {
   display: inline-flex;
