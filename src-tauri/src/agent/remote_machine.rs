@@ -402,10 +402,36 @@ fn stop_fetch(child: &mut std::process::Child) {
 pub(crate) fn start_on_host(
     host: &Arc<daemon::RunHost>,
     data: &Path,
-    mut request: StartRunRequest,
+    request: StartRunRequest,
     checkout: &str,
     expected_seq: Option<u64>,
 ) -> Result<u64, String> {
+    let (request, runs) = place_on_host(data, request, checkout, Some((host, expected_seq)))?;
+    host.start_remote(request, runs)
+}
+
+/// "Continue on phone" right after a move: the conversation's settings, as
+/// its next turn here would run them, so a phone paired with this machine
+/// can send that turn before the Mac has. Only for a conversation placed here.
+pub(crate) fn keep_on_host(
+    host: &Arc<daemon::RunHost>,
+    data: &Path,
+    request: StartRunRequest,
+    checkout: &str,
+) -> Result<(), String> {
+    let (request, runs) = place_on_host(data, request, checkout, None)?;
+    host.keep_remote_for_phone(request, &runs)
+}
+
+/// The request rewritten for this host and its transcript folder. `start`:
+/// a turn about to run here, checked as the conversation's writer (it may
+/// add the conversation's worktree); `None` only reads an existing placement.
+fn place_on_host(
+    data: &Path,
+    mut request: StartRunRequest,
+    checkout: &str,
+    start: Option<(&Arc<daemon::RunHost>, Option<u64>)>,
+) -> Result<(StartRunRequest, PathBuf), String> {
     if let Some(provider) = validate_request(&request)?.api() {
         if crate::machine_inference::configured_key_for(provider)?.is_none() {
             let label = crate::providers::lookup(provider).map_or(provider, |e| e.label);
@@ -423,7 +449,10 @@ pub(crate) fn start_on_host(
     std::fs::create_dir_all(&runs).map_err(|e| e.to_string())?;
     // The daemon serializes this comparison and admission with other starts,
     // moves and releases. An idle host may still be ahead of this client.
-    continuity::check_writer(&runs, &id, expected_seq, host.status(&id).0.is_some())?;
+    if let Some((host, expected_seq)) = start {
+        continuity::check_writer(&runs, &id, expected_seq, host.status(&id).0.is_some())?;
+    }
+    let create = start.is_some();
     let placement = runs.join(format!("{id}.checkout.json"));
     if !placement.exists()
         && std::process::Command::new("tmux")
@@ -451,6 +480,8 @@ pub(crate) fn start_on_host(
                 "The conversation worktree is missing; restore it before continuing".into(),
             );
         }
+    } else if !create {
+        return Err("This conversation is not on this machine.".into());
     } else {
         if root.join(".git").exists() {
             // A prior setup may have created the worktree but failed before
@@ -521,7 +552,15 @@ pub(crate) fn start_on_host(
     if let Some(history) = request.conversation_history.take() {
         conversation_search::store_history(&runs, &root, &id, history)?;
     }
-    host.start_remote(request, runs)
+    Ok((request, runs))
+}
+
+/// Sends the Mac's last settings for a conversation on `binding`'s machine,
+/// for its phone session (`keep_on_host`).
+pub(crate) fn keep_for_phone_on(binding: &Binding, mut request: StartRunRequest) -> Result<(), String> {
+    request.naming = None; request.eyes = None; request.preferred_models.clear();
+    request.delegate_session = None; request.command_allowlist.clear();
+    query(binding, &Request::RemoteKeepForPhone { request: Box::new(request), checkout: binding.checkout.clone() }).map(|_| ())
 }
 
 pub(crate) fn changes_on_host(data: &Path, id: &str) -> Result<(String, String, String), String> {
@@ -1702,32 +1741,7 @@ pub(crate) fn read_on_host(
     from: u64,
     limit: usize,
 ) -> Result<(Vec<AgentEvent>, u64, bool), String> {
-    validate_run_id(id)?;
-    let events = read_events(&data.join("runs"), id)?;
-    let start = usize::try_from(from).map_err(|_| "Invalid remote sequence")?;
-    if start > events.len() {
-        return Err("Remote transcript is shorter than the requested sequence".into());
-    }
-    let total = events.len();
-    let mut page = Vec::new();
-    let mut bytes = 0;
-    // Reserve framing space, including the response tag, cursor and newline.
-    let maximum = crate::pty_wire::MAX_WIRE_LINE.saturating_sub(1024);
-    let budget = maximum / 2;
-    for event in events.into_iter().skip(start).take(limit.clamp(1, 256)) {
-        let size = serde_json::to_vec(&event).map_err(|e| e.to_string())?.len() + 1;
-        if size > maximum {
-            return Err("A remote transcript record exceeds the replay transport limit".into());
-        }
-        if !page.is_empty() && bytes + size > budget {
-            break;
-        }
-        bytes += size;
-        page.push(event);
-    }
-    let events = page;
-    let next = from + events.len() as u64;
-    Ok((events, next, next < total as u64))
+    transcripts::read_event_page(&data.join("runs"), id, from, limit)
 }
 
 #[cfg(test)]

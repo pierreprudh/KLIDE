@@ -1186,7 +1186,7 @@ mod chain {
             }
             Ok(())
         });
-        let mut port = Some(OutOfBandPort { sequence: Arc::new(Mutex::new(0)), on_event, runs_dir: runs_dir.clone() });
+        let mut port = Some(OutOfBandPort::new(Arc::new(Mutex::new(0)), on_event, runs_dir.clone()));
         *sup.runs.lock().unwrap().get("convo-1").unwrap().out_of_band.lock().unwrap() = port.take();
 
         let relay_sup = sup.clone();

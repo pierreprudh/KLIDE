@@ -263,9 +263,7 @@ pub(super) async fn finish_unstarted(sup: &dyn RunSupervisor, runs_dir: &Path, i
 /// host: the app's commands and the daemon's `ChatControl` both land here.
 /// `Ok(true)` when a pending card was answered.
 pub(super) fn answer(handle: &AgentRunHandle, control: ChatControl) -> Result<bool, String> {
-    let (pending, reply, missing) = match control {
-        // Just cancel the token: the run loop observes it and settles the
-        // run (aborted event, summary, status) so there is a single writer.
+    let (pending, request_id, reply, missing) = match control {
         ChatControl::Stop => {
             handle.cancel.cancel();
             return Ok(false);
@@ -276,29 +274,62 @@ pub(super) fn answer(handle: &AgentRunHandle, control: ChatControl) -> Result<bo
         ChatControl::EditPolicy { auto_apply } => {
             return permission::apply_edit_policy(handle, auto_apply)
         }
-        // The full decision JSON travels; the run loop parses it back to read
-        // the behavior (allow/deny), the scope, and a diff review's `note`.
-        ChatControl::Permission { decision } => (
-            &handle.pending_permission,
-            decision.to_string(),
+        ChatControl::Permission { request_id, decision } => (
+            &handle.pending_permission, request_id, decision.to_string(),
             "No pending permission request for this run.",
         ),
-        ChatControl::Diff { decision } => (
-            &handle.pending_diff,
-            decision.to_string(),
+        ChatControl::Diff { request_id, decision } => (
+            &handle.pending_diff, request_id, decision.to_string(),
             "No pending diff review for this run.",
         ),
-        ChatControl::Question { answer } => {
-            (&handle.pending_question, answer, "No pending question for this run.")
-        }
+        ChatControl::Question { request_id, answer } => (
+            &handle.pending_question, request_id, answer,
+            "No pending question for this run.",
+        ),
     };
-    let sender = pending
-        .lock()
-        .map_err(|_| "Run state is unavailable".to_string())?
-        .take()
-        .ok_or_else(|| missing.to_string())?;
-    sender
-        .send(reply)
+    deliver(pending, request_id.as_deref(), reply, missing, false)
+}
+
+pub(super) fn answer_from_companion(
+    handle: &AgentRunHandle,
+    card_id: &str,
+    reply: crate::pty_wire::CompanionReply,
+) -> Result<bool, String> {
+    use crate::pty_wire::CompanionReply;
+    if handle.cancel.is_cancelled() {
+        return Err("The run has stopped.".into());
+    }
+    let (pending, text) = match reply {
+        // A delegate permission prompt contains tool input, not a trusted
+        // attestation of the sandbox that will execute it.
+        CompanionReply::Approve {} => {
+            return Err(crate::pty_wire::COMPANION_APPROVAL_REQUIRES_MAC.into());
+        }
+        CompanionReply::Deny {} => (
+            &handle.pending_permission,
+            serde_json::json!({"behavior":"deny","scope":"once","via":"companion"}).to_string(),
+        ),
+        CompanionReply::Answer { text } if !text.trim().is_empty() && text.len() <= 4096 => {
+            (&handle.pending_question, text)
+        }
+        CompanionReply::Answer { .. } => return Err("Invalid question answer.".into()),
+    };
+    deliver(pending, Some(card_id), text, "This card is no longer waiting.", true)
+}
+
+fn deliver(
+    pending: &Mutex<Option<PendingReply>>,
+    request_id: Option<&str>,
+    reply: String,
+    missing: &str,
+    from_companion: bool,
+) -> Result<bool, String> {
+    let mut slot = pending.lock().map_err(|_| "Run state is unavailable")?;
+    let card = slot.as_ref().ok_or(missing)?;
+    if request_id.is_some_and(|id| id != card.id) || (from_companion && !card.delegate) {
+        return Err("This card is no longer waiting.".into());
+    }
+    slot.take().expect("card checked under the same lock").deliver(reply, from_companion)
         .map_err(|_| "Run stopped before the answer arrived".to_string())?;
     Ok(true)
 }
@@ -639,23 +670,23 @@ mod tests {
     fn answering_a_card_takes_its_sender_once_and_names_what_is_missing() {
         let handle = crate::agent::test_support::make_handle();
         let (tx, rx) = tokio::sync::oneshot::channel();
-        *handle.pending_diff.lock().unwrap() = Some(tx);
+        *handle.pending_diff.lock().unwrap() = Some(tx.into());
         assert_eq!(
-            answer(&handle, ChatControl::Diff { decision: serde_json::json!({"behavior": "allow"}) }),
+            answer(&handle, ChatControl::Diff { request_id: None, decision: serde_json::json!({"behavior": "allow"}) }),
             Ok(true)
         );
-        assert_eq!(rx.blocking_recv().unwrap(), r#"{"behavior":"allow"}"#);
+        assert_eq!(rx.blocking_recv().unwrap().text, r#"{"behavior":"allow"}"#);
         assert_eq!(
-            answer(&handle, ChatControl::Diff { decision: serde_json::json!({}) }).unwrap_err(),
+            answer(&handle, ChatControl::Diff { request_id: None, decision: serde_json::json!({}) }).unwrap_err(),
             "No pending diff review for this run."
         );
         assert_eq!(
-            answer(&handle, ChatControl::Permission { decision: serde_json::json!({}) })
+            answer(&handle, ChatControl::Permission { request_id: None, decision: serde_json::json!({}) })
                 .unwrap_err(),
             "No pending permission request for this run."
         );
         assert_eq!(
-            answer(&handle, ChatControl::Question { answer: "yes".into() }).unwrap_err(),
+            answer(&handle, ChatControl::Question { request_id: None, answer: "yes".into() }).unwrap_err(),
             "No pending question for this run."
         );
         assert_eq!(answer(&handle, ChatControl::Stop), Ok(false));

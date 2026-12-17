@@ -655,7 +655,7 @@ fn respond(writer: &mut HostStream, response: &Response) -> std::io::Result<()> 
 }
 
 fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
-    let mut admission = if matches!(&request, Request::RemoteStart { .. } | Request::RemoteImport { .. } | Request::RemoteImportSession { .. } | Request::RemoteExportPrepare { .. } | Request::RemoteRelease { .. } | Request::ChatStart { .. } | Request::Spawn { .. } | Request::PrepareUpgrade) {
+    let mut admission = if matches!(&request, Request::RemoteStart { .. } | Request::RemoteKeepForPhone { .. } | Request::RemoteImport { .. } | Request::RemoteImportSession { .. } | Request::RemoteExportPrepare { .. } | Request::RemoteRelease { .. } | Request::ChatStart { .. } | Request::CompanionSend { .. } | Request::Spawn { .. } | Request::PrepareUpgrade) {
         Some(state.upgrading.lock().unwrap())
     } else { None };
     if admission.as_deref().is_some_and(|upgrading| *upgrading) {
@@ -688,6 +688,12 @@ fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
         Request::RemoteStart { request, checkout, expected_seq } => {
             match crate::agent::remote_machine::start_on_host(&state.chats, &state.data_dir, *request, &checkout, expected_seq) {
                 Ok(from_seq) => Response::ChatStarted { from_seq },
+                Err(message) => Response::Err { message },
+            }
+        }
+        Request::RemoteKeepForPhone { request, checkout } => {
+            match crate::agent::remote_machine::keep_on_host(&state.chats, &state.data_dir, *request, &checkout) {
+                Ok(()) => Response::Ok,
                 Err(message) => Response::Err { message },
             }
         }
@@ -736,6 +742,31 @@ fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
         Request::ChatOperations { run_id } => Response::ChatOperations { operations: state.chats.operations(&run_id) },
         Request::ChatOperationReply { operation_id, result } => { state.chats.reply(&operation_id, result); Response::Ok },
         Request::ChatList => Response::ChatList { runs: state.chats.statuses() },
+        Request::ChatRead { run_id, from_seq, limit } => {
+            // The alternate local chat host lives one level below app data.
+            let app_data = match state.data_dir.file_name().and_then(|name| name.to_str()) {
+                Some("chat-host" | "scheduled-host") => state.data_dir.parent().unwrap_or(&state.data_dir),
+                _ => &state.data_dir,
+            };
+            let page = crate::storage::runs_dir_for_data(app_data).and_then(|runs_dir| {
+                crate::agent::transcripts::read_event_page(&runs_dir, &run_id, from_seq, limit)
+            });
+            match page {
+                Ok((events, next_seq, more)) => Response::ChatEvents { events, next_seq, more },
+                Err(message) => Response::Err { message },
+            }
+        }
+        Request::CompanionRuns => Response::ChatList { runs: state.chats.companion_runs() },
+        Request::CompanionSend { run_id, text } => match state.chats.companion_send(&run_id, &text) {
+            Ok(from_seq) => Response::ChatStarted { from_seq },
+            Err(message) => Response::Err { message },
+        },
+        Request::CompanionAnswer { run_id, from_seq, card_id, reply } => {
+            match state.chats.companion_answer(&run_id, from_seq, &card_id, reply) {
+                Ok(answered) => Response::ChatControlled { answered },
+                Err(message) => Response::Err { message },
+            }
+        }
         Request::ChatControl { run_id, control } => match state.chats.control(&run_id, control) {
             Ok(answered) => Response::ChatControlled { answered },
             Err(message) => Response::Err { message },

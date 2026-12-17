@@ -135,6 +135,7 @@ printf '%s\n' '{"type":"text","sessionID":"ses_background_fixture","part":{"id":
             "PATH",
             format!("{}:/usr/bin:/bin", dir.join("bin").display()),
         )
+        .env("HOME", &dir)
         .current_dir(&dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -187,6 +188,13 @@ fn background_chat_survives_all_clients_disconnecting_and_finishes_once() {
     let transcript = runs.join("conversation.jsonl");
     daemon.wait(|| std::fs::read_to_string(&transcript).is_ok_and(|s| s.contains("Started.")));
     drop(observer); // no request channel, event observer, or GUI remains
+    let first_page = daemon.request(json!({
+        "type":"chat_read","run_id":"conversation","from_seq":0,"limit":1
+    }));
+    assert_eq!(first_page["type"], "chat_events");
+    assert_eq!(first_page["events"].as_array().unwrap().len(), 1);
+    assert_eq!(first_page["next_seq"], 1);
+    assert_eq!(first_page["more"], true);
     assert_eq!(
         daemon.request(json!({"type":"chat_status","run_id":"conversation"}))["status"],
         "running"
@@ -220,6 +228,18 @@ fn background_chat_survives_all_clients_disconnecting_and_finishes_once() {
     for (seq, event) in events.iter().enumerate() {
         assert_eq!(event["seq"], seq);
     }
+    let replay = daemon.request(json!({
+        "type":"chat_read","run_id":"conversation","from_seq":first_page["next_seq"],"limit":256
+    }));
+    assert_eq!(replay["type"], "chat_events");
+    let expected: Vec<_> = events.iter().skip(1).map(|row| row["event"].clone()).collect();
+    assert_eq!(replay["events"], json!(expected));
+    assert_eq!(replay["next_seq"], events.len());
+    assert_eq!(replay["more"], false);
+    assert_eq!(
+        daemon.request(json!({"type":"chat_read","run_id":"../private","from_seq":0,"limit":1}))["type"],
+        "err"
+    );
     // A follow-up starts after the previous terminal event, even if it finishes
     // before the start response reaches the UI. It resumes the CLI session.
     let response = daemon.start_chat(start);
@@ -234,7 +254,7 @@ fn background_chat_survives_all_clients_disconnecting_and_finishes_once() {
 
 // Exercise the real authenticated permission bridge while the CLI stand-in
 // holds its turn open. No desktop observer is connected when the prompt arrives.
-fn request_permission(daemon: &Daemon) -> std::thread::JoinHandle<Value> {
+fn request_permission(daemon: &Daemon, ask: Value) -> std::thread::JoinHandle<Value> {
     let endpoint: Value = serde_json::from_str(
         &std::fs::read_to_string(daemon.dir.join("chat-coordination-endpoint.json")).unwrap(),
     )
@@ -250,8 +270,7 @@ fn request_permission(daemon: &Daemon) -> std::thread::JoinHandle<Value> {
             ))
             .header("X-Klide-Session-Secret", secret.trim())
             .timeout(Duration::from_secs(15))
-            .json(&json!({"op":"permission", "toolName":"Bash",
-                "input":{"command":"printf background-approved"}, "toolUseId":"detached-command"}))
+            .json(&ask)
             .send()
             .unwrap()
             .json()
@@ -267,7 +286,8 @@ fn waiting_for_permission() -> (Daemon, std::thread::JoinHandle<Value>) {
             .iter()
             .any(|e| e.to_string().contains("Started."))
     });
-    let reply = request_permission(&daemon);
+    let reply = request_permission(&daemon, json!({"op":"permission", "toolName":"Bash",
+        "input":{"command":"printf background-approved"}, "toolUseId":"detached-command"}));
     daemon.wait(|| {
         events(&daemon)
             .iter()
@@ -360,4 +380,81 @@ fn stop_after_reconnecting_denies_a_pending_approval_and_settles_the_run() {
     for (seq, event) in replay.iter().enumerate() {
         assert_eq!(event["seq"], seq);
     }
+}
+
+
+#[test]
+fn companion_answers_only_the_current_card_and_bound_turn() {
+    let (daemon, approved) = waiting_for_permission();
+    let first = events(&daemon).into_iter().find(|row| row["event"]["type"] == "permission_requested").unwrap();
+    let first_id = first["event"]["request"]["id"].as_str().unwrap();
+    let answer = |from: u64, id: &str, reply: Value| {
+        daemon.request(json!({
+            "type":"companion_answer", "run_id":"conversation", "from_seq":from,
+            "card_id":id, "reply":reply
+        }))
+    };
+    assert_eq!(first["event"]["request"]["input"]["delegateSandbox"], "unverified");
+    assert_eq!(answer(1, first_id, json!({"type":"deny"}))["type"], "err");
+    assert_eq!(answer(0, first_id, json!({"type":"answer","text":"wrong card kind"}))["type"], "err");
+    let remote_approval = answer(0, first_id, json!({"type":"approve"}));
+    assert_eq!(remote_approval["type"], "err");
+    assert!(remote_approval["message"].as_str().unwrap().contains("Review it on the Mac"));
+    assert_eq!(daemon.request(json!({"type":"chat_control","run_id":"conversation","control":{
+        "type":"permission","request_id":first_id,"decision":{"behavior":"allow","scope":"once"}
+    }}))["answered"], true, "the phone refusal leaves the card active for the Mac");
+    let allowed = approved.join().unwrap();
+    let decision: Value = serde_json::from_str(allowed["value"]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(decision["behavior"], "allow");
+
+    let denied = request_permission(&daemon, json!({"op":"permission", "toolName":"Bash",
+        "input":{"command":"printf background-denied","dangerouslyDisableSandbox":true}, "toolUseId":"different-command"}));
+    daemon.wait(|| events(&daemon).iter().filter(|row| row["event"]["type"] == "permission_requested").count() == 2);
+    let second = events(&daemon).into_iter().rfind(|row| row["event"]["type"] == "permission_requested").unwrap();
+    let second_id = second["event"]["request"]["id"].as_str().unwrap();
+    assert_ne!(first_id, second_id);
+    assert_eq!(second["event"]["request"]["input"]["delegateSandbox"], "outside_requested");
+    assert_eq!(answer(0, second_id, json!({"type":"approve"}))["type"], "err");
+    assert_eq!(answer(0, first_id, json!({"type":"deny"}))["type"], "err");
+    assert_eq!(daemon.request(json!({"type":"chat_control","run_id":"conversation","control":{
+        "type":"permission","request_id":first_id,"decision":{"behavior":"allow"}
+    }}))["type"], "err");
+    assert_eq!(answer(0, second_id, json!({"type":"deny"}))["answered"], true);
+    let denied = denied.join().unwrap();
+    let decision: Value = serde_json::from_str(denied["value"]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(decision["behavior"], "deny");
+    assert!(events(&daemon).iter().any(|row| row["event"]["type"] == "permission_resolved"
+        && row["event"]["requestId"] == second_id
+        && row["event"]["decision"]["via"] == "companion"
+        && row["event"]["decision"]["scope"] == "once"));
+
+    let question = request_permission(&daemon, json!({"op":"permission", "toolName":"AskUserQuestion",
+        "input":{"questions":[
+            {"question":"Which label?","options":[{"label":"One","description":"First"},{"label":"Two","description":"Second"}]},
+            {"question":"Which sections?","options":[{"label":"Intro"},{"label":"Summary"}],"multiSelect":true}
+        ]},"toolUseId":"question"}));
+    let questions = || events(&daemon).into_iter().filter(|row| row["event"]["type"] == "user_question_requested").collect::<Vec<_>>();
+    daemon.wait(|| questions().len() == 1);
+    let first = questions().remove(0);
+    let id = first["event"]["requestId"].as_str().unwrap();
+    assert_eq!(first["event"]["choices"]["options"], json!(["One","Two"]));
+    assert_eq!(answer(0, id, json!({"type":"approve"}))["type"], "err");
+    assert_eq!(answer(0, id, json!({"type":"answer","text":"Two"}))["answered"], true);
+    daemon.wait(|| questions().len() == 2);
+    let second = questions().remove(1);
+    assert_eq!(answer(0, id, json!({"type":"answer","text":"old"}))["type"], "err");
+    assert_eq!(answer(0, second["event"]["requestId"].as_str().unwrap(),
+        json!({"type":"answer","text":"Intro, Summary"}))["answered"], true);
+    let response = question.join().unwrap();
+    let decision: Value = serde_json::from_str(response["value"]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(decision["behavior"], "allow");
+    assert_eq!(decision["updatedInput"]["answers"], json!({
+        "Which label?":"Two", "Which sections?":"Intro, Summary"
+    }));
+    assert_eq!(events(&daemon).iter().filter(|row| row["event"]["type"] == "user_question_resolved"
+        && row["event"]["via"] == "companion").count(), 2);
+
+    std::fs::write(daemon.dir.join("finish"), "").unwrap();
+    daemon.wait(|| daemon.request(json!({"type":"chat_status","run_id":"conversation"}))["status"].is_null());
+    assert_eq!(answer(0, id, json!({"type":"answer","text":"late"}))["type"], "err");
 }

@@ -1,0 +1,1987 @@
+//! An opt-in companion for one live desktop conversation.
+//! Tailscale Serve terminates HTTPS. The local listener accepts requests only
+//! for that hostname and from the Mac owner's Tailscale login.
+use crate::agent::{
+    transcripts::validate_run_id,
+    types::{AgentContentBlock, AgentEvent, AgentMode, ToolResult},
+};
+use crate::pty_wire::{
+    CompanionReply, Request as DaemonRequest, Response as DaemonResponse,
+    COMPANION_APPROVAL_REQUIRES_MAC,
+};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::{
+    body::{Bytes, Incoming},
+    header,
+    service::service_fn,
+    HeaderMap, Method, Request, Response, StatusCode,
+};
+use hyper_util::rt::{TokioIo, TokioTimer};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    convert::Infallible,
+    io::{IsTerminal, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+const PORT: u16 = 8443;
+const OFFER_LIFETIME: Duration = Duration::from_secs(5 * 60);
+const DEVICE_LIFETIME: u64 = 30 * 24 * 60 * 60;
+/// A device in use renews its lifetime at most once a day.
+const RENEW_AFTER: u64 = 24 * 60 * 60;
+/// The machine's phone service (`start_service`): restarts on failure and at boot.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const SERVICE: &str = "klide-phone.service";
+const MAX_DEVICES: usize = 16;
+const PAGE_SIZE: usize = 128;
+const MAX_ANSWER_BODY: usize = 8192;
+const PAGE: &str = include_str!("../resources/companion/index.html");
+const SCRIPT: &str = include_str!("../resources/companion/companion.js");
+const STYLE: &str = include_str!("../resources/companion/companion.css");
+// Still from the Moonsea scene used by the v1 pairing prototype.
+const MOONSEA: &[u8] = include_bytes!("../resources/companion/moonsea.png");
+const KLIDE_LIGHT: &[u8] = include_bytes!("../../public/klide-logo-light.svg");
+const KLIDE_DARK: &[u8] = include_bytes!("../../public/klide-logo-dark.svg");
+const CLAUDE_MARK: &[u8] = include_bytes!("../../public/claude-code-logo.png");
+
+type HttpResponse = Response<Full<Bytes>>;
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Device {
+    id: String,
+    expires_at: u64,
+    digest: [u8; 32],
+}
+
+#[derive(Clone)]
+struct DeviceStore(PathBuf);
+
+impl DeviceStore {
+    fn read(&self) -> Result<Vec<Device>, String> {
+        match std::fs::read(self.0.join("companion-devices.json")) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| error.to_string()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    fn update(
+        &self,
+        edit: impl FnOnce(&mut Vec<Device>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let _lease = crate::process_lock::exclusive(&self.0.join("companion-devices.lock"))?;
+        let mut devices = self.read()?;
+        devices.retain(|device| device.expires_at > unix_time());
+        edit(&mut devices)?;
+        let bytes = serde_json::to_vec(&devices).map_err(|error| error.to_string())?;
+        crate::durable::write_atomic_private(&self.0.join("companion-devices.json"), &bytes)
+    }
+
+    /// A device in use stays paired: its 30 days start again (at most once a
+    /// day), so only a month without use, or Remove, ends it.
+    fn renew(&self, token: &str) {
+        let Some((id, _)) = token.split_once('.') else { return };
+        let stale = |device: &Device| device.id == id && device.expires_at + RENEW_AFTER < unix_time() + DEVICE_LIFETIME;
+        if !self.read().is_ok_and(|devices| devices.iter().any(stale)) {
+            return;
+        }
+        let _ = self.update(|devices| {
+            for device in devices.iter_mut().filter(|device| stale(device)) {
+                device.expires_at = unix_time() + DEVICE_LIFETIME;
+            }
+            Ok(())
+        });
+    }
+
+    /// A device is paired with this Mac, not with one turn: it follows the
+    /// served conversation across turns until it expires or is revoked.
+    fn authorize(&self, token: &str) -> Result<bool, String> {
+        let Some((id, secret)) = token.split_once('.') else {
+            return Ok(false);
+        };
+        let presented = digest(secret);
+        Ok(self.read()?.iter().any(|device| {
+            device.id == id
+                && device.expires_at > unix_time()
+                && matches_digest(&device.digest, &presented)
+        }))
+    }
+}
+
+struct Offer {
+    digest: [u8; 32],
+    expires: Instant,
+}
+
+/// `companion/offer.json`: a one-time code for the running session, written by
+/// `companion start` so pairing a phone never restarts the service.
+#[derive(Deserialize, Serialize)]
+struct HandedOffer {
+    digest: [u8; 32],
+    expires: u64,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn hand_offer(state_dir: &Path) -> Result<String, String> {
+    let code = random::<24>()?;
+    let offer = HandedOffer { digest: digest(&code), expires: unix_time() + OFFER_LIFETIME.as_secs() };
+    let bytes = serde_json::to_vec(&offer).map_err(|error| error.to_string())?;
+    crate::durable::write_atomic_private(&state_dir.join("offer.json"), &bytes)?;
+    Ok(code)
+}
+
+struct Session {
+    host: String,
+    login: String,
+    data: PathBuf,
+    runs_dir: PathBuf,
+    /// Which host holds a conversation (`run_location`; a stub in tests).
+    locate_host: fn(&Path, &str) -> Option<PathBuf>,
+    devices: DeviceStore,
+    offer: Mutex<Option<Offer>>,
+    /// Where the conversations run, for the page: this Mac's name, or the
+    /// Remote machine's label in Klide.
+    name: String,
+    machine: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SendRequest {
+    id: String,
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnswerRequest {
+    id: String,
+    card_id: String,
+    reply: CompanionReply,
+}
+
+impl Session {
+    fn redeem(&self, code: &str) -> Result<Option<String>, String> {
+        let mut offer = self.offer.lock().map_err(|_| "Pairing is unavailable")?;
+        // A running service takes a new code from `companion start` (`hand_offer`).
+        let handed = self.devices.0.join("offer.json");
+        let from_file = std::fs::read(&handed)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<HandedOffer>(&bytes).ok())
+            .is_some_and(|handed| handed.expires > unix_time() && matches_digest(&handed.digest, &digest(code)));
+        if !from_file && !offer.as_ref().is_some_and(|offer| {
+            Instant::now() < offer.expires && matches_digest(&offer.digest, &digest(code))
+        }) {
+            return Ok(None);
+        }
+        if from_file {
+            let _ = std::fs::remove_file(&handed);
+        }
+        let id = random::<12>()?;
+        let secret = random::<32>()?;
+        self.devices.update(|devices| {
+            if devices.len() >= MAX_DEVICES {
+                return Err("Revoke an existing companion device first".into());
+            }
+            devices.push(Device {
+                id: id.clone(),
+                expires_at: unix_time() + DEVICE_LIFETIME,
+                digest: digest(&secret),
+            });
+            Ok(())
+        })?;
+        *offer = None;
+        Ok(Some(format!("{id}.{secret}")))
+    }
+
+    fn response(&self, method: &Method, uri: &hyper::Uri, headers: &HeaderMap) -> HttpResponse {
+        if let Some(response) = self.peer_error(headers) {
+            return response;
+        }
+        if headers.contains_key(header::TRANSFER_ENCODING)
+            || headers
+                .get_all(header::CONTENT_LENGTH)
+                .iter()
+                .any(|value| value != "0")
+        {
+            return error(StatusCode::BAD_REQUEST, "Request bodies are unsupported.");
+        }
+        match (method, uri.path()) {
+            (&Method::GET, "/") => reply(StatusCode::OK, "text/html; charset=utf-8", PAGE),
+            (&Method::GET, "/companion.js") => {
+                reply(StatusCode::OK, "text/javascript; charset=utf-8", SCRIPT)
+            }
+            (&Method::GET, "/companion.css") => {
+                reply(StatusCode::OK, "text/css; charset=utf-8", STYLE)
+            }
+            (&Method::GET, "/moonsea.png") => reply(StatusCode::OK, "image/png", MOONSEA),
+            (&Method::GET, "/klide-light.svg") => {
+                reply(StatusCode::OK, "image/svg+xml", KLIDE_LIGHT)
+            }
+            (&Method::GET, "/klide-dark.svg") => reply(StatusCode::OK, "image/svg+xml", KLIDE_DARK),
+            (&Method::GET, "/claude-code.png") => reply(StatusCode::OK, "image/png", CLAUDE_MARK),
+            // Before pairing too: the owner's own device may know where it is.
+            (&Method::GET, "/api/host") => json_response(
+                StatusCode::OK,
+                json!({"name": self.name, "machine": self.machine}),
+            ),
+            (&Method::POST, "/api/pair") => {
+                let origin = format!("https://{}", self.host);
+                if single_header(headers, "origin") != Some(origin.as_str()) {
+                    return error(StatusCode::FORBIDDEN, "Open the pairing link directly.");
+                }
+                let code = single_header(headers, "authorization")
+                    .and_then(|value| value.strip_prefix("Pair "))
+                    .unwrap_or_default();
+                match self.redeem(code) {
+                    Ok(Some(token)) => json_response(StatusCode::OK, json!({"token": token})),
+                    Ok(None) => error(
+                        StatusCode::UNAUTHORIZED,
+                        "This pairing offer expired or was already used.",
+                    ),
+                    Err(_) => error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Could not save the companion device.",
+                    ),
+                }
+            }
+            (&Method::GET, "/api/run") => {
+                let token = single_header(headers, "authorization")
+                    .and_then(|value| value.strip_prefix("Bearer "))
+                    .unwrap_or_default();
+                match self.devices.authorize(token) {
+                    Ok(true) => self.read_page(uri.query()),
+                    Ok(false) => error(
+                        StatusCode::UNAUTHORIZED,
+                        "Scan a new pairing code on the Mac.",
+                    ),
+                    Err(_) => error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Device storage is unavailable.",
+                    ),
+                }
+            }
+            (&Method::GET, "/api/conversations") => {
+                let token = single_header(headers, "authorization")
+                    .and_then(|value| value.strip_prefix("Bearer "))
+                    .unwrap_or_default();
+                match self.devices.authorize(token) {
+                    Ok(true) => {
+                        // The drawer refreshes every 15 s: a phone in use renews here.
+                        self.devices.renew(token);
+                        match conversation_list(&self.data, &self.runs_dir) {
+                            Ok(list) => json_response(StatusCode::OK, json!({"conversations": list})),
+                            Err(_) => unavailable(),
+                        }
+                    }
+                    Ok(false) => error(
+                        StatusCode::UNAUTHORIZED,
+                        "Scan a new pairing code on the Mac.",
+                    ),
+                    Err(_) => error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Device storage is unavailable.",
+                    ),
+                }
+            }
+            _ => error(StatusCode::NOT_FOUND, "Page not found."),
+        }
+    }
+
+    fn peer_error(&self, headers: &HeaderMap) -> Option<HttpResponse> {
+        (single_header(headers, "host") != Some(self.host.as_str())
+            || headers.contains_key("tailscale-funnel-request")
+            || single_header(headers, "tailscale-user-login") != Some(self.login.as_str()))
+        .then(|| {
+            error(
+                StatusCode::FORBIDDEN,
+                "Open Klide from your Tailscale account.",
+            )
+        })
+    }
+
+    /// Every phone write: same tailnet owner, same origin, JSON, a paired
+    /// device. Holds the device lock so a revoke on the Mac is never raced.
+    fn authorize_write(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<crate::process_lock::Lease, HttpResponse> {
+        if let Some(response) = self.peer_error(headers) {
+            return Err(response);
+        }
+        let origin = format!("https://{}", self.host);
+        if single_header(headers, "origin") != Some(origin.as_str()) {
+            return Err(error(StatusCode::FORBIDDEN, "Open the companion directly."));
+        }
+        if single_header(headers, "content-type") != Some("application/json") {
+            return Err(error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Send JSON."));
+        }
+        let token = single_header(headers, "authorization")
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .unwrap_or_default();
+        // Revoke and submit are ordered across the two CLI processes.
+        let lease = crate::process_lock::exclusive(&self.devices.0.join("companion-devices.lock"))
+            .map_err(|_| unavailable())?;
+        match self.devices.authorize(token) {
+            Ok(true) => Ok(lease),
+            Ok(false) => Err(error(
+                StatusCode::UNAUTHORIZED,
+                "Scan a new pairing code on the Mac.",
+            )),
+            Err(_) => Err(unavailable()),
+        }
+    }
+
+    fn answer_card(&self, headers: &HeaderMap, body: &[u8]) -> HttpResponse {
+        let _lease = match self.authorize_write(headers) {
+            Ok(lease) => lease,
+            Err(response) => return response,
+        };
+        let Ok(answer) = serde_json::from_slice::<AnswerRequest>(body) else {
+            return error(StatusCode::BAD_REQUEST, "Invalid card answer.");
+        };
+        if !answer.card_id.starts_with("delegate-") || answer.card_id.len() > 128 {
+            return error(StatusCode::BAD_REQUEST, "Invalid card.");
+        }
+        // Enforce the policy here too, before forwarding to a daemon that
+        // might have been started by an older build.
+        if matches!(&answer.reply, CompanionReply::Approve {}) {
+            return error(StatusCode::FORBIDDEN, COMPANION_APPROVAL_REQUIRES_MAC);
+        }
+        let daemon_dir = match self.locate(&answer.id) {
+            Ok(dir) => dir,
+            Err(response) => return response,
+        };
+        let Ok(from_seq) = self.current_turn(&answer.id) else {
+            return unavailable();
+        };
+        let request = DaemonRequest::CompanionAnswer {
+            run_id: answer.id,
+            from_seq,
+            card_id: answer.card_id,
+            reply: answer.reply,
+        };
+        match crate::pty_client::request(&daemon_dir, &request) {
+            Ok(DaemonResponse::ChatControlled { answered: true }) => {
+                json_response(StatusCode::OK, json!({"accepted":true}))
+            }
+            Ok(DaemonResponse::Err { .. }) => error(
+                StatusCode::CONFLICT,
+                "That card has changed or already been answered.",
+            ),
+            _ => unavailable(),
+        }
+    }
+
+    /// The phone's next message, as a new turn of this conversation.
+    fn send_message(&self, headers: &HeaderMap, body: &[u8]) -> HttpResponse {
+        let _lease = match self.authorize_write(headers) {
+            Ok(lease) => lease,
+            Err(response) => return response,
+        };
+        let Ok(message) = serde_json::from_slice::<SendRequest>(body) else {
+            return error(StatusCode::BAD_REQUEST, "Invalid message.");
+        };
+        if message.text.trim().is_empty() {
+            return error(StatusCode::BAD_REQUEST, "Write a message first.");
+        }
+        let daemon_dir = match self.locate(&message.id) {
+            Ok(dir) => dir,
+            Err(response) => return response,
+        };
+        let request = DaemonRequest::CompanionSend { run_id: message.id, text: message.text };
+        match crate::pty_client::request(&daemon_dir, &request) {
+            Ok(DaemonResponse::ChatStarted { .. }) => {
+                json_response(StatusCode::OK, json!({"accepted":true}))
+            }
+            Ok(DaemonResponse::Err { message }) if !message.starts_with("bad request") => {
+                error(StatusCode::CONFLICT, &message)
+            }
+            Ok(DaemonResponse::Err { .. }) => error(
+                StatusCode::CONFLICT,
+                &format!("Restart Klide on {} so the phone can write to this conversation.", self.place()),
+            ),
+            _ => unavailable(),
+        }
+    }
+
+    /// "the Mac", or the machine's label.
+    fn place(&self) -> String {
+        if self.machine { self.name.clone() } else { "the Mac".into() }
+    }
+
+    fn read_page(&self, query: Option<&str>) -> HttpResponse {
+        let param = |key: &str| {
+            query?.split('&').find_map(|pair| pair.strip_prefix(key)?.strip_prefix('='))
+        };
+        let Some(id) = param("id") else {
+            return error(StatusCode::BAD_REQUEST, "Choose a conversation.");
+        };
+        let from = match param("from").map(str::parse::<u64>) {
+            None => 0,
+            Some(Ok(cursor)) => cursor,
+            Some(Err(_)) => return error(StatusCode::BAD_REQUEST, "Invalid transcript position."),
+        };
+        if let Err(response) = self.locate(id) {
+            return response;
+        }
+        match self.turn_page(id, from) {
+            Ok(page) => json_response(StatusCode::OK, page),
+            Err(_) => error(
+                StatusCode::GONE,
+                &format!("{} could not replay this conversation.", capitalized(&self.place())),
+            ),
+        }
+    }
+
+    /// The host that holds a conversation the phone may open, or why not.
+    fn locate(&self, id: &str) -> Result<PathBuf, HttpResponse> {
+        let gone = || error(StatusCode::NOT_FOUND, &format!("This conversation is no longer on {}.", self.place()));
+        validate_run_id(id).map_err(|_| gone())?;
+        let dir = (self.locate_host)(&self.data, id).ok_or_else(gone)?;
+        if !claude_turn(&self.runs_dir, id) {
+            return Err(gone());
+        }
+        Ok(dir)
+    }
+
+    /// Where the conversation's latest turn starts: the daemon answers a card
+    /// only for the turn it is running.
+    fn current_turn(&self, id: &str) -> Result<u64, String> {
+        let events = crate::agent::transcripts::read_events(&self.runs_dir, id)?;
+        let start = events
+            .iter()
+            .rposition(|event| matches!(event, AgentEvent::RunStarted { .. }))
+            .ok_or("The conversation has not started")?;
+        u64::try_from(start).map_err(|error| error.to_string())
+    }
+
+    /// One page of the whole conversation, every turn, from `from`.
+    fn turn_page(&self, id: &str, from: u64) -> Result<Value, String> {
+        let events = crate::agent::transcripts::read_events(&self.runs_dir, id)?;
+        let length = events.len();
+        let from = usize::try_from(from).map_err(|error| error.to_string())?;
+        if from > length {
+            return Err("Position is outside the conversation".into());
+        }
+        let next = length.min(from + PAGE_SIZE);
+        let visible: Vec<_> = events
+            .into_iter()
+            .skip(from)
+            .take(next - from)
+            .filter_map(public_event)
+            .collect();
+        Ok(json!({"events": visible, "next": next, "more": next < length}))
+    }
+}
+
+fn public_event(event: AgentEvent) -> Option<Value> {
+    match event {
+        AgentEvent::RunStarted { cwd, mode, ts, .. } => {
+            let mode = match mode {
+                AgentMode::Chat => "Chat",
+                AgentMode::Plan => "Plan",
+                AgentMode::Goal => "Work",
+            };
+            let workspace = cwd.as_deref().and_then(|path| Path::new(path).file_name());
+            Some(json!({
+                "type":"status", "text":"Running", "mode":mode, "ts":ts,
+                "workspace":workspace.and_then(|name| name.to_str()),
+            }))
+        }
+        AgentEvent::ConversationTitled { title, .. } if !title.trim().is_empty() => {
+            Some(json!({"type":"title", "text":title}))
+        }
+        AgentEvent::UserMessage { text, .. } => Some(json!({"type": "user", "text": text})),
+        AgentEvent::AssistantDelta {
+            message_id, text, ..
+        } if !text.is_empty() => Some(json!({"type": "delta", "id": message_id, "text": text})),
+        AgentEvent::AssistantMessage {
+            message_id,
+            content,
+            ..
+        } => {
+            let text: Vec<_> = content
+                .into_iter()
+                .filter_map(|block| match block {
+                    AgentContentBlock::Text { text } => Some(text),
+                    _ => None,
+                })
+                .collect();
+            Some(json!({"type": "assistant", "id": message_id, "text": text.join("\n\n")}))
+        }
+        AgentEvent::PermissionRequested {
+            request,
+            auto_answered: false,
+            ..
+        } if request.id.starts_with("delegate-permission-") => {
+            let mut details = request.input;
+            let sandbox_status = details
+                .as_object_mut()
+                .and_then(|input| input.remove("delegateSandbox"));
+            let sandbox =
+                if sandbox_status.as_ref().and_then(Value::as_str) == Some("outside_requested") {
+                    "outside_requested"
+                } else {
+                    "unverified"
+                };
+            Some(json!({
+                "type":"permission", "id":request.id, "tool":request.tool_name,
+                "summary":request.summary, "details":details, "sandbox":sandbox,
+            }))
+        }
+        AgentEvent::UserQuestionRequested {
+            request_id,
+            question,
+            choices,
+            ..
+        } if request_id.starts_with("delegate-question-") => Some(json!({
+            "type":"question", "id":request_id, "text":question,
+            "options":choices.map(|choices| choices.options).unwrap_or_default(),
+        })),
+        AgentEvent::PermissionResolved {
+            request_id,
+            decision,
+            ..
+        } if request_id.starts_with("delegate-permission-") => {
+            let allowed = decision.get("behavior").and_then(Value::as_str) == Some("allow");
+            Some(json!({"type":"resolved","id":request_id,"via":decision.get("via"),"allowed":allowed}))
+        }
+        AgentEvent::UserQuestionResolved {
+            request_id, via, ..
+        } if request_id.starts_with("delegate-question-") => {
+            Some(json!({"type":"resolved","id":request_id,"via":via}))
+        }
+        AgentEvent::ToolCallStarted {
+            tool_call_id,
+            name,
+            summary,
+            ..
+        }
+        | AgentEvent::ObservedToolCall {
+            tool_call_id,
+            name,
+            summary,
+            parent_tool_call_id: None,
+            ..
+        } => Some(json!({
+            "type":"tool", "id":tool_call_id,
+            "text": if summary.trim().is_empty() { name } else { summary },
+        })),
+        AgentEvent::ToolCallFinished {
+            tool_call_id,
+            result: ToolResult { ok, .. },
+            ..
+        }
+        | AgentEvent::ObservedToolResult {
+            tool_call_id,
+            ok,
+            parent_tool_call_id: None,
+            ..
+        } => Some(json!({"type":"tool-done", "id":tool_call_id, "ok":ok})),
+        AgentEvent::RunResult { ts, .. } => {
+            Some(json!({"type": "status", "text": "Finished", "ts":ts, "ended":true}))
+        }
+        AgentEvent::RunError { ts, .. } => Some(
+            json!({"type": "status", "text": "Ended with an error", "ts":ts, "ended":true}),
+        ),
+        _ => None,
+    }
+}
+
+fn reply(status: StatusCode, content_type: &str, body: impl Into<Bytes>) -> HttpResponse {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("referrer-policy", "no-referrer")
+        .header("x-content-type-options", "nosniff")
+        .header("content-security-policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        .body(Full::new(body.into())).expect("valid companion response")
+}
+
+fn json_response(status: StatusCode, value: Value) -> HttpResponse {
+    reply(status, "application/json", value.to_string())
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+}
+
+/// This Mac's own name ("MacBook Pro de Pierre"), as Settings › General › About shows it.
+fn computer_name() -> Option<String> {
+    let output = Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]).stdin(Stdio::null()).output().ok()?;
+    let name = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (output.status.success() && !name.is_empty()).then_some(name)
+}
+
+fn unavailable() -> HttpResponse {
+    error(StatusCode::SERVICE_UNAVAILABLE, "Could not reach this conversation.")
+}
+
+fn error(status: StatusCode, message: &str) -> HttpResponse {
+    json_response(status, json!({"error": message}))
+}
+
+fn single_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?.to_str().ok()?;
+    values.next().is_none().then_some(value)
+}
+
+fn unix_time() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn random<const N: usize>() -> Result<String, String> {
+    let mut bytes = [0; N];
+    getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn digest(secret: &str) -> [u8; 32] {
+    Sha256::digest(secret.as_bytes()).into()
+}
+
+#[allow(deprecated)]
+fn matches_digest(stored: &[u8; 32], presented: &[u8; 32]) -> bool {
+    ring::constant_time::verify_slices_are_equal(stored, presented).is_ok()
+}
+
+fn data_dir() -> Result<PathBuf, String> {
+    let home = crate::cli::home_dir_path().ok_or("Could not locate the Klide data directory")?;
+    Ok(home.join("Library/Application Support/com.pierre.klide"))
+}
+
+fn desktop_hosts(data: &Path) -> [PathBuf; 2] {
+    [data.to_path_buf(), data.join("chat-host")]
+}
+
+/// The host a phone reaches this conversation through: one running it now,
+/// or one that started its last turn (an older host knows only running ones).
+fn run_location(data: &Path, run: &str) -> Option<PathBuf> {
+    desktop_hosts(data)
+        .into_iter()
+        .find(|dir| host_conversations(dir).contains_key(run))
+}
+
+fn host_conversations(dir: &Path) -> std::collections::HashMap<String, String> {
+    [DaemonRequest::CompanionRuns, DaemonRequest::ChatList]
+        .iter()
+        .find_map(|request| match crate::pty_client::request(dir, request) {
+            Ok(DaemonResponse::ChatList { runs }) => Some(runs),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// The conversation's latest turn is Claude Code's.
+fn claude_turn(runs: &Path, id: &str) -> bool {
+    crate::agent::transcripts::read_events(runs, id).is_ok_and(|events| {
+        matches!(
+            events.iter().rev().find(|event| matches!(event, AgentEvent::RunStarted { .. })),
+            Some(AgentEvent::RunStarted { provider, .. }) if provider == "claude-code"
+        )
+    })
+}
+
+fn list_runs(data: &Path) -> Result<(), String> {
+    for id in live_conversations(data)? {
+        println!("{id}");
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Tailnet {
+    backend_state: String,
+    #[serde(rename = "Self")]
+    node: Node,
+    user: std::collections::HashMap<String, User>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Node {
+    #[serde(rename = "DNSName")]
+    dns_name: String,
+    #[serde(rename = "UserID")]
+    user_id: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct User {
+    login_name: String,
+}
+
+fn tailscale_cli() -> Result<String, String> {
+    // The macOS installer can place a shell wrapper on PATH. Use the actual
+    // app binary so stopping the foreground proxy also closes its route.
+    const APP_CLI: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+    crate::cli::resolve_command(APP_CLI).or_else(|_| crate::cli::resolve_command("tailscale"))
+}
+
+fn tailscale_json(cli: &str, args: &[&str]) -> Result<Value, String> {
+    let output = Command::new(cli)
+        .env("TAILSCALE_BE_CLI", "1")
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(format!(
+            "Tailscale: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("Could not read Tailscale status: {error}"))
+}
+
+fn tailnet_identity(cli: &str) -> Result<(String, String), String> {
+    let status: Tailnet = serde_json::from_value(tailscale_json(cli, &["status", "--json"])?)
+        .map_err(|_| "Sign in to Tailscale on the Mac and enable MagicDNS.")?;
+    if status.backend_state != "Running" {
+        return Err("Turn on Tailscale on the Mac first.".into());
+    }
+    let hostname = status.node.dns_name.trim_end_matches('.');
+    if !hostname.ends_with(".ts.net")
+        || !hostname
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-')
+    {
+        return Err("Enable Tailscale MagicDNS to use the companion.".into());
+    }
+    let user = status
+        .user
+        .get(&status.node.user_id.to_string())
+        .filter(|user| !user.login_name.is_empty())
+        .ok_or("Tailscale did not report the Mac owner's login.")?;
+    Ok((format!("{hostname}:{PORT}"), user.login_name.clone()))
+}
+
+fn serve_port_in_use(value: &Value, host: &str) -> bool {
+    let Some(map) = value.as_object() else {
+        return false;
+    };
+    map.get("TCP")
+        .and_then(|tcp| tcp.get(PORT.to_string()))
+        .is_some()
+        || ["Web", "AllowFunnel"]
+            .iter()
+            .any(|key| map.get(*key).and_then(|routes| routes.get(host)).is_some())
+        || map
+            .get("Foreground")
+            .and_then(Value::as_object)
+            .is_some_and(|routes| routes.values().any(|route| serve_port_in_use(route, host)))
+}
+
+/// Draws the pairing QR in the terminal, or with `matrix` returns its module
+/// rows ("0"/"1" per module) for Settings to draw.
+/// Off macOS (a machine's session, `companion start`) there is no encoder:
+/// the Mac that asked draws the code from the link, and a terminal shows the link.
+#[cfg(not(target_os = "macos"))]
+fn render_qr(url: &str, _state_dir: &Path, matrix: bool) -> Result<Vec<String>, String> {
+    if !matrix {
+        println!("{url}");
+    }
+    Ok(Vec::new())
+}
+
+#[cfg(target_os = "macos")]
+fn render_qr(url: &str, state_dir: &Path, matrix: bool) -> Result<Vec<String>, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let helper = state_dir.join("qr");
+    let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/klide-companion-qr"));
+    crate::durable::write_atomic_private(&helper, bytes)?;
+    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700))
+        .map_err(|error| error.to_string())?;
+    let result = (|| {
+        let mut command = Command::new(&helper);
+        if matrix {
+            command.arg("--matrix").stdout(Stdio::piped());
+        }
+        let mut process = command
+            .stdin(Stdio::piped())
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        let mut input = process
+            .stdin
+            .take()
+            .ok_or("QR encoder input is unavailable")?;
+        let sent = writeln!(input, "{url}");
+        drop(input);
+        let output = process
+            .wait_with_output()
+            .map_err(|error| error.to_string())?;
+        sent.map_err(|error| error.to_string())?;
+        if !output.status.success() {
+            return Err("Could not render the pairing QR code".into());
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(str::to_owned)
+            .collect())
+    })();
+    let _ = std::fs::remove_file(helper);
+    result
+}
+
+/// `companion/serve.json`: the running session's pid, so Settings can show and stop it. Removed when the session ends.
+#[derive(Deserialize, Serialize)]
+struct SessionRecord {
+    pid: u32,
+}
+
+struct SessionRecordGuard(PathBuf);
+
+impl SessionRecord {
+    fn write(state_dir: &Path) -> Result<SessionRecordGuard, String> {
+        let path = state_dir.join("serve.json");
+        let record = SessionRecord { pid: std::process::id() };
+        let bytes = serde_json::to_vec(&record).map_err(|error| error.to_string())?;
+        crate::durable::write_atomic_private(&path, &bytes)?;
+        Ok(SessionRecordGuard(path))
+    }
+
+    /// The live session, if one holds the serve lock.
+    fn live(state_dir: &Path) -> Option<SessionRecord> {
+        let lock = state_dir.join("serve.lock");
+        if !lock.exists() || crate::process_lock::try_exclusive(&lock).ok()?.is_some() {
+            return None;
+        }
+        serde_json::from_slice(&std::fs::read(state_dir.join("serve.json")).ok()?).ok()
+    }
+}
+
+impl Drop for SessionRecordGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/* ── Settings › Phone ─────────────────────────────────────────────────── */
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionDevice {
+    id: String,
+    expires_at: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionConversation {
+    id: String,
+    title: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionState {
+    devices: Vec<CompanionDevice>,
+    /// A session is running: the phone can reach this Mac.
+    serving: bool,
+    /// Live Claude Code conversations the phone can follow.
+    conversations: Vec<CompanionConversation>,
+}
+
+#[derive(Serialize)]
+pub struct CompanionOffer {
+    url: String,
+    qr: Vec<String>,
+}
+
+fn conversation_title(runs: &Path, id: &str) -> String {
+    conversation_summary(runs, id).0
+}
+
+/// One read of the transcript: its title, and whether a Claude Code card
+/// the phone can see is still open (asked, not yet answered).
+fn conversation_summary(runs: &Path, id: &str) -> (String, bool) {
+    let events = crate::agent::transcripts::read_events(runs, id).unwrap_or_default();
+    let mut title = None;
+    let mut open = std::collections::HashSet::new();
+    for event in events {
+        match event {
+            AgentEvent::ConversationTitled { title: named, .. } if !named.trim().is_empty() => title = Some(named),
+            AgentEvent::PermissionRequested { request, auto_answered: false, .. }
+                if request.id.starts_with("delegate-permission-") => { open.insert(request.id); }
+            AgentEvent::UserQuestionRequested { request_id, .. }
+                if request_id.starts_with("delegate-question-") => { open.insert(request_id); }
+            AgentEvent::PermissionResolved { request_id, .. } | AgentEvent::UserQuestionResolved { request_id, .. } => {
+                open.remove(&request_id);
+            }
+            _ => {}
+        }
+    }
+    (title.unwrap_or_else(|| "Untitled conversation".into()), !open.is_empty())
+}
+
+fn live_conversations(data: &Path) -> Result<Vec<String>, String> {
+    let runs = crate::storage::runs_dir_for_data(data)?;
+    let mut ids = std::collections::BTreeSet::new();
+    for dir in desktop_hosts(data) {
+        ids.extend(host_conversations(&dir).into_keys());
+    }
+    Ok(ids.into_iter().filter(|id| claude_turn(&runs, id)).collect())
+}
+
+/// The phone's drawer: each conversation it may open, newest first.
+fn conversation_list(data: &Path, runs: &Path) -> Result<Vec<Value>, String> {
+    let mut statuses = std::collections::HashMap::new();
+    for dir in desktop_hosts(data) {
+        statuses.extend(host_conversations(&dir));
+    }
+    let mut list: Vec<(u128, Value)> = statuses
+        .into_iter()
+        .filter(|(id, _)| validate_run_id(id).is_ok() && claude_turn(&runs, id))
+        .map(|(id, status)| {
+            let updated = std::fs::metadata(runs.join(format!("{id}.jsonl")))
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |since| since.as_millis());
+            let working = status != "idle";
+            let (title, open) = conversation_summary(&runs, &id);
+            // A turn that ended closed its cards on the phone; only a live one waits.
+            (updated, json!({"id": id, "title": title, "updated": updated as u64, "working": working, "waiting": working && open}))
+        })
+        .collect();
+    list.sort_by(|a, b| b.0.cmp(&a.0));
+    Ok(list.into_iter().map(|(_, value)| value).collect())
+}
+
+fn state() -> Result<CompanionState, String> {
+    let data = data_dir()?;
+    let state_dir = data.join("companion");
+    let runs = crate::storage::runs_dir_for_data(&data)?;
+    let devices = DeviceStore(state_dir.clone())
+        .read()?
+        .into_iter()
+        .filter(|device| device.expires_at > unix_time())
+        .map(|device| CompanionDevice { id: device.id, expires_at: device.expires_at })
+        .collect();
+    let conversations = live_conversations(&data)?
+        .into_iter()
+        .map(|id| CompanionConversation { title: conversation_title(&runs, &id), id })
+        .collect();
+    Ok(CompanionState {
+        devices,
+        serving: SessionRecord::live(&state_dir).is_some(),
+        conversations,
+    })
+}
+
+fn stop_session(state_dir: &Path) -> Result<(), String> {
+    let Some(record) = SessionRecord::live(state_dir) else {
+        return Ok(());
+    };
+    let pid = libc::pid_t::try_from(record.pid).map_err(|error| error.to_string())?;
+    // SIGINT is the session's own Ctrl-C: it ends Tailscale Serve cleanly.
+    if unsafe { libc::kill(pid, libc::SIGINT) } != 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while SessionRecord::live(state_dir).is_some() {
+        if Instant::now() > deadline {
+            return Err("The phone session did not stop.".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+/// Starts a session in its own session (`setsid`), so it keeps serving the
+/// phone when Klide quits or the SSH connection that asked for it closes, and
+/// returns its pairing offer. `machine`: a Remote machine's run host, whose
+/// data directory is named on the command line.
+fn start_session(data: &Path, machine: Option<&str>) -> Result<CompanionOffer, String> {
+    use std::io::BufRead;
+    use std::os::unix::process::CommandExt;
+    let state_dir = data.join("companion");
+    std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
+    stop_session(&state_dir)?;
+    let log_path = state_dir.join("serve.log");
+    let log = std::fs::File::create(&log_path).map_err(|error| error.to_string())?;
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let mut command = Command::new(exe);
+    command.args(["companion", "serve", "--for-app"]);
+    if let Some(label) = machine {
+        command.arg("--data-dir").arg(data).args(["--name", label]);
+    }
+    // SAFETY: setsid is async-signal-safe and touches no parent state.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(log)
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let stdout = child.stdout.take().ok_or("The phone session has no output")?;
+    // Reap it whenever it ends, so it never lingers as a zombie.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    // The offer is the first JSON line; anything else is skipped.
+    let mut reader = std::io::BufReader::new(stdout);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if reader.read_line(&mut line).map_err(|error| error.to_string())? == 0
+            || line.trim_start().starts_with('{')
+        {
+            break;
+        }
+    }
+    // Keep draining, so a later write never meets a closed pipe and ends the session.
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut reader, &mut std::io::sink());
+    });
+    if line.trim().is_empty() {
+        let reason = std::fs::read_to_string(&log_path).unwrap_or_default();
+        let reason = reason.trim();
+        return Err(if reason.is_empty() { "The phone session ended before it could pair.".into() } else { reason.to_owned() });
+    }
+    let offer: Value = serde_json::from_str(&line).map_err(|error| error.to_string())?;
+    Ok(CompanionOffer {
+        url: offer["url"].as_str().unwrap_or_default().to_owned(),
+        qr: serde_json::from_value(offer["qr"].clone()).map_err(|error| error.to_string())?,
+    })
+}
+
+#[tauri::command]
+pub async fn companion_state() -> Result<CompanionState, String> {
+    crate::blocking::run(state).await
+}
+
+#[tauri::command]
+pub async fn companion_start() -> Result<CompanionOffer, String> {
+    crate::blocking::run(|| start_session(&data_dir()?, None)).await
+}
+
+/// The machine's phone session as a systemd user service: it outlives SSH,
+/// restarts when Tailscale or the session drops, and starts again at boot.
+/// Returns a pairing link handed to it, or None where there is no lingering
+/// systemd user manager (the caller starts a detached session instead).
+#[cfg(target_os = "linux")]
+fn start_service(data: &Path, name: &str) -> Result<Option<String>, String> {
+    use crate::machine_clock::{lingering, systemctl, word};
+    if !lingering() || systemctl(&["--version"]).is_err() {
+        return Ok(None);
+    }
+    let home = crate::cli::home_dir_path().ok_or("No home folder")?;
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let unit = format!(
+        "[Unit]\nDescription=Klide phone session\nAfter=network-online.target\n\n[Service]\nExecStart={} companion serve --service --data-dir {} --name {}\nEnvironment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n",
+        word(&exe),
+        word(data),
+        word(Path::new(name))
+    );
+    let path = home.join(".config/systemd/user").join(SERVICE);
+    let changed = std::fs::read_to_string(&path).ok().as_deref() != Some(unit.as_str());
+    let state_dir = data.join("companion");
+    std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
+    if changed {
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|error| error.to_string())?;
+        crate::durable::write_atomic_private(&path, unit.as_bytes())?;
+        systemctl(&["daemon-reload"])?;
+    }
+    systemctl(&["enable", SERVICE])?;
+    // A session started by hand, or before this service, holds the port.
+    let main = systemctl(&["show", "-p", "MainPID", "--value", SERVICE]).ok().and_then(|pid| pid.parse::<u32>().ok());
+    if SessionRecord::live(&state_dir).is_some_and(|record| Some(record.pid) != main) {
+        stop_session(&state_dir)?;
+    }
+    if changed {
+        let _ = std::fs::remove_file(state_dir.join("serve.ready"));
+        systemctl(&["restart", SERVICE])?;
+    } else {
+        systemctl(&["start", SERVICE])?;
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let origin = loop {
+        if let Ok(origin) = std::fs::read_to_string(state_dir.join("serve.ready")) {
+            break origin;
+        }
+        if Instant::now() > deadline {
+            let log = Command::new("journalctl")
+                .args(["--user", "-u", SERVICE, "-n", "4", "--no-pager", "-o", "cat"])
+                .output()
+                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+                .unwrap_or_default();
+            return Err(if log.is_empty() { "The phone session did not start.".into() } else { log });
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    Ok(Some(format!("{origin}/#pair={}", hand_offer(&state_dir)?)))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn start_service(_data: &Path, _name: &str) -> Result<Option<String>, String> {
+    Ok(None)
+}
+
+/// Ends the phone session for good: the service no longer starts at boot.
+fn stop_everything(data: &Path) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if crate::cli::home_dir_path().is_some_and(|home| home.join(".config/systemd/user").join(SERVICE).exists()) {
+        crate::machine_clock::systemctl(&["disable", "--now", SERVICE])?;
+    }
+    stop_session(&data.join("companion"))
+}
+
+/// "Continue on phone" for a conversation on a Remote machine: the session
+/// runs on the machine itself, so the phone reaches it with this Mac asleep.
+/// The machine sends only the link; this Mac draws its code. `run`: the
+/// conversation being handed over, whose last settings on this Mac go along,
+/// so the phone can send its next turn before the Mac has sent one there.
+fn start_on_machine(id: &str, run: &str) -> Result<CompanionOffer, String> {
+    let machine = crate::machines::get(id).ok_or("This machine is no longer set up.")?;
+    let host = &machine.ssh_host;
+    if crate::machine_connection::target(host)?.os == crate::remote_platform::HostOs::Windows {
+        return Err("The phone can't reach a Windows machine yet.".into());
+    }
+    let data = data_dir()?;
+    let binding = crate::agent::remote_machine::binding(&data, run)?
+        .filter(|binding| binding.machine_id == machine.id)
+        .ok_or_else(|| format!("This conversation is not on {}.", machine.label()))?;
+    if let Some(request) = desktop_hosts(&data).iter().find_map(|dir| kept_request(dir, run)) {
+        // A machine that already ran a turn of it holds newer settings; this only fills the gap.
+        if let Err(error) = crate::agent::remote_machine::keep_for_phone_on(&binding, request) {
+            eprintln!("[companion] could not hand {run} to {}: {error}", machine.label());
+        }
+    }
+    let script = format!(
+        "~/.klide/bin/klide companion start --data-dir {} --name {}",
+        crate::agent::remote_machine::HOST_DATA,
+        crate::delegate::shell_quote(machine.label())
+    );
+    let output = crate::machine_connection::run(host, &script)?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let offer = stdout
+        .lines()
+        .find(|line| line.trim_start().starts_with('{'))
+        .and_then(|line| serde_json::from_str::<Value>(line).ok());
+    let Some(url) = offer.as_ref().and_then(|offer| offer["url"].as_str()) else {
+        let reason = String::from_utf8_lossy(&output.stderr);
+        let reason = reason.trim();
+        return Err(if reason.contains("Usage: klide companion") {
+            format!("Update the Klide helper on {} first.", machine.label())
+        } else if reason.is_empty() {
+            format!("{} did not start the phone session.", machine.label())
+        } else {
+            reason.to_owned()
+        });
+    };
+    let origin = url.split('/').nth(2).unwrap_or_default();
+    if !url.starts_with("https://") || !origin.split(':').next().unwrap_or_default().ends_with(".ts.net") {
+        return Err(format!("{} offered a link outside your tailnet.", machine.label()));
+    }
+    let state_dir = data_dir()?.join("companion");
+    std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
+    Ok(CompanionOffer { url: url.to_owned(), qr: render_qr(url, &state_dir, true)? })
+}
+
+/// The request a desktop host kept for `run` (`RunHost::keep_for_phone`).
+fn kept_request(host: &Path, run: &str) -> Option<crate::agent::types::StartRunRequest> {
+    validate_run_id(run).ok()?;
+    let bytes = std::fs::read(host.join("companion-turns").join(format!("{run}.json"))).ok()?;
+    let mut kept: Value = serde_json::from_slice(&bytes).ok()?;
+    serde_json::from_value(kept.get_mut("request")?.take()).ok()
+}
+
+#[tauri::command]
+pub async fn companion_start_on_machine(machine_id: String, run_id: String) -> Result<CompanionOffer, String> {
+    crate::blocking::run(move || start_on_machine(&machine_id, &run_id)).await
+}
+
+#[tauri::command]
+pub async fn companion_stop_on_machine(machine_id: String) -> Result<(), String> {
+    crate::blocking::run(move || {
+        let machine = crate::machines::get(&machine_id).ok_or("This machine is no longer set up.")?;
+        let script = format!("~/.klide/bin/klide companion stop --data-dir {}", crate::agent::remote_machine::HOST_DATA);
+        let output = crate::machine_connection::run(&machine.ssh_host, &script)?;
+        if output.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&output.stderr).trim().to_owned()) }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn companion_stop() -> Result<(), String> {
+    crate::blocking::run(|| stop_session(&data_dir()?.join("companion"))).await
+}
+
+#[tauri::command]
+pub async fn companion_revoke(id: String) -> Result<(), String> {
+    crate::blocking::run(move || {
+        DeviceStore(data_dir()?.join("companion")).update(|devices| {
+            devices.retain(|device| device.id != id);
+            Ok(())
+        })
+    })
+    .await
+}
+
+async fn http_server(
+    listener: tokio::net::TcpListener,
+    session: Arc<Session>,
+) -> Result<(), String> {
+    let slots = Arc::new(tokio::sync::Semaphore::new(12));
+    loop {
+        let (socket, _) = listener.accept().await.map_err(|error| error.to_string())?;
+        let Ok(slot) = slots.clone().try_acquire_owned() else {
+            continue;
+        };
+        let session = session.clone();
+        tokio::spawn(async move {
+            let _slot = slot;
+            let serve = service_fn(move |request: Request<Incoming>| {
+                let session = session.clone();
+                async move {
+                    let (parts, body) = request.into_parts();
+                    let answering = parts.method == Method::POST
+                        && matches!(parts.uri.path(), "/api/answer" | "/api/send");
+                    let body = if answering {
+                        if let Some(response) = session.peer_error(&parts.headers) {
+                            return Ok::<_, Infallible>(response);
+                        }
+                        match Limited::new(body, MAX_ANSWER_BODY).collect().await {
+                            Ok(body) => body.to_bytes(),
+                            Err(_) => {
+                                return Ok(error(
+                                    StatusCode::PAYLOAD_TOO_LARGE,
+                                    "That message is too long.",
+                                ))
+                            }
+                        }
+                    } else {
+                        Bytes::new()
+                    };
+                    let response = tokio::task::spawn_blocking(move || {
+                        if answering && parts.uri.path() == "/api/send" {
+                            session.send_message(&parts.headers, &body)
+                        } else if answering {
+                            session.answer_card(&parts.headers, &body)
+                        } else {
+                            session.response(&parts.method, &parts.uri, &parts.headers)
+                        }
+                    })
+                    .await
+                    .unwrap_or_else(|_| {
+                        error(StatusCode::SERVICE_UNAVAILABLE, "Klide could not answer.")
+                    });
+                    Ok::<_, Infallible>(response)
+                }
+            });
+            let serving = hyper::server::conn::http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(Duration::from_secs(5))
+                .keep_alive(false)
+                .serve_connection(TokioIo::new(socket), serve);
+            let _ = tokio::time::timeout(Duration::from_secs(15), serving).await;
+        });
+    }
+}
+
+fn foreground_proxy_is_ready(config: &Value, host: &str, target: &str) -> bool {
+    if config
+        .get("AllowFunnel")
+        .and_then(|routes| routes.get(host))
+        .is_some()
+    {
+        return false;
+    }
+    config
+        .get("Foreground")
+        .and_then(Value::as_object)
+        .is_some_and(|routes| {
+            routes.values().any(|route| {
+                route
+                    .get("AllowFunnel")
+                    .and_then(|routes| routes.get(host))
+                    .is_none()
+                    && route
+                        .get("Web")
+                        .and_then(|web| web.get(host))
+                        .and_then(|service| service.get("Handlers"))
+                        .and_then(|handlers| handlers.get("/"))
+                        .and_then(|handler| handler.get("Proxy"))
+                        .and_then(Value::as_str)
+                        == Some(target)
+            })
+        })
+}
+
+async fn wait_for_serve(cli: &str, host: &str, target: &str) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        let path = cli.to_owned();
+        // Confirm the exact mapping through the local Tailscale daemon. The
+        // host may be unable to connect to its own tailnet IP through the VPN.
+        let status = async {
+            tokio::process::Command::new(path)
+                .env("TAILSCALE_BE_CLI", "1")
+                .args(["serve", "status", "--json"])
+                .stdin(Stdio::null())
+                .kill_on_drop(true)
+                .output()
+                .await
+        };
+        if let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(3), status).await {
+            if output.status.success()
+                && serde_json::from_slice::<Value>(&output.stdout)
+                    .is_ok_and(|config| foreground_proxy_is_ready(&config, host, target))
+            {
+                return Ok(());
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(350)).await;
+    }
+    Err("Tailscale did not register the private companion route. Check the Tailscale CLI output above.".into())
+}
+
+/// The session ends cleanly on Ctrl-C (Klide's own Stop), and on SIGTERM or
+/// SIGHUP too (logout, a force quit, `kill`): returning drops the
+/// `tailscale serve` child (`kill_on_drop`). Dying on the signal instead left
+/// that child holding port 8443, so the next Show code found it taken.
+async fn shutdown_signal() -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut terminate = signal(SignalKind::terminate())?;
+        let mut hangup = signal(SignalKind::hangup())?;
+        tokio::select! {
+            result = tokio::signal::ctrl_c() => result,
+            _ = terminate.recv() => Ok(()),
+            _ = hangup.recv() => Ok(()),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        tokio::signal::ctrl_c().await
+    }
+}
+
+/// `machine`: a Remote machine's session, with the label Klide gives it.
+/// `service`: the machine's phone service (`start_service`), which prints
+/// nothing and takes its codes from `companion start` (`hand_offer`).
+async fn serve(data: &Path, runs_dir: PathBuf, for_app: bool, machine: Option<String>, service: bool) -> Result<(), String> {
+    if !for_app && !service && !std::io::stdout().is_terminal() {
+        return Err("Run companion serve in a terminal to display the QR code.".into());
+    }
+    let cli = tailscale_cli()?;
+    let (host, login) = tailnet_identity(&cli)?;
+    if serve_port_in_use(
+        &tailscale_json(&cli, &["serve", "status", "--json"])?,
+        &host,
+    ) {
+        return Err(format!("Tailscale port {PORT} is already in use."));
+    }
+
+    let state_dir = data.join("companion");
+    let _lease = crate::process_lock::try_exclusive(&state_dir.join("serve.lock"))?
+        .ok_or("A Klide companion session is already running.")?;
+    let _record = SessionRecord::write(&state_dir)?;
+    let listener = tokio::net::TcpListener::bind(std::net::SocketAddrV4::new(
+        std::net::Ipv4Addr::LOCALHOST,
+        0,
+    ))
+    .await
+    .map_err(|error| error.to_string())?;
+    let addr = listener.local_addr().map_err(|error| error.to_string())?;
+    let short = host.split('.').next().unwrap_or_default().to_owned();
+    let (name, machine) = match machine {
+        Some(label) => (if label.trim().is_empty() { short } else { label }, true),
+        None => (computer_name().unwrap_or(short), false),
+    };
+    let session = Arc::new(Session {
+        name,
+        machine,
+        host: host.clone(),
+        login,
+        data: data.to_path_buf(),
+        runs_dir,
+        locate_host: run_location,
+        devices: DeviceStore(state_dir.clone()),
+        offer: Mutex::new(None),
+    });
+
+    let target = format!("http://{addr}");
+    let mut proxy = tokio::process::Command::new(&cli)
+        .env("TAILSCALE_BE_CLI", "1")
+        .args(["serve", &format!("--https={PORT}"), &target])
+        .stdin(Stdio::null())
+        // Settings reads the offer from our stdout: Tailscale's own banner must not land there.
+        .stdout(if for_app { Stdio::null() } else { Stdio::inherit() })
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let origin = format!("https://{host}");
+    let offer_session = session.clone();
+    tokio::select! {
+        result = http_server(listener, session) => result,
+        result = shutdown_signal() => result.map_err(|error| error.to_string()),
+        result = proxy.wait() => {
+            let status = result.map_err(|error| error.to_string())?;
+            Err(format!("Tailscale Serve exited ({status}). Check Tailscale HTTPS setup."))
+        }
+        result = async {
+            wait_for_serve(&cli, &host, &target).await?;
+            if service {
+                // Removed when the session ends, so `companion start` never hands a code to a dead one.
+                let ready = state_dir.join("serve.ready");
+                crate::durable::write_atomic_private(&ready, origin.as_bytes())?;
+                let _ready = SessionRecordGuard(ready);
+                return std::future::pending::<Result<(), String>>().await;
+            }
+            let code = random::<24>()?;
+            *offer_session.offer.lock().map_err(|_| "Pairing is unavailable")? = Some(Offer {
+                digest: digest(&code), expires: Instant::now() + OFFER_LIFETIME,
+            });
+            let url = format!("{origin}/#pair={code}");
+            if for_app {
+                // One line for Settings, then silence: the app stops reading.
+                let qr = render_qr(&url, &state_dir, true)?;
+                println!("{}", json!({"url": url, "qr": qr}));
+                std::io::stdout().flush().map_err(|error| error.to_string())?;
+            } else {
+                println!("Scan with your iPhone on Tailscale. The offer expires in five minutes.");
+                render_qr(&url, &state_dir, false)?;
+                println!("Press Ctrl-C to disconnect.");
+            }
+            std::future::pending::<Result<(), String>>().await
+        } => result,
+    }
+}
+
+fn run_cli(args: &[String]) -> Result<(), String> {
+    // `--data-dir`: a Remote machine's run host (`~/.klide/run-host`), whose
+    // transcripts sit in its own `runs/`, not where this Mac's settings say.
+    let mut words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let machine = match words.iter().position(|word| *word == "--data-dir") {
+        Some(at) if at + 1 < words.len() => {
+            let dir = PathBuf::from(words[at + 1]);
+            words.drain(at..at + 2);
+            Some(dir)
+        }
+        Some(_) => return Err("--data-dir needs a folder.".into()),
+        None => None,
+    };
+    let name = match words.iter().position(|word| *word == "--name") {
+        Some(at) if at + 1 < words.len() => {
+            let label = words[at + 1].to_owned();
+            words.drain(at..at + 2);
+            Some(label)
+        }
+        Some(_) => return Err("--name needs a label.".into()),
+        None => None,
+    };
+    let data = match &machine {
+        Some(dir) => dir.clone(),
+        None => data_dir()?,
+    };
+    let runs_dir = || match &machine {
+        Some(dir) => Ok(dir.join("runs")),
+        None => crate::storage::runs_dir_for_data(&data),
+    };
+    let store = DeviceStore(data.join("companion"));
+    match words.as_slice() {
+        ["runs"] => list_runs(&data),
+        // Detached, for `ssh <machine> klide companion start`: prints the offer and returns.
+        ["start"] => {
+            // No label: the session names itself after its MagicDNS host.
+            let label = machine.as_ref().map(|_| name.clone().unwrap_or_default());
+            let url = match &label {
+                Some(label) => start_service(&data, label)?,
+                None => None,
+            };
+            let url = match url {
+                Some(url) => url,
+                None => start_session(&data, label.as_deref())?.url,
+            };
+            println!("{}", json!({"url": url}));
+            Ok(())
+        }
+        ["stop"] => stop_everything(&data),
+        ["serve"] | ["serve", "--for-app"] | ["serve", "--service"] => {
+            let for_app = words.get(1) == Some(&"--for-app");
+            let service = words.get(1) == Some(&"--service");
+            let runs_dir = runs_dir()?;
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(serve(&data, runs_dir, for_app, machine.as_ref().map(|_| name.clone().unwrap_or_default()), service))
+        }
+        ["devices"] => {
+            for device in store
+                .read()?
+                .iter()
+                .filter(|device| device.expires_at > unix_time())
+            {
+                println!("{}", device.id);
+            }
+            Ok(())
+        }
+        ["revoke", id] => store.update(|devices| {
+            let before = devices.len();
+            devices.retain(|device| device.id != *id);
+            if devices.len() == before {
+                return Err("No paired device with that ID.".into());
+            }
+            Ok(())
+        }),
+        _ => Err(
+            "Usage: klide companion runs | serve | start | stop | devices | revoke <device-id> [--data-dir <folder>] [--name <label>]".into(),
+        ),
+    }
+}
+
+pub fn cli_main(args: &[String]) -> i32 {
+    match run_cli(args) {
+        Ok(()) => 0,
+        Err(message) => {
+            eprintln!("{message}");
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::{transcripts::append_event, types::AgentMode};
+    use http_body_util::BodyExt;
+
+    const RUN: &str = "conversation";
+
+    struct Fixture {
+        root: PathBuf,
+        session: Session,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let root =
+                std::env::temp_dir().join(format!("klide-companion-{}", random::<12>().unwrap()));
+            std::fs::create_dir(&root).unwrap();
+            let session = Session {
+                host: "mac.example.ts.net:8443".into(),
+                login: "owner@example.test".into(),
+                data: root.clone(),
+                runs_dir: root.clone(),
+                locate_host: |data, _| Some(data.to_path_buf()),
+                devices: DeviceStore(root.clone()),
+                name: "Test Mac".into(),
+                machine: false,
+                offer: Mutex::new(Some(Offer {
+                    digest: digest("offer"),
+                    expires: Instant::now() + OFFER_LIFETIME,
+                })),
+            };
+            Self { root, session }
+        }
+
+        fn headers(&self) -> HeaderMap {
+            let mut headers = HeaderMap::new();
+            headers.insert("host", self.session.host.parse().unwrap());
+            headers.insert("tailscale-user-login", self.session.login.parse().unwrap());
+            headers.insert(
+                "origin",
+                format!("https://{}", self.session.host).parse().unwrap(),
+            );
+            headers
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn start(provider: &str) -> AgentEvent {
+        AgentEvent::RunStarted {
+            run_id: "conversation".into(),
+            cwd: None,
+            mode: AgentMode::Chat,
+            provider: provider.into(),
+            model: "default".into(),
+            ts: 1,
+        }
+    }
+
+    #[tokio::test]
+    async fn pair_respects_tailnet_identity_origin_and_device_revocation() {
+        let fixture = Fixture::new();
+        let session = &fixture.session;
+        append_event(&fixture.root, RUN, 0, &start("claude-code")).unwrap();
+        let pairing = "/api/pair".parse().unwrap();
+        let transcript = "/api/run?id=conversation".parse().unwrap();
+        let mut headers = fixture.headers();
+        assert_eq!(
+            session
+                .response(&Method::GET, &transcript, &headers)
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        headers.insert("authorization", "Pair offer".parse().unwrap());
+        headers.remove("tailscale-user-login");
+        assert_eq!(
+            session.response(&Method::POST, &pairing, &headers).status(),
+            StatusCode::FORBIDDEN
+        );
+        headers.insert("tailscale-user-login", session.login.parse().unwrap());
+        headers.insert("origin", "https://unrelated.example".parse().unwrap());
+        assert_eq!(
+            session.response(&Method::POST, &pairing, &headers).status(),
+            StatusCode::FORBIDDEN
+        );
+        headers.insert(
+            "origin",
+            format!("https://{}", session.host).parse().unwrap(),
+        );
+
+        let response = session.response(&Method::POST, &pairing, &headers);
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let pairing_response: Value = serde_json::from_slice(&body).unwrap();
+        let token = pairing_response["token"].as_str().unwrap();
+        let persisted =
+            std::fs::read_to_string(fixture.root.join("companion-devices.json")).unwrap();
+        assert!(!persisted.contains(token.split_once('.').unwrap().1));
+
+        assert_eq!(
+            session.response(&Method::POST, &pairing, &headers).status(),
+            StatusCode::UNAUTHORIZED
+        );
+        headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        let response = session.response(&Method::GET, &transcript, &headers);
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(String::from_utf8_lossy(&body).contains("Running"));
+        assert!(session.devices.authorize(token).unwrap());
+        assert!(!session.devices.authorize("unknown.secret").unwrap());
+        // In use, a device's 30 days start again; one renewed today is left alone.
+        session.devices.update(|devices| { devices[0].expires_at = unix_time() + 3600; Ok(()) }).unwrap();
+        session.devices.renew(token);
+        let renewed = session.devices.read().unwrap()[0].expires_at;
+        assert!(renewed + 60 >= unix_time() + DEVICE_LIFETIME);
+        session.devices.renew(token);
+        assert_eq!(session.devices.read().unwrap()[0].expires_at, renewed);
+
+        session
+            .devices
+            .update(|devices| {
+                devices.clear();
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            session
+                .response(&Method::GET, &transcript, &headers)
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn http_listener_allows_only_one_redemption_and_replays_over_http() {
+        let fixture = Fixture::new();
+        append_event(
+            &fixture.root,
+            RUN,
+            0,
+            &start("claude-code"),
+        )
+        .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let headers = fixture.headers();
+        let serving = Arc::new(Session {
+            host: fixture.session.host.clone(),
+            login: fixture.session.login.clone(),
+            data: fixture.root.clone(),
+            runs_dir: fixture.root.clone(),
+            locate_host: |data, _| Some(data.to_path_buf()),
+            devices: fixture.session.devices.clone(),
+            offer: Mutex::new(fixture.session.offer.lock().unwrap().take()),
+            name: fixture.session.name.clone(),
+            machine: fixture.session.machine,
+        });
+        let server = tokio::spawn(http_server(listener, serving));
+        for (path, content_type) in [
+            ("/companion.css", "text/css; charset=utf-8"),
+            ("/moonsea.png", "image/png"),
+            ("/klide-light.svg", "image/svg+xml"),
+            ("/klide-dark.svg", "image/svg+xml"),
+            ("/claude-code.png", "image/png"),
+        ] {
+            let asset = client
+                .get(format!("{base}{path}"))
+                .headers(headers.clone())
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(asset.status(), StatusCode::OK);
+            assert_eq!(asset.headers()[header::CONTENT_TYPE], content_type);
+            assert!(!asset.bytes().await.unwrap().is_empty());
+        }
+        let redeem = || {
+            client
+                .post(format!("{base}/api/pair"))
+                .headers(headers.clone())
+                .header("authorization", "Pair offer")
+                .send()
+        };
+        let (first, second) = tokio::join!(redeem(), redeem());
+        let mut responses = [first.unwrap(), second.unwrap()];
+        responses.sort_by_key(|response| response.status());
+        assert_eq!(responses[0].status(), StatusCode::OK);
+        assert_eq!(responses[1].status(), StatusCode::UNAUTHORIZED);
+
+        let paired: Value = responses.into_iter().next().unwrap().json().await.unwrap();
+        let replay = client
+            .get(format!("{base}/api/run?id=conversation&from=0"))
+            .headers(headers)
+            .bearer_auth(paired["token"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(replay.status(), StatusCode::OK);
+        let replay: Value = replay.json().await.unwrap();
+        assert_eq!(replay["next"], 1);
+        assert_eq!(replay["events"][0]["text"], "Running");
+        let answer_url = format!("{base}/api/answer");
+        let approval = json!({"id":"conversation","card_id":"delegate-permission-example","reply":{"type":"approve"}});
+        let without_token = client
+            .post(&answer_url)
+            .headers(fixture.headers())
+            .json(&approval)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(without_token.status(), StatusCode::UNAUTHORIZED);
+        let mut wrong_origin = fixture.headers();
+        wrong_origin.insert("origin", "https://unrelated.example".parse().unwrap());
+        let cross_origin = client
+            .post(&answer_url)
+            .headers(wrong_origin)
+            .bearer_auth(paired["token"].as_str().unwrap())
+            .json(&approval)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cross_origin.status(), StatusCode::FORBIDDEN);
+        let mac_only = client
+            .post(&answer_url)
+            .headers(fixture.headers())
+            .bearer_auth(paired["token"].as_str().unwrap())
+            .json(&approval)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(mac_only.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            mac_only.json::<Value>().await.unwrap()["error"],
+            COMPANION_APPROVAL_REQUIRES_MAC
+        );
+        let oversized = client
+            .post(&answer_url)
+            .headers(fixture.headers())
+            .header("content-type", "application/json")
+            .body("x".repeat(MAX_ANSWER_BODY + 1))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(oversized.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let standing_approval = client
+            .post(&answer_url)
+            .headers(fixture.headers())
+            .bearer_auth(paired["token"].as_str().unwrap())
+            .json(&json!({"id":"conversation","card_id":"delegate-permission-example","reply":{
+                "type":"approve","scope":"project"
+            }}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(standing_approval.status(), StatusCode::BAD_REQUEST);
+        server.abort();
+    }
+
+    #[test]
+    fn permission_replay_displays_only_supported_sandbox_status() {
+        for (metadata, expected) in [
+            (json!("outside_requested"), "outside_requested"),
+            (json!("verified"), "unverified"),
+            (Value::Null, "unverified"),
+        ] {
+            let event: AgentEvent = serde_json::from_value(json!({
+                "type":"permission_requested", "runId":"conversation", "ts":1,
+                "request":{
+                    "id":"delegate-permission-example", "runId":"conversation",
+                    "toolCallId":"tool-example", "toolName":"Bash", "summary":"Run command",
+                    "reason":"Permission requested", "options":[], "input":{
+                        "command":"printf fixture", "delegateSandbox":metadata
+                    }
+                }
+            }))
+            .unwrap();
+            let visible = public_event(event).unwrap();
+            assert_eq!(visible["sandbox"], expected);
+            assert_eq!(visible["details"], json!({"command":"printf fixture"}));
+        }
+    }
+
+    #[test]
+    fn expired_offer_cannot_create_a_device() {
+        let fixture = Fixture::new();
+        fixture
+            .session
+            .offer
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .expires = Instant::now();
+        assert!(fixture.session.redeem("offer").unwrap().is_none());
+        assert!(fixture.session.devices.read().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_handed_code_pairs_a_running_session_once() {
+        let fixture = Fixture::new();
+        let code = hand_offer(&fixture.root).unwrap();
+        assert!(fixture.session.redeem("wrong").unwrap().is_none());
+        assert!(fixture.session.redeem(&code).unwrap().is_some());
+        assert!(fixture.session.redeem(&code).unwrap().is_none());
+        assert_eq!(fixture.session.devices.read().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn replay_follows_every_turn_and_hides_reasoning() {
+        let fixture = Fixture::new();
+        let session = &fixture.session;
+        let events = [
+            start("claude-code"),
+            AgentEvent::AssistantDelta {
+                run_id: RUN.to_owned(),
+                message_id: "message".into(),
+                text: "Visible".into(),
+                thinking: Some("private reasoning".into()),
+                ts: 2,
+            },
+            AgentEvent::ObservedToolCall {
+                run_id: RUN.to_owned(),
+                tool_call_id: "tool".into(),
+                provider: "claude-code".into(),
+                name: "Bash".into(),
+                input: json!({"command":"cargo test"}),
+                summary: "cargo test".into(),
+                parent_tool_call_id: None,
+                ts: 2,
+            },
+            AgentEvent::ObservedToolCall {
+                run_id: RUN.to_owned(),
+                tool_call_id: "nested".into(),
+                provider: "claude-code".into(),
+                name: "Read".into(),
+                input: json!({}),
+                summary: "sub-agent step".into(),
+                parent_tool_call_id: Some("tool".into()),
+                ts: 2,
+            },
+            AgentEvent::RunResult {
+                run_id: RUN.to_owned(),
+                result: json!({}),
+                ts: 3,
+            },
+            start("claude-code"),
+            AgentEvent::UserMessage {
+                run_id: RUN.to_owned(),
+                message_id: "next".into(),
+                text: "Next turn".into(),
+                attachments: Vec::new(),
+                ts: 4,
+            },
+        ];
+        for (index, event) in events.iter().enumerate() {
+            append_event(&fixture.root, RUN, index as u64, event).unwrap();
+        }
+        let page = session.turn_page(RUN, 0).unwrap();
+        assert_eq!(page["next"], 7);
+        assert_eq!(page["more"], false);
+        let text = page.to_string();
+        assert!(text.contains("Visible") && text.contains("Next turn"));
+        assert!(text.contains("cargo test"));
+        assert!(!text.contains("private") && !text.contains("sub-agent step"));
+        assert_eq!(session.current_turn(RUN).unwrap(), 5);
+        assert_eq!(session.turn_page(RUN, 7).unwrap()["events"], json!([]));
+        assert!(session.turn_page(RUN, 8).is_err());
+    }
+
+    #[test]
+    fn readiness_requires_exact_foreground_proxy_and_excludes_funnel() {
+        let host = "mac.example.ts.net:8443";
+        let target = "http://127.0.0.1:12345";
+        let web = json!({ (host): {"Handlers": {"/": {"Proxy": target}}} });
+        let config = json!({"Foreground":{"session":{"Web":web.clone()}}});
+        assert!(foreground_proxy_is_ready(&config, host, target));
+        assert!(!foreground_proxy_is_ready(
+            &config,
+            host,
+            "http://127.0.0.1:9"
+        ));
+        assert!(!foreground_proxy_is_ready(
+            &json!({"Web": web.clone()}),
+            host,
+            target
+        ));
+        assert!(!foreground_proxy_is_ready(
+            &json!({
+                "AllowFunnel": {(host): true},
+                "Foreground":{"session":{"Web": web}}
+            }),
+            host,
+            target
+        ));
+    }
+
+    #[test]
+    fn detect_port_conflicts_and_public_funnel_routes() {
+        let host = "mac.example.ts.net:8443";
+        assert!(!serve_port_in_use(&json!(null), host));
+        assert!(!serve_port_in_use(&json!({"TCP":{"443":{}}}), host));
+        assert!(serve_port_in_use(&json!({"TCP":{"8443":{}}}), host));
+        assert!(serve_port_in_use(
+            &json!({"AllowFunnel":{(host):true}}),
+            host
+        ));
+        assert!(serve_port_in_use(
+            &json!({"Foreground":{"active":{"Web":{(host):{}}}}}),
+            host
+        ));
+    }
+}

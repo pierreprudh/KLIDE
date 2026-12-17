@@ -118,3 +118,20 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Settings › Phone — the one-time pairing code under its row. */
+.klide-phone-offer {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 8px 0 4px;
+  animation: klide-phone-in var(--motion-med) var(--ease-out) both;
+}
+.klide-phone-offer p {
+  max-width: 24ch;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fg-subtle);
+}
+@keyframes klide-phone-in { from { opacity: 0; } to { opacity: 1; } }
