@@ -1,5 +1,5 @@
 import { conversationMark } from "../../modelIdentity";
-import { useEffect, useMemo, useState, type ReactNode, type ComponentProps } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type ComponentProps } from "react";
 import { onCoordinationChanged, readCoordinationSnapshot, type CoordinationRunSnapshot } from "../../agent/coordination";
 import { createListenerScope } from "../../tauriEvents";
 import { codingAgentMark } from "./agentMark";
@@ -11,6 +11,7 @@ import { formatCost } from "../../runs";
 import type { Conversation, Msg } from "./types";
 import type { ProviderId } from "../../agent/types";
 import { createPortal } from "react-dom";
+import { usePresence } from "../../hooks/usePresence";
 import { usePortalMenu } from "../../hooks/usePortalMenu";
 import { ProviderLogo } from "./icons";
 import { AgentMark } from "../fileMarks";
@@ -29,10 +30,15 @@ function Participant({ name, mark, status, outcome, stats, children, rows }: {
   outcome?: "done" | "failed";
   stats: () => string; children?: ReactNode; rows?: ParticipantRow[];
 }) {
-  const menu = usePortalMenu({ closeOnOutsideClick: true, computePos: (rect) => ({
-    left: Math.max(12, Math.min(rect.right - 380, window.innerWidth - 392)),
-    bottom: window.innerHeight - rect.top + 10,
-  }) });
+  const menu = usePortalMenu({ closeOnOutsideClick: true, computePos: rect => {
+    const center = rect.left + rect.width / 2;
+    const left = Math.max(12, Math.min(center - 190, window.innerWidth - 392));
+    return { left, bottom: window.innerHeight - rect.top + 10, "--agent-x": (center - left) + "px" };
+  } });
+  const presence = usePresence(menu.open, 180);
+  const lastPos = useRef(menu.pos);
+  if (menu.pos) lastPos.current = menu.pos;
+  const position = menu.pos ?? (presence.leaving ? lastPos.current : null);
   const [lines, setLines] = useState<string[]>([]);
   const entries = rows ?? [{ name, mark, status, outcome, stats, children }];
   useEffect(() => {
@@ -45,7 +51,7 @@ function Participant({ name, mark, status, outcome, stats, children, rows }: {
     <button ref={menu.triggerRef} type="button" className="ai-agent-avatar" title={name}
       aria-label={`${name} — show stats`} aria-expanded={menu.open}
       onClick={() => { if (menu.open) menu.close(); else { setLines(entries.map((entry) => entry.stats())); menu.openMenu(); } }}>{mark}</button>
-    {menu.open && menu.pos && createPortal(<div ref={menu.menuRef} className="ai-agent-stats-card" style={menu.pos} role="dialog" aria-label={`${name} stats${outcome ? `, ${outcome}` : ""}`}>
+    {position && createPortal(<div ref={menu.menuRef} className="ai-agent-stats-card" style={position} data-leaving={presence.leaving || undefined} inert={presence.leaving} role="dialog" aria-label={`${name} stats${outcome ? `, ${outcome}` : ""}`}>
       {entries.map((entry, rowIndex) => <div key={rowIndex} style={{ paddingTop: rowIndex ? 12 : 0 }}>
       <div className="ai-agent-stats-heading"><span className="ai-agent-activity-name">{entry.mark}<strong>{entry.name}</strong></span><span>{entry.status}</span>{entry.children}</div>
       <div className="ai-agent-stats-line" data-metrics="1" title={(lines[rowIndex] ?? "").split(METRIC_GAP).join("  ")}>

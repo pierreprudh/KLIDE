@@ -8667,28 +8667,83 @@ input.klide-rail-search:focus-visible {
   color: var(--fg-subtle);
   min-width: 0;
   margin: 6px 0;
+  position: relative;
+  isolation: isolate;
 }
-.ai-inbox-waiting summary {
+/* Grow a single surface behind the disclosure without scaling its text. */
+.ai-inbox-waiting::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--bg-hover);
+  border-radius: var(--radius-xl);
+  clip-path: inset(0 max(0px, 50% - 86px) calc(100% - 28px) round 14px);
+  opacity: 0;
+  transition: clip-path var(--motion-slow) var(--ease-soft), opacity var(--motion-med);
+}
+.ai-inbox-waiting:has(> button:hover)::before { opacity: .65; }
+.ai-inbox-waiting[data-open="true"]::before {
+  clip-path: inset(0 round var(--radius-xl));
+  opacity: 1;
+}
+.ai-inbox-waiting > button {
   display: flex;
   align-items: center;
   gap: 5px;
-  list-style: none;
-  width: fit-content;
   margin: auto;
-  padding: 4px 8px;
+  padding: 0 10px;
+  height: 28px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 14px;
   cursor: default;
+  transition: color var(--motion-fast);
 }
-.ai-inbox-waiting summary::-webkit-details-marker { display: none; }
-.ai-inbox-waiting:not([open]) summary > svg { rotate: -90deg; }
-.ai-inbox-waiting summary > svg { transition: rotate var(--motion-med) var(--ease-soft); }
-.ai-inbox-waiting summary:hover { color: var(--fg-strong); }
-.ai-inbox-waiting > div {
-  padding: 9px 0;
+.ai-inbox-waiting > button:is(:hover, [aria-expanded="true"]) { color: var(--fg-strong); }
+.ai-inbox-waiting > button:focus-visible { outline: 2px solid var(--accent); }
+.ai-inbox-waiting > button[aria-expanded="false"] svg { rotate: -90deg; }
+.ai-inbox-waiting > button svg { transition: rotate var(--motion-slow) var(--ease-soft); }
+.ai-inbox-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-slow) var(--ease-soft);
+}
+.ai-inbox-waiting[data-open="true"] .ai-inbox-reveal { grid-template-rows: 1fr; }
+.ai-inbox-reveal > div { min-height: 0; overflow: hidden; }
+.ai-inbox-reveal > div > div {
+  padding: 10px 0;
+  margin: 0 14px;
   border-top: 1px solid var(--border);
   overflow-wrap: anywhere;
+  opacity: 0;
+  transform: translateY(-5px);
+  transition: opacity var(--motion-fast), transform var(--motion-med) var(--ease-soft);
 }
+.ai-inbox-waiting[data-open="true"] .ai-inbox-reveal > div > div {
+  opacity: 1;
+  transform: none;
+  transition-delay: 35ms;
+}
+.ai-inbox-waiting[data-open="true"] .ai-inbox-reveal > div > div:nth-child(n+2) { transition-delay: 65ms; }
 .ai-inbox-waiting strong { display: flex; align-items: center; gap: 6px; font-weight: 500; margin-bottom: 4px; }
 .ai-inbox-waiting span { color: var(--fg); line-height: 1.5; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ai-inbox-delivery::before, .ai-inbox-delivery::after {
+    animation: inbox-rule var(--motion-slower) var(--ease-soft) both;
+  }
+  .ai-inbox-delivery::before { transform-origin: right; }
+  .ai-inbox-delivery::after { transform-origin: left; }
+}
+@keyframes inbox-rule { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .ai-inbox-delivery.ai-msg-in { animation: none; }
+  .ai-inbox-waiting::before, .ai-inbox-waiting > button, .ai-inbox-waiting > button svg,
+  .ai-inbox-reveal, .ai-inbox-reveal > div > div { transition: none; }
+}
 
 .klide-ai-worktree-label {
   display: inline-flex;
@@ -10852,13 +10907,36 @@ input.klide-rail-search:focus-visible {
 .ai-agent-avatar:hover, .ai-agent-avatar[aria-expanded="true"] { transform: translateY(-3px); z-index: 1; }
 .ai-agent-avatar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; z-index: 2; }
 .ai-agent-activity-name { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
-.ai-agent-stats-card { position: fixed; width: min(380px, calc(100vw - 24px)); padding: 12px 14px; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); color: var(--fg); box-shadow: 0 8px 30px #0002; z-index: 1000; font-size: 11px; animation: agent-stats-in 160ms ease-out; }
+.ai-agent-stats-card { position: fixed; width: min(380px, calc(100vw - 24px)); padding: 12px 14px; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); color: var(--fg); box-shadow: 0 8px 30px #0002; z-index: 1000; font-size: 11px; transform-origin: var(--agent-x) bottom; }
 .ai-agent-stats-heading { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 .ai-agent-stats-heading strong { overflow: hidden; text-overflow: ellipsis; }
 .ai-agent-stats-heading > span:nth-child(2) { margin-left: auto; color: var(--fg-muted); }
 .ai-agent-stats-line { margin-top: 9px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); }
-@keyframes agent-stats-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-@media (prefers-reduced-motion: reduce) { .ai-agent-avatar { transition: none; } .ai-agent-stats-card { animation: none; } }
+/* The card opens from the trigger even when the viewport clamps it to one side. */
+.ai-agent-stats-card {
+  --agent-fold: inset(calc(100% - 20px) max(0px, 100% - var(--agent-x) - 10px) 0 max(0px, var(--agent-x) - 10px) round 10px);
+  clip-path: inset(-36px round 12px);
+  transition: clip-path var(--motion-slow) var(--ease-soft), transform var(--motion-slow) var(--ease-soft), opacity var(--motion-med);
+}
+.ai-agent-stats-card[data-leaving] {
+  pointer-events: none;
+  clip-path: var(--agent-fold);
+  opacity: 0;
+  transform: translateY(14px) scale(.96);
+  transition-duration: var(--motion-med);
+}
+@starting-style {
+  .ai-agent-stats-card {
+    clip-path: var(--agent-fold);
+    opacity: 0;
+    transform: translateY(14px) scale(.96);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-agent-avatar, .ai-agent-stats-card { transition: none; }
+  .ai-agent-avatar:hover, .ai-agent-avatar[aria-expanded="true"] { transform: none; }
+  .ai-agent-stats-card[data-leaving] { display: none; }
+}
 
 .ai-agent-open { border: 0; background: transparent; color: var(--fg-muted); cursor: default; padding: 2px 4px; }
 .ai-agent-open:disabled { display: none; }

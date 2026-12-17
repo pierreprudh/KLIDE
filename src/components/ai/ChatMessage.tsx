@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useId, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import type { Msg } from "./types";
 import { DelegateConsole } from "../lazySurfaces";
 import {
@@ -1375,31 +1375,41 @@ function inboundVerb(kind: string): string {
 // reviewed sit on the approval card by the composer instead. They arrive at
 // the next turn boundary; until then the panel would otherwise show nothing.
 export function PendingInboxRow({ pending, titles }: { pending: CoordinationEnvelopeSnapshot[]; titles: PeerIndex }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
   const fromOf = (e: CoordinationEnvelopeSnapshot) => (e.envelope.from.type === "run" ? e.envelope.from.runId : "operator");
   const bodyOf = (e: CoordinationEnvelopeSnapshot) => e.envelope.body.replace(/\s+/g, " ").trim();
   const questions = pending.every(e => e.envelope.kind === "question");
   const delivered = pending.every(e => e.deliveryState === "delivered");
   const noun = questions ? "question" : "message";
   return (
-    <details className="ai-inbox-waiting">
-      <summary>
+    <div className="ai-inbox-waiting" data-open={open}>
+      <button type="button" aria-expanded={open} aria-controls={listId}
+        onClick={() => setOpen(value => !value)}
+        onKeyDown={event => {
+          if (open && event.key === "Escape") { event.stopPropagation(); setOpen(false); }
+        }}>
         <ChevronIcon size={13} aria-hidden="true" />
         {pending.length} {noun}{pending.length === 1 ? "" : "s"} {delivered ? "delivered" : "pending"}
-      </summary>
-      {pending.map(e => {
-        const sender = fromOf(e);
-        const provider = titles.get(sender)?.provider;
-        const agent = provider && codingAgentMark(provider, 14);
-        return (
-          <div key={e.envelope.id}>
-            <strong title={peerName(sender, titles)}>
-              {agent ? <>{agent.node}{agent.label}</> : peerName(sender, titles)}
-            </strong>
-            <span>{bodyOf(e)}</span>
-          </div>
-        );
-      })}
-    </details>
+      </button>
+      <div id={listId} className="ai-inbox-reveal" inert={!open} aria-hidden={!open}>
+        <div>
+          {pending.map(e => {
+            const sender = fromOf(e);
+            const provider = titles.get(sender)?.provider;
+            const agent = provider && codingAgentMark(provider, 14);
+            return (
+              <div key={e.envelope.id}>
+                <strong title={peerName(sender, titles)}>
+                  {agent ? <>{agent.node}{agent.label}</> : peerName(sender, titles)}
+                </strong>
+                <span>{bodyOf(e)}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }
 
