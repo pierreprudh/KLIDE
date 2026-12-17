@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Schedule } from "./agent/schedules";
-import { isProjectScan, nextNight, scanAreas, scanDraft } from "./nightScans";
+import { isScan, nextNight, scanAreas, scanDraft, scanProject, scanProjects } from "./nightScans";
 
 it("scopes architecture by recent work, decisions and deletion cost", () => {
   const { text } = scanDraft(["architecture"], " ");
@@ -22,12 +22,18 @@ it("respects a named focus and includes only the selected areas in stable order"
   expect(() => scanDraft([], "")).toThrow();
 });
 
-it("finds renamed local and remote scans only for the originating project", () => {
-  const row = { ...scanDraft(["quality"], ""), name: "Fridays", mode: "plan", workspaceRoot: "/project" } as Schedule;
-  expect(isProjectScan(row, "/project")).toBe(true);
-  expect(isProjectScan({ ...row, sourceRoot: "/other" }, "/project")).toBe(false);
-  expect(isProjectScan({ ...row, sourceRoot: "/other" }, "/other")).toBe(true);
-  expect(isProjectScan({ ...row, text: "Check the build" }, "/project")).toBe(false);
+it("groups renamed local and VPS scans by the originating folder, keeping same-named folders separate", () => {
+  const row = { ...scanDraft(["quality"], ""), name: "Fridays", mode: "plan", target: { kind: "local" }, workspaceRoot: "/one/project" } as Schedule;
+  const remote: Schedule = { ...row, target: { kind: "remote", machine_id: "linux" }, sourceRoot: row.workspaceRoot!, workspaceRoot: "/home/build/project" };
+  expect(isScan(row)).toBe(true);
+  expect(isScan({ ...row, text: "Check the build" })).toBe(false);
+  expect(scanProject(remote).key).toBe(scanProject(row).key);
+  expect(scanProjects([row, remote], "/two/project")).toEqual([
+    { value: "/one/project", label: "/one/project" }, { value: "/two/project", label: "/two/project" },
+  ]);
+  const unmapped = scanProject({ ...remote, sourceRoot: undefined });
+  expect(unmapped.localRoot).toBeNull();
+  expect(unmapped.key).not.toBe(remote.workspaceRoot);
 });
 
 it("picks the next 2am in local time, including after midnight and at year end", () => {
@@ -37,5 +43,5 @@ it("picks the next 2am in local time, including after midnight and at year end",
 
 it("leaves a converted Work schedule in Scheduled only", () => {
   const row = { ...scanDraft(["ux"], ""), mode: "goal", workspaceRoot: "/project" } as Schedule;
-  expect(isProjectScan(row, "/project")).toBe(false);
+  expect(isScan(row)).toBe(false);
 });

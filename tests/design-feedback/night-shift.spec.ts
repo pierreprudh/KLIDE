@@ -66,9 +66,65 @@ test("Open follows the announced recap, even with a newer unreadable issue", asy
 });
 
 test("a recap link without an open project asks for a project", async ({ page }) => {
-  await page.goto("/preview/night-shift.html?no-workspace");
+  await page.goto("/preview/night-shift.html?no-workspace&recaps");
   await expect(page.getByRole("main")).toHaveText("Open a project to see its night shifts.");
   await expect(page.getByRole("button", { name: "Choose schedule" })).toHaveCount(0);
+});
+
+test("global history shows the VPS scan from a different folder and discusses it in the source project", async ({ page }) => {
+  await page.goto("/preview/night-shift.html?global&report&local&kit");
+  const project = page.getByRole("button", { name: /^Project:/ });
+  const remote = page.getByRole("button", { name: /Architecture scan KIDE/ });
+  const local = page.getByRole("button", { name: /Architecture scan token-usage-island/ });
+  await expect(project).toHaveText("All projects");
+  await expect(remote).toBeVisible();
+  await expect(local).toBeVisible();
+  await remote.click();
+  await expect(page.getByRole("main")).toContainText("One shared hook");
+  await page.getByRole("button", { name: "Discuss in new chat" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-discuss-project", "/Users/pierre/KIDE");
+  await project.click();
+  await page.getByRole("option", { name: "token-usage-island" }).click();
+  await expect(remote).toHaveCount(0);
+  await expect(page.getByRole("main")).not.toContainText("One shared hook");
+  await local.click();
+  await expect(page.getByRole("main")).toContainText("Local findings");
+  await project.click();
+  await page.getByRole("option", { name: "All projects" }).click();
+  await expect(remote).toBeVisible();
+  await expect(local).toHaveAttribute("aria-current", "page");
+});
+
+test("filtering history never changes where a new scan is saved", async ({ page }) => {
+  await page.goto("/preview/night-shift.html?global&report");
+  await page.getByRole("button", { name: /Architecture scan KIDE/ }).waitFor();
+  const project = page.getByRole("button", { name: /^Project:/ });
+  await project.click();
+  await page.getByRole("option", { name: "token-usage-island" }).click();
+  await expect(page.getByText("No scans for this project.")).toBeVisible();
+  await page.getByRole("button", { name: "Show all projects" }).click();
+  await project.click();
+  await page.getByRole("option", { name: "KIDE" }).click();
+  await page.getByRole("button", { name: "Choose schedule" }).click();
+  await expect(page.getByRole("dialog")).toContainText("token-usage-island");
+  await page.getByRole("button", { name: "Schedule scan" }).click();
+  await expect(page.getByRole("main")).toContainText("Your report will appear here");
+  await expect(project).toHaveText("All projects");
+  await expect(page.getByRole("button", { name: /Architecture scan token-usage-island/ })).toHaveAttribute("aria-current", "page");
+});
+
+test("narrow global history works without an open folder", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/preview/night-shift.html?no-workspace&report&global&local");
+  const scans = page.getByRole("combobox", { name: "Choose a scan" });
+  await expect(scans.locator("option")).toHaveCount(3);
+  await page.getByRole("button", { name: "Project: All projects" }).click();
+  await page.getByRole("option", { name: "KIDE", exact: true }).click();
+  await expect(scans.locator("option")).toHaveCount(2);
+  await scans.selectOption("night");
+  await expect(page.getByRole("main")).toContainText("One shared hook");
+  await expect(page.getByRole("button", { name: "Choose schedule" })).toHaveCount(0);
+  expect(await page.locator(".scan-filters").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
 test("an email link cannot silently substitute another repository or another night", async ({ page }) => {

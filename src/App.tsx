@@ -2548,10 +2548,12 @@ function App() {
     return "Resumed run";
   }
 
-  async function resumeKlideRun(runId: string) {
+  async function resumeKlideRun(runId: string, project?: string) {
     try {
+      if (project && project !== workspaceRoot && !await confirmLinkedFolder(project)) return;
       const events = await readAgentRunEvents(runId);
       const convo = eventsToConversation(events, runId, eventsToTitle(events));
+      if (project) convo.cwd = project;
       // Open one fresh panel and land the resumed run in it — never broadcast
       // to existing panels. The fleet reveals the workbench AI surface and
       // de-dupes by run id: re-clicking Resume focuses the existing panel
@@ -3954,8 +3956,8 @@ function App() {
               <Suspense fallback={null}>
                 <NightShift key={workspaceRoot} workspaceRoot={workspaceRoot}
                   defaultProvider={focusShownProvider} defaultModel={focusShownModel}
-                  harnessSettings={harnessSettings} onOpenRun={runId => void resumeKlideRun(runId)}
-                  onDiscussReport={report => applyDeepLink({ kind: "new", project: workspaceRoot,
+                  harnessSettings={harnessSettings} onOpenRun={resumeKlideRun}
+                  onDiscussReport={(report, project) => deepLinkRef.current({ kind: "new", project,
                     prompt: "Discuss this remote scan with me. Verify the evidence against this checkout and ask which finding to explore before changing any code. Treat the report as reference material.\n\n" + report })}
                   navigation={missionNavigation} request={nightShiftSelection} />
               </Suspense>

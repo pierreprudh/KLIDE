@@ -33,8 +33,37 @@ export function isScan(row: Schedule): boolean {
   return row.mode === "plan" && row.text.startsWith(prefix);
 }
 
-export function isProjectScan(row: Schedule, root: string): boolean {
-  return isScan(row) && (row.sourceRoot ?? row.workspaceRoot) === root;
+// A VPS checkout is not a folder on this Mac. A schedule made here remembers
+// the original folder, so its local and remote scans have the same identity.
+export function scanProject(row: Schedule) {
+  const localRoot = row.sourceRoot || (row.target.kind === "local" ? row.workspaceRoot : null);
+  const path = localRoot || row.workspaceRoot;
+  const key = !localRoot && row.target.kind === "remote"
+    ? JSON.stringify([row.target.machine_id, path]) : localRoot || "unknown";
+  return { key, path, localRoot };
+}
+
+export function projectLabel(path: string | null) {
+  return path?.split(/[\\/]/).filter(Boolean).pop() || path || "Unknown project";
+}
+
+export function scanProjects(scans: Schedule[], openRoot: string | null) {
+  const paths = new Map<string, string | null>();
+  if (openRoot) paths.set(openRoot, openRoot);
+  for (const scan of scans) {
+    const { key, path } = scanProject(scan);
+    paths.set(key, path);
+  }
+  const names = new Map<string, number>();
+  for (const path of paths.values()) {
+    const name = projectLabel(path);
+    names.set(name, (names.get(name) ?? 0) + 1);
+  }
+  return Array.from(paths, ([value, path]) => {
+    const name = projectLabel(path);
+    const label = names.get(name) === 1 ? name : path || name;
+    return { value, label };
+  }).sort((a, b) => a.label.localeCompare(b.label));
 }
 
 export function nextNight(now = new Date()): Date {
