@@ -181,7 +181,7 @@ export function GlassOrb({
           <stop offset="1" stopColor="oklch(0.82 0.13 340)" stopOpacity="0.7" />
         </linearGradient>
         <radialGradient id={`${id}-shadow`} cx="0.5" cy="0.5" r="0.5">
-          <stop offset="0" stopColor="#000" stopOpacity="0.22" />
+          <stop offset="0" stopColor="#000" stopOpacity="0.16" />
           <stop offset="1" stopColor="#000" stopOpacity="0" />
         </radialGradient>
         <clipPath id={`${id}-clip`}>
@@ -189,8 +189,11 @@ export function GlassOrb({
         </clipPath>
       </defs>
 
-      <ellipse cx="32" cy="59.5" rx="19" ry="3.2" fill={u("shadow")} />
+      {/* The orb floats a little above the ground: its shadow sits lower,
+          smaller and softer than a resting one, with air in between. */}
+      <ellipse cx="32" cy="60.5" rx="15" ry="2.4" fill={u("shadow")} />
 
+      <g transform="translate(32 28.5) scale(0.92) translate(-32 -31)">
       <g clipPath={u("clip")}>
         {/* The body: the pair as pixels, seen through the glass. */}
         <g shapeRendering="crispEdges">
@@ -216,6 +219,7 @@ export function GlassOrb({
       <circle cx="32" cy="31" r="27.6" fill="none" stroke={u("rim")} strokeWidth={hair} vectorEffect="non-scaling-stroke" />
       <circle cx="32" cy="31" r="27.1" fill="none" stroke={u("fringe")} strokeWidth={hair * 0.8} vectorEffect="non-scaling-stroke" />
       <circle className="klide-project-mark-edge" cx="32" cy="31" r="28" fill="none" strokeWidth={hair} vectorEffect="non-scaling-stroke" />
+      </g>
     </svg>
   );
 }
