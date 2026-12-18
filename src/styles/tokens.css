@@ -5024,13 +5024,19 @@ button:focus-visible .menu-leadout {
 
 /* More / Less under a folded list — one quiet word, centred under the
    list, so it reads as the list's own tail rather than another row. */
+/* More / Less sits under the list it unfolds, its word on the same line as
+   the conversation titles above it — the way Finder's "Show More" lines up
+   with its items — never floating centred under them. `--more-indent` is
+   where the list's rows start; each kind of list sets its own. */
 .klide-focus-more-conversations {
+  --more-pad: 8px;
   width: fit-content;
   height: calc(var(--rail-row-h) - 6px);
   display: flex;
   align-items: center;
-  margin: 2px auto 0;
-  padding: 0 12px;
+  margin: 2px 0 0
+    calc(var(--more-indent, 0px) + var(--rail-row-pad) + var(--rail-icon) + var(--rail-gap) - var(--more-pad));
+  padding: 0 var(--more-pad);
   border-radius: var(--radius-lg);
   color: var(--fg-dim);
   font-size: 11.5px;
@@ -5968,15 +5974,14 @@ input.klide-rail-search:focus-visible {
 
 /* Projects: a fine line runs down from the project's mark beside its rows,
    so they read as the folder's contents. Centred under the mark. */
-/* A project's name is the parent of the rows under it, so it reads one step
-   up from them — the macOS sidebar hierarchy: a parent item at body size and
-   semibold, its children at the row size, regular. (Section headings in the
+/* A project's name is the parent of the rows under it: the macOS sidebar
+   hierarchy says so with weight, not size — the same 12.5px as its
+   conversations, semibold where they are regular. (Section headings in the
    other views stay the small, dim captions they are.) */
 .klide-rail-section[data-tree] > .klide-rail-section-row > .klide-rail-section-head {
-  height: 28px;
-  font-size: var(--fs-base);
+  height: 26px;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: -0.003em;
 }
 
 .klide-rail-section[data-tree] > .klide-rail-list {
@@ -5985,8 +5990,12 @@ input.klide-rail-search:focus-visible {
   border-left: 1px solid var(--border);
 }
 
+.klide-rail-section > .klide-focus-more-conversations {
+  --more-indent: var(--rail-indent);
+}
+
 .klide-rail-section[data-tree] > .klide-focus-more-conversations {
-  margin-left: calc(var(--rail-row-pad) + var(--rail-icon) / 2 + var(--rail-indent));
+  --more-indent: calc(var(--rail-row-pad) + var(--rail-icon) / 2 + var(--rail-indent));
 }
 
 /* A row arriving — a list opening, a heading unfolding, More — fades and
