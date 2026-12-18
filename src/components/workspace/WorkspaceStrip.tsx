@@ -17,7 +17,8 @@ import {
 import { morph } from "../../morph";
 import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
 import { setConversationDrag } from "../../conversationDrag";
-import { CloseIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
+import { CloseIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
+import { ProjectMark } from "../ProjectMark";
 
 /**
  * The Workspace strip — Focus's Workspace style puts every open project
@@ -452,7 +453,7 @@ export function WorkspaceStrip({
                 setPinnedFold((p) => ({ ...p, [root]: !folded }));
               }}
             >
-              {folded ? <FolderIcon size={16} /> : <FolderOpenIcon size={16} />}
+              <ProjectMark name={name} root={root} size={16} />
               <span className="klide-ws-folder-name">{name}</span>
               {folded && waiting.length > 0 && (
                 <>
