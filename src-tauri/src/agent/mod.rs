@@ -386,6 +386,8 @@ pub(crate) trait RunSupervisor: Send + Sync {
     /// would ever answer. Default: it can (the headless test host).
     fn observer_support(&self) -> Result<(), String> { Ok(()) }
     fn watch_background(&self, _run_id: &str, _shell_id: &str, _request: &StartRunRequest) {}
+    /// Wake Kit only if this exact question later receives an answer.
+    fn watch_answer(&self, _run_id: &str, _question: String, _request: &StartRunRequest) {}
     /// Start a follow-up turn on `run_id` once the background worker
     /// `child_id` has a report waiting (see `workers.rs`). Same watcher as
     /// a shell observer, asking a different registry.
@@ -714,6 +716,11 @@ impl RunSupervisor for TauriSupervisor {
         observers::watch(self.app.clone(), run_id.into(), observers::Followup::Observer(shell_id.into()), request.clone());
     }
 
+    fn watch_answer(&self, run_id: &str, question: String, request: &StartRunRequest) {
+        let Some(root) = request.workspace_root.clone() else { return };
+        observers::watch(self.app.clone(), run_id.into(), observers::Followup::Peer { root, question }, request.clone());
+    }
+
     fn watch_worker(&self, run_id: &str, child_id: &str, request: &StartRunRequest) {
         let followup = observers::Followup::Worker(child_id.into());
         let mut request = request.clone();
@@ -854,6 +861,7 @@ async fn run_subagent_to_completion(
         finalization_reserve_secs: None,
         run_cost_cap_usd: None,
         execution_budget: None,
+        reply_policy: Default::default(),
         test_after_edit_command: None,
         goal: None,
         require_completion_verification: None,
@@ -2196,7 +2204,7 @@ async fn start_run(
     }
 
     let admitted = run_host::admit(&state.runs, &runs_dir, &id, &request, || {
-        if followup.is_some_and(|followup| !followup.pending(&id)) {
+        if followup.is_some_and(|followup| !followup.pending(&TauriSupervisor::new(app.clone()), &id)) {
             return Err("The completion was already delivered or cancelled.".into());
         }
         Ok(())
@@ -2794,6 +2802,7 @@ async fn loop_body(
 
     let finalizing = || request.execution_budget.is_some_and(|budget| budget.finalizing());
     let mut deadline_notified = false;
+    let mut late_questions = std::collections::BTreeSet::new();
     let mut summarized_at: Option<usize> = None;
     for turn in 0..max_turns {
         // Spend ceiling: checked before anything this turn could bill — the
@@ -2975,7 +2984,11 @@ async fn loop_body(
                 ts: now_ms(),
             })?;
         }
-        let turn_tools = if deadline_finalizing {
+        let report = match &request.reply_policy {
+            types::ReplyPolicy::Report(question) => Some(question.as_str()),
+            _ => None,
+        };
+        let turn_tools = if deadline_finalizing || report.is_some() {
             None
         } else if Some(turn) == forced_answer_turn {
             inject_context(&mut messages, &mut emit, &id, steering::steering_system_message(steering::LAST_TURN_NUDGE))?;
@@ -3179,7 +3192,18 @@ async fn loop_body(
         // Before anything is loaded, whatever other agents queued for this Run
         // goes past its user: the receiving side reviews, the sender never
         // does. A refusal here is a cancelled run, not a skipped review.
+        // The automatic report must never consume other inbox entries or
+        // ask for approval on an unrelated message.
         let mut coordination_inbox = match coordination_workspace_for(&request) {
+            Some(root) if report.is_some() => {
+                let actor = ops::Actor { run_id: &id, workspace_root: root };
+                let inbox = ops::take_matching_inbox(&SupervisorHost(sup), actor, report)?;
+                if inbox.is_empty() {
+                    finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
+                    return Ok(());
+                }
+                inbox
+            }
             Some(root) => {
                 let ctx = ToolCtx {
                     sup,
@@ -3214,7 +3238,7 @@ async fn loop_body(
         // What happened elsewhere in the Workspace since this Run's last
         // boundary: other conversations' edits, the operator's saves, Runs
         // that started or reported. Silent when nothing did.
-        let feed_digest = coordination_workspace_for(&request).and_then(|root| {
+        let feed_digest = coordination_workspace_for(&request).filter(|_| report.is_none()).and_then(|root| {
             let snapshot = ops::CoordinationHost::snapshot(&SupervisorHost(sup), root).ok()?;
             off_the_worker(|| crate::coordination::feed::for_turn(root, &id, &snapshot, now_ms()))
         });
@@ -3225,7 +3249,7 @@ async fn loop_body(
         // It stays pending for the observer's own Plan follow-up.
         // Worker reports resume delegated work under the conversation's
         // selected policy, including full auto. They remain fenced as data.
-        let (completions, worker_reports) = if turn == 0 {
+        let (completions, worker_reports) = if turn == 0 && report.is_none() {
             let full_auto = with_run_handle(sup, &id, |h| {
                 h.subject.full_auto(h.trust.commands_policy())
             })
@@ -3833,6 +3857,17 @@ async fn loop_body(
                     message_count,
                     AgentRunStatus::Done,
                 )?;
+                // Only a successfully finished interactive Kit conversation
+                // can request another turn. Never extend a capped job.
+                if request.parent_id.is_none() && request.mission_id.is_none()
+                    && request.side_question_of.is_none() && request.run_timeout_secs.is_none()
+                    && request.run_cost_cap_usd.is_none() && !wake
+                    && crate::delegate::lookup(&request.provider).is_none()
+                {
+                    for question in late_questions {
+                        sup.watch_answer(&id, question, &request);
+                    }
+                }
                 completed = true;
                 break;
             }
@@ -3855,6 +3890,10 @@ async fn loop_body(
                 tool_calls
             }
         };
+
+        if report.is_some() {
+            return Err("A late answer follow-up cannot execute tools.".into());
+        }
 
         // Collect each call's signature + whether it failed as it executes, so
         // the loop monitor (below, once the turn settles) can see both plain
@@ -4107,6 +4146,9 @@ async fn loop_body(
                         return Ok(());
                     }
                 };
+            }
+            if let Some(question) = observers::timed_out_question(&call, &tool_result) {
+                late_questions.insert(question);
             }
             turn_observations.push(steering::CallObservation {
                 signature: steering::call_signature(&call),
@@ -6206,6 +6248,7 @@ pub(crate) mod test_support {
         /// Every `(run_id, provider)` whose headless session was released.
         pub(super) released_delegates: Mutex<Vec<(String, String)>>,
         /// Every `(parent, child)` a background dispatch asked to be woken for.
+        pub(super) watched_answers: Mutex<Vec<String>>,
         pub(super) watched_workers: Mutex<Vec<(String, String)>>,
         pub(super) readiness: Mutex<HashMap<String, crate::launch_readiness::State>>,
         pub(super) readiness_checks: Mutex<Vec<(String, Option<String>)>>,
@@ -6231,6 +6274,7 @@ pub(crate) mod test_support {
                 child_result: Mutex::new(None),
                 wire_delegate: std::sync::atomic::AtomicBool::new(false),
                 released_delegates: Mutex::new(Vec::new()),
+                watched_answers: Mutex::new(Vec::new()),
                 watched_workers: Mutex::new(Vec::new()),
                 readiness: Mutex::new(HashMap::new()),
                 readiness_checks: Mutex::new(Vec::new()),
@@ -6302,6 +6346,10 @@ pub(crate) mod test_support {
                 runs.remove(run_id);
             }
         }
+        fn watch_answer(&self, _: &str, question: String, _: &StartRunRequest) {
+            self.watched_answers.lock().unwrap().push(question);
+        }
+
         fn watch_worker(&self, run_id: &str, child_id: &str, _request: &StartRunRequest) {
             self.watched_workers.lock().unwrap().push((run_id.to_string(), child_id.to_string()));
         }
@@ -6674,8 +6722,17 @@ mod run_supervisor_tests {
 
     #[tokio::test]
     async fn native_agent_send_waits_for_and_acknowledges_the_exact_reply() {
+        check_native_reply(false).await;
+    }
+
+    #[tokio::test]
+    async fn cli_follows_the_original_question_past_its_tool_timeout() {
+        check_native_reply(true).await;
+    }
+
+    async fn check_native_reply(follow: bool) {
         let root = std::env::temp_dir().join(format!(
-            "klide-native-coordination-{}-{}",
+            "klide-native-coordination-{follow}-{}-{}",
             std::process::id(),
             now_ms()
         ));
@@ -6699,7 +6756,11 @@ mod run_supervisor_tests {
             )
             .unwrap();
         }
-        let request = test_request(&root_text, &[]);
+        let mut request = test_request(&root_text, &[]);
+        if follow {
+            request.reply_policy = types::ReplyPolicy::FollowUntilReserve;
+            request.execution_budget = Some(budget::ExecutionBudget::new(15, 3));
+        }
         let cancel = CancellationToken::new();
         let ctx = ToolCtx {
             sup: &sup,
@@ -6716,7 +6777,7 @@ mod run_supervisor_tests {
                 "kind": "question",
                 "body": "Did replay remain contiguous?",
                 "waitForReply": true,
-                "timeoutSeconds": 2,
+                "timeoutSeconds": if follow { 1 } else { 2 },
             }),
         };
         let mut emit = |_: AgentEvent| Ok(());
@@ -6729,6 +6790,9 @@ mod run_supervisor_tests {
                     .iter()
                     .find(|entry| entry.envelope.to_run_id == "run_child")
                 {
+                    if follow {
+                        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                    }
                     sup.coordination_apply(
                         &root_text,
                         CoordinationCommand::SendEnvelope {
@@ -8605,6 +8669,57 @@ mod run_loop_tests {
         let events = read_events(&runs_dir, id).unwrap();
         assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::UserMessage { .. })).count(), 1);
         assert!(events.iter().any(|e| matches!(e, AgentEvent::ContextInjected { content, .. } if content.contains("Continue the user's latest request"))));
+    }
+
+    #[tokio::test]
+    async fn late_answer_resumes_once_without_consuming_other_mail_or_sending_again() {
+        use super::run_supervisor_tests::{coordination_sandbox, unsolicited};
+        let id = "run_parent";
+        let sup = Arc::new(FakeSupervisor::with_run(id));
+        let (dir, root) = coordination_sandbox("late-answer", &sup);
+        let runs = dir.join("runs");
+        std::fs::create_dir_all(&runs).unwrap();
+        let mut request = test_request(&root, &[]);
+        request.initial_text = "run_parent thread".into();
+        let ask = scripted_tool_call("q", "agent_send", serde_json::json!({
+            "toRunId": "run_peer", "kind": "question", "body": "What is the sum?",
+            "waitForReply": true, "timeoutSeconds": 1,
+        }));
+        let caller = ScriptedProviderCaller::new(vec![
+            scripted_turn("", vec![ask]), scripted_turn("Still waiting.", vec![]),
+        ]);
+        drive_loop(sup.clone(), &runs, id, request.clone(), caller).await;
+        let watched = sup.watched_answers.lock().unwrap().clone();
+        assert_eq!(watched.len(), 1);
+        let question = watched[0].clone();
+        let follow = observers::Followup::Peer { root: root.clone(), question: question.clone() };
+        assert_eq!(follow.state(sup.as_ref(), id), Some(false));
+
+        let other = unsolicited(&sup, &root, "unrelated", "Do not consume me.");
+        sup.coordination_apply(&root, CoordinationCommand::ReviewEnvelope {
+            actor: CoordinationActor::Operator, run_id: id.into(), envelope_id: other.clone(), accept: true,
+        }).unwrap();
+        assert!(!follow.pending(sup.as_ref(), id));
+        sup.coordination_apply(&root, CoordinationCommand::SendEnvelope {
+            from: CoordinationActor::Run { run_id: "run_peer".into() },
+            to_run_id: id.into(), kind: CoordinationEnvelopeKind::Answer,
+            body: "K19 825".into(), reply_to: Some(question), correlation_id: None,
+            idempotency_key: None, source_refs: vec![],
+        }).unwrap();
+        assert!(follow.pending(sup.as_ref(), id));
+        let report = follow.prepare_request(id, request);
+        assert!(matches!(report.mode, AgentMode::Chat));
+        let reader = ScriptedProviderCaller::new(vec![scripted_turn("The answer is 825.", vec![])]);
+        drive_loop(sup.clone(), &runs, id, report, reader.clone()).await;
+        assert_eq!(*reader.seen_tools.lock().unwrap(), vec![false]);
+        let messages = serde_json::to_string(&*reader.seen_messages.lock().unwrap()).unwrap();
+        assert!(messages.contains("K19 825") && !messages.contains("Do not consume me."));
+        assert_eq!(follow.state(sup.as_ref(), id), None);
+        let snapshot = sup.coordination_snapshot(&root).unwrap();
+        assert_eq!(snapshot.envelopes.len(), 3);
+        assert_eq!(snapshot.envelopes.iter().find(|r| r.envelope.id == other).unwrap().delivery_state,
+            CoordinationDeliveryState::Accepted);
+        assert_eq!(sup.watched_answers.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]
