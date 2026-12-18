@@ -19,7 +19,7 @@ import {
   retrievableConversation,
   visibleProviderConversations,
 } from "./WorkspaceRail";
-import { projectMarkShape } from "./ProjectMark";
+import { PROJECT_MARK_TINTS, projectMarkTint } from "./ProjectMark";
 import type { Conversation } from "./ai/types";
 
 const KIDE = "/Users/pierre/Documents/Private/KIDE";
@@ -316,13 +316,11 @@ describe("railProjectGroups", () => {
   });
 });
 
-describe("projectMarkShape", () => {
-  it("draws a stable ring of 3–5 pebbles that differs by name", () => {
-    const one = projectMarkShape("KIDE");
-    expect(projectMarkShape("KIDE")).toEqual(one);
-    expect(one.pebbles.length).toBeGreaterThanOrEqual(3);
-    expect(one.pebbles.length).toBeLessThanOrEqual(5);
-    expect(one.accent).toBeLessThan(one.pebbles.length);
-    expect(projectMarkShape("Onetraak")).not.toEqual(one);
+describe("projectMarkTint", () => {
+  it("gives a project the same tint every time, from the palette", () => {
+    expect(projectMarkTint("KIDE")).toBe(projectMarkTint("kide "));
+    expect(PROJECT_MARK_TINTS).toContain(projectMarkTint("Onetraak"));
+    const spread = new Set(["KIDE", "Onetraak", "models", "website", "deck", "api"].map((n) => projectMarkTint(n).name));
+    expect(spread.size).toBeGreaterThan(2);
   });
 });

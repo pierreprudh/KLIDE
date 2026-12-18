@@ -1,4 +1,4 @@
-// Project marks — the generated pebble rings for a spread of names, at rail size
+// Project marks — the logo ring tinted per project, for a spread of names, at rail size
 // and large. npx vite --port 1437 → /preview/project-marks.html?theme=dark
 import ReactDOM from "react-dom/client";
 import "../src/styles/tokens.css";
