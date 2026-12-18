@@ -423,11 +423,11 @@ export function MemoryPanel({
             if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
             else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
           }}
-          placeholder={view === "saved" ? "Search memories…" : "Search proposals…"}
+          placeholder={view === "saved" ? "Search Foundations…" : "Search proposals…"}
           title={view === "saved" ? "Narrow with file:, run: or decision:" : undefined}
           spellCheck={false}
           autoComplete="off"
-          aria-label={view === "saved" ? "Search memories" : "Search proposals"}
+          aria-label={view === "saved" ? "Search Foundations" : "Search proposals"}
         />
         {query.trim() && view === "saved" && <span className="klide-cmd-hint">file: · run: · decision:</span>}
       </div>
