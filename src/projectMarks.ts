@@ -1,5 +1,5 @@
-// Project marks the person chose — the colour and the tinted pebble of a
-// project's mark, set from the mark picker in the rail.
+// Project marks the person chose — the colour of a project's glass orb, set
+// from the mark picker in the rail.
 //
 // A project with no choice wears the mark its name hashes to
 // (`projectMarkTint`); a choice overrides it. Keyed by the project's root
@@ -9,7 +9,7 @@
 
 import { useSyncExternalStore } from "react";
 
-export type ProjectMarkChoice = { tint: string; pebble: number };
+export type ProjectMarkChoice = { tint: string };
 
 const KEY = "klide.projectMarks";
 
@@ -20,9 +20,7 @@ function read(): Record<string, ProjectMarkChoice> {
     const out: Record<string, ProjectMarkChoice> = {};
     for (const [root, value] of Object.entries(raw)) {
       const v = value as Partial<ProjectMarkChoice> | null;
-      if (v && typeof v.tint === "string" && Number.isInteger(v.pebble)) {
-        out[root] = { tint: v.tint, pebble: v.pebble as number };
-      }
+      if (v && typeof v.tint === "string") out[root] = { tint: v.tint };
     }
     return out;
   } catch {

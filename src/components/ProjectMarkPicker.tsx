@@ -1,10 +1,9 @@
-// ProjectMarkPicker — choose a project's mark: which pebble, which colour.
+// ProjectMarkPicker — choose the colour of a project's glass orb.
 //
-// Opened by right-clicking a project in the rail's Project view. The mark is
-// shown large, and its pebbles are the control: click one to move the colour
-// there. Under it, the palette — the same eight tints every mark is drawn
-// from, so a chosen mark can never leave the logo's register. "Automatic"
-// gives the project back the mark its name hashes to.
+// Opened by right-clicking a project in the rail's Project view. The orb is
+// shown large, the palette under it as small orbs — the same eight every mark
+// is drawn from. "Automatic" gives the project back the colours its name
+// hashes to.
 //
 // Every choice applies at once (the rail's own mark changes behind the
 // sheet), so there is no Save; Escape or a click outside closes it.
@@ -13,7 +12,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Z } from "../zLayers";
 import { clearProjectMarkChoice, setProjectMarkChoice, useProjectMarkChoice } from "../projectMarks";
-import { PEBBLES, PROJECT_MARK_TINTS, tintStyle, useProjectMarkLook } from "./ProjectMark";
+import { GlassOrb, PROJECT_MARK_TINTS, useProjectMarkLook } from "./ProjectMark";
 
 const MARGIN = 8;
 
@@ -33,7 +32,7 @@ export function ProjectMarkPicker({
 }) {
   const sheetRef = useRef<HTMLDivElement>(null);
   const [placed, setPlaced] = useState<{ left: number; top: number } | null>(null);
-  const { tint, pebble } = useProjectMarkLook(name, root);
+  const tint = useProjectMarkLook(name, root);
   const chosen = useProjectMarkChoice(root) !== undefined;
 
   useLayoutEffect(() => {
@@ -61,8 +60,6 @@ export function ProjectMarkPicker({
     };
   }, [onClose]);
 
-  const choose = (next: { tint?: string; pebble?: number }) =>
-    setProjectMarkChoice(root, { tint: next.tint ?? tint.name, pebble: next.pebble ?? pebble });
 
   // Portaled to <body>, like every menu: the rail's transforms would trap a
   // fixed sheet inside it.
@@ -101,33 +98,9 @@ export function ProjectMarkPicker({
           </button>
         </div>
 
-        {/* The pebbles are the control: click one to move the colour there. */}
-        <svg
-          className="klide-project-mark klide-mark-picker-preview"
-          viewBox="-17 0 773 773"
-          role="radiogroup"
-          aria-label="Tinted pebble"
-          style={tintStyle(tint)}
-        >
-          {PEBBLES.map((d, i) => (
-            <path
-              key={i}
-              d={d}
-              role="radio"
-              aria-checked={i === pebble}
-              aria-label={`Pebble ${i + 1}`}
-              tabIndex={0}
-              className={i === pebble ? "klide-project-mark-accent" : "klide-mark-picker-pebble"}
-              onClick={() => choose({ pebble: i })}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  choose({ pebble: i });
-                }
-              }}
-            />
-          ))}
-        </svg>
+        <div className="klide-mark-picker-preview">
+          <GlassOrb tint={tint} size={72} />
+        </div>
 
         <div className="klide-mark-picker-swatches" role="radiogroup" aria-label="Colour">
           {PROJECT_MARK_TINTS.map((t) => (
@@ -140,9 +113,10 @@ export function ProjectMarkPicker({
               title={t.name[0].toUpperCase() + t.name.slice(1)}
               className="klide-mark-picker-swatch"
               data-on={t.name === tint.name || undefined}
-              style={tintStyle(t)}
-              onClick={() => choose({ tint: t.name })}
-            />
+              onClick={() => setProjectMarkChoice(root, { tint: t.name })}
+            >
+              <GlassOrb tint={t} size={22} />
+            </button>
           ))}
         </div>
       </div>

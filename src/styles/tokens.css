@@ -5863,30 +5863,20 @@ input.klide-rail-search:focus-visible {
   margin-left: var(--rail-indent);
 }
 
-/* A project's mark: the logo's ring in ink, its one tinted pebble in the
-   project's colour. Dark themes switch to paper ink and the lifted tint —
-   the same themes the logo's own light/dark switch lists. */
+/* A project's mark is a glass orb that carries its own light; only the
+   outer hairline follows the theme, so the orb sits on either ground. */
 .klide-project-mark {
   display: block;
   flex-shrink: 0;
-  fill: #0E0F12;
+  overflow: visible;
 }
 
-.klide-project-mark,
-.klide-mark-picker-swatch {
-  --project-mark-accent: var(--project-mark-light);
+.klide-project-mark-edge {
+  stroke: rgba(0, 0, 0, 0.12);
 }
 
-.klide-project-mark-accent {
-  fill: var(--project-mark-accent);
-}
-
-:root:is([data-theme="sage-garden-dark"], [data-theme="cursor-dark"], [data-theme="dark"], [data-theme="vscode-dark"], [data-theme="solarized-dark"]) .klide-project-mark {
-  fill: #F5F5F2;
-}
-
-:root:is([data-theme="sage-garden-dark"], [data-theme="cursor-dark"], [data-theme="dark"], [data-theme="vscode-dark"], [data-theme="solarized-dark"]) :is(.klide-project-mark, .klide-mark-picker-swatch) {
-  --project-mark-accent: var(--project-mark-dark);
+:root:is([data-theme="sage-garden-dark"], [data-theme="cursor-dark"], [data-theme="dark"], [data-theme="vscode-dark"], [data-theme="solarized-dark"]) .klide-project-mark-edge {
+  stroke: rgba(255, 255, 255, 0.14);
 }
 
 /* The mark picker: a small sheet docked beside the rail — the project's
@@ -5943,38 +5933,26 @@ input.klide-rail-search:focus-visible {
 }
 
 .klide-mark-picker-preview {
-  width: 88px;
-  height: 88px;
-  margin: 16px auto 20px;
-}
-
-.klide-mark-picker-preview path {
-  outline: none;
-  transition: fill var(--motion-slow) var(--ease-soft), opacity var(--motion-fast) var(--ease-out);
-}
-
-/* An ink pebble answers the pointer by lifting a little out of the ink —
-   "the colour can go here". */
-.klide-mark-picker-pebble:hover,
-.klide-mark-picker-pebble:focus-visible {
-  opacity: 0.5;
+  display: grid;
+  place-items: center;
+  margin: 18px 0 22px;
 }
 
 .klide-mark-picker-swatches {
   display: grid;
-  grid-template-columns: repeat(4, 20px);
+  grid-template-columns: repeat(4, 22px);
   justify-content: space-between;
   row-gap: 12px;
   padding: 0 12px;
 }
 
 .klide-mark-picker-swatch {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: var(--project-mark-accent);
+  background: none;
   transition: box-shadow var(--motion-fast) var(--ease-out), opacity var(--motion-fast) var(--ease-out);
 }
 
