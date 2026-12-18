@@ -1340,6 +1340,10 @@ pub fn run() {
             #[cfg(unix)]
             companion::companion_revoke,
             #[cfg(unix)]
+            companion::companion_started,
+            #[cfg(unix)]
+            companion::companion_started_listed,
+            #[cfg(unix)]
             companion::companion_readiness,
             pty_spawn,
             pty::pty_restore,

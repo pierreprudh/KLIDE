@@ -21,11 +21,21 @@ const chatsEmpty = $("#chats-empty");
 const running = $("#running");
 const back = $("#back");
 const tabs = [...document.querySelectorAll(".tab")];
+const newButton = $("#new");
+const changesScreen = $("#changes");
+const changesRow = $("#changes-row");
+const files = $("#files");
+const projectPicker = $("#project");
 
 const STORE = "klide-device";
 const OPEN = "klide-conversation";
 let current = localStorage.getItem(OPEN); // the conversation on screen
-let list = [];                            // [{ id, title, updated, working, waiting }]
+let list = [];                            // [{ id, title, updated, working, waiting, project }]
+let draft = null;                         // a new conversation: { from, project }
+let draftFrom = null;                     // its last picked project, kept across back/forward
+let fresh = 0;                            // until when a just-started conversation may 404
+let changes = null;                       // the open conversation's project: /api/changes
+let changesAt = -1;                       // the transcript position they were read at
 let tab = "all";                          // the Chats tab: "all" or "waiting"
 const messages = new Map(); // message id → { element, text }
 const cards = new Map();    // card id → card controller
@@ -449,7 +459,7 @@ function noteComposer(text, tone) {
 }
 
 function updateComposer() {
-  message.placeholder = working() ? "Claude Code is working…" : "Reply to Claude Code";
+  message.placeholder = draft ? "Ask Claude Code" : working() ? "Claude Code is working…" : "Reply to Claude Code";
   sendButton.disabled = sending || working() || !message.value.trim();
 }
 
@@ -469,7 +479,8 @@ message.addEventListener("keydown", event => {
 composer.addEventListener("submit", async event => {
   event.preventDefault();
   const text = message.value.trim();
-  if (!text || sending || working() || !current) return;
+  if (!text || sending || working() || !(current || draft)) return;
+  if (draft) return startConversation(text);
   sending = true;
   updateComposer();
   noteComposer(`Sending to ${place()}…`);
@@ -504,7 +515,200 @@ composer.addEventListener("submit", async event => {
   }
 });
 
+/* A new conversation takes the project, model and mode of the newest one in
+   that project: the Mac's own settings, nothing chosen on the phone. */
+async function startConversation(text) {
+  sending = true;
+  updateComposer();
+  noteComposer(`Starting on ${place()}…`);
+  try {
+    const response = await fetch("/api/new", {
+      method: "POST",
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: draft.from, text }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (response.status === 401 || response.status === 403) {
+      forget(result.error);
+      return;
+    }
+    if (!response.ok || !result.id) {
+      noteComposer(result.error || `${cap(place())} could not start that conversation.`, "error");
+      return;
+    }
+    context = draft.project || "";
+    draft = null;
+    projectPicker.hidden = true;
+    current = result.id;
+    fresh = Date.now() + 10000;
+    localStorage.setItem(OPEN, current);
+    history.replaceState({ id: current }, "");
+    message.value = "";
+    noteComposer("");
+    message.blur();
+  } catch {
+    noteComposer(`Couldn't reach ${place()}. Try again.`, "error");
+  } finally {
+    sending = false;
+    fitComposer();
+    updateComposer();
+    void read();
+  }
+}
+
+/* ── changes ─────────────────────────────────────────────────────────── */
+
+function stat(add, remove) {
+  const element = make("span", "stat");
+  if (add != null) element.append(make("span", "add", `+${add}`));
+  if (add != null && remove != null) element.append(" ");
+  if (remove != null) element.append(make("span", "remove", `−${remove}`));
+  return element;
+}
+
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+async function loadChanges() {
+  const id = current;
+  const at = cursor;
+  if (!id) return;
+  try {
+    const response = await fetch(`/api/changes?id=${encodeURIComponent(id)}`, {
+      cache: "no-store",
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (id !== current) return;
+    changesAt = at;
+    changes = response.ok ? await response.json() : null;
+  } catch {
+    return;
+  }
+  const total = changes?.total ?? 0;
+  changesRow.hidden = !total;
+  if (!total) return;
+  $("#changes-row-text").textContent = `${plural(total, "file")} changed`;
+  $("#changes-row-stat").replaceChildren(...stat(changes.add, changes.remove).childNodes);
+  if (!changesScreen.hidden) drawChanges();
+}
+
+function fileView(file) {
+  const view = make("div", "file");
+  const row = make("button", "file-row");
+  row.type = "button";
+  const path = make("span", "file-path");
+  // bdi keeps "src/" reading left to right inside the right-to-left ellipsis.
+  path.append(make("bdi", "", file.path));
+  row.append(chevron(), path, file.large ? make("span", "stat binary", "Large") : file.add == null ? make("span", "stat binary", "Binary") : stat(file.add, file.remove));
+  view.append(row);
+  row.addEventListener("click", () => {
+    const open = view.toggleAttribute("data-open");
+    view.querySelector(".code")?.remove();
+    if (!open) return;
+    const paper = make("div", "code");
+    const lines = (file.patch ?? "").split("\n");
+    for (const line of file.patch ? lines : []) {
+      const kind = line.startsWith("@@") ? "hunk" : line.startsWith("+") ? "add" : line.startsWith("-") ? "remove" : line.startsWith("\\") ? "more" : "same";
+      const text = kind === "add" || kind === "remove" ? `${kind === "add" ? "+" : "−"} ${line.slice(1)}` : kind === "same" ? `  ${line.slice(1)}` : line;
+      paper.append(make("div", kind, text));
+    }
+    if (!file.patch) paper.append(make("div", "more", file.large || file.add != null ? "Too large to show here." : "Not shown: a binary file."));
+    else if (file.truncated) paper.append(make("div", "more", "Only the first 400 lines are shown."));
+    paper.classList.add("diff");
+    view.append(paper);
+  });
+  return view;
+}
+
+function drawChanges() {
+  if (!changes) return;
+  $("#changes-title").textContent = changes.project ? `Changes in ${changes.project}` : "Changes";
+  $("#changes-sub").textContent = [changes.branch, where.name].filter(Boolean).join(" · ");
+  $("#changes-count").textContent = plural(changes.total, "file");
+  $("#changes-stat").replaceChildren(...stat(changes.add, changes.remove).childNodes);
+  files.replaceChildren(...stagger(changes.files.map(fileView)));
+  const note = $("#changes-note");
+  const hidden = changes.total - changes.files.length;
+  note.hidden = !hidden;
+  note.textContent = hidden ? `${plural(hidden, "more file")} on ${where.name}.` : "";
+}
+
+function openChanges(push = true) {
+  if (!changes?.total) return;
+  if (push) history.pushState({ id: current, changes: true }, "");
+  drawChanges();
+  document.title = $("#changes-title").textContent;
+  showScreen("changes", "push");
+  scrollTo({ top: 0 });
+  $("#changes-title").focus({ preventScroll: true });
+}
+
+changesRow.addEventListener("click", () => openChanges());
+$("#changes-back").addEventListener("click", () => {
+  if (history.state?.changes) history.back();
+  else openConversation(current, false);
+});
+
+/* One entry per project, from its newest conversation (the list is newest first). */
+function projects() {
+  const seen = new Map();
+  for (const item of list) {
+    if (item.project && !seen.has(item.project)) seen.set(item.project, { from: item.id, project: item.project });
+  }
+  return [...seen.values()];
+}
+
+function openDraft(push = true) {
+  const choices = projects();
+  if (!choices.length) return showChats();
+  if (push) history.pushState({ draft: true }, "");
+  const update = fallback => {
+    current = null;
+    localStorage.removeItem(OPEN);
+    reset();
+    // Back to a draft keeps the project picked before.
+    draft = choices.find(choice => choice.from === draftFrom) ?? choices[0];
+    draftFrom = draft.from;
+    projectPicker.replaceChildren(...choices.map(choice => {
+      const option = make("option", "", choice.project);
+      option.value = choice.from;
+      return option;
+    }));
+    projectPicker.value = draft.from;
+    projectPicker.hidden = choices.length < 2;
+    title.textContent = "New conversation";
+    document.title = title.textContent;
+    showScreen("conversation", fallback ? "push" : null);
+    showStatus();
+    fitComposer();
+    updateComposer();
+    scrollTo({ top: 0 });
+  };
+  if (!chats.hidden) morph(update);
+  else update(true);
+  message.focus();
+}
+
+projectPicker.addEventListener("change", () => {
+  draft = projects().find(choice => choice.from === projectPicker.value) ?? draft;
+  draftFrom = draft?.from ?? draftFrom;
+  showStatus();
+});
+newButton.addEventListener("click", () => openDraft());
+
 function showStatus() {
+  if (draft) {
+    status.textContent = [`On ${where.name}`, draft.project].join(" · ");
+    if (projects().length > 1) {
+      const more = glyph("M4 6l4 4 4-4", 10);
+      more.classList.add("pick");
+      status.append(more);
+    }
+    return;
+  }
   if (!connected) status.textContent = `Reconnecting to ${place()}…`;
   // "On klide-personal-vps · KIDE": where it runs, then its project.
   else status.textContent = [`On ${where.name}`, context.split(" · ")[0]].filter(Boolean).join(" · ");
@@ -533,11 +737,12 @@ addEventListener("scroll", () => { if (nearEnd()) latest.hidden = true; }, { pas
 /* A screen arrives with its direction: a conversation pushes in from the
    right, Chats returns from the left. Fades and eases, never a bounce. */
 function showScreen(name, motion) {
-  const next = { pairing, chats, conversation }[name];
+  const next = { pairing, chats, conversation, changes: changesScreen }[name];
   const was = next.hidden;
   pairing.hidden = name !== "pairing";
   chats.hidden = name !== "chats";
   conversation.hidden = name !== "conversation";
+  changesScreen.hidden = name !== "changes";
   if (was && motion) {
     next.dataset.enter = motion;
     next.addEventListener("animationend", () => delete next.dataset.enter, { once: true });
@@ -588,7 +793,10 @@ function showPairing(message, canPair) {
 }
 
 function reset() {
-  transcript.replaceChildren();
+  transcript.replaceChildren(changesRow);
+  changesRow.hidden = true;
+  changes = null;
+  changesAt = -1;
   messages.clear();
   cards.clear();
   turn = null;
@@ -656,6 +864,7 @@ function drawChats() {
     ]));
   }
   $(".tabs").dataset.active = tab;
+  newButton.hidden = !projects().length;
   chatsEmpty.hidden = shown.length > 0;
   $("#chats-empty-title").textContent = tab === "waiting" ? "Nothing needs you" : "Nothing to open yet";
   $("#empty-hint").hidden = tab === "waiting";
@@ -711,6 +920,8 @@ async function loadList() {
 
 function showChats(motion = "back", animate = true) {
   clearTimeout(retry);
+  draft = null;
+  projectPicker.hidden = true;
   const arriving = chats.hidden;
   const update = fallback => {
     showScreen("chats", fallback && animate ? motion : null);
@@ -728,6 +939,8 @@ function showChats(motion = "back", animate = true) {
 function openConversation(id, push = true, animate = true) {
   if (!id) return showChats();
   if (push) history.pushState({ id }, "");
+  draft = null;
+  projectPicker.hidden = true;
   const update = fallback => {
     if (id !== current || !cursor) {
       current = id;
@@ -740,13 +953,15 @@ function openConversation(id, push = true, animate = true) {
     showScreen("conversation", fallback && animate ? "push" : null);
     fitComposer();
     scrollTo({ top: 0 });
+    // Here, not after morph(): a view transition runs this a frame later, and
+    // read() skips a hidden conversation, so its poll never started.
+    void read();
   };
   if (!chats.hidden && animate) {
     nameRow(id);
     morph(update);
   } else update(true);
   title.focus({ preventScroll: true });
-  void read();
 }
 
 async function start() {
@@ -758,14 +973,16 @@ async function start() {
 }
 
 back.addEventListener("click", () => {
-  if (history.state?.id) history.back();
+  if (history.state?.id || history.state?.draft) history.back();
   else showChats();
 });
 addEventListener("popstate", event => {
   if (!token || code) return;
   // An edge swipe already animated the page: don't play a second motion.
   const animate = !event.hasUAVisualTransition;
-  if (history.state?.id) openConversation(history.state.id, false, animate);
+  if (history.state?.changes && history.state.id === current && changes?.total) openChanges(false);
+  else if (history.state?.draft) openDraft(false);
+  else if (history.state?.id) openConversation(history.state.id, false, animate);
   else showChats("back", animate);
 });
 
@@ -842,6 +1059,10 @@ async function read() {
         return;
       }
       if (reading_id !== current) return; // switched while this page was in flight
+      if (response.status === 404 && Date.now() < fresh) {
+        status.textContent = `Starting on ${where.name}…`;
+        return; // a new conversation shows up once its first turn is written
+      }
       if (response.status === 404) {
         // The Mac no longer holds it: fall back to what it does hold.
         showChats();
@@ -861,6 +1082,7 @@ async function read() {
       }
       cursor = page.next;
       more = page.more;
+      transcript.append(changesRow);
       showStatus();
       updateComposer();
       if (page.events.length) {
@@ -868,13 +1090,15 @@ async function read() {
         else if (!nearEnd()) latest.hidden = false;
       }
     } while (more && !document.hidden);
+    // Between turns, and only when the transcript moved: what the project holds now.
+    if (!working() && changesAt !== cursor) void loadChanges();
   } catch {
     connected = false;
     showStatus();
   } finally {
     reading = false;
     // A finished turn is quiet until the next one starts: poll slower.
-    if (token && current && !conversation.hidden) retry = setTimeout(read, turn && !turn.ended ? 1500 : 4000);
+    if (token && current && !conversation.hidden) retry = setTimeout(read, (turn && !turn.ended) || Date.now() < fresh ? 1500 : 4000);
   }
 }
 

@@ -160,6 +160,14 @@ struct SendRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct NewRequest {
+    /// The conversation whose project, model and mode the new one takes.
+    from: String,
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AnswerRequest {
     id: String,
     card_id: String,
@@ -257,6 +265,22 @@ impl Session {
                     .unwrap_or_default();
                 match self.devices.authorize(token) {
                     Ok(true) => self.read_page(uri.query()),
+                    Ok(false) => error(
+                        StatusCode::UNAUTHORIZED,
+                        "Scan a new pairing code on the Mac.",
+                    ),
+                    Err(_) => error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Device storage is unavailable.",
+                    ),
+                }
+            }
+            (&Method::GET, "/api/changes") => {
+                let token = single_header(headers, "authorization")
+                    .and_then(|value| value.strip_prefix("Bearer "))
+                    .unwrap_or_default();
+                match self.devices.authorize(token) {
+                    Ok(true) => self.changes(uri.query()),
                     Ok(false) => error(
                         StatusCode::UNAUTHORIZED,
                         "Scan a new pairing code on the Mac.",
@@ -411,9 +435,66 @@ impl Session {
         }
     }
 
+    /// The phone's new conversation, on the settings of `from`'s last turn.
+    fn new_conversation(&self, headers: &HeaderMap, body: &[u8]) -> HttpResponse {
+        let _lease = match self.authorize_write(headers) {
+            Ok(lease) => lease,
+            Err(response) => return response,
+        };
+        let Ok(message) = serde_json::from_slice::<NewRequest>(body) else {
+            return error(StatusCode::BAD_REQUEST, "Invalid message.");
+        };
+        if message.text.trim().is_empty() {
+            return error(StatusCode::BAD_REQUEST, "Write a message first.");
+        }
+        let daemon_dir = match self.locate(&message.from) {
+            Ok(dir) => dir,
+            Err(response) => return response,
+        };
+        let Ok(id) = conversation_id() else {
+            return unavailable();
+        };
+        let request = DaemonRequest::CompanionNew { from_run_id: message.from, run_id: id.clone(), text: message.text };
+        match crate::pty_client::request(&daemon_dir, &request) {
+            Ok(DaemonResponse::ChatStarted { .. }) => json_response(StatusCode::OK, json!({"id": id})),
+            Ok(DaemonResponse::Err { message }) if !message.starts_with("bad request") => {
+                error(StatusCode::CONFLICT, &message)
+            }
+            Ok(DaemonResponse::Err { .. }) => error(
+                StatusCode::CONFLICT,
+                &format!("Restart Klide on {} so the phone can start conversations.", self.place()),
+            ),
+            _ => unavailable(),
+        }
+    }
+
     /// "the Mac", or the machine's label.
     fn place(&self) -> String {
         if self.machine { self.name.clone() } else { "the Mac".into() }
+    }
+
+    /// What the conversation's project holds uncommitted, read-only.
+    fn changes(&self, query: Option<&str>) -> HttpResponse {
+        let Some(id) = query.and_then(|query| query.split('&').find_map(|pair| pair.strip_prefix("id="))) else {
+            return error(StatusCode::BAD_REQUEST, "Choose a conversation.");
+        };
+        if let Err(response) = self.locate(id) {
+            return response;
+        }
+        let Some(root) = desktop_hosts(&self.data)
+            .iter()
+            .find_map(|dir| kept_request(dir, id))
+            .and_then(|request| request.workspace_root)
+        else {
+            return error(StatusCode::NOT_FOUND, "This conversation has no project.");
+        };
+        match workspace_changes(&root) {
+            Ok(changes) => json_response(StatusCode::OK, changes),
+            Err(_) => error(
+                StatusCode::CONFLICT,
+                &format!("{} could not read this project's changes.", capitalized(&self.place())),
+            ),
+        }
     }
 
     fn read_page(&self, query: Option<&str>) -> HttpResponse {
@@ -647,6 +728,94 @@ fn random<const N: usize>() -> Result<String, String> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+/// At most this many files, and this many diff lines per file, reach the phone.
+const MAX_CHANGED_FILES: usize = 60;
+const MAX_PATCH_LINES: usize = 400;
+/// An untracked file larger than this is listed, not shown.
+const MAX_NEW_FILE_BYTES: u64 = 256 * 1024;
+
+/// A project's uncommitted work against HEAD: tracked edits and new files,
+/// each with its counts and a capped patch. Symlinks are never followed, so
+/// a link out of the project can't carry another file's contents to the phone.
+fn workspace_changes(root: &str) -> Result<Value, String> {
+    use crate::git::git_output;
+    let branch = git_output(root, &["branch", "--show-current"]).unwrap_or_default().trim().to_owned();
+    let has_head = git_output(root, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok();
+    let mut files = Vec::new();
+    if has_head {
+        let numstat = git_output(root, &["diff", "HEAD", "--numstat", "-z", "--no-renames", "--no-ext-diff"])?;
+        for record in numstat.split('\0').filter(|record| !record.is_empty()) {
+            let mut fields = record.splitn(3, '\t');
+            let (Some(add), Some(remove), Some(path)) = (fields.next(), fields.next(), fields.next()) else { continue };
+            files.push((path.to_owned(), add.parse::<u64>().ok(), remove.parse::<u64>().ok(), None::<String>, false));
+        }
+    }
+    let untracked = git_output(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    for path in untracked.split('\0').filter(|path| !path.is_empty()) {
+        let full = Path::new(root).join(path);
+        let meta = std::fs::symlink_metadata(&full).ok();
+        let large = meta.as_ref().is_some_and(|meta| meta.is_file() && meta.len() > MAX_NEW_FILE_BYTES);
+        let text = meta
+            .filter(|meta| meta.is_file() && meta.len() <= MAX_NEW_FILE_BYTES)
+            .and_then(|_| std::fs::read(&full).ok())
+            .and_then(|bytes| String::from_utf8(bytes).ok());
+        let lines = text.as_ref().map(|text| text.lines().count() as u64);
+        let patch = text.map(|text| {
+            let body: Vec<String> = text.lines().take(MAX_PATCH_LINES + 1).map(|line| format!("+{line}")).collect();
+            format!("@@ new file @@\n{}", body.join("\n"))
+        });
+        files.push((path.to_owned(), lines, Some(0), patch, large));
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let total = files.len();
+    let (mut added, mut removed) = (0, 0);
+    let mut shown = Vec::new();
+    for (path, add, remove, patch, large) in files {
+        added += add.unwrap_or(0);
+        removed += remove.unwrap_or(0);
+        if shown.len() == MAX_CHANGED_FILES {
+            continue;
+        }
+        let patch = match patch {
+            Some(patch) => Some(patch),
+            None if add.is_some() => git_output(root, &["diff", "HEAD", "--no-ext-diff", "--no-color", "-U2", "--", &path])
+                .ok()
+                .map(|diff| {
+                    // Hunks only: the header repeats what the row says.
+                    diff.lines()
+                        .skip_while(|line| !line.starts_with("@@"))
+                        .take(MAX_PATCH_LINES + 1)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                }),
+            None => None, // binary, or a new file too large to read
+        };
+        // One line past the cap says the patch was cut, without counting it all.
+        let truncated = patch.as_ref().is_some_and(|patch| patch.lines().count() > MAX_PATCH_LINES);
+        let patch = patch.map(|patch| if truncated { patch.lines().take(MAX_PATCH_LINES).collect::<Vec<_>>().join("\n") } else { patch });
+        shown.push(json!({"path": path, "add": add, "remove": remove, "patch": patch, "truncated": truncated, "large": large}));
+    }
+    let project = Path::new(root).file_name().map(|name| name.to_string_lossy().into_owned());
+    Ok(json!({
+        "project": project,
+        "branch": branch,
+        "files": shown,
+        "total": total,
+        "add": added,
+        "remove": removed,
+    }))
+}
+
+/// A fresh conversation id, shaped like the app's (a v4 UUID).
+fn conversation_id() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]))
 }
 
 fn digest(secret: &str) -> [u8; 32] {
@@ -1026,8 +1195,13 @@ fn conversation_list(data: &Path, runs: &Path) -> Result<Vec<Value>, String> {
                 .map_or(0, |since| since.as_millis());
             let working = status != "idle";
             let (title, open) = conversation_summary(&runs, &id);
+            let project = desktop_hosts(data)
+                .iter()
+                .find_map(|dir| kept_request(dir, &id))
+                .and_then(|request| request.workspace_root)
+                .and_then(|root| Path::new(&root).file_name().map(|name| name.to_string_lossy().into_owned()));
             // A turn that ended closed its cards on the phone; only a live one waits.
-            (updated, json!({"id": id, "title": title, "updated": updated as u64, "working": working, "waiting": working && open}))
+            (updated, json!({"id": id, "title": title, "updated": updated as u64, "working": working, "waiting": working && open, "project": project}))
         })
         .collect();
     list.sort_by(|a, b| b.0.cmp(&a.0));
@@ -1536,6 +1710,70 @@ pub async fn companion_stop() -> Result<(), String> {
     crate::blocking::run(|| stop_everything(&data_dir()?)).await
 }
 
+/// A conversation a phone started, for the app's sidebar.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartedConversation {
+    id: String,
+    workspace_root: Option<String>,
+    provider: String,
+    model: String,
+}
+
+/// A note that can't be read as a phone conversation is removed with a
+/// logged reason, so it never hides the rest or comes back every pass.
+fn started_conversations(data: &Path) -> Result<Vec<StartedConversation>, String> {
+    let mut started = Vec::new();
+    for host in desktop_hosts(data) {
+        let dir = host.join(crate::agent::daemon::PHONE_STARTED_DIR);
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("Cannot read {}: {error}", dir.display())),
+        };
+        for entry in entries {
+            let path = entry.map_err(|error| error.to_string())?.path();
+            if crate::durable::is_tmp_path(&path) {
+                continue;
+            }
+            let bytes = std::fs::read(&path).map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+            match serde_json::from_slice::<StartedConversation>(&bytes) {
+                Ok(note) if validate_run_id(&note.id).is_ok() => started.push(note),
+                Ok(_) | Err(_) => {
+                    eprintln!("klide: removing an unreadable phone conversation note {}", path.display());
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
+    }
+    Ok(started)
+}
+
+fn forget_started(data: &Path, id: &str) -> Result<(), String> {
+    validate_run_id(id)?;
+    for host in desktop_hosts(data) {
+        let path = host.join(crate::agent::daemon::PHONE_STARTED_DIR).join(format!("{id}.json"));
+        match std::fs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Ok(())
+}
+
+/// Conversations a paired phone started that the sidebar has not listed yet.
+#[tauri::command]
+pub async fn companion_started() -> Result<Vec<StartedConversation>, String> {
+    crate::blocking::run(|| started_conversations(&data_dir()?)).await
+}
+
+/// The sidebar now lists `id`: stop offering it.
+#[tauri::command]
+pub async fn companion_started_listed(id: String) -> Result<(), String> {
+    crate::blocking::run(move || forget_started(&data_dir()?, &id)).await
+}
+
 #[tauri::command]
 pub async fn companion_revoke(id: String) -> Result<(), String> {
     crate::blocking::run(move || {
@@ -1565,7 +1803,7 @@ async fn http_server(
                 async move {
                     let (parts, body) = request.into_parts();
                     let answering = parts.method == Method::POST
-                        && matches!(parts.uri.path(), "/api/answer" | "/api/send");
+                        && matches!(parts.uri.path(), "/api/answer" | "/api/send" | "/api/new");
                     let body = if answering {
                         if let Some(response) = session.peer_error(&parts.headers) {
                             return Ok::<_, Infallible>(response);
@@ -1585,6 +1823,8 @@ async fn http_server(
                     let response = tokio::task::spawn_blocking(move || {
                         if answering && parts.uri.path() == "/api/send" {
                             session.send_message(&parts.headers, &body)
+                        } else if answering && parts.uri.path() == "/api/new" {
+                            session.new_conversation(&parts.headers, &body)
                         } else if answering {
                             session.answer_card(&parts.headers, &body)
                         } else {
@@ -1878,6 +2118,39 @@ pub fn cli_main(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn changes_list_edits_and_new_files_but_never_follow_a_link_out() {
+        let dir = std::env::temp_dir().join(format!("klide-companion-changes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").current_dir(&dir).args(args).output().unwrap().status.success());
+        git(&["init", "-q", "-b", "work"]);
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "user.name", "t"]);
+        std::fs::write(dir.join("kept.rs"), "one\ntwo\nthree\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "start"]);
+        std::fs::write(dir.join("kept.rs"), "one\n2\nthree\n").unwrap();
+        std::fs::write(dir.join("new.md"), "hello\nworld\n").unwrap();
+        let secret = std::env::temp_dir().join(format!("klide-companion-secret-{}", std::process::id()));
+        std::fs::write(&secret, "do not send").unwrap();
+        std::os::unix::fs::symlink(&secret, dir.join("link")).unwrap();
+
+        let changes = workspace_changes(dir.to_str().unwrap()).unwrap();
+        assert_eq!(changes["branch"], "work");
+        assert_eq!(changes["total"], 3);
+        assert_eq!((changes["add"].as_u64(), changes["remove"].as_u64()), (Some(3), Some(1)));
+        let files = changes["files"].as_array().unwrap();
+        let file = |path: &str| files.iter().find(|file| file["path"] == path).unwrap().clone();
+        assert!(file("kept.rs")["patch"].as_str().unwrap().contains("-two\n+2"));
+        assert_eq!(file("new.md")["patch"], "@@ new file @@\n+hello\n+world");
+        assert!(file("link")["patch"].is_null());
+        assert!(!changes.to_string().contains("do not send"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_file(secret);
+    }
+
     use super::*;
 
     #[test]
