@@ -1250,10 +1250,15 @@ function ViewSwitch({
   );
 }
 
-/** A project whose tab was just closed, on its way out of the Project view:
- *  its conversations fold up into its name first, then the line itself fades
- *  and closes, so the projects under it slide up into the room. Inert while
- *  it goes — nothing in it can be clicked on the way out. */
+/** A project whose tab was just closed, on its way out of the Project view.
+ *
+ *  One continuous motion, the way macOS lets a sidebar group go: the rows
+ *  lift and dissolve from the bottom up, a beat apart, while the list closes
+ *  under them; before the fold has quite finished, the project's own line
+ *  softens and the space it held closes too, so the projects below glide up
+ *  as one. Phases overlap rather than wait on each other — that overlap is
+ *  what reads as smooth. Fades and blur only, no bounce. Inert on the way out;
+ *  reduced motion removes it at once. */
 function LeavingProject({ children, onDone }: { children: ReactNode; onDone: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const done = useRef(onDone);
@@ -1265,44 +1270,83 @@ function LeavingProject({ children, onDone }: { children: ReactNode; onDone: () 
       done.current();
       return;
     }
-    // `--ease-soft`, spelled out: the Web Animations API reads no variables.
-    const ease = "cubic-bezier(0.32, 0.72, 0, 1)";
-    const parts = Array.from(
-      el.querySelectorAll<HTMLElement>(".klide-rail-section > .klide-rail-list, .klide-rail-section > .klide-focus-more-conversations"),
-    );
-    const fold = parts.map((part) => {
-      part.style.overflow = "hidden";
-      const { height } = part.getBoundingClientRect();
-      return part.animate(
-        [
-          { height: `${height}px`, opacity: 1 },
-          { height: "0px", opacity: 0, marginTop: "0px" },
-        ],
-        { duration: 340, easing: ease, fill: "forwards" },
+    // Apple's sheet curve (`--ease-soft`) for travel; a gentler in-out for
+    // the dissolve. Spelled out: the Web Animations API reads no variables.
+    const travel = "cubic-bezier(0.32, 0.72, 0, 1)";
+    const dissolve = "cubic-bezier(0.4, 0, 0.2, 1)";
+    const all: Animation[] = [];
+
+    // 1. Rows dissolve, bottom first, each lifting toward the heading.
+    const rows = Array.from(el.querySelectorAll<HTMLElement>(".klide-rail-section > .klide-rail-list > *")).reverse();
+    rows.forEach((row, i) => {
+      all.push(
+        row.animate(
+          [
+            { opacity: 1, transform: "none", filter: "blur(0)" },
+            { opacity: 0, transform: "translateY(-6px) scale(0.98)", filter: "blur(3px)" },
+          ],
+          { duration: 300, delay: Math.min(i, 6) * 28, easing: dissolve, fill: "forwards" },
+        ),
       );
     });
-    let gone: Animation | null = null;
-    let cancelled = false;
-    const close = () => {
-      if (cancelled) return;
-      el.style.overflow = "hidden";
-      const { height } = el.getBoundingClientRect();
-      const marginTop = getComputedStyle(el).marginTop;
-      gone = el.animate(
-        [
-          { height: `${height}px`, marginTop, opacity: 1 },
-          { height: "0px", marginTop: "0px", opacity: 0 },
-        ],
-        { duration: 280, delay: 60, easing: ease, fill: "forwards" },
+
+    // 2. The list (and its More) closes beneath them, starting just after.
+    const foldStart = 60;
+    const foldTime = 460;
+    for (const part of el.querySelectorAll<HTMLElement>(
+      ".klide-rail-section > .klide-rail-list, .klide-rail-section > .klide-focus-more-conversations",
+    )) {
+      part.style.overflow = "hidden";
+      const { height } = part.getBoundingClientRect();
+      const marginTop = getComputedStyle(part).marginTop;
+      all.push(
+        part.animate(
+          [
+            { height: `${height}px`, marginTop, opacity: 1 },
+            { height: "0px", marginTop: "0px", opacity: 0 },
+          ],
+          { duration: foldTime, delay: foldStart, easing: travel, fill: "forwards" },
+        ),
       );
-      gone.finished.then(() => done.current(), () => {});
-    };
-    if (fold.length) Promise.all(fold.map((a) => a.finished)).then(close, () => {});
-    else close();
+    }
+
+    // 3. The line itself softens, then its room closes — overlapping the
+    //    last third of the fold so the motion never stops between phases.
+    const head = el.querySelector<HTMLElement>(".klide-rail-section-row");
+    const goStart = rows.length ? foldStart + foldTime * 0.6 : 0;
+    if (head) {
+      all.push(
+        head.animate(
+          [
+            { opacity: 1, transform: "none", filter: "blur(0)" },
+            { opacity: 0, transform: "scale(0.97)", filter: "blur(2px)" },
+          ],
+          { duration: 320, delay: goStart, easing: dissolve, fill: "forwards" },
+        ),
+      );
+    }
+    el.style.overflow = "hidden";
+    const { height } = el.getBoundingClientRect();
+    const marginTop = getComputedStyle(el).marginTop;
+    const close = el.animate(
+      [
+        { height: `${height}px`, marginTop },
+        { height: "0px", marginTop: "0px" },
+      ],
+      // The room closes on its own clock from where the fold began, so the
+      // projects below move once, smoothly, rather than in two steps.
+      { duration: goStart + 360 - foldStart, delay: foldStart, easing: travel, fill: "forwards" },
+    );
+    all.push(close);
+
+    let cancelled = false;
+    Promise.all(all.map((a) => a.finished)).then(
+      () => { if (!cancelled) done.current(); },
+      () => {},
+    );
     return () => {
       cancelled = true;
-      for (const a of fold) a.cancel();
-      gone?.cancel();
+      for (const a of all) a.cancel();
     };
   }, []);
   return (

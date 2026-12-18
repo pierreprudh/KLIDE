@@ -5722,6 +5722,14 @@ input.klide-rail-search:focus-visible {
   .klide-rail-view-word { transition: none; }
 }
 
+/* A leaving project's parts animate their own transforms; keep them off
+   the main thread's layout as much as the browser allows. */
+.klide-rail-leaving .klide-rail-section-row,
+.klide-rail-leaving .klide-rail-list > * {
+  will-change: opacity, transform, filter;
+  transform-origin: left center;
+}
+
 .klide-rail-section + .klide-rail-section,
 .klide-rail-section + .klide-rail-rest,
 .klide-rail-section + .klide-rail-leaving,
