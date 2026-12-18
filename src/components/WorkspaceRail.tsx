@@ -108,6 +108,10 @@ type Props = {
   workspaceRoot: string | null;
   /** Recent project roots (the same list the Projects menu shows). */
   projects: string[];
+  /** Workspace style: the projects open as tabs in the strip. The Project
+   *  view lists these — and only these — so a folder you closed or only
+   *  visited once does not crowd the rail. */
+  openProjects?: readonly string[];
   /** The first row. It shares its line with the search button, which takes
    *  the line over while you search. */
   newTask?: RailNavItem;
@@ -1251,6 +1255,7 @@ function ViewSwitch({
 export function WorkspaceRail({
   workspaceRoot,
   projects,
+  openProjects,
   newTask,
   nav,
   selectedConversationIds,
@@ -1414,9 +1419,27 @@ export function WorkspaceRail({
     return orderProviderHistory(groupHistoryByProvider(here), orderMemory.current, activeProjectRoot);
   }, [convos, folderById, activeProjectRoot]);
 
+  // The Project view's folders: the open tabs when the host has them (the
+  // active one always among them), every recent folder otherwise.
+  const projectViewFolders = useMemo(() => {
+    if (!openProjects) return railProjects;
+    const open = railProjectRoots(openProjects, activeProjectRoot);
+    return railProjects.filter((root) => open.includes(root)).concat(open.filter((root) => !railProjects.includes(root)));
+  }, [openProjects, railProjects, activeProjectRoot]);
+  // A tab that is not a recent folder still owns its conversations.
+  const projectFolderById = useMemo(() => {
+    if (!openProjects) return folderById;
+    const roots = [...new Set([...railProjects, ...projectViewFolders])];
+    const byId = new Map<string, string>();
+    for (const c of convos) {
+      const folder = linkedProjectForPath(c.cwd, roots);
+      if (folder) byId.set(c.id, folder);
+    }
+    return byId;
+  }, [openProjects, folderById, convos, railProjects, projectViewFolders]);
   const projectGroups = useMemo(
-    () => railProjectGroups(convos, (c) => folderById.get(c.id) ?? null, railProjects, activeProjectRoot),
-    [convos, folderById, railProjects, activeProjectRoot],
+    () => railProjectGroups(convos, (c) => projectFolderById.get(c.id) ?? null, projectViewFolders, activeProjectRoot),
+    [convos, projectFolderById, projectViewFolders, activeProjectRoot],
   );
 
   const filtered = useMemo(() => {

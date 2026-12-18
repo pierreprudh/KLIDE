@@ -3813,6 +3813,7 @@ function App() {
               variant={workspaceStyle ? "workspace" : "classic"}
               workspaceRoot={workspaceRoot}
               projects={recentFolders}
+              openProjects={workspaceStyle ? workspaceProjects : undefined}
               newTask={railNewTask}
               nav={railNav}
               /* The focused pane's conversation is the one you are looking at,
