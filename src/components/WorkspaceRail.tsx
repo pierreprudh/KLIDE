@@ -1540,7 +1540,9 @@ export function WorkspaceRail({
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   const needsYouIds = useNeedsYouIds();
   // The Project view's mark picker, open at the right-click that asked for it.
-  const [markPicker, setMarkPicker] = useState<{ root: string; name: string; x: number; y: number } | null>(null);
+  const [markPicker, setMarkPicker] = useState<
+    { root: string; name: string; x: number; y: number; anchor: HTMLElement } | null
+  >(null);
 
   function toggleFolded(key: string) {
     setFolded((prev) => {
@@ -1859,7 +1861,13 @@ export function WorkspaceRail({
                 // not wherever the pointer happened to be.
                 const head = (event.currentTarget as HTMLElement).getBoundingClientRect();
                 const rail = (event.currentTarget as HTMLElement).closest(".klide-focus-rail")?.getBoundingClientRect();
-                setMarkPicker({ root: group.folder, name, x: (rail?.right ?? head.right) + 8, y: head.top - 8 });
+                setMarkPicker({
+                  root: group.folder,
+                  name,
+                  x: (rail?.right ?? head.right) + 8,
+                  y: head.top - 8,
+                  anchor: event.currentTarget as HTMLElement,
+                });
               }}
               current={activeProjectRoot ? isCurrent : undefined}
               tree
@@ -2214,6 +2222,7 @@ export function WorkspaceRail({
           name={markPicker.name}
           x={markPicker.x}
           y={markPicker.y}
+          returnFocusTo={markPicker.anchor}
           onClose={() => setMarkPicker(null)}
         />
       ) : null}
