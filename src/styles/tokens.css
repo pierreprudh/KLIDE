@@ -5910,7 +5910,7 @@ input.klide-rail-search:focus-visible {
 }
 
 /* The mark picker: a small sheet docked beside the rail — the project's
-   name, the mark with its pebbles as the control, the palette in two even
+   name, the orb large, the palette in two even
    rows. Opaque, so the rail behind it never reads through. A rounded group,
    rounded controls, fades only. */
 .klide-mark-picker {

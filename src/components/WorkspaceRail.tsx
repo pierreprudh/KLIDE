@@ -1665,7 +1665,12 @@ export function WorkspaceRail({
   useLayoutEffect(() => {
     const before = shownGroups.current;
     shownGroups.current = projectGroups;
-    if (view !== "projects") return;
+    // Off the Project view nothing is on its way out: an exit cut short by a
+    // view switch is dropped, never replayed when the view comes back.
+    if (view !== "projects") {
+      setLeaving((prev) => (prev.length ? [] : prev));
+      return;
+    }
     const now = new Set(projectGroups.map((g) => g.folder));
     const was = new Set(before.map((g) => g.folder));
     const came = projectGroups.filter((g) => !was.has(g.folder)).map((g) => g.folder);
@@ -1673,18 +1678,21 @@ export function WorkspaceRail({
     const left = before
       .map((group, index) => ({ group, index }))
       .filter(({ group }) => !now.has(group.folder));
-    if (left.length === 0) return;
-    setLeaving((prev) => [
-      // A project that came back before its exit finished simply stays.
-      ...prev.filter((l) => !now.has(l.group.folder)),
-      ...left
-        .filter(({ group }) => !prev.some((l) => l.group.folder === group.folder))
-        .map(({ group, index }) => ({
+    const goneAgain = new Set(left.map(({ group }) => group.folder));
+    setLeaving((prev) => {
+      // A project that came back before its exit finished simply stays, and
+      // one leaving again replaces its old exit with what it showed just now.
+      const kept = prev.filter((l) => !now.has(l.group.folder) && !goneAgain.has(l.group.folder));
+      if (left.length === 0 && kept.length === prev.length) return prev;
+      return [
+        ...kept,
+        ...left.map(({ group, index }) => ({
           group,
           index,
           open: group.conversations.length > 0 && !folded.has(`project:${group.folder}`),
         })),
-    ]);
+      ];
+    });
     // `folded` is read for the moment of leaving only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectGroups, view]);
