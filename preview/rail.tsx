@@ -1,6 +1,7 @@
 // The sidebar — the real WorkspaceRail over seeded local history.
 // npx vite --port 1436 --strictPort → /preview/rail.html?theme=klide-light
 //   &view=agent      the By agent view (default: Sections)
+//   &view=projects   the Projects view
 //   &picker=1        the folder menu open
 //   &quiet=1         nothing waiting
 //   &search=ses      the search field with a query
@@ -48,7 +49,7 @@ const CONVOS = [
 ];
 localStorage.setItem("klide-conversations", JSON.stringify(CONVOS));
 localStorage.setItem("klide.pinnedConversations", JSON.stringify(["d", "m"]));
-localStorage.setItem("klide-rail-conversation-view", params.get("view") === "agent" ? "agent" : "sections");
+localStorage.setItem("klide-rail-conversation-view", params.get("view") === "agent" || params.get("view") === "projects" ? params.get("view")! : "sections");
 localStorage.setItem("klide-rail-width", "264");
 
 mockIPC((command) => {

@@ -5860,6 +5860,18 @@ input.klide-rail-search:focus-visible {
   margin-left: var(--rail-indent);
 }
 
+/* Projects: a fine line runs down from the project's mark beside its rows,
+   so they read as the folder's contents. Centred under the mark. */
+.klide-rail-section[data-tree] > .klide-rail-list {
+  margin-left: calc(var(--rail-row-pad) + var(--rail-icon) / 2);
+  padding-left: calc(var(--rail-indent) - 1px);
+  border-left: 1px solid var(--border);
+}
+
+.klide-rail-section[data-tree] > .klide-focus-more-conversations {
+  margin-left: calc(var(--rail-row-pad) + var(--rail-icon) / 2 + var(--rail-indent));
+}
+
 /* A row arriving — a list opening, a heading unfolding, More — fades and
    settles into place, a beat after the row above it (WorkspaceRail sets
    `--rail-reveal-delay`). `backwards`, not `both`: once played the row is
