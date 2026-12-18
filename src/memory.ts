@@ -228,7 +228,11 @@ export async function reviewMemoryProposal(
  *  the person applies one. */
 export type TidySuggestion =
   | { action: "merge"; ids: string[]; title: string; notes: string; why: string }
-  | { action: "retire"; id: string; why: string };
+  | { action: "retire"; id: string; why: string }
+  /** A note that is a rule: reword its lines in the rules file. */
+  | { action: "updateRule"; id: string; rule: string; why: string }
+  /** A note that is a rule: take its lines out; the note is recalled again. */
+  | { action: "removeRule"; id: string; why: string };
 
 /** Read the workspace's notes and suggest merges and retirements, using one
  *  call to `provider`/`model`. Changes nothing. */

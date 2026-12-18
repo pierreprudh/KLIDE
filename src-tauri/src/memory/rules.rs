@@ -171,6 +171,70 @@ pub fn promote(workspace_root: &str, memory_id: &str, rule: &str) -> Result<Memo
     Ok(updated)
 }
 
+/// Replace a rule's lines (or, with `new: None`, remove them) inside Klide's
+/// section only. `None` when its lines are no longer all there.
+fn edit_section(text: &str, old: &[String], new: Option<&[String]>) -> Option<String> {
+    let all: Vec<&str> = text.lines().collect();
+    let start = all.iter().position(|l| l.trim() == SECTION)?;
+    let end = all[start + 1..]
+        .iter()
+        .position(|l| l.starts_with("# ") || l.starts_with("## "))
+        .map_or(all.len(), |i| start + 1 + i);
+    let mut hits: Vec<usize> = Vec::new();
+    for line in old {
+        let at = (start + 1..end).find(|&i| all[i].trim() == line && !hits.contains(&i))?;
+        hits.push(at);
+    }
+    let first = *hits.iter().min()?;
+    let mut out: Vec<String> = Vec::with_capacity(all.len());
+    for (i, line) in all.iter().enumerate() {
+        if i == first {
+            out.extend(new.unwrap_or(&[]).iter().cloned());
+        }
+        if !hits.contains(&i) {
+            out.push((*line).to_string());
+        }
+    }
+    Some(out.join("\n") + if text.ends_with('\n') { "\n" } else { "" })
+}
+
+/// Tidy's two rule changes, each confirmed by the person: reword the rule a
+/// note became (`Some`), or take it out of the file (`None`). The note keeps
+/// its `rule`, so a removed rule shows as removed and the note is recalled again.
+pub(crate) fn change(workspace_root: &str, entry: &MemoryEntry, new_rule: Option<&str>) -> Result<(), String> {
+    let old = entry.rule.as_deref().ok_or("This note is not a rule.")?;
+    let new_lines = new_rule.map(check_rule).transpose()?;
+    let base = Workspace::new(workspace_root)?;
+    let (name, path) = existing_file(&base).ok_or("The rules file is gone. Run Tidy up again.")?;
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("Unable to read {name}, so it was left unchanged: {e}"))?;
+    let edited = edit_section(&text, &bullets(old), new_lines.as_deref())
+        .ok_or_else(|| format!("The rule changed in {name} since the suggestion was made. Run Tidy up again."))?;
+    crate::durable::write_atomic(&path, edited.as_bytes()).map_err(|e| format!("Unable to write {name}: {e}"))?;
+    if let Some(lines) = new_lines {
+        super::stamp_frontmatter(std::path::Path::new(&entry.path), &[("rule", serde_json::to_string(&lines.join("\n")).ok())])?;
+    }
+    Ok(())
+}
+
+/// Record on `path`'s note that it carries `from`'s rule (a Tidy merge).
+pub(crate) fn carry(path: &std::path::Path, from: &MemoryEntry) -> Result<(), String> {
+    super::stamp_frontmatter(path, &[
+        ("promotedTo", from.promoted_to.clone()),
+        ("rule", from.rule.as_ref().and_then(|r| serde_json::to_string(r).ok())),
+    ])
+}
+
+/// The same rule, however its bullets are spelled.
+pub(crate) fn same_rule(a: &str, b: &str) -> bool {
+    bullets(a) == bullets(b)
+}
+
+/// A rule's text as Tidy may suggest it: the same limits as Make it a rule.
+pub(crate) fn valid_rule(rule: &str) -> bool {
+    check_rule(rule).is_ok()
+}
+
 #[tauri::command]
 pub async fn memory_promote(workspace_root: String, memory_id: String, rule: String) -> Result<MemoryEntry, String> {
     crate::blocking::run(move || promote(&workspace_root, &memory_id, &rule)).await
@@ -231,5 +295,18 @@ mod tests {
         let listed = super::super::list_memory(root.clone(), None).unwrap();
         assert!(!listed[0].rule_active && listed[0].rule.is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_rule_is_reworded_or_removed_inside_the_section_only() {
+        let text = format!("# T\n\n{SECTION}\n\n{INTRO}\n\n- Use pnpm.\n- Never touch prod.\n\n## Mine\n\n- Use pnpm.\n");
+        let old = bullets("Use pnpm.");
+        let new = bullets("Use bun.");
+        let edited = edit_section(&text, &old, Some(&new)).unwrap();
+        assert!(edited.contains("- Use bun.\n- Never touch prod.\n\n## Mine\n\n- Use pnpm.\n"), "{edited}");
+        let removed = edit_section(&text, &old, None).unwrap();
+        assert!(removed.contains(&format!("{INTRO}\n\n- Never touch prod.")) && removed.ends_with("## Mine\n\n- Use pnpm.\n"), "{removed}");
+        assert!(edit_section(&text, &bullets("Run tests."), None).is_none(), "gone from the section");
+        assert!(edit_section("# T\n- Use pnpm.\n", &old, None).is_none(), "no section");
     }
 }

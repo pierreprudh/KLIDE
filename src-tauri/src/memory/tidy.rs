@@ -26,6 +26,35 @@ pub enum TidySuggestion {
     /// A note is outdated or contradicted: hide it from recall.
     #[serde(rename_all = "camelCase")]
     Retire { id: String, why: String },
+    /// A note that is a rule in the rules file says something a newer note
+    /// changed: reword the rule's lines.
+    #[serde(rename_all = "camelCase")]
+    UpdateRule { id: String, rule: String, why: String },
+    /// A rule note is outdated: take its lines out of the rules file. The
+    /// note stays and is recalled again when relevant.
+    #[serde(rename_all = "camelCase")]
+    RemoveRule { id: String, why: String },
+}
+
+impl TidySuggestion {
+    /// The notes a suggestion is about.
+    fn ids(&self) -> Vec<&str> {
+        match self {
+            Self::Merge { ids, .. } => ids.iter().map(String::as_str).collect(),
+            Self::Retire { id, .. } | Self::UpdateRule { id, .. } | Self::RemoveRule { id, .. } => vec![id.as_str()],
+        }
+    }
+}
+
+/// A rule note is never retired behind the person's back: hiding the note
+/// would leave its lines in the rules file with nothing behind them. Tidy
+/// offers to remove the rule instead.
+fn retire_or_remove_rule(entry: &MemoryEntry, why: String) -> TidySuggestion {
+    if entry.rule_active {
+        TidySuggestion::RemoveRule { id: entry.id.clone(), why }
+    } else {
+        TidySuggestion::Retire { id: entry.id.clone(), why }
+    }
 }
 
 const MAX_NOTES: usize = 60;
@@ -84,12 +113,11 @@ fn gone_files(entries: &[MemoryEntry], workspaces: &[&Workspace]) -> Vec<TidySug
                 .iter()
                 .all(|file| workspaces.iter().all(|ws| ws.resolve_existing(file).is_err()))
         })
-        .map(|e| TidySuggestion::Retire {
-            id: e.id.clone(),
-            why: format!(
+        .map(|e| {
+            retire_or_remove_rule(e, format!(
                 "Every file it is about is gone: {}.",
                 e.files_touched.iter().take(4).cloned().collect::<Vec<_>>().join(", ")
-            ),
+            ))
         })
         .collect()
 }
@@ -97,7 +125,7 @@ fn gone_files(entries: &[MemoryEntry], workspaces: &[&Workspace]) -> Vec<TidySug
 fn prompt(entries: &[MemoryEntry]) -> String {
     let mut list = String::new();
     for entry in entries.iter().take(MAX_NOTES) {
-        let block = format!(
+        let mut block = format!(
             "- id: {}\n  date: {}  kind: {}\n  title: {}\n  text: {}\n",
             entry.id,
             entry.date_iso.get(..10).unwrap_or(&entry.date_iso),
@@ -105,6 +133,13 @@ fn prompt(entries: &[MemoryEntry]) -> String {
             entry.title.trim(),
             text_of(entry),
         );
+        if let (true, Some(rule)) = (entry.rule_active, entry.rule.as_deref()) {
+            block.push_str(&format!(
+                "  RULE in {} (every agent follows it): {}\n",
+                entry.promoted_to.as_deref().unwrap_or("the rules file"),
+                rule.split_whitespace().collect::<Vec<_>>().join(" ")
+            ));
+        }
         if list.len() + block.len() > MAX_PROMPT_CHARS {
             break;
         }
@@ -115,11 +150,14 @@ fn prompt(entries: &[MemoryEntry]) -> String {
 Find two things:\n\
 1. Notes that say the same thing. Suggest ONE merged note that keeps every useful detail.\n\
 2. Notes that are outdated or contradicted by a newer note. Suggest retiring the older one.\n\
+3. Notes marked RULE whose rule a NEWER note contradicts or changes. Suggest new rule text \
+(one to five short imperative lines) or removing the rule. Never merge two RULE notes.\n\
 Only suggest what the notes themselves show. A few sure suggestions beat many guesses; \
 when nothing needs tidying, return empty lists.\n\n\
 Reply with this JSON and nothing else:\n\
 {{\"merge\":[{{\"ids\":[\"<id>\",\"<id>\"],\"title\":\"<short title>\",\"notes\":\"<merged note>\",\"why\":\"<one sentence>\"}}],\
-\"retire\":[{{\"id\":\"<id>\",\"why\":\"<one sentence: what replaced or contradicts it>\"}}]}}"
+\"retire\":[{{\"id\":\"<id>\",\"why\":\"<one sentence: what replaced or contradicts it>\"}}],\
+\"rules\":[{{\"id\":\"<id of a RULE note>\",\"action\":\"update\" or \"remove\",\"rule\":\"<new rule text, for update>\",\"why\":\"<one sentence: which newer note changes it>\"}}]}}"
     )
 }
 
@@ -153,6 +191,10 @@ fn parse_reply(reply: &str, known: &HashMap<&str, &MemoryEntry>) -> Vec<TidySugg
         if ids.len() < 2 || title.is_empty() || notes.is_empty() || title.chars().count() > 120 || notes.chars().count() > 4000 {
             continue;
         }
+        // One note can carry one rule: two rules never fold into one note.
+        if ids.iter().filter(|id| known[id.as_str()].rule_active).count() > 1 {
+            continue;
+        }
         merged.extend(ids.iter().cloned());
         out.push(TidySuggestion::Merge { ids, title, notes, why: why.chars().take(400).collect() });
     }
@@ -162,22 +204,38 @@ fn parse_reply(reply: &str, known: &HashMap<&str, &MemoryEntry>) -> Vec<TidySugg
             continue;
         }
         merged.insert(id.clone());
-        out.push(TidySuggestion::Retire { id, why: str_field(item, "why").chars().take(400).collect() });
+        out.push(retire_or_remove_rule(known[id.as_str()], str_field(item, "why").chars().take(400).collect()));
+    }
+    for item in plan.get("rules").and_then(|v| v.as_array()).into_iter().flatten() {
+        let id = str_field(item, "id");
+        let Some(entry) = known.get(id.as_str()).filter(|e| e.rule_active) else { continue };
+        if merged.contains(&id) {
+            continue;
+        }
+        let why: String = str_field(item, "why").chars().take(400).collect();
+        let suggestion = match str_field(item, "action").as_str() {
+            "remove" => TidySuggestion::RemoveRule { id: id.clone(), why },
+            "update" => {
+                let rule = str_field(item, "rule");
+                let same = entry.rule.as_deref().is_some_and(|old| super::rules::same_rule(old, &rule));
+                if same || !super::rules::valid_rule(&rule) {
+                    continue;
+                }
+                TidySuggestion::UpdateRule { id: id.clone(), rule, why }
+            }
+            _ => continue,
+        };
+        merged.insert(id);
+        out.push(suggestion);
     }
     out
 }
 
 /// Gone-file retirements first (certain), then the model's, without repeats.
 fn combine(mut certain: Vec<TidySuggestion>, model: Vec<TidySuggestion>) -> Vec<TidySuggestion> {
-    let retired: BTreeSet<String> = certain
-        .iter()
-        .filter_map(|s| match s { TidySuggestion::Retire { id, .. } => Some(id.clone()), _ => None })
-        .collect();
+    let retired: BTreeSet<String> = certain.iter().flat_map(|s| s.ids()).map(str::to_string).collect();
     for suggestion in model {
-        let overlaps = match &suggestion {
-            TidySuggestion::Retire { id, .. } => retired.contains(id),
-            TidySuggestion::Merge { ids, .. } => ids.iter().any(|id| retired.contains(id)),
-        };
+        let overlaps = suggestion.ids().iter().any(|id| retired.contains(*id));
         if !overlaps {
             certain.push(suggestion);
         }
@@ -223,7 +281,9 @@ pub async fn memory_tidy(workspace_root: String, provider: String, model: String
     let (entries, certain) = crate::blocking::run(move || {
         let base = Workspace::new(&root)?;
         let owner = super::resolve_memory_workspace(&base);
-        let entries = active(list_workspace_memory(&base, 500)?);
+        let mut entries = active(list_workspace_memory(&base, 500)?);
+        // Which notes are rules lives in this checkout's rules file.
+        super::rules::mark_active(&base, &mut entries);
         let workspaces: Vec<&Workspace> = std::iter::once(&base).chain(owner.as_ref()).collect();
         let certain = gone_files(&entries, &workspaces);
         Ok((entries, certain))
@@ -239,7 +299,8 @@ pub async fn memory_tidy(workspace_root: String, provider: String, model: String
 
 fn apply(workspace_root: String, suggestion: TidySuggestion) -> Result<Option<MemoryEntry>, String> {
     let base = Workspace::new(&workspace_root)?;
-    let entries = active(list_workspace_memory(&base, 500)?);
+    let mut entries = active(list_workspace_memory(&base, 500)?);
+    super::rules::mark_active(&base, &mut entries);
     let find = |id: &str| {
         entries
             .iter()
@@ -248,7 +309,19 @@ fn apply(workspace_root: String, suggestion: TidySuggestion) -> Result<Option<Me
     };
     match suggestion {
         TidySuggestion::Retire { id, .. } => {
-            demote(std::path::Path::new(&find(&id)?.path), MemoryReviewState::Stale)?;
+            let entry = find(&id)?;
+            if entry.rule_active {
+                return Err("This note is a rule now. Run Tidy up again to remove the rule instead.".into());
+            }
+            demote(std::path::Path::new(&entry.path), MemoryReviewState::Stale)?;
+            Ok(None)
+        }
+        TidySuggestion::UpdateRule { id, rule, .. } => {
+            super::rules::change(&workspace_root, find(&id)?, Some(&rule))?;
+            Ok(None)
+        }
+        TidySuggestion::RemoveRule { id, .. } => {
+            super::rules::change(&workspace_root, find(&id)?, None)?;
             Ok(None)
         }
         TidySuggestion::Merge { ids, title, notes, .. } => {
@@ -256,6 +329,11 @@ fn apply(workspace_root: String, suggestion: TidySuggestion) -> Result<Option<Me
                 return Err("A merge needs two notes, a title and the merged text.".into());
             }
             let sources = ids.iter().map(|id| find(id)).collect::<Result<Vec<_>, _>>()?;
+            let rules: Vec<&&MemoryEntry> = sources.iter().filter(|e| e.rule_active).collect();
+            if rules.len() > 1 {
+                return Err("Two of these notes are rules; one note can carry one rule.".into());
+            }
+            let carried = rules.first().map(|e| (**e).clone());
             let union = |pick: &dyn Fn(&MemoryEntry) -> &Vec<String>| {
                 let mut seen = BTreeSet::new();
                 sources.iter().flat_map(|e| pick(e).iter()).filter(|v| seen.insert((*v).clone())).cloned().collect::<Vec<_>>()
@@ -293,6 +371,15 @@ fn apply(workspace_root: String, suggestion: TidySuggestion) -> Result<Option<Me
             // The first source is demoted by `supersedes`; the rest here.
             for entry in &sources[1..] {
                 demote(std::path::Path::new(&entry.path), MemoryReviewState::Superseded)?;
+            }
+            // The merged note takes over the rule its source was, so the
+            // rule's lines keep a note behind them and are not recalled twice.
+            let mut merged = merged;
+            if let Some(source) = carried {
+                super::rules::carry(std::path::Path::new(&merged.path), &source)?;
+                merged.rule = source.rule.clone();
+                merged.promoted_to = source.promoted_to.clone();
+                merged.rule_active = true;
             }
             Ok(Some(merged))
         }
@@ -418,6 +505,64 @@ mod tests {
         assert!(apply(ws.clone(), TidySuggestion::Retire { id: a.id.clone(), why: String::new() }).unwrap().is_none());
         assert!(std::fs::read_to_string(&a.path).unwrap().contains("reviewState: stale"));
         assert!(active(list_workspace_memory(&Workspace::new(&ws).unwrap(), 50).unwrap()).is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rule_notes_are_never_retired_and_their_rules_can_be_reworded() {
+        let root = scratch("rules");
+        let mut rule = note(&root, "Package manager", "We use pnpm.", &[]);
+        rule.rule = Some("Use pnpm.".into());
+        rule.rule_active = true;
+        let mut rule2 = note(&root, "Prod", "Never touch prod.", &[]);
+        rule2.rule = Some("Never touch prod.".into());
+        rule2.rule_active = true;
+        let plain = note(&root, "Bun", "We moved to bun.", &[]);
+        let entries = vec![rule.clone(), rule2.clone(), plain.clone()];
+        let known: HashMap<&str, &MemoryEntry> = entries.iter().map(|e| (e.id.as_str(), e)).collect();
+        let reply = format!(
+            "{{\"merge\":[{{\"ids\":[\"{r}\",\"{r2}\"],\"title\":\"t\",\"notes\":\"n\"}}],\
+             \"retire\":[{{\"id\":\"{r2}\",\"why\":\"old\"}}],\
+             \"rules\":[{{\"id\":\"{r}\",\"action\":\"update\",\"rule\":\"Use bun.\",\"why\":\"Moved to bun.\"}},\
+             {{\"id\":\"{p}\",\"action\":\"remove\"}},{{\"id\":\"{r}\",\"action\":\"remove\"}}]}}",
+            r = rule.id, r2 = rule2.id, p = plain.id
+        );
+        assert_eq!(parse_reply(&reply, &known), vec![
+            TidySuggestion::RemoveRule { id: rule2.id.clone(), why: "old".into() },
+            TidySuggestion::UpdateRule { id: rule.id.clone(), rule: "Use bun.".into(), why: "Moved to bun.".into() },
+        ], "no merge of two rules, retire becomes remove, a plain note has no rule, one suggestion per note");
+        let ws = Workspace::new(root.to_str().unwrap()).unwrap();
+        let mut gone = rule.clone();
+        gone.files_touched = vec!["src/gone.rs".into()];
+        assert!(matches!(gone_files(&[gone], &[&ws])[..], [TidySuggestion::RemoveRule { .. }]));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn applying_rule_changes_edits_the_file_and_merges_carry_the_rule() {
+        let root = scratch("rules-apply");
+        let ws = root.to_string_lossy().to_string();
+        std::fs::write(root.join("AGENTS.md"), "# P\n").unwrap();
+        let rule = note(&root, "Package manager", "We use pnpm.", &[]);
+        let other = note(&root, "Installing", "Install deps with pnpm install.", &[]);
+        super::super::rules::promote(&ws, &rule.id, "Use pnpm.").unwrap();
+        // Retiring a rule note directly is refused.
+        assert!(apply(ws.clone(), TidySuggestion::Retire { id: rule.id.clone(), why: String::new() }).is_err());
+        apply(ws.clone(), TidySuggestion::UpdateRule { id: rule.id.clone(), rule: "Use bun.".into(), why: String::new() }).unwrap();
+        let file = std::fs::read_to_string(root.join("AGENTS.md")).unwrap();
+        assert!(file.contains("- Use bun.") && !file.contains("- Use pnpm."), "{file}");
+        // A merge with the rule note keeps the rule on the merged note.
+        let merged = apply(ws.clone(), TidySuggestion::Merge {
+            ids: vec![rule.id.clone(), other.id.clone()], title: "Bun".into(), notes: "We use bun.".into(), why: String::new(),
+        }).unwrap().unwrap();
+        assert_eq!(merged.rule.as_deref(), Some("- Use bun."), "stored as the bullet lines written");
+        let listed = super::super::list_memory(ws.clone(), None).unwrap();
+        let again = listed.iter().find(|e| e.id == merged.id).unwrap();
+        assert!(again.rule_active && again.promoted_to.as_deref() == Some("AGENTS.md"));
+        apply(ws.clone(), TidySuggestion::RemoveRule { id: merged.id.clone(), why: String::new() }).unwrap();
+        assert!(!std::fs::read_to_string(root.join("AGENTS.md")).unwrap().contains("- Use bun."));
+        let after = super::super::list_memory(ws, None).unwrap();
+        assert!(!after.iter().find(|e| e.id == merged.id).unwrap().rule_active, "back to normal recall");
         let _ = std::fs::remove_dir_all(root);
     }
 }
