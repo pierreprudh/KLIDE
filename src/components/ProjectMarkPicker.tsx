@@ -166,7 +166,10 @@ export function ProjectMarkPicker({
         }}
       >
         <div className="klide-mark-picker-head">
-          <span className="klide-mark-picker-title">{name}</span>
+          <div className="klide-mark-picker-heading">
+            <span className="klide-mark-picker-title">{name}</span>
+            <span className="klide-mark-picker-caption">Project mark</span>
+          </div>
           <button
             ref={shuffleRef}
             type="button"
@@ -185,7 +188,8 @@ export function ProjectMarkPicker({
         </div>
 
         <div className="klide-mark-picker-preview">
-          <GlassOrb tint={tint} seed={seed} size={72} />
+          <GlassOrb tint={tint} seed={seed} size={84} />
+          <span className="klide-mark-picker-name">{tint.name[0].toUpperCase() + tint.name.slice(1)}</span>
         </div>
 
         <div className="klide-mark-picker-swatches" role="radiogroup" aria-label="Colour" onKeyDown={onPaletteKey}>

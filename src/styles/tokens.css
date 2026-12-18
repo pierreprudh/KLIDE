@@ -5909,16 +5909,18 @@ input.klide-rail-search:focus-visible {
   stroke: rgba(255, 255, 255, 0.14);
 }
 
-/* The mark picker: a small sheet docked beside the rail — the project's
-   name, the orb large, the palette in two even
-   rows. Opaque, so the rail behind it never reads through. A rounded group,
-   rounded controls, fades only. */
+/* The mark picker: a small panel docked beside the rail, laid out like a
+   macOS inspector — a header (the project, what is being edited, one
+   action), a stage where the orb floats on the chrome grey, the colour's
+   name under it, then the palette in two even rows. White content on a
+   rounded 20px group with a fine border and a subtle shadow; controls round
+   at 12px; fades only. */
 .klide-mark-picker {
   position: fixed;
-  width: 200px;
-  padding: 12px 16px 18px;
+  width: 224px;
+  padding: 14px;
   border-radius: 20px;
-  background: var(--bg);
+  background: var(--bg-elevated);
   backdrop-filter: none;
   color: var(--fg-strong);
   user-select: none;
@@ -5927,61 +5929,77 @@ input.klide-rail-search:focus-visible {
 .klide-mark-picker-head {
   display: flex;
   align-items: center;
-  gap: 2px;
-  height: 24px;
+  gap: 8px;
+  padding: 0 2px 0 4px;
+}
+
+.klide-mark-picker-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .klide-mark-picker-title {
-  flex: 1;
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  line-height: 18px;
 }
 
-/* Shuffle: a bare glyph, a soft fill only under the pointer. */
+.klide-mark-picker-caption,
+.klide-mark-picker-name {
+  color: var(--fg-muted);
+  font-size: var(--fs-xs);
+  line-height: 16px;
+}
+
+/* Shuffle: a bare glyph in a 12px-round control, a soft fill under the
+   pointer. */
 .klide-mark-picker-icon {
   flex-shrink: 0;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
-  border-radius: var(--radius-xl);
+  border-radius: 12px;
   color: var(--fg-dim);
-  transition: color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out),
-    opacity var(--motion-fast) var(--ease-out);
+  transition: color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out);
 }
 
-.klide-mark-picker-icon:last-child {
-  margin-right: -6px;
-}
-
-.klide-mark-picker-icon:not(:disabled):hover,
+.klide-mark-picker-icon:hover,
 .klide-mark-picker-icon:focus-visible {
   color: var(--fg-strong);
   background: var(--bg-hover);
 }
 
-
-
+/* The stage: the orb on the chrome grey, with room around it to float. */
 .klide-mark-picker-preview {
-  display: grid;
-  place-items: center;
-  margin: 18px 0 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 20px 0 12px;
+  border-radius: 12px;
+  background: var(--bg);
 }
 
 .klide-mark-picker-swatches {
   display: grid;
-  grid-template-columns: repeat(4, 22px);
+  grid-template-columns: repeat(4, 24px);
   justify-content: space-between;
-  row-gap: 12px;
-  padding: 0 12px;
+  row-gap: 14px;
+  margin-top: 16px;
+  padding: 0 14px 4px;
 }
 
 .klide-mark-picker-swatch {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -5993,10 +6011,10 @@ input.klide-rail-search:focus-visible {
   opacity: 0.8;
 }
 
-/* The chosen one wears a fine ring, set off by the sheet's own colour so it
+/* The chosen one wears a fine ring, set off by the panel's own colour so it
    reads on every tint. */
 .klide-mark-picker-swatch[data-on] {
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--fg-dim);
+  box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 3px var(--fg-dim);
 }
 
 /* Projects: a fine line runs down from the project's mark beside its rows,
