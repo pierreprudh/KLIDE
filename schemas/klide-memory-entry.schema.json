@@ -125,15 +125,7 @@
   "$defs": {
     "memoryKind": {
       "type": "string",
-      "enum": [
-        "run",
-        "handoff",
-        "decision",
-        "convention",
-        "fact",
-        "failure",
-        "pattern"
-      ]
+      "enum": ["handoff", "decision", "fact"]
     },
     "reviewState": {
       "type": "string",

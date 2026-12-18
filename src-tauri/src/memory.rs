@@ -7,44 +7,38 @@ use std::path::{Path, PathBuf};
 
 pub const MEMORY_SCHEMA_VERSION: u32 = 1;
 
-/// The durable knowledge shape. A Run can produce several kinds of memory;
-/// keeping the kind explicit lets retrieval prefer a prior failure over a
-/// generic handoff when the query asks about the same error.
+/// The durable knowledge shape, kept to three so a person can tell them apart:
+/// a **decision** (how the project does things: also older `convention` and
+/// `pattern` notes), a **fact** (what is true, including what went wrong:
+/// also older `failure` notes) and a **handoff** (where a piece of work
+/// stopped: also older `run` notes). Older names still read, so no file on
+/// disk changes; new writes use the three names.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryKind {
-    Run,
     #[default]
+    #[serde(alias = "run")]
     Handoff,
+    #[serde(alias = "convention", alias = "pattern")]
     Decision,
-    Convention,
+    #[serde(alias = "failure")]
     Fact,
-    Failure,
-    Pattern,
 }
 
 impl MemoryKind {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
-            Self::Run => "run",
             Self::Handoff => "handoff",
             Self::Decision => "decision",
-            Self::Convention => "convention",
             Self::Fact => "fact",
-            Self::Failure => "failure",
-            Self::Pattern => "pattern",
         }
     }
 
     pub(crate) fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
-            "run" => Some(Self::Run),
-            "handoff" => Some(Self::Handoff),
-            "decision" => Some(Self::Decision),
-            "convention" => Some(Self::Convention),
-            "fact" => Some(Self::Fact),
-            "failure" => Some(Self::Failure),
-            "pattern" => Some(Self::Pattern),
+            "handoff" | "run" => Some(Self::Handoff),
+            "decision" | "convention" | "pattern" => Some(Self::Decision),
+            "fact" | "failure" => Some(Self::Fact),
             _ => None,
         }
     }
@@ -1295,6 +1289,22 @@ mod tests {
     }
 
     #[test]
+    fn older_kind_names_still_read_as_the_three_kinds() {
+        for (old, kind) in [
+            ("run", MemoryKind::Handoff),
+            ("convention", MemoryKind::Decision),
+            ("pattern", MemoryKind::Decision),
+            ("failure", MemoryKind::Fact),
+        ] {
+            assert_eq!(MemoryKind::parse(old), Some(kind));
+            let parsed: MemoryKind = serde_json::from_value(serde_json::json!(old)).unwrap();
+            assert_eq!(parsed, kind, "stored proposals keep loading");
+        }
+        assert_eq!(serde_json::to_value(MemoryKind::Fact).unwrap(), "fact");
+        assert!(MemoryKind::parse("lesson").is_none());
+    }
+
+    #[test]
     fn writing_a_superseding_entry_demotes_the_target_and_hides_it_from_recall() {
         let base = std::env::temp_dir().join(format!(
             "klide-memory-supersede-{}",
@@ -1533,7 +1543,7 @@ mod tests {
         write_entry(&base, partial);
 
         let mut stale = sample_entry("failure-permission", "Permission architecture failure");
-        stale.kind = MemoryKind::Failure;
+        stale.kind = MemoryKind::Fact;
         stale.review_state = MemoryReviewState::Stale;
         stale.goal = "An obsolete failure report".to_string();
         write_entry(&base, stale);
@@ -1549,7 +1559,7 @@ mod tests {
         let inactive = search_workspace_memory(
             &workspace,
             "permission architecture failure",
-            &[MemoryKind::Failure],
+            &[MemoryKind::Fact],
             5,
             true,
         )

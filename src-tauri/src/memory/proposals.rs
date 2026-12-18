@@ -168,8 +168,8 @@ pub fn propose(ws: &Workspace, run_id: &str, request: Request) -> Result<Proposa
     bounded(&request.why, "why", 1000)?;
     bounded(&request.evidence.quote, "evidence.quote", 2000)?;
     bounded(&request.evidence.path, "evidence.path", 1000)?;
-    if matches!(request.kind, MemoryKind::Run | MemoryKind::Handoff) {
-        return Err("Propose a reusable decision, convention, fact, failure, or pattern, not a run handoff.".into());
+    if request.kind == MemoryKind::Handoff {
+        return Err("Propose a reusable decision or fact, not a run handoff.".into());
     }
     let path = ws.resolve_existing(&request.evidence.path)?;
     if crate::workspace::is_sensitive_path(ws.root(), &path) {

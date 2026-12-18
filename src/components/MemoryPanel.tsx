@@ -94,24 +94,16 @@ function NavReviewIcon() {
 
 /* ------------------------------------------------------------- vocabulary */
 
-const KIND_ORDER: MemoryKind[] = ["decision", "convention", "pattern", "fact", "failure", "handoff", "run"];
+const KIND_ORDER: MemoryKind[] = ["decision", "fact", "handoff"];
 const KIND_GROUP: Record<MemoryKind, string> = {
   decision: "Decisions",
-  convention: "Conventions",
-  pattern: "Patterns",
   fact: "Facts",
-  failure: "Failures",
   handoff: "Handoffs",
-  run: "Run notes",
 };
 const KIND_ONE: Record<MemoryKind, string> = {
   decision: "Decision",
-  convention: "Convention",
-  pattern: "Pattern",
   fact: "Fact",
-  failure: "Failure",
   handoff: "Handoff",
-  run: "Run note",
 };
 
 /** "3d ago" → "3d": the row's hint column is narrow and always about age. */
@@ -366,7 +358,6 @@ export function MemoryPanel({
   const groups = useMemo(
     () => KIND_ORDER
       .map((kind) => ({ kind, label: KIND_GROUP[kind], items: filtered.filter((e) => e.kind === kind) }))
-      .concat([{ kind: "run" as MemoryKind, label: "Other", items: filtered.filter((e) => !KIND_ORDER.includes(e.kind)) }])
       .filter((g) => g.items.length > 0),
     [filtered],
   );

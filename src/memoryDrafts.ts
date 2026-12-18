@@ -14,7 +14,7 @@
 // produced them.
 
 import { memoryFingerprint } from "./memoryLearning";
-import type { MemoryInput } from "./memory";
+import { normalizeMemoryKind, type MemoryInput } from "./memory";
 import { createPersistedStore } from "./persistedStore";
 
 export type MemoryDraft = MemoryInput & {
@@ -59,11 +59,11 @@ const store = createPersistedStore<MemoryDraft[]>({
       .map(
         (d) =>
           ({
-            kind: "handoff",
             tags: [],
             sourceRefs: [],
             supersedes: null,
             ...d,
+            kind: normalizeMemoryKind(d.kind) ?? "handoff",
           }) as MemoryDraft
       );
   },

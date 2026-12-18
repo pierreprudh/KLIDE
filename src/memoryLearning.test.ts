@@ -15,6 +15,10 @@ describe("selective memory extraction", () => {
     expect(parseMemoryLessons(JSON.stringify([{ ...lesson, kind: "handoff" }]), evidence, origin)).toEqual([]);
     expect(parseMemoryLessons(JSON.stringify([{ ...lesson, notes: "x".repeat(1001) }]), evidence, origin)).toEqual([]);
   });
+  it("reads an older kind name as one of the three kinds", () => {
+    expect(parseMemoryLessons(JSON.stringify([{ ...lesson, kind: "failure" }]), evidence, origin)[0].kind).toBe("fact");
+    expect(parseMemoryLessons(JSON.stringify([{ ...lesson, kind: "convention" }]), evidence, origin)[0].kind).toBe("decision");
+  });
   it("normalizes punctuation and case for duplicate detection", () => {
     expect(memoryFingerprint({ notes: "Use Rust!" })).toBe(memoryFingerprint({ notes: "use rust." }));
   });
