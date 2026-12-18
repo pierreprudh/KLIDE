@@ -98,6 +98,13 @@ line is still in the file; recall skips those notes, since the file already
 reaches every run. Deleting the lines retires the rule and the note is
 recalled again. The panel re-reads the rules file after a promotion.
 
+Tidy up knows which notes are rules. It never retires a rule note (that would
+leave the rule's lines with nothing behind them): it suggests **Remove rule**
+instead, which takes the lines out of the file and leaves the note to be
+recalled again. When a newer note contradicts a rule it can suggest **Update
+rule** with new text, applied only inside Klide's own bullet block. A merge never folds
+two notes with an active rule together, and a merged note takes over its source's rule.
+
 ## Retrieval contract
 
 The first engine uses deterministic local ranking. It requires every normalized
