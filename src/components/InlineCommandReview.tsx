@@ -1,9 +1,11 @@
+import type { PeerAgent } from "./ai/coordinationPeers";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ProviderId } from "../agent/types";
 import { ProviderLogo } from "./ai/icons";
 import { ConnectorMark } from "./linkMark";
 import { Kbd } from "./Kbd";
 import { PythonMark } from "./fileMarks";
+import { codingAgentMark } from "./ai/agentMark";
 import { highlightCode } from "./markdown";
 import { parseScriptCommand, type ScriptCommand } from "./scriptCommand";
 
@@ -17,6 +19,7 @@ type Props = {
    *  dispatch: who is being sent and as what — "Claude Code implementer", two
    *  facts set apart by a space, not a dot. */
   peer?: string;
+  peerProvider?: PeerAgent | null;
   /** For a worker dispatch: the Delegate's provider id, so the card wears its
    *  mark in front of the name — the same logo the picker and the rail use. */
   worker?: ProviderId;
@@ -26,7 +29,7 @@ type Props = {
    *  the command gets (command_env.rs). Shown on a script's card. */
   interpreter?: CommandInterpreter;
   onReject: () => void;
-  onApproveOnce: () => void;
+  onApproveOnce?: () => void;
   /** Approve this exact command for the rest of the run (allowlist, session). */
   onApproveForRun?: () => void;
   /** Approve this exact command for future runs in this workspace (project
@@ -285,6 +288,7 @@ export function InlineCommandReview({
   command,
   kind = "command",
   peer,
+  peerProvider,
   worker,
   connector,
   detail,
@@ -312,7 +316,7 @@ export function InlineCommandReview({
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || targetIsEditable(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "Enter") { e.preventDefault(); onApproveOnce(); }
+      if (e.key === "Enter" && onApproveOnce) { e.preventDefault(); onApproveOnce(); }
       else if (e.key === "Escape") { e.preventDefault(); onReject(); }
     };
     window.addEventListener("keydown", onKey);
@@ -330,6 +334,7 @@ export function InlineCommandReview({
       : kind === "command" ? "Run"
         : "Allow";
   const rejectLabel = kind === "message" ? "Decline" : kind === "worker" ? "Cancel" : "Deny";
+  const sender = codingAgentMark(peerProvider);
   const hasScopeActions = !!onApproveForRun || !!onApproveForProject || (kind === "command" && canApprovePattern);
   const approveProjectLabel =
     kind === "connector" ? "Approve this tool for this project"
@@ -391,7 +396,12 @@ export function InlineCommandReview({
               {connector !== "github" && peer && <span style={{ color: "var(--accent)", fontWeight: 500 }}>{peer}</span>}
             </span>
           )}
-          {kind === "message" && peer && <span style={{ color: "var(--accent)", fontWeight: 500 }}>@{peer} </span>}
+          {kind === "message" && peer && (
+            <span style={{ display: "inline-flex", verticalAlign: "bottom", alignItems: "center", gap: 6, marginRight: 7, color: "var(--accent)", fontWeight: 500 }}>
+              {peer !== "operator" && <span role="img" aria-label={sender.label} title={sender.label} style={{ display: "inline-flex" }}>{sender.node}</span>}
+              @{peer}
+            </span>
+          )}
           {kind === "worker" && peer && (
             <span style={{ color: "var(--accent)", fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 6, verticalAlign: "bottom" }}>
               {worker && <ProviderLogo id={worker} size={14} />}
@@ -471,7 +481,7 @@ export function InlineCommandReview({
           />
         )}
         <WordAction label={rejectLabel} tone="danger" keycap={hotkeys ? "Esc" : undefined} onClick={onReject} />
-        <WordAction label={approveOnceLabel} tone="accent" keycap={hotkeys ? "↵" : undefined} onClick={onApproveOnce} />
+        {onApproveOnce && <WordAction label={approveOnceLabel} tone="accent" keycap={hotkeys ? "↵" : undefined} onClick={onApproveOnce} />}
       </span>
       {script && <ScriptBody script={script} />}
     </div>

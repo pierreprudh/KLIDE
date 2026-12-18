@@ -25,6 +25,7 @@ usage: klide [options]                    Kit in your terminal (same as `klide r
   --cwd <dir>                  the Workspace (default: current directory)
   --format text|json           text: answer on stdout, progress on stderr;
                                json: one AgentEvent per line on stdout
+  --follow-replies             keep waiting for solicited answers until the deadline reserve
   --max-turns <n>              tool-turn cap (default 50)
   --timeout-secs <n>           wall-clock deadline for the whole run (default: none)
   --finalization-reserve-secs <n>  with --timeout-secs: seconds kept for the final
@@ -69,6 +70,7 @@ pub(crate) struct Args {
     pub context_window: Option<usize>,
     /// `-c`: the interactive session picks up this project's last conversation.
     pub continue_last: bool,
+    pub follow_replies: bool,
 }
 
 /// `provider/model` splits on the first `/`: OpenRouter's own ids carry
@@ -114,6 +116,7 @@ fn parse_for(args: &[String], stdin: impl FnOnce() -> std::io::Result<String>, n
         max_output_tokens: None,
         context_window: None,
         continue_last: false,
+        follow_replies: false,
     };
     let mut task: Option<String> = None;
     let mut it = args.iter();
@@ -140,6 +143,7 @@ fn parse_for(args: &[String], stdin: impl FnOnce() -> std::io::Result<String>, n
                 "json" => out.json = true,
                 other => return Err(format!("--format is text or json, got \"{other}\"")),
             },
+            "--follow-replies" => out.follow_replies = true,
             "--max-turns" => {
                 let n: usize = value("--max-turns")?.parse().map_err(|_| "--max-turns wants a number".to_string())?;
                 out.max_turns = Some(n.clamp(1, 500));
@@ -162,6 +166,9 @@ fn parse_for(args: &[String], stdin: impl FnOnce() -> std::io::Result<String>, n
             text if task.is_none() => task = Some(text.to_string()),
             _ => return Err("one task only — quote it".into()),
         }
+    }
+    if out.follow_replies && (!need_task || out.timeout_secs.is_none()) {
+        return Err("--follow-replies requires a one-shot task and --timeout-secs".into());
     }
     if out.finalization_reserve_secs.is_some() && out.timeout_secs.is_none() {
         return Err("--finalization-reserve-secs needs --timeout-secs".into());
@@ -271,6 +278,9 @@ pub(crate) fn request(args: &Args, root: &Path, run_id: &str) -> Result<StartRun
         });
         request.test_after_edit_command = Some(command.clone());
         request.command_timeout_secs = args.check_timeout_secs;
+    }
+    if args.follow_replies {
+        request.reply_policy = types::ReplyPolicy::FollowUntilReserve;
     }
     request.run_timeout_secs = args.timeout_secs;
     request.finalization_reserve_secs = args.finalization_reserve_secs;
@@ -655,6 +665,16 @@ mod tests {
         assert_eq!(work.require_completion_verification, Some(false));
         assert_eq!(full.require_completion_verification, Some(true));
         assert!(!full.disabled_tools.iter().any(|t| t == "run_command"));
+    }
+
+    #[test]
+    fn follow_replies_requires_a_deadline_and_is_host_only() {
+        assert!(args(&["--follow-replies", "ask"]).is_err());
+        let opts = args(&["--follow-replies", "--timeout-secs", "300", "ask"]).unwrap();
+        let req = request(&opts, &std::env::temp_dir(), "kit").unwrap();
+        assert_eq!(req.reply_policy, types::ReplyPolicy::FollowUntilReserve);
+        assert!(serde_json::to_value(req).unwrap().get("replyPolicy").is_none());
+        assert!(!args(&["ask"]).unwrap().follow_replies);
     }
 
     #[test]

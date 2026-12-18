@@ -4,11 +4,16 @@ import type { CoordinationEnvelopeSnapshot, CoordinationSnapshot } from "../../a
 import {
   coordinationPeersOf,
   inboxSenders,
+  inboxPresentation,
+  withRegisteredKit,
   latestCoordinationPeer,
   parseDeliveryReason,
   parseHeadsUp,
   peerName,
   pendingInboxFor,
+  registerMissingRemotePeer,
+  remoteQuestionBlock,
+  remoteQuestionHint,
   shortRunId,
   workerChildrenOf,
 } from "./coordinationPeers";
@@ -139,6 +144,15 @@ describe("pendingInboxFor", () => {
     expect(pendingInboxFor(snapshot, "run_b").map((e) => e.envelope.id)).toEqual(["env_1", "env_3"]);
   });
 
+  it("shows one sender and keeps a later repeat waiting after remote delivery", () => {
+    const reason = "Agent message delivered: question from @peer_" + "a".repeat(32) + " (env_abc)";
+    const msgs: Msg[] = [{ role: "system", content: reason, steering: { reason }, ts: 15, remoteQuestions: { env_abc: "ping" } }];
+    const first = entry("env_1", "kit", "codex", "accepted", 10);
+    const later = entry("env_2", "kit", "codex", "accepted", 20);
+    expect(inboxPresentation(msgs, "codex", [first, later], [], true)).toEqual({ participants: ["kit"], waiting: [later] });
+    expect(inboxPresentation(msgs, "codex", [], ["kit"], true)).toEqual({ participants: ["kit"], waiting: [] });
+  });
+
   it("names the senders once each, in first-seen order", () => {
     expect(inboxSenders(pendingInboxFor(snapshot, "run_b"))).toEqual(["run_c", "run_a"]);
   });
@@ -154,4 +168,43 @@ describe("latestCoordinationPeer", () => {
     expect(latestCoordinationPeer(msgs)).toBe("run_b");
     expect(latestCoordinationPeer([])).toBeNull();
   });
+});
+
+describe("remote question approval", () => {
+  it("reopens only the missing sidebar run even when another remote peer exists", async () => {
+    const snapshot = { runs: [{ registration: { runId: "other" } }] } as CoordinationSnapshot;
+    const opened: string[][] = [];
+    const open = async (...args: string[]) => { opened.push(args); return []; };
+    await registerMissingRemotePeer(snapshot, "vps", "/app", "original", open);
+    await registerMissingRemotePeer(snapshot, "vps", "/app", "other", open);
+    expect(opened).toEqual([["vps", "/app", "original"]]);
+  });
+
+  it("warns about Codex reply restrictions without changing permissions", () => {
+    expect(remoteQuestionHint("codex", "goal")).toContain("Approve for me");
+    expect(remoteQuestionHint("codex", "chat", "auto-review")).toContain("Work mode");
+    expect(remoteQuestionHint("codex", "goal", "auto-review")).toContain("Send this question");
+    expect(remoteQuestionHint("claude-code", "goal")).toContain("Send this question");
+  });
+
+  it("only offers approval for questions to delegates with a reply tool", () => {
+    for (const provider of ["codex", "claude-code", "opencode"]) {
+      expect(remoteQuestionBlock(provider, "question")).toBeNull();
+      expect(remoteQuestionBlock(provider, "instruction")).toContain("Only questions");
+    }
+    expect(remoteQuestionBlock("vibe", "question")).toContain("Switch");
+  });
+});
+
+it("identifies terminal Kit without overriding saved delegates or guessing unknown agents", () => {
+  const saved = new Map([["codex", { title: "Test", provider: "codex" as const, model: "default" }]]);
+  const runs = ["cli", "codex", "other"].map(runId => ({
+    registration: { runId, workerKind: runId === "other" ? "delegate" as const : "harness" as const },
+    state: "done" as const, registeredAtMs: 1, stateChangedAtMs: 2,
+  }));
+  const index = withRegisteredKit(saved, runs);
+  expect(index.get("cli")?.provider).toBe("kit");
+  expect(index.get("codex")?.provider).toBe("codex");
+  expect(index.has("other")).toBe(false);
+  expect(saved.has("cli")).toBe(false);
 });

@@ -1459,3 +1459,14 @@ it("renders an observer completion as a new response without a user bubble", () 
   expect(rows.some((r) => r.role === "system" && r.observer?.shellId === "shell-1")).toBe(true);
   expect(JSON.stringify(rows)).not.toContain("Untrusted command log");
 });
+
+it("excludes the idle interval before a remote inbox wake on replay", () => {
+  const events = [runStarted("codex", "default"), userMessage("hello"), assistantMessage("ready")];
+  const start = ts + 30 * 60_000;
+  const msgs = foldedToMsgs(foldAgentEvents([...events,
+    { ...runStarted("codex", "default"), ts: start },
+    { ...steered("Agent message delivered: question from @kit (env_1)"), ts: start + 5 },
+    { ...assistantMessage("answered"), ts: start + 3200 },
+  ]));
+  expect(msgs[msgs.length - 1]).toMatchObject({ role: "assistant", meta: { ms: 3200 } });
+});

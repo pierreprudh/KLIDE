@@ -45,6 +45,7 @@ klide run [options] - < task.md        # task from stdin
 | `--cwd <dir>` | current dir | The Workspace |
 | `--format text\|json` | `text` | `text`: the answer on stdout, one dim line per Tool on stderr. `json`: one `AgentEvent` per line on stdout |
 | `--max-turns <n>` | 50 | Tool-turn cap |
+| `--follow-replies` | off | With `--timeout-secs`, wait on a sent question until the final answer reserve starts |
 | `--timeout-secs <n>` | none | Opt-in wall-clock deadline across model calls and tools (1–604800); a Run still working when it passes settles as `run_deadline` and exits `1` |
 | `--finalization-reserve-secs <n>` | 60 with a deadline | Seconds before the deadline when tools are withheld and the final answer is asked for; capped at half the total; requires `--timeout-secs` |
 | `--max-output-tokens <n>` | provider default | Reply-token cap per turn, reasoning included; a reasoning resample never raises it |
@@ -54,6 +55,12 @@ klide run [options] - < task.md        # task from stdin
 Exit codes: `0` finished, `1` the Run failed, `2` usage error, `3` no key
 for the chosen Provider (names the variable), `130` interrupted (Ctrl-C
 stops the Run cleanly).
+
+### Late replies
+
+For a one-shot Kit task, add `--follow-replies --timeout-secs 600` to allow time for a person to accept a question. This replaces the per-question wait for `agent_send` with `kind: question` and `waitForReply: true`. Kit waits for the matching answer within the remaining execution budget, leaving the final answer reserve intact. Declining the question ends the wait. The CLI never resends the question or restarts an exited process.
+
+In the desktop app, an uncapped, standalone Kit conversation that finished after a question timed out watches for an answer for up to one hour while Klide stays open. If the conversation is idle and the same provider and model are still in use, Kit reports the answer in one additional model turn with tools disabled. A normal turn that already consumed the reply prevents a duplicate follow-up.
 
 ### Deadline
 

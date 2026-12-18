@@ -1,6 +1,6 @@
 // The link between two conversations that talk to each other, at the right
 // end of the conversation-status line (branch · Goal policy · this): this
-// thread's model mark, a short hairline, the peer's model mark. Nothing else
+// thread's agent mark, a short hairline, the peer's agent mark. Nothing else
 // at rest — the marks say who. While this thread is talking, one small parcel
 // travels the line, out to the peer first, then back. Click the link to see
 // the two conversations by name — the peer's row opens that thread.
@@ -9,21 +9,14 @@ import { useState, type ReactNode } from "react";
 import type { ProviderId } from "../../agent/types";
 import { readCoordinationSnapshot, type CoordinationEnvelope, type CoordinationEnvelopeSnapshot } from "../../agent/coordination";
 import { relativeTime } from "../../time";
-import { conversationMark } from "../../modelIdentity";
+import { codingAgentMark } from "./agentMark";
 import { usePortalMenu } from "../../hooks/usePortalMenu";
 import { Z } from "../../zLayers";
-import { AgentMark } from "../fileMarks";
 import { peerName, type PeerIndex } from "./coordinationPeers";
 
 const MARK = 14;
 const TRACK = 44;
 const CARD_WIDTH = 240;
-
-function markFor(model: string | null | undefined, provider: ProviderId | null | undefined): { node: ReactNode; label: string } {
-  // The harness chat wears Klide's own mark when the runner is unknown — a
-  // subagent, or a thread saved before its provider was recorded.
-  return conversationMark(model, provider, MARK) ?? { node: <AgentMark size={11} />, label: "Klide agent" };
-}
 
 /** The envelopes that travelled between exactly these two conversations, in
  *  the order they were written, with their delivery state. Self-talk (a thread
@@ -129,7 +122,7 @@ function PeerLinkItem({
   onOpen?: (id: string) => void;
 }) {
   const info = index.get(id);
-  const theirs = markFor(info?.model, info?.provider);
+  const theirs = codingAgentMark(info?.provider, MARK);
   const name = peerName(id, index);
   const [expanded, setExpanded] = useState(false);
   const [exchange, setExchange] = useState<CoordinationEnvelopeSnapshot[] | "error" | null>(null);
@@ -314,7 +307,6 @@ export function PeerLink({
   selfTitle,
   workspaceRoot,
   provider,
-  model,
   active,
   onOpen,
 }: {
@@ -335,7 +327,7 @@ export function PeerLink({
   onOpen?: (id: string) => void;
 }) {
   if (peers.length === 0) return null;
-  const mine = markFor(model, provider);
+  const mine = codingAgentMark(provider, MARK);
   return (
     <div className="ai-msg-in" style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto", minWidth: 0, flex: "0 0 auto" }}>
       {peers.map((id) => (
