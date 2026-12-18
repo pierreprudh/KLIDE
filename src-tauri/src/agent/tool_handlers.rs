@@ -120,6 +120,7 @@ where
             run_id: ctx.id.to_string(),
             request_id: request_id.to_string(),
             answer: answer.to_string(),
+            via: None,
             ts: now_ms(),
         },
     )
@@ -302,6 +303,7 @@ where
                 run_id: ctx.id.to_string(),
                 request_id: request_id.to_string(),
                 answer: answer.to_string(),
+                via: None,
                 ts: now_ms(),
             },
         )

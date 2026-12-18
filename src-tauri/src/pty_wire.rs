@@ -153,6 +153,9 @@ pub enum Request {
     /// A named checkout over an authenticated SSH connection. A single ID
     /// revalidates the choice before a client publishes its local binding.
     RemoteConversations { checkout: String, repo: Option<String>, run_id: Option<String> },
+    /// A moved conversation's settings, so a phone paired with this machine
+    /// can send its next turn (`remote_machine::keep_on_host`). Answers `Ok`.
+    RemoteKeepForPhone { request: Box<crate::agent::types::StartRunRequest>, checkout: String },
     RemoteRead { run_id: String, from_seq: u64, limit: usize },
     /// One page of a conversation moving here from the Mac (`remote_machine::move_to_machine`).
     /// The first page (`from_seq == 0`) creates the worktree at `start`, a
@@ -191,9 +194,18 @@ pub enum Request {
     RemoteChanges { run_id: String },
     ChatStatus { run_id: String },
     ChatList,
+    /// Read a page from the desktop conversation store on this machine.
+    ChatRead { run_id: String, from_seq: u64, limit: usize },
     ChatOperations { run_id: String },
     ChatOperationReply { operation_id: String, result: Result<serde_json::Value, String> },
     ChatControl { run_id: String, control: ChatControl },
+    CompanionAnswer { run_id: String, from_seq: u64, card_id: String, reply: CompanionReply },
+    /// A paired phone's next message: a new turn on the settings of the
+    /// conversation's last turn started here. Answers `ChatStarted`.
+    CompanionSend { run_id: String, text: String },
+    /// Conversations a phone may follow or write to: running, or one whose
+    /// last turn this host started. Answers `ChatList`.
+    CompanionRuns,
     // NOTE: there is deliberately no `Recent` here. It existed, and was served,
     // but `pty.rs` never sent it — `delegate_pty_recent_sessions` scans the
     // shared scrollback dir directly, which is identical from either host. It
@@ -216,14 +228,26 @@ pub struct ChatOperation {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ChatControl {
     Stop,
-    Permission { decision: serde_json::Value },
-    Diff { decision: serde_json::Value },
-    Question { answer: String },
+    Permission { #[serde(default, skip_serializing_if = "Option::is_none")] request_id: Option<String>, decision: serde_json::Value },
+    Diff { #[serde(default, skip_serializing_if = "Option::is_none")] request_id: Option<String>, decision: serde_json::Value },
+    Question { #[serde(default, skip_serializing_if = "Option::is_none")] request_id: Option<String>, answer: String },
     CommandPolicy { auto_approve: bool },
     /// The edit half of the Goal policy. A host older than this variant
     /// answers "bad request"; the client treats that as nothing applied.
     EditPolicy { auto_apply: bool },
 }
+
+/// Choices a paired device can make on a single, live delegate card.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CompanionReply {
+    Approve {},
+    Deny {},
+    Answer { text: String },
+}
+
+pub(crate) const COMPANION_APPROVAL_REQUIRES_MAC: &str =
+    "Klide cannot verify sandboxed execution for this action. Review it on the Mac to approve.";
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -236,6 +260,7 @@ pub enum Response {
     RemoteSessionLines { lines: Vec<String>, next_line: u64, more: bool },
     RemoteEvents { events: Vec<crate::agent::types::AgentEvent>, next_seq: u64, #[serde(default)] more: bool },
     ChatStarted { from_seq: u64 },
+    ChatEvents { events: Vec<crate::agent::types::AgentEvent>, next_seq: u64, more: bool },
     ChatOperations { operations: Vec<ChatOperation> },
     Pong {
         version: String,

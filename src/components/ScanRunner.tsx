@@ -8,6 +8,7 @@ import { remoteRunBlocked } from "../machineReadiness";
 import { recheckMachineStatus, type MachineCheck } from "../machineStatus";
 import { updateMachineHelper } from "../machineHelperUpdate";
 import { MachineIcon, ThisMacIcon } from "../icons";
+import { KlideMark, ProviderLogo } from "./ai/icons";
 import { ModelPicker } from "./ai/ModelPicker";
 import { ScheduleSelect, type ScheduleSelectOption } from "./ScheduleSelect";
 import "./scanRunner.css";
@@ -65,6 +66,7 @@ export function ScanRunner({ runOn, machines, fixed, root, machine, provider, mo
   const host = machines.find(m => m.id === runOn);
   const { status, blocked, checking } = machine;
   const [updating, setUpdating] = useState(false);
+  const [manual, setManual] = useState(false);
   const cli = isDelegateProvider(provider);
   const runner = cli ? provider : "kit";
   const setup = status?.setup;
@@ -76,7 +78,8 @@ export function ScanRunner({ runOn, machines, fixed, root, machine, provider, mo
     const issue = remoteRunBlocked(setup, a.value, CLI_DEFAULT_MODEL);
     return { ...a, group: "CLI agents", description: issue?.why ?? (remote ? "Signed in on " + (host ? machineLabel(host) : runOn) : "Uses your CLI login"), disabled: !!issue };
   });
-  runners.unshift({ value: "kit", label: "Kit", description: providers.length ? "Choose a provider and model" : "Authorize an API key in Machines", disabled: !providers.length });
+  runners.unshift({ value: "kit", label: "Kit", icon: <KlideMark size={18} />, description: providers.length ? "Choose a provider and model" : "Authorize an API key in Machines", disabled: !providers.length });
+  const canEnterId = remote && !cli && providers.some(p => p.value === provider);
   const selected = setup?.agents?.find(a => a.id === provider);
   const needsUpdate = setup?.connection === "connected" && status?.target?.os === "linux" && !setup.scheduleReports;
   const controls = { compact: true, disabled: busy || updating, portalContainer: dialog };
@@ -86,35 +89,38 @@ export function ScanRunner({ runOn, machines, fixed, root, machine, provider, mo
   return <section className="scan-execution" aria-label="Scan execution">
     <div className="scan-runner">
       <div className="scheduled-task-row"><span>Run on</span>
-        <ScheduleSelect {...controls} label="Run on" value={runOn} disabled={fixed || controls.disabled} onChange={onMachine}
+        <ScheduleSelect {...controls} label="Run on" value={runOn} disabled={fixed || controls.disabled} onChange={id => { setManual(false); onMachine(id); }}
           options={[{ value: "local", label: "This Mac", description: "Keep it awake overnight", icon: <ThisMacIcon size={16} /> },
             ...machines.map(m => ({ value: m.id, label: machineLabel(m), description: "Check its scheduler and agents", icon: <MachineIcon size={16} /> }))]} />
       </div>
       <div className="scheduled-task-row"><span>Runner</span>
         <ScheduleSelect {...controls} label="Runner" value={runner} disabled={controls.disabled || (remote && !status)}
           options={runners} onChange={value => {
-            if (value !== runner) onProvider((value === "kit" ? kitProvider.value : value) as ProviderId);
+            if (value !== runner) { setManual(false); onProvider((value === "kit" ? kitProvider.value : value) as ProviderId); }
           }} />
       </div>
       {!cli && <div className="scheduled-task-row"><span>Provider</span>
         <ScheduleSelect {...controls} label="Provider" value={provider} options={providers} disabled={controls.disabled || !providers.length}
-          onChange={id => onProvider(id as ProviderId)} />
+          onChange={id => { setManual(false); onProvider(id as ProviderId); }} />
       </div>}
       {remote && cli ? <div className="scheduled-task-row"><span>CLI model</span>
         <ScheduleSelect {...controls} label="CLI model" value={model}
           options={[{ value: CLI_DEFAULT_MODEL, label: "CLI default" },
             ...Array.from(new Set([...(selected?.models ?? []), model])).filter(m => m && m !== CLI_DEFAULT_MODEL).map(m => ({ value: m, label: routedSelection(m)?.model ?? m }))]}
           disabled={controls.disabled || (!selected?.models?.length && model === CLI_DEFAULT_MODEL)} onChange={onModel} />
-      </div> : !isAutoProvider(provider) && <div className="scheduled-task-row"><span>{cli ? "CLI model" : "Model"}</span>
+      </div> : !isAutoProvider(provider) && <div className="scheduled-task-row">
+        <span>{cli ? "CLI model" : "Model"}
+          {canEnterId && <button className="scan-text-action" type="button" disabled={controls.disabled} onClick={() => setManual(!manual)}>
+            {manual ? "Browse models" : "Enter a model ID"}
+          </button>}
+        </span>
+        {canEnterId && manual ?
+          <input autoFocus aria-label="Model ID" value={model} disabled={controls.disabled} onChange={e => onModel(e.target.value.trim())} /> :
         <div className="scan-model" role="group" aria-label="Model">
           <ModelPicker key={provider} provider={provider} model={model} availableModels={models} onChange={onModel}
             direction="down" fluid bareHover disabled={controls.disabled || (remote && !providers.some(p => p.value === provider))} portalContainer={dialog} />
-        </div>
+        </div>}
       </div>}
-      {remote && !cli && providers.some(p => p.value === provider) && <details className="scan-model-id">
-        <summary>Enter a model ID</summary>
-        <input aria-label="Model ID" value={model} disabled={controls.disabled} onChange={e => onModel(e.target.value.trim())} />
-      </details>}
     </div>
     <div className="scan-machine-note" role="status">
       <span>{updating ? "Updating the helper…" : blocked ?? hint}</span>
@@ -126,6 +132,10 @@ export function ScanRunner({ runOn, machines, fixed, root, machine, provider, mo
         <button type="button" disabled={busy} onClick={onRetry}>Recheck</button>)}
     </div>
   </section>;
+}
+
+export function ScanRunnerMark({ provider }: { provider: ProviderId }) {
+  return isDelegateProvider(provider) ? <ProviderLogo id={provider} size={16} /> : <KlideMark size={16} />;
 }
 
 export function scanRunnerLabel(provider: ProviderId, model: string) {

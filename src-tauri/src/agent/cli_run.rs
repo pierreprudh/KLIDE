@@ -317,17 +317,21 @@ fn missing_key(provider: &str, root: &Path) -> Option<String> {
 fn refusal(event: &AgentEvent) -> Option<crate::pty_wire::ChatControl> {
     use crate::pty_wire::ChatControl;
     match event {
-        AgentEvent::PermissionRequested { .. } => Some(ChatControl::Permission {
+        AgentEvent::PermissionRequested { request, .. } => Some(ChatControl::Permission {
+            request_id: Some(request.id.clone()),
             decision: serde_json::json!({ "behavior": "deny", "note": "Refused: klide run has nobody to approve this." }),
         }),
-        AgentEvent::DiffProposed { auto_applied: false, .. } => Some(ChatControl::Diff {
+        AgentEvent::DiffProposed { proposal, auto_applied: false, .. } => Some(ChatControl::Diff {
+            request_id: Some(proposal.id.clone()),
             decision: serde_json::json!({ "behavior": "deny", "note": "Refused: klide run is read-only without --work." }),
         }),
-        AgentEvent::AdvisorRequested { .. } => Some(ChatControl::Question {
+        AgentEvent::AdvisorRequested { request_id, .. } => Some(ChatControl::Question {
+            request_id: Some(request_id.clone()),
             answer: format!("{}No advisor is configured for this headless run; use the local recovery nudge.",
                 super::tool_handlers::ADVISOR_ERROR_PREFIX),
         }),
-        AgentEvent::UserQuestionRequested { .. } => Some(ChatControl::Question {
+        AgentEvent::UserQuestionRequested { request_id, .. } => Some(ChatControl::Question {
+            request_id: Some(request_id.clone()),
             answer: "Nobody can answer — this is a headless klide run. Decide yourself and say what you assumed.".into(),
         }),
         _ => None,
@@ -341,6 +345,7 @@ fn control_reply(event: &AgentEvent, container_commands: bool) -> Option<crate::
         if let AgentEvent::PermissionRequested { request, .. } = event {
             if request.tool_name == "run_command" {
                 return Some(crate::pty_wire::ChatControl::Permission {
+                    request_id: Some(request.id.clone()),
                     decision: serde_json::json!({"behavior":"allow", "scope":"once",
                         "note":"Explicit --approve-container-commands grant for this disposable container."}),
                 });
@@ -729,7 +734,7 @@ mod tests {
             "type":"advisor_requested", "runId":"r", "requestId":"a", "question":"help", "ts":0
         })).unwrap();
         match refusal(&event) {
-            Some(crate::pty_wire::ChatControl::Question { answer }) =>
+            Some(crate::pty_wire::ChatControl::Question { answer, .. }) =>
                 assert!(answer.starts_with(super::super::tool_handlers::ADVISOR_ERROR_PREFIX)),
             _ => panic!("a headless advisor request must resolve immediately"),
         }
@@ -748,7 +753,7 @@ mod tests {
             }
         })).unwrap();
         let decision = |e, enabled| match control_reply(&e, enabled).unwrap() {
-            crate::pty_wire::ChatControl::Permission { decision } => decision["behavior"].as_str().unwrap().to_owned(),
+            crate::pty_wire::ChatControl::Permission { decision, .. } => decision["behavior"].as_str().unwrap().to_owned(),
             _ => panic!("expected permission reply"),
         };
         assert_eq!(decision(event("run_command"), false), "deny");

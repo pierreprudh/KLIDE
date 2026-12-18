@@ -6112,6 +6112,7 @@ This user request requires workspace inspection. Before answering, you MUST call
           <div className="klide-status-destination">
             {(canMove || canBringBack) && workspaceRoot && (
               <MoveToMachine
+                conversationId={currentId}
                 workspaceRoot={workspaceRoot}
                 provider={provider}
                 model={model}

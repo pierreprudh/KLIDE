@@ -855,10 +855,10 @@ impl App {
             // The Harness asks an advisor model when Kit loops, and waits for
             // the answer; the app gives one, the terminal has none to give.
             // Without a reply the turn would wait forever.
-            AgentEvent::AdvisorRequested { .. } if !self.replaying => {
+            AgentEvent::AdvisorRequested { request_id, .. } if !self.replaying => {
                 let answer = format!("{}No advisor is configured for Kit in the terminal; use the local recovery nudge.",
                     super::tool_handlers::ADVISOR_ERROR_PREFIX);
-                let _ = self.host.control(&self.run_id, crate::pty_wire::ChatControl::Question { answer });
+                let _ = self.host.control(&self.run_id, crate::pty_wire::ChatControl::Question { request_id: Some(request_id), answer });
             }
             AgentEvent::PermissionResolved { request_id, .. } => {
                 if matches!(&self.card, Some(Card::Permission { req, .. }) if req.id == request_id) {
@@ -1305,10 +1305,10 @@ impl App {
         let Some(card) = self.card.take() else { return };
         use crate::pty_wire::ChatControl;
         let control = match &card {
-            Card::Permission { options, sel, .. } => {
+            Card::Permission { req, options, sel } => {
                 let i = pick.unwrap_or(*sel).min(options.len() - 1);
                 let stop = i == options.len() - 1;
-                let c = ChatControl::Permission { decision: options[i].1.clone() };
+                let c = ChatControl::Permission { request_id: Some(req.id.clone()), decision: options[i].1.clone() };
                 if stop {
                     let _ = self.host.control(&self.run_id, c);
                     self.stop();
@@ -1316,13 +1316,13 @@ impl App {
                 }
                 c
             }
-            Card::Diff { sel, .. } => {
+            Card::Diff { proposal, sel } => {
                 let decision = match pick.unwrap_or(*sel) {
                     0 => serde_json::json!({ "behavior": "apply" }),
                     1 => serde_json::json!({ "behavior": "apply", "scope": "run" }),
                     _ => serde_json::json!({ "behavior": "reject", "note": "The person rejected this edit." }),
                 };
-                ChatControl::Diff { decision }
+                ChatControl::Diff { request_id: Some(proposal.id.clone()), decision }
             }
             Card::Pick { .. } => {
                 self.card = Some(card);
@@ -1335,7 +1335,7 @@ impl App {
                 }
                 return;
             }
-            Card::Question { options, sel, .. } => {
+            Card::Question { id, options, sel, .. } => {
                 let answer = if options.is_empty() {
                     let a: String = self.input.iter().collect();
                     (self.input, self.caret) = (vec![], 0);
@@ -1343,7 +1343,7 @@ impl App {
                 } else {
                     options[pick.unwrap_or(*sel).min(options.len() - 1)].clone()
                 };
-                ChatControl::Question { answer }
+                ChatControl::Question { request_id: Some(id.clone()), answer }
             }
         };
         if self.host.control(&self.run_id, control).is_err() {
@@ -1423,9 +1423,10 @@ impl App {
             self.card = None;
             return;
         }
-        if matches!(self.card, Some(Card::Question { .. })) && k.code == KeyCode::Esc {
+        if let (Some(Card::Question { id, .. }), KeyCode::Esc) = (&self.card, k.code) {
+            let request_id = Some(id.clone());
             let answer = "The person skipped this question. Decide yourself and say what you assumed.".to_string();
-            if self.host.control(&self.run_id, crate::pty_wire::ChatControl::Question { answer }).is_ok() {
+            if self.host.control(&self.run_id, crate::pty_wire::ChatControl::Question { request_id, answer }).is_ok() {
                 self.card = None;
             }
             return;

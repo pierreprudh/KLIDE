@@ -1,0 +1,926 @@
+"use strict";
+
+const $ = selector => document.querySelector(selector);
+const pairing = $("#pairing");
+const pair = $("#pair");
+const pairHost = $("#pair-host");
+const pairStatus = $("#pair-status");
+const pairTitle = $("#pairing-title");
+const conversation = $("#conversation");
+const title = $("#conversation-title");
+const status = $("#status");
+const transcript = $("#transcript");
+const latest = $("#latest");
+const composer = $("#composer");
+const message = $("#message");
+const sendButton = $("#send");
+const composerNote = $("#composer-note");
+const chats = $("#chats");
+const lists = $("#lists");
+const chatsEmpty = $("#chats-empty");
+const running = $("#running");
+const back = $("#back");
+const tabs = [...document.querySelectorAll(".tab")];
+
+const STORE = "klide-device";
+const OPEN = "klide-conversation";
+let current = localStorage.getItem(OPEN); // the conversation on screen
+let list = [];                            // [{ id, title, updated, working, waiting }]
+let tab = "all";                          // the Chats tab: "all" or "waiting"
+const messages = new Map(); // message id → { element, text }
+const cards = new Map();    // card id → card controller
+let turn = null;            // the turn being written to
+let context = "";           // "WORKSPACE · Mode"
+let cursor = 0;
+let reading = false;
+let connected = true;
+let retry;
+let token = localStorage.getItem(STORE);
+let code = new URLSearchParams(location.hash.slice(1)).get("pair");
+// Where the conversations run (`/api/host`): this Mac, or a Remote machine.
+const where = { name: location.hostname.split(".")[0], machine: false };
+const place = () => where.machine ? where.name : "your Mac";
+if (location.hash) history.replaceState(null, "", "/");
+
+/* ── small DOM helpers ───────────────────────────────────────────────── */
+
+function make(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text) element.textContent = text;
+  return element;
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+function glyph(path, size) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("width", size);
+  svg.setAttribute("height", size);
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.6");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const line = document.createElementNS(SVG, "path");
+  line.setAttribute("d", path);
+  svg.append(line);
+  return svg;
+}
+const chevron = () => {
+  const svg = glyph("M4 6l4 4 4-4", 11);
+  svg.classList.add("chevron");
+  return svg;
+};
+const check = () => glyph("M3.5 8.5l3 3 6-7", 14);
+
+function basename(path) {
+  return typeof path === "string" ? path.split("/").filter(Boolean).pop() || path : "";
+}
+
+function duration(ms) {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  return seconds % 60 ? `${minutes}m ${seconds % 60}s` : `${minutes}m`;
+}
+
+/* A small, safe Markdown subset: fenced code, inline code, bold, paragraphs.
+   Everything goes through textContent, never innerHTML. */
+function prose(element, text) {
+  element.replaceChildren();
+  const parts = text.split(/^```[^\n]*\n?/m);
+  parts.forEach((part, index) => {
+    if (index % 2) {
+      const pre = make("pre");
+      pre.append(make("code", "", part.replace(/\n$/, "")));
+      element.append(pre);
+      return;
+    }
+    for (const block of part.split(/\n{2,}/)) {
+      if (!block.trim()) continue;
+      const paragraph = make("p");
+      paragraph.style.whiteSpace = "pre-wrap";
+      for (const piece of block.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
+        if (!piece) continue;
+        if (piece.startsWith("`") && piece.endsWith("`") && piece.length > 2) {
+          paragraph.append(make("code", "", piece.slice(1, -1)));
+        } else if (piece.startsWith("**") && piece.endsWith("**") && piece.length > 4) {
+          paragraph.append(make("strong", "", piece.slice(2, -2)));
+        } else {
+          paragraph.append(piece);
+        }
+      }
+      element.append(paragraph);
+    }
+  });
+}
+
+/* ── turns ───────────────────────────────────────────────────────────── */
+
+function newTurn(started) {
+  const element = make("article", "turn");
+  const head = make("div");
+  const worked = make("details", "worked");
+  worked.hidden = true;
+  const label = make("span");
+  const summary = make("summary");
+  summary.append(label, chevron());
+  const steps = make("ul");
+  worked.append(summary, steps);
+  const body = make("div");
+  element.append(head, worked, body);
+  transcript.append(element);
+  turn = { element, head, worked, label, steps, body, started, tools: new Map(), replies: [], ended: false };
+  // Nothing to unfold until the turn has run a step.
+  summary.addEventListener("click", event => { if (!steps.children.length) event.preventDefault(); });
+  if (started) showWork(turn);
+  return turn;
+}
+
+function currentTurn() {
+  return turn ?? newTurn(undefined);
+}
+
+function showWork(current) {
+  if (current.ended) return;
+  const last = [...current.tools.values()].at(-1);
+  current.worked.hidden = false;
+  current.worked.dataset.live = "";
+  current.label.textContent = last ? `Working · ${last.text}` : "Working";
+}
+
+function copyAction(owner) {
+  const reply = owner.replies.at(-1);
+  if (!reply || owner.element.querySelector(".reply-actions")) return;
+  const row = make("div", "reply-actions");
+  const copy = make("button");
+  copy.type = "button";
+  copy.append(glyph("M6 6V4.5A1.5 1.5 0 0 1 7.5 3h5A1.5 1.5 0 0 1 14 4.5v5a1.5 1.5 0 0 1-1.5 1.5H11M4.5 6h5A1.5 1.5 0 0 1 11 7.5v5A1.5 1.5 0 0 1 9.5 14h-5A1.5 1.5 0 0 1 3 12.5v-5A1.5 1.5 0 0 1 4.5 6Z", 16), make("span", "", "Copy"));
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(reply.text);
+      copy.lastChild.textContent = "Copied";
+      setTimeout(() => { copy.lastChild.textContent = "Copy"; }, 1600);
+    } catch {
+      copy.lastChild.textContent = "Couldn't copy";
+    }
+  });
+  row.append(copy);
+  owner.body.append(row);
+}
+
+function endTurn(current, event) {
+  current.ended = true;
+  delete current.worked.dataset.live;
+  copyAction(current);
+  const steps = current.tools.size;
+  const failed = event.text !== "Finished";
+  if (!steps && !failed && !current.started) return;
+  const spent = current.started && event.ts ? `Worked for ${duration(event.ts - current.started)}` : "Worked";
+  const parts = [failed ? "Ended with an error" : spent];
+  if (steps) parts.push(`${steps} ${steps === 1 ? "step" : "steps"}`);
+  current.label.textContent = parts.join(" · ");
+  current.worked.hidden = false;
+  current.worked.querySelector(".chevron").toggleAttribute("hidden", !steps);
+  for (const card of cards.values()) {
+    if (card.turn === current && !card.closed) card.close("No longer waiting", "muted");
+  }
+}
+
+/* ── cards ───────────────────────────────────────────────────────────── */
+
+function diffLines(paper, removed, added) {
+  paper.classList.add("code", "diff");
+  const LIMIT = 14;
+  let shown = 0;
+  let hidden = 0;
+  const lines = (text, sign, kind) => {
+    for (const line of String(text ?? "").split("\n")) {
+      if (shown >= LIMIT) { hidden += 1; continue; }
+      paper.append(make("div", kind, `${sign} ${line}`));
+      shown += 1;
+    }
+  };
+  if (removed !== undefined) lines(removed, "−", "remove");
+  lines(added, "+", "add");
+  if (hidden) paper.append(make("div", "more", `${hidden} more ${hidden === 1 ? "line" : "lines"}`));
+}
+
+function countLines(text) {
+  return text === undefined || text === "" ? 0 : String(text).split("\n").length;
+}
+
+function permissionCard(card, article, collapse, inner) {
+  const { command, externalPaths, file_path: file, old_string: before, new_string: after, content } = card.details ?? {};
+  const head = make("div", "card-head");
+  const paper = make("div", "paper");
+  if (typeof file === "string" && (after !== undefined || content !== undefined)) {
+    head.append(make("strong", "", basename(file)));
+    const added = after ?? content;
+    const meta = make("span");
+    const plus = countLines(added);
+    const minus = countLines(before);
+    meta.textContent = minus ? `+${plus} −${minus}` : `+${plus}`;
+    head.append(meta);
+    diffLines(paper, before, added);
+  } else if (typeof command === "string") {
+    head.append(make("strong", "", card.tool || "Command"));
+    paper.classList.add("code");
+    paper.textContent = command;
+  } else {
+    head.append(make("strong", "", card.tool || "Approval"));
+    paper.classList.add("summary");
+    paper.textContent = card.summary || "Claude Code is asking to continue.";
+  }
+  if (Array.isArray(externalPaths) && externalPaths.length) {
+    const outside = make("div", "summary", `Outside the workspace: ${externalPaths.join(", ")}`);
+    paper.append(outside);
+  }
+  article.insertBefore(paper, collapse);
+  article.insertBefore(head, paper);
+
+  const actions = make("div", "actions");
+  const outside = card.sandbox === "outside_requested";
+  const note = make("p", "note", outside ? "Wants to run outside the sandbox. Approve on your Mac." : "Approve on your Mac.");
+  if (outside) note.dataset.outside = "";
+  const deny = make("button", "pill quiet", "Deny");
+  deny.type = "button";
+  actions.append(note, deny);
+  inner.append(actions);
+  return { deny };
+}
+
+function questionCard(card, article, collapse, inner) {
+  article.insertBefore(make("p", "card-question", card.text), collapse);
+  const controls = [];
+  if (card.options?.length) {
+    const options = make("div", "paper options");
+    for (const option of card.options) {
+      const choice = make("button", "", option);
+      choice.type = "button";
+      choice.dataset.answer = option;
+      options.append(choice);
+      controls.push(choice);
+    }
+    inner.append(options);
+  }
+  const form = make("form", "reply");
+  const input = make("textarea");
+  input.rows = 1;
+  input.maxLength = 1000;
+  input.placeholder = card.options?.length ? "Or type an answer" : "Your answer";
+  input.setAttribute("aria-label", "Your answer");
+  input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height = `${input.scrollHeight}px`;
+  });
+  const send = make("button", "pill primary", "Send");
+  send.type = "submit";
+  form.append(input, send);
+  inner.append(form);
+  return { controls, form, input };
+}
+
+function addCard(card) {
+  if (cards.has(card.id)) return;
+  const owner = currentTurn();
+  const article = make("article", "card");
+  const collapse = make("div", "collapse");
+  const inner = make("div");
+  collapse.append(inner);
+  article.append(collapse);
+
+  const controller = { turn: owner, closed: false, element: article };
+  const disable = flag => article.querySelectorAll("button, textarea").forEach(control => { control.disabled = flag; });
+  controller.close = (text, tone = "done") => {
+    if (controller.closed) return;
+    controller.closed = true;
+    article.dataset.closed = "";
+    disable(true);
+    article.querySelector(".record")?.remove();
+    const record = make("p", "record");
+    record.dataset.tone = tone;
+    if (tone === "done") record.append(check());
+    record.append(text);
+    article.append(record);
+  };
+  controller.note = (text, tone) => {
+    article.querySelector(".record")?.remove();
+    if (!text) return;
+    const record = make("p", "record", text);
+    record.dataset.tone = tone;
+    article.append(record);
+  };
+
+  const send = async reply => {
+    disable(true);
+    controller.note(`Sending to ${place()}…`, "muted");
+    try {
+      const response = await fetch("/api/answer", {
+        method: "POST",
+        credentials: "omit",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ id: current, card_id: card.id, reply }),
+        signal: AbortSignal.timeout(8000),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok) {
+        controller.close(reply.type === "deny" ? "Denied — nothing ran" : "Answered from your phone");
+      } else if (response.status === 409) {
+        controller.close("Already answered", "muted");
+      } else {
+        controller.note(result.error || `${cap(place())} could not take that answer.`, "error");
+        disable(false);
+      }
+    } catch {
+      controller.note(`Couldn't reach ${place()}. Try again.`, "error");
+      disable(false);
+    }
+    void read();
+  };
+
+  if (card.type === "permission") {
+    const { deny } = permissionCard(card, article, collapse, inner);
+    deny.addEventListener("click", () => void send({ type: "deny" }));
+  } else {
+    const { controls, form, input } = questionCard(card, article, collapse, inner);
+    controls.forEach(choice => choice.addEventListener("click", () => void send({ type: "answer", text: choice.dataset.answer })));
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (text) void send({ type: "answer", text });
+    });
+  }
+  owner.body.append(article);
+  cards.set(card.id, controller);
+}
+
+function resolveCard(event) {
+  const card = cards.get(event.id);
+  if (!card) return;
+  const phone = event.via === "companion";
+  if (event.allowed === true) card.close(phone ? "Approved from your phone" : "Approved on the Mac");
+  else if (event.allowed === false) card.close(phone ? "Denied — nothing ran" : "Denied on the Mac", phone ? "done" : "muted");
+  else card.close(phone ? "Answered from your phone" : "Answered on the Mac");
+}
+
+/* ── events ──────────────────────────────────────────────────────────── */
+
+function render(event) {
+  switch (event.type) {
+    case "status":
+      if (event.mode) {
+        newTurn(event.ts);
+        context = [event.workspace, event.mode].filter(Boolean).join(" · ");
+      } else if (event.ended) {
+        endTurn(currentTurn(), event);
+      }
+      return;
+    case "title":
+      title.textContent = event.text;
+      document.title = event.text;
+      return;
+    case "tool": {
+      const current = currentTurn();
+      const item = make("li", "", event.text);
+      current.steps.append(item);
+      current.tools.set(event.id, { text: event.text, item });
+      showWork(current);
+      return;
+    }
+    case "tool-done": {
+      const tool = turn?.tools.get(event.id);
+      if (tool && event.ok === false) tool.item.dataset.failed = "";
+      return;
+    }
+    case "permission":
+    case "question":
+      addCard(event);
+      return;
+    case "resolved":
+      resolveCard(event);
+      return;
+    case "user": {
+      if (!event.text) return;
+      const current = currentTurn();
+      current.head.append(make("div", "user", event.text));
+      return;
+    }
+    case "delta":
+    case "assistant": {
+      let message = messages.get(event.id);
+      if (!message) {
+        if (!event.text) return;
+        message = { element: make("div", "prose"), text: "" };
+        const owner = currentTurn();
+        owner.body.append(message.element);
+        owner.replies.push(message);
+        if (event.id) messages.set(event.id, message);
+      }
+      message.text = event.type === "delta" ? message.text + event.text : event.text || message.text;
+      prose(message.element, message.text);
+      return;
+    }
+  }
+}
+
+/* ── the composer ────────────────────────────────────────────────────── */
+
+let sending = false;
+
+function working() {
+  return Boolean(turn && !turn.ended);
+}
+
+function fitComposer() {
+  message.style.height = "auto";
+  message.style.height = `${message.scrollHeight}px`;
+  document.documentElement.style.setProperty("--composer", `${composer.offsetHeight}px`);
+}
+
+function noteComposer(text, tone) {
+  composerNote.hidden = !text;
+  composerNote.textContent = text || "";
+  if (tone) composerNote.dataset.tone = tone;
+  else delete composerNote.dataset.tone;
+  fitComposer();
+}
+
+function updateComposer() {
+  message.placeholder = working() ? "Claude Code is working…" : "Reply to Claude Code";
+  sendButton.disabled = sending || working() || !message.value.trim();
+}
+
+message.addEventListener("input", () => {
+  fitComposer();
+  updateComposer();
+  if (composerNote.dataset.tone === "error") noteComposer("");
+});
+message.addEventListener("keydown", event => {
+  // A hardware keyboard sends on Return; Shift-Return keeps a new line.
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    composer.requestSubmit();
+  }
+});
+
+composer.addEventListener("submit", async event => {
+  event.preventDefault();
+  const text = message.value.trim();
+  if (!text || sending || working() || !current) return;
+  sending = true;
+  updateComposer();
+  noteComposer(`Sending to ${place()}…`);
+  try {
+    const response = await fetch("/api/send", {
+      method: "POST",
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ id: current, text }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (response.status === 401 || response.status === 403) {
+      forget(result.error);
+      return;
+    }
+    if (!response.ok) {
+      noteComposer(result.error || `${cap(place())} could not take that message.`, "error");
+      return;
+    }
+    message.value = "";
+    noteComposer("");
+    message.blur();
+    jumpToLatest();
+  } catch {
+    noteComposer(`Couldn't reach ${place()}. Try again.`, "error");
+  } finally {
+    sending = false;
+    fitComposer();
+    updateComposer();
+    void read();
+  }
+});
+
+function showStatus() {
+  if (!connected) status.textContent = `Reconnecting to ${place()}…`;
+  // "On klide-personal-vps · KIDE": where it runs, then its project.
+  else status.textContent = [`On ${where.name}`, context.split(" · ")[0]].filter(Boolean).join(" · ");
+}
+
+/* ── scrolling ───────────────────────────────────────────────────────── */
+
+function nearEnd() {
+  const page = document.scrollingElement;
+  return page.scrollHeight - page.scrollTop - page.clientHeight < 72;
+}
+
+function jumpToLatest(behavior = "auto") {
+  window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior });
+  latest.hidden = true;
+}
+
+latest.addEventListener("click", () => {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  jumpToLatest(still ? "auto" : "smooth");
+});
+addEventListener("scroll", () => { if (nearEnd()) latest.hidden = true; }, { passive: true });
+
+/* ── screens ─────────────────────────────────────────────────────────── */
+
+/* A screen arrives with its direction: a conversation pushes in from the
+   right, Chats returns from the left. Fades and eases, never a bounce. */
+function showScreen(name, motion) {
+  const next = { pairing, chats, conversation }[name];
+  const was = next.hidden;
+  pairing.hidden = name !== "pairing";
+  chats.hidden = name !== "chats";
+  conversation.hidden = name !== "conversation";
+  if (was && motion) {
+    next.dataset.enter = motion;
+    next.addEventListener("animationend", () => delete next.dataset.enter, { once: true });
+  }
+}
+
+/* Liquid Glass morph: the shared shapes (title, mark, dock) flow from one
+   screen into the next. Safari 18's View Transitions; older Safari and
+   Reduce Motion fall back to the directional slide. */
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const canMorph = () => typeof document.startViewTransition === "function" && !still();
+function morph(update) {
+  if (!canMorph()) return update(true);
+  document.documentElement.dataset.morphing = "";
+  const transition = document.startViewTransition(() => update(false));
+  transition.finished.finally(() => {
+    delete document.documentElement.dataset.morphing;
+    nameRow(null);
+  });
+}
+/* Only one element may carry a shared name: the row being opened or returned to. */
+function nameRow(id) {
+  lists.querySelectorAll("[style*=view-transition-name]").forEach(element => { element.style.viewTransitionName = ""; });
+  const row = id && lists.querySelector(`.chat[data-id="${CSS.escape(id)}"]`);
+  if (!row) return;
+  row.querySelector("strong").style.viewTransitionName = "title";
+  row.querySelector("img").style.viewTransitionName = "mark";
+}
+
+/* The list plays its entrance once per arrival, not on every refresh. */
+function animateList() {
+  lists.dataset.animate = "";
+  clearTimeout(animateList.timer);
+  animateList.timer = setTimeout(() => delete lists.dataset.animate, 600);
+}
+
+function showPairing(message, canPair) {
+  showScreen("pairing");
+  pairStatus.replaceChildren();
+  if (message) pairStatus.textContent = message;
+  else if (where.machine) pairStatus.textContent = `In Klide on your Mac, pick Continue on phone for a conversation on ${where.name}, then scan its code.`;
+  else pairStatus.append("In Klide, open Settings › Phone, or run ", make("code", "", "klide companion serve"), ", and scan its code with the camera.");
+  pairTitle.textContent = `Pair with ${place()}`;
+  pairHost.textContent = canPair ? where.name : "";
+  // A machine is already named in the title; a Mac's own name says which one.
+  pairHost.hidden = !canPair || where.machine;
+  pair.hidden = !canPair;
+}
+
+function reset() {
+  transcript.replaceChildren();
+  messages.clear();
+  cards.clear();
+  turn = null;
+  cursor = 0;
+  context = "";
+  message.value = "";
+  noteComposer("");
+}
+
+function forget(message) {
+  localStorage.removeItem(STORE);
+  token = null;
+  list = [];
+  reset();
+  showPairing(message, false);
+}
+
+/* ── conversations ───────────────────────────────────────────────────── */
+
+/* One row: the model's mark bare, the title, then what it is doing. */
+function chatRow(item) {
+  const row = make("button", "chat");
+  row.type = "button";
+  row.dataset.id = item.id;
+  const mark = make("img");
+  mark.src = "/claude-code.png";
+  mark.alt = "";
+  mark.width = mark.height = 22;
+  const text = make("span", "chat-text");
+  const top = make("span", "chat-top");
+  top.append(make("strong", "", item.title || "Claude Code"), make("time", "", item.working ? "" : short(item.updated)));
+  const meta = make("span", "chat-meta");
+  const state = make("span", "", item.waiting ? "Needs you" : item.working ? "Working" : "Claude Code");
+  if (item.waiting) state.dataset.waiting = "";
+  else if (item.working) state.className = "live";
+  meta.append(state, make("span", "", ` · ${where.name}`));
+  text.append(top, meta);
+  row.append(mark, text);
+  row.addEventListener("click", () => openConversation(item.id));
+  return row;
+}
+
+function group(label, items) {
+  if (!items.length) return [];
+  return [make("p", "group", label), ...items.map(chatRow)];
+}
+
+function stagger(children) {
+  children.forEach((child, index) => child.style.setProperty("--i", Math.min(index, 8)));
+  return children;
+}
+
+function drawChats() {
+  const waiting = list.filter(item => item.waiting);
+  $("#waiting-count").textContent = waiting.length ? ` ${waiting.length}` : "";
+  tabs.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.tab === tab)));
+  const shown = tab === "waiting" ? waiting : list;
+  if (tab === "waiting") {
+    lists.replaceChildren(...stagger(shown.map(chatRow)));
+  } else {
+    lists.replaceChildren(...stagger([
+      ...group("Needs you", waiting),
+      ...group("Running", list.filter(item => item.working && !item.waiting)),
+      ...group("Earlier", list.filter(item => !item.working)),
+    ]));
+  }
+  $(".tabs").dataset.active = tab;
+  chatsEmpty.hidden = shown.length > 0;
+  $("#chats-empty-title").textContent = tab === "waiting" ? "Nothing needs you" : "Nothing to open yet";
+  $("#empty-hint").hidden = tab === "waiting";
+  // The mini-player slot: the newest run still working. One already listed
+  // under Needs you is not repeated here unless nothing else runs.
+  const live = list.find(item => item.working && !item.waiting) ?? list.find(item => item.working);
+  if (live && running.hidden) {
+    running.dataset.enter = "";
+    running.addEventListener("animationend", () => delete running.dataset.enter, { once: true });
+  }
+  running.hidden = !live;
+  if (live) {
+    $("#running-title").textContent = live.title || "Claude Code";
+    $("#running-where").textContent = ` · ${where.name}`;
+    $("#running-state").textContent = live.waiting ? "Needs you" : "Working";
+    $("#running-state").toggleAttribute("data-waiting", live.waiting);
+    running.onclick = () => openConversation(live.id);
+  }
+}
+
+function short(ms) {
+  if (!ms) return "";
+  const minutes = Math.round((Date.now() - ms) / 60000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  if (hours < 48) return "Yesterday";
+  return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+async function loadList() {
+  try {
+    const response = await fetch("/api/conversations", {
+      cache: "no-store",
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    const result = await response.json();
+    if (response.status === 401 || response.status === 403) {
+      forget(result.error);
+      return false;
+    }
+    if (!response.ok) return false;
+    list = result.conversations;
+    drawChats();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function showChats(motion = "back", animate = true) {
+  clearTimeout(retry);
+  const arriving = chats.hidden;
+  const update = fallback => {
+    showScreen("chats", fallback && animate ? motion : null);
+    document.title = "Klide";
+    if (arriving && fallback && animate) animateList();
+    drawChats();
+    if (!fallback) nameRow(current);
+  };
+  if (arriving && !conversation.hidden && animate && motion === "back") morph(update);
+  else update(true);
+  void loadList();
+}
+
+/* Opening pushes a history entry, so Safari's back swipe returns to Chats. */
+function openConversation(id, push = true, animate = true) {
+  if (!id) return showChats();
+  if (push) history.pushState({ id }, "");
+  const update = fallback => {
+    if (id !== current || !cursor) {
+      current = id;
+      localStorage.setItem(OPEN, id);
+      reset();
+      const item = list.find(entry => entry.id === id);
+      title.textContent = item?.title || "Claude Code";
+    }
+    document.title = title.textContent;
+    showScreen("conversation", fallback && animate ? "push" : null);
+    fitComposer();
+    scrollTo({ top: 0 });
+  };
+  if (!chats.hidden && animate) {
+    nameRow(id);
+    morph(update);
+  } else update(true);
+  title.focus({ preventScroll: true });
+  void read();
+}
+
+async function start() {
+  await loadList();
+  if (!token) return;
+  const state = history.state;
+  if (state?.id && list.some(item => item.id === state.id)) openConversation(state.id, false);
+  else { animateList(); drawChats(); showChats("rise"); }
+}
+
+back.addEventListener("click", () => {
+  if (history.state?.id) history.back();
+  else showChats();
+});
+addEventListener("popstate", event => {
+  if (!token || code) return;
+  // An edge swipe already animated the page: don't play a second motion.
+  const animate = !event.hasUAVisualTransition;
+  if (history.state?.id) openConversation(history.state.id, false, animate);
+  else showChats("back", animate);
+});
+
+/* Liquid Glass on scroll: going down, the tab bar minimizes to its active tab
+   and the running strip joins its row; going up, it opens again. In a
+   conversation the title pill drops its subtitle. */
+let lastY = scrollY;
+addEventListener("scroll", () => {
+  const y = scrollY;
+  const down = y > lastY + 4;
+  const up = y < lastY - 4;
+  if (down && y > 24) document.documentElement.dataset.compact = "";
+  else if (up || y <= 24) delete document.documentElement.dataset.compact;
+  if (down || up) lastY = y;
+}, { passive: true });
+tabs.forEach(button => button.addEventListener("click", () => {
+  if (tab === button.dataset.tab) return;
+  tab = button.dataset.tab;
+  animateList();
+  drawChats();
+  scrollTo({ top: 0 });
+}));
+
+/* ── where it runs ────────────────────────────────────────────────────── */
+
+function confirmLine() {
+  return where.machine ? "It keeps working while your Mac sleeps." : "Confirm this is your Mac.";
+}
+
+function cap(text) { return text.charAt(0).toUpperCase() + text.slice(1); }
+
+function showWhere() {
+  $("#chats-where").textContent = where.machine ? `On ${where.name} · keeps working while your Mac sleeps` : `On ${where.name}`;
+  $("#empty-hint").textContent = where.machine
+    ? `Move a Claude Code conversation to ${where.name} in Klide, then pick Continue on phone.`
+    : "Start a Claude Code conversation in Klide on your Mac. It shows up here.";
+  if (!pairing.hidden) showPairing(code ? confirmLine() : "", Boolean(code));
+  if (!conversation.hidden && current) showStatus();
+  if (!chats.hidden) drawChats();
+}
+
+async function loadWhere() {
+  try {
+    const response = await fetch("/api/host", { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(8000) });
+    if (!response.ok) return;
+    const host = await response.json();
+    if (typeof host.name === "string" && host.name) where.name = host.name;
+    where.machine = host.machine === true;
+  } catch {
+    // The address's own name stands in.
+  }
+  showWhere();
+}
+
+/* ── the transcript poll ─────────────────────────────────────────────── */
+
+async function read() {
+  if (!token || !current || reading || document.hidden || conversation.hidden) return;
+  clearTimeout(retry);
+  reading = true;
+  try {
+    let more;
+    do {
+      const reading_id = current;
+      const response = await fetch(`/api/run?id=${encodeURIComponent(current)}&from=${cursor}`, {
+        cache: "no-store",
+        credentials: "omit",
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      const page = await response.json();
+      if (response.status === 401 || response.status === 403) {
+        forget(page.error);
+        return;
+      }
+      if (reading_id !== current) return; // switched while this page was in flight
+      if (response.status === 404) {
+        // The Mac no longer holds it: fall back to what it does hold.
+        showChats();
+        return;
+      }
+      if (!response.ok) {
+        connected = false;
+        status.textContent = page.error;
+        return;
+      }
+      connected = true;
+      const editing = document.activeElement?.matches(".card textarea, #message");
+      const follow = nearEnd() && !editing;
+      // One malformed event must not stall the stream or replay the page.
+      for (const event of page.events) {
+        try { render(event); } catch (error) { console.error("companion event", event.type, error); }
+      }
+      cursor = page.next;
+      more = page.more;
+      showStatus();
+      updateComposer();
+      if (page.events.length) {
+        if (follow) jumpToLatest();
+        else if (!nearEnd()) latest.hidden = false;
+      }
+    } while (more && !document.hidden);
+  } catch {
+    connected = false;
+    showStatus();
+  } finally {
+    reading = false;
+    // A finished turn is quiet until the next one starts: poll slower.
+    if (token && current && !conversation.hidden) retry = setTimeout(read, turn && !turn.ended ? 1500 : 4000);
+  }
+}
+
+showWhere();
+void loadWhere();
+
+if (code) {
+  showPairing(confirmLine(), true);
+  pair.addEventListener("click", async () => {
+    pair.disabled = true;
+    try {
+      const response = await fetch("/api/pair", {
+        method: "POST",
+        credentials: "omit",
+        headers: { Authorization: `Pair ${code}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        showPairing(result.error, response.status !== 401);
+        return;
+      }
+      token = result.token;
+      localStorage.setItem(STORE, token);
+      code = null;
+      showChats("rise");
+      $("#chats-title").focus({ preventScroll: true });
+      void start();
+    } catch {
+      pairStatus.textContent = `Couldn't reach ${place()}. Try again.`;
+    } finally {
+      pair.disabled = false;
+    }
+  });
+} else if (token) {
+  showScreen("chats");
+  void start();
+} else {
+  showPairing("", false);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (code || document.hidden || !token) return;
+  void loadList();
+  void read();
+});
+// Chats stays current while it is on screen; a conversation polls its own transcript.
+setInterval(() => { if (token && !document.hidden && !code && !chats.hidden) void loadList(); }, 5000);
+setInterval(() => { if (token && !document.hidden && !code && chats.hidden) void loadList(); }, 15000);

@@ -22,7 +22,7 @@ pub const UNSUPPORTED: &str = "unsupported";
 
 /// systemd quoting for one ExecStart word: double quotes, `\` and `"`
 /// escaped, `%` doubled (specifier), `$` doubled (variable expansion).
-fn word(path: &Path) -> String {
+pub(crate) fn word(path: &Path) -> String {
     let text = path.to_string_lossy();
     let escaped = text.replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%").replace('$', "$$");
     format!("\"{escaped}\"")
@@ -39,7 +39,7 @@ pub fn unit_text(binary: &Path, app_data: &Path) -> String {
 }
 
 #[cfg(target_os = "linux")]
-fn systemctl(args: &[&str]) -> Result<String, String> {
+pub(crate) fn systemctl(args: &[&str]) -> Result<String, String> {
     let out = std::process::Command::new("systemctl")
         .arg("--user")
         .args(args)
@@ -51,7 +51,7 @@ fn systemctl(args: &[&str]) -> Result<String, String> {
 }
 
 #[cfg(target_os = "linux")]
-fn lingering() -> bool {
+pub(crate) fn lingering() -> bool {
     let user = std::env::var("USER").unwrap_or_default();
     std::process::Command::new("loginctl")
         .args(["show-user", &user, "--property=Linger", "--value"])

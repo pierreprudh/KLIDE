@@ -34,6 +34,88 @@ approvals wait for an answer, and reopening replays the transcript
 permission, diff, question and command-policy answers (`pty_wire::ChatControl`).
 The app is one observer of that host. The phone becomes a second one.
 
+## First iPhone build
+
+Start with one iPhone paired to one Mac over Tailscale and an existing
+daemon-hosted Claude Code conversation. Pair, open the transcript, reconnect
+from the last received event, and answer a pending question or deny an action.
+Phone approvals require verified sandboxed execution. The existing background
+host is enough for this first build.
+
+The acceptance run starts on the Mac. Quit Klide, disconnect and reopen the
+phone app, resolve the same pending card once, then reopen Klide and confirm
+both surfaces show the answer. Starting new turns, broader provider support,
+share-sheet intake and notifications follow this milestone.
+
+## Try pairing from the companion branch
+
+The Mac-side preview opens this Mac's Claude Code conversations in Safari.
+Put the Mac and iPhone on Tailscale under the same account. The tailnet needs
+MagicDNS, HTTPS certificates, and Tailscale Serve enabled. Open
+**Settings › Phone** and click **Show code**, or run this from the companion
+build's terminal:
+
+```sh
+klide companion serve
+```
+
+Scan the QR with the iPhone camera and tap **Pair this device** in
+Safari. The code works once and expires in five minutes. Leave
+`companion serve` running while you use the phone. The desktop window can
+close. The menu lists every conversation Claude Code ran in Klide's background
+host, newest first; Safari remembers the one it had open. The composer sends
+the next message as a new turn on the settings of the turn the Mac last started
+there (the host keeps them in `companion-turns/`, the 32 newest). Starting a
+new conversation from the phone waits on the Mac app listing it. Safari catches
+up from its last received event when it reconnects and follows the conversation
+across turns: each turn shows its steps as one
+"Worked for …" line, and a card stays in place as the record of its answer. For Claude Code turns in Plan or
+Work that raise a card, Safari shows the question or the action and its sandbox
+status. You can answer a question or deny an action from Safari. Approve on
+the Mac when the sandbox cannot be verified or the action requests execution
+outside it. Claude Code's current permission callback supplies no trusted
+sandbox status, so its approvals require the Mac. The first reply to a card
+wins across both devices.
+
+Tailscale Serve handles HTTPS on port 8443 for the foreground session, and
+Klide listens on loopback. Ctrl-C ends the Serve session. Run
+`klide companion devices` or `klide companion revoke <device-id>` on the Mac
+to manage pairing. A paired device belongs to the Mac, not to one turn: it
+lasts 30 days unless revoked. Safari keeps its credential in local storage for
+that origin and the Mac stores only its digest. The native iPhone client is a separate milestone.
+
+## Continue on phone, with the Mac asleep
+
+A conversation that runs on a Remote machine can be piloted from the phone
+with the Mac closed: "On <machine> ⌄" › **Continue on phone** in its status
+row (Claude Code conversations). The phone session runs on the machine itself:
+the Mac runs `~/.klide/bin/klide companion start --data-dir ~/.klide/run-host`
+over SSH, which starts `companion serve --for-app` in its own session (it
+outlives the SSH connection) and prints the pairing link. The Mac draws the
+code; the machine has no QR encoder.
+
+- The phone pairs with each machine once. Its address is the machine's
+  MagicDNS name on port 8443, and its own `companion/` holds those devices.
+- The same checks hold there: the machine and the phone must be on the same
+  Tailscale owner (an untagged machine), Funnel is refused.
+- `tailscale serve` on Linux needs root or an operator: once, on the machine,
+  `sudo tailscale set --operator=$USER`.
+- The phone writes the next turn with the conversation's last settings. A turn
+  the Mac sends to the machine keeps them there; right after a move there is
+  none yet, so Continue on phone sends the Mac's own last settings along
+  (`RemoteKeepForPhone`).
+- Approvals still wait for the Mac. Bring the conversation back as usual; the
+  turns written from the phone come with it.
+- On Linux with a lingering systemd user manager the session is a user
+  service, `klide-phone.service`: it restarts when Tailscale or the session
+  drops and starts again at boot. Continue on phone writes a fresh one-time
+  code to `companion/offer.json` for the running service instead of restarting
+  it. Without systemd it falls back to a detached session.
+- A paired phone renews its 30 days (once a day) while it is used: only a
+  month without use, or Remove, ends the pairing.
+- Stop it for good, boot included, with
+  `klide companion stop --data-dir ~/.klide/run-host`.
+
 ## Slices
 
 Each slice is usable on its own and is verified before the next starts.

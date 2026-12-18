@@ -142,9 +142,46 @@ use tauri::Emitter;
 use tauri::Manager;
 use tokio_util::sync::CancellationToken;
 
-/// Live handle to a run: its current status plus a cancellation token the
-/// loop polls. Aborting cancels the token; the loop observes it and settles
-/// the run (event + summary + status) itself, so there is one writer.
+/// One reply slot bound to the card published in the transcript.
+pub(crate) struct PendingReply {
+    id: String,
+    delegate: bool,
+    sender: tokio::sync::oneshot::Sender<CardAnswer>,
+}
+
+#[derive(Debug)]
+pub(crate) struct CardAnswer {
+    text: String,
+    from_companion: bool,
+}
+
+impl PendingReply {
+    fn new(id: String, sender: tokio::sync::oneshot::Sender<CardAnswer>) -> Self {
+        Self { id, delegate: false, sender }
+    }
+
+    fn delegate(id: String, sender: tokio::sync::oneshot::Sender<CardAnswer>) -> Self {
+        Self { delegate: true, ..Self::new(id, sender) }
+    }
+
+    pub(crate) fn send(self, text: String) -> Result<(), CardAnswer> {
+        self.deliver(text, false)
+    }
+
+    fn deliver(self, text: String, from_companion: bool) -> Result<(), CardAnswer> {
+        self.sender.send(CardAnswer { text, from_companion })
+    }
+}
+
+#[cfg(test)]
+impl From<tokio::sync::oneshot::Sender<CardAnswer>> for PendingReply {
+    fn from(sender: tokio::sync::oneshot::Sender<CardAnswer>) -> Self {
+        Self::new(String::new(), sender)
+    }
+}
+
+/// Live handle to a run and the cancellation token its loop polls.
+/// The loop owns settlement and the final transcript event.
 pub struct AgentRunHandle {
     pub status: AgentRunStatus,
     pub cancel: CancellationToken,
@@ -158,16 +195,16 @@ pub struct AgentRunHandle {
     pub coordination_is_terminal_run: bool,
     /// When the loop pauses for a diff review, it stores a oneshot sender
     /// here so agent_resolve_diff can unblock it.
-    pub pending_diff: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<String>>>,
+    pub pending_diff: std::sync::Mutex<Option<PendingReply>>,
     /// Same pattern as `pending_diff`, but for the `userAnswerQuestion` tool.
     /// The agent_resolve_question command sends the user's typed answer
     /// through the channel, which the run loop awaits before continuing.
-    pub pending_question: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<String>>>,
+    pub pending_question: std::sync::Mutex<Option<PendingReply>>,
     /// Same pattern as `pending_diff`, but for `run_command` approval. The
     /// agent_resolve_permission command sends the decision JSON through the
     /// channel, which the run loop awaits before running (or skipping) the
     /// command.
-    pub pending_permission: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<String>>>,
+    pub pending_permission: std::sync::Mutex<Option<PendingReply>>,
     /// Everything the Permission engine remembers about this run — approved /
     /// rejected commands and network targets, rejected edits. The engine owns
     /// the type; the handle just carries it for the run's lifetime.
@@ -1806,16 +1843,23 @@ async fn pause_for_user<E, S>(
 ) -> Result<PauseOutcome, String>
 where
     E: FnMut(AgentEvent) -> Result<(), String>,
-    S: FnOnce(&AgentRunHandle, tokio::sync::oneshot::Sender<String>),
+    S: FnOnce(&AgentRunHandle, PendingReply),
 {
     set_run_status(sup, id, waiting);
-    let (tx, rx) = tokio::sync::oneshot::channel::<String>();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let card_id = match &request_event {
+        AgentEvent::PermissionRequested { request, .. } => request.id.clone(),
+        AgentEvent::DiffProposed { proposal, .. } => proposal.id.clone(),
+        AgentEvent::UserQuestionRequested { request_id, .. }
+        | AgentEvent::AdvisorRequested { request_id, .. } => request_id.clone(),
+        _ => String::new(),
+    };
     {
         // Stash the reply sender into the run's handle. If the handle is gone,
         // `tx` drops here and `rx` resolves to `default_on_close` below — the
         // same degrade-to-default the old lock-miss path produced.
         let mut stash = Some(stash);
-        let mut tx = Some(tx);
+        let mut tx = Some(PendingReply::new(card_id, tx));
         sup.with_handle(id, &mut |handle| {
             if let (Some(stash), Some(tx)) = (stash.take(), tx.take()) {
                 stash(handle, tx);
@@ -1830,7 +1874,7 @@ where
             set_run_status(sup, id, AgentRunStatus::Running);
             return Ok(PauseOutcome::Cancelled);
         }
-        result = rx => result.unwrap_or_else(|_| default_on_close.to_string()),
+        result = rx => result.map(|reply| reply.text).unwrap_or_else(|_| default_on_close.to_string()),
     };
     set_run_status(sup, id, AgentRunStatus::Running);
     Ok(PauseOutcome::Resolved(reply))
@@ -3405,11 +3449,9 @@ async fn loop_body(
             lease.hold_delegate_session(&request.provider);
             // The CLI's permission prompts come back through the bridge while
             // this call is in flight; give that path the loop's own writer.
-            let port = permission_relay::OutOfBandPort {
-                sequence: sequence.clone(),
-                on_event: on_event.clone(),
-                runs_dir: runs_dir.clone(),
-            };
+            let port = permission_relay::OutOfBandPort::new(
+                sequence.clone(), on_event.clone(), runs_dir.clone(),
+            );
             let mut port = Some(port);
             sup.with_handle(&id, &mut |h| {
                 if let (Ok(mut slot), Some(port)) = (h.out_of_band.lock(), port.take()) {
@@ -4377,7 +4419,7 @@ pub async fn agent_resolve_permission(
     run_host::control(
         &app,
         &decision.run_id,
-        crate::pty_wire::ChatControl::Permission { decision: decision.decision },
+        crate::pty_wire::ChatControl::Permission { request_id: Some(decision.request_id), decision: decision.decision },
     )
     .await
     .map(|_| ())
@@ -4466,7 +4508,7 @@ pub async fn agent_resolve_diff(
     run_host::control(
         &app,
         &decision.run_id,
-        crate::pty_wire::ChatControl::Diff { decision: decision.decision },
+        crate::pty_wire::ChatControl::Diff { request_id: Some(decision.proposal_id), decision: decision.decision },
     )
     .await
     .map(|_| ())
@@ -4480,10 +4522,6 @@ pub async fn agent_resolve_diff(
 #[serde(rename_all = "camelCase")]
 pub struct UserQuestionDecisionRequest {
     pub run_id: String,
-    /// Echoed by the frontend so future validation (e.g. reject if a
-    /// different question is now pending) has something to key on. Not
-    /// read today — the run is single-question-at-a-time by construction.
-    #[allow(dead_code)]
     pub request_id: String,
     pub answer: String,
 }
@@ -4496,7 +4534,7 @@ pub async fn agent_resolve_question(
     run_host::control(
         &app,
         &decision.run_id,
-        crate::pty_wire::ChatControl::Question { answer: decision.answer },
+        crate::pty_wire::ChatControl::Question { request_id: Some(decision.request_id), answer: decision.answer },
     )
     .await
     .map(|_| ())
@@ -6393,7 +6431,7 @@ pub(crate) mod test_support {
         reply: &str,
         label: &str,
         timeout: std::time::Duration,
-        slot: fn(&AgentRunHandle) -> &Mutex<Option<tokio::sync::oneshot::Sender<String>>>,
+        slot: fn(&AgentRunHandle) -> &Mutex<Option<PendingReply>>,
     ) {
         tokio::time::timeout(timeout, async {
             loop {
@@ -10658,11 +10696,11 @@ mod permission_gate_tests {
     #[test]
     fn going_full_auto_answers_a_web_read_card() {
         let handle = make_handle();
-        let (tx, mut rx) = tokio::sync::oneshot::channel::<String>();
+        let (tx, mut rx) = tokio::sync::oneshot::channel::<CardAnswer>();
         handle.trust.note_pending_capability(Some(permission::Capability::Network));
-        *handle.pending_permission.lock().unwrap() = Some(tx);
+        *handle.pending_permission.lock().unwrap() = Some(tx.into());
         assert_eq!(permission::apply_command_policy(&handle, true), Ok(true));
-        assert!(rx.try_recv().unwrap().contains("full_auto"));
+        assert!(rx.try_recv().unwrap().text.contains("full_auto"));
         assert_eq!(handle.trust.pending_capability(), None, "the card is down");
     }
 
@@ -10672,9 +10710,9 @@ mod permission_gate_tests {
     fn going_full_auto_leaves_every_other_card_standing() {
         for cap in [None, Some(permission::Capability::Connector), Some(permission::Capability::Message)] {
             let handle = make_handle();
-            let (tx, mut rx) = tokio::sync::oneshot::channel::<String>();
+            let (tx, mut rx) = tokio::sync::oneshot::channel::<CardAnswer>();
             handle.trust.note_pending_capability(cap);
-            *handle.pending_permission.lock().unwrap() = Some(tx);
+            *handle.pending_permission.lock().unwrap() = Some(tx.into());
             assert_eq!(permission::apply_command_policy(&handle, true), Ok(false), "{cap:?} is not the rung's card");
             assert!(handle.pending_permission.lock().unwrap().is_some(), "{cap:?} card still up");
             assert!(rx.try_recv().is_err(), "{cap:?} card was not answered");
@@ -10699,13 +10737,13 @@ mod permission_gate_tests {
         let mut edit_tx = Some(edit_tx);
         let mut command_tx = Some(command_tx);
         sup.with_handle(ctx.id, &mut |handle| {
-            *handle.pending_diff.lock().unwrap() = edit_tx.take();
-            *handle.pending_permission.lock().unwrap() = command_tx.take();
+            *handle.pending_diff.lock().unwrap() = edit_tx.take().map(Into::into);
+            *handle.pending_permission.lock().unwrap() = command_tx.take().map(Into::into);
             handle.trust.note_pending_capability(Some(permission::Capability::Command));
             apply_mission_run_policy(handle, false, true);
         });
-        assert!(edit_rx.try_recv().unwrap().contains("apply"));
-        assert!(command_rx.try_recv().unwrap().contains("full_auto"));
+        assert!(edit_rx.try_recv().unwrap().text.contains("apply"));
+        assert!(command_rx.try_recv().unwrap().text.contains("full_auto"));
         assert!(permission::edits_auto_applied(&ctx));
         assert!(matches!(permission::precheck(&ctx, permission::Capability::Command, "new-command", false), permission::Precheck::Execute(_)));
         assert!(matches!(permission::precheck(&ctx, permission::Capability::Network, "new-network", false), permission::Precheck::Execute(_)));
@@ -11452,8 +11490,8 @@ mod diff_gate_tests {
     fn the_edit_rung_cannot_be_flipped_on_a_mission_attempt() {
         let mut handle = make_handle();
         handle.subject.lineage = permission::RunLineage::MissionAttempt;
-        let (tx, mut rx) = tokio::sync::oneshot::channel::<String>();
-        *handle.pending_diff.lock().unwrap() = Some(tx);
+        let (tx, mut rx) = tokio::sync::oneshot::channel::<CardAnswer>();
+        *handle.pending_diff.lock().unwrap() = Some(tx.into());
         assert!(permission::apply_edit_policy(&handle, true).is_err());
         assert_eq!(handle.trust.edits_policy(), None, "policy untouched");
         assert!(rx.try_recv().is_err(), "its card stays up");
@@ -11463,13 +11501,13 @@ mod diff_gate_tests {
     #[test]
     fn the_edit_policy_reaches_a_live_handle_through_the_run_host_door() {
         let handle = make_handle();
-        let (tx, mut rx) = tokio::sync::oneshot::channel::<String>();
-        *handle.pending_diff.lock().unwrap() = Some(tx);
+        let (tx, mut rx) = tokio::sync::oneshot::channel::<CardAnswer>();
+        *handle.pending_diff.lock().unwrap() = Some(tx.into());
         let wire = serde_json::to_string(&crate::pty_wire::ChatControl::EditPolicy { auto_apply: true }).unwrap();
         assert_eq!(wire, r#"{"type":"edit_policy","auto_apply":true}"#);
         let control: crate::pty_wire::ChatControl = serde_json::from_str(&wire).unwrap();
         assert_eq!(run_host::answer(&handle, control), Ok(true));
-        assert!(rx.try_recv().unwrap().contains("\"via\":\"auto\""));
+        assert!(rx.try_recv().unwrap().text.contains("\"via\":\"auto\""));
         assert_eq!(handle.trust.edits_policy(), Some(true));
     }
 }

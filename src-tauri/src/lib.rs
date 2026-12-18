@@ -29,6 +29,9 @@ mod coordination;
 mod connectors;
 mod conversation_export;
 mod conversation_store;
+// Unix: a Remote machine serves its own phone session (`companion start`).
+#[cfg(unix)]
+pub mod companion;
 mod connector_pool;
 pub mod connector_relay;
 mod connector_oauth;
@@ -1325,6 +1328,18 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             visual_export::save_visual_png,
+            #[cfg(unix)]
+            companion::companion_state,
+            #[cfg(unix)]
+            companion::companion_start,
+            #[cfg(unix)]
+            companion::companion_stop,
+            #[cfg(unix)]
+            companion::companion_start_on_machine,
+            #[cfg(unix)]
+            companion::companion_stop_on_machine,
+            #[cfg(unix)]
+            companion::companion_revoke,
             pty_spawn,
             pty::pty_restore,
             pty::pty_resume_list,

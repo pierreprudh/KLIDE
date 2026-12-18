@@ -85,6 +85,7 @@ import { HandPointing } from "@phosphor-icons/react/dist/csr/HandPointing";
 import { Cloud } from "@phosphor-icons/react/dist/csr/Cloud";
 import { Desktop } from "@phosphor-icons/react/dist/csr/Desktop";
 import { Laptop } from "@phosphor-icons/react/dist/csr/Laptop";
+import { DeviceMobile } from "@phosphor-icons/react/dist/csr/DeviceMobile";
 
 /** Tailscale brand mark, from tailscale/tailscale client/web/src/assets/icons/tailscale-logo.svg. */
 export function TailscaleIcon({ size = 18, ...props }: GlyphProps) {
@@ -176,6 +177,10 @@ export function MachineIcon(p: GlyphProps) {
 /** This Mac, as a place a conversation runs. */
 export function ThisMacIcon(p: GlyphProps) {
   return <Icon as={Laptop} {...p} />;
+}
+
+export function PhoneIcon(p: GlyphProps) {
+  return <Icon as={DeviceMobile} {...p} />;
 }
 
 export function CloudIcon(p: GlyphProps) {
