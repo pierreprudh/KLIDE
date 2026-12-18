@@ -575,6 +575,86 @@ async fn list_dir(workspace_root: String, path: String) -> Result<Vec<FsEntry>, 
     .await
 }
 
+/// Directories skipped during the workspace file walk. Mirrors the
+/// `WALK_IGNORE` set that `src/components/ai/workspaceFiles.ts` used when the
+/// walk was chatty per-directory IPC; now the walk runs entirely in Rust so
+/// the ignore list lives here.
+const WALK_IGNORE: &[&str] = &[
+    "node_modules", ".git", "target", "dist", "build", ".next", ".turbo",
+    ".cache", "out", "coverage", ".venv", "__pycache__", ".idea",
+];
+
+const WALK_MAX_FILES: usize = 4000;
+const WALK_MAX_DEPTH: usize = 8;
+
+/// Recursive helper for `list_workspace_files`. Walks `dir` (absolute),
+/// pushing workspace-relative file paths into `out`. Directories in
+/// `WALK_IGNORE` are skipped; unreadable directories read as empty.
+/// Entries are sorted by name at each level for deterministic output,
+/// matching the previous TypeScript walk's ordering guarantee.
+fn walk_workspace_files(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    rel_prefix: &str,
+    depth: usize,
+    out: &mut Vec<String>,
+) {
+    if depth > WALK_MAX_DEPTH || out.len() >= WALK_MAX_FILES {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut items: Vec<(String, bool)> = Vec::new();
+    for entry in entries.flatten() {
+        if let Ok(ft) = entry.file_type() {
+            items.push((
+                entry.file_name().to_string_lossy().to_string(),
+                ft.is_dir(),
+            ));
+        }
+    }
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+
+    for (name, is_dir) in items {
+        if out.len() >= WALK_MAX_FILES {
+            break;
+        }
+        let child_rel = if rel_prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{}/{}", rel_prefix, name)
+        };
+        if is_dir {
+            if !WALK_IGNORE.contains(&name.as_str()) {
+                walk_workspace_files(root, &dir.join(&name), &child_rel, depth + 1, out);
+            }
+        } else {
+            out.push(child_rel);
+        }
+    }
+}
+
+/// List every file under the workspace root (relative paths, sorted), up to
+/// 4000 files and 8 levels deep, skipping well-known non-source directories.
+///
+/// This replaces the previous chatty pattern where the frontend walked the
+/// tree one `list_dir` IPC call per directory — each call paying a bridge
+/// crossing, a `Workspace::new` canonicalize, and a `resolve_abs_read`
+/// canonicalize. Doing the walk in Rust collapses N IPC calls into one.
+#[tauri::command]
+async fn list_workspace_files(workspace_root: String) -> Result<Vec<String>, String> {
+    blocking::run(move || {
+        let ws = workspace::Workspace::new(&workspace_root)?;
+        let root = ws.root().to_path_buf();
+        let mut out = Vec::new();
+        walk_workspace_files(&root, &root, "", 0, &mut out);
+        out.sort();
+        Ok(out)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn read_text_file(workspace_root: String, path: String) -> Result<String, String> {
     blocking::run(move || {
@@ -1362,6 +1442,7 @@ pub fn run() {
             delegate_pty_live_sessions,
             delegate_pty_recent_sessions,
             list_dir,
+            list_workspace_files,
             read_text_file,
             read_file_data_uri,
             favicons::favicon_for,

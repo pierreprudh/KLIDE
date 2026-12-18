@@ -22,6 +22,15 @@ export function listWorkspaceDir(workspaceRoot: string, path: string): Promise<W
   });
 }
 
+/**
+ * List every file under the workspace root (relative paths, sorted), up to
+ * 4000 files and 8 levels deep, skipping well-known non-source directories.
+ * The walk runs entirely in Rust — one IPC call instead of one per directory.
+ */
+export function listWorkspaceFiles(workspaceRoot: string): Promise<string[]> {
+  return invoke<string[]>("list_workspace_files", { workspaceRoot });
+}
+
 export function readWorkspaceTextFile(workspaceRoot: string, path: string): Promise<string> {
   return invoke<string>("read_text_file", {
     workspaceRoot,
