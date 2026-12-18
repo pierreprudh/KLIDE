@@ -11,14 +11,20 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
-export type MemoryKind =
-  | "run"
-  | "handoff"
-  | "decision"
-  | "convention"
-  | "fact"
-  | "failure"
-  | "pattern";
+/** Three kinds a person can tell apart: how the project does things
+ *  (decision), what is true here, including what went wrong (fact), and
+ *  where a piece of work stopped (handoff). Rust reads older names into these. */
+export type MemoryKind = "handoff" | "decision" | "fact";
+
+/** Older notes and drafts used seven kinds; map them onto the three. */
+export function normalizeMemoryKind(value: unknown): MemoryKind | null {
+  switch (typeof value === "string" ? value.trim().toLowerCase() : "") {
+    case "handoff": case "run": return "handoff";
+    case "decision": case "convention": case "pattern": return "decision";
+    case "fact": case "failure": return "fact";
+    default: return null;
+  }
+}
 
 export type MemoryReviewState = "proposed" | "reviewed" | "superseded" | "stale";
 

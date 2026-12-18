@@ -17,7 +17,7 @@ the body remains readable Markdown.
 |---|---|---|
 | `schemaVersion` | integer, currently `1` | Durable schema version |
 | `id` | plain string component | Stable id and file stem |
-| `kind` | enum | `run`, `handoff`, `decision`, `convention`, `fact`, `failure`, or `pattern` |
+| `kind` | enum | `decision` (how the project does things), `fact` (what is true, including what went wrong) or `handoff` (where work stopped). Older `convention`/`pattern` read as `decision`, `failure` as `fact`, `run` as `handoff` |
 | `reviewState` | enum | `proposed`, `reviewed`, `superseded`, or `stale` |
 | `tags` | string array | Small retrieval hints |
 | `sourceRefs` | source array | Evidence links |
@@ -113,7 +113,7 @@ Both Tools have capability `ReadProjectMemory` and wire spelling
 ```json
 {
   "query": "permission architecture",
-  "kinds": ["decision", "failure"],
+  "kinds": ["decision", "fact"],
   "maxResults": 5,
   "includeInactive": false
 }
@@ -180,7 +180,7 @@ ranking, storage, review state, or authorization policy.
 
 `memory_propose({title, kind, notes, why, evidence: {path, quote}})` accepts
 file-backed lessons in native Plan/Goal and authenticated Delegate MCP. `kind`
-is decision/convention/fact/failure/pattern. Title, notes, rationale and quote
+is decision or fact. Title, notes, rationale and quote
 are limited to 160/4,000/1,000/2,000 characters. The quote must occur exactly in
 an Agent-readable Workspace file outside `.klide/` — Klide's own state (memory
 notes, this inbox, missions) is never evidence. Host identity stamps Run provenance; caller

@@ -987,7 +987,7 @@ fn registry() -> Vec<ToolEntry> {
             schema: schema("memory_propose", "Propose a reusable project lesson for human review in the Memory inbox. Cite an exact quote from a non-secret Workspace file as evidence. Explain why it helps future work. This does not publish memory; pending proposals never influence recall. Do not propose routine run summaries or repeat dismissed lessons.",
                 serde_json::json!({
                     "title": {"type":"string", "maxLength":160},
-                    "kind": {"type":"string", "enum":["decision","convention","fact","failure","pattern"]},
+                    "kind": {"type":"string", "enum":["decision","fact"], "description":"decision: how this project does something. fact: what is true here, including what went wrong."},
                     "notes": {"type":"string", "maxLength":4000},
                     "why": {"type":"string", "maxLength":1000},
                     "evidence": {"type":"object", "additionalProperties":false, "properties":{
@@ -1001,12 +1001,12 @@ fn registry() -> Vec<ToolEntry> {
         },
         ToolEntry {
             kind: ToolKind::ProjectMemory,
-            schema: schema("memory_search", "Search reviewed Project Memory in the current workspace. Use this when a task may depend on a prior decision, convention, failure, handoff, or successful pattern. Results include stable memory ids, matched fields, excerpts, and provenance counts.",
+            schema: schema("memory_search", "Search reviewed Project Memory in the current workspace. Use this when a task may depend on a prior decision, a known fact or failure, or where earlier work stopped. Results include stable memory ids, matched fields, excerpts, and provenance counts.",
                 serde_json::json!({
                     "query": { "type": "string", "description": "Words, file paths, run ids, or concepts to find. Every query term must match the same memory entry." },
                     "kinds": {
                         "type": "array",
-                        "items": { "type": "string", "enum": ["run", "handoff", "decision", "convention", "fact", "failure", "pattern"] },
+                        "items": { "type": "string", "enum": ["handoff", "decision", "fact"] },
                         "description": "Optional memory-kind filter."
                     },
                     "maxResults": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Optional result cap (default 5, maximum 20)." },

@@ -449,8 +449,9 @@ _Avoid_: queue refs, panel globals, run loop (that is the Harness)
 
 **Project Memory**:
 Shown to the user as **Foundations**.
-Reviewed, Workspace-scoped knowledge that survives Runs: decisions,
-conventions, facts, failures, patterns, and handoffs. One entry is a versioned
+Reviewed, Workspace-scoped knowledge that survives Runs, in three kinds:
+decisions (how the project does things), facts (what is true, including
+what went wrong) and handoffs (where work stopped). One entry is a versioned
 Markdown file under `.klide/memory/`; Markdown is authoritative and any search
 index is derived. A draft is not Project Memory until the user accepts it.
 _Avoid_: external memory provider, vector database, chat memory
