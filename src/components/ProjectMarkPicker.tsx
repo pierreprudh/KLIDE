@@ -2,15 +2,15 @@
 //
 // Opened by right-clicking a project in the rail's Project view. The orb is
 // shown large, the palette under it as small orbs — the same eight every mark
-// is drawn from. "Automatic" gives the project back the colours its name
-// hashes to.
+// is drawn from. Two icons at the top: shuffle lays the pixels out afresh,
+// reset gives the project back the mark its name gives it.
 //
 // Every choice applies at once (the rail's own mark changes behind the
 // sheet), so there is no Save; Escape or a click outside closes it.
 //
 // From the keyboard it behaves like a native colour well: it opens with focus
 // on the current colour, the arrows walk the palette (and choose, the way a
-// radio group does), Tab moves between Automatic and the palette without
+// radio group does), Tab moves between the icons and the palette without
 // leaving the sheet, and closing hands focus back to where it was.
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -18,6 +18,7 @@ import { createPortal } from "react-dom";
 import { Z } from "../zLayers";
 import { clearProjectMarkChoice, setProjectMarkChoice, useProjectMarkChoice } from "../projectMarks";
 import { GlassOrb, PROJECT_MARK_TINTS, projectMarkTint, useProjectMarkLook } from "./ProjectMark";
+import { ResetIcon, ShuffleIcon } from "../icons";
 
 const MARGIN = 8;
 /** Swatches per row — the arrows move by this much up and down. */
@@ -44,9 +45,10 @@ export function ProjectMarkPicker({
 }) {
   const sheetRef = useRef<HTMLDivElement>(null);
   const [placed, setPlaced] = useState<{ left: number; top: number } | null>(null);
-  const tint = useProjectMarkLook(name, root);
+  const { tint, seed } = useProjectMarkLook(name, root);
+  const shuffleRef = useRef<HTMLButtonElement>(null);
   const chosen = useProjectMarkChoice(root) !== undefined;
-  const autoRef = useRef<HTMLButtonElement>(null);
+  const resetRef = useRef<HTMLButtonElement>(null);
   const swatchRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const current = Math.max(0, PROJECT_MARK_TINTS.findIndex((t) => t.name === tint.name));
 
@@ -92,11 +94,11 @@ export function ProjectMarkPicker({
     }
   }
 
-  // Tab and Shift-Tab stay inside the sheet: Automatic (when it can act) and
-  // the palette's one tab stop, round and round.
+  // Tab and Shift-Tab stay inside the sheet: shuffle, reset (when it can
+  // act) and the palette's one tab stop, round and round.
   function onSheetKey(e: ReactKeyboardEvent) {
     if (e.key !== "Tab") return;
-    const stops = [chosen ? autoRef.current : null, swatchRefs.current[current]].filter(
+    const stops = [shuffleRef.current, chosen ? resetRef.current : null, swatchRefs.current[current]].filter(
       (el): el is HTMLButtonElement => !!el,
     );
     if (stops.length === 0) return;
@@ -160,12 +162,22 @@ export function ProjectMarkPicker({
         <div className="klide-mark-picker-head">
           <span className="klide-mark-picker-title">{name}</span>
           <button
-            ref={autoRef}
+            ref={shuffleRef}
             type="button"
-            className="klide-mark-picker-auto"
-            data-on={!chosen || undefined}
+            className="klide-mark-picker-icon"
+            title="Shuffle the pixels"
+            aria-label="Shuffle the pixels"
+            onClick={() => setProjectMarkChoice(root, { seed: Math.random().toString(36).slice(2, 10) })}
+          >
+            <ShuffleIcon size={14} />
+          </button>
+          <button
+            ref={resetRef}
+            type="button"
+            className="klide-mark-picker-icon"
             disabled={!chosen}
-            title="Back to the mark the name gives it"
+            title="Reset to the default mark"
+            aria-label="Reset to the default mark"
             onClick={() => {
               clearProjectMarkChoice(root);
               // The button goes quiet once used; focus moves to the palette.
@@ -175,12 +187,12 @@ export function ProjectMarkPicker({
               });
             }}
           >
-            Automatic
+            <ResetIcon size={14} />
           </button>
         </div>
 
         <div className="klide-mark-picker-preview">
-          <GlassOrb tint={tint} seed={name} size={72} />
+          <GlassOrb tint={tint} seed={seed} size={72} />
         </div>
 
         <div className="klide-mark-picker-swatches" role="radiogroup" aria-label="Colour" onKeyDown={onPaletteKey}>
@@ -198,7 +210,7 @@ export function ProjectMarkPicker({
               data-on={t.name === tint.name || undefined}
               onClick={() => choose(i)}
             >
-              <GlassOrb tint={t} seed={name} size={22} />
+              <GlassOrb tint={t} seed={seed} size={22} />
             </button>
           ))}
         </div>

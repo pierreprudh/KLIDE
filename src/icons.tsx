@@ -25,6 +25,7 @@ import type { Icon as PhosphorGlyph } from "@phosphor-icons/react";
 
 import { ArrowCounterClockwise } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
 import { ArrowUUpLeft } from "@phosphor-icons/react/dist/csr/ArrowUUpLeft";
+import { Shuffle } from "@phosphor-icons/react/dist/csr/Shuffle";
 import { Play } from "@phosphor-icons/react/dist/csr/Play";
 import { Pause } from "@phosphor-icons/react/dist/csr/Pause";
 import { Clock } from "@phosphor-icons/react/dist/csr/Clock";
@@ -483,6 +484,10 @@ export function VisualExpandIcon({ expanded = false, size = 18, ...props }: Glyp
 
 /** Refresh, or play again from the start. */
 export function ReplayIcon(p: GlyphProps) { return <Icon as={ArrowCounterClockwise} {...p} />; }
+/** Back to the default — a project's mark returning to the one its name gives it. */
+export function ResetIcon(p: GlyphProps) { return <Icon as={ArrowCounterClockwise} {...p} />; }
+/** A new random arrangement — a project mark's pixels reshuffled. */
+export function ShuffleIcon(p: GlyphProps) { return <Icon as={Shuffle} {...p} />; }
 
 /** Take back what was done — a run's file changes. */
 export function UndoIcon(p: GlyphProps) { return <Icon as={ArrowUUpLeft} {...p} />; }

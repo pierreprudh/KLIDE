@@ -5927,12 +5927,12 @@ input.klide-rail-search:focus-visible {
 .klide-mark-picker-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 2px;
   height: 24px;
 }
 
 .klide-mark-picker-title {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5940,26 +5940,32 @@ input.klide-rail-search:focus-visible {
   font-size: 13px;
 }
 
-.klide-mark-picker-auto {
+/* Shuffle and reset: bare glyphs, a soft fill only under the pointer. */
+.klide-mark-picker-icon {
   flex-shrink: 0;
-  height: 24px;
-  margin-right: -8px;
-  padding: 0 8px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
   border-radius: var(--radius-xl);
   color: var(--fg-dim);
-  font-size: var(--fs-xs);
-  transition: color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out);
+  transition: color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out),
+    opacity var(--motion-fast) var(--ease-out);
 }
 
-.klide-mark-picker-auto:not(:disabled):hover,
-.klide-mark-picker-auto:focus-visible {
+.klide-mark-picker-icon:last-child {
+  margin-right: -6px;
+}
+
+.klide-mark-picker-icon:not(:disabled):hover,
+.klide-mark-picker-icon:focus-visible {
   color: var(--fg-strong);
   background: var(--bg-hover);
 }
 
-/* On the automatic mark already: says so, quietly, and does nothing. */
-.klide-mark-picker-auto:disabled {
-  color: var(--fg-subtle);
+/* On the default mark already: reset stays in place, faded, and does nothing. */
+.klide-mark-picker-icon:disabled {
+  opacity: 0.35;
 }
 
 .klide-mark-picker-preview {

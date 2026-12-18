@@ -1,5 +1,6 @@
-// Project marks the person chose — the colour of a project's glass orb, set
-// from the mark picker in the rail.
+// Project marks the person chose — the colour of a project's glass orb and,
+// once shuffled, the seed its pixels are laid out from — set from the mark
+// picker in the rail.
 //
 // A project with no choice wears the mark its name hashes to
 // (`projectMarkTint`); a choice overrides it. Keyed by the project's root
@@ -9,7 +10,7 @@
 
 import { useSyncExternalStore } from "react";
 
-export type ProjectMarkChoice = { tint: string };
+export type ProjectMarkChoice = { tint?: string; seed?: string };
 
 const KEY = "klide.projectMarks";
 
@@ -20,7 +21,11 @@ function read(): Record<string, ProjectMarkChoice> {
     const out: Record<string, ProjectMarkChoice> = {};
     for (const [root, value] of Object.entries(raw)) {
       const v = value as Partial<ProjectMarkChoice> | null;
-      if (v && typeof v.tint === "string") out[root] = { tint: v.tint };
+      if (!v || typeof v !== "object") continue;
+      const choice: ProjectMarkChoice = {};
+      if (typeof v.tint === "string") choice.tint = v.tint;
+      if (typeof v.seed === "string") choice.seed = v.seed;
+      if (choice.tint || choice.seed) out[root] = choice;
     }
     return out;
   } catch {
@@ -46,8 +51,11 @@ export function projectMarkChoice(root: string): ProjectMarkChoice | undefined {
   return snapshot[root];
 }
 
+/** Merge into the project's choice: setting the colour keeps a shuffled
+ *  layout, and a shuffle keeps the chosen colour. */
 export function setProjectMarkChoice(root: string, choice: ProjectMarkChoice): void {
-  publish({ ...read(), [root]: choice });
+  const all = read();
+  publish({ ...all, [root]: { ...all[root], ...choice } });
 }
 
 /** Back to the mark the project's name gives it. */

@@ -58,11 +58,26 @@ const GRID = 6;
  *  so it can be tested. */
 export function projectMarkPixels(seed: string): number[] {
   const next = stream(hash(seed.trim().toLowerCase() || "project") ^ 0x9e3779b9);
+  // Each layout has its own light: the gradient runs in any of eight
+  // directions, scatters by its own amount, and sometimes pools around a
+  // point instead of running edge to edge — so no two orbs read alike.
+  const angle = Math.floor(next() * 8) * (Math.PI / 4);
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const scatter = 1.2 + next() * 1.6;
+  const pooled = next() < 0.35;
+  const px = next() * (GRID - 1);
+  const py = next() * (GRID - 1);
+  const reach = Math.hypot(GRID - 1, GRID - 1);
   const cells: number[] = [];
   for (let y = 0; y < GRID; y++) {
     for (let x = 0; x < GRID; x++) {
-      const along = (x + y) / (2 * (GRID - 1));
-      const step = Math.round(along * 4 + (next() - 0.5) * 1.8);
+      const cx = x - (GRID - 1) / 2;
+      const cy = y - (GRID - 1) / 2;
+      const along = pooled
+        ? Math.hypot(x - px, y - py) / reach
+        : ((cx * dx + cy * dy) / reach) + 0.5;
+      const step = Math.round(along * 4 + (next() - 0.5) * scatter);
       cells.push(Math.max(0, Math.min(4, step)));
     }
   }
@@ -78,11 +93,14 @@ export function tintByName(name: string): ProjectMarkTint | undefined {
   return PROJECT_MARK_TINTS.find((t) => t.name === name);
 }
 
-/** The colours a project wears: the person's choice when there is one, the
- *  hashed one otherwise. */
-export function useProjectMarkLook(name: string, root?: string): ProjectMarkTint {
+/** The colours a project wears and the seed its pixels are laid out from:
+ *  the person's choices where they made them, its name's otherwise. */
+export function useProjectMarkLook(name: string, root?: string): { tint: ProjectMarkTint; seed: string } {
   const choice = useProjectMarkChoice(root);
-  return (choice && tintByName(choice.tint)) || projectMarkTint(name);
+  return {
+    tint: (choice?.tint && tintByName(choice.tint)) || projectMarkTint(name),
+    seed: choice?.seed ?? name,
+  };
 }
 
 /** The orb itself, for a given pair of colours.
@@ -204,5 +222,6 @@ export function GlassOrb({
 
 /** `root` is the project's folder: with it, a colour the person chose wins. */
 export function ProjectMark({ name, root, size = 16 }: { name: string; root?: string; size?: number }) {
-  return <GlassOrb tint={useProjectMarkLook(name, root)} seed={name} size={size} />;
+  const { tint, seed } = useProjectMarkLook(name, root);
+  return <GlassOrb tint={tint} seed={seed} size={size} />;
 }
