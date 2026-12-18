@@ -5860,6 +5860,37 @@ input.klide-rail-search:focus-visible {
   margin-left: var(--rail-indent);
 }
 
+/* A project's mark: the logo's ring in ink, its one tinted pebble in the
+   project's colour. Dark themes switch to paper ink and the lifted tint —
+   the same themes the logo's own light/dark switch lists. */
+.klide-project-mark {
+  display: block;
+  flex-shrink: 0;
+  fill: #0E0F12;
+  --project-mark-accent: var(--project-mark-light);
+}
+
+.klide-project-mark-accent {
+  fill: var(--project-mark-accent);
+}
+
+:root:is([data-theme="sage-garden-dark"], [data-theme="cursor-dark"], [data-theme="dark"], [data-theme="vscode-dark"], [data-theme="solarized-dark"]) .klide-project-mark {
+  fill: #F5F5F2;
+  --project-mark-accent: var(--project-mark-dark);
+}
+
+/* Projects: a fine line runs down from the project's mark beside its rows,
+   so they read as the folder's contents. Centred under the mark. */
+.klide-rail-section[data-tree] > .klide-rail-list {
+  margin-left: calc(var(--rail-row-pad) + var(--rail-icon) / 2);
+  padding-left: calc(var(--rail-indent) - 1px);
+  border-left: 1px solid var(--border);
+}
+
+.klide-rail-section[data-tree] > .klide-focus-more-conversations {
+  margin-left: calc(var(--rail-row-pad) + var(--rail-icon) / 2 + var(--rail-indent));
+}
+
 /* A row arriving — a list opening, a heading unfolding, More — fades and
    settles into place, a beat after the row above it (WorkspaceRail sets
    `--rail-reveal-delay`). `backwards`, not `both`: once played the row is

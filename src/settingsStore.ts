@@ -436,8 +436,9 @@ export const SETTINGS = {
   railConversationView: {
     key: "klide-rail-conversation-view",
     fallback: () => "sections",
-    normalize: (value: unknown) => (value === "agent" ? "agent" : "sections"),
-  } as SettingDef<"sections" | "agent">,
+    normalize: (value: unknown) =>
+      value === "agent" || value === "projects" ? value : "sections",
+  } as SettingDef<"sections" | "agent" | "projects">,
   /** How Focus is drawn. `classic`: the sidebar's folder card picks one
    *  project and the canvas shows its conversation. `workspace`: every open
    *  project sits in a strip across the top, its conversations grouped under
