@@ -1250,6 +1250,68 @@ function ViewSwitch({
   );
 }
 
+/** A project whose tab was just closed, on its way out of the Project view:
+ *  its conversations fold up into its name first, then the line itself fades
+ *  and closes, so the projects under it slide up into the room. Inert while
+ *  it goes — nothing in it can be clicked on the way out. */
+function LeavingProject({ children, onDone }: { children: ReactNode; onDone: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      done.current();
+      return;
+    }
+    // `--ease-soft`, spelled out: the Web Animations API reads no variables.
+    const ease = "cubic-bezier(0.32, 0.72, 0, 1)";
+    const parts = Array.from(
+      el.querySelectorAll<HTMLElement>(".klide-rail-section > .klide-rail-list, .klide-rail-section > .klide-focus-more-conversations"),
+    );
+    const fold = parts.map((part) => {
+      part.style.overflow = "hidden";
+      const { height } = part.getBoundingClientRect();
+      return part.animate(
+        [
+          { height: `${height}px`, opacity: 1 },
+          { height: "0px", opacity: 0, marginTop: "0px" },
+        ],
+        { duration: 340, easing: ease, fill: "forwards" },
+      );
+    });
+    let gone: Animation | null = null;
+    let cancelled = false;
+    const close = () => {
+      if (cancelled) return;
+      el.style.overflow = "hidden";
+      const { height } = el.getBoundingClientRect();
+      const marginTop = getComputedStyle(el).marginTop;
+      gone = el.animate(
+        [
+          { height: `${height}px`, marginTop, opacity: 1 },
+          { height: "0px", marginTop: "0px", opacity: 0 },
+        ],
+        { duration: 280, delay: 60, easing: ease, fill: "forwards" },
+      );
+      gone.finished.then(() => done.current(), () => {});
+    };
+    if (fold.length) Promise.all(fold.map((a) => a.finished)).then(close, () => {});
+    else close();
+    return () => {
+      cancelled = true;
+      for (const a of fold) a.cancel();
+      gone?.cancel();
+    };
+  }, []);
+  return (
+    <div ref={ref} className="klide-rail-leaving" inert aria-hidden="true">
+      {children}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------- rail */
 
 export function WorkspaceRail({
@@ -1442,6 +1504,35 @@ export function WorkspaceRail({
     [convos, projectFolderById, projectViewFolders, activeProjectRoot],
   );
 
+  // Projects whose tab just closed, kept on screen for their exit: the last
+  // group they showed, where it stood, and whether it was unfolded.
+  type LeavingGroup = { group: (typeof projectGroups)[number]; index: number; open: boolean };
+  const [leaving, setLeaving] = useState<LeavingGroup[]>([]);
+  const shownGroups = useRef(projectGroups);
+  useLayoutEffect(() => {
+    const before = shownGroups.current;
+    shownGroups.current = projectGroups;
+    if (view !== "projects") return;
+    const now = new Set(projectGroups.map((g) => g.folder));
+    const left = before
+      .map((group, index) => ({ group, index }))
+      .filter(({ group }) => !now.has(group.folder));
+    if (left.length === 0) return;
+    setLeaving((prev) => [
+      // A project that came back before its exit finished simply stays.
+      ...prev.filter((l) => !now.has(l.group.folder)),
+      ...left
+        .filter(({ group }) => !prev.some((l) => l.group.folder === group.folder))
+        .map(({ group, index }) => ({
+          group,
+          index,
+          open: group.conversations.length > 0 && !folded.has(`project:${group.folder}`),
+        })),
+    ]);
+    // `folded` is read for the moment of leaving only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectGroups, view]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
@@ -1554,9 +1645,41 @@ export function WorkspaceRail({
       <div className="klide-rail-list">{filtered.map((c) => row(c, { showPin: true }))}</div>
     );
   } else if (view === "projects") {
+    // The staying projects, with any that are leaving put back where they
+    // stood until their exit is over.
+    const rendered: { group: (typeof projectGroups)[number]; leaving?: LeavingGroup }[] =
+      projectGroups.map((group) => ({ group }));
+    for (const l of [...leaving].sort((a, b) => a.index - b.index)) {
+      if (projectGroups.some((g) => g.folder === l.group.folder)) continue;
+      rendered.splice(Math.min(l.index, rendered.length), 0, { group: l.group, leaving: l });
+    }
     conversationBody = (
       <>
-        {projectGroups.map((group, index) => {
+        {rendered.map(({ group, leaving: exit }, index) => {
+          if (exit) {
+            const name = basename(group.folder);
+            return (
+              <LeavingProject
+                key={`leaving:${group.folder}`}
+                onDone={() => setLeaving((prev) => prev.filter((l) => l.group.folder !== group.folder))}
+              >
+                <RailSection
+                  label={name}
+                  icon={<ProjectMark name={name} root={group.folder} size={16} />}
+                  current={false}
+                  tree
+                  empty={group.conversations.length === 0}
+                  open={exit.open}
+                  onToggle={() => {}}
+                >
+                  <div className="klide-rail-list">
+                    {visibleProviderConversations(orderPinnedFirst(group.conversations, pinnedIds), false, new Set(), CONVERSATION_ROW_LIMIT)
+                      .map((c) => row(c, { showPin: true, hideWhere: true }))}
+                  </div>
+                </RailSection>
+              </LeavingProject>
+            );
+          }
           const key = `project:${group.folder}`;
           const isCurrent = group.folder === activeProjectRoot;
           const name = basename(group.folder);

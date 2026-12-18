@@ -3,13 +3,14 @@
 //   &view=agent      the By agent view (default: Sections)
 //   &view=projects   the Projects view (needs &variant=workspace)
 //   &variant=workspace  Workspace style's rail (no folder card)
+//   &close=1         with variant=workspace: close the website tab after load
 //   &picker=1        the folder menu open
 //   &quiet=1         nothing waiting
 //   &search=ses      the search field with a query
 //   &searchopen=1    the search field open, empty
 //   &morph=1         click the switch after load (Sections ⇄ Agent)
 //   &done=1          the running conversation finishes off screen (the dot)
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import "@fontsource/atkinson-hyperlegible/400.css";
@@ -70,6 +71,13 @@ if (!params.has("quiet")) {
 }
 
 function Page() {
+  // &close=1 — the website tab closes a moment after load (its exit animation).
+  const [openTabs, setOpenTabs] = useState([KIDE, WEB, DECK]);
+  useEffect(() => {
+    if (!params.has("close")) return;
+    const t = setTimeout(() => setOpenTabs([KIDE, DECK]), 1200);
+    return () => clearTimeout(t);
+  }, []);
   const [selected, setSelected] = useState<string[]>(["c"]);
   const nav: RailNavItem[] = [
     { id: "git", label: "Git", icon: <GitIcon size={15} />, onClick: () => {} },
@@ -84,7 +92,7 @@ function Page() {
     <div className="klide-app-row" style={{ height: "100vh", display: "flex" }}>
       <WorkspaceRail
         variant={params.get("variant") === "workspace" ? "workspace" : "classic"}
-        openProjects={params.get("variant") === "workspace" ? [KIDE, WEB] : undefined}
+        openProjects={params.get("variant") === "workspace" ? openTabs : undefined}
         workspaceRoot={KIDE}
         projects={[KIDE, WEB, DECK, "/Users/pierre/Documents/Private/klide-acceptance", "/private/tmp/klide-btw-live-20261026", "/Users/pierre/Documents/Private/klide-delegate-smoke-with-a-long-name", "/Users/pierre/Documents/Private/usage_tool", "/Users/pierre/Documents/Private/Portfolio"]}
         newTask={{ id: "new-task", label: "New task", icon: <NewTaskIcon size={15} />, onClick: () => {} }}

@@ -5723,7 +5723,10 @@ input.klide-rail-search:focus-visible {
 }
 
 .klide-rail-section + .klide-rail-section,
-.klide-rail-section + .klide-rail-rest {
+.klide-rail-section + .klide-rail-rest,
+.klide-rail-section + .klide-rail-leaving,
+.klide-rail-leaving + .klide-rail-section,
+.klide-rail-leaving + .klide-rail-leaving {
   margin-top: 10px;
 }
 
