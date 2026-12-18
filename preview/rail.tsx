@@ -3,7 +3,7 @@
 //   &view=agent      the By agent view (default: Sections)
 //   &view=projects   the Projects view (needs &variant=workspace)
 //   &variant=workspace  Workspace style's rail (no folder card)
-//   &close=1         with variant=workspace: close the website tab after load
+//   &close=1         with variant=workspace: close the website tab after load, then reopen it
 //   &picker=1        the folder menu open
 //   &quiet=1         nothing waiting
 //   &search=ses      the search field with a query
@@ -76,7 +76,12 @@ function Page() {
   useEffect(() => {
     if (!params.has("close")) return;
     const t = setTimeout(() => setOpenTabs([KIDE, DECK]), 1200);
-    return () => clearTimeout(t);
+    // …and opens again (its entrance).
+    const back = setTimeout(() => setOpenTabs([KIDE, WEB, DECK]), 3200);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(back);
+    };
   }, []);
   const [selected, setSelected] = useState<string[]>(["c"]);
   const nav: RailNavItem[] = [

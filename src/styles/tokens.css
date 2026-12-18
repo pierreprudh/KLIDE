@@ -5725,17 +5725,27 @@ input.klide-rail-search:focus-visible {
 /* A leaving project's parts animate their own transforms; keep them off
    the main thread's layout as much as the browser allows. */
 .klide-rail-leaving .klide-rail-section-row,
-.klide-rail-leaving .klide-rail-list > * {
+.klide-rail-leaving .klide-rail-list > *,
+.klide-rail-project[data-arriving] .klide-rail-section-row,
+.klide-rail-project[data-arriving] .klide-rail-list > * {
   will-change: opacity, transform, filter;
   transform-origin: left center;
 }
 
 .klide-rail-section + .klide-rail-section,
 .klide-rail-section + .klide-rail-rest,
-.klide-rail-section + .klide-rail-leaving,
-.klide-rail-leaving + .klide-rail-section,
+.klide-rail-project + .klide-rail-project,
+.klide-rail-project + .klide-rail-leaving,
+.klide-rail-leaving + .klide-rail-project,
 .klide-rail-leaving + .klide-rail-leaving {
   margin-top: 10px;
+}
+
+/* An arriving project animates its own parts (WorkspaceRail's
+   ProjectGroup); its rows' usual entrance cascade would only double it, and
+   stays off afterwards so it never restarts. */
+.klide-rail-project[data-entered] .klide-focus-convo-row[data-reveal] {
+  animation: none;
 }
 
 /* The heading's line: the disclosure, and — at its end — the one action a

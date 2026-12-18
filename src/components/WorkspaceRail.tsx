@@ -1356,6 +1356,109 @@ function LeavingProject({ children, onDone }: { children: ReactNode; onDone: () 
   );
 }
 
+/** Every project in the Project view sits in one of these, so a project
+ *  that just arrived — its tab opened — can come in the way a leaving one
+ *  goes, in reverse: its room opens and the projects below glide down, its
+ *  line comes into focus, and its conversations settle in from the top, a
+ *  beat apart, each phase overlapping the last. A project that was already
+ *  there (first paint, a view switch) just shows. */
+function ProjectGroup({
+  arriving,
+  onArrived,
+  children,
+}: {
+  arriving: boolean;
+  onArrived: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useRef(onArrived);
+  done.current = onArrived;
+  // Once a group has made its entrance, its rows' own CSS cascade stays off:
+  // turning it back on would restart it, and the rows would fade in twice.
+  const [entered, setEntered] = useState(false);
+  if (arriving && !entered) setEntered(true);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!arriving || !el) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      done.current();
+      return;
+    }
+    const travel = "cubic-bezier(0.32, 0.72, 0, 1)";
+    const settle = "cubic-bezier(0.2, 0, 0, 1)";
+    const all: Animation[] = [];
+
+    // 1. The room opens; everything below moves once, down.
+    el.style.overflow = "hidden";
+    const { height } = el.getBoundingClientRect();
+    const marginTop = getComputedStyle(el).marginTop;
+    all.push(
+      el.animate(
+        [
+          { height: "0px", marginTop: "0px" },
+          { height: `${height}px`, marginTop },
+        ],
+        { duration: 460, easing: travel },
+      ),
+    );
+
+    // 2. The project's line comes into focus as the room opens.
+    const head = el.querySelector<HTMLElement>(".klide-rail-section-row");
+    if (head) {
+      all.push(
+        head.animate(
+          [
+            { opacity: 0, transform: "scale(0.97)", filter: "blur(2px)" },
+            { opacity: 1, transform: "none", filter: "blur(0)" },
+          ],
+          { duration: 340, delay: 40, easing: settle, fill: "backwards" },
+        ),
+      );
+    }
+
+    // 3. Its conversations settle in from the top, a beat apart.
+    const rows = Array.from(
+      el.querySelectorAll<HTMLElement>(
+        ".klide-rail-section > .klide-rail-list > *, .klide-rail-section > .klide-focus-more-conversations",
+      ),
+    );
+    rows.forEach((row, i) => {
+      all.push(
+        row.animate(
+          [
+            { opacity: 0, transform: "translateY(-6px) scale(0.98)", filter: "blur(3px)" },
+            { opacity: 1, transform: "none", filter: "blur(0)" },
+          ],
+          { duration: 360, delay: 140 + Math.min(i, 8) * 32, easing: settle, fill: "backwards" },
+        ),
+      );
+    });
+
+    let cancelled = false;
+    Promise.all(all.map((a) => a.finished)).then(
+      () => {
+        if (cancelled) return;
+        el.style.removeProperty("overflow");
+        done.current();
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+      for (const a of all) a.cancel();
+      el.style.removeProperty("overflow");
+    };
+    // Plays when the group is marked as arriving — the rail marks it in a
+    // layout effect, so this still runs before the first paint.
+  }, [arriving]);
+  return (
+    <div ref={ref} className="klide-rail-project" data-arriving={arriving || undefined} data-entered={entered || undefined}>
+      {children}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------- rail */
 
 export function WorkspaceRail({
@@ -1552,12 +1655,17 @@ export function WorkspaceRail({
   // group they showed, where it stood, and whether it was unfolded.
   type LeavingGroup = { group: (typeof projectGroups)[number]; index: number; open: boolean };
   const [leaving, setLeaving] = useState<LeavingGroup[]>([]);
+  // Projects whose tab just opened, until their entrance has played.
+  const [arriving, setArriving] = useState<ReadonlySet<string>>(() => new Set());
   const shownGroups = useRef(projectGroups);
   useLayoutEffect(() => {
     const before = shownGroups.current;
     shownGroups.current = projectGroups;
     if (view !== "projects") return;
     const now = new Set(projectGroups.map((g) => g.folder));
+    const was = new Set(before.map((g) => g.folder));
+    const came = projectGroups.filter((g) => !was.has(g.folder)).map((g) => g.folder);
+    if (came.length > 0) setArriving((prev) => new Set([...prev, ...came]));
     const left = before
       .map((group, index) => ({ group, index }))
       .filter(({ group }) => !now.has(group.folder));
@@ -1728,8 +1836,19 @@ export function WorkspaceRail({
           const isCurrent = group.folder === activeProjectRoot;
           const name = basename(group.folder);
           return (
-            <RailSection
+            <ProjectGroup
               key={key}
+              arriving={arriving.has(group.folder)}
+              onArrived={() =>
+                setArriving((prev) => {
+                  if (!prev.has(group.folder)) return prev;
+                  const next = new Set(prev);
+                  next.delete(group.folder);
+                  return next;
+                })
+              }
+            >
+            <RailSection
               label={name}
               icon={<ProjectMark name={name} root={group.folder} size={16} />}
               onContextMenu={(event) => {
@@ -1771,6 +1890,7 @@ export function WorkspaceRail({
                 render={(c, delay) => row(c, { showPin: true, delay, hideWhere: true })}
               />
             </RailSection>
+            </ProjectGroup>
           );
         })}
       </>
