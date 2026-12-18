@@ -66,6 +66,14 @@
     "reviewState": {
       "$ref": "#/$defs/reviewState"
     },
+    "promotedTo": {
+      "type": ["string", "null"],
+      "description": "Rules file the note became a rule in (AGENTS.md or CLAUDE.md)."
+    },
+    "rule": {
+      "type": ["string", "null"],
+      "description": "The rule's lines as written in that file."
+    },
     "tags": {
       "type": "array",
       "maxItems": 32,

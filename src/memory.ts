@@ -52,6 +52,12 @@ export type MemoryEntry = {
   tags: string[];
   sourceRefs: MemorySourceRef[];
   supersedes: string | null;
+  /** The rule this note became in the rules file, as written there. */
+  rule?: string | null;
+  /** The rules file it went into (AGENTS.md or CLAUDE.md). */
+  promotedTo?: string | null;
+  /** Its lines are still in that file (computed on listing). */
+  ruleActive?: boolean;
   goal: string;
   plan: string[];
   decisions: string[];
@@ -74,6 +80,9 @@ export type MemoryInput = Omit<
   | "createdAtMs"
   | "dateIso"
   | "reviewState"
+  | "rule"
+  | "promotedTo"
+  | "ruleActive"
 >;
 
 // Read the most-recent memory entries (newest first). Empty when the
@@ -109,6 +118,15 @@ export async function writeMemory(
   return entry;
 }
 
+// Make a kept note a project rule: Rust adds its lines to Klide's section of
+// the rules file (AGENTS.md, else CLAUDE.md) and records it on the note.
+// Nothing is committed; the edit shows in Changes.
+export async function promoteToRule(workspaceRoot: string, memoryId: string, rule: string): Promise<MemoryEntry> {
+  const entry = await invoke<MemoryEntry>("memory_promote", { workspaceRoot, memoryId, rule });
+  for (const fn of memoryChangeListeners) fn();
+  return entry;
+}
+
 // Read the raw markdown for a given relative path. Used by the editor
 // when the user clicks "Open" on a memory entry.
 export async function readMemory(
@@ -133,6 +151,55 @@ export type MemoryProposal = MemoryInput & {
 
 export function listMemoryProposals(workspaceRoot: string): Promise<MemoryProposal[]> {
   return invoke("memory_proposals_list", { workspaceRoot });
+}
+
+/** A lesson Klide drafted after a run, with a quote from that conversation.
+ *  It joins the one review inbox agents propose into; `null` when it is
+ *  already known, was dismissed, or the inbox is full. */
+export type ConversationLesson = {
+  title: string;
+  kind: MemoryKind;
+  notes: string;
+  why: string;
+  quote: string;
+  runId: string;
+  provider?: string | null;
+  model?: string | null;
+  mode?: string | null;
+};
+export function proposeFromConversation(workspaceRoot: string, lesson: ConversationLesson): Promise<MemoryProposal | null> {
+  return invoke("memory_propose_from_conversation", { workspaceRoot, lesson });
+}
+
+/** Drafts used to wait in this browser's storage, apart from the inbox. Move
+ *  any left there into the inbox once, then forget the old keys. */
+const LEGACY_DRAFTS_KEY = "klide.memoryDrafts";
+let legacyMoved = false;
+export async function moveLegacyDrafts(): Promise<void> {
+  if (legacyMoved) return;
+  legacyMoved = true;
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(LEGACY_DRAFTS_KEY); } catch { return; }
+  if (!raw) return;
+  let drafts: unknown = [];
+  try { drafts = JSON.parse(raw); } catch { /* unreadable: just forget it */ }
+  for (const d of Array.isArray(drafts) ? drafts : []) {
+    const kind = normalizeMemoryKind(d?.kind);
+    if (!d || typeof d.workspaceRoot !== "string" || typeof d.title !== "string" || typeof d.notes !== "string" || !d.notes.trim() || !kind || kind === "handoff") continue;
+    try {
+      await proposeFromConversation(d.workspaceRoot, {
+        title: d.title.slice(0, 160), kind, notes: d.notes.slice(0, 4000),
+        why: (typeof d.why === "string" && d.why.trim() ? d.why : "Drafted after an earlier run.").slice(0, 1000),
+        quote: (typeof d.evidence === "string" && d.evidence.trim() ? d.evidence : d.notes).slice(0, 2000),
+        runId: typeof d.runId === "string" && d.runId ? d.runId : String(d.draftId ?? "earlier-run"),
+        provider: d.provider ?? null, model: d.model ?? null, mode: d.mode ?? null,
+      });
+    } catch { /* a draft that no longer fits is dropped with the old store */ }
+  }
+  try {
+    localStorage.removeItem(LEGACY_DRAFTS_KEY);
+    localStorage.removeItem("klide.dismissedMemoryLessons");
+  } catch { /* private mode */ }
 }
 
 /** Only the operator's review UI calls this; agents have no publication tool. */

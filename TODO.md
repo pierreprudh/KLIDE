@@ -463,7 +463,7 @@ machine-local evidence, not fixtures shipped with the repository.
 | Spreadsheets / races | Implemented tools and automated coverage; live acceptance items under v0.5.1 remain unchecked | Create/revise/reject/rollback on local and hosted models; race approval/restart/compare/merge/cleanup still owed |
 | Compaction / caching / Auto | Dated compaction and Ollama continuation records under Context management; [routing contract](docs/MODEL_ROUTING.md) | Headless compaction, delayed Anthropic cache display and Auto desktop flow remain unchecked; no universal runtime acceptance claim |
 | Goal completion / review | [Goal gate](src-tauri/src/agent/goal.rs), [permission engine](src-tauri/src/agent/permission.rs) | Bounded check retries; missing check or unchanged native Run can finish without a pass. Review policy and prior approvals govern prompts; shell path warnings are not containment |
-| Project Memory | [Automatic draft creation](src/components/AiPanel.tsx), [draft inbox](src/memoryDrafts.ts), repository [.gitignore](.gitignore) | Automatic drafts require review; `.klide/memory/` is ignored here. Other repositories choose their sharing policy |
+| Project Memory | [Automatic draft creation](src/components/AiPanel.tsx), [review inbox](src-tauri/src/memory/proposals.rs), repository [.gitignore](.gitignore) | Automatic drafts require review; `.klide/memory/` is ignored here. Other repositories choose their sharing policy |
 
 README now states these verification limits and follows the current local-first
 stabilization → narrow VPS priority. No live acceptance item was closed by this
