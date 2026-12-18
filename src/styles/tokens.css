@@ -4998,7 +4998,7 @@ button:focus-visible .menu-leadout {
   padding: 0 var(--rail-row-pad);
   border-radius: var(--radius-lg);
   color: var(--fg-subtle);
-  font-size: 12.5px;
+  font-size: var(--fs-base);
   text-align: left;
   cursor: default;
   transition: var(--rail-fill-motion);
@@ -5992,7 +5992,7 @@ input.klide-rail-search:focus-visible {
    so they read as the folder's contents. Centred under the mark. */
 /* A project's name is the parent of the rows under it: the macOS sidebar
    hierarchy says so with weight more than size — 12px semibold over its
-   conversations' 12.5px regular. (Section headings in the
+   conversations' 13px regular. (Section headings in the
    other views stay the small, dim captions they are.) */
 .klide-rail-section[data-tree] > .klide-rail-section-row > .klide-rail-section-head {
   height: 26px;
@@ -6052,7 +6052,7 @@ input.klide-rail-search:focus-visible {
   width: 100%;
   border-radius: var(--radius-lg);
   color: var(--fg);
-  font-size: 12.5px;
+  font-size: var(--fs-base);
   text-align: left;
   transition: var(--rail-fill-motion);
 }
