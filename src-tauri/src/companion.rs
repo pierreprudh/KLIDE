@@ -174,7 +174,36 @@ struct AnswerRequest {
     reply: CompanionReply,
 }
 
+/// One phone request, whatever carried it: Tailscale Serve over HTTP today,
+/// the relay's encrypted channel later (docs/COMPANION_RELAY.md). The `http`
+/// types are plain values, so any transport can build one.
+struct PhoneRequest {
+    method: Method,
+    uri: hyper::Uri,
+    headers: HeaderMap,
+    body: Bytes,
+}
+
+/// The routes that carry a JSON body, and how large it may be. Every other
+/// request must come without one.
+fn body_limit(method: &Method, path: &str) -> Option<usize> {
+    (method == Method::POST && matches!(path, "/api/answer" | "/api/send" | "/api/new")).then_some(MAX_ANSWER_BODY)
+}
+
 impl Session {
+    /// Every phone route, in one place: the transport only reads the request
+    /// and writes back what this returns. Blocking (files, the daemon socket):
+    /// call it off the async runtime.
+    fn handle(&self, request: &PhoneRequest) -> HttpResponse {
+        let PhoneRequest { method, uri, headers, body } = request;
+        match (method, uri.path()) {
+            (&Method::POST, "/api/send") => self.send_message(headers, body),
+            (&Method::POST, "/api/new") => self.new_conversation(headers, body),
+            (&Method::POST, "/api/answer") => self.answer_card(headers, body),
+            _ => self.response(method, uri, headers),
+        }
+    }
+
     fn redeem(&self, code: &str) -> Result<Option<String>, String> {
         let mut offer = self.offer.lock().map_err(|_| "Pairing is unavailable")?;
         // A running service takes a new code from `companion start` (`hand_offer`).
@@ -1802,35 +1831,26 @@ async fn http_server(
                 let session = session.clone();
                 async move {
                     let (parts, body) = request.into_parts();
-                    let answering = parts.method == Method::POST
-                        && matches!(parts.uri.path(), "/api/answer" | "/api/send" | "/api/new");
-                    let body = if answering {
-                        if let Some(response) = session.peer_error(&parts.headers) {
-                            return Ok::<_, Infallible>(response);
-                        }
-                        match Limited::new(body, MAX_ANSWER_BODY).collect().await {
-                            Ok(body) => body.to_bytes(),
-                            Err(_) => {
-                                return Ok(error(
-                                    StatusCode::PAYLOAD_TOO_LARGE,
-                                    "That message is too long.",
-                                ))
+                    let body = match body_limit(&parts.method, parts.uri.path()) {
+                        Some(limit) => {
+                            // A stranger's body is never read.
+                            if let Some(response) = session.peer_error(&parts.headers) {
+                                return Ok::<_, Infallible>(response);
+                            }
+                            match Limited::new(body, limit).collect().await {
+                                Ok(body) => body.to_bytes(),
+                                Err(_) => {
+                                    return Ok(error(
+                                        StatusCode::PAYLOAD_TOO_LARGE,
+                                        "That message is too long.",
+                                    ))
+                                }
                             }
                         }
-                    } else {
-                        Bytes::new()
+                        None => Bytes::new(),
                     };
-                    let response = tokio::task::spawn_blocking(move || {
-                        if answering && parts.uri.path() == "/api/send" {
-                            session.send_message(&parts.headers, &body)
-                        } else if answering && parts.uri.path() == "/api/new" {
-                            session.new_conversation(&parts.headers, &body)
-                        } else if answering {
-                            session.answer_card(&parts.headers, &body)
-                        } else {
-                            session.response(&parts.method, &parts.uri, &parts.headers)
-                        }
-                    })
+                    let request = PhoneRequest { method: parts.method, uri: parts.uri, headers: parts.headers, body };
+                    let response = tokio::task::spawn_blocking(move || session.handle(&request))
                     .await
                     .unwrap_or_else(|_| {
                         error(StatusCode::SERVICE_UNAVAILABLE, "Klide could not answer.")
@@ -2249,6 +2269,11 @@ mod tests {
         }
     }
 
+    /// A request with no body, as the phone sends a read.
+    fn bare(method: Method, uri: &hyper::Uri, headers: &HeaderMap) -> PhoneRequest {
+        PhoneRequest { method, uri: uri.clone(), headers: headers.clone(), body: Bytes::new() }
+    }
+
     fn start(provider: &str) -> AgentEvent {
         AgentEvent::RunStarted {
             run_id: "conversation".into(),
@@ -2261,6 +2286,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_handler_answers_writes_without_any_server() {
+        let fixture = Fixture::new();
+        let session = &fixture.session;
+        append_event(&fixture.root, RUN, 0, &start("claude-code")).unwrap();
+        let token = session.redeem("offer").unwrap().unwrap();
+        let send: hyper::Uri = "/api/send".parse().unwrap();
+        let post = |headers: &HeaderMap, body: &str| {
+            session.handle(&PhoneRequest { method: Method::POST, uri: send.clone(), headers: headers.clone(), body: Bytes::from(body.to_owned()) })
+        };
+        let mut headers = fixture.headers();
+        headers.insert("content-type", "application/json".parse().unwrap());
+        // Not paired yet.
+        assert_eq!(post(&headers, r#"{"id":"conversation","text":"hi"}"#).status(), StatusCode::UNAUTHORIZED);
+        headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        // Paired, but nothing to send, or not JSON, or from another page.
+        let response = post(&headers, r#"{"id":"conversation","text":"  "}"#);
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(String::from_utf8_lossy(&body).contains("Write a message first."));
+        assert_eq!(post(&headers, "not json").status(), StatusCode::BAD_REQUEST);
+        let mut form = headers.clone();
+        form.insert("content-type", "text/plain".parse().unwrap());
+        assert_eq!(post(&form, r#"{"id":"conversation","text":"hi"}"#).status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        let mut elsewhere = headers.clone();
+        elsewhere.insert("origin", "https://unrelated.example".parse().unwrap());
+        assert_eq!(post(&elsewhere, r#"{"id":"conversation","text":"hi"}"#).status(), StatusCode::FORBIDDEN);
+        // Only the write routes take a body.
+        assert_eq!(body_limit(&Method::POST, "/api/send"), Some(MAX_ANSWER_BODY));
+        assert_eq!(body_limit(&Method::GET, "/api/send"), None);
+        assert_eq!(body_limit(&Method::POST, "/api/pair"), None);
+    }
+
+    #[tokio::test]
     async fn pair_respects_tailnet_identity_origin_and_device_revocation() {
         let fixture = Fixture::new();
         let session = &fixture.session;
@@ -2269,8 +2327,7 @@ mod tests {
         let transcript = "/api/run?id=conversation".parse().unwrap();
         let mut headers = fixture.headers();
         assert_eq!(
-            session
-                .response(&Method::GET, &transcript, &headers)
+            session.handle(&bare(Method::GET, &transcript, &headers))
                 .status(),
             StatusCode::UNAUTHORIZED
         );
@@ -2278,13 +2335,13 @@ mod tests {
         headers.insert("authorization", "Pair offer".parse().unwrap());
         headers.remove("tailscale-user-login");
         assert_eq!(
-            session.response(&Method::POST, &pairing, &headers).status(),
+            session.handle(&bare(Method::POST, &pairing, &headers)).status(),
             StatusCode::FORBIDDEN
         );
         headers.insert("tailscale-user-login", session.login.parse().unwrap());
         headers.insert("origin", "https://unrelated.example".parse().unwrap());
         assert_eq!(
-            session.response(&Method::POST, &pairing, &headers).status(),
+            session.handle(&bare(Method::POST, &pairing, &headers)).status(),
             StatusCode::FORBIDDEN
         );
         headers.insert(
@@ -2292,7 +2349,7 @@ mod tests {
             format!("https://{}", session.host).parse().unwrap(),
         );
 
-        let response = session.response(&Method::POST, &pairing, &headers);
+        let response = session.handle(&bare(Method::POST, &pairing, &headers));
         assert_eq!(response.status(), StatusCode::OK);
         let body = response.into_body().collect().await.unwrap().to_bytes();
         let pairing_response: Value = serde_json::from_slice(&body).unwrap();
@@ -2302,11 +2359,11 @@ mod tests {
         assert!(!persisted.contains(token.split_once('.').unwrap().1));
 
         assert_eq!(
-            session.response(&Method::POST, &pairing, &headers).status(),
+            session.handle(&bare(Method::POST, &pairing, &headers)).status(),
             StatusCode::UNAUTHORIZED
         );
         headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
-        let response = session.response(&Method::GET, &transcript, &headers);
+        let response = session.handle(&bare(Method::GET, &transcript, &headers));
         assert_eq!(response.status(), StatusCode::OK);
         let body = response.into_body().collect().await.unwrap().to_bytes();
         assert!(String::from_utf8_lossy(&body).contains("Running"));
@@ -2328,8 +2385,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(
-            session
-                .response(&Method::GET, &transcript, &headers)
+            session.handle(&bare(Method::GET, &transcript, &headers))
                 .status(),
             StatusCode::UNAUTHORIZED
         );
