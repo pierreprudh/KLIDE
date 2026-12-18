@@ -575,6 +575,48 @@ async fn list_dir(workspace_root: String, path: String) -> Result<Vec<FsEntry>, 
     .await
 }
 
+/// Read several directories in one IPC call. Returns a map of the requested
+/// path → its entries; a path that fails to read maps to an empty list.
+///
+/// The Sidebar's periodic refresh used to issue one `list_dir` call per
+/// expanded folder every three seconds — with 20 folders open that is 21 IPC
+/// round trips per tick, each paying a bridge crossing, a `Workspace::new`
+/// canonicalize, and a `resolve_abs_read` canonicalize. Batching collapses
+/// them into one call with one canonicalize of the workspace root.
+#[tauri::command]
+async fn list_dir_batch(
+    workspace_root: String,
+    paths: Vec<String>,
+) -> Result<std::collections::HashMap<String, Vec<FsEntry>>, String> {
+    blocking::run(move || {
+        let ws = workspace::Workspace::new(&workspace_root)?;
+        let mut out = std::collections::HashMap::new();
+        for path in &paths {
+            let entries = match ws.resolve_abs_read(path) {
+                Ok(resolved) => match std::fs::read_dir(&resolved) {
+                    Ok(read) => {
+                        let mut items = Vec::new();
+                        for entry in read.flatten() {
+                            if let Ok(ft) = entry.file_type() {
+                                items.push(FsEntry {
+                                    name: entry.file_name().to_string_lossy().to_string(),
+                                    is_directory: ft.is_dir(),
+                                });
+                            }
+                        }
+                        items
+                    }
+                    Err(_) => Vec::new(),
+                },
+                Err(_) => Vec::new(),
+            };
+            out.insert(path.clone(), entries);
+        }
+        Ok(out)
+    })
+    .await
+}
+
 /// Directories skipped during the workspace file walk. Mirrors the
 /// `WALK_IGNORE` set that `src/components/ai/workspaceFiles.ts` used when the
 /// walk was chatty per-directory IPC; now the walk runs entirely in Rust so
@@ -1442,6 +1484,7 @@ pub fn run() {
             delegate_pty_live_sessions,
             delegate_pty_recent_sessions,
             list_dir,
+            list_dir_batch,
             list_workspace_files,
             read_text_file,
             read_file_data_uri,

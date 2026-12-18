@@ -23,6 +23,22 @@ export function listWorkspaceDir(workspaceRoot: string, path: string): Promise<W
 }
 
 /**
+ * Read several directories in one IPC call. Returns a map of the requested
+ * path → its entries; a path that fails to read maps to an empty list.
+ * Used by the Sidebar's periodic refresh to avoid one IPC call per expanded
+ * folder every three seconds.
+ */
+export function listWorkspaceDirBatch(
+  workspaceRoot: string,
+  paths: string[],
+): Promise<Record<string, WorkspaceEntry[]>> {
+  return invoke<Record<string, WorkspaceEntry[]>>("list_dir_batch", {
+    workspaceRoot,
+    paths: paths.map((p) => workspacePath(workspaceRoot, p)),
+  });
+}
+
+/**
  * List every file under the workspace root (relative paths, sorted), up to
  * 4000 files and 8 levels deep, skipping well-known non-source directories.
  * The walk runs entirely in Rust — one IPC call instead of one per directory.
