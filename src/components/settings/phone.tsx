@@ -141,7 +141,7 @@ export function PhoneSection() {
               {step?.fix && !serving && (
                 <LinkButton onClick={() => void openUrl(step.fix!.url)}>{step.fix.label}</LinkButton>
               )}
-              {(serving || offer) && (
+              {(serving || offer || ready?.service) && (
                 <GhostButton onClick={() => void stop()} disabled={busy !== null}>
                   {busy === "stop" ? "Turning off…" : "Turn off"}
                 </GhostButton>
@@ -162,7 +162,7 @@ export function PhoneSection() {
                 <QrCode rows={offer.qr} />
                 <p>
                   The code works once and expires in {OFFER_MINUTES} minutes.
-                  {ready?.phone ? ` ${ready.phone} is online in your tailnet.` : " Open Tailscale on your iPhone first."}
+                  {ready?.phone ? ` ${ready.phone} is online in your tailnet.` : ready ? " Open Tailscale on your iPhone first." : ""}
                 </p>
               </div>
             ) : undefined

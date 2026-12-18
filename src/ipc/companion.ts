@@ -51,6 +51,8 @@ export type CompanionReadiness = {
   https: boolean;
   /** An iPhone of the same owner online in the tailnet now. */
   phone: string | null;
+  /** This Mac's phone service is registered, even between restarts. */
+  service: boolean;
 };
 
 export function companionReadiness(): Promise<CompanionReadiness> {

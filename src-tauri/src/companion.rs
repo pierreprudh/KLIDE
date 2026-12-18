@@ -783,6 +783,8 @@ pub struct Readiness {
     magic_dns: bool,
     https: bool,
     phone: Option<String>,
+    /// This Mac's phone agent is registered, running or between restarts.
+    service: bool,
 }
 
 fn readiness_from(status: &Value) -> Readiness {
@@ -800,17 +802,22 @@ fn readiness_from(status: &Value) -> Readiness {
         magic_dns: running && status["MagicDNSSuffix"].as_str().is_some_and(|suffix| suffix.ends_with(".ts.net")),
         https: running && status["CertDomains"].as_array().is_some_and(|domains| !domains.is_empty()),
         phone: phone.filter(|_| running),
+        service: false,
     }
 }
 
 fn readiness() -> Readiness {
+    #[cfg(target_os = "macos")]
+    let service = data_dir().is_ok_and(|data| launch_agent::path(&data).is_ok_and(|plist| plist.exists()));
+    #[cfg(not(target_os = "macos"))]
+    let service = false;
     let Ok(cli) = tailscale_cli() else {
-        return Readiness::default();
+        return Readiness { service, ..Readiness::default() };
     };
     match tailscale_json(&cli, &["status", "--json"]) {
-        Ok(status) => readiness_from(&status),
+        Ok(status) => Readiness { service, ..readiness_from(&status) },
         // Installed but stopped or signed out: the CLI can't answer.
-        Err(_) => Readiness { installed: true, ..Readiness::default() },
+        Err(_) => Readiness { installed: true, service, ..Readiness::default() },
     }
 }
 
@@ -1228,12 +1235,13 @@ mod launch_agent {
     }
 
     /// No `--data-dir`: this Mac's transcripts live where its settings say.
-    /// launchd starts jobs with a bare PATH; Klide's own keeps `tailscale`
-    /// findable when it isn't the app's bundled CLI.
+    /// launchd starts jobs with a bare PATH; this one finds a Homebrew
+    /// `tailscale` too. Fixed, so a different shell PATH never rewrites the
+    /// plist (each rewrite is a new background-item notice).
     pub(super) fn definition(data: &Path, executable: &Path) -> String {
         use crate::scheduled_service::xml;
         let log = xml(&data.join("companion/service.log").to_string_lossy());
-        let path = xml(&std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin:/usr/sbin:/sbin".into()));
+        let path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
         format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -1304,8 +1312,8 @@ mod launch_agent {
         let contents = definition(data, &executable);
         let plist = path(data)?;
         let same = std::fs::read_to_string(&plist).is_ok_and(|body| body == contents);
-        let loaded = loaded(data);
-        if same && loaded {
+        let was_loaded = loaded(data);
+        if same && was_loaded {
             if pid(data).is_none() {
                 control(&[OsStr::new("kickstart"), OsStr::new(&job(data))], "start")?;
             }
@@ -1315,22 +1323,38 @@ mod launch_agent {
             std::fs::create_dir_all(plist.parent().unwrap()).map_err(|error| error.to_string())?;
             crate::durable::write_atomic_private(&plist, contents.as_bytes())?;
         }
-        if loaded {
+        if was_loaded {
             control(&[OsStr::new("bootout"), OsStr::new(&job(data))], "update")?;
         }
+        // bootout returns before launchd lets the label go; bootstrapping
+        // too soon fails ("Operation already in progress"), as on each update.
         let domain = format!("gui/{}", unsafe { libc::geteuid() });
-        control(&[OsStr::new("bootstrap"), OsStr::new(&domain), plist.as_os_str()], "turn on")
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if !loaded(data) {
+                match control(&[OsStr::new("bootstrap"), OsStr::new(&domain), plist.as_os_str()], "turn on") {
+                    Ok(()) => return Ok(()),
+                    Err(error) if Instant::now() > deadline => return Err(error),
+                    Err(_) => {}
+                }
+            } else if Instant::now() > deadline {
+                return Err("Could not turn on phone access: macOS is still stopping the previous one.".into());
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
     }
 
     /// Phone access off: launchd forgets the agent, and it won't come back at login.
+    /// The plist goes first: even if launchd refuses, it won't come back at login.
     pub(super) fn remove(data: &Path) -> Result<(), String> {
+        let removed = match std::fs::remove_file(path(data)?) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        };
         if loaded(data) {
             control(&[OsStr::new("bootout"), OsStr::new(&job(data))], "turn off")?;
         }
-        match std::fs::remove_file(path(data)?) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
-            _ => Ok(()),
-        }
+        removed
     }
 }
 
@@ -1389,13 +1413,11 @@ fn stop_everything(data: &Path) -> Result<(), String> {
     if crate::cli::home_dir_path().is_some_and(|home| home.join(".config/systemd/user").join(SERVICE).exists()) {
         crate::machine_clock::systemctl(&["disable", "--now", SERVICE])?;
     }
-    // The session stops even when launchctl refuses, so Turn off never leaves it serving.
+    // A job launchd still holds would only restart a stopped session, so
+    // the error says so instead.
     #[cfg(target_os = "macos")]
-    let removed = launch_agent::remove(data);
-    stop_session(&data.join("companion"))?;
-    #[cfg(target_os = "macos")]
-    removed?;
-    Ok(())
+    launch_agent::remove(data)?;
+    stop_session(&data.join("companion"))
 }
 
 /// "Continue on phone" for a conversation on a Remote machine: the session
@@ -1833,9 +1855,9 @@ mod tests {
                 "b": {"OS": "iOS", "Online": true, "UserID": 7, "HostName": "iphone"},
             },
         });
-        assert_eq!(readiness_from(&ready), Readiness { installed: true, running: true, magic_dns: true, https: true, phone: Some("iphone".into()) });
+        assert_eq!(readiness_from(&ready), Readiness { installed: true, running: true, magic_dns: true, https: true, phone: Some("iphone".into()), service: false });
         let no_https = json!({"BackendState": "Running", "MagicDNSSuffix": "tail.ts.net", "CertDomains": null, "Self": {"UserID": 7}, "Peer": {}});
-        assert_eq!(readiness_from(&no_https), Readiness { installed: true, running: true, magic_dns: true, https: false, phone: None });
+        assert_eq!(readiness_from(&no_https), Readiness { installed: true, running: true, magic_dns: true, https: false, phone: None, service: false });
         let stopped = json!({"BackendState": "Stopped", "MagicDNSSuffix": "tail.ts.net", "CertDomains": ["x"], "Self": {"UserID": 7}});
         assert_eq!(readiness_from(&stopped), Readiness { installed: true, ..Readiness::default() });
     }
