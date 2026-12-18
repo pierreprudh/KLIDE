@@ -1582,6 +1582,7 @@ pub fn run() {
             memory::proposals::memory_proposals_list,
             memory::proposals::memory_proposal_review,
             memory::proposals::memory_propose_from_conversation,
+            memory::rules::memory_promote,
             memory::tidy::memory_tidy,
             memory::tidy::memory_tidy_apply,
             memory_write,

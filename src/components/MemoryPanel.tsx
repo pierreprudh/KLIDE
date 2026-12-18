@@ -12,6 +12,7 @@ import {
   reviewMemoryProposal,
   readMemory,
   relativeMemoryTime,
+  promoteToRule,
   tidyMemory,
   applyTidySuggestion,
   type MemoryEntry,
@@ -225,6 +226,13 @@ export function MemoryPanel({
   useEffect(() => {
     void refresh();
   }, [workspaceRoot, refreshKey]);
+
+  // Make a kept note a rule; the updated note replaces its row.
+  async function makeRule(entry: MemoryEntry, rule: string) {
+    if (!workspaceRoot) return;
+    const updated = await promoteToRule(workspaceRoot, entry.id, rule);
+    setEntries((list) => list.map((e) => (e.id === updated.id ? updated : e)));
+  }
 
   // Keep a draft: write it to durable memory and drop it. The next proposal
   // opens in its place; the last one hands over to the note it became.
@@ -501,7 +509,7 @@ export function MemoryPanel({
                             <span>{e.title}</span>
                             {sub && <small title={sub}>{sub}</small>}
                           </div>
-                          <span className="klide-cmd-hint">{age(e.createdAtMs)}</span>
+                          <span className="klide-cmd-hint">{e.ruleActive ? "Rule" : age(e.createdAtMs)}</span>
                         </div>
                       );
                     })}
@@ -568,6 +576,7 @@ export function MemoryPanel({
                 onOpenInEditor={onOpenInEditor ? () => void openInEditor(selected) : undefined}
                 onOpenTouchedFile={onOpenTouchedFile}
                 onSearchRun={(runId) => searchFacet(`run:${runId}`)}
+                onPromote={workspaceRoot ? (rule) => makeRule(selected, rule) : undefined}
               />
             ) : view === "tidy" && workspaceRoot ? (
               <TidySetup choice={tidyChoice} onChoose={chooseTidy} running={tidyRunning} disabled={applyingTidy} ran={tidyRan} onStart={() => void runTidy()} />
@@ -600,6 +609,7 @@ function MemoryDetail({
   onOpenInEditor,
   onOpenTouchedFile,
   onSearchRun,
+  onPromote,
 }: {
   entry: MemoryEntry;
   rawView: boolean;
@@ -610,6 +620,8 @@ function MemoryDetail({
   onOpenTouchedFile?: (path: string) => void;
   /** Filter the list to every note written from this run ("browse by run"). */
   onSearchRun?: (runId: string) => void;
+  /** Absent without a workspace. Throws with a message the section shows. */
+  onPromote?: (rule: string) => Promise<void>;
 }) {
   const body = noteMarkdown(entry);
   const goal = entry.goal.trim();
@@ -645,6 +657,8 @@ function MemoryDetail({
           </button>
         )}
       </div>
+
+      <RuleSection key={entry.id} entry={entry} onPromote={onPromote} onOpenFile={onOpenTouchedFile} />
 
       {showGoal && (
         <blockquote className="klide-quote" style={{ marginTop: 20, fontSize: 13 }}>
@@ -700,6 +714,86 @@ function MemoryDetail({
         </div>
       </section>
     </div>
+  );
+}
+
+/* ============================================================== rule === */
+
+/** The rule's first draft: the note's first decision, else its first sentence. */
+function ruleDraft(entry: MemoryEntry): string {
+  const decision = entry.decisions.find((d) => d.trim());
+  if (decision) return decision.trim();
+  const text = (entry.notes.split(/\n#/)[0] || entry.goal || entry.title).replace(/\s+/g, " ").trim();
+  const sentence = text.match(/^.*?[.!?](\s|$)/)?.[0] ?? text;
+  return sentence.trim().slice(0, 300);
+}
+
+// A kept decision or fact can become a line in the project's rules file,
+// which every agent reads. Below the title: a quiet action, the editor once
+// asked, or where the rule lives now.
+function RuleSection({ entry, onPromote, onOpenFile }: {
+  entry: MemoryEntry;
+  onPromote?: (rule: string) => Promise<void>;
+  onOpenFile?: (path: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const file = entry.promotedTo ?? "AGENTS.md";
+  const canPromote = !!onPromote && entry.reviewState === "reviewed" && entry.kind !== "handoff";
+  const line = { marginTop: 14, fontSize: 12.5, color: "var(--fg-subtle)", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" } as const;
+
+  if (entry.ruleActive) {
+    return (
+      <div style={line}>
+        <span>A rule in {file}. Every agent follows it, so it is no longer recalled from here.</span>
+        {onOpenFile && (
+          <button onClick={() => onOpenFile(file)} className="klide-button klide-button-ghost" style={{ minHeight: 28, padding: "0 10px" }}>Open {file}</button>
+        )}
+      </div>
+    );
+  }
+  if (!canPromote) return null;
+  if (!editing) {
+    return (
+      <div style={line}>
+        {entry.rule && <span>Its rule was removed from {file}; it is recalled again when relevant.</span>}
+        <button onClick={() => { setText(entry.rule ?? ruleDraft(entry)); setFailure(null); setEditing(true); }}
+          className="klide-button klide-button-ghost" style={{ minHeight: 28, padding: "0 10px" }}>
+          Make it a rule
+        </button>
+      </div>
+    );
+  }
+  async function add() {
+    if (!onPromote || busy) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await onPromote(text);
+      setEditing(false);
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section style={{ marginTop: 20 }}>
+      <label htmlFor={`rule-${entry.id}`} style={labelStyle}>Rule</label>
+      <textarea id={`rule-${entry.id}`} value={text} onChange={(e) => setText(e.target.value)} rows={3} autoFocus
+        style={{ ...fieldStyle, resize: "vertical", lineHeight: 1.6 }} />
+      <div style={{ marginTop: 8, fontSize: 12, color: failure ? "var(--danger)" : "var(--fg-subtle)" }}>
+        {failure ?? "One short line per rule, up to five. Klide adds them near the top of AGENTS.md (or CLAUDE.md if that is your file). Nothing is committed."}
+      </div>
+      <div style={{ marginTop: 12, display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <button onClick={() => setEditing(false)} disabled={busy} className="klide-button klide-button-ghost" style={{ minHeight: 30, padding: "0 12px", color: "var(--fg-subtle)" }}>Cancel</button>
+        <button onClick={() => void add()} disabled={busy || !text.trim()} className={text.trim() ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"} style={{ minHeight: 30, padding: "0 14px" }}>
+          {busy ? "Adding…" : "Add rule"}
+        </button>
+      </div>
+    </section>
   );
 }
 

@@ -35,7 +35,11 @@ pub(super) fn for_conversation(
         });
     }
     let workspace = crate::workspace::Workspace::new(request.workspace_root.as_deref()?).ok()?;
-    let entries = crate::memory::list_workspace_memory(&workspace, 500).ok()?;
+    let mut entries = crate::memory::list_workspace_memory(&workspace, 500).ok()?;
+    // A note that became a rule already reaches every run through the rules
+    // file; recall it again only once its lines are gone from that file.
+    crate::memory::rules::mark_active(&workspace, &mut entries);
+    entries.retain(|e| !e.rule_active);
     select(entries, &request.initial_text)
 }
 
@@ -120,6 +124,9 @@ mod tests {
             tags: vec![],
             source_refs: vec![],
             supersedes: None,
+            rule: None,
+            promoted_to: None,
+            rule_active: false,
             goal: String::new(),
             plan: vec![],
             decisions: vec![],

@@ -1,4 +1,5 @@
 pub mod proposals;
+pub mod rules;
 pub mod tidy;
 use crate::workspace::Workspace;
 use serde::{Deserialize, Serialize};
@@ -162,6 +163,16 @@ pub struct MemoryEntry {
     pub source_refs: Vec<MemorySourceRef>,
     /// The older memory this record replaces, when consolidation has occurred.
     pub supersedes: Option<String>,
+    /// The rule this note became in the project's rules file (`promotedTo`),
+    /// as written there. Absent until the person makes it a rule.
+    #[serde(default)]
+    pub rule: Option<String>,
+    #[serde(default)]
+    pub promoted_to: Option<String>,
+    /// Computed when listing, never stored: the rule is still in the file.
+    /// A rule deleted from the file sends its note back to normal recall.
+    #[serde(default)]
+    pub rule_active: bool,
     /// Goal — first sentence of the note.
     pub goal: String,
     /// Plan bullets.
@@ -410,6 +421,12 @@ fn render_markdown(entry: &MemoryEntry) -> String {
     if let Some(v) = opt_str(&entry.supersedes) {
         out.push_str(&format!("supersedes: {}\n", frontmatter_value(&v)));
     }
+    if let Some(v) = opt_str(&entry.promoted_to) {
+        out.push_str(&format!("promotedTo: {}\n", frontmatter_value(&v)));
+    }
+    if let Some(rule) = entry.rule.as_ref().and_then(|r| serde_json::to_string(r).ok()) {
+        out.push_str(&format!("rule: {rule}\n"));
+    }
     out.push_str("---\n\n");
     if !entry.goal.is_empty() {
         out.push_str("# Goal\n\n");
@@ -479,6 +496,8 @@ fn parse_entry_from_file(path: &Path, workspace_root: &Path) -> Option<MemoryEnt
     let mut tags = Vec::new();
     let mut source_refs = Vec::new();
     let mut supersedes = None;
+    let mut rule = None;
+    let mut promoted_to = None;
     // Markdown is authoritative and hand-editable, so unknown enum values are
     // expected (typos, states a later Klide added). Fail closed: an entry we
     // can't fully interpret is kept as inspectable evidence but never re-enters
@@ -520,6 +539,8 @@ fn parse_entry_from_file(path: &Path, workspace_root: &Path) -> Option<MemoryEnt
                     "tags" => tags = serde_json::from_str(&value).unwrap_or_default(),
                     "sourceRefs" => source_refs = serde_json::from_str(&value).unwrap_or_default(),
                     "supersedes" => supersedes = Some(value),
+                    "promotedTo" => promoted_to = Some(value),
+                    "rule" => rule = serde_json::from_str(&value).ok(),
                     _ => {}
                 }
             }
@@ -554,6 +575,9 @@ fn parse_entry_from_file(path: &Path, workspace_root: &Path) -> Option<MemoryEnt
             tags: Vec::new(),
             source_refs: Vec::new(),
             supersedes: None,
+            rule: None,
+            promoted_to: None,
+            rule_active: false,
             goal: String::new(),
             plan: Vec::new(),
             decisions: Vec::new(),
@@ -597,6 +621,9 @@ this Klide (v{MEMORY_SCHEMA_VERSION}). The Markdown file is intact — open it d
         tags,
         source_refs,
         supersedes,
+        rule,
+        promoted_to,
+        rule_active: false,
         goal,
         plan,
         decisions,
@@ -745,6 +772,40 @@ fn demote(path: &Path, state: MemoryReviewState) -> Result<(), String> {
         .map_err(|e| format!("Unable to demote superseded memory entry: {e}"))
 }
 
+/// Set or drop frontmatter keys, leaving every other byte alone (the same
+/// surgical rule as [`demote`]). `None` removes the key.
+pub(crate) fn stamp_frontmatter(path: &Path, keys: &[(&str, Option<String>)]) -> Result<(), String> {
+    let raw =
+        std::fs::read_to_string(path).map_err(|e| format!("Unable to read memory file: {e}"))?;
+    let lines: Vec<&str> = raw.split_inclusive('\n').collect();
+    let closed = (lines.first().map(|l| l.trim_end()) == Some("---"))
+        .then(|| lines.iter().skip(1).position(|l| l.trim_end() == "---").map(|i| i + 1))
+        .flatten();
+    let stamped: Vec<String> = keys
+        .iter()
+        .filter_map(|(k, v)| v.as_ref().map(|v| format!("{k}: {}\n", frontmatter_value(v))))
+        .collect();
+    let updated = match closed {
+        Some(close) => {
+            let mut out: Vec<&str> = lines[..close]
+                .iter()
+                .filter(|l| {
+                    l.split_once(':')
+                        .map(|(k, _)| !keys.iter().any(|(key, _)| k.trim() == *key))
+                        .unwrap_or(true)
+                })
+                .copied()
+                .collect();
+            out.extend(stamped.iter().map(String::as_str));
+            out.extend(&lines[close..]);
+            out.concat()
+        }
+        None => format!("---\n{}---\n\n{raw}", stamped.concat()),
+    };
+    crate::durable::write_atomic(path, updated.as_bytes())
+        .map_err(|e| format!("Unable to update memory entry: {e}"))
+}
+
 #[tauri::command]
 pub async fn memory_write(workspace_root: String, input: MemoryInput) -> Result<MemoryEntry, String> {
     crate::blocking::run(move || write_memory(workspace_root, input)).await
@@ -800,6 +861,9 @@ pub fn write_memory(workspace_root: String, input: MemoryInput) -> Result<Memory
         tags: input.tags,
         source_refs: input.source_refs,
         supersedes,
+        rule: None,
+        promoted_to: None,
+        rule_active: false,
         goal: input.goal,
         plan: input.plan,
         decisions: input.decisions,
@@ -830,7 +894,10 @@ pub async fn memory_list(
 /// Synchronous body of `memory_list` — the interface the tests use.
 pub fn list_memory(workspace_root: String, limit: Option<usize>) -> Result<Vec<MemoryEntry>, String> {
     let workspace = Workspace::new(&workspace_root)?;
-    list_workspace_memory(&workspace, limit.unwrap_or(50))
+    let mut entries = list_workspace_memory(&workspace, limit.unwrap_or(50))?;
+    // Rules live in this checkout's file (per branch); notes in the main one.
+    rules::mark_active(&workspace, &mut entries);
+    Ok(entries)
 }
 
 pub(crate) fn list_workspace_memory(
@@ -1159,6 +1226,9 @@ mod tests {
             tags: Vec::new(),
             source_refs: Vec::new(),
             supersedes: None,
+            rule: None,
+            promoted_to: None,
+            rule_active: false,
             goal: String::new(),
             plan: Vec::new(),
             decisions: Vec::new(),
