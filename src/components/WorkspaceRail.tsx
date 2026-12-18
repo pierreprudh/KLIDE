@@ -1250,6 +1250,10 @@ function ViewSwitch({
   );
 }
 
+/** A project whose tab just closed, kept on screen for its exit: the last
+ *  group it showed, where it stood, and whether it was unfolded. */
+type LeavingGroup = { group: ReturnType<typeof railProjectGroups>[number]; index: number; open: boolean };
+
 /** A project whose tab was just closed, on its way out of the Project view.
  *
  *  One continuous motion, the way macOS lets a sidebar group go: the rows
@@ -1651,9 +1655,7 @@ export function WorkspaceRail({
     [convos, projectFolderById, projectViewFolders, activeProjectRoot],
   );
 
-  // Projects whose tab just closed, kept on screen for their exit: the last
-  // group they showed, where it stood, and whether it was unfolded.
-  type LeavingGroup = { group: (typeof projectGroups)[number]; index: number; open: boolean };
+  // Projects whose tab just closed, kept on screen for their exit.
   const [leaving, setLeaving] = useState<LeavingGroup[]>([]);
   // Projects whose tab just opened, until their entrance has played.
   const [arriving, setArriving] = useState<ReadonlySet<string>>(() => new Set());

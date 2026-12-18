@@ -5039,6 +5039,14 @@ button:focus-visible .menu-leadout {
   transition: var(--rail-fill-motion);
 }
 
+/* Under a project the list is indented by the tree, so More / Less centres
+   on the list itself: shifted by half the indent, it sits in the middle of
+   the rows it unfolds rather than of the whole rail. */
+.klide-rail-section[data-tree] > .klide-focus-more-conversations {
+  position: relative;
+  left: calc((var(--rail-row-pad) + var(--rail-icon) / 2 + var(--rail-indent)) / 2);
+}
+
 .klide-focus-more-conversations:hover,
 .klide-focus-more-conversations:focus-visible {
   color: var(--fg-strong);
