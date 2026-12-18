@@ -5968,6 +5968,17 @@ input.klide-rail-search:focus-visible {
 
 /* Projects: a fine line runs down from the project's mark beside its rows,
    so they read as the folder's contents. Centred under the mark. */
+/* A project's name is the parent of the rows under it, so it reads one step
+   up from them — the macOS sidebar hierarchy: a parent item at body size and
+   semibold, its children at the row size, regular. (Section headings in the
+   other views stay the small, dim captions they are.) */
+.klide-rail-section[data-tree] > .klide-rail-section-row > .klide-rail-section-head {
+  height: 28px;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  letter-spacing: -0.003em;
+}
+
 .klide-rail-section[data-tree] > .klide-rail-list {
   margin-left: calc(var(--rail-row-pad) + var(--rail-icon) / 2);
   padding-left: calc(var(--rail-indent) - 1px);

@@ -99,7 +99,7 @@ export function ProjectMarkPicker({
         </div>
 
         <div className="klide-mark-picker-preview">
-          <GlassOrb tint={tint} size={72} />
+          <GlassOrb tint={tint} seed={name} size={72} />
         </div>
 
         <div className="klide-mark-picker-swatches" role="radiogroup" aria-label="Colour">
@@ -115,7 +115,7 @@ export function ProjectMarkPicker({
               data-on={t.name === tint.name || undefined}
               onClick={() => setProjectMarkChoice(root, { tint: t.name })}
             >
-              <GlassOrb tint={t} size={22} />
+              <GlassOrb tint={t} seed={name} size={22} />
             </button>
           ))}
         </div>

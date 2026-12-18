@@ -2,9 +2,9 @@
 //
 // Each project gets a colour pair from a short palette, picked by its name
 // (or by the person, from the rail's mark picker — `projectMarks.ts`). The
-// orb blends the pair corner to corner, the way light bends through coloured
-// glass, then a soft highlight sits up-left and a hairline rim catches the
-// edge — enough to read as glass at 16px without turning into a gem.
+// orb holds a small pixel mosaic stepping from one colour of the pair to the
+// other, scattered by the project's name; over it sits the glass — highlight,
+// caustic, glint and hairline rims.
 //
 // The orb carries its own light, so it reads the same on light and dark
 // themes; only the rim's shade follows the theme.
@@ -37,6 +37,38 @@ function hash(text: string): number {
   return h >>> 0;
 }
 
+/** A small deterministic stream of numbers from one seed (mulberry32). */
+function stream(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Cells per side of the mosaic inside the glass. */
+const GRID = 6;
+
+/** The mosaic inside a project's orb: for each cell, a step along the
+ *  project's colour pair (0 = the lightest `from`, 4 = the deepest `to`).
+ *  The steps follow the diagonal, so the pixels read as a gradient, and the
+ *  name scatters them a little, so every project's mosaic is its own. Pure,
+ *  so it can be tested. */
+export function projectMarkPixels(seed: string): number[] {
+  const next = stream(hash(seed.trim().toLowerCase() || "project") ^ 0x9e3779b9);
+  const cells: number[] = [];
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const along = (x + y) / (2 * (GRID - 1));
+      const step = Math.round(along * 4 + (next() - 0.5) * 1.8);
+      cells.push(Math.max(0, Math.min(4, step)));
+    }
+  }
+  return cells;
+}
+
 /** The colours a project's name gives it. Pure, so it can be tested. */
 export function projectMarkTint(name: string): ProjectMarkTint {
   return PROJECT_MARK_TINTS[hash(name.trim().toLowerCase() || "project") % PROJECT_MARK_TINTS.length];
@@ -63,12 +95,32 @@ export function useProjectMarkLook(name: string, root?: string): ProjectMarkTint
  *  glass splits the light, and the theme's outline. Every line is a true
  *  hairline at any size (`non-scaling-stroke`), so the rim stays fine whether
  *  the orb is 16px in the rail or 72px in the picker. */
-export function GlassOrb({ tint, size = 16, style }: { tint: ProjectMarkTint; size?: number; style?: CSSProperties }) {
+export function GlassOrb({
+  tint,
+  seed = tint.name,
+  size = 16,
+  style,
+}: {
+  tint: ProjectMarkTint;
+  /** What scatters the pixels inside — the project's name. */
+  seed?: string;
+  size?: number;
+  style?: CSSProperties;
+}) {
   const id = useId().replace(/:/g, "");
   const u = (name: string) => `url(#${id}-${name})`;
   // A hairline in screen pixels: half a pixel on a Retina rail, a touch more
   // when the orb is shown large.
   const hair = size >= 40 ? 0.75 : 0.5;
+  // The five steps between the pair, lightest to deepest.
+  const tones = [
+    `color-mix(in oklch, ${tint.from} 72%, white)`,
+    tint.from,
+    `color-mix(in oklch, ${tint.from}, ${tint.to})`,
+    tint.to,
+    `color-mix(in oklch, ${tint.to} 80%, black)`,
+  ];
+  const cell = 56 / GRID;
   return (
     <svg
       className="klide-project-mark"
@@ -79,10 +131,6 @@ export function GlassOrb({ tint, size = 16, style }: { tint: ProjectMarkTint; si
       style={style}
     >
       <defs>
-        <linearGradient id={`${id}-body`} x1="0.18" y1="0.08" x2="0.82" y2="0.96">
-          <stop offset="0" stopColor={tint.from} />
-          <stop offset="1" stopColor={tint.to} />
-        </linearGradient>
         <radialGradient id={`${id}-depth`} cx="0.46" cy="0.4" r="0.6">
           <stop offset="0.62" stopColor="#000" stopOpacity="0" />
           <stop offset="0.92" stopColor="#000" stopOpacity="0.14" />
@@ -125,8 +173,20 @@ export function GlassOrb({ tint, size = 16, style }: { tint: ProjectMarkTint; si
 
       <ellipse cx="32" cy="59.5" rx="19" ry="3.2" fill={u("shadow")} />
 
-      <circle cx="32" cy="31" r="28" fill={u("body")} />
       <g clipPath={u("clip")}>
+        {/* The body: the pair as pixels, seen through the glass. */}
+        <g shapeRendering="crispEdges">
+          {projectMarkPixels(seed).map((tone, i) => (
+            <rect
+              key={i}
+              x={4 + (i % GRID) * cell}
+              y={3 + Math.floor(i / GRID) * cell}
+              width={cell + 0.05}
+              height={cell + 0.05}
+              fill={tones[tone]}
+            />
+          ))}
+        </g>
         <circle cx="32" cy="31" r="28" fill={u("depth")} />
         <circle cx="32" cy="31" r="28" fill={u("caustic")} />
         {/* The glossy cap: a wide lens of light across the top. */}
@@ -144,5 +204,5 @@ export function GlassOrb({ tint, size = 16, style }: { tint: ProjectMarkTint; si
 
 /** `root` is the project's folder: with it, a colour the person chose wins. */
 export function ProjectMark({ name, root, size = 16 }: { name: string; root?: string; size?: number }) {
-  return <GlassOrb tint={useProjectMarkLook(name, root)} size={size} />;
+  return <GlassOrb tint={useProjectMarkLook(name, root)} seed={name} size={size} />;
 }
