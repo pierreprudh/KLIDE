@@ -201,10 +201,7 @@ import { EXPLAIN_PREFIX, GOAL_PREFIX, MISSION_PREFIX, SLASH_PROMPTS, replaceSlas
 import { admitDraft, asksForWorkspaceInspection, builtinSlashCommands, composeSlashMenu, loadAgentMode, modePeekText, saveAgentMode, turnModeFor, workModeFor } from "./ai/composerCommands";
 import { navigatePromptHistory, promptHistoryEntries } from "./ai/promptHistory";
 import { summarizeAndHandoff, generateMemoryLessons, detectAndGenerateSkill } from "./ai/summarize";
-import { listMemory } from "../memory";
-import { memoryFingerprint } from "../memoryLearning";
-import { addMemoryDraft, getMemoryDrafts, MAX_PENDING_MEMORY, MEMORY_DRAFT_TTL } from "../memoryDrafts";
-import { writeMemory } from "../memory";
+import { proposeFromConversation, writeMemory } from "../memory";
 import { shouldReadoptConversation } from "./ai/leavingRun";
 import { extractAssistantText } from "../agent/foldEvents";
 import {
@@ -2999,7 +2996,6 @@ This user request requires workspace inspection. Before answering, you MUST call
     if (remoteMachine || !workspaceRoot || summarizing) return;
     const snapshot = msgsRef.current;
     if (snapshot.length < 2 || normalizeAgentMode(turn.mode) === "chat") return;
-    if (getMemoryDrafts().filter((d) => d.workspaceRoot === workspaceRoot && (!d.automatic || Date.now() - d.createdAtMs < MEMORY_DRAFT_TTL)).length >= MAX_PENDING_MEMORY) return;
     const lastUserIndex = snapshot.map((m) => m.role).lastIndexOf("user");
     const recent = snapshot.slice(Math.max(0, lastUserIndex));
     const lastUser = [...recent].reverse().find((m) => m.role === "user");
@@ -3008,9 +3004,9 @@ This user request requires workspace inspection. Before answering, you MUST call
     if (!explicitSignal && !toolWork) return;
     setSummarizing(true);
     try {
-      // Reviewable memory: generate the note but DON'T write it. Park it as a
-      // draft the user accepts / edits / skips from the Memory modal before it
-      // becomes durable. The manual "Summarize" action still writes directly.
+      // Reviewable memory: generate the note but DON'T write it. It joins the
+      // review inbox; the user keeps / edits / skips it in Foundations before
+      // it becomes durable. The manual "Summarize" action still writes directly.
       // The note is written by the model that ran the turn; on Auto that is
       // the origin the run stamped, not the picker's sentinel.
       const origin = conversationSessionRef.current;
@@ -3026,10 +3022,12 @@ This user request requires workspace inspection. Before answering, you MUST call
         status: "done",
       });
       if (notes.length === 0) return;
-      const existing = await listMemory(captureWorkspace, 500);
+      // The inbox drops what is already known, dismissed or over capacity.
       for (const { why, evidence, ...note } of notes) {
-        if (existing.some((entry) => entry.reviewState === "reviewed" && memoryFingerprint(entry) === memoryFingerprint(note))) continue;
-        addMemoryDraft({ ...note, runId: captureRunId }, captureWorkspace, { automatic: true, why, evidence });
+        await proposeFromConversation(captureWorkspace, {
+          title: note.title, kind: note.kind, notes: note.notes, why, quote: evidence,
+          runId: captureRunId, provider: note.provider, model: note.model, mode: note.mode,
+        });
       }
       // Pending count in the Memory entry point is the only notification.
     } catch (err) {

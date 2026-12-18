@@ -93,7 +93,7 @@ Klide/
 │   ├── ipc/deepLink.ts          `klide://` link actions + drain (servicesMenu.ts: the Ask Kit toggle, klideSkill.ts: the /klide skill toggle)
 │   ├── ipc/connectors.ts        connectors_* wire — the MCP servers Klide connects to (store, discover, probe, GitHub preset, pool status)
 │   ├── ipc/machines.ts          machines_list / machine_check — Remote machines from ~/.klide/machines.json and their readiness facts
-│   ├── memory.ts                Project Memory data layer (+ memoryDrafts.ts, memorySearch.ts)
+│   ├── memory.ts                Project Memory data layer: entries, the one review inbox, Tidy (+ memorySearch.ts)
 │   ├── gitStatus.ts             The one git-status store — one poll per root, identity changes only with the tree
 │   ├── gitGraph.ts              Lane layout for the commit graph (gitTypes.ts: wire types)
 │   ├── gitReview.ts             Pure Git Review policy — derivations + mutating-action outcomes

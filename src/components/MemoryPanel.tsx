@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import {
   listMemory,
@@ -13,11 +12,11 @@ import {
   reviewMemoryProposal,
   readMemory,
   relativeMemoryTime,
-  writeMemory,
   tidyMemory,
   applyTidySuggestion,
   type MemoryEntry,
   type MemoryKind,
+  type MemoryProposal,
   type TidySuggestion,
 } from "../memory";
 import { SparkleIcon } from "../icons";
@@ -25,14 +24,6 @@ import { modelLabel } from "./ai/ModelPicker";
 import { ModelPairControl } from "./ai/ModelPairControl";
 import { defaultModelForProvider } from "../agent/providers";
 import type { ProviderId } from "../agent/types";
-import {
-  subscribeMemoryDrafts,
-  getMemoryDrafts,
-  removeMemoryDraft,
-  dismissMemoryDraft,
-  MEMORY_DRAFT_TTL,
-  type MemoryDraft,
-} from "../memoryDrafts";
 import {
   matchesMemoryQuery,
   memoryMatchNote,
@@ -91,6 +82,9 @@ function NavReviewIcon() {
     </svg>
   );
 }
+
+/** A proposal waiting in the review inbox. */
+type MemoryDraft = MemoryProposal;
 
 /* ------------------------------------------------------------- vocabulary */
 
@@ -179,9 +173,8 @@ export function MemoryPanel({
     setSelectedDraftId(initialDraftId);
   }, [initialDraftId]);
 
-  // Pending memory drafts (from finished runs) awaiting keep / dismiss.
-  // The store snapshot is shared across panels; filter to this workspace.
-  const localDrafts = useSyncExternalStore(subscribeMemoryDrafts, getMemoryDrafts);
+  // The one review inbox: lessons agents proposed and lessons drafted after
+  // a run, each waiting for Keep or Dismiss.
   const [proposals, setProposals] = useState<MemoryDraft[]>([]);
   const [proposalError, setProposalError] = useState<string | null>(null);
   // Bumped by every Keep / Dismiss: a poll that started before one lands
@@ -202,7 +195,7 @@ export function MemoryPanel({
         setProposals((current) =>
           current.length === items.length && current.every((p, i) => p.draftId === items[i].draftId)
             ? current
-            : items.map((p) => ({ ...p, workspaceRoot: workspaceRoot!, backendProposal: true })),
+            : items.map((p) => ({ ...p, workspaceRoot: workspaceRoot! })),
         );
       } catch (err) {
         if (!disposed) setProposalError(String(err));
@@ -212,11 +205,7 @@ export function MemoryPanel({
     const timer = setInterval(() => void load(), 2000);
     return () => { disposed = true; clearInterval(timer); };
   }, [workspaceRoot]);
-  const allDrafts = useMemo(() => [...proposals, ...localDrafts], [proposals, localDrafts]);
-  const drafts = useMemo(
-    () => allDrafts.filter((d) => d.workspaceRoot === workspaceRoot && (!d.automatic || Date.now() - d.createdAtMs < MEMORY_DRAFT_TTL)),
-    [allDrafts, workspaceRoot]
-  );
+  const drafts = proposals;
   // A failed inbox poll clears itself on the next good one; an action's
   // error stays until the next action.
   const shownError = error ?? proposalError;
@@ -243,13 +232,10 @@ export function MemoryPanel({
     if (!workspaceRoot || savingDraftId) return;
     setSavingDraftId(draft.draftId);
     try {
-      const { draftId, createdAtMs: _created, workspaceRoot: _ws, automatic: _auto, why: _why, evidence: _evidence, backendProposal: _backend, ...input } = draft;
-      if (draft.backendProposal) reviewGeneration.current += 1;
-      const entry = draft.backendProposal
-        ? await reviewMemoryProposal(workspaceRoot, draftId, { title: draft.title, notes: draft.notes, goal: draft.goal, decisions: draft.decisions })
-        : await writeMemory(workspaceRoot, input);
-      if (draft.backendProposal) setProposals((items) => items.filter((p) => p.draftId !== draftId));
-      else removeMemoryDraft(draftId);
+      const { draftId } = draft;
+      reviewGeneration.current += 1;
+      const entry = await reviewMemoryProposal(workspaceRoot, draftId, { title: draft.title, notes: draft.notes, goal: draft.goal, decisions: draft.decisions });
+      setProposals((items) => items.filter((p) => p.draftId !== draftId));
       const next = drafts.find((d) => d.draftId !== draftId) ?? null;
       setSelectedDraftId(next?.draftId ?? null);
       await refresh();
@@ -268,17 +254,15 @@ export function MemoryPanel({
     if (!workspaceRoot || savingDraftId) return;
     setSavingDraftId(draft.draftId);
     try {
-      if (draft.backendProposal) {
-        reviewGeneration.current += 1;
-        // An interrupted Keep had already saved it: say so rather than
-        // pretend the lesson is gone.
-        const saved = await reviewMemoryProposal(workspaceRoot, draft.draftId, null);
-        setProposals((items) => items.filter((p) => p.draftId !== draft.draftId));
-        if (saved) {
-          notify(`"${saved.title}" was already saved to Foundations.`, { tone: "warn" });
-          await refresh();
-        }
-      } else dismissMemoryDraft(draft);
+      reviewGeneration.current += 1;
+      // An interrupted Keep had already saved it: say so rather than
+      // pretend the lesson is gone.
+      const saved = await reviewMemoryProposal(workspaceRoot, draft.draftId, null);
+      setProposals((items) => items.filter((p) => p.draftId !== draft.draftId));
+      if (saved) {
+        notify(`"${saved.title}" was already saved to Foundations.`, { tone: "warn" });
+        await refresh();
+      }
       setSelectedDraftId(drafts.find((d) => d.draftId !== draft.draftId)?.draftId ?? null);
     } catch (err) {
       setError(String(err));
@@ -782,7 +766,7 @@ function DraftReview({
       <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", rowGap: 6, columnGap: 22, alignItems: "center", fontSize: 12, color: "var(--fg-subtle)" }}>
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-dim)" }}>{KIND_ONE[draft.kind] ?? draft.kind}</span>
         <span>Proposed {relativeMemoryTime(draft.createdAtMs)}</span>
-        {draft.automatic && <span>after a finished run</span>}
+        {draft.evidence.startsWith("From the conversation:") && <span>after a finished run</span>}
       </div>
       {draft.why?.trim() && (
         <blockquote className="klide-quote" style={{ marginTop: 18, fontSize: 13, WebkitLineClamp: 3 }}>

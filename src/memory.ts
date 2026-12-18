@@ -135,6 +135,55 @@ export function listMemoryProposals(workspaceRoot: string): Promise<MemoryPropos
   return invoke("memory_proposals_list", { workspaceRoot });
 }
 
+/** A lesson Klide drafted after a run, with a quote from that conversation.
+ *  It joins the one review inbox agents propose into; `null` when it is
+ *  already known, was dismissed, or the inbox is full. */
+export type ConversationLesson = {
+  title: string;
+  kind: MemoryKind;
+  notes: string;
+  why: string;
+  quote: string;
+  runId: string;
+  provider?: string | null;
+  model?: string | null;
+  mode?: string | null;
+};
+export function proposeFromConversation(workspaceRoot: string, lesson: ConversationLesson): Promise<MemoryProposal | null> {
+  return invoke("memory_propose_from_conversation", { workspaceRoot, lesson });
+}
+
+/** Drafts used to wait in this browser's storage, apart from the inbox. Move
+ *  any left there into the inbox once, then forget the old keys. */
+const LEGACY_DRAFTS_KEY = "klide.memoryDrafts";
+let legacyMoved = false;
+export async function moveLegacyDrafts(): Promise<void> {
+  if (legacyMoved) return;
+  legacyMoved = true;
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(LEGACY_DRAFTS_KEY); } catch { return; }
+  if (!raw) return;
+  let drafts: unknown = [];
+  try { drafts = JSON.parse(raw); } catch { /* unreadable: just forget it */ }
+  for (const d of Array.isArray(drafts) ? drafts : []) {
+    const kind = normalizeMemoryKind(d?.kind);
+    if (!d || typeof d.workspaceRoot !== "string" || typeof d.title !== "string" || typeof d.notes !== "string" || !d.notes.trim() || !kind || kind === "handoff") continue;
+    try {
+      await proposeFromConversation(d.workspaceRoot, {
+        title: d.title.slice(0, 160), kind, notes: d.notes.slice(0, 4000),
+        why: (typeof d.why === "string" && d.why.trim() ? d.why : "Drafted after an earlier run.").slice(0, 1000),
+        quote: (typeof d.evidence === "string" && d.evidence.trim() ? d.evidence : d.notes).slice(0, 2000),
+        runId: typeof d.runId === "string" && d.runId ? d.runId : String(d.draftId ?? "earlier-run"),
+        provider: d.provider ?? null, model: d.model ?? null, mode: d.mode ?? null,
+      });
+    } catch { /* a draft that no longer fits is dropped with the old store */ }
+  }
+  try {
+    localStorage.removeItem(LEGACY_DRAFTS_KEY);
+    localStorage.removeItem("klide.dismissedMemoryLessons");
+  } catch { /* private mode */ }
+}
+
 /** Only the operator's review UI calls this; agents have no publication tool. */
 export async function reviewMemoryProposal(
   workspaceRoot: string,

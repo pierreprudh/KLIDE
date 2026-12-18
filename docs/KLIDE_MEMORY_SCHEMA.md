@@ -29,7 +29,11 @@ the body remains readable Markdown.
 | `runId` | string or null | Compatibility shortcut for the source Run |
 
 `reviewState` appears on durable entries even though drafts live separately in
-the frontend draft store. Rust stamps every entry crossing `memory_write` as
+the review inbox (`.klide/memory-proposals/`). Agents propose into it with
+`memory_propose` (a quote from a project file); lessons drafted after a run
+enter it through `memory_propose_from_conversation` (a quote from that
+conversation, not a Tool). Both share one dedupe, dismissal memory and
+10-item cap, and both wait for the person's Keep. Rust stamps every entry crossing `memory_write` as
 `reviewed`; the renderer cannot forge a durable proposed/stale state.
 
 ### Source reference

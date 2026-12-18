@@ -794,8 +794,8 @@ pub fn write_memory(workspace_root: String, input: MemoryInput) -> Result<Memory
         date_iso,
         title: input.title,
         kind: input.kind,
-        // Drafts live in the review inbox (legacy frontend drafts and Rust
-        // proposals). This command is the acceptance boundary.
+        // Drafts live in the one review inbox (memory/proposals.rs). This
+        // command is the acceptance boundary.
         review_state: MemoryReviewState::Reviewed,
         tags: input.tags,
         source_refs: input.source_refs,
