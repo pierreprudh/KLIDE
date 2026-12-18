@@ -1,38 +1,31 @@
-// ProjectMark — a project's mark is the Klide logo with its own colour.
+// ProjectMark — a project's mark: a small liquid-glass orb in its own colours.
 //
-// The logo is a ring of six ink pebbles, the upper-left one tinted. Every
-// project wears that same ring; what changes is which pebble is tinted and in
-// what colour — six places × the palette — both picked by the project's name,
-// so the same project always gets the same mark. The pebbles are the logo's
-// own paths (public/klide-logo-*.svg).
+// Each project gets a colour pair from a short palette, picked by its name
+// (or by the person, from the rail's mark picker — `projectMarks.ts`). The
+// orb holds a small pixel mosaic stepping from one colour of the pair to the
+// other, scattered by the project's name; over it sits the glass — highlight,
+// caustic, glint and hairline rims.
 //
-// Each tint has a light-theme and a dark-theme value: the deep ones (wine,
-// forest) would vanish on a dark rail, so dark themes lift them. The theme
-// rules live in tokens.css beside the logo's own light/dark switch.
+// The orb carries its own light, so it reads the same on light and dark
+// themes; only the rim's shade follows the theme.
 
-import type { CSSProperties } from "react";
+import { useId, type CSSProperties } from "react";
+import { useProjectMarkChoice } from "../projectMarks";
 
-/** The logo's six pebbles; the logo itself tints the last (upper-left). */
-const PEBBLES = [
-  "M289.0 573.0C283.0 573.3 277.2 574.0 271.5 575.0C265.8 576.0 260.4 577.6 254.9 579.0C249.3 580.4 243.7 581.6 238.4 583.6C233.1 585.6 228.1 588.1 223.1 590.9C218.2 593.7 212.9 596.4 208.7 600.3C204.5 604.2 200.7 609.2 197.9 614.1C195.1 619.1 193.0 624.4 192.0 630.0C191.0 635.6 191.3 641.8 192.0 647.5C192.7 653.2 194.2 658.8 196.0 664.1C197.8 669.5 200.3 674.6 203.0 679.6C205.7 684.6 208.7 689.4 212.1 694.1C215.5 698.8 219.6 703.3 223.6 707.6C227.7 712.0 231.8 716.2 236.2 720.2C240.5 724.2 245.1 728.1 249.7 731.7C254.3 735.3 259.0 738.7 263.8 741.8C268.7 745.0 273.5 748.0 278.6 750.6C283.6 753.1 288.8 755.2 294.1 757.1C299.5 759.1 304.8 760.9 310.4 762.0C316.1 763.1 322.1 764.0 327.9 764.0C333.8 764.0 339.7 763.0 345.4 762.0C351.1 761.0 356.7 759.7 362.1 758.0C367.5 756.3 372.8 754.3 377.9 752.0C383.1 749.7 388.1 747.0 392.9 744.0C397.8 741.0 402.4 737.5 407.1 734.0C411.8 730.5 416.6 727.1 420.9 723.1C425.2 719.1 429.5 714.4 433.1 709.9C436.8 705.3 440.2 700.6 443.0 695.6C445.8 690.7 448.2 685.5 450.0 680.2C451.8 674.9 453.5 669.3 454.0 663.5C454.5 657.8 454.2 651.3 453.0 645.6C451.8 640.0 449.7 634.8 446.9 629.9C444.0 624.9 440.1 620.3 436.0 616.0C432.0 611.8 427.2 607.9 422.5 604.5C417.8 601.1 412.8 598.4 407.8 595.8C402.7 593.2 397.5 591.1 392.3 589.0C387.1 586.9 381.9 584.7 376.4 583.0C371.0 581.3 365.3 580.3 359.8 579.0C354.2 577.7 348.8 576.1 343.1 575.1C337.4 574.1 331.6 573.3 325.6 573.0C319.7 572.7 313.4 573.0 307.3 573.0C301.2 573.0 295.0 572.7 289.0 573.0Z",
-  "M609.0 441.0C603.2 441.8 598.0 444.0 592.7 446.0C587.4 448.0 582.3 450.3 577.3 453.0C572.3 455.7 567.5 458.9 562.8 462.2C558.0 465.6 553.4 469.2 548.9 473.1C544.4 476.9 539.9 481.1 535.6 485.4C531.4 489.6 527.2 494.1 523.4 498.6C519.6 503.2 516.4 508.0 513.0 512.7C509.6 517.4 506.1 522.0 503.1 526.9C500.1 531.8 497.6 536.8 495.0 541.9C492.4 547.0 490.1 552.1 487.8 557.2C485.4 562.4 483.0 567.5 481.1 572.9C479.3 578.2 477.8 583.7 476.7 589.3C475.5 595.0 474.4 600.8 474.0 606.6C473.6 612.4 473.4 618.4 474.0 624.1C474.6 629.8 475.9 635.6 477.9 640.9C479.9 646.1 482.4 651.5 486.0 655.8C489.6 660.1 494.8 663.9 499.7 666.7C504.6 669.6 510.0 671.5 515.5 673.0C521.0 674.5 526.8 675.5 532.6 676.0C538.4 676.5 544.3 676.3 550.1 676.0C555.9 675.7 561.9 674.9 567.6 674.0C573.4 673.1 579.0 671.9 584.5 670.5C590.0 669.0 595.4 667.2 600.7 665.3C606.0 663.4 611.3 661.4 616.4 659.0C621.6 656.6 626.5 653.8 631.5 651.0C636.4 648.2 641.3 645.3 646.1 641.9C650.8 638.6 655.6 635.1 659.9 631.0C664.1 626.9 668.1 622.2 671.5 617.5C674.8 612.8 677.7 607.9 680.0 602.7C682.3 597.6 683.9 592.1 685.4 586.6C686.9 581.1 688.1 575.5 689.0 569.7C689.9 564.0 690.8 558.1 691.0 552.2C691.2 546.3 690.5 540.2 690.0 534.3C689.5 528.4 689.0 522.5 688.0 516.8C687.0 511.1 685.7 505.5 684.0 500.1C682.3 494.7 680.4 489.3 678.0 484.2C675.6 479.1 672.8 474.2 669.4 469.4C666.1 464.7 662.2 459.7 657.9 455.9C653.5 452.0 648.5 448.9 643.4 446.4C638.4 444.0 633.1 441.9 627.3 441.0C621.6 440.1 614.8 440.2 609.0 441.0Z",
-  "M78.0 352.0C72.4 352.8 67.1 355.2 62.1 357.9C57.1 360.6 52.3 364.1 48.0 368.0C43.7 372.0 39.8 376.9 36.4 381.6C33.0 386.3 30.3 391.3 27.7 396.3C25.1 401.3 23.1 406.6 21.0 411.9C18.9 417.1 16.7 422.3 15.2 427.8C13.7 433.3 13.0 439.1 12.0 444.8C11.0 450.5 9.7 456.1 9.0 461.9C8.3 467.7 8.0 473.8 8.0 479.8C8.0 485.8 8.4 491.9 9.0 497.7C9.6 503.6 10.5 509.3 11.9 514.9C13.2 520.4 14.8 525.9 17.0 531.1C19.2 536.3 21.8 541.3 25.1 546.1C28.3 550.8 32.5 555.3 36.6 559.6C40.8 563.9 45.3 568.3 49.9 571.9C54.5 575.5 59.4 578.3 64.3 581.3C69.2 584.3 74.0 587.4 79.0 590.0C84.1 592.6 89.3 594.8 94.6 596.6C100.0 598.5 105.5 599.9 111.1 601.1C116.7 602.3 122.5 603.5 128.2 604.0C134.0 604.5 140.0 604.5 145.8 604.0C151.5 603.5 157.4 602.6 162.8 601.0C168.3 599.4 173.7 597.6 178.5 594.5C183.2 591.5 187.7 587.1 191.3 582.7C194.9 578.2 197.8 573.1 200.1 567.9C202.3 562.8 203.8 557.3 205.0 551.7C206.2 546.0 206.8 540.1 207.0 534.2C207.2 528.3 206.5 522.1 206.0 516.2C205.5 510.3 204.8 504.5 203.8 498.8C202.8 493.1 201.5 487.5 200.0 482.1C198.5 476.6 196.7 471.2 194.9 465.9C193.0 460.5 191.3 455.1 189.0 450.0C186.6 444.8 183.7 439.9 181.0 434.9C178.3 429.9 175.8 424.8 172.9 419.9C170.0 415.0 166.9 410.2 163.5 405.5C160.1 400.8 156.5 396.2 152.7 391.7C148.8 387.1 144.7 382.5 140.4 378.4C136.1 374.3 131.5 370.4 126.8 367.0C122.1 363.6 117.3 360.5 112.1 358.1C107.0 355.8 101.6 354.0 95.9 353.0C90.2 352.0 83.6 351.2 78.0 352.0Z",
-  "M594.0 167.0C588.2 167.3 582.4 168.4 576.9 170.0C571.5 171.6 566.2 173.7 561.3 176.7C556.4 179.6 551.3 183.2 547.5 187.5C543.7 191.8 541.2 197.1 538.8 202.2C536.4 207.3 534.3 212.6 533.0 218.2C531.7 223.7 531.2 229.8 531.0 235.7C530.8 241.6 531.5 247.7 532.0 253.6C532.5 259.5 533.0 265.4 534.0 271.1C535.0 276.8 536.5 282.3 538.0 287.8C539.5 293.3 541.2 298.7 543.0 304.0C544.8 309.4 546.8 314.7 548.9 319.9C551.0 325.2 553.0 330.5 555.5 335.5C558.0 340.6 561.0 345.5 564.0 350.3C567.0 355.2 570.3 359.9 573.7 364.7C577.0 369.4 580.3 374.2 584.0 378.7C587.7 383.3 591.8 387.9 596.1 392.1C600.3 396.2 605.0 400.1 609.6 403.6C614.3 407.1 619.0 410.4 624.1 413.0C629.1 415.6 634.3 417.8 639.9 418.9C645.6 420.1 652.1 420.7 657.8 420.0C663.5 419.3 669.0 417.4 674.1 415.0C679.2 412.6 684.2 409.3 688.5 405.5C692.8 401.7 696.5 396.6 700.0 392.0C703.5 387.3 706.8 382.5 709.5 377.5C712.1 372.5 714.0 367.2 716.1 361.9C718.2 356.7 720.3 351.5 722.0 346.0C723.7 340.6 724.9 335.0 726.0 329.4C727.1 323.7 728.1 318.0 728.8 312.2C729.5 306.4 730.0 300.3 730.0 294.4C730.0 288.4 729.5 282.3 729.0 276.4C728.5 270.5 728.2 264.6 727.0 258.9C725.8 253.3 724.2 247.9 722.0 242.7C719.8 237.5 716.9 232.5 713.8 227.8C710.6 223.0 706.9 218.3 702.9 213.9C698.9 209.6 694.2 205.4 689.7 201.7C685.1 197.9 680.3 194.6 675.5 191.5C670.7 188.4 665.8 185.6 660.7 183.0C655.7 180.4 650.5 178.2 645.2 176.2C639.9 174.2 634.6 172.4 629.0 171.0C623.5 169.6 617.8 168.7 611.9 168.0C606.1 167.3 599.8 166.7 594.0 167.0Z",
-  "M402.0 8.0C396.2 8.4 390.5 9.7 384.9 11.1C379.4 12.4 374.0 14.1 368.8 16.2C363.5 18.3 358.5 20.9 353.5 23.5C348.5 26.2 343.6 29.1 338.8 32.2C334.0 35.4 329.2 38.6 324.6 42.4C320.1 46.1 315.4 50.3 311.4 54.6C307.4 58.9 303.8 63.7 300.6 68.4C297.3 73.2 294.3 78.0 291.9 83.1C289.4 88.2 287.3 93.5 286.0 99.0C284.7 104.6 283.8 110.8 284.0 116.5C284.2 122.3 285.1 128.3 287.0 133.6C288.9 138.9 292.0 143.7 295.4 148.4C298.9 153.1 303.3 157.8 307.7 161.7C312.1 165.6 316.9 168.9 321.8 171.8C326.7 174.7 332.0 176.7 337.1 179.1C342.2 181.5 347.3 184.0 352.5 186.0C357.8 188.0 363.3 189.5 368.8 191.0C374.3 192.5 379.8 193.9 385.4 195.0C391.1 196.1 396.8 197.0 402.7 197.7C408.5 198.3 414.4 198.8 420.4 199.0C426.4 199.2 432.7 199.2 438.7 199.0C444.8 198.8 450.8 198.7 456.6 198.0C462.5 197.3 468.1 196.2 473.7 195.0C479.3 193.8 484.9 192.6 490.4 191.0C495.8 189.4 501.3 187.8 506.4 185.6C511.6 183.3 516.8 180.9 521.4 177.6C526.1 174.2 530.7 170.1 534.3 165.7C537.9 161.3 540.9 156.2 543.0 151.0C545.1 145.8 546.7 140.0 547.0 134.4C547.3 128.7 546.3 122.4 545.0 116.9C543.7 111.3 541.4 106.2 539.0 101.0C536.7 95.9 534.0 90.9 531.0 86.0C528.0 81.2 524.5 76.5 520.9 71.9C517.3 67.3 513.5 62.7 509.4 58.4C505.2 54.1 500.6 50.0 496.1 46.1C491.6 42.3 487.0 38.6 482.3 35.3C477.6 31.9 472.8 28.8 467.8 26.0C462.9 23.2 457.7 20.9 452.6 18.6C447.4 16.2 442.4 13.6 437.0 12.0C431.5 10.4 425.8 9.6 419.9 8.9C414.1 8.3 407.8 7.6 402.0 8.0Z",
-  "M191.0 95.0C185.1 95.2 179.2 96.0 173.5 97.0C167.8 98.0 162.3 99.6 156.8 101.0C151.3 102.4 145.7 103.8 140.4 105.6C135.0 107.5 129.9 109.8 124.7 112.0C119.5 114.2 114.2 116.3 109.2 119.0C104.2 121.7 99.4 124.9 94.7 128.3C90.0 131.6 85.3 135.2 80.9 139.1C76.5 143.0 71.9 147.1 68.3 151.7C64.8 156.2 62.1 161.4 59.6 166.4C57.0 171.5 54.8 176.7 53.0 182.0C51.2 187.4 50.0 193.0 49.0 198.7C48.0 204.4 47.3 210.3 47.0 216.3C46.7 222.2 46.7 228.6 47.0 234.6C47.3 240.6 48.0 246.4 49.0 252.1C50.0 257.8 51.4 263.4 53.0 268.8C54.6 274.2 56.5 279.6 58.8 284.8C61.1 289.9 63.6 295.0 66.8 299.8C69.9 304.6 73.5 309.6 77.6 313.6C81.8 317.7 86.7 321.3 91.7 324.0C96.7 326.7 101.9 328.8 107.6 330.0C113.2 331.2 119.7 331.5 125.5 331.0C131.3 330.5 136.8 328.8 142.2 327.0C147.6 325.2 152.7 322.8 157.7 320.3C162.8 317.7 167.7 314.7 172.5 311.5C177.2 308.3 181.9 304.7 186.4 301.0C191.0 297.3 195.6 293.3 199.9 289.1C204.2 284.9 208.3 280.4 212.1 275.9C216.0 271.3 219.5 266.7 223.0 262.0C226.5 257.3 229.9 252.6 233.0 247.8C236.1 243.0 239.2 238.1 241.9 233.1C244.5 228.1 246.8 223.0 249.0 217.7C251.2 212.5 253.2 207.3 255.1 201.9C257.0 196.6 258.8 191.2 260.3 185.7C261.8 180.2 263.4 174.6 264.0 168.9C264.6 163.2 264.5 157.2 264.0 151.4C263.5 145.6 262.9 139.6 261.2 134.2C259.5 128.8 257.3 123.4 253.9 118.9C250.5 114.4 245.7 110.2 241.0 107.0C236.4 103.9 231.1 101.6 225.7 99.7C220.4 97.9 214.7 96.8 208.9 96.0C203.1 95.2 196.9 94.8 191.0 95.0Z",
+/** The palette: each entry a pair of hues the orb blends between. Names are
+ *  what a saved choice stores, so they stay stable. */
+export const PROJECT_MARK_TINTS: { name: string; from: string; to: string }[] = [
+  { name: "wine", from: "oklch(0.62 0.13 350)", to: "oklch(0.52 0.12 300)" },
+  { name: "forest", from: "oklch(0.74 0.12 150)", to: "oklch(0.58 0.10 190)" },
+  { name: "lavender", from: "oklch(0.78 0.10 285)", to: "oklch(0.70 0.12 330)" },
+  { name: "blue", from: "oklch(0.72 0.13 230)", to: "oklch(0.58 0.17 265)" },
+  { name: "pink", from: "oklch(0.84 0.08 350)", to: "oklch(0.76 0.10 30)" },
+  { name: "ochre", from: "oklch(0.84 0.12 85)", to: "oklch(0.70 0.14 45)" },
+  { name: "teal", from: "oklch(0.80 0.10 185)", to: "oklch(0.62 0.11 220)" },
+  { name: "clay", from: "oklch(0.76 0.12 50)", to: "oklch(0.62 0.15 20)" },
 ];
 
-/** The tints, in the logo's own register: muted, one per project. */
-export const PROJECT_MARK_TINTS: { name: string; light: string; dark: string }[] = [
-  { name: "wine", light: "#4A2A38", dark: "#B9808F" },
-  { name: "forest", light: "#27412F", dark: "#7FAE8A" },
-  { name: "lavender", light: "#9B9BE0", dark: "#A9A9EC" },
-  { name: "blue", light: "#4A72F0", dark: "#7393F5" },
-  { name: "pink", light: "#E8BBC9", dark: "#E8BBC9" },
-  { name: "ochre", light: "#B8863B", dark: "#D4A55E" },
-  { name: "teal", light: "#2F7F7A", dark: "#72B8B2" },
-  { name: "clay", light: "#B5654A", dark: "#D58C72" },
-];
+export type ProjectMarkTint = (typeof PROJECT_MARK_TINTS)[number];
 
 /** FNV-1a — small, fast and well spread for short strings. */
 function hash(text: string): number {
@@ -44,29 +37,195 @@ function hash(text: string): number {
   return h >>> 0;
 }
 
-/** The tint a project wears and the pebble that wears it. Pure, so it can be
- *  tested. Colour and place come from different parts of the hash, so two
- *  projects that share a colour usually differ in where it sits. */
-export function projectMarkTint(name: string): (typeof PROJECT_MARK_TINTS)[number] & { pebble: number } {
-  const h = hash(name.trim().toLowerCase() || "project");
-  const tint = PROJECT_MARK_TINTS[h % PROJECT_MARK_TINTS.length];
-  return { ...tint, pebble: Math.floor(h / PROJECT_MARK_TINTS.length) % PEBBLES.length };
+/** A small deterministic stream of numbers from one seed (mulberry32). */
+function stream(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-export function ProjectMark({ name, size = 16 }: { name: string; size?: number }) {
-  const tint = projectMarkTint(name);
+/** Cells per side of the mosaic inside the glass. */
+const GRID = 6;
+
+/** The mosaic inside a project's orb: for each cell, a step along the
+ *  project's colour pair (0 = the lightest `from`, 4 = the deepest `to`).
+ *  The steps follow the diagonal, so the pixels read as a gradient, and the
+ *  name scatters them a little, so every project's mosaic is its own. Pure,
+ *  so it can be tested. */
+export function projectMarkPixels(seed: string): number[] {
+  const next = stream(hash(seed.trim().toLowerCase() || "project") ^ 0x9e3779b9);
+  // Each layout has its own light: the gradient runs in any of eight
+  // directions, scatters by its own amount, and sometimes pools around a
+  // point instead of running edge to edge — so no two orbs read alike.
+  const angle = Math.floor(next() * 8) * (Math.PI / 4);
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const scatter = 1.2 + next() * 1.6;
+  const pooled = next() < 0.35;
+  const px = next() * (GRID - 1);
+  const py = next() * (GRID - 1);
+  const reach = Math.hypot(GRID - 1, GRID - 1);
+  const cells: number[] = [];
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const cx = x - (GRID - 1) / 2;
+      const cy = y - (GRID - 1) / 2;
+      const along = pooled
+        ? Math.hypot(x - px, y - py) / reach
+        : ((cx * dx + cy * dy) / reach) + 0.5;
+      const step = Math.round(along * 4 + (next() - 0.5) * scatter);
+      cells.push(Math.max(0, Math.min(4, step)));
+    }
+  }
+  return cells;
+}
+
+/** The colours a project's name gives it. Pure, so it can be tested. */
+export function projectMarkTint(name: string): ProjectMarkTint {
+  return PROJECT_MARK_TINTS[hash(name.trim().toLowerCase() || "project") % PROJECT_MARK_TINTS.length];
+}
+
+export function tintByName(name: string): ProjectMarkTint | undefined {
+  return PROJECT_MARK_TINTS.find((t) => t.name === name);
+}
+
+/** The colours a project wears and the seed its pixels are laid out from:
+ *  the person's choices where they made them, its name's otherwise. */
+export function useProjectMarkLook(name: string, root?: string): { tint: ProjectMarkTint; seed: string } {
+  const choice = useProjectMarkChoice(root);
+  return {
+    tint: (choice?.tint && tintByName(choice.tint)) || projectMarkTint(name),
+    seed: choice?.seed ?? name,
+  };
+}
+
+/** The orb itself, for a given pair of colours.
+ *
+ *  Built the way Apple draws glass, back to front: a soft contact shadow; the
+ *  body, the pair blended corner to corner; depth darkening toward the edge;
+ *  a caustic — light that passed through the glass pooling at the bottom; the
+ *  glossy cap across the top; one crisp specular glint; and at the edge three
+ *  hairlines — a bright refracted rim, a faint chromatic fringe where the
+ *  glass splits the light, and the theme's outline. Every line is a true
+ *  hairline at any size (`non-scaling-stroke`), so the rim stays fine whether
+ *  the orb is 16px in the rail or 72px in the picker. */
+export function GlassOrb({
+  tint,
+  seed = tint.name,
+  size = 16,
+  style,
+}: {
+  tint: ProjectMarkTint;
+  /** What scatters the pixels inside — the project's name. */
+  seed?: string;
+  size?: number;
+  style?: CSSProperties;
+}) {
+  const id = `orb${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const u = (name: string) => `url(#${id}-${name})`;
+  // A hairline in screen pixels: half a pixel on a Retina rail, a touch more
+  // when the orb is shown large.
+  const hair = size >= 40 ? 0.75 : 0.5;
+  // The five steps between the pair, lightest to deepest.
+  const tones = [
+    `color-mix(in oklch, ${tint.from} 72%, white)`,
+    tint.from,
+    `color-mix(in oklch, ${tint.from}, ${tint.to})`,
+    tint.to,
+    `color-mix(in oklch, ${tint.to} 80%, black)`,
+  ];
+  const cell = 56 / GRID;
   return (
     <svg
       className="klide-project-mark"
       width={size}
       height={size}
-      viewBox="-17 0 773 773"
+      viewBox="0 0 64 64"
       aria-hidden="true"
-      style={{ "--project-mark-light": tint.light, "--project-mark-dark": tint.dark } as CSSProperties}
+      style={style}
     >
-      {PEBBLES.map((d, i) => (
-        <path key={i} d={d} className={i === tint.pebble ? "klide-project-mark-accent" : undefined} />
-      ))}
+      <defs>
+        <radialGradient id={`${id}-depth`} cx="0.46" cy="0.4" r="0.6">
+          <stop offset="0.62" stopColor="#000" stopOpacity="0" />
+          <stop offset="0.92" stopColor="#000" stopOpacity="0.14" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.22" />
+        </radialGradient>
+        <radialGradient id={`${id}-caustic`} cx="0.5" cy="0.86" r="0.46" fx="0.5" fy="0.95">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.62" />
+          <stop offset="0.45" stopColor="#fff" stopOpacity="0.18" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${id}-cap`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.72" />
+          <stop offset="0.55" stopColor="#fff" stopOpacity="0.16" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+        <radialGradient id={`${id}-glint`} cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.95" />
+          <stop offset="0.6" stopColor="#fff" stopOpacity="0.35" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${id}-rim`} x1="0.25" y1="0" x2="0.75" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.95" />
+          <stop offset="0.38" stopColor="#fff" stopOpacity="0.12" />
+          <stop offset="0.7" stopColor="#fff" stopOpacity="0.08" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0.7" />
+        </linearGradient>
+        <linearGradient id={`${id}-fringe`} x1="0" y1="0.2" x2="1" y2="0.8">
+          <stop offset="0" stopColor="oklch(0.86 0.12 200)" stopOpacity="0.7" />
+          <stop offset="0.5" stopColor="#fff" stopOpacity="0" />
+          <stop offset="1" stopColor="oklch(0.82 0.13 340)" stopOpacity="0.7" />
+        </linearGradient>
+        <radialGradient id={`${id}-shadow`} cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#000" stopOpacity="0.16" />
+          <stop offset="1" stopColor="#000" stopOpacity="0" />
+        </radialGradient>
+        <clipPath id={`${id}-clip`}>
+          <circle cx="32" cy="31" r="28" />
+        </clipPath>
+      </defs>
+
+      {/* The orb floats a little above the ground: its shadow sits lower,
+          smaller and softer than a resting one, with air in between. */}
+      <ellipse cx="32" cy="60.5" rx="15" ry="2.4" fill={u("shadow")} />
+
+      <g transform="translate(32 28.5) scale(0.92) translate(-32 -31)">
+      <g clipPath={u("clip")}>
+        {/* The body: the pair as pixels, seen through the glass. */}
+        <g shapeRendering="crispEdges">
+          {projectMarkPixels(seed).map((tone, i) => (
+            <rect
+              key={i}
+              x={4 + (i % GRID) * cell}
+              y={3 + Math.floor(i / GRID) * cell}
+              width={cell + 0.05}
+              height={cell + 0.05}
+              fill={tones[tone]}
+            />
+          ))}
+        </g>
+        <circle cx="32" cy="31" r="28" fill={u("depth")} />
+        <circle cx="32" cy="31" r="28" fill={u("caustic")} />
+        {/* The glossy cap: a wide lens of light across the top. */}
+        <ellipse cx="32" cy="17.5" rx="21" ry="13" fill={u("cap")} />
+        {/* The glint: one small, crisp reflection of the light source. */}
+        <ellipse cx="22.5" cy="14.5" rx="6.2" ry="3.4" transform="rotate(-32 22.5 14.5)" fill={u("glint")} />
+      </g>
+
+      <circle cx="32" cy="31" r="27.6" fill="none" stroke={u("rim")} strokeWidth={hair} vectorEffect="non-scaling-stroke" />
+      <circle cx="32" cy="31" r="27.1" fill="none" stroke={u("fringe")} strokeWidth={hair * 0.8} vectorEffect="non-scaling-stroke" />
+      <circle className="klide-project-mark-edge" cx="32" cy="31" r="28" fill="none" strokeWidth={hair} vectorEffect="non-scaling-stroke" />
+      </g>
     </svg>
   );
+}
+
+/** `root` is the project's folder: with it, a colour the person chose wins. */
+export function ProjectMark({ name, root, size = 16 }: { name: string; root?: string; size?: number }) {
+  const { tint, seed } = useProjectMarkLook(name, root);
+  return <GlassOrb tint={tint} seed={seed} size={size} />;
 }

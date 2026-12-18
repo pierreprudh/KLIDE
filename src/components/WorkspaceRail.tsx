@@ -86,6 +86,7 @@ import { canonicalWorkspaceRoot, linkedProjectForPath } from "../projectPaths";
 import { errMessage } from "../errors";
 import { useFadeWhileMoreBelow } from "./useFadeWhileMoreBelow";
 import { ProjectMark } from "./ProjectMark";
+import { ProjectMarkPicker } from "./ProjectMarkPicker";
 
 /** A row above the conversations. `onClick` receives the meta/ctrl modifier so
  *  the workbench can keep ⌘+click stacking on its sidebar tools. */
@@ -107,6 +108,10 @@ type Props = {
   workspaceRoot: string | null;
   /** Recent project roots (the same list the Projects menu shows). */
   projects: string[];
+  /** Workspace style: the projects open as tabs in the strip. The Project
+   *  view lists these — and only these — so a folder you closed or only
+   *  visited once does not crowd the rail. */
+  openProjects?: readonly string[];
   /** The first row. It shares its line with the search button, which takes
    *  the line over while you search. */
   newTask?: RailNavItem;
@@ -1061,6 +1066,7 @@ function RailSection({
   tree,
   empty,
   action,
+  onContextMenu,
   children,
 }: {
   label: string;
@@ -1080,6 +1086,8 @@ function RailSection({
   tree?: boolean;
   /** Nothing to unfold: the heading keeps its line but drops the caret. */
   empty?: boolean;
+  /** Right-click on the heading — a project's opens its mark picker. */
+  onContextMenu?: (event: React.MouseEvent) => void;
   children: ReactNode;
 }) {
   return (
@@ -1092,6 +1100,7 @@ function RailSection({
           data-tone={tone}
           data-current={current === undefined ? undefined : String(current)}
           onClick={onToggle}
+          onContextMenu={onContextMenu}
         >
           {icon ? <span className="klide-rail-section-icon" aria-hidden="true">{icon}</span> : null}
           <span className="klide-rail-section-label">{label}</span>
@@ -1185,17 +1194,22 @@ const VIEWS: { id: ConversationView; label: string }[] = [
   { id: "projects", label: "Project" },
 ];
 
+const CLASSIC_VIEWS = VIEWS.filter((v) => v.id !== "projects");
+
 /** The way the list is read, as one word — "Sections", "Agent" or "Project".
  *  A click morphs it into the next — one word dissolving into the next. */
 function ViewSwitch({
   value,
+  views,
   onChange,
 }: {
   value: ConversationView;
+  /** The views this rail offers, in cycle order. */
+  views: readonly { id: ConversationView; label: string }[];
   onChange: (view: ConversationView) => void;
 }) {
-  const current = VIEWS.find((v) => v.id === value) ?? VIEWS[0];
-  const next = VIEWS[(VIEWS.indexOf(current) + 1) % VIEWS.length];
+  const current = views.find((v) => v.id === value) ?? views[0];
+  const next = views[(views.indexOf(current) + 1) % views.length];
   // Each word's width, so the box can travel between them — `width: auto`
   // does not transition.
   const measureRef = useRef<HTMLSpanElement>(null);
@@ -1205,14 +1219,14 @@ function ViewSwitch({
       const spans = measureRef.current?.children;
       if (!spans) return;
       const next: Partial<Record<ConversationView, number>> = {};
-      VIEWS.forEach((v, i) => { next[v.id] = (spans[i] as HTMLElement | undefined)?.offsetWidth; });
+      views.forEach((v, i) => { next[v.id] = (spans[i] as HTMLElement | undefined)?.offsetWidth; });
       setWidths(next);
     };
     measure();
     // The words are measured in the UI font; measure again once it is in.
     void document.fonts?.ready.then(measure);
-  }, []);
-  const width = widths[value];
+  }, [views]);
+  const width = widths[current.id];
   return (
     <button
       type="button"
@@ -1223,16 +1237,229 @@ function ViewSwitch({
       onClick={() => onChange(next.id)}
     >
       <span className="klide-rail-view-words" style={width ? { width } : undefined} aria-hidden="true">
-        {VIEWS.map((v) => (
-          <span key={v.id} className="klide-rail-view-word" data-on={v.id === value || undefined}>
+        {views.map((v) => (
+          <span key={v.id} className="klide-rail-view-word" data-on={v.id === current.id || undefined}>
             {v.label}
           </span>
         ))}
       </span>
       <span ref={measureRef} className="klide-rail-view-measure" aria-hidden="true">
-        {VIEWS.map((v) => <span key={v.id}>{v.label}</span>)}
+        {views.map((v) => <span key={v.id}>{v.label}</span>)}
       </span>
     </button>
+  );
+}
+
+/** A project whose tab just closed, kept on screen for its exit: the last
+ *  group it showed, where it stood, and whether it was unfolded. */
+type LeavingGroup = { group: ReturnType<typeof railProjectGroups>[number]; index: number; open: boolean };
+
+/** A project whose tab was just closed, on its way out of the Project view.
+ *
+ *  One continuous motion, the way macOS lets a sidebar group go: the rows
+ *  lift and dissolve from the bottom up, a beat apart, while the list closes
+ *  under them; before the fold has quite finished, the project's own line
+ *  softens and the space it held closes too, so the projects below glide up
+ *  as one. Phases overlap rather than wait on each other — that overlap is
+ *  what reads as smooth. Fades and blur only, no bounce. Inert on the way out;
+ *  reduced motion removes it at once. */
+function LeavingProject({ children, onDone }: { children: ReactNode; onDone: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      done.current();
+      return;
+    }
+    // Apple's sheet curve (`--ease-soft`) for travel; a gentler in-out for
+    // the dissolve. Spelled out: the Web Animations API reads no variables.
+    const travel = "cubic-bezier(0.32, 0.72, 0, 1)";
+    const dissolve = "cubic-bezier(0.4, 0, 0.2, 1)";
+    const all: Animation[] = [];
+
+    // 1. Rows dissolve, bottom first, each lifting toward the heading.
+    const rows = Array.from(el.querySelectorAll<HTMLElement>(".klide-rail-section > .klide-rail-list > *")).reverse();
+    rows.forEach((row, i) => {
+      all.push(
+        row.animate(
+          [
+            { opacity: 1, transform: "none", filter: "blur(0)" },
+            { opacity: 0, transform: "translateY(-6px) scale(0.98)", filter: "blur(3px)" },
+          ],
+          { duration: 300, delay: Math.min(i, 6) * 28, easing: dissolve, fill: "forwards" },
+        ),
+      );
+    });
+
+    // 2. The list (and its More) closes beneath them, starting just after.
+    const foldStart = 60;
+    const foldTime = 460;
+    for (const part of el.querySelectorAll<HTMLElement>(
+      ".klide-rail-section > .klide-rail-list, .klide-rail-section > .klide-focus-more-conversations",
+    )) {
+      part.style.overflow = "hidden";
+      const { height } = part.getBoundingClientRect();
+      const marginTop = getComputedStyle(part).marginTop;
+      all.push(
+        part.animate(
+          [
+            { height: `${height}px`, marginTop, opacity: 1 },
+            { height: "0px", marginTop: "0px", opacity: 0 },
+          ],
+          { duration: foldTime, delay: foldStart, easing: travel, fill: "forwards" },
+        ),
+      );
+    }
+
+    // 3. The line itself softens, then its room closes — overlapping the
+    //    last third of the fold so the motion never stops between phases.
+    const head = el.querySelector<HTMLElement>(".klide-rail-section-row");
+    const goStart = rows.length ? foldStart + foldTime * 0.6 : 0;
+    if (head) {
+      all.push(
+        head.animate(
+          [
+            { opacity: 1, transform: "none", filter: "blur(0)" },
+            { opacity: 0, transform: "scale(0.97)", filter: "blur(2px)" },
+          ],
+          { duration: 320, delay: goStart, easing: dissolve, fill: "forwards" },
+        ),
+      );
+    }
+    el.style.overflow = "hidden";
+    const { height } = el.getBoundingClientRect();
+    const marginTop = getComputedStyle(el).marginTop;
+    const close = el.animate(
+      [
+        { height: `${height}px`, marginTop },
+        { height: "0px", marginTop: "0px" },
+      ],
+      // The room closes on its own clock from where the fold began, so the
+      // projects below move once, smoothly, rather than in two steps.
+      { duration: goStart + 360 - foldStart, delay: foldStart, easing: travel, fill: "forwards" },
+    );
+    all.push(close);
+
+    let cancelled = false;
+    Promise.all(all.map((a) => a.finished)).then(
+      () => { if (!cancelled) done.current(); },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+      for (const a of all) a.cancel();
+    };
+  }, []);
+  return (
+    <div ref={ref} className="klide-rail-leaving" inert aria-hidden="true">
+      {children}
+    </div>
+  );
+}
+
+/** Every project in the Project view sits in one of these, so a project
+ *  that just arrived — its tab opened — can come in the way a leaving one
+ *  goes, in reverse: its room opens and the projects below glide down, its
+ *  line comes into focus, and its conversations settle in from the top, a
+ *  beat apart, each phase overlapping the last. A project that was already
+ *  there (first paint, a view switch) just shows. */
+function ProjectGroup({
+  arriving,
+  onArrived,
+  children,
+}: {
+  arriving: boolean;
+  onArrived: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useRef(onArrived);
+  done.current = onArrived;
+  // Once a group has made its entrance, its rows' own CSS cascade stays off:
+  // turning it back on would restart it, and the rows would fade in twice.
+  const [entered, setEntered] = useState(false);
+  if (arriving && !entered) setEntered(true);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!arriving || !el) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      done.current();
+      return;
+    }
+    const travel = "cubic-bezier(0.32, 0.72, 0, 1)";
+    const settle = "cubic-bezier(0.2, 0, 0, 1)";
+    const all: Animation[] = [];
+
+    // 1. The room opens; everything below moves once, down.
+    el.style.overflow = "hidden";
+    const { height } = el.getBoundingClientRect();
+    const marginTop = getComputedStyle(el).marginTop;
+    all.push(
+      el.animate(
+        [
+          { height: "0px", marginTop: "0px" },
+          { height: `${height}px`, marginTop },
+        ],
+        { duration: 460, easing: travel },
+      ),
+    );
+
+    // 2. The project's line comes into focus as the room opens.
+    const head = el.querySelector<HTMLElement>(".klide-rail-section-row");
+    if (head) {
+      all.push(
+        head.animate(
+          [
+            { opacity: 0, transform: "scale(0.97)", filter: "blur(2px)" },
+            { opacity: 1, transform: "none", filter: "blur(0)" },
+          ],
+          { duration: 340, delay: 40, easing: settle, fill: "backwards" },
+        ),
+      );
+    }
+
+    // 3. Its conversations settle in from the top, a beat apart.
+    const rows = Array.from(
+      el.querySelectorAll<HTMLElement>(
+        ".klide-rail-section > .klide-rail-list > *, .klide-rail-section > .klide-focus-more-conversations",
+      ),
+    );
+    rows.forEach((row, i) => {
+      all.push(
+        row.animate(
+          [
+            { opacity: 0, transform: "translateY(-6px) scale(0.98)", filter: "blur(3px)" },
+            { opacity: 1, transform: "none", filter: "blur(0)" },
+          ],
+          { duration: 360, delay: 140 + Math.min(i, 8) * 32, easing: settle, fill: "backwards" },
+        ),
+      );
+    });
+
+    let cancelled = false;
+    Promise.all(all.map((a) => a.finished)).then(
+      () => {
+        if (cancelled) return;
+        el.style.removeProperty("overflow");
+        done.current();
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+      for (const a of all) a.cancel();
+      el.style.removeProperty("overflow");
+    };
+    // Plays when the group is marked as arriving — the rail marks it in a
+    // layout effect, so this still runs before the first paint.
+  }, [arriving]);
+  return (
+    <div ref={ref} className="klide-rail-project" data-arriving={arriving || undefined} data-entered={entered || undefined}>
+      {children}
+    </div>
   );
 }
 
@@ -1241,6 +1468,7 @@ function ViewSwitch({
 export function WorkspaceRail({
   workspaceRoot,
   projects,
+  openProjects,
   newTask,
   nav,
   selectedConversationIds,
@@ -1281,7 +1509,14 @@ export function WorkspaceRail({
   // whichever one you come back through. ⌘B (App.tsx) writes the same setting.
   const [railWidth, setRailWidth] = useSetting(SETTINGS.railWidth);
   const [collapsed, setCollapsed] = useSetting(SETTINGS.railCollapsed);
-  const [view, setView] = useSetting(SETTINGS.railConversationView);
+  const [storedView, setView] = useSetting(SETTINGS.railConversationView);
+  // The Project view is Workspace style's: there every open project already
+  // sits in the strip, and the rail lists them all with their conversations.
+  // The classic rail picks one folder in its card, so it keeps two views — a
+  // stored "projects" reads as Sections there, and comes back in Workspace.
+  // Stable per variant: the switch re-measures its words when this changes.
+  const views = variant === "workspace" ? VIEWS : CLASSIC_VIEWS;
+  const view: ConversationView = views.some((v) => v.id === storedView) ? storedView : "sections";
   // unfoldFor runs from a mount-time listener; it reads the folders through
   // a ref so it never sees the first render's list.
   const railProjectsRef = useRef(railProjects);
@@ -1304,6 +1539,10 @@ export function WorkspaceRail({
   // Everything starts open; the session remembers what you folded.
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   const needsYouIds = useNeedsYouIds();
+  // The Project view's mark picker, open at the right-click that asked for it.
+  const [markPicker, setMarkPicker] = useState<
+    { root: string; name: string; x: number; y: number; anchor: HTMLElement } | null
+  >(null);
 
   function toggleFolded(key: string) {
     setFolded((prev) => {
@@ -1395,10 +1634,68 @@ export function WorkspaceRail({
     return orderProviderHistory(groupHistoryByProvider(here), orderMemory.current, activeProjectRoot);
   }, [convos, folderById, activeProjectRoot]);
 
+  // The Project view's folders: the open tabs when the host has them (the
+  // active one always among them), every recent folder otherwise.
+  const projectViewFolders = useMemo(() => {
+    if (!openProjects) return railProjects;
+    const open = railProjectRoots(openProjects, activeProjectRoot);
+    return railProjects.filter((root) => open.includes(root)).concat(open.filter((root) => !railProjects.includes(root)));
+  }, [openProjects, railProjects, activeProjectRoot]);
+  // A tab that is not a recent folder still owns its conversations.
+  const projectFolderById = useMemo(() => {
+    if (!openProjects) return folderById;
+    const roots = [...new Set([...railProjects, ...projectViewFolders])];
+    const byId = new Map<string, string>();
+    for (const c of convos) {
+      const folder = linkedProjectForPath(c.cwd, roots);
+      if (folder) byId.set(c.id, folder);
+    }
+    return byId;
+  }, [openProjects, folderById, convos, railProjects, projectViewFolders]);
   const projectGroups = useMemo(
-    () => railProjectGroups(convos, (c) => folderById.get(c.id) ?? null, railProjects, activeProjectRoot),
-    [convos, folderById, railProjects, activeProjectRoot],
+    () => railProjectGroups(convos, (c) => projectFolderById.get(c.id) ?? null, projectViewFolders, activeProjectRoot),
+    [convos, projectFolderById, projectViewFolders, activeProjectRoot],
   );
+
+  // Projects whose tab just closed, kept on screen for their exit.
+  const [leaving, setLeaving] = useState<LeavingGroup[]>([]);
+  // Projects whose tab just opened, until their entrance has played.
+  const [arriving, setArriving] = useState<ReadonlySet<string>>(() => new Set());
+  const shownGroups = useRef(projectGroups);
+  useLayoutEffect(() => {
+    const before = shownGroups.current;
+    shownGroups.current = projectGroups;
+    // Off the Project view nothing is on its way out: an exit cut short by a
+    // view switch is dropped, never replayed when the view comes back.
+    if (view !== "projects") {
+      setLeaving((prev) => (prev.length ? [] : prev));
+      return;
+    }
+    const now = new Set(projectGroups.map((g) => g.folder));
+    const was = new Set(before.map((g) => g.folder));
+    const came = projectGroups.filter((g) => !was.has(g.folder)).map((g) => g.folder);
+    if (came.length > 0) setArriving((prev) => new Set([...prev, ...came]));
+    const left = before
+      .map((group, index) => ({ group, index }))
+      .filter(({ group }) => !now.has(group.folder));
+    const goneAgain = new Set(left.map(({ group }) => group.folder));
+    setLeaving((prev) => {
+      // A project that came back before its exit finished simply stays, and
+      // one leaving again replaces its old exit with what it showed just now.
+      const kept = prev.filter((l) => !now.has(l.group.folder) && !goneAgain.has(l.group.folder));
+      if (left.length === 0 && kept.length === prev.length) return prev;
+      return [
+        ...kept,
+        ...left.map(({ group, index }) => ({
+          group,
+          index,
+          open: group.conversations.length > 0 && !folded.has(`project:${group.folder}`),
+        })),
+      ];
+    });
+    // `folded` is read for the moment of leaving only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectGroups, view]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -1512,17 +1809,74 @@ export function WorkspaceRail({
       <div className="klide-rail-list">{filtered.map((c) => row(c, { showPin: true }))}</div>
     );
   } else if (view === "projects") {
+    // The staying projects, with any that are leaving put back where they
+    // stood until their exit is over.
+    const rendered: { group: (typeof projectGroups)[number]; leaving?: LeavingGroup }[] =
+      projectGroups.map((group) => ({ group }));
+    for (const l of [...leaving].sort((a, b) => a.index - b.index)) {
+      if (projectGroups.some((g) => g.folder === l.group.folder)) continue;
+      rendered.splice(Math.min(l.index, rendered.length), 0, { group: l.group, leaving: l });
+    }
     conversationBody = (
       <>
-        {projectGroups.map((group, index) => {
+        {rendered.map(({ group, leaving: exit }, index) => {
+          if (exit) {
+            const name = basename(group.folder);
+            return (
+              <LeavingProject
+                key={`leaving:${group.folder}`}
+                onDone={() => setLeaving((prev) => prev.filter((l) => l.group.folder !== group.folder))}
+              >
+                <RailSection
+                  label={name}
+                  icon={<ProjectMark name={name} root={group.folder} size={16} />}
+                  current={false}
+                  tree
+                  empty={group.conversations.length === 0}
+                  open={exit.open}
+                  onToggle={() => {}}
+                >
+                  <div className="klide-rail-list">
+                    {visibleProviderConversations(orderPinnedFirst(group.conversations, pinnedIds), false, new Set(), CONVERSATION_ROW_LIMIT)
+                      .map((c) => row(c, { showPin: true, hideWhere: true }))}
+                  </div>
+                </RailSection>
+              </LeavingProject>
+            );
+          }
           const key = `project:${group.folder}`;
           const isCurrent = group.folder === activeProjectRoot;
           const name = basename(group.folder);
           return (
-            <RailSection
+            <ProjectGroup
               key={key}
+              arriving={arriving.has(group.folder)}
+              onArrived={() =>
+                setArriving((prev) => {
+                  if (!prev.has(group.folder)) return prev;
+                  const next = new Set(prev);
+                  next.delete(group.folder);
+                  return next;
+                })
+              }
+            >
+            <RailSection
               label={name}
-              icon={<ProjectMark name={name} size={16} />}
+              icon={<ProjectMark name={name} root={group.folder} size={16} />}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                // Docked beside the rail, level with the project's line —
+                // not wherever the pointer happened to be.
+                const head = (event.currentTarget as HTMLElement).getBoundingClientRect();
+                const rail = (event.currentTarget as HTMLElement).closest(".klide-focus-rail")?.getBoundingClientRect();
+                setMarkPicker({
+                  root: group.folder,
+                  name,
+                  x: (rail?.right ?? head.right) + 8,
+                  y: head.top - 8,
+                  anchor: event.currentTarget as HTMLElement,
+                });
+              }}
               current={activeProjectRoot ? isCurrent : undefined}
               tree
               empty={group.conversations.length === 0}
@@ -1554,6 +1908,7 @@ export function WorkspaceRail({
                 render={(c, delay) => row(c, { showPin: true, delay, hideWhere: true })}
               />
             </RailSection>
+            </ProjectGroup>
           );
         })}
       </>
@@ -1809,7 +2164,7 @@ export function WorkspaceRail({
 
           <div className="klide-rail-convos-head">
             <h2 className="klide-rail-convos-label">{searching ? "Results" : "Conversations"}</h2>
-            {searching ? null : <ViewSwitch value={view} onChange={setView} />}
+            {searching ? null : <ViewSwitch value={view} views={views} onChange={setView} />}
           </div>
 
           <div ref={bodyRef} className="klide-focus-rail-body">
@@ -1869,6 +2224,16 @@ export function WorkspaceRail({
           </div>
         </div>
       </div>
+      {markPicker ? (
+        <ProjectMarkPicker
+          root={markPicker.root}
+          name={markPicker.name}
+          x={markPicker.x}
+          y={markPicker.y}
+          returnFocusTo={markPicker.anchor}
+          onClose={() => setMarkPicker(null)}
+        />
+      ) : null}
     </aside>
   );
 }
