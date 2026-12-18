@@ -60,6 +60,9 @@ export function PhoneSection() {
   useEffect(() => {
     check();
     void refresh();
+    // Back from fixing Tailscale (or the iPhone): check again.
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
   }, [check, refresh]);
 
   // A code is good once, for five minutes; a pairing shows up as a device.

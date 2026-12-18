@@ -792,10 +792,12 @@ pub struct Readiness {
 #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 fn read_ready(state_dir: &Path) -> Option<(Option<u32>, String)> {
     let body = std::fs::read_to_string(state_dir.join("serve.ready")).ok()?;
-    Some(match body.split_once(' ') {
+    let (pid, origin) = match body.split_once(' ') {
         Some((pid, origin)) if pid.parse::<u32>().is_ok() => (pid.parse().ok(), origin.to_owned()),
         _ => (None, body),
-    })
+    };
+    // A torn or foreign file never becomes a pairing link.
+    origin.starts_with("https://").then_some((pid, origin))
 }
 
 fn readiness_from(status: &Value) -> Readiness {
@@ -810,7 +812,7 @@ fn readiness_from(status: &Value) -> Readiness {
     Readiness {
         installed: true,
         running,
-        magic_dns: running && status["MagicDNSSuffix"].as_str().is_some_and(|suffix| suffix.ends_with(".ts.net")),
+        magic_dns: running && status["MagicDNSSuffix"].as_str().is_some_and(|suffix| !suffix.trim_end_matches('.').is_empty()),
         https: running && status["CertDomains"].as_array().is_some_and(|domains| !domains.is_empty()),
         phone: phone.filter(|_| running),
         service: false,
@@ -819,7 +821,7 @@ fn readiness_from(status: &Value) -> Readiness {
 
 fn readiness() -> Readiness {
     #[cfg(target_os = "macos")]
-    let service = data_dir().is_ok_and(|data| launch_agent::path(&data).is_ok_and(|plist| plist.exists()));
+    let service = data_dir().is_ok_and(|data| launch_agent::exists(&data));
     #[cfg(not(target_os = "macos"))]
     let service = false;
     let Ok(cli) = tailscale_cli() else {
@@ -1372,8 +1374,8 @@ mod launch_agent {
 #[cfg(target_os = "macos")]
 fn start_service(data: &Path, name: &str) -> Result<Option<String>, String> {
     // The agent serves this Mac's own data. A Mac set up as someone's Remote
-    // machine (`--data-dir`, `--name`) keeps a detached session instead.
-    if !name.is_empty() {
+    // machine (`--data-dir`, with or without `--name`) keeps a detached session.
+    if !name.is_empty() || data_dir().ok().as_deref() != Some(data) {
         return Ok(None);
     }
     // A dev build only uses an agent the installed app registered.
@@ -1422,6 +1424,13 @@ fn start_service(data: &Path, name: &str) -> Result<Option<String>, String> {
 
 /// Ends the phone session for good: the service no longer starts at boot.
 fn stop_everything(data: &Path) -> Result<(), String> {
+    // Not while a Show code is registering the agent.
+    #[cfg(target_os = "macos")]
+    let _lease = {
+        let state_dir = data.join("companion");
+        std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
+        crate::process_lock::exclusive(&state_dir.join("install.lock"))?
+    };
     #[cfg(target_os = "linux")]
     if crate::cli::home_dir_path().is_some_and(|home| home.join(".config/systemd/user").join(SERVICE).exists()) {
         crate::machine_clock::systemctl(&["disable", "--now", SERVICE])?;
@@ -1890,6 +1899,8 @@ mod tests {
         assert_eq!(readiness_from(&ready), Readiness { installed: true, running: true, magic_dns: true, https: true, phone: Some("iphone".into()), service: false });
         let no_https = json!({"BackendState": "Running", "MagicDNSSuffix": "tail.ts.net", "CertDomains": null, "Self": {"UserID": 7}, "Peer": {}});
         assert_eq!(readiness_from(&no_https), Readiness { installed: true, running: true, magic_dns: true, https: false, phone: None, service: false });
+        let custom = json!({"BackendState": "Running", "MagicDNSSuffix": "ts.example.com.", "CertDomains": ["mac.ts.example.com"], "Self": {"UserID": 7}, "Peer": {}});
+        assert!(readiness_from(&custom).magic_dns);
         let stopped = json!({"BackendState": "Stopped", "MagicDNSSuffix": "tail.ts.net", "CertDomains": ["x"], "Self": {"UserID": 7}});
         assert_eq!(readiness_from(&stopped), Readiness { installed: true, ..Readiness::default() });
     }
