@@ -23,8 +23,6 @@ import { ObserverConnections } from "./ai/ObserverConnections";
 import { TranscriptSkeleton, isHeavyTranscript } from "./ai/TranscriptSkeleton";
 import { DelegateGithubWatches, turnGithubWatches } from "./ai/DelegateGithubWatches";
 import { ConversationObservers } from "./ai/ConversationObservers";
-import { SharedNotesControl, type SharedNotesSeed } from "./ai/SharedNotesControl";
-import { sharedNotesTerminalPrompt } from "../sharedNotes";
 import { transcriptWindowStart, transcriptWindowEnd, TRANSCRIPT_PAGE_TURNS } from "./ai/transcriptWindow";
 import { rangeAroundMessage, type ConversationMatch } from "./ai/transcriptNavigation";
 import { ConversationSearchBar, type ConversationSearchHandle } from "./ai/ConversationSearchBar";
@@ -1165,12 +1163,6 @@ export function AiPanel({
   // Index of the assistant message whose Copy button just fired, for a brief
   // "Copied" confirmation. Reset on the next copy or render of a new message.
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
-  const [notesPresence, setNotesPresence] = useState<{ conversationId: string; slot: TodoStripSlot } | null>(null);
-  const onNotesPresence = useCallback((slot: TodoStripSlot) => setNotesPresence({ conversationId: currentId, slot }), [currentId]);
-  const notesSlot = notesPresence?.conversationId === currentId ? notesPresence.slot : "none";
-  const [sharedNotesOpen, setSharedNotesOpen] = useState(false);
-  useEffect(() => { setSharedNotesOpen(false); }, [currentId]);
-  const [sharedNotesSeed, setSharedNotesSeed] = useState<SharedNotesSeed | null>(null);
   const terminalSendPending = useRef(false);
   // Inline editing of a user message: index being edited + draft text.
   // Editing happens in place — the bubble swaps to a textarea, the
@@ -2003,7 +1995,7 @@ export function AiPanel({
       });
       const msg: Msg = {
         role: "assistant",
-        content: `Saved Project Memory handoff: ${entry.title}`,
+        content: `Saved to Foundations: ${entry.title}`,
       };
       msgsRef.current = [...msgsRef.current, msg];
       setMsgs(msgsRef.current);
@@ -3639,11 +3631,10 @@ This user request requires workspace inspection. Before answering, you MUST call
   const column = columnGeometry({
     planSlot,
     resultUp: latestCompletion !== undefined,
-    notesSlot,
     visualUp: latestVisuals !== null,
     observerUp: githubPresence.runId === currentId && githubPresence.present,
     missionUp: missionPresent,
-    hidden: sidePanelHidden && notesSlot !== "card",
+    hidden: sidePanelHidden,
     canvasWidth,
   });
 
@@ -3956,8 +3947,7 @@ This user request requires workspace inspection. Before answering, you MUST call
       if (terminalSendPending.current) return;
       terminalSendPending.current = true;
       try {
-        const prompt = workspaceRoot ? await sharedNotesTerminalPrompt(workspaceRoot, currentId, text) : text;
-        await writeDelegatePty(delegateSessionId(currentId, provider), prompt === text ? `${text}\r` : `\x1b[200~${prompt}\x1b[201~\r`);
+        await writeDelegatePty(delegateSessionId(currentId, provider), `${text}\r`);
         if (conversationSessionRef.current.conversationId === currentId) {
           setInput(current => current === rawText ? "" : current);
           setMention(null); setSlash(null); setNextSendMode(null);
@@ -4384,7 +4374,7 @@ This user request requires workspace inspection. Before answering, you MUST call
     <div className="klide-btw-columns">
     <aside
       ref={conversationRef}
-      className={`shared-notes-host ${variant === "focus" ? "klide-focus-ai-surface" : "floating-panel"}`}
+      className={`${variant === "focus" ? "klide-focus-ai-surface" : "floating-panel"}`}
       aria-label="AI conversation"
       tabIndex={-1}
       onPointerDownCapture={(e) => {
@@ -4524,7 +4514,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                       onSelect: () => onDuplicate({ provider, model }),
                     })}
                     {canSummarize && item({
-                      label: summarizing ? "Writing memory..." : "Summarize to Memory",
+                      label: summarizing ? "Saving..." : "Save to Foundations",
                       icon: <MemoryIcon size={15} />,
                       busy: summarizing,
                       disabled: summarizing || msgs.length === 0,
@@ -5069,7 +5059,6 @@ This user request requires workspace inspection. Before answering, you MUST call
                       role="assistant"
                       copied={copiedIdx === i}
                       disabled={streaming}
-                      onAddToSharedNotes={workspaceRoot ? () => setSharedNotesSeed({ text: m.content, sourceConversationId: currentId }) : undefined}
                       onCopy={() => { void navigator.clipboard?.writeText(m.content); setCopiedIdx(i); window.setTimeout(() => setCopiedIdx((c) => (c === i ? null : c)), 1400); }}
                       onRetry={() => retryFromMessage(i)}
                       onBranch={() => branchFromMessage(i)}
@@ -5282,11 +5271,6 @@ This user request requires workspace inspection. Before answering, you MUST call
         )}
       </div>
 
-      {variant !== "focus" && workspaceRoot && <div className="sn-workbench-island">
-        <SharedNotesControl key={`${workspaceRoot}:${currentId}`} workspaceRoot={workspaceRoot} conversationId={currentId}
-          variant="launcher" terminal={delegateSession} seed={sharedNotesSeed} onSeedConsumed={() => setSharedNotesSeed(null)} />
-      </div>}
-
       {/* The side column. Focus keeps its windows here — the plan, under
           it the run's result, and under that a question the run is parked
           on — one absolutely positioned column so they stack with a gap
@@ -5343,7 +5327,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                 tabIndex={column.showClose ? undefined : -1}
                 aria-hidden={column.showClose ? undefined : true}
                 type="button"
-                onClick={() => { setSidePanelHidden(true); setSharedNotesOpen(false); }}
+                onClick={() => setSidePanelHidden(true)}
                 aria-label="Close the side panel"
                 title="Close the side panel"
                 style={{
@@ -5367,8 +5351,6 @@ This user request requires workspace inspection. Before answering, you MUST call
               </button>
             </div>
           </div>
-          {workspaceRoot && <SharedNotesControl key={`${workspaceRoot}:${currentId}`} workspaceRoot={workspaceRoot} conversationId={currentId}
-            terminal={delegateSession} seed={sharedNotesSeed} expanded={sharedNotesOpen} folded={column.planFolded || !column.cardsUp} onUnfold={() => { setSidePanelHidden(false); }} onOpenChange={setSharedNotesOpen} onPresenceChange={onNotesPresence} onSeedConsumed={() => setSharedNotesSeed(null)} />}
           {(
           <TodoStrip
             workspaceRoot={workspaceRoot}

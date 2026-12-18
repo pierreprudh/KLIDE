@@ -283,7 +283,7 @@ export function MemoryPanel({
         const saved = await reviewMemoryProposal(workspaceRoot, draft.draftId, null);
         setProposals((items) => items.filter((p) => p.draftId !== draft.draftId));
         if (saved) {
-          notify(`"${saved.title}" was already saved to Project Memory.`, { tone: "warn" });
+          notify(`"${saved.title}" was already saved to Foundations.`, { tone: "warn" });
           await refresh();
         }
       } else dismissMemoryDraft(draft);
@@ -429,7 +429,7 @@ export function MemoryPanel({
   const hl = useSlidingHighlight(activeKey, `${view}|${orderedIds.join("|")}`);
 
   return (
-    <div className="klide-skills" data-embedded role="region" aria-label="Memory">
+    <div className="klide-skills" data-embedded role="region" aria-label="Foundations">
       <div className="klide-cmd-header">
         <SearchIcon />
         <input

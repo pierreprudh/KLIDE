@@ -1,4 +1,3 @@
-import "./sharedNotes.css";
 import "./memoryPanel.css";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useModalFocus } from "../hooks/useModalFocus";
@@ -8,15 +7,12 @@ import { LibraryIcon } from "../icons";
 import { useMemoryReviewCount } from "../hooks/useMemoryReviewCount";
 import type { Skill } from "../skills";
 
-import type { SharedNotesSeed } from "./ai/SharedNotesControl";
-const SharedNotesEditor = lazy(() => import("./SharedNotesDialog"));
 const SkillsModal = lazy(() => import("./SkillsModal").then((m) => ({ default: m.SkillsModal })));
 
-export type LibrarySection = "memory" | "skills" | "shared";
+export type LibrarySection = "memory" | "skills";
 
 /** What the Skills tab edits. Absent where the Library is opened only for
- *  Memory or Foundations (the conversation's notes control), and then the tab
- *  is not offered. */
+ *  Foundations, and then the tab is not offered. */
 export type LibrarySkills = {
   skills: Skill[];
   onChange: (skills: Skill[]) => void;
@@ -29,8 +25,6 @@ type Props = {
    *  knows which tab is showing (a later "open on Skills" must still land). */
   onSectionChange?: (section: LibrarySection) => void;
   skills?: LibrarySkills;
-  conversationId?: string;
-  sharedNotesSeed?: SharedNotesSeed | null;
   open: boolean;
   workspaceRoot: string | null;
   /** Bumped when the AI panel writes a new entry, to force a refresh. */
@@ -64,8 +58,7 @@ function CloseIcon() {
 }
 
 // The Library — what Kit brings into every run, behind one destination:
-// Project Memory (what it knows), Skills (how it works) and Foundations (the
-// working notes a set of conversations shares). A centered overlay so the
+// Foundations (Project Memory: what it knows) and Skills (how it works). A centered overlay so the
 // list+detail layouts have the room they need. Escape closes; clicking the
 // backdrop closes.
 export function LibraryModal({
@@ -74,8 +67,6 @@ export function LibraryModal({
   initialSection = "memory",
   onSectionChange,
   skills,
-  conversationId = "",
-  sharedNotesSeed = null,
   refreshKey = 0,
   tidyModel = null,
   initialDraftId,
@@ -90,19 +81,13 @@ export function LibraryModal({
     setSectionState(next);
     onSectionChange?.(next);
   }
-  const [sharedDirty, setSharedDirty] = useState(false);
-  // A lesson proposed from Foundations opens on Memory's review page.
-  const [lessonDraftId, setLessonDraftId] = useState<string | null>(null);
   useEffect(() => { if (open) setSectionState(initialSection); }, [open, initialSection]);
-  useEffect(() => { if (open) { setSharedDirty(false); setLessonDraftId(null); } }, [open]);
   const reviewCount = useMemoryReviewCount(open ? workspaceRoot : null);
   const sections: { id: LibrarySection; label: string; note?: string }[] = [
-    { id: "memory", label: "Memory", note: reviewCount > 0 ? `${reviewCount} to review` : undefined },
+    { id: "memory", label: "Foundations", note: reviewCount > 0 ? `${reviewCount} to review` : undefined },
     ...(skills ? [{ id: "skills" as const, label: "Skills" }] : []),
-    ...(workspaceRoot ? [{ id: "shared" as const, label: "Foundations" }] : []),
   ];
   function close() {
-    if (sharedDirty && !window.confirm("Close the Library without saving your Foundations draft?")) return;
     onClose();
   }
   useEffect(() => {
@@ -116,7 +101,7 @@ export function LibraryModal({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose, sharedDirty, section]);
+  }, [open, onClose, section]);
 
   if (!open) return null;
 
@@ -234,7 +219,7 @@ export function LibraryModal({
               workspaceRoot={workspaceRoot}
               refreshKey={refreshKey}
               tidyModel={tidyModel}
-              initialDraftId={lessonDraftId ?? initialDraftId}
+              initialDraftId={initialDraftId}
               onOpenInEditor={onOpenInEditor}
               onOpenTouchedFile={onOpenTouchedFile}
             />
@@ -253,13 +238,6 @@ export function LibraryModal({
               </Suspense>
             </div>
           ) : null}
-          {workspaceRoot && <div hidden={section !== "shared"} style={{ flex: 1, minHeight: 0, display: section === "shared" ? "flex" : "none" }}>
-            {section === "shared" || sharedDirty ? <Suspense fallback={null}>
-              <SharedNotesEditor workspaceRoot={workspaceRoot} conversationId={conversationId} seed={sharedNotesSeed}
-                onDirtyChange={setSharedDirty} onChanged={() => {}}
-                onOpenMemory={(draftId) => { if (draftId) setLessonDraftId(draftId); setSection("memory"); }} />
-            </Suspense> : null}
-          </div>}
         </div>
       </div>
     </div>

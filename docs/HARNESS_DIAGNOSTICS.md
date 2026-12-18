@@ -36,7 +36,7 @@ invocation, including a resumed Conversation:
 
 | Field | Boundary |
 | --- | --- |
-| `contextGatherMs` | Opening shared notes, explicit Skill/TODO context, context events and neutral system/user message assembly. Excludes earlier memory recall and photo-description calls. |
+| `contextGatherMs` | Explicit Skill/TODO context, context events and neutral system/user message assembly. Excludes earlier memory recall and photo-description calls. |
 | `toolCatalogMs` | Mode-filtered Tool schema assembly plus connector catalog loading/filtering. |
 | `historyReplayMs` | Prior event reconstruction, Retained value replay and insertion of opening context. Excludes reading the Transcript from disk before the loop. |
 | `capabilitiesMs` | Context-window resolution, including a capabilities probe if needed. |

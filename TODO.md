@@ -641,7 +641,7 @@ time, workspace trust first (every competitor has closed it).
   [execution](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/003-execution.md).
 - [ ] Cross-machine project-context replication, after real multi-machine use:
   explicit scope, revisions, conflicts, exclusions and offline reconciliation.
-  Keep working Foundations separate from reviewed Project Memory; a transfer
+  A transfer
   checkpoint does not require continuously synchronized workspace files.
 
 - [ ] Phone companion — a premium app to talk to Kit while the Mac does the

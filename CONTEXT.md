@@ -447,21 +447,8 @@ does not build a turn's request or decide what follows a turn — the panel
 supplies those as functions the controller calls at the moment it acts.
 _Avoid_: queue refs, panel globals, run loop (that is the Harness)
 
-**Foundations**:
-Editable working context attached to an explicit set of Conversations in one
-Workspace, independent of Provider. A Conversation belongs to at most one note
-set. Linked, active Foundations rest as an icon in the conversation’s right-side
-panel; an explicit click opens a compact preview with reserved space.
-The full editor in Memory lets the user add an answer as a draft and choose
-which Conversations share them. The Rust-owned store under
-`.klide/shared-notes/` is local/private and shared by linked worktrees through
-the main checkout. Active notes enter the Harness Transcript as context
-updates; changes, unlinking, and archiving take effect on the next turn.
-A selected lesson can become a Memory draft, but it is not Project Memory
-until the user reviews and keeps it. Foundations are not Run coordination.
-_Avoid_: provider memory, accepted knowledge, agent messaging
-
 **Project Memory**:
+Shown to the user as **Foundations**.
 Reviewed, Workspace-scoped knowledge that survives Runs: decisions,
 conventions, facts, failures, patterns, and handoffs. One entry is a versioned
 Markdown file under `.klide/memory/`; Markdown is authoritative and any search
@@ -604,10 +591,10 @@ _Avoid_: account manager, credential handler
 ### Prompt assembly
 
 **Library**:
-The one destination for what Kit brings into every Run: Project Memory (what
-it knows), Skills (how it works) and Foundations (the working notes a set of
-Conversations shares). One sidebar row, one window, a tab for each. The row
-speaks only when Memory has drafts waiting for review.
+The one destination for what Kit brings into every Run: Foundations (Project
+Memory: what it knows) and Skills (how it works). One sidebar row, one window,
+a tab for each. The row speaks only when Foundations has drafts waiting for
+review.
 _Avoid_: knowledge base, context (that is the Lens), settings
 
 **Skill**:
