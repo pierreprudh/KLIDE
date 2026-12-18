@@ -1544,7 +1544,11 @@ export function WorkspaceRail({
               icon={<ProjectMark name={name} root={group.folder} size={16} />}
               onContextMenu={(event) => {
                 event.preventDefault();
-                setMarkPicker({ root: group.folder, name, x: event.clientX, y: event.clientY });
+                // Docked beside the rail, level with the project's line —
+                // not wherever the pointer happened to be.
+                const head = (event.currentTarget as HTMLElement).getBoundingClientRect();
+                const rail = (event.currentTarget as HTMLElement).closest(".klide-focus-rail")?.getBoundingClientRect();
+                setMarkPicker({ root: group.folder, name, x: (rail?.right ?? head.right) + 8, y: head.top - 8 });
               }}
               current={activeProjectRoot ? isCurrent : undefined}
               tree

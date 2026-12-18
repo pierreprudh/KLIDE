@@ -5732,6 +5732,7 @@ input.klide-rail-search:focus-visible {
 .klide-rail-section-head {
   /* A right-click (a project's mark picker) must not select the name. */
   user-select: none;
+  -webkit-user-select: none;
   width: 100%;
   height: 24px;
   display: flex;
@@ -5888,14 +5889,17 @@ input.klide-rail-search:focus-visible {
   --project-mark-accent: var(--project-mark-dark);
 }
 
-/* The mark picker: a small glass sheet — the project's name, the mark large
-   with its pebbles as the control, the palette under it. A rounded group, its
-   controls rounded too; fades only. */
+/* The mark picker: a small sheet docked beside the rail — the project's
+   name, the mark with its pebbles as the control, the palette in two even
+   rows. Opaque, so the rail behind it never reads through. A rounded group,
+   rounded controls, fades only. */
 .klide-mark-picker {
   position: fixed;
-  width: 216px;
-  padding: 14px 14px 16px;
+  width: 200px;
+  padding: 12px 16px 18px;
   border-radius: 20px;
+  background: var(--bg);
+  backdrop-filter: none;
   color: var(--fg-strong);
   user-select: none;
 }
@@ -5905,7 +5909,7 @@ input.klide-rail-search:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 22px;
+  height: 24px;
 }
 
 .klide-mark-picker-title {
@@ -5918,7 +5922,8 @@ input.klide-rail-search:focus-visible {
 
 .klide-mark-picker-auto {
   flex-shrink: 0;
-  height: 22px;
+  height: 24px;
+  margin-right: -8px;
   padding: 0 8px;
   border-radius: var(--radius-xl);
   color: var(--fg-dim);
@@ -5938,16 +5943,13 @@ input.klide-rail-search:focus-visible {
 }
 
 .klide-mark-picker-preview {
-  width: 112px;
-  height: 112px;
-  margin: 14px auto 18px;
-  overflow: visible;
+  width: 88px;
+  height: 88px;
+  margin: 16px auto 20px;
 }
 
 .klide-mark-picker-preview path {
   outline: none;
-  transform-box: fill-box;
-  transform-origin: center;
   transition: fill var(--motion-slow) var(--ease-soft), opacity var(--motion-fast) var(--ease-out);
 }
 
@@ -5955,26 +5957,24 @@ input.klide-rail-search:focus-visible {
    "the colour can go here". */
 .klide-mark-picker-pebble:hover,
 .klide-mark-picker-pebble:focus-visible {
-  opacity: 0.55;
+  opacity: 0.5;
 }
 
 .klide-mark-picker-swatches {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  gap: 6px;
-  justify-items: center;
+  grid-template-columns: repeat(4, 20px);
+  justify-content: space-between;
+  row-gap: 12px;
+  padding: 0 12px;
 }
 
 .klide-mark-picker-swatch {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: none;
   border-radius: 50%;
   background: var(--project-mark-accent);
-  /* The chosen one wears a fine ring, set off from the swatch by the sheet's
-     own colour so it reads on every tint. */
-  box-shadow: 0 0 0 0 transparent;
   transition: box-shadow var(--motion-fast) var(--ease-out), opacity var(--motion-fast) var(--ease-out);
 }
 
@@ -5982,6 +5982,8 @@ input.klide-rail-search:focus-visible {
   opacity: 0.8;
 }
 
+/* The chosen one wears a fine ring, set off by the sheet's own colour so it
+   reads on every tint. */
 .klide-mark-picker-swatch[data-on] {
   box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--fg-dim);
 }
