@@ -140,6 +140,10 @@ pub enum Request {
         request: Box<crate::agent::types::StartRunRequest>,
         runs_dir: std::path::PathBuf,
     },
+    RemotePeer {
+        checkout: String, repo: Option<String>, run_id: String, key: String,
+        action: crate::agent::remote_machine::peer::Exchange,
+    },
     RemoteStart {
         request: Box<crate::agent::types::StartRunRequest>,
         checkout: String,
@@ -199,6 +203,10 @@ pub enum Request {
     /// A paired phone's next message: a new turn on the settings of the
     /// conversation's last turn started here. Answers `ChatStarted`.
     CompanionSend { run_id: String, text: String },
+    /// A paired phone's new conversation `run_id`, on the settings of
+    /// `from_run_id`'s last turn here (project, model, mode), with none of
+    /// its history or CLI session. Answers `ChatStarted`.
+    CompanionNew { from_run_id: String, run_id: String, text: String },
     /// Conversations a phone may follow or write to: running, or one whose
     /// last turn this host started. Answers `ChatList`.
     CompanionRuns,
@@ -248,6 +256,7 @@ pub(crate) const COMPANION_APPROVAL_REQUIRES_MAC: &str =
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
+    RemotePeer { answer: Option<String> },
     RemoteConversations { rows: Vec<RemoteConversation> },
     RemoteIdentity { source: String },
     RemoteChanges { diff: String, status: String, worktree: String },

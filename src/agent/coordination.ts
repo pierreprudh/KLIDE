@@ -265,3 +265,10 @@ export function reviewEnvelope(
     accept,
   });
 }
+
+/** The host receives only the question shown in the approval card. */
+export function approveMachineQuestion(workspaceRoot: string, machineId: string, question: CoordinationEnvelope): Promise<void> {
+  return invoke("approve_machine_question", {
+    workspaceRoot, machineId, runId: question.toRunId, envelopeId: question.id, body: question.body,
+  });
+}

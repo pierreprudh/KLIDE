@@ -35,7 +35,11 @@ pub(super) fn for_conversation(
         });
     }
     let workspace = crate::workspace::Workspace::new(request.workspace_root.as_deref()?).ok()?;
-    let entries = crate::memory::list_workspace_memory(&workspace, 500).ok()?;
+    let mut entries = crate::memory::list_workspace_memory(&workspace, 500).ok()?;
+    // A note that became a rule already reaches every run through the rules
+    // file; recall it again only once its lines are gone from that file.
+    crate::memory::rules::mark_active(&workspace, &mut entries);
+    entries.retain(|e| !e.rule_active);
     select(entries, &request.initial_text)
 }
 
@@ -63,7 +67,9 @@ fn select(mut entries: Vec<MemoryEntry>, query: &str) -> Option<MemorySnapshot> 
             .filter(|t| haystack.contains(t.as_str()))
             .count()
     };
-    entries.retain(|e| e.kind == MemoryKind::Convention || score(e) > 0);
+    // Decisions are how this project works: always eligible, ranked after
+    // whatever matches the prompt. Facts and handoffs need a match.
+    entries.retain(|e| e.kind == MemoryKind::Decision || score(e) > 0);
     entries.sort_by(|a, b| {
         score(b)
             .cmp(&score(a))
@@ -118,6 +124,9 @@ mod tests {
             tags: vec![],
             source_refs: vec![],
             supersedes: None,
+            rule: None,
+            promoted_to: None,
+            rule_active: false,
             goal: String::new(),
             plan: vec![],
             decisions: vec![],
@@ -133,15 +142,15 @@ mod tests {
     }
     #[test]
     fn recall_filters_ranks_and_bounds_whole_records() {
-        let mut stale = entry("stale", MemoryKind::Convention, "rust");
+        let mut stale = entry("stale", MemoryKind::Decision, "rust");
         stale.review_state = MemoryReviewState::Stale;
         let snapshot = select(
             vec![
                 stale,
                 entry("unrelated", MemoryKind::Fact, "python"),
-                entry("oversized", MemoryKind::Convention, &"é".repeat(3200)),
-                entry("convention", MemoryKind::Convention, "use tests"),
-                entry("relevant", MemoryKind::Decision, "rust memory"),
+                entry("oversized", MemoryKind::Decision, &"é".repeat(3200)),
+                entry("convention", MemoryKind::Decision, "use tests"),
+                entry("relevant", MemoryKind::Fact, "rust memory"),
             ],
             "rust memory",
         )

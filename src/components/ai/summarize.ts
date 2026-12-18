@@ -91,8 +91,8 @@ export async function callModel(
 
 // Generate the structured note WITHOUT persisting it. Returns a
 // `MemoryInput` ready to hand to `writeMemory`. The reviewable-memory flow
-// drafts this on run-done and only writes once the user accepts (see
-// `src/memoryDrafts.ts`); `summarizeAndHandoff` = generate + write, used by
+// drafts this on run-done into the review inbox and only writes once the
+// user accepts (see `proposeFromConversation` in `src/memory.ts`); `summarizeAndHandoff` = generate + write, used by
 // the manual "Summarize" action where the write is the explicit intent.
 // Throws if there's nothing to summarize, the model is unavailable, or the
 // response is empty.

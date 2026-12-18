@@ -1099,6 +1099,7 @@ fn start_request_for(
         finalization_reserve_secs: None,
         run_cost_cap_usd: None,
         execution_budget: None,
+        reply_policy: Default::default(),
         test_after_edit_command: None,
         goal: None,
         require_completion_verification: None,
@@ -1387,6 +1388,67 @@ pub async fn mission_list(app: tauri::AppHandle, workspace_root: String) -> Resu
                 bundle.report = read_mission_report(&dir)?;
             }
         }
+        Ok(bundles)
+    }).await
+}
+
+/// List only the missions owned by a specific coordinator run. The AiPanel
+/// polled `mission_list` every 1.5 s to find its own missions — reading every
+/// mission's full bundle (mission.md + tasks + events + report) from disk and
+/// transferring them all across IPC, just to filter on the frontend.
+///
+/// This command reads only `mission.md` per directory to check the
+/// `coordinatorRunId`, then loads full bundles exclusively for matches.
+#[tauri::command]
+pub async fn mission_list_for_coordinator(
+    app: tauri::AppHandle,
+    workspace_root: String,
+    coordinator_run_id: String,
+) -> Result<Vec<DurableMissionBundle>, String> {
+    crate::blocking::run(move || {
+        let state = app.state::<MissionStoreState>();
+        let _guard = state.write_gate.lock().map_err(|_| "Mission store is unavailable.")?;
+        let root = missions_root(&workspace_root)?;
+        let runs_dir = app_runs_dir(&app)?;
+        let mut bundles = Vec::new();
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            return Ok(bundles);
+        };
+        for entry in entries.flatten() {
+            if !entry.file_type().map(|k| k.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            let dir = entry.path();
+            // Read only mission.md to check ownership before loading the
+            // full bundle (tasks, events, report).
+            let Ok(mission_text) = std::fs::read_to_string(dir.join("mission.md")) else {
+                continue;
+            };
+            let Ok(mission) = parse_mission_markdown(&mission_text) else {
+                continue;
+            };
+            if mission.coordinator_run_id.as_deref() != Some(coordinator_run_id.as_str()) {
+                continue;
+            }
+            match load_bundle_from_dir(&dir) {
+                Ok(mut bundle) => {
+                    if bundle.report.is_none()
+                        && matches!(bundle.events.last().map(|line| &line.event), Some(MissionEvent::MissionCompleted))
+                    {
+                        if let Ok(()) = finalize_mission_report(&dir, &mut bundle, &runs_dir) {
+                            bundle.report = read_mission_report(&dir)?;
+                        }
+                    }
+                    bundles.push(bundle);
+                }
+                Err(_) => continue,
+            }
+        }
+        bundles.sort_by(|a, b| {
+            let a_updated = a.events.last().map(|e| e.ts).unwrap_or(a.mission.updated_ms).max(a.mission.updated_ms);
+            let b_updated = b.events.last().map(|e| e.ts).unwrap_or(b.mission.updated_ms).max(b.mission.updated_ms);
+            b_updated.cmp(&a_updated)
+        });
         Ok(bundles)
     }).await
 }

@@ -55,6 +55,34 @@ pub const WAIT_FLOOR: Duration = Duration::from_secs(2);
 const TIMEOUT_TEXT: &str =
     "No coordination message answering this wait arrived within the wait window.";
 
+/// The same durable receipt drives remote collection and turn completion.
+/// A tool invocation alone does not establish that the answer was accepted.
+pub(crate) fn accepted_answer<'a>(
+    snapshot: &'a CoordinationSnapshot,
+    question: &CoordinationEnvelope,
+) -> Option<&'a CoordinationEnvelope> {
+    let CoordinationActor::Run { run_id: sender } = &question.from else {
+        return None;
+    };
+    if question.kind != CoordinationEnvelopeKind::Question {
+        return None;
+    }
+    snapshot.envelopes.iter().find_map(|row| {
+        let msg = &row.envelope;
+        (msg.kind == CoordinationEnvelopeKind::Answer
+            && msg.reply_to.as_deref() == Some(&question.id)
+            && matches!(&msg.from, CoordinationActor::Run { run_id } if run_id == &question.to_run_id)
+            && &msg.to_run_id == sender
+            && matches!(
+                row.delivery_state,
+                CoordinationDeliveryState::Accepted
+                    | CoordinationDeliveryState::Delivered
+                    | CoordinationDeliveryState::Acknowledged
+            ))
+        .then_some(msg)
+    })
+}
+
 /// The Run an operation acts as, already authenticated by the door.
 #[derive(Clone, Copy, Debug)]
 pub struct Actor<'a> {
@@ -107,6 +135,9 @@ pub enum Parked {
 /// thread parks on the journal's condvar. Both wakes are the same
 /// `Journal::announce`.
 pub trait Park: Send {
+    /// An opted-in one-shot CLI has no conversation host after exit.
+    fn question_wait(&self) -> Option<Duration> { None }
+
     /// Return within `pause`, or as soon as the journal has announced a next
     /// `seq` other than `seen_next_seq` (the cursor of the snapshot the core
     /// just read).
@@ -503,7 +534,9 @@ pub async fn send<P: Park>(
     let envelope = envelope_from_outcome(&outcome, &from, &target, &idempotency_key)
         .ok_or_else(|| "The message was recorded but its envelope could not be resolved.".to_string())?;
     let (reply_status, replies, snapshot) = if request.wait_for_reply {
-        let waited = wait(
+        let follow = (envelope.kind == CoordinationEnvelopeKind::Question)
+            .then(|| park.question_wait()).flatten();
+        let waited = wait_for(
             host,
             actor,
             &WaitRequest {
@@ -512,6 +545,7 @@ pub async fn send<P: Park>(
                 timeout_seconds: request.timeout_seconds,
             },
             park,
+            follow,
         )
         .await?;
         // Waiting moved mail to delivered and acknowledged, so the receipt has
@@ -551,11 +585,27 @@ pub async fn wait<P: Park>(
     request: &WaitRequest,
     park: &mut P,
 ) -> Result<Settled<WaitOutcome>, String> {
+    wait_for(host, actor, request, park, None).await
+}
+
+async fn wait_for<P: Park>(
+    host: &dyn CoordinationHost,
+    actor: Actor<'_>,
+    request: &WaitRequest,
+    park: &mut P,
+    follow: Option<Duration>,
+) -> Result<Settled<WaitOutcome>, String> {
     let from_run_id = trimmed(request.from_run_id.as_deref());
     let reply_to = trimmed(request.reply_to.as_deref());
-    let deadline = Instant::now() + clamp_timeout(request.timeout_seconds);
+    let deadline = Instant::now() + follow.unwrap_or_else(|| clamp_timeout(request.timeout_seconds));
     loop {
         let snapshot = host.snapshot(actor.workspace_root)?;
+        if follow.is_some() && snapshot.envelopes.iter().any(|row| {
+            Some(row.envelope.id.as_str()) == reply_to.as_deref()
+                && row.delivery_state == CoordinationDeliveryState::Declined
+        }) {
+            return Ok(Settled::Done(WaitOutcome::TimedOut));
+        }
         let matched = inbox_for(&snapshot, actor.run_id)?
             .into_iter()
             .filter(|entry| {
@@ -677,8 +727,23 @@ pub fn take_inbox(
     host: &dyn CoordinationHost,
     actor: Actor<'_>,
 ) -> Result<Vec<CoordinationEnvelopeSnapshot>, String> {
+    take_matching_inbox(host, actor, None)
+}
+
+pub(crate) fn take_matching_inbox(
+    host: &dyn CoordinationHost,
+    actor: Actor<'_>,
+    question_id: Option<&str>,
+) -> Result<Vec<CoordinationEnvelopeSnapshot>, String> {
     let snapshot = host.snapshot(actor.workspace_root)?;
-    let inbox = inbox_for(&snapshot, actor.run_id)?;
+    let mut inbox = inbox_for(&snapshot, actor.run_id)?;
+    if let Some(id) = question_id {
+        let answer = snapshot.envelopes.iter()
+            .find(|row| row.envelope.id == id)
+            .and_then(|row| accepted_answer(&snapshot, &row.envelope));
+        inbox.retain(|row| row.delivery_state == CoordinationDeliveryState::Accepted
+            && answer.is_some_and(|msg| msg.id == row.envelope.id));
+    }
     for entry in &inbox {
         if entry.delivery_state == CoordinationDeliveryState::Accepted {
             host.apply(

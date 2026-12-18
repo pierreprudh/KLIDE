@@ -397,7 +397,7 @@ function App() {
       cancelAnimationFrame(inner);
     };
   }, [focusTerminalOpen, focusTerminalMounted]);
-  // The Library window and the tab it shows — Memory, Skills or Foundations
+  // The Library window and the tab it shows — Foundations or Skills
   // behind one destination. Null while closed.
   const [librarySection, setLibrarySection] = useState<LibrarySection | null>(null);
   const memoryReviewCount = useMemoryReviewCount(workspaceRoot);
@@ -1420,7 +1420,7 @@ function App() {
       onClick: () => focusBase ? openOverlay("runs") : togglePanel("runs"),
     },
     {
-      // Memory, Skills and Foundations behind one row. It speaks only when
+      // Foundations and Skills behind one row. It speaks only when
       // notes wait for review; Needs you in the list stays about conversations.
       id: "library",
       label: "Library",
@@ -1989,7 +1989,7 @@ function App() {
         }
         onMemoryWritten={(entry) => {
           setMemoryRefreshKey((k) => k + 1);
-          setFileNotice(`Memory written → ${entry.title} (${entry.relPath})`);
+          setFileNotice(`Saved to Foundations → ${entry.title} (${entry.relPath})`);
         }}
         onOpenMemory={() => setLibrarySection("memory")}
         onSkillGenerated={() => void reloadFilesystemSkills()}
@@ -3048,11 +3048,11 @@ function App() {
     cwd: string | null;
   }) {
     if (run.source !== "klide") {
-      setFileNotice("Save Memory is supported for Klide runs only in this slice — open the AI panel pinned to this run to summarise it.");
+      setFileNotice("Save to Foundations is supported for Klide runs only in this slice — open the AI panel pinned to this run to summarise it.");
       return;
     }
     if (!run.cwd) {
-      setFileNotice("Run has no workspace root — can't write a memory note.");
+      setFileNotice("Run has no workspace root — can't save to Foundations.");
       return;
     }
     if (!run.provider || !run.model) {
@@ -3078,7 +3078,7 @@ function App() {
       });
       setMemoryRefreshKey((k) => k + 1);
       setLibrarySection("memory");
-      setFileNotice(`Memory written → ${entry.title} (${entry.relPath})`);
+      setFileNotice(`Saved to Foundations → ${entry.title} (${entry.relPath})`);
     } catch (err) {
       setFileNotice(err instanceof Error ? err.message : String(err));
     } finally {
@@ -3586,9 +3586,8 @@ function App() {
     { id: "scheduled", label: "View: Scheduled", action: () => { openOverlay("scheduled"); setPaletteOpen(false); } },
     { id: "night-shift", label: "View: Night shift (codebase scans)", action: () => { openOverlay("night-shift"); setPaletteOpen(false); } },
     { id: "library", label: "View: Library", action: () => { setLibrarySection("memory"); setPaletteOpen(false); } },
-    { id: "library-memory", label: "Library: Memory", action: () => { setLibrarySection("memory"); setPaletteOpen(false); } },
+    { id: "library-memory", label: "Library: Foundations", action: () => { setLibrarySection("memory"); setPaletteOpen(false); } },
     { id: "library-skills", label: "Library: Skills", action: () => { setLibrarySection("skills"); setPaletteOpen(false); } },
-    { id: "library-foundations", label: "Library: Foundations", action: () => { setLibrarySection("shared"); setPaletteOpen(false); } },
     { id: "back-to-workbench", label: "View: Back to Workbench", shortcut: "Esc", action: () => { back(); setPaletteOpen(false); } },
     { id: "git-review", label: "View: Git Review", shortcut: "⌘⇧G", action: () => { toggleOverlay("git-review"); setPaletteOpen(false); } },
     { id: "design-mode", label: "View: Design Mode", shortcut: "⌘⇧D", action: () => { setPaletteOpen(false); if (!openDesignMode()) notify("Open a conversation first — Design mode sends its review there."); } },

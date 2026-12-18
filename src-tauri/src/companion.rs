@@ -127,7 +127,7 @@ struct HandedOffer {
     expires: u64,
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 fn hand_offer(state_dir: &Path) -> Result<String, String> {
     let code = random::<24>()?;
     let offer = HandedOffer { digest: digest(&code), expires: unix_time() + OFFER_LIFETIME.as_secs() };
@@ -160,13 +160,50 @@ struct SendRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct NewRequest {
+    /// The conversation whose project, model and mode the new one takes.
+    from: String,
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AnswerRequest {
     id: String,
     card_id: String,
     reply: CompanionReply,
 }
 
+/// One phone request, whatever carried it: Tailscale Serve over HTTP today,
+/// the relay's encrypted channel later (docs/COMPANION_RELAY.md). The `http`
+/// types are plain values, so any transport can build one.
+struct PhoneRequest {
+    method: Method,
+    uri: hyper::Uri,
+    headers: HeaderMap,
+    body: Bytes,
+}
+
+/// The routes that carry a JSON body, and how large it may be. Every other
+/// request must come without one.
+fn body_limit(method: &Method, path: &str) -> Option<usize> {
+    (method == Method::POST && matches!(path, "/api/answer" | "/api/send" | "/api/new")).then_some(MAX_ANSWER_BODY)
+}
+
 impl Session {
+    /// Every phone route, in one place: the transport only reads the request
+    /// and writes back what this returns. Blocking (files, the daemon socket):
+    /// call it off the async runtime.
+    fn handle(&self, request: &PhoneRequest) -> HttpResponse {
+        let PhoneRequest { method, uri, headers, body } = request;
+        match (method, uri.path()) {
+            (&Method::POST, "/api/send") => self.send_message(headers, body),
+            (&Method::POST, "/api/new") => self.new_conversation(headers, body),
+            (&Method::POST, "/api/answer") => self.answer_card(headers, body),
+            _ => self.response(method, uri, headers),
+        }
+    }
+
     fn redeem(&self, code: &str) -> Result<Option<String>, String> {
         let mut offer = self.offer.lock().map_err(|_| "Pairing is unavailable")?;
         // A running service takes a new code from `companion start` (`hand_offer`).
@@ -257,6 +294,22 @@ impl Session {
                     .unwrap_or_default();
                 match self.devices.authorize(token) {
                     Ok(true) => self.read_page(uri.query()),
+                    Ok(false) => error(
+                        StatusCode::UNAUTHORIZED,
+                        "Scan a new pairing code on the Mac.",
+                    ),
+                    Err(_) => error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Device storage is unavailable.",
+                    ),
+                }
+            }
+            (&Method::GET, "/api/changes") => {
+                let token = single_header(headers, "authorization")
+                    .and_then(|value| value.strip_prefix("Bearer "))
+                    .unwrap_or_default();
+                match self.devices.authorize(token) {
+                    Ok(true) => self.changes(uri.query()),
                     Ok(false) => error(
                         StatusCode::UNAUTHORIZED,
                         "Scan a new pairing code on the Mac.",
@@ -411,9 +464,66 @@ impl Session {
         }
     }
 
+    /// The phone's new conversation, on the settings of `from`'s last turn.
+    fn new_conversation(&self, headers: &HeaderMap, body: &[u8]) -> HttpResponse {
+        let _lease = match self.authorize_write(headers) {
+            Ok(lease) => lease,
+            Err(response) => return response,
+        };
+        let Ok(message) = serde_json::from_slice::<NewRequest>(body) else {
+            return error(StatusCode::BAD_REQUEST, "Invalid message.");
+        };
+        if message.text.trim().is_empty() {
+            return error(StatusCode::BAD_REQUEST, "Write a message first.");
+        }
+        let daemon_dir = match self.locate(&message.from) {
+            Ok(dir) => dir,
+            Err(response) => return response,
+        };
+        let Ok(id) = conversation_id() else {
+            return unavailable();
+        };
+        let request = DaemonRequest::CompanionNew { from_run_id: message.from, run_id: id.clone(), text: message.text };
+        match crate::pty_client::request(&daemon_dir, &request) {
+            Ok(DaemonResponse::ChatStarted { .. }) => json_response(StatusCode::OK, json!({"id": id})),
+            Ok(DaemonResponse::Err { message }) if !message.starts_with("bad request") => {
+                error(StatusCode::CONFLICT, &message)
+            }
+            Ok(DaemonResponse::Err { .. }) => error(
+                StatusCode::CONFLICT,
+                &format!("Restart Klide on {} so the phone can start conversations.", self.place()),
+            ),
+            _ => unavailable(),
+        }
+    }
+
     /// "the Mac", or the machine's label.
     fn place(&self) -> String {
         if self.machine { self.name.clone() } else { "the Mac".into() }
+    }
+
+    /// What the conversation's project holds uncommitted, read-only.
+    fn changes(&self, query: Option<&str>) -> HttpResponse {
+        let Some(id) = query.and_then(|query| query.split('&').find_map(|pair| pair.strip_prefix("id="))) else {
+            return error(StatusCode::BAD_REQUEST, "Choose a conversation.");
+        };
+        if let Err(response) = self.locate(id) {
+            return response;
+        }
+        let Some(root) = desktop_hosts(&self.data)
+            .iter()
+            .find_map(|dir| kept_request(dir, id))
+            .and_then(|request| request.workspace_root)
+        else {
+            return error(StatusCode::NOT_FOUND, "This conversation has no project.");
+        };
+        match workspace_changes(&root) {
+            Ok(changes) => json_response(StatusCode::OK, changes),
+            Err(_) => error(
+                StatusCode::CONFLICT,
+                &format!("{} could not read this project's changes.", capitalized(&self.place())),
+            ),
+        }
     }
 
     fn read_page(&self, query: Option<&str>) -> HttpResponse {
@@ -649,6 +759,94 @@ fn random<const N: usize>() -> Result<String, String> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
+/// At most this many files, and this many diff lines per file, reach the phone.
+const MAX_CHANGED_FILES: usize = 60;
+const MAX_PATCH_LINES: usize = 400;
+/// An untracked file larger than this is listed, not shown.
+const MAX_NEW_FILE_BYTES: u64 = 256 * 1024;
+
+/// A project's uncommitted work against HEAD: tracked edits and new files,
+/// each with its counts and a capped patch. Symlinks are never followed, so
+/// a link out of the project can't carry another file's contents to the phone.
+fn workspace_changes(root: &str) -> Result<Value, String> {
+    use crate::git::git_output;
+    let branch = git_output(root, &["branch", "--show-current"]).unwrap_or_default().trim().to_owned();
+    let has_head = git_output(root, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok();
+    let mut files = Vec::new();
+    if has_head {
+        let numstat = git_output(root, &["diff", "HEAD", "--numstat", "-z", "--no-renames", "--no-ext-diff"])?;
+        for record in numstat.split('\0').filter(|record| !record.is_empty()) {
+            let mut fields = record.splitn(3, '\t');
+            let (Some(add), Some(remove), Some(path)) = (fields.next(), fields.next(), fields.next()) else { continue };
+            files.push((path.to_owned(), add.parse::<u64>().ok(), remove.parse::<u64>().ok(), None::<String>, false));
+        }
+    }
+    let untracked = git_output(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    for path in untracked.split('\0').filter(|path| !path.is_empty()) {
+        let full = Path::new(root).join(path);
+        let meta = std::fs::symlink_metadata(&full).ok();
+        let large = meta.as_ref().is_some_and(|meta| meta.is_file() && meta.len() > MAX_NEW_FILE_BYTES);
+        let text = meta
+            .filter(|meta| meta.is_file() && meta.len() <= MAX_NEW_FILE_BYTES)
+            .and_then(|_| std::fs::read(&full).ok())
+            .and_then(|bytes| String::from_utf8(bytes).ok());
+        let lines = text.as_ref().map(|text| text.lines().count() as u64);
+        let patch = text.map(|text| {
+            let body: Vec<String> = text.lines().take(MAX_PATCH_LINES + 1).map(|line| format!("+{line}")).collect();
+            format!("@@ new file @@\n{}", body.join("\n"))
+        });
+        files.push((path.to_owned(), lines, Some(0), patch, large));
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let total = files.len();
+    let (mut added, mut removed) = (0, 0);
+    let mut shown = Vec::new();
+    for (path, add, remove, patch, large) in files {
+        added += add.unwrap_or(0);
+        removed += remove.unwrap_or(0);
+        if shown.len() == MAX_CHANGED_FILES {
+            continue;
+        }
+        let patch = match patch {
+            Some(patch) => Some(patch),
+            None if add.is_some() => git_output(root, &["diff", "HEAD", "--no-ext-diff", "--no-color", "-U2", "--", &path])
+                .ok()
+                .map(|diff| {
+                    // Hunks only: the header repeats what the row says.
+                    diff.lines()
+                        .skip_while(|line| !line.starts_with("@@"))
+                        .take(MAX_PATCH_LINES + 1)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                }),
+            None => None, // binary, or a new file too large to read
+        };
+        // One line past the cap says the patch was cut, without counting it all.
+        let truncated = patch.as_ref().is_some_and(|patch| patch.lines().count() > MAX_PATCH_LINES);
+        let patch = patch.map(|patch| if truncated { patch.lines().take(MAX_PATCH_LINES).collect::<Vec<_>>().join("\n") } else { patch });
+        shown.push(json!({"path": path, "add": add, "remove": remove, "patch": patch, "truncated": truncated, "large": large}));
+    }
+    let project = Path::new(root).file_name().map(|name| name.to_string_lossy().into_owned());
+    Ok(json!({
+        "project": project,
+        "branch": branch,
+        "files": shown,
+        "total": total,
+        "add": added,
+        "remove": removed,
+    }))
+}
+
+/// A fresh conversation id, shaped like the app's (a v4 UUID).
+fn conversation_id() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]))
+}
+
 fn digest(secret: &str) -> [u8; 32] {
     Sha256::digest(secret.as_bytes()).into()
 }
@@ -770,6 +968,76 @@ fn tailnet_identity(cli: &str) -> Result<(String, String), String> {
         .filter(|user| !user.login_name.is_empty())
         .ok_or("Tailscale did not report the Mac owner's login.")?;
     Ok((format!("{hostname}:{PORT}"), user.login_name.clone()))
+}
+
+/// What phone access needs from Tailscale, checked before anything starts,
+/// so Settings can name the one step to fix. `phone`: an iPhone of the same
+/// owner online in the tailnet now.
+#[derive(Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Readiness {
+    installed: bool,
+    running: bool,
+    magic_dns: bool,
+    https: bool,
+    phone: Option<String>,
+    /// This Mac's phone agent is registered, running or between restarts.
+    service: bool,
+}
+
+/// `serve.ready`: "<pid> <origin>", written by a service once Tailscale
+/// serves it. An older build wrote the origin alone.
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
+fn read_ready(state_dir: &Path) -> Option<(Option<u32>, String)> {
+    let body = std::fs::read_to_string(state_dir.join("serve.ready")).ok()?;
+    let (pid, origin) = match body.split_once(' ') {
+        Some((pid, origin)) if pid.parse::<u32>().is_ok() => (pid.parse().ok(), origin.to_owned()),
+        _ => (None, body),
+    };
+    // A torn or foreign file never becomes a pairing link.
+    origin.starts_with("https://").then_some((pid, origin))
+}
+
+fn readiness_from(status: &Value) -> Readiness {
+    let running = status["BackendState"] == "Running";
+    let owner = &status["Self"]["UserID"];
+    let phone = status["Peer"].as_object().filter(|_| !owner.is_null()).and_then(|peers| {
+        peers
+            .values()
+            .find(|peer| peer["OS"] == "iOS" && peer["Online"] == true && &peer["UserID"] == owner)
+            .and_then(|peer| peer["HostName"].as_str().map(str::to_owned))
+    });
+    Readiness {
+        installed: true,
+        running,
+        magic_dns: running && status["MagicDNSSuffix"].as_str().is_some_and(|suffix| !suffix.trim_end_matches('.').is_empty()),
+        https: running && status["CertDomains"].as_array().is_some_and(|domains| !domains.is_empty()),
+        phone: phone.filter(|_| running),
+        service: false,
+    }
+}
+
+fn readiness() -> Readiness {
+    #[cfg(target_os = "macos")]
+    // Registered: loaded now, or a plist that comes back at login.
+    let service = data_dir().is_ok_and(|data| {
+        launch_agent::exists(&data) || launch_agent::path(&data).is_ok_and(|plist| plist.exists())
+    });
+    #[cfg(not(target_os = "macos"))]
+    let service = false;
+    let Ok(cli) = tailscale_cli() else {
+        return Readiness { service, ..Readiness::default() };
+    };
+    match tailscale_json(&cli, &["status", "--json"]) {
+        Ok(status) => Readiness { service, ..readiness_from(&status) },
+        // Installed but stopped or signed out: the CLI can't answer.
+        Err(_) => Readiness { installed: true, service, ..Readiness::default() },
+    }
+}
+
+#[tauri::command]
+pub async fn companion_readiness() -> Result<Readiness, String> {
+    crate::blocking::run(|| Ok(readiness())).await
 }
 
 fn serve_port_in_use(value: &Value, host: &str) -> bool {
@@ -956,8 +1224,13 @@ fn conversation_list(data: &Path, runs: &Path) -> Result<Vec<Value>, String> {
                 .map_or(0, |since| since.as_millis());
             let working = status != "idle";
             let (title, open) = conversation_summary(&runs, &id);
+            let project = desktop_hosts(data)
+                .iter()
+                .find_map(|dir| kept_request(dir, &id))
+                .and_then(|request| request.workspace_root)
+                .and_then(|root| Path::new(&root).file_name().map(|name| name.to_string_lossy().into_owned()));
             // A turn that ended closed its cards on the phone; only a live one waits.
-            (updated, json!({"id": id, "title": title, "updated": updated as u64, "working": working, "waiting": working && open}))
+            (updated, json!({"id": id, "title": title, "updated": updated as u64, "working": working, "waiting": working && open, "project": project}))
         })
         .collect();
     list.sort_by(|a, b| b.0.cmp(&a.0));
@@ -1076,7 +1349,23 @@ pub async fn companion_state() -> Result<CompanionState, String> {
 
 #[tauri::command]
 pub async fn companion_start() -> Result<CompanionOffer, String> {
-    crate::blocking::run(|| start_session(&data_dir()?, None)).await
+    crate::blocking::run(|| {
+        let data = data_dir()?;
+        // Phone access stays on after Klide quits: a background service where
+        // there is one, a detached session otherwise.
+        #[cfg(target_os = "macos")]
+        let service = start_service(&data, "")?;
+        #[cfg(not(target_os = "macos"))]
+        let service: Option<String> = None;
+        match service {
+            Some(url) => {
+                let qr = render_qr(&url, &data.join("companion"), true)?;
+                Ok(CompanionOffer { url, qr })
+            }
+            None => start_session(&data, None),
+        }
+    })
+    .await
 }
 
 /// The machine's phone session as a systemd user service: it outlives SSH,
@@ -1120,8 +1409,12 @@ fn start_service(data: &Path, name: &str) -> Result<Option<String>, String> {
     }
     let deadline = Instant::now() + Duration::from_secs(30);
     let origin = loop {
-        if let Ok(origin) = std::fs::read_to_string(state_dir.join("serve.ready")) {
-            break origin;
+        // The running unit's own file; an older build's has no pid.
+        let main = systemctl(&["show", "-p", "MainPID", "--value", SERVICE]).ok().and_then(|pid| pid.parse::<u32>().ok());
+        match read_ready(&state_dir) {
+            Some((Some(pid), origin)) if Some(pid) == main => break origin,
+            Some((None, origin)) => break origin,
+            _ => {}
         }
         if Instant::now() > deadline {
             let log = Command::new("journalctl")
@@ -1136,16 +1429,231 @@ fn start_service(data: &Path, name: &str) -> Result<Option<String>, String> {
     Ok(Some(format!("{origin}/#pair={}", hand_offer(&state_dir)?)))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn start_service(_data: &Path, _name: &str) -> Result<Option<String>, String> {
     Ok(None)
 }
 
+/// This Mac's phone service: a launchd agent that serves the phone at login
+/// and again if it ends, so the phone keeps reaching the Mac after Klide
+/// quits or the Mac restarts. The Linux twin is the systemd unit above.
+#[cfg(target_os = "macos")]
+mod launch_agent {
+    use super::*;
+    use std::ffi::OsStr;
+
+    pub(super) fn label(data: &Path) -> String {
+        crate::scheduled_service::label(data).replacen("com.klide.scheduled", "com.klide.phone", 1)
+    }
+
+    pub(super) fn path(data: &Path) -> Result<PathBuf, String> {
+        Ok(crate::cli::home_dir_path()
+            .ok_or("Cannot locate your home directory")?
+            .join("Library/LaunchAgents")
+            .join(format!("{}.plist", label(data))))
+    }
+
+    fn job(data: &Path) -> String {
+        format!("gui/{}/{}", unsafe { libc::geteuid() }, label(data))
+    }
+
+    /// No `--data-dir`: this Mac's transcripts live where its settings say.
+    /// launchd starts jobs with a bare PATH; this one finds a Homebrew
+    /// `tailscale` too. Fixed, so a different shell PATH never rewrites the
+    /// plist (each rewrite is a new background-item notice).
+    pub(super) fn definition(data: &Path, executable: &Path) -> String {
+        use crate::scheduled_service::xml;
+        let log = xml(&data.join("companion/service.log").to_string_lossy());
+        let path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>{label}</string>
+<key>ProgramArguments</key><array><string>{exe}</string><string>companion</string><string>serve</string><string>--service</string></array>
+<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+<key>ThrottleInterval</key><integer>30</integer>
+<key>ProcessType</key><string>Background</string>
+<key>Umask</key><integer>63</integer>
+<key>StandardOutPath</key><string>/dev/null</string>
+<key>StandardErrorPath</key><string>{log}</string>
+<key>EnvironmentVariables</key><dict><key>PATH</key><string>{path}</string></dict>
+</dict></plist>
+"#,
+            label = xml(&label(data)),
+            exe = xml(&executable.to_string_lossy()),
+        )
+    }
+
+    /// The pid launchd reports for the agent, when it runs.
+    pub(super) fn pid(data: &Path) -> Option<u32> {
+        let output = crate::scheduled_service::launchctl(&[OsStr::new("print"), OsStr::new(&job(data))]).ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("pid = ")?.parse().ok())
+    }
+
+    fn loaded(data: &Path) -> bool {
+        crate::scheduled_service::launchctl(&[OsStr::new("print"), OsStr::new(&job(data))])
+            .is_ok_and(|output| output.status.success())
+    }
+
+    fn control(args: &[&OsStr], doing: &str) -> Result<(), String> {
+        let output = crate::scheduled_service::launchctl(args)?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(format!("Could not {doing} phone access: {}", String::from_utf8_lossy(&output.stderr).trim()))
+        }
+    }
+
+    /// The agent is registered with these exact bytes and has a process.
+    pub(super) fn up_to_date(data: &Path) -> bool {
+        let Ok(executable) = std::env::current_exe() else { return false };
+        let Ok(plist) = path(data) else { return false };
+        std::fs::read_to_string(plist).is_ok_and(|body| body == definition(data, &executable)) && pid(data).is_some()
+    }
+
+    /// A development build shares the installed app's data and label, so it
+    /// would re-point the installed agent at `target/debug/klide`. It uses the
+    /// agent as it is; `KLIDE_DEV_PHONE_SERVICE=1` opts in to registering it.
+    pub(super) fn leaves_registration_alone() -> bool {
+        cfg!(debug_assertions) && std::env::var_os("KLIDE_DEV_PHONE_SERVICE").is_none()
+    }
+
+    pub(super) fn exists(data: &Path) -> bool {
+        path(data).is_ok_and(|plist| plist.exists()) && loaded(data)
+    }
+
+    /// Registers (or re-points) the agent and makes sure it runs. Identical
+    /// bytes are never rewritten: macOS announces a background item on each change.
+    pub(super) fn ensure(data: &Path) -> Result<(), String> {
+        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+        let contents = definition(data, &executable);
+        let plist = path(data)?;
+        let same = std::fs::read_to_string(&plist).is_ok_and(|body| body == contents);
+        let was_loaded = loaded(data);
+        if same && was_loaded {
+            if pid(data).is_none() {
+                control(&[OsStr::new("kickstart"), OsStr::new(&job(data))], "start")?;
+            }
+            return Ok(());
+        }
+        if !same {
+            std::fs::create_dir_all(plist.parent().unwrap()).map_err(|error| error.to_string())?;
+            crate::durable::write_atomic_private(&plist, contents.as_bytes())?;
+        }
+        if was_loaded {
+            control(&[OsStr::new("bootout"), OsStr::new(&job(data))], "update")?;
+        }
+        // bootout returns before launchd lets the label go; bootstrapping
+        // too soon fails ("Operation already in progress"), as on each update.
+        let domain = format!("gui/{}", unsafe { libc::geteuid() });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if !loaded(data) {
+                match control(&[OsStr::new("bootstrap"), OsStr::new(&domain), plist.as_os_str()], "turn on") {
+                    Ok(()) => return Ok(()),
+                    Err(error) if Instant::now() > deadline => return Err(error),
+                    Err(_) => {}
+                }
+            } else if Instant::now() > deadline {
+                return Err("Could not turn on phone access: macOS is still stopping the previous one.".into());
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
+    /// Phone access off: launchd forgets the agent, and it won't come back at login.
+    /// The plist goes first: even if launchd refuses, it won't come back at login.
+    pub(super) fn remove(data: &Path) -> Result<(), String> {
+        let removed = match std::fs::remove_file(path(data)?) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        };
+        if loaded(data) {
+            control(&[OsStr::new("bootout"), OsStr::new(&job(data))], "turn off")?;
+        }
+        removed
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn start_service(data: &Path, name: &str) -> Result<Option<String>, String> {
+    // The agent serves this Mac's own data. A Mac set up as someone's Remote
+    // machine (`--data-dir`, with or without `--name`) keeps a detached session.
+    if !name.is_empty() || data_dir().ok().as_deref() != Some(data) {
+        return Ok(None);
+    }
+    // A dev build only uses an agent the installed app registered.
+    if launch_agent::leaves_registration_alone() && !launch_agent::exists(data) {
+        return Ok(None);
+    }
+    let state_dir = data.join("companion");
+    std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
+    // Two Show codes at once would boot the same job out twice.
+    let _lease = crate::process_lock::exclusive(&state_dir.join("install.lock"))?;
+    // A session started by hand, or by an older Klide, holds the port.
+    if SessionRecord::live(&state_dir).is_some_and(|record| Some(record.pid) != launch_agent::pid(data)) {
+        stop_session(&state_dir)?;
+    }
+    if launch_agent::leaves_registration_alone() {
+        if launch_agent::pid(data).is_none() {
+            let _ = std::fs::remove_file(state_dir.join("serve.ready"));
+        }
+    } else {
+        // A job about to be (re)started would leave the old one's file behind
+        // (bootout ends it without its cleanup), and that would read as ready.
+        if !launch_agent::up_to_date(data) {
+            let _ = std::fs::remove_file(state_dir.join("serve.ready"));
+        }
+        launch_agent::ensure(data)?;
+    }
+    let log = state_dir.join("service.log");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let origin = loop {
+        // Only the running job's own file: one killed without its cleanup
+        // left an older pid's behind.
+        if let (Some(pid), Some((Some(ready), origin))) = (launch_agent::pid(data), read_ready(&state_dir)) {
+            if pid == ready {
+                break origin;
+            }
+        }
+        if Instant::now() > deadline {
+            let reason = std::fs::read_to_string(&log).unwrap_or_default();
+            let last = reason.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or_default().trim();
+            return Err(if last.is_empty() { "Phone access did not start.".into() } else { last.to_owned() });
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    Ok(Some(format!("{origin}/#pair={}", hand_offer(&state_dir)?)))
+}
+
 /// Ends the phone session for good: the service no longer starts at boot.
 fn stop_everything(data: &Path) -> Result<(), String> {
+    // Not while a Show code is registering the agent.
+    #[cfg(target_os = "macos")]
+    let _lease = {
+        let state_dir = data.join("companion");
+        std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
+        crate::process_lock::exclusive(&state_dir.join("install.lock"))?
+    };
     #[cfg(target_os = "linux")]
     if crate::cli::home_dir_path().is_some_and(|home| home.join(".config/systemd/user").join(SERVICE).exists()) {
         crate::machine_clock::systemctl(&["disable", "--now", SERVICE])?;
+    }
+    // A job launchd still holds would only restart a stopped session, so
+    // the error says so instead.
+    #[cfg(target_os = "macos")]
+    if launch_agent::leaves_registration_alone() {
+        if launch_agent::exists(data) {
+            return Err("A development build doesn't turn off the installed Klide's phone access. Turn it off there, or set KLIDE_DEV_PHONE_SERVICE=1.".into());
+        }
+    } else {
+        launch_agent::remove(data)?;
     }
     stop_session(&data.join("companion"))
 }
@@ -1228,7 +1736,71 @@ pub async fn companion_stop_on_machine(machine_id: String) -> Result<(), String>
 
 #[tauri::command]
 pub async fn companion_stop() -> Result<(), String> {
-    crate::blocking::run(|| stop_session(&data_dir()?.join("companion"))).await
+    crate::blocking::run(|| stop_everything(&data_dir()?)).await
+}
+
+/// A conversation a phone started, for the app's sidebar.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartedConversation {
+    id: String,
+    workspace_root: Option<String>,
+    provider: String,
+    model: String,
+}
+
+/// A note that can't be read as a phone conversation is removed with a
+/// logged reason, so it never hides the rest or comes back every pass.
+fn started_conversations(data: &Path) -> Result<Vec<StartedConversation>, String> {
+    let mut started = Vec::new();
+    for host in desktop_hosts(data) {
+        let dir = host.join(crate::agent::daemon::PHONE_STARTED_DIR);
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("Cannot read {}: {error}", dir.display())),
+        };
+        for entry in entries {
+            let path = entry.map_err(|error| error.to_string())?.path();
+            if crate::durable::is_tmp_path(&path) {
+                continue;
+            }
+            let bytes = std::fs::read(&path).map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+            match serde_json::from_slice::<StartedConversation>(&bytes) {
+                Ok(note) if validate_run_id(&note.id).is_ok() => started.push(note),
+                Ok(_) | Err(_) => {
+                    eprintln!("klide: removing an unreadable phone conversation note {}", path.display());
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
+    }
+    Ok(started)
+}
+
+fn forget_started(data: &Path, id: &str) -> Result<(), String> {
+    validate_run_id(id)?;
+    for host in desktop_hosts(data) {
+        let path = host.join(crate::agent::daemon::PHONE_STARTED_DIR).join(format!("{id}.json"));
+        match std::fs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Ok(())
+}
+
+/// Conversations a paired phone started that the sidebar has not listed yet.
+#[tauri::command]
+pub async fn companion_started() -> Result<Vec<StartedConversation>, String> {
+    crate::blocking::run(|| started_conversations(&data_dir()?)).await
+}
+
+/// The sidebar now lists `id`: stop offering it.
+#[tauri::command]
+pub async fn companion_started_listed(id: String) -> Result<(), String> {
+    crate::blocking::run(move || forget_started(&data_dir()?, &id)).await
 }
 
 #[tauri::command]
@@ -1259,33 +1831,26 @@ async fn http_server(
                 let session = session.clone();
                 async move {
                     let (parts, body) = request.into_parts();
-                    let answering = parts.method == Method::POST
-                        && matches!(parts.uri.path(), "/api/answer" | "/api/send");
-                    let body = if answering {
-                        if let Some(response) = session.peer_error(&parts.headers) {
-                            return Ok::<_, Infallible>(response);
-                        }
-                        match Limited::new(body, MAX_ANSWER_BODY).collect().await {
-                            Ok(body) => body.to_bytes(),
-                            Err(_) => {
-                                return Ok(error(
-                                    StatusCode::PAYLOAD_TOO_LARGE,
-                                    "That message is too long.",
-                                ))
+                    let body = match body_limit(&parts.method, parts.uri.path()) {
+                        Some(limit) => {
+                            // A stranger's body is never read.
+                            if let Some(response) = session.peer_error(&parts.headers) {
+                                return Ok::<_, Infallible>(response);
+                            }
+                            match Limited::new(body, limit).collect().await {
+                                Ok(body) => body.to_bytes(),
+                                Err(_) => {
+                                    return Ok(error(
+                                        StatusCode::PAYLOAD_TOO_LARGE,
+                                        "That message is too long.",
+                                    ))
+                                }
                             }
                         }
-                    } else {
-                        Bytes::new()
+                        None => Bytes::new(),
                     };
-                    let response = tokio::task::spawn_blocking(move || {
-                        if answering && parts.uri.path() == "/api/send" {
-                            session.send_message(&parts.headers, &body)
-                        } else if answering {
-                            session.answer_card(&parts.headers, &body)
-                        } else {
-                            session.response(&parts.method, &parts.uri, &parts.headers)
-                        }
-                    })
+                    let request = PhoneRequest { method: parts.method, uri: parts.uri, headers: parts.headers, body };
+                    let response = tokio::task::spawn_blocking(move || session.handle(&request))
                     .await
                     .unwrap_or_else(|_| {
                         error(StatusCode::SERVICE_UNAVAILABLE, "Klide could not answer.")
@@ -1450,7 +2015,7 @@ async fn serve(data: &Path, runs_dir: PathBuf, for_app: bool, machine: Option<St
             if service {
                 // Removed when the session ends, so `companion start` never hands a code to a dead one.
                 let ready = state_dir.join("serve.ready");
-                crate::durable::write_atomic_private(&ready, origin.as_bytes())?;
+                crate::durable::write_atomic_private(&ready, format!("{} {origin}", std::process::id()).as_bytes())?;
                 let _ready = SessionRecordGuard(ready);
                 return std::future::pending::<Result<(), String>>().await;
             }
@@ -1513,6 +2078,10 @@ fn run_cli(args: &[String]) -> Result<(), String> {
             let label = machine.as_ref().map(|_| name.clone().unwrap_or_default());
             let url = match &label {
                 Some(label) => start_service(&data, label)?,
+                // This Mac's own phone access: the launchd agent, as Settings starts it.
+                #[cfg(target_os = "macos")]
+                None => start_service(&data, "")?,
+                #[cfg(not(target_os = "macos"))]
                 None => None,
             };
             let url = match url {
@@ -1569,7 +2138,87 @@ pub fn cli_main(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn changes_list_edits_and_new_files_but_never_follow_a_link_out() {
+        let dir = std::env::temp_dir().join(format!("klide-companion-changes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").current_dir(&dir).args(args).output().unwrap().status.success());
+        git(&["init", "-q", "-b", "work"]);
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "user.name", "t"]);
+        std::fs::write(dir.join("kept.rs"), "one\ntwo\nthree\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "start"]);
+        std::fs::write(dir.join("kept.rs"), "one\n2\nthree\n").unwrap();
+        std::fs::write(dir.join("new.md"), "hello\nworld\n").unwrap();
+        let secret = std::env::temp_dir().join(format!("klide-companion-secret-{}", std::process::id()));
+        std::fs::write(&secret, "do not send").unwrap();
+        std::os::unix::fs::symlink(&secret, dir.join("link")).unwrap();
+
+        let changes = workspace_changes(dir.to_str().unwrap()).unwrap();
+        assert_eq!(changes["branch"], "work");
+        assert_eq!(changes["total"], 3);
+        assert_eq!((changes["add"].as_u64(), changes["remove"].as_u64()), (Some(3), Some(1)));
+        let files = changes["files"].as_array().unwrap();
+        let file = |path: &str| files.iter().find(|file| file["path"] == path).unwrap().clone();
+        assert!(file("kept.rs")["patch"].as_str().unwrap().contains("-two\n+2"));
+        assert_eq!(file("new.md")["patch"], "@@ new file @@\n+hello\n+world");
+        assert!(file("link")["patch"].is_null());
+        assert!(!changes.to_string().contains("do not send"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_file(secret);
+    }
+
     use super::*;
+
+    #[test]
+    fn ready_file_names_its_pid_and_an_owner_is_required() {
+        let dir = std::env::temp_dir().join(format!("klide-ready-{}", random::<12>().unwrap()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("serve.ready"), "42 https://mac.ts.net:8443").unwrap();
+        assert_eq!(read_ready(&dir), Some((Some(42), "https://mac.ts.net:8443".into())));
+        std::fs::write(dir.join("serve.ready"), "https://mac.ts.net:8443").unwrap();
+        assert_eq!(read_ready(&dir), Some((None, "https://mac.ts.net:8443".into())));
+        let _ = std::fs::remove_dir_all(&dir);
+        let no_owner = json!({"BackendState": "Running", "Self": {}, "Peer": {"a": {"OS": "iOS", "Online": true, "HostName": "iphone"}}});
+        assert_eq!(readiness_from(&no_owner).phone, None);
+    }
+
+    #[test]
+    fn readiness_names_each_missing_step() {
+        let ready = json!({
+            "BackendState": "Running", "MagicDNSSuffix": "tail.ts.net", "CertDomains": ["mac.tail.ts.net"],
+            "Self": {"UserID": 7},
+            "Peer": {
+                "a": {"OS": "iOS", "Online": true, "UserID": 8, "HostName": "someone-else"},
+                "b": {"OS": "iOS", "Online": true, "UserID": 7, "HostName": "iphone"},
+            },
+        });
+        assert_eq!(readiness_from(&ready), Readiness { installed: true, running: true, magic_dns: true, https: true, phone: Some("iphone".into()), service: false });
+        let no_https = json!({"BackendState": "Running", "MagicDNSSuffix": "tail.ts.net", "CertDomains": null, "Self": {"UserID": 7}, "Peer": {}});
+        assert_eq!(readiness_from(&no_https), Readiness { installed: true, running: true, magic_dns: true, https: false, phone: None, service: false });
+        let custom = json!({"BackendState": "Running", "MagicDNSSuffix": "ts.example.com.", "CertDomains": ["mac.ts.example.com"], "Self": {"UserID": 7}, "Peer": {}});
+        assert!(readiness_from(&custom).magic_dns);
+        let stopped = json!({"BackendState": "Stopped", "MagicDNSSuffix": "tail.ts.net", "CertDomains": ["x"], "Self": {"UserID": 7}});
+        assert_eq!(readiness_from(&stopped), Readiness { installed: true, ..Readiness::default() });
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_phone_agent_is_a_valid_plist_that_quotes_its_paths() {
+        let dir = std::env::temp_dir().join(format!("klide-phone-agent-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let body = launch_agent::definition(Path::new("/Users/me/Library/Application Support/a&b"), Path::new("/Applications/K<l>ide.app/Contents/MacOS/klide"));
+        assert!(body.contains("a&amp;b/companion/service.log"));
+        assert!(body.contains("K&lt;l&gt;ide.app"));
+        assert!(!body.contains("--data-dir"));
+        let plist = dir.join("agent.plist");
+        std::fs::write(&plist, body).unwrap();
+        assert!(Command::new("/usr/bin/plutil").arg("-lint").arg(&plist).output().unwrap().status.success());
+        let _ = std::fs::remove_dir_all(dir);
+    }
     use crate::agent::{transcripts::append_event, types::AgentMode};
     use http_body_util::BodyExt;
 
@@ -1620,6 +2269,11 @@ mod tests {
         }
     }
 
+    /// A request with no body, as the phone sends a read.
+    fn bare(method: Method, uri: &hyper::Uri, headers: &HeaderMap) -> PhoneRequest {
+        PhoneRequest { method, uri: uri.clone(), headers: headers.clone(), body: Bytes::new() }
+    }
+
     fn start(provider: &str) -> AgentEvent {
         AgentEvent::RunStarted {
             run_id: "conversation".into(),
@@ -1632,6 +2286,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_handler_answers_writes_without_any_server() {
+        let fixture = Fixture::new();
+        let session = &fixture.session;
+        append_event(&fixture.root, RUN, 0, &start("claude-code")).unwrap();
+        let token = session.redeem("offer").unwrap().unwrap();
+        let send: hyper::Uri = "/api/send".parse().unwrap();
+        let post = |headers: &HeaderMap, body: &str| {
+            session.handle(&PhoneRequest { method: Method::POST, uri: send.clone(), headers: headers.clone(), body: Bytes::from(body.to_owned()) })
+        };
+        let mut headers = fixture.headers();
+        headers.insert("content-type", "application/json".parse().unwrap());
+        // Not paired yet.
+        assert_eq!(post(&headers, r#"{"id":"conversation","text":"hi"}"#).status(), StatusCode::UNAUTHORIZED);
+        headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        // Paired, but nothing to send, or not JSON, or from another page.
+        let response = post(&headers, r#"{"id":"conversation","text":"  "}"#);
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(String::from_utf8_lossy(&body).contains("Write a message first."));
+        assert_eq!(post(&headers, "not json").status(), StatusCode::BAD_REQUEST);
+        let mut form = headers.clone();
+        form.insert("content-type", "text/plain".parse().unwrap());
+        assert_eq!(post(&form, r#"{"id":"conversation","text":"hi"}"#).status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        let mut elsewhere = headers.clone();
+        elsewhere.insert("origin", "https://unrelated.example".parse().unwrap());
+        assert_eq!(post(&elsewhere, r#"{"id":"conversation","text":"hi"}"#).status(), StatusCode::FORBIDDEN);
+        // Only the write routes take a body.
+        assert_eq!(body_limit(&Method::POST, "/api/send"), Some(MAX_ANSWER_BODY));
+        assert_eq!(body_limit(&Method::GET, "/api/send"), None);
+        assert_eq!(body_limit(&Method::POST, "/api/pair"), None);
+    }
+
+    #[tokio::test]
     async fn pair_respects_tailnet_identity_origin_and_device_revocation() {
         let fixture = Fixture::new();
         let session = &fixture.session;
@@ -1640,8 +2327,7 @@ mod tests {
         let transcript = "/api/run?id=conversation".parse().unwrap();
         let mut headers = fixture.headers();
         assert_eq!(
-            session
-                .response(&Method::GET, &transcript, &headers)
+            session.handle(&bare(Method::GET, &transcript, &headers))
                 .status(),
             StatusCode::UNAUTHORIZED
         );
@@ -1649,13 +2335,13 @@ mod tests {
         headers.insert("authorization", "Pair offer".parse().unwrap());
         headers.remove("tailscale-user-login");
         assert_eq!(
-            session.response(&Method::POST, &pairing, &headers).status(),
+            session.handle(&bare(Method::POST, &pairing, &headers)).status(),
             StatusCode::FORBIDDEN
         );
         headers.insert("tailscale-user-login", session.login.parse().unwrap());
         headers.insert("origin", "https://unrelated.example".parse().unwrap());
         assert_eq!(
-            session.response(&Method::POST, &pairing, &headers).status(),
+            session.handle(&bare(Method::POST, &pairing, &headers)).status(),
             StatusCode::FORBIDDEN
         );
         headers.insert(
@@ -1663,7 +2349,7 @@ mod tests {
             format!("https://{}", session.host).parse().unwrap(),
         );
 
-        let response = session.response(&Method::POST, &pairing, &headers);
+        let response = session.handle(&bare(Method::POST, &pairing, &headers));
         assert_eq!(response.status(), StatusCode::OK);
         let body = response.into_body().collect().await.unwrap().to_bytes();
         let pairing_response: Value = serde_json::from_slice(&body).unwrap();
@@ -1673,11 +2359,11 @@ mod tests {
         assert!(!persisted.contains(token.split_once('.').unwrap().1));
 
         assert_eq!(
-            session.response(&Method::POST, &pairing, &headers).status(),
+            session.handle(&bare(Method::POST, &pairing, &headers)).status(),
             StatusCode::UNAUTHORIZED
         );
         headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
-        let response = session.response(&Method::GET, &transcript, &headers);
+        let response = session.handle(&bare(Method::GET, &transcript, &headers));
         assert_eq!(response.status(), StatusCode::OK);
         let body = response.into_body().collect().await.unwrap().to_bytes();
         assert!(String::from_utf8_lossy(&body).contains("Running"));
@@ -1699,8 +2385,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(
-            session
-                .response(&Method::GET, &transcript, &headers)
+            session.handle(&bare(Method::GET, &transcript, &headers))
                 .status(),
             StatusCode::UNAUTHORIZED
         );

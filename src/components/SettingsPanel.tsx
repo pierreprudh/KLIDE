@@ -1918,8 +1918,8 @@ export function SettingsPanel({
                   {/* Memory drafting */}
                   <Row
                     title="Auto-draft memory on run done"
-                    description="Draft a memory note after a successful run. Review it before saving."
-                    help="Accept, edit, or skip the draft in Project Memory. The Summarize action in the header still saves directly."
+                    description="Draft a Foundations note after a successful run. Review it before saving."
+                    help="Accept, edit, or skip the draft in Foundations. The Summarize action in the header still saves directly."
                     control={
                       <Toggle
                         checked={harnessSettings?.autoMemoryOnRunDone !== false}

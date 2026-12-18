@@ -28,8 +28,8 @@ result, actual result and any failure for each check.
    must be denied. Repeat the secret read with sandbox network enabled: it
    must still be denied. Explicitly approved commands remain outside the
    sandbox; use dummy values only.
-4. Verify Library's Memory/Skills/Foundations navigation, linked notes on the
-   next turn, and a declined memory proposal staying out of recall.
+4. Verify Library's Foundations/Skills navigation and a declined proposal
+   staying out of recall.
 5. Create a one-off local schedule, close/reopen Klide, inspect its outcome;
    test an approval waiting while closed and an explicit Stop after reopening.
 6. Open Design mode on a local dev server. Preview a change and comment, send

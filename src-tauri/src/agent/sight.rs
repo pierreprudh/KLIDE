@@ -619,6 +619,7 @@ mod tests {
             finalization_reserve_secs: None,
             run_cost_cap_usd: None,
             execution_budget: None,
+            reply_policy: Default::default(),
             test_after_edit_command: None,
             goal: None,
         require_completion_verification: None,

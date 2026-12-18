@@ -1,18 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { type OnMount } from "@monaco-editor/react";
 import { confirm } from "@tauri-apps/plugin-dialog";
-import { isImagePath, readWorkspaceTextFile, writeWorkspaceTextFile } from "../workspaceFs";
+import {
+  isImagePath,
+  writeWorkspaceTextFile,
+  fileMetrics,
+  readWorkspaceTextFilesBatch,
+} from "../workspaceFs";
 import { normalizeProjectPath } from "../projectPaths";
 
 // One open file in the editor. `diskCode` is the last content loaded from /
 // saved to disk — the baseline for deciding whether a watch event is a real
-// external edit or just noise (our own save, a rename).
+// external edit or just noise (our own save, a rename). `diskMtimeMs` and
+// `diskSize` are the file's metadata at that moment, used by the external-
+// change watcher to skip unchanged files without reading their content.
 export type Tab = {
   path: string;
   code: string;
   dirty: boolean;
   externalChanged?: boolean;
   diskCode?: string;
+  diskMtimeMs?: number;
+  diskSize?: number;
   /** Set for image files: a `data:<mime>;base64,…` URI rendered as a picture
    *  instead of Monaco text. Image tabs are read-only and skip the text
    *  external-change watcher. */
@@ -256,6 +265,12 @@ export function useEditorTabs(opts: {
   // Poll every open file for external edits. A change reloads clean tabs in
   // place; for dirty tabs it raises a flag (resolved on the next save). The
   // diskCode baseline filters out our own writes and renames.
+  //
+  // Each tick makes ONE file_metrics IPC call for all open paths instead of
+  // one read_text_file call per file. Only files whose mtime/size changed
+  // (or whose metrics are not yet known) are read in full — via a single
+  // batched read_text_files_batch call — and their content is compared
+  // against diskCode as before, so an mtime-preserving edit still lands.
   useEffect(() => {
     if (!workspaceRoot) return;
     // Image tabs hold a data URI, not text — skip them so the text watcher
@@ -271,68 +286,107 @@ export function useEditorTabs(opts: {
 
     let cancelled = false;
 
-    const poll = () => {
+    const poll = async () => {
+      let metrics: Record<string, { exists: boolean; mtimeMs: number; size: number }>;
+      try {
+        metrics = await fileMetrics(workspaceRoot, openPaths);
+      } catch {
+        return;
+      }
+      if (cancelled) return;
+
+      // Partition: files whose metadata matches what we cached need no read;
+      // everything else (changed, new, or missing) needs a content check.
+      const toRead: string[] = [];
+      const missing: string[] = [];
       for (const path of openPaths) {
-        readWorkspaceTextFile(workspaceRoot, path)
-          .then((diskCode) => {
-            if (cancelled) return;
-            reportedMissing.current.delete(path);
-            setTabs((cur) => {
-              let changed = false;
-              const next = cur.map((tab) => {
-                if (tab.path !== path) return tab;
-                // Same as the last disk content we know about? Then this
-                // event is noise (our own save, or a rename) — not an edit.
-                if (diskCode === (tab.diskCode ?? tab.code)) {
-                  // Nothing to update — hand back the same object so an
-                  // idle poll doesn't churn tab identity (and every
-                  // downstream effect keyed on it) every tick.
-                  if (tab.diskCode === diskCode && !tab.externalChanged) return tab;
-                  changed = true;
-                  return { ...tab, diskCode, externalChanged: false };
-                }
-                changed = true;
-                if (tab.dirty) {
-                  notify(`${filename(path)} changed on disk`);
-                  return { ...tab, diskCode, externalChanged: true };
-                }
-                notify(`Reloaded ${filename(path)}`);
-                return { ...tab, code: diskCode, diskCode, externalChanged: false };
-              });
-              return changed ? next : cur;
-            });
-          })
-          .catch(() => {
-            if (cancelled) return;
-            setTabs((cur) => {
-              // Tab may have been renamed or closed already (e.g. via the
-              // explorer context menu) — don't raise a false alarm.
-              if (!cur.some((tab) => tab.path === path)) return cur;
-              // Once per disappearance, not once per 2 s poll.
-              if (reportedMissing.current.has(path)) return cur;
-              reportedMissing.current.add(path);
-              notify(`${filename(path)} is unavailable on disk`);
-              return cur.map((tab) =>
-                tab.path === path ? { ...tab, externalChanged: true } : tab
-              );
-            });
+        const m = metrics[path];
+        const tab = tabsRef.current.find((t) => t.path === path);
+        if (!m || !m.exists) {
+          missing.push(path);
+        } else if (
+          tab?.diskMtimeMs === undefined ||
+          tab.diskMtimeMs !== m.mtimeMs ||
+          tab.diskSize !== m.size
+        ) {
+          toRead.push(path);
+        }
+      }
+
+      // Handle missing files (was: the .catch on each read_text_file).
+      for (const path of missing) {
+        setTabs((cur) => {
+          if (!cur.some((tab) => tab.path === path)) return cur;
+          if (reportedMissing.current.has(path)) return cur;
+          reportedMissing.current.add(path);
+          notify(`${filename(path)} is unavailable on disk`);
+          return cur.map((tab) =>
+            tab.path === path ? { ...tab, externalChanged: true } : tab
+          );
+        });
+      }
+
+      if (toRead.length === 0) return;
+
+      // One batched read for every file whose metadata changed.
+      let contents: Record<string, string>;
+      try {
+        contents = await readWorkspaceTextFilesBatch(workspaceRoot, toRead);
+      } catch {
+        return;
+      }
+      if (cancelled) return;
+
+      const latestMetrics = metrics;
+      for (const path of toRead) {
+        const diskCode = contents[path];
+        if (diskCode === undefined) continue; // read failed; skip silently
+        reportedMissing.current.delete(path);
+        const m = latestMetrics[path];
+        setTabs((cur) => {
+          let changed = false;
+          const next = cur.map((tab) => {
+            if (tab.path !== path) return tab;
+            // Same as the last disk content we know about? Then this
+            // event is noise (our own save, or a rename) — not an edit.
+            if (diskCode === (tab.diskCode ?? tab.code)) {
+              if (
+                tab.diskCode === diskCode &&
+                tab.diskMtimeMs === m.mtimeMs &&
+                tab.diskSize === m.size &&
+                !tab.externalChanged
+              ) {
+                return tab;
+              }
+              changed = true;
+              return { ...tab, diskCode, diskMtimeMs: m.mtimeMs, diskSize: m.size, externalChanged: false };
+            }
+            changed = true;
+            if (tab.dirty) {
+              notify(`${filename(path)} changed on disk`);
+              return { ...tab, diskCode, diskMtimeMs: m.mtimeMs, diskSize: m.size, externalChanged: true };
+            }
+            notify(`Reloaded ${filename(path)}`);
+            return { ...tab, code: diskCode, diskCode, diskMtimeMs: m.mtimeMs, diskSize: m.size, externalChanged: false };
           });
+          return changed ? next : cur;
+        });
       }
     };
     // Skipped while hidden. macOS WebKit can call a visible window hidden
     // (main.tsx), so showing or focusing the window checks the disk at once —
     // an agent's edit is never left unreloaded behind a skipped tick.
     const interval = window.setInterval(() => {
-      if (!document.hidden) poll();
+      if (!document.hidden) void poll();
     }, 2_000);
-    const onVisibility = () => { if (!document.hidden) poll(); };
-    window.addEventListener("focus", poll);
+    const onVisibility = () => { if (!document.hidden) void poll(); };
+    window.addEventListener("focus", () => void poll());
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       cancelled = true;
       window.clearInterval(interval);
-      window.removeEventListener("focus", poll);
+      window.removeEventListener("focus", () => void poll());
       document.removeEventListener("visibilitychange", onVisibility);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

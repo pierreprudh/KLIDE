@@ -1,6 +1,6 @@
 import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { isImagePath, readWorkspaceFileDataUri } from "../workspaceFs";
+import { isImagePath, readWorkspaceFileDataUri, listWorkspaceDirBatch } from "../workspaceFs";
 import { isSpreadsheetPath } from "../spreadsheets/paths";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, FocusEvent, KeyboardEvent } from "react";
@@ -367,28 +367,20 @@ export function Sidebar({
     setDirErrors({});
     const expandedPaths = Array.from(expanded);
     try {
-      const [next, _git, refreshedChildren] = await Promise.all([
-        invoke<TreeEntry[]>("list_dir", { workspaceRoot: root, path: root }),
+      // One batched IPC call for the root + every expanded directory,
+      // instead of one list_dir call per path.
+      const allPaths = [root, ...expandedPaths];
+      const [batch, _git] = await Promise.all([
+        listWorkspaceDirBatch(root, allPaths),
         refreshGitStatus(root),
-        Promise.all(
-          expandedPaths.map(async (path) => {
-            try {
-              return [path, await invoke<TreeEntry[]>("list_dir", { workspaceRoot: root, path })] as const;
-            } catch {
-              return null;
-            }
-          })
-        ),
       ]);
+      const next = batch[root] ?? [];
+      const refreshedChildren = expandedPaths
+        .map((path) => [path, batch[path]] as const)
+        .filter((entry): entry is readonly [string, TreeEntry[]] => entry[1] !== undefined);
       setEntries(next);
       setGitFiles(_git);
-      setChildren(
-        Object.fromEntries(
-          refreshedChildren.filter(
-            (entry): entry is readonly [string, TreeEntry[]] => entry !== null
-          )
-        )
-      );
+      setChildren(Object.fromEntries(refreshedChildren));
     } catch (e) {
       console.error("Unable to load workspace root:", e);
       setEntries([]);
@@ -425,28 +417,22 @@ export function Sidebar({
 
     const refresh = async () => {
       try {
-        const [next] = await Promise.all([
-          invoke<TreeEntry[]>("list_dir", { workspaceRoot: root, path: root }),
+        // One batched IPC call for the root + every expanded directory,
+        // instead of one list_dir call per path every three seconds.
+        const expandedPaths = Array.from(expanded);
+        const allPaths = [root, ...expandedPaths];
+        const [batch] = await Promise.all([
+          listWorkspaceDirBatch(root, allPaths),
           refreshGitStatus(root),
         ]);
-        const expandedPaths = Array.from(expanded);
-        const refreshedChildren = await Promise.all(
-          expandedPaths.map(async (path) => {
-            try {
-              return [path, await invoke<TreeEntry[]>("list_dir", { workspaceRoot: root, path })] as const;
-            } catch {
-              return null;
-            }
-          })
-        );
         if (!cancelled) {
-          setEntries(next);
+          setEntries(batch[root] ?? []);
           setChildren((cur) => ({
             ...cur,
             ...Object.fromEntries(
-              refreshedChildren.filter(
-                (entry): entry is readonly [string, TreeEntry[]] => entry !== null
-              )
+              expandedPaths
+                .map((path) => [path, batch[path]] as const)
+                .filter((entry): entry is readonly [string, TreeEntry[]] => entry[1] !== undefined)
             ),
           }));
         }

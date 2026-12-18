@@ -369,6 +369,22 @@ export async function listDurableMissions(workspaceRoot: string): Promise<Durabl
   return invoke<DurableMissionBundle[]>("mission_list", { workspaceRoot });
 }
 
+/**
+ * List only the missions owned by a specific coordinator run. Reads just
+ * mission.md per directory on the Rust side to filter, then loads full
+ * bundles only for matches — instead of reading and transferring every
+ * mission's full bundle just to filter on the frontend.
+ */
+export async function listDurableMissionsForCoordinator(
+  workspaceRoot: string,
+  coordinatorRunId: string,
+): Promise<DurableMissionBundle[]> {
+  return invoke<DurableMissionBundle[]>("mission_list_for_coordinator", {
+    workspaceRoot,
+    coordinatorRunId,
+  });
+}
+
 export async function saveDurableMissionTask(
   workspaceRoot: string,
   missionId: string,

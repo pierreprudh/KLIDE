@@ -153,6 +153,8 @@ pub struct StartRunRequest {
     /// never read from or written to the wire.
     #[serde(skip)]
     pub(crate) execution_budget: Option<super::budget::ExecutionBudget>,
+    #[serde(skip)]
+    pub(crate) reply_policy: ReplyPolicy,
     /// Optional project verification command to run after an accepted edit.
     /// User-configured in Settings → Harness; the edit stays applied, and a
     /// failing check is returned to the model as a not-ok tool result.
@@ -1525,4 +1527,14 @@ src/agent/types.ts — update both"
             "AgentError codes outside error_code::ALL: {offenders:?}"
         );
     }
+}
+
+
+/// Host-only control, never selected by a model or a wire request.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ReplyPolicy {
+    #[default]
+    Normal,
+    Report(String),
+    FollowUntilReserve,
 }

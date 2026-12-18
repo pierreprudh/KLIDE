@@ -13,6 +13,14 @@ export function machineChoice(status: MachineStatus, root: string | null, provid
 }
 export type MachineChoice = ReturnType<typeof machineChoice>;
 
+export function machinePickerCaption(status: MachineStatus, provider: string, model?: string | null) {
+  const reason = machineBlock(status, provider, model);
+  if (reason) return reason;
+  const os = status.target?.os;
+  const system = os && { linux: "Linux", macos: "macOS", windows: "Windows" }[os];
+  return system ? `Online ${system}` : "Online";
+}
+
 export function machineSource(status: MachineStatus, provider: string, model?: string | null) {
   const need = remoteNeed(provider, model);
   if (need.kind === "unsupported") return null;

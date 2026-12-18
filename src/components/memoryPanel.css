@@ -35,3 +35,10 @@
 }
 .memory-more > summary:hover { color: var(--fg-strong); }
 .memory-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 2px; }
+
+/* The Library's tabs (Foundations, Skills), beside its title. */
+.memory-sections { display:flex; gap:4px; margin-left:12px; }
+.memory-sections button { padding:6px 10px; border:0; border-radius:6px; color:var(--fg-subtle); background:transparent; font:12px var(--font-ui); cursor: default; }
+.memory-section-note { margin-left:6px; color:var(--warning); font-size:11px; }
+.memory-sections button[aria-selected="true"] { color:var(--fg-strong); background:var(--bg-hover); }
+.memory-sections button:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }

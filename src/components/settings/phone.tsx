@@ -1,23 +1,36 @@
 // Settings › Phone — open this Mac's Claude Code conversations on an iPhone.
-// The session itself runs as `klide companion serve` outside the app
-// (companion.rs), so the phone keeps working after Klide quits. This pane
-// starts it, shows its one-time QR code, stops it, and lists paired devices.
+// Phone access runs as `klide companion serve --service` under launchd
+// (companion.rs), so the phone keeps working after Klide quits and after the
+// Mac restarts. This pane checks Tailscale first, turns access on with a
+// one-time QR code, turns it off, and lists paired devices.
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  companionReadiness,
   companionState,
   revokeCompanionDevice,
   startCompanion,
   stopCompanion,
   type CompanionOffer,
+  type CompanionReadiness,
   type CompanionState,
 } from "../../ipc/companion";
 import { errMessage } from "../../errors";
+import { openExternal } from "../../externalLink";
 import { notify } from "../../toast";
-import { GhostButton, Panel, Row, SettingBlock } from "./controls";
+import { GhostButton, LinkButton, Panel, Row, SettingBlock } from "./controls";
 import { QrCode } from "../QrCode";
 
 const OFFER_MINUTES = 5;
+
+/** The first Tailscale step still missing, and where to fix it. */
+function nextStep(ready: CompanionReadiness): { text: string; fix?: { label: string; url: string } } | null {
+  if (!ready.installed) return { text: "Install Tailscale on this Mac and your iPhone, signed in to the same account.", fix: { label: "Get Tailscale", url: "https://tailscale.com/download" } };
+  if (!ready.running) return { text: "Open Tailscale on this Mac and sign in." };
+  if (!ready.magicDns) return { text: "Turn on MagicDNS for your tailnet.", fix: { label: "DNS settings", url: "https://login.tailscale.com/admin/dns" } };
+  if (!ready.https) return { text: "Turn on HTTPS certificates for your tailnet.", fix: { label: "DNS settings", url: "https://login.tailscale.com/admin/dns" } };
+  return null;
+}
 
 function expiry(seconds: number): string {
   return new Date(seconds * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" });
@@ -27,6 +40,12 @@ export function PhoneSection() {
   const [state, setState] = useState<CompanionState | null>(null);
   const [offer, setOffer] = useState<CompanionOffer | null>(null);
   const [busy, setBusy] = useState<"start" | "stop" | string | null>(null);
+  const [ready, setReady] = useState<CompanionReadiness | null | undefined>(undefined);
+
+  // Tailscale and launchd are asked on open, start and stop, not on every poll.
+  const check = useCallback(() => {
+    void companionReadiness().then(setReady, () => setReady(null));
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -39,8 +58,12 @@ export function PhoneSection() {
   }, []);
 
   useEffect(() => {
+    check();
     void refresh();
-  }, [refresh]);
+    // Back from fixing Tailscale (or the iPhone): check again.
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [check, refresh]);
 
   // A code is good once, for five minutes; a pairing shows up as a device.
   useEffect(() => {
@@ -63,10 +86,12 @@ export function PhoneSection() {
     setBusy("start");
     try {
       setOffer(await startCompanion());
-      await refresh();
     } catch (error) {
-      notify(`Couldn't start the phone session: ${errMessage(error)}`, { tone: "error" });
+      notify(`Couldn't turn on phone access: ${errMessage(error)}`, { tone: "error" });
     } finally {
+      // A failed start can still leave the agent registered: show Turn off.
+      check();
+      await refresh();
       setBusy(null);
     }
   }
@@ -76,10 +101,11 @@ export function PhoneSection() {
     try {
       await stopCompanion();
       setOffer(null);
-      await refresh();
     } catch (error) {
-      notify(`Couldn't stop the phone session: ${errMessage(error)}`, { tone: "error" });
+      notify(`Couldn't turn off phone access: ${errMessage(error)}`, { tone: "error" });
     } finally {
+      check();
+      await refresh();
       setBusy(null);
     }
   }
@@ -98,10 +124,14 @@ export function PhoneSection() {
 
   const conversations = state?.conversations.length ?? 0;
   const serving = state?.serving ?? false;
+  // undefined: still checking; null: this platform cannot tell, so pairing stays open.
+  const step = ready ? nextStep(ready) : null;
   const description =
     state === null
       ? "Loading…"
-      : offer
+      : step && !serving
+        ? step.text
+        : offer
         ? "Scan with your iPhone's camera, then tap Pair this device."
         : serving
           ? conversations === 1
@@ -115,22 +145,25 @@ export function PhoneSection() {
         <Row
           title="Pair your iPhone"
           description={description}
-          help="The phone reaches this Mac over your own Tailscale network, never the internet. Both devices need the same Tailscale account, with MagicDNS and HTTPS certificates on. A code works once and expires in five minutes. The phone can reply, answer questions and deny actions; approvals stay on the Mac."
+          help="The phone reaches this Mac over your own Tailscale network, never the internet. Both devices need the same Tailscale account, with MagicDNS and HTTPS certificates on. Phone access stays on after Klide quits and after the Mac restarts, until you turn it off here. A code works once and expires in five minutes. The phone can reply, answer questions and deny actions; approvals stay on the Mac."
           controlLayout="wide"
           control={
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {(serving || offer) && (
+              {step?.fix && !serving && (
+                <LinkButton onClick={() => void openExternal(step.fix!.url)}>{step.fix.label}</LinkButton>
+              )}
+              {(serving || offer || ready?.service) && (
                 <GhostButton onClick={() => void stop()} disabled={busy !== null}>
-                  {busy === "stop" ? "Stopping…" : "Stop"}
+                  {busy === "stop" ? "Turning off…" : "Turn off"}
                 </GhostButton>
               )}
               <button
                 type="button"
                 className="klide-button klide-button-primary"
-                disabled={busy !== null}
+                disabled={busy !== null || ((ready === undefined || step !== null) && !serving)}
                 onClick={() => void start()}
               >
-                {busy === "start" ? "Starting…" : offer || serving ? "New code" : "Show code"}
+                {busy === "start" ? "Turning on…" : offer || serving ? "New code" : "Show code"}
               </button>
             </div>
           }
@@ -138,7 +171,10 @@ export function PhoneSection() {
             offer ? (
               <div className="klide-phone-offer">
                 <QrCode rows={offer.qr} />
-                <p>The code works once and expires in {OFFER_MINUTES} minutes.</p>
+                <p>
+                  The code works once and expires in {OFFER_MINUTES} minutes.
+                  {ready?.phone ? ` ${ready.phone} is online in your tailnet.` : ready ? " Open Tailscale on your iPhone, signed in to the same account." : ""}
+                </p>
               </div>
             ) : undefined
           }

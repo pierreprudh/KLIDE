@@ -13,7 +13,7 @@
 // line here is what lets the panel show an inbox row instead of a generic
 // "Steered" line, and fetch the message bodies from the journal on demand.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ProviderId } from "../../agent/types";
 import {
   onCoordinationChanged,
@@ -21,6 +21,8 @@ import {
   type CoordinationEnvelopeSnapshot,
   type CoordinationSnapshot,
 } from "../../agent/coordination";
+import remoteQuestionProviders from "../../../schemas/remote-question-providers.json";
+import { openMachineConversation } from "../../ipc/placement";
 import { createListenerScope } from "../../tauriEvents";
 import type { Conversation, Msg } from "./types";
 import { CONVERSATIONS_CHANGED_EVENT, loadConversations } from "./storedConversations";
@@ -78,9 +80,10 @@ export function shortRunId(runId: string): string {
 }
 
 /** What the stored index knows about a peer thread. */
+export type PeerAgent = ProviderId | "kit";
 export type PeerInfo = {
   title: string;
-  provider: ProviderId | null;
+  provider: PeerAgent | null;
   model: string | null;
 };
 
@@ -99,6 +102,17 @@ export function peerIndex(): PeerIndex {
     });
   }
   return index;
+}
+
+/** Terminal Kit runs have a journal registration but no saved desktop chat. */
+export function withRegisteredKit(index: PeerIndex, runs: CoordinationSnapshot["runs"]): PeerIndex {
+  const merged = new Map(index);
+  for (const { registration: { runId, workerKind, label } } of runs) {
+    if (workerKind !== "harness" || merged.get(runId)?.provider) continue;
+    const saved = merged.get(runId);
+    merged.set(runId, { title: saved?.title || label || "Kit", provider: "kit", model: saved?.model ?? null });
+  }
+  return merged;
 }
 
 export function peerName(runId: string, index: PeerIndex): string {
@@ -221,21 +235,49 @@ export function inboxSenders(pending: CoordinationEnvelopeSnapshot[]): string[] 
   return senders;
 }
 
+/** Older conversations opened from the sidebar may predate remote messaging.
+ * Reuse the same project and placement checks as the remote history picker. */
+export async function registerMissingRemotePeer(
+  snapshot: CoordinationSnapshot, machine: string, root: string, id: string,
+  open = openMachineConversation,
+) {
+  if (snapshot.runs.some(run => run.registration.runId === id)) return;
+  await open(machine, root, id);
+}
+
 /** The live pending inbox of one conversation. Reads the journal on mount and
  *  again on every `coordination:changed` for this Workspace — the receiving
  *  Run may be idle, so its own messages say nothing until its next turn, and
  *  the panel should not wait for that to show what arrived. */
-export function useCoordinationInbox(workspaceRoot: string | null, selfId: string): CoordinationEnvelopeSnapshot[] {
+export function useCoordinationInbox(workspaceRoot: string | null, selfId: string, remoteMachine?: string | null) {
+  const saved = usePeerIndex();
+  const [runs, setRuns] = useState<CoordinationSnapshot["runs"]>([]);
+  const index = useMemo(() => withRegisteredKit(saved, runs), [saved, runs]);
+  const [senders, setSenders] = useState<string[]>([]);
   const [pending, setPending] = useState<CoordinationEnvelopeSnapshot[]>([]);
   useEffect(() => {
     if (!workspaceRoot) {
       setPending([]);
+      setSenders([]);
+      setRuns([]);
       return;
     }
     let cancelled = false;
+    let checked = false;
     const refresh = () => {
       readCoordinationSnapshot(workspaceRoot)
-        .then((snapshot) => { if (!cancelled) setPending(pendingInboxFor(snapshot, selfId)); })
+        .then((snapshot) => {
+          if (cancelled) return;
+          setRuns(snapshot.runs);
+          setPending(pendingInboxFor(snapshot, selfId));
+          setSenders(inboxSenders(snapshot.envelopes.filter(({ envelope, deliveryState }) =>
+            envelope.toRunId === selfId && envelope.kind === "question" && deliveryState === "acknowledged")));
+          if (remoteMachine && !checked) {
+            checked = true;
+            void registerMissingRemotePeer(snapshot, remoteMachine, workspaceRoot, selfId)
+              .catch(error => console.warn("Could not register remote conversation", error));
+          }
+        })
         .catch(() => { /* No journal yet, or unreadable — nothing pending to show. */ });
     };
     refresh();
@@ -247,6 +289,36 @@ export function useCoordinationInbox(workspaceRoot: string | null, selfId: strin
       cancelled = true;
       scope.dispose();
     };
-  }, [workspaceRoot, selfId]);
-  return pending;
+  }, [workspaceRoot, selfId, remoteMachine]);
+  return { pending, senders, index };
+}
+
+/** A remote relay address is not another agent. The local journal retains
+ * the real conversation IDs through acceptance and acknowledgement. */
+export function inboxPresentation(msgs: Msg[], selfId: string, pending: CoordinationEnvelopeSnapshot[], senders: string[], remote: boolean) {
+  const peers = coordinationPeersOf(msgs).filter(id => !remote || !/^peer_[a-f0-9]{32}$/.test(id));
+  const participants = [...new Set([...peers, ...inboxSenders(pending), ...(remote ? senders : [])])]
+    .filter(id => id !== selfId);
+  // A delivery marker already owns the question above the response. Leave
+  // unrelated mail waiting below it, including later repeats of the same text.
+  const waiting = pending.filter(({ envelope, deliveryState }) =>
+    deliveryState !== "queued" && !(remote && envelope.kind === "question" && msgs.some(m =>
+      m.role === "system" && m.remoteQuestions && (m.ts ?? 0) >= envelope.createdAtMs
+      && Object.values(m.remoteQuestions).includes(envelope.body))));
+  return { participants, waiting };
+}
+
+/** Match the remote delegates that expose a native reply tool. */
+export function remoteQuestionBlock(provider: string, kind: string): string | null {
+  if (kind !== "question") return "Only questions can be sent across machines";
+  return remoteQuestionProviders.includes(provider)
+    ? null
+    : "Switch to Codex, Claude Code or OpenCode to answer a remote question";
+}
+
+export function remoteQuestionHint(provider: string, mode: string, permission?: string): string {
+  if (provider === "codex" && (mode !== "goal" || permission !== "auto-review")) {
+    return "Codex may be unable to reply. Work mode with “Approve for me” supports automatic review.";
+  }
+  return "Send this question to the remote conversation";
 }

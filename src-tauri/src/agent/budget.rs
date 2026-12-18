@@ -19,6 +19,7 @@ impl ExecutionBudget {
     }
 
     pub fn remaining(self) -> Duration { self.deadline.saturating_duration_since(Instant::now()) }
+    pub fn before_reserve(self) -> Duration { self.remaining().saturating_sub(self.reserve) }
     pub fn finalizing(self) -> bool { self.remaining() <= self.reserve }
     pub fn command_timeout(self, configured: u64) -> u64 {
         // Floor seconds so a check cannot deliberately consume the reserve.

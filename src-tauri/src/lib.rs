@@ -59,7 +59,6 @@ mod local_setup;
 mod mcp_client;
 pub mod mcp_server;
 mod memory;
-mod shared_notes;
 mod missions;
 mod model_capabilities;
 mod models;
@@ -571,6 +570,199 @@ async fn list_dir(workspace_root: String, path: String) -> Result<Vec<FsEntry>, 
             });
         }
 
+        Ok(out)
+    })
+    .await
+}
+
+/// Read several directories in one IPC call. Returns a map of the requested
+/// path → its entries; a path that fails to read maps to an empty list.
+///
+/// The Sidebar's periodic refresh used to issue one `list_dir` call per
+/// expanded folder every three seconds — with 20 folders open that is 21 IPC
+/// round trips per tick, each paying a bridge crossing, a `Workspace::new`
+/// canonicalize, and a `resolve_abs_read` canonicalize. Batching collapses
+/// them into one call with one canonicalize of the workspace root.
+#[tauri::command]
+async fn list_dir_batch(
+    workspace_root: String,
+    paths: Vec<String>,
+) -> Result<std::collections::HashMap<String, Vec<FsEntry>>, String> {
+    blocking::run(move || {
+        let ws = workspace::Workspace::new(&workspace_root)?;
+        let mut out = std::collections::HashMap::new();
+        for path in &paths {
+            let entries = match ws.resolve_abs_read(path) {
+                Ok(resolved) => match std::fs::read_dir(&resolved) {
+                    Ok(read) => {
+                        let mut items = Vec::new();
+                        for entry in read.flatten() {
+                            if let Ok(ft) = entry.file_type() {
+                                items.push(FsEntry {
+                                    name: entry.file_name().to_string_lossy().to_string(),
+                                    is_directory: ft.is_dir(),
+                                });
+                            }
+                        }
+                        items
+                    }
+                    Err(_) => Vec::new(),
+                },
+                Err(_) => Vec::new(),
+            };
+            out.insert(path.clone(), entries);
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Lightweight file metadata for change detection. Returns mtime (ms since
+/// epoch) and size for each path; a missing/unreadable file gets `exists:
+/// false`. Used by the editor's external-change watcher so the common case
+/// (no file changed) costs one tiny IPC call instead of N full-file reads.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileMetric {
+    exists: bool,
+    mtime_ms: u64,
+    size: u64,
+}
+
+#[tauri::command]
+async fn file_metrics(
+    workspace_root: String,
+    paths: Vec<String>,
+) -> Result<std::collections::HashMap<String, FileMetric>, String> {
+    blocking::run(move || {
+        let ws = workspace::Workspace::new(&workspace_root)?;
+        let mut out = std::collections::HashMap::new();
+        for path in &paths {
+            let metric = match ws.resolve_abs_read(path) {
+                Ok(resolved) => match std::fs::metadata(&resolved) {
+                    Ok(md) => {
+                        let mtime_ms = md
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0);
+                        FileMetric {
+                            exists: true,
+                            mtime_ms,
+                            size: md.len(),
+                        }
+                    }
+                    Err(_) => FileMetric { exists: false, mtime_ms: 0, size: 0 },
+                },
+                Err(_) => FileMetric { exists: false, mtime_ms: 0, size: 0 },
+            };
+            out.insert(path.clone(), metric);
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Read several text files in one IPC call. Returns a map of the requested
+/// path → its content; a path that fails to read is omitted from the map.
+/// Used by the editor's external-change watcher for files whose metadata
+/// changed, collapsing N read_text_file calls into one.
+#[tauri::command]
+async fn read_text_files_batch(
+    workspace_root: String,
+    paths: Vec<String>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    blocking::run(move || {
+        let ws = workspace::Workspace::new(&workspace_root)?;
+        let mut out = std::collections::HashMap::new();
+        for path in &paths {
+            if let Ok(resolved) = ws.resolve_abs_read(path) {
+                if let Ok(content) = ws.read_text(&resolved, workspace::Access::User) {
+                    out.insert(path.clone(), content);
+                }
+            }
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Directories skipped during the workspace file walk. Mirrors the
+/// `WALK_IGNORE` set that `src/components/ai/workspaceFiles.ts` used when the
+/// walk was chatty per-directory IPC; now the walk runs entirely in Rust so
+/// the ignore list lives here.
+const WALK_IGNORE: &[&str] = &[
+    "node_modules", ".git", "target", "dist", "build", ".next", ".turbo",
+    ".cache", "out", "coverage", ".venv", "__pycache__", ".idea",
+];
+
+const WALK_MAX_FILES: usize = 4000;
+const WALK_MAX_DEPTH: usize = 8;
+
+/// Recursive helper for `list_workspace_files`. Walks `dir` (absolute),
+/// pushing workspace-relative file paths into `out`. Directories in
+/// `WALK_IGNORE` are skipped; unreadable directories read as empty.
+/// Entries are sorted by name at each level for deterministic output,
+/// matching the previous TypeScript walk's ordering guarantee.
+fn walk_workspace_files(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    rel_prefix: &str,
+    depth: usize,
+    out: &mut Vec<String>,
+) {
+    if depth > WALK_MAX_DEPTH || out.len() >= WALK_MAX_FILES {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut items: Vec<(String, bool)> = Vec::new();
+    for entry in entries.flatten() {
+        if let Ok(ft) = entry.file_type() {
+            items.push((
+                entry.file_name().to_string_lossy().to_string(),
+                ft.is_dir(),
+            ));
+        }
+    }
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+
+    for (name, is_dir) in items {
+        if out.len() >= WALK_MAX_FILES {
+            break;
+        }
+        let child_rel = if rel_prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{}/{}", rel_prefix, name)
+        };
+        if is_dir {
+            if !WALK_IGNORE.contains(&name.as_str()) {
+                walk_workspace_files(root, &dir.join(&name), &child_rel, depth + 1, out);
+            }
+        } else {
+            out.push(child_rel);
+        }
+    }
+}
+
+/// List every file under the workspace root (relative paths, sorted), up to
+/// 4000 files and 8 levels deep, skipping well-known non-source directories.
+///
+/// This replaces the previous chatty pattern where the frontend walked the
+/// tree one `list_dir` IPC call per directory — each call paying a bridge
+/// crossing, a `Workspace::new` canonicalize, and a `resolve_abs_read`
+/// canonicalize. Doing the walk in Rust collapses N IPC calls into one.
+#[tauri::command]
+async fn list_workspace_files(workspace_root: String) -> Result<Vec<String>, String> {
+    blocking::run(move || {
+        let ws = workspace::Workspace::new(&workspace_root)?;
+        let root = ws.root().to_path_buf();
+        let mut out = Vec::new();
+        walk_workspace_files(&root, &root, "", 0, &mut out);
+        out.sort();
         Ok(out)
     })
     .await
@@ -1340,6 +1532,12 @@ pub fn run() {
             companion::companion_stop_on_machine,
             #[cfg(unix)]
             companion::companion_revoke,
+            #[cfg(unix)]
+            companion::companion_started,
+            #[cfg(unix)]
+            companion::companion_started_listed,
+            #[cfg(unix)]
+            companion::companion_readiness,
             pty_spawn,
             pty::pty_restore,
             pty::pty_resume_list,
@@ -1357,6 +1555,10 @@ pub fn run() {
             delegate_pty_live_sessions,
             delegate_pty_recent_sessions,
             list_dir,
+            list_dir_batch,
+            list_workspace_files,
+            file_metrics,
+            read_text_files_batch,
             read_text_file,
             read_file_data_uri,
             favicons::favicon_for,
@@ -1484,6 +1686,7 @@ pub fn run() {
             machine_repository::machine_github_accounts,
             machine_repository::machine_github_logout,
             agent::remote_machine::machine_run_changes,
+            agent::remote_machine::peer::approve_machine_question,
             agent::remote_machine::agent_move_conversation,
             agent::remote_machine::agent_bring_back_conversation,
             agent::placement::agent_conversation_placements,
@@ -1582,19 +1785,19 @@ pub fn run() {
             skills::list_filesystem_skills,
             memory::proposals::memory_proposals_list,
             memory::proposals::memory_proposal_review,
+            memory::proposals::memory_propose_from_conversation,
+            memory::rules::memory_promote,
             memory::tidy::memory_tidy,
             memory::tidy::memory_tidy_apply,
             memory_write,
             memory_list,
             memory_read,
-            shared_notes::shared_notes_read,
-            shared_notes::shared_notes_apply,
-            shared_notes::shared_notes_terminal_prompt,
             coordination::coordination_apply_command,
             coordination::coordination_snapshot,
             coordination::coordination_events,
             missions::mission_create,
             missions::mission_list,
+            missions::mission_list_for_coordinator,
             missions::mission_save_task,
             missions::mission_approve,
             missions::mission_set_policy,

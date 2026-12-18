@@ -93,7 +93,7 @@ Klide/
 │   ├── ipc/deepLink.ts          `klide://` link actions + drain (servicesMenu.ts: the Ask Kit toggle, klideSkill.ts: the /klide skill toggle)
 │   ├── ipc/connectors.ts        connectors_* wire — the MCP servers Klide connects to (store, discover, probe, GitHub preset, pool status)
 │   ├── ipc/machines.ts          machines_list / machine_check — Remote machines from ~/.klide/machines.json and their readiness facts
-│   ├── memory.ts                Project Memory data layer (+ memoryDrafts.ts, memorySearch.ts)
+│   ├── memory.ts                Project Memory data layer: entries, the one review inbox, Tidy (+ memorySearch.ts)
 │   ├── gitStatus.ts             The one git-status store — one poll per root, identity changes only with the tree
 │   ├── gitGraph.ts              Lane layout for the commit graph (gitTypes.ts: wire types)
 │   ├── gitReview.ts             Pure Git Review policy — derivations + mutating-action outcomes
@@ -167,7 +167,7 @@ Klide/
 │   │   ├── lazySurfaces.tsx     The heavy surfaces (Monaco, xterm, sheets) loaded on first render, not first paint
 │   │   ├── markdown.tsx         Hand-rolled markdown renderer (code highlighting, tool markers)
 │   │   ├── visualHtml.ts        Sanitize + scope model-authored markup for the inline visualizer
-│   │   ├── LibraryModal.tsx     The Library — Memory / Skills / Foundations tabs in one centered window (MemoryPanel.tsx: the Memory body)
+│   │   ├── LibraryModal.tsx     The Library — Foundations (Project Memory) / Skills tabs in one centered window (MemoryPanel.tsx: the Foundations body)
 │   │   ├── MissionControl.tsx   Run board, attention/review, races + delegate handoff
 │   │   ├── MissionControlSkeleton.tsx Geometry-matched loading skeleton
 │   │   ├── missionControl/glyphs.tsx Mission Control's source marks + action glyphs, out of the board file
@@ -438,7 +438,7 @@ after an app restart. Full design + roadmap: `docs/delegate-session-replay.md`.
 Durable end-of-session notes in `<workspace>/.klide/memory/` so a future agent (or future you) can pick up where the last session stopped.
 
 - **Storage** — `src-tauri/src/memory.rs` writes one versioned markdown file per entry with machine frontmatter (kind, review state, tags, source refs, supersession, Run/provider metadata) + structured body (Goal / Plan / Decisions / Files touched / Next steps / Notes). Markdown is authoritative; retrieval is local and deterministic. Commands: `memory_write`, `memory_list`, `memory_read`; Harness Tools: `memory_search`, `memory_read`.
-- **Frontend** — `src/memory.ts` typed data layer; `MemoryPanel` is the list+detail body; it is the Memory tab of `LibraryModal`, the centered Library window that also holds Skills (`SkillsModal` embedded) and Foundations.
+- **Frontend** — `src/memory.ts` typed data layer; `MemoryPanel` is the list+detail body; it is the Foundations tab of `LibraryModal`, the centered Library window that also holds Skills (`SkillsModal` embedded). Users see Project Memory as **Foundations**.
 - **Trigger** — the AI panel header has a "Summarize" bookmark button (`src/components/ai/summarize.ts`) that calls the model once with a structured prompt, parses the response, and writes via `memory_write`. The first user message becomes the title; file paths are extracted from the conversation; the model produces Notes + Decisions + Goal.
 
 ### Documents (a run makes a real workbook)

@@ -828,11 +828,13 @@ function FilterChip({
   );
 }
 
-function MetaRow({ label, value }: { label: string; value: string }) {
+/** One label/value line of the run facts. Values are UI text; `mono` is for
+ *  the ones that are code (a branch name). */
+function MetaRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <>
       <dt style={{ color: "var(--fg-subtle)" }}>{label}</dt>
-      <dd style={{ margin: 0, color: "var(--fg-strong)", fontFamily: "var(--font-mono)" }}>
+      <dd style={{ margin: 0, color: "var(--fg-strong)", fontFamily: mono ? "var(--font-mono)" : undefined }}>
         {value}
       </dd>
     </>
@@ -988,10 +990,7 @@ function EvidenceMeta({ label, value, title }: { label: string; value: string; t
       <span
         style={{
           color: "var(--fg-subtle)",
-          fontSize: 9,
-          letterSpacing: "0.05em",
-          textTransform: "uppercase",
-          fontFamily: "var(--font-mono)",
+          fontSize: 11.5,
         }}
       >
         {label}
@@ -999,8 +998,7 @@ function EvidenceMeta({ label, value, title }: { label: string; value: string; t
       <span
         style={{
           color: "var(--fg-strong)",
-          fontFamily: "var(--font-mono)",
-          fontSize: 11.5,
+          fontSize: 12.5,
           minWidth: 0,
           maxWidth: 220,
           overflow: "hidden",
@@ -1016,14 +1014,12 @@ function EvidenceMeta({ label, value, title }: { label: string; value: string; t
 
 function RunEvidenceStrip({ run, hasMemory, outcome }: { run: Run; hasMemory?: boolean; outcome?: RunOutcome | null }) {
   const reason = runBoardReason(run);
-  const section = boardSectionForRun(run);
   const files = formatFilesTouched(run.filesTouched);
   const cost = formatCost(run.costUsd);
   const tokens = runTokenSummary(run);
   const validation = formatValidationStatus(run.validation);
-  const meta: React.ReactNode[] = [
-    <EvidenceMeta key="section" label="Board" value={BOARD_SECTION_LABEL[section]} title={BOARD_SECTION_HINT[section]} />,
-  ];
+  // The state word lives in the header; "Board" here repeated it.
+  const meta: React.ReactNode[] = [];
   if (run.branch) meta.push(<EvidenceMeta key="branch" label="Branch" value={run.branch} />);
   if (outcome)
     meta.push(
@@ -1071,9 +1067,9 @@ function RunEvidenceStrip({ run, hasMemory, outcome }: { run: Run; hasMemory?: b
   // Memory status closes the review loop: a finished run with no note is a
   // candidate for "Save memory". Saved notes are shown whatever the status.
   if (hasMemory) {
-    meta.push(<EvidenceMeta key="memory" label="Memory" value="Saved" />);
+    meta.push(<EvidenceMeta key="memory" label="Foundations" value="Saved" />);
   } else if (run.status === "done") {
-    meta.push(<EvidenceMeta key="memory" label="Memory" value="Not saved" />);
+    meta.push(<EvidenceMeta key="memory" label="Foundations" value="Not saved" />);
   }
   meta.push(<EvidenceMeta key="activity" label="Seen" value={relativeTime(run.updatedMs)} />);
 
@@ -1085,9 +1081,9 @@ function RunEvidenceStrip({ run, hasMemory, outcome }: { run: Run; hasMemory?: b
         gap: 14,
         alignItems: "stretch",
         margin: "0 0 16px",
-        padding: "12px 14px",
+        padding: "14px 16px",
         border: "1px solid var(--border)",
-        borderRadius: "var(--radius-md)",
+        borderRadius: "var(--radius-xl)",
         background: "color-mix(in srgb, var(--bg-elevated) 72%, var(--bg))",
       }}
     >
@@ -1102,19 +1098,6 @@ function RunEvidenceStrip({ run, hasMemory, outcome }: { run: Run; hasMemory?: b
           borderRight: "1px solid var(--border)",
         }}
       >
-        <span
-          style={{
-            width: 72,
-            flexShrink: 0,
-            color: reason.tone === "danger" ? "var(--danger)" : "var(--fg-subtle)",
-            fontFamily: "var(--font-mono)",
-            fontSize: 10,
-            letterSpacing: "0.06em",
-            textTransform: "uppercase",
-          }}
-        >
-          {reason.label}
-        </span>
         <span style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
           <span
             style={{
@@ -1129,20 +1112,22 @@ function RunEvidenceStrip({ run, hasMemory, outcome }: { run: Run; hasMemory?: b
             {/* Headline is the short state; the detail is the sub-line below.
                 Both used to render `reason.detail`, so a non-error row printed
                 the same sentence twice, one above the other. */}
-            {run.status === "error" ? "Run did not complete" : reason.label}
+            {run.status === "error" ? "Run did not complete" : reason.detail}
           </span>
-          <span
-            style={{
-              fontSize: 11.5,
-              color: "var(--fg-subtle)",
-              lineHeight: 1.35,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {reason.detail}
-          </span>
+          {run.status === "error" && (
+            <span
+              style={{
+                fontSize: 12,
+                color: "var(--fg-subtle)",
+                lineHeight: 1.35,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {reason.detail}
+            </span>
+          )}
         </span>
       </div>
       <div
@@ -1170,12 +1155,10 @@ function DetailLabel({ children, id }: { children: React.ReactNode; id?: string 
     <div
       id={id}
       style={{
-        fontSize: 10,
-        letterSpacing: "0.06em",
-        textTransform: "uppercase",
+        fontSize: 12,
+        fontWeight: 500,
         color: "var(--fg-subtle)",
         marginBottom: 8,
-        fontFamily: "var(--font-mono)",
       }}
     >
       {children}
@@ -1374,7 +1357,7 @@ function ConversationView({ run, preloaded }: { run: Run; preloaded?: RunMessage
                     borderRadius: isUser ? "12px 12px 4px 12px" : "12px 12px 12px 4px",
                     border: "1px solid var(--border)",
                     background: isUser
-                      ? "color-mix(in srgb, var(--accent-soft) 55%, var(--bg-elevated))"
+                      ? "var(--bg)"
                       : "color-mix(in srgb, var(--bg-elevated) 88%, var(--bg))",
                   }}
                 >
@@ -1454,11 +1437,10 @@ function ConversationReviewBar({
         gap: 12,
         minWidth: 0,
         color: "var(--fg-dim)",
-        fontFamily: "var(--font-mono)",
-        fontSize: 10,
+        fontSize: 12,
       }}
     >
-      <span style={{ color: "var(--fg-subtle)" }}>Review</span>
+      <span style={{ color: "var(--fg-subtle)", fontWeight: 500 }}>Review</span>
       <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
         {TurnsGlyph}
         {turns} messages
@@ -1509,8 +1491,8 @@ function ReviewToggle({
         display: "inline-flex",
         alignItems: "center",
         gap: 4,
-        fontSize: 10,
-        fontFamily: "var(--font-mono)",
+        fontSize: 12,
+        fontFamily: "inherit",
         padding: 0,
         border: "none",
         background: "transparent",
@@ -1893,7 +1875,7 @@ function TaskComposer({
           color: "var(--fg-subtle)",
           background: "transparent",
           border: "1px dashed var(--border)",
-          borderRadius: "var(--radius-md)",
+          borderRadius: "var(--radius-xl)",
           cursor: "default",
           transition:
             "border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)",
@@ -1944,7 +1926,7 @@ function TaskComposer({
           color: "var(--fg-strong)",
           background: "var(--bg-elevated)",
           border: "1px solid var(--accent)",
-          borderRadius: "var(--radius-md)",
+          borderRadius: "var(--radius-xl)",
           padding: "7px 9px",
           outline: "none",
         }}
@@ -2152,7 +2134,7 @@ function RaceComposer({
           color: "var(--fg-subtle)",
           background: "transparent",
           border: "1px dashed var(--border)",
-          borderRadius: "var(--radius-md)",
+          borderRadius: "var(--radius-xl)",
           cursor: "default",
           transition:
             "border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)",
@@ -2847,9 +2829,7 @@ function RunDetail({
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
         <RunAvatar source={run.source} kind={run.kind} model={run.model} provider={run.provider} size={30} />
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <span
-            style={{ fontSize: 12, color: "var(--fg-strong)", fontFamily: "var(--font-mono)" }}
-          >
+          <span style={{ fontSize: 13, fontWeight: 500, color: "var(--fg-strong)" }}>
             {runAgentLabel(run)}
           </span>
           <span
@@ -2857,11 +2837,9 @@ function RunDetail({
               display: "flex",
               alignItems: "center",
               gap: 6,
-              fontSize: 11,
-              letterSpacing: "0.04em",
-              textTransform: "uppercase",
+              fontSize: 12,
+              fontWeight: 500,
               color: LIFECYCLE_COLOR[run.lifecycle],
-              fontFamily: "var(--font-mono)",
             }}
           >
             {LIFECYCLE_LABEL[run.lifecycle]}
@@ -3439,7 +3417,7 @@ function RunDetail({
           ) : null}
         </dd>
         <MetaRow label="Project" value={run.project ?? "—"} />
-        <MetaRow label="Branch" value={run.branch ?? "—"} />
+        <MetaRow label="Branch" value={run.branch ?? "—"} mono={!!run.branch} />
         <MetaRow label="Messages" value={String(run.messageCount)} />
         <MetaRow label="Started" value={new Date(run.createdMs).toLocaleString()} />
         {/* Klide conversations only got a real start once `createdMs` stopped
@@ -4588,7 +4566,7 @@ export function MissionControl({
            than squeezing search or wrapping. */
         .mc-srcscroll { display: flex; align-items: center; gap: 1px; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; scroll-snap-type: x proximity; }
         .mc-srcscroll::-webkit-scrollbar { height: 0; width: 0; display: none; }
-        .mc-src { height: 28px; min-width: 28px; flex-shrink: 0; padding: 0 7px; border: none; background: transparent; border-radius: 7px; cursor: default; display: grid; place-items: center; font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle); opacity: 0.42; transition: opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
+        .mc-src { height: 28px; min-width: 28px; flex-shrink: 0; padding: 0 9px; border: none; background: transparent; border-radius: 10px; cursor: default; display: grid; place-items: center; font-family: inherit; font-size: 12.5px; color: var(--fg-subtle); opacity: 0.42; transition: opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
         .mc-src:hover { opacity: 1; }
         .mc-src.active { opacity: 1; background: var(--bg-hover); color: var(--fg-strong); }
         .mc-srcdiv { width: 1px; height: 16px; background: var(--border); margin: 0 4px; flex-shrink: 0; }
@@ -4876,13 +4854,13 @@ export function MissionControl({
                               race && !raceFirst ? "none" : "1px solid var(--border)",
                             borderRadius: race
                               ? raceFirst && raceLast
-                                ? "var(--radius-md)"
+                                ? "var(--radius-xl)"
                                 : raceFirst
-                                ? "var(--radius-md) var(--radius-md) 0 0"
+                                ? "var(--radius-xl) var(--radius-xl) 0 0"
                                 : raceLast
-                                ? "0 0 var(--radius-md) var(--radius-md)"
+                                ? "0 0 var(--radius-xl) var(--radius-xl)"
                                 : "0"
-                              : "var(--radius-md)",
+                              : "var(--radius-xl)",
                             background: "var(--bg-elevated)",
                             overflow: "hidden",
                           }}

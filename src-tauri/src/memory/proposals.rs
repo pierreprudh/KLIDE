@@ -168,8 +168,8 @@ pub fn propose(ws: &Workspace, run_id: &str, request: Request) -> Result<Proposa
     bounded(&request.why, "why", 1000)?;
     bounded(&request.evidence.quote, "evidence.quote", 2000)?;
     bounded(&request.evidence.path, "evidence.path", 1000)?;
-    if matches!(request.kind, MemoryKind::Run | MemoryKind::Handoff) {
-        return Err("Propose a reusable decision, convention, fact, failure, or pattern, not a run handoff.".into());
+    if request.kind == MemoryKind::Handoff {
+        return Err("Propose a reusable decision or fact, not a run handoff.".into());
     }
     let path = ws.resolve_existing(&request.evidence.path)?;
     if crate::workspace::is_sensitive_path(ws.root(), &path) {
@@ -207,34 +207,13 @@ pub fn propose(ws: &Workspace, run_id: &str, request: Request) -> Result<Proposa
     let already_known = super::list_memory(owner.root().to_string_lossy().into(), Some(500))?
         .iter()
         .any(|entry| entry.kind == request.kind && normalize(&entry.notes) == notes);
-    update(&owner, |store| {
-        if store.published.contains(&fingerprint) {
-            return Err("This lesson was already accepted into Project Memory.".into());
-        }
-        if store.dismissed.contains(&fingerprint) {
-            return Err("This lesson was dismissed; do not propose it again.".into());
-        }
-        if let Some(existing) = store.pending.iter().find(|p| p.fingerprint == fingerprint) {
-            return Ok(existing.clone());
-        }
-        if already_known {
-            return Err("This lesson is already in Project Memory.".into());
-        }
-        if store.pending.len() >= MAX_PENDING {
-            return Err("The Memory inbox is full (10 pending proposals). Wait for review.".into());
-        }
-        let mut nonce = [0u8; 16];
-        getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
-        let id = format!(
-            "proposal-{}",
-            nonce.iter().map(|b| format!("{b:02x}")).collect::<String>()
-        );
-        let line = text[..text.find(&request.evidence.quote).unwrap()]
-            .bytes()
-            .filter(|b| *b == b'\n')
-            .count() as u32
-            + 1;
-        let proposal = Proposal {
+    let line = text[..text.find(&request.evidence.quote).unwrap()]
+        .bytes()
+        .filter(|b| *b == b'\n')
+        .count() as u32
+        + 1;
+    admit(&owner, &fingerprint, already_known, |id| {
+        Proposal {
             input: MemoryInput {
                 title: request.title.trim().into(),
                 kind: request.kind,
@@ -282,11 +261,164 @@ pub fn propose(ws: &Workspace, run_id: &str, request: Request) -> Result<Proposa
             why: request.why.trim().into(),
             evidence: format!("{rel}:\n{}", request.evidence.quote),
             evidence_hash: hash,
-            fingerprint,
+            fingerprint: fingerprint.clone(),
+        }
+    })
+    .map_err(Refusal::message)
+}
+
+/// Why a lesson did not enter the inbox. An agent hears the reason; a
+/// lesson Klide drafts on its own after a run is simply dropped.
+#[derive(Debug)]
+enum Refusal {
+    Published,
+    Dismissed,
+    Known,
+    Full,
+    Failed(String),
+}
+
+impl Refusal {
+    fn message(self) -> String {
+        match self {
+            Self::Published => "This lesson was already accepted into Project Memory.".into(),
+            Self::Dismissed => "This lesson was dismissed; do not propose it again.".into(),
+            Self::Known => "This lesson is already in Project Memory.".into(),
+            Self::Full => format!("The Memory inbox is full ({MAX_PENDING} pending proposals). Wait for review."),
+            Self::Failed(e) => e,
+        }
+    }
+}
+
+/// The one door into the inbox: dedupe, dismissal memory and capacity are the
+/// same whoever proposes. `make` builds the proposal for a fresh id.
+fn admit(
+    owner: &Workspace,
+    fingerprint: &str,
+    already_known: bool,
+    make: impl FnOnce(String) -> Proposal,
+) -> Result<Proposal, Refusal> {
+    let mut refusal = None;
+    let result = update(owner, |store| {
+        let refuse = if store.published.iter().any(|f| f == fingerprint) {
+            Some(Refusal::Published)
+        } else if store.dismissed.iter().any(|f| f == fingerprint) {
+            Some(Refusal::Dismissed)
+        } else if let Some(existing) = store.pending.iter().find(|p| p.fingerprint == fingerprint) {
+            return Ok(existing.clone());
+        } else if already_known {
+            Some(Refusal::Known)
+        } else if store.pending.len() >= MAX_PENDING {
+            Some(Refusal::Full)
+        } else {
+            None
         };
+        if let Some(r) = refuse {
+            refusal = Some(r);
+            return Err(String::new());
+        }
+        let mut nonce = [0u8; 16];
+        getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
+        let id = format!(
+            "proposal-{}",
+            nonce.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        );
+        let proposal = make(id);
         store.pending.insert(0, proposal.clone());
         Ok(proposal)
-    })
+    });
+    match (result, refusal) {
+        (_, Some(r)) => Err(r),
+        (Ok(p), None) => Ok(p),
+        (Err(e), None) => Err(Refusal::Failed(e)),
+    }
+}
+
+/// A lesson Klide drafted from a finished conversation (the renderer's
+/// after-run extraction). Its evidence is a quote from that conversation,
+/// which the renderer checked against the transcript; it still waits for the
+/// person's Keep like every proposal. Not a Tool: agents cannot call it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConversationLesson {
+    title: String,
+    kind: MemoryKind,
+    notes: String,
+    why: String,
+    quote: String,
+    run_id: String,
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    mode: Option<String>,
+}
+
+/// `Ok(None)` when the lesson is already known, dismissed, pending capacity is
+/// reached or it was published before: nothing for the person to do.
+pub fn propose_from_conversation(root: &str, lesson: ConversationLesson) -> Result<Option<Proposal>, String> {
+    bounded(&lesson.run_id, "Run identity", 512)?;
+    bounded(&lesson.title, "title", 160)?;
+    bounded(&lesson.notes, "notes", 4000)?;
+    bounded(&lesson.why, "why", 1000)?;
+    bounded(&lesson.quote, "quote", 2000)?;
+    if lesson.kind == MemoryKind::Handoff {
+        return Err("Propose a reusable decision or fact, not a run handoff.".into());
+    }
+    let notes = normalize(&lesson.notes);
+    let fingerprint = format!("{:x}", Sha256::digest(format!("{}:{notes}", lesson.kind.as_str())));
+    let owner = owner(root)?;
+    let already_known = super::list_memory(owner.root().to_string_lossy().into(), Some(500))?
+        .iter()
+        .any(|entry| entry.kind == lesson.kind && normalize(&entry.notes) == notes);
+    let workspace_root = owner.root().to_string_lossy().to_string();
+    let result = admit(&owner, &fingerprint, already_known, |id| Proposal {
+        input: MemoryInput {
+            title: lesson.title.trim().into(),
+            kind: lesson.kind,
+            notes: lesson.notes.trim().into(),
+            tags: vec![],
+            supersedes: None,
+            goal: String::new(),
+            plan: vec![],
+            decisions: vec![],
+            files_touched: vec![],
+            next_steps: vec![],
+            run_id: Some(lesson.run_id.clone()),
+            provider: lesson.provider,
+            model: lesson.model,
+            mode: lesson.mode,
+            status: Some("done".into()),
+            source_refs: vec![MemorySourceRef {
+                source_type: MemorySourceType::Run,
+                id: lesson.run_id,
+                label: Some("Supporting conversation".into()),
+                ..Default::default()
+            }],
+        },
+        draft_id: id,
+        created_at_ms: super::now_ms(),
+        workspace_root,
+        why: lesson.why.trim().into(),
+        evidence: format!("From the conversation:\n{}", lesson.quote.trim()),
+        // Hash of the quote itself: there is no cited file to fingerprint.
+        evidence_hash: format!("{:x}", Sha256::digest(lesson.quote.as_bytes())),
+        fingerprint: fingerprint.clone(),
+    });
+    match result {
+        Ok(p) => Ok(Some(p)),
+        Err(Refusal::Failed(e)) => Err(e),
+        Err(_) => Ok(None),
+    }
+}
+
+#[tauri::command]
+pub async fn memory_propose_from_conversation(
+    workspace_root: String,
+    lesson: ConversationLesson,
+) -> Result<Option<Proposal>, String> {
+    crate::blocking::run(move || propose_from_conversation(&workspace_root, lesson)).await
 }
 
 pub fn list(root: &str) -> Result<Vec<Proposal>, String> {
@@ -698,6 +830,29 @@ mod tests {
         assert_eq!(commit.id, head);
         assert_eq!(commit.path.as_deref(), Some("CONVENTIONS.md"));
         assert!(p.input.source_refs[1].label.as_deref().unwrap().contains("worktree commit"));
+    }
+
+    #[test]
+    fn conversation_lessons_share_the_one_inbox_and_its_memory() {
+        let (_dir, ws) = fixture();
+        let root = ws.root().to_str().unwrap();
+        let lesson = || -> ConversationLesson {
+            serde_json::from_value(json!({"title":"Release verification", "kind":"decision",
+                "notes":"Release artifacts use violet-otter-7319.", "why":"Consistent releases.",
+                "quote":"we always use violet-otter-7319", "runId":"chat-1", "provider":"ollama"})).unwrap()
+        };
+        let first = propose_from_conversation(root, lesson()).unwrap().unwrap();
+        assert!(first.evidence.starts_with("From the conversation:"));
+        assert_eq!(list(root).unwrap().len(), 1, "same inbox the agents use");
+        // The same lesson from an agent (older kind name) joins it, not a twin.
+        assert_eq!(propose(&ws, "run", request()).unwrap().draft_id, first.draft_id);
+        review(root, &first.draft_id, None).unwrap();
+        // Dismissed: dropped quietly for the after-run path, explained to agents.
+        assert!(propose_from_conversation(root, lesson()).unwrap().is_none());
+        assert!(propose(&ws, "run", request()).unwrap_err().contains("dismissed"));
+        let mut handoff = lesson();
+        handoff.kind = MemoryKind::Handoff;
+        assert!(propose_from_conversation(root, handoff).is_err());
     }
 
     #[test]

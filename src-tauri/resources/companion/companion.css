@@ -229,6 +229,7 @@ button.round:active { transform: scale(.95); }
 }
 /* Minimized: the strip slides down into the tab bar's row, beside it. */
 [data-compact] .chats .running { width: calc(100% - 70px); transform: translate(70px, 63px); }
+[data-compact] .chats .dock:has(.compose:not([hidden])) .running { width: calc(100% - 140px); }
 .running { view-transition-name: running; }
 .running[data-enter] { animation: rise var(--motion-slow) var(--ease-out) both; }
 .running:active { transform: scale(.985); transition-duration: var(--motion-fast); }
@@ -240,6 +241,8 @@ button.round:active { transform: scale(.95); }
 /* Working breathes: a slow opacity swell, the only motion that loops. */
 .running-state:not([data-waiting]), .chat-meta .live, .worked[data-live] summary span { animation: breathe 2.4s var(--ease-soft) infinite; }
 .running-state[data-waiting] { color: var(--accent-strong); }
+.dock-row { display: flex; align-items: center; gap: 8px; }
+.compose { width: 62px; height: 62px; border-radius: 31px; }
 .tabs { position: relative; display: flex; width: 100%; height: 62px; padding: 4px; border-radius: 31px; view-transition-name: dock; }
 /* Minimized: only the active tab, icon alone; the others give way. */
 [data-compact] .chats .tabs { width: 62px; }
@@ -294,7 +297,9 @@ button.round:active { transform: scale(.95); }
   margin: 0 auto;
   padding: calc(env(safe-area-inset-top) + 6px) max(16px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
 }
-.heading { flex: 1; min-width: 0; min-height: 44px; display: grid; align-content: center; padding: 0 16px; border-radius: 22px; text-align: center; view-transition-name: title; }
+.heading .pick { display: inline; margin-left: 3px; vertical-align: -1px; }
+.project { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; }
+.heading { position: relative; flex: 1; min-width: 0; min-height: 44px; display: grid; align-content: center; padding: 0 16px; border-radius: 22px; text-align: center; view-transition-name: title; }
 .heading h1 { font-size: .875rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .heading h1:focus { outline: none; }
 .heading p { margin-top: 1px; max-height: 1.2em; font-size: .71875rem; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: max-height var(--motion-slower) var(--ease-soft), opacity var(--motion-med) var(--ease-out); }
@@ -435,6 +440,65 @@ button.round:active { transform: scale(.95); }
   animation: fade var(--motion-med) var(--ease-out) both;
 }
 .latest:active:not(:disabled) { transform: translateX(-50%) scale(.97); }
+
+/* ── changes ──────────────────────────────────────────────────────────── */
+.stat { font: .75rem var(--font-mono); white-space: nowrap; }
+.stat .add { color: var(--diff-add); }
+.stat .remove { color: var(--diff-remove); }
+.stat.binary { color: var(--fg-subtle); }
+.changes-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 24px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--bg-hover);
+  color: var(--fg-strong);
+  font-size: .875rem;
+  text-align: left;
+  animation: fade var(--motion-med) var(--ease-out) both;
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+.changes-row:active { transform: scale(.985); }
+.changes-row > span:first-child { flex: 1; min-width: 0; }
+.changes-row svg { flex: none; color: var(--fg-dim); }
+.changes-body {
+  max-width: var(--content);
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 76px) max(16px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.changes-sum { display: flex; align-items: baseline; gap: 8px; padding: 0 4px 12px; }
+.changes-sum strong { font-size: 1.375rem; font-weight: 600; letter-spacing: -.02em; }
+.changes-sum .stat { font-size: .8125rem; }
+.files { padding: 4px; border-radius: 22px; background: var(--bg-hover); }
+.files:empty { display: none; }
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 18px;
+  background: none;
+  color: var(--fg-strong);
+  font-size: .875rem;
+  text-align: left;
+}
+.file-row .chevron { color: var(--fg-subtle); }
+.file[data-open] .file-row .chevron { transform: none; }
+/* Long paths keep their end: the file name is the part that matters. */
+.file-path { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.file .code { margin: 0 4px 6px; max-height: 24rem; padding: 6px 0; border-radius: 14px; background: var(--bg-elevated); animation: fade var(--motion-med) var(--ease-out) both; }
+.file .code div { padding: 0 12px; }
+.file .code .hunk, .file .code .more { color: var(--fg-dim); }
+.file .code .same { color: var(--fg-subtle); }
+.changes-note { padding: 16px 6px 0; color: var(--fg-subtle); font-size: .875rem; line-height: 1.5; }
 
 /* ── empty state ──────────────────────────────────────────────────────── */
 .empty {

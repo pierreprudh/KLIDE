@@ -54,6 +54,7 @@
         <span class="running-text"><strong id="running-title"></strong><span id="running-where"></span></span>
         <span id="running-state" class="running-state">Working</span>
       </button>
+      <div class="dock-row">
       <nav class="tabs glass" aria-label="Show">
         <button class="tab" type="button" data-tab="all" aria-pressed="true">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V17A2.5 2.5 0 0 1 4 14.5v-8Z"/></svg>
@@ -64,6 +65,11 @@
           <span>Needs you<b id="waiting-count"></b></span>
         </button>
       </nav>
+      <!-- iOS 26 sets the compose action apart from the tabs. -->
+      <button id="new" class="round glass compose" type="button" aria-label="New conversation" hidden>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V12"/><path d="M17.6 3.6a1.9 1.9 0 0 1 2.8 2.8L12 14.8l-3.6.8.8-3.6 8.4-8.4Z"/></svg>
+      </button>
+      </div>
     </div>
   </main>
 
@@ -75,13 +81,21 @@
       <div class="heading glass">
         <h1 id="conversation-title" tabindex="-1">Claude Code</h1>
         <p id="status" role="status">Connecting to your Mac…</p>
+        <!-- A new conversation's project: iOS's own picker, over the pill. -->
+        <select id="project" class="project" aria-label="Project" hidden></select>
       </div>
       <!-- The model's mark sits bare: no container around a model logo. -->
       <span class="bare-mark" aria-hidden="true">
         <img src="/claude-code.png" alt="" width="20" height="20">
       </span>
     </header>
-    <section id="transcript" class="transcript" aria-label="Conversation"></section>
+    <section id="transcript" class="transcript" aria-label="Conversation">
+      <!-- Kept last in the transcript: what the project holds uncommitted. -->
+      <button id="changes-row" class="changes-row" type="button" hidden>
+        <span id="changes-row-text"></span><span id="changes-row-stat" class="stat"></span>
+        <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+      </button>
+    </section>
     <button id="latest" class="pill glass latest" hidden>Jump to latest</button>
     <form id="composer" class="composer" autocomplete="off">
       <p id="composer-note" class="composer-note" role="status" hidden></p>
@@ -92,6 +106,24 @@
         </button>
       </div>
     </form>
+  </main>
+  <!-- Changes: the project's uncommitted work, read-only (preview/companion-2026.tsx). -->
+  <main id="changes" class="changes" hidden>
+    <header class="bar">
+      <button id="changes-back" class="round glass" type="button" aria-label="Conversation">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>
+      </button>
+      <div class="heading glass">
+        <h1 id="changes-title" tabindex="-1">Changes</h1>
+        <p id="changes-sub"></p>
+      </div>
+      <span class="bare-mark" aria-hidden="true"></span>
+    </header>
+    <section class="changes-body">
+      <div class="changes-sum"><strong id="changes-count"></strong><span id="changes-stat" class="stat"></span></div>
+      <div id="files" class="files"></div>
+      <p id="changes-note" class="changes-note" hidden></p>
+    </section>
   </main>
 </body>
 </html>

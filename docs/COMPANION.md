@@ -60,13 +60,29 @@ klide companion serve
 ```
 
 Scan the QR with the iPhone camera and tap **Pair this device** in
-Safari. The code works once and expires in five minutes. Leave
-`companion serve` running while you use the phone. The desktop window can
-close. The menu lists every conversation Claude Code ran in Klide's background
+Safari. The code works once and expires in five minutes. On a Mac,
+Settings › Phone first checks Tailscale (installed, on, MagicDNS, HTTPS
+certificates) and names the one step missing; under the code it says whether
+your iPhone is online in the tailnet. Turning
+phone access on registers a launchd agent (`com.klide.phone.<id>`, running
+`klide companion serve --service`), so the phone keeps reaching the Mac after
+Klide quits, if the server ends, and after a restart; Turn off removes it. A
+Linux Remote machine uses the `klide-phone.service` systemd unit the same way;
+a Linux desktop still runs a detached session. The menu lists every conversation Claude Code ran in Klide's background
 host, newest first; Safari remembers the one it had open. The composer sends
 the next message as a new turn on the settings of the turn the Mac last started
-there (the host keeps them in `companion-turns/`, the 32 newest). Starting a
-new conversation from the phone waits on the Mac app listing it. Safari catches
+there (the host keeps them in `companion-turns/`, the 32 newest). The compose
+button starts a new conversation in a project the phone already lists: it takes
+the project, model and mode of that project's newest conversation, and none of
+its history or Claude Code session (`/api/new`, `CompanionNew`). The host
+leaves a note in `companion-started/`, and the Mac app files the conversation in
+its sidebar from the Transcript at launch, on focus and every 20 s
+(`phoneConversations.ts`). A conversation started on a Remote machine's phone
+session is not filed on the Mac yet. Between turns, a conversation ends with
+"N files changed +x −y" when its project holds uncommitted work; it opens
+Changes, the project's diff against HEAD with new files, read-only
+(`/api/changes`: at most 60 files and 400 lines each, symlinks never
+followed). Safari catches
 up from its last received event when it reconnects and follows the conversation
 across turns: each turn shows its steps as one
 "Worked for …" line, and a card stays in place as the record of its answer. For Claude Code turns in Plan or

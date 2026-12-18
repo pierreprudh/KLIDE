@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode, type ComponentProps } from "react";
+import { conversationMark } from "../../modelIdentity";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type ComponentProps } from "react";
 import { onCoordinationChanged, readCoordinationSnapshot, type CoordinationRunSnapshot } from "../../agent/coordination";
 import { createListenerScope } from "../../tauriEvents";
-import { conversationMark } from "../../modelIdentity";
+import { codingAgentMark } from "./agentMark";
 import type { PeerLink } from "./PeerLink";
 import { peerName, workerChildrenOf } from "./coordinationPeers";
 import { shellAgentsOf } from "./shellAgentEvidence";
@@ -10,6 +11,7 @@ import { formatCost } from "../../runs";
 import type { Conversation, Msg } from "./types";
 import type { ProviderId } from "../../agent/types";
 import { createPortal } from "react-dom";
+import { usePresence } from "../../hooks/usePresence";
 import { usePortalMenu } from "../../hooks/usePortalMenu";
 import { ProviderLogo } from "./icons";
 import { AgentMark } from "../fileMarks";
@@ -28,10 +30,15 @@ function Participant({ name, mark, status, outcome, stats, children, rows }: {
   outcome?: "done" | "failed";
   stats: () => string; children?: ReactNode; rows?: ParticipantRow[];
 }) {
-  const menu = usePortalMenu({ closeOnOutsideClick: true, computePos: (rect) => ({
-    left: Math.max(12, Math.min(rect.right - 380, window.innerWidth - 392)),
-    bottom: window.innerHeight - rect.top + 10,
-  }) });
+  const menu = usePortalMenu({ closeOnOutsideClick: true, computePos: rect => {
+    const center = rect.left + rect.width / 2;
+    const left = Math.max(12, Math.min(center - 190, window.innerWidth - 392));
+    return { left, bottom: window.innerHeight - rect.top + 10, "--agent-x": (center - left) + "px" };
+  } });
+  const presence = usePresence(menu.open, 180);
+  const lastPos = useRef(menu.pos);
+  if (menu.pos) lastPos.current = menu.pos;
+  const position = menu.pos ?? (presence.leaving ? lastPos.current : null);
   const [lines, setLines] = useState<string[]>([]);
   const entries = rows ?? [{ name, mark, status, outcome, stats, children }];
   useEffect(() => {
@@ -44,7 +51,7 @@ function Participant({ name, mark, status, outcome, stats, children, rows }: {
     <button ref={menu.triggerRef} type="button" className="ai-agent-avatar" title={name}
       aria-label={`${name} — show stats`} aria-expanded={menu.open}
       onClick={() => { if (menu.open) menu.close(); else { setLines(entries.map((entry) => entry.stats())); menu.openMenu(); } }}>{mark}</button>
-    {menu.open && menu.pos && createPortal(<div ref={menu.menuRef} className="ai-agent-stats-card" style={menu.pos} role="dialog" aria-label={`${name} stats${outcome ? `, ${outcome}` : ""}`}>
+    {position && createPortal(<div ref={menu.menuRef} className="ai-agent-stats-card" style={position} data-leaving={presence.leaving || undefined} inert={presence.leaving} role="dialog" aria-label={`${name} stats${outcome ? `, ${outcome}` : ""}`}>
       {entries.map((entry, rowIndex) => <div key={rowIndex} style={{ paddingTop: rowIndex ? 12 : 0 }}>
       <div className="ai-agent-stats-heading"><span className="ai-agent-activity-name">{entry.mark}<strong>{entry.name}</strong></span><span>{entry.status}</span>{entry.children}</div>
       <div className="ai-agent-stats-line" data-metrics="1" title={(lines[rowIndex] ?? "").split(METRIC_GAP).join("  ")}>
@@ -123,7 +130,7 @@ export function AgentActivity({ msgs, onOpenRun, ...props }: ComponentProps<type
   const participantGroups = new Map<string, string[]>();
   for (const id of peers) {
     const identity = index.get(id);
-    const label = conversationMark(identity?.model, identity?.provider, 16)?.label ?? "Klide agent";
+    const label = codingAgentMark(identity?.provider).label;
     participantGroups.set(label, [...(participantGroups.get(label) ?? []), id]);
   }
   if (!peers.length && !shellAgents.length && !eyes.length) return null;
@@ -136,7 +143,7 @@ export function AgentActivity({ msgs, onOpenRun, ...props }: ComponentProps<type
         const open = child && onOpenRun ? () => onOpenRun(peer) : props.onOpen ? () => props.onOpen?.(peer) : undefined;
         return {
           name: peerName(peer, index),
-          mark: conversationMark(index.get(peer)?.model, index.get(peer)?.provider, 16)?.node ?? <AgentMark size={16} />,
+          mark: codingAgentMark(index.get(peer)?.provider).node,
           status: [child ? undefined : "Message peer", index.get(peer)?.model].filter(Boolean).join(" "),
           outcome: state === "done" ? "done" : state === "failed" || state === "cancelled" ? "failed" : undefined,
           stats: () => {

@@ -12,6 +12,7 @@ import {
   healStoredConversationsFromTranscripts,
 } from "./components/ai/conversationOriginHeal";
 import { hydrateConversationStore } from "./components/ai/storedConversations";
+import { followPhoneConversations } from "./phoneConversations";
 import { fetchRunOrigins } from "./runs";
 import { verifyProviderCatalog } from "./agent/providerCatalog";
 import { listProviders } from "./ipc/aiProviders";
@@ -89,6 +90,9 @@ async function boot() {
       <App />
     </React.StrictMode>,
   );
+
+  // Conversations started from the phone join the sidebar (`phoneConversations.ts`).
+  followPhoneConversations();
 }
 
 void boot();

@@ -108,14 +108,41 @@ pub struct Workspace {
     root: PathBuf,
 }
 
+/// Cache of canonicalized workspace roots, keyed by the root string as passed
+/// to `Workspace::new`. Every IPC command that touches the workspace used to
+/// pay a `canonicalize` syscall on each call — with the Sidebar polling and
+/// the editor watcher, that is several syscalls per second for a path that
+/// does not change between calls. A tiny cache (typically one entry — there
+/// is one open workspace) eliminates the repeated syscall.
+///
+/// Invalidation: a symlink in the root path itself changing on disk would
+/// leave a stale entry. That is rare enough (and self-heals on the next
+/// workspace switch) that the trade is worth it.
+static ROOT_CANON_CACHE: std::sync::Mutex<Option<(String, PathBuf)>> =
+    std::sync::Mutex::new(None);
+
 impl Workspace {
     pub fn new(root: &str) -> Result<Self, String> {
         if root.trim().is_empty() {
             return Err("No workspace is open".to_string());
         }
-        let root =
+        // Fast path: same root string as the last call → reuse the
+        // canonicalized path without a syscall.
+        {
+            let cache = ROOT_CANON_CACHE.lock().unwrap();
+            if let Some((cached_root, cached_path)) = cache.as_ref() {
+                if cached_root == root {
+                    return Ok(Self { root: cached_path.clone() });
+                }
+            }
+        }
+        let canonical =
             std::fs::canonicalize(root).map_err(|e| format!("Invalid workspace root: {e}"))?;
-        Ok(Self { root })
+        {
+            let mut cache = ROOT_CANON_CACHE.lock().unwrap();
+            *cache = Some((root.to_string(), canonical.clone()));
+        }
+        Ok(Self { root: canonical })
     }
 
     pub fn root(&self) -> &Path {
