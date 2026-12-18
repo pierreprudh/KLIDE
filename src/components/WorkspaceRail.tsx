@@ -1522,7 +1522,7 @@ export function WorkspaceRail({
             <RailSection
               key={key}
               label={name}
-              icon={<ProjectMark name={name} size={14} />}
+              icon={<ProjectMark name={name} size={16} />}
               current={activeProjectRoot ? isCurrent : undefined}
               tree
               empty={group.conversations.length === 0}

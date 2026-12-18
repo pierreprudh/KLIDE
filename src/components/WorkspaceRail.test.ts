@@ -19,7 +19,7 @@ import {
   retrievableConversation,
   visibleProviderConversations,
 } from "./WorkspaceRail";
-import { projectMarkCells } from "./ProjectMark";
+import { projectMarkShape } from "./ProjectMark";
 import type { Conversation } from "./ai/types";
 
 const KIDE = "/Users/pierre/Documents/Private/KIDE";
@@ -316,11 +316,13 @@ describe("railProjectGroups", () => {
   });
 });
 
-describe("projectMarkCells", () => {
-  it("draws a stable 4×4 mark that differs by name", () => {
-    const one = projectMarkCells("KIDE");
-    expect(projectMarkCells("KIDE")).toEqual(one);
-    expect(one.cells).toHaveLength(16);
-    expect(projectMarkCells("Onetraak").palette).not.toEqual(one.palette);
+describe("projectMarkShape", () => {
+  it("draws a stable ring of 3–5 pebbles that differs by name", () => {
+    const one = projectMarkShape("KIDE");
+    expect(projectMarkShape("KIDE")).toEqual(one);
+    expect(one.pebbles.length).toBeGreaterThanOrEqual(3);
+    expect(one.pebbles.length).toBeLessThanOrEqual(5);
+    expect(one.accent).toBeLessThan(one.pebbles.length);
+    expect(projectMarkShape("Onetraak")).not.toEqual(one);
   });
 });
