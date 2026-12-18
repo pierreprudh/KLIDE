@@ -33,14 +33,22 @@ fn bullets(rule: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every line of the rule is still in the file.
+/// Every line of the rule is still in Klide's section of the file. The same
+/// words elsewhere in the file are the person's own, not this rule.
 pub fn is_active(file_text: &str, rule: &str) -> bool {
-    let lines: Vec<&str> = file_text.lines().map(str::trim).collect();
+    let lines: Vec<&str> = file_text
+        .lines()
+        .skip_while(|l| l.trim() != SECTION)
+        .skip(1)
+        .take_while(|l| !l.starts_with("# ") && !l.starts_with("## "))
+        .map(str::trim)
+        .collect();
     let wanted = bullets(rule);
     !wanted.is_empty() && wanted.iter().all(|b| lines.contains(&b.as_str()))
 }
 
-/// The rules file's text, for recall and listing. Empty when there is none.
+/// The rules file's text, for recall and listing. Empty when there is none or
+/// it cannot be read: then notes are simply recalled as usual. Only reads.
 pub fn file_text(ws: &Workspace) -> String {
     existing_file(ws)
         .and_then(|(_, path)| std::fs::read_to_string(path).ok())
@@ -97,8 +105,12 @@ fn insert(text: &str, lines: &[String]) -> String {
         Some(first) if all[first].starts_with("# ") => {
             let head = all[..=first].join("\n");
             let rest = all[first + 1..].join("\n");
-            format!("{head}\n\n{section}\n{}\n", rest.trim_start_matches('\n').trim_end())
-                .replace("\n\n\n", "\n\n")
+            let rest = rest.trim_start_matches('\n').trim_end();
+            if rest.trim().is_empty() {
+                format!("{head}\n\n{section}")
+            } else {
+                format!("{head}\n\n{section}\n{rest}\n")
+            }
         }
         _ if text.trim().is_empty() => format!("# Project rules\n\n{section}"),
         _ => format!("{section}\n{}\n", text.trim_end()),
@@ -134,11 +146,16 @@ pub fn promote(workspace_root: &str, memory_id: &str, rule: &str) -> Result<Memo
     if entry.kind == MemoryKind::Handoff {
         return Err("A handoff says where work stopped; make a decision or a fact a rule.".into());
     }
-    let (name, path) = match existing_file(&base) {
-        Some(found) => found,
-        None => ("AGENTS.md", base.resolve_new("AGENTS.md")?),
+    // A file that exists but cannot be read stops here: writing would replace
+    // the person's rules with Klide's section alone.
+    let (name, path, text) = match existing_file(&base) {
+        Some((name, path)) => {
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| format!("Unable to read {name}, so it was left unchanged: {e}"))?;
+            (name, path, text)
+        }
+        None => ("AGENTS.md", base.resolve_new("AGENTS.md")?, String::new()),
     };
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
     let rule = lines.join("\n");
     if !is_active(&text, &rule) {
         crate::durable::write_atomic(&path, insert(&text, &lines).as_bytes())
@@ -173,14 +190,19 @@ mod tests {
         assert!(twice.contains("- Use pnpm.\n- Never touch prod.\n\nIntro."), "{twice}");
         assert_eq!(twice.matches(SECTION).count(), 1);
         assert!(insert("", &["- A.".into()]).starts_with("# Project rules\n\n## Rules kept"));
+        // The person's own blank lines and code are left as they were.
+        let code = "# T\n\n```\na\n\n\n\nb\n```\n";
+        assert!(insert(code, &["- A.".into()]).contains("a\n\n\n\nb"));
+        assert_eq!(insert("# T\n", &["- A.".into()]).matches("\n\n\n").count(), 0);
     }
 
     #[test]
     fn a_rule_is_active_while_all_its_lines_are_in_the_file() {
-        let text = "# X\n\n- Use pnpm.\n  - Never touch prod.  \n";
-        assert!(is_active(text, "Use pnpm.\n- Never touch prod."));
-        assert!(!is_active(text, "Use pnpm.\nRun tests."));
-        assert!(!is_active(text, "   "));
+        let text = format!("# X\n\n{SECTION}\n\n- Use pnpm.\n  - Never touch prod.  \n\n## Build\n\n- Run tests.\n");
+        assert!(is_active(&text, "Use pnpm.\n- Never touch prod."));
+        assert!(!is_active(&text, "Run tests."), "outside Klide's section");
+        assert!(!is_active("- Use pnpm.\n", "Use pnpm."), "no section, no rule");
+        assert!(!is_active(&text, "   "));
         assert!(check_rule("# heading").is_err());
         assert!(check_rule("a\nb\nc\nd\ne\nf").is_err());
     }

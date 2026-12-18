@@ -402,6 +402,7 @@ pub fn propose_from_conversation(root: &str, lesson: ConversationLesson) -> Resu
         workspace_root,
         why: lesson.why.trim().into(),
         evidence: format!("From the conversation:\n{}", lesson.quote.trim()),
+        // Hash of the quote itself: there is no cited file to fingerprint.
         evidence_hash: format!("{:x}", Sha256::digest(lesson.quote.as_bytes())),
         fingerprint: fingerprint.clone(),
     });

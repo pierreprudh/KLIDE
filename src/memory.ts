@@ -183,6 +183,10 @@ export async function moveLegacyDrafts(): Promise<void> {
   if (!raw) return;
   let drafts: unknown = [];
   try { drafts = JSON.parse(raw); } catch { /* unreadable: just forget it */ }
+  // A draft the inbox could not take now (an IPC error, a closed project)
+  // stays for the next start; one it settled (kept, already known or
+  // dismissed) or that can never fit is let go.
+  const left: unknown[] = [];
   for (const d of Array.isArray(drafts) ? drafts : []) {
     const kind = normalizeMemoryKind(d?.kind);
     if (!d || typeof d.workspaceRoot !== "string" || typeof d.title !== "string" || typeof d.notes !== "string" || !d.notes.trim() || !kind || kind === "handoff") continue;
@@ -194,9 +198,16 @@ export async function moveLegacyDrafts(): Promise<void> {
         runId: typeof d.runId === "string" && d.runId ? d.runId : String(d.draftId ?? "earlier-run"),
         provider: d.provider ?? null, model: d.model ?? null, mode: d.mode ?? null,
       });
-    } catch { /* a draft that no longer fits is dropped with the old store */ }
+    } catch {
+      left.push(d);
+    }
   }
   try {
+    if (left.length) {
+      localStorage.setItem(LEGACY_DRAFTS_KEY, JSON.stringify(left));
+      legacyMoved = false;
+      return;
+    }
     localStorage.removeItem(LEGACY_DRAFTS_KEY);
     localStorage.removeItem("klide.dismissedMemoryLessons");
   } catch { /* private mode */ }
