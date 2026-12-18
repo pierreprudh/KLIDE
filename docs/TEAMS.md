@@ -147,7 +147,7 @@ no second paid Run. An unauthorized mention causes no Run.
   force. A bot verdict never grants human approval in this flow.
 - [ ] Preview the objective, branch, exact commit, summary, checks, unresolved
   feedback and next step before sharing. Omit credentials, local paths,
-  transcripts, private Foundations and Project Memory by default.
+  transcripts, private Project Memory by default.
 - [ ] **Send feedback** creates a fresh, human-authorized attempt on the
   expected head. **Take over** follows the [factory handoff](SOFTWARE_FACTORY.md#phase-2--klide-as-the-control-panel).
   Confirm the old writer has stopped, open the exact commit in an isolated

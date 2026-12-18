@@ -1067,9 +1067,9 @@ function RunEvidenceStrip({ run, hasMemory, outcome }: { run: Run; hasMemory?: b
   // Memory status closes the review loop: a finished run with no note is a
   // candidate for "Save memory". Saved notes are shown whatever the status.
   if (hasMemory) {
-    meta.push(<EvidenceMeta key="memory" label="Memory" value="Saved" />);
+    meta.push(<EvidenceMeta key="memory" label="Foundations" value="Saved" />);
   } else if (run.status === "done") {
-    meta.push(<EvidenceMeta key="memory" label="Memory" value="Not saved" />);
+    meta.push(<EvidenceMeta key="memory" label="Foundations" value="Not saved" />);
   }
   meta.push(<EvidenceMeta key="activity" label="Seen" value={relativeTime(run.updatedMs)} />);
 

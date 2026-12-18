@@ -17,8 +17,10 @@ the body remains readable Markdown.
 |---|---|---|
 | `schemaVersion` | integer, currently `1` | Durable schema version |
 | `id` | plain string component | Stable id and file stem |
-| `kind` | enum | `run`, `handoff`, `decision`, `convention`, `fact`, `failure`, or `pattern` |
+| `kind` | enum | `decision` (how the project does things), `fact` (what is true, including what went wrong) or `handoff` (where work stopped). Older `convention`/`pattern` read as `decision`, `failure` as `fact`, `run` as `handoff` |
 | `reviewState` | enum | `proposed`, `reviewed`, `superseded`, or `stale` |
+| `promotedTo` | string, optional | The rules file the note became a rule in (`AGENTS.md` or `CLAUDE.md`) |
+| `rule` | JSON string, optional | The rule's lines as written there |
 | `tags` | string array | Small retrieval hints |
 | `sourceRefs` | source array | Evidence links |
 | `supersedes` | memory id or null | Older knowledge replaced by this entry |
@@ -29,7 +31,11 @@ the body remains readable Markdown.
 | `runId` | string or null | Compatibility shortcut for the source Run |
 
 `reviewState` appears on durable entries even though drafts live separately in
-the frontend draft store. Rust stamps every entry crossing `memory_write` as
+the review inbox (`.klide/memory-proposals/`). Agents propose into it with
+`memory_propose` (a quote from a project file); lessons drafted after a run
+enter it through `memory_propose_from_conversation` (a quote from that
+conversation, not a Tool). Both share one dedupe, dismissal memory and
+10-item cap, and both wait for the person's Keep. Rust stamps every entry crossing `memory_write` as
 `reviewed`; the renderer cannot forge a durable proposed/stale state.
 
 ### Source reference
@@ -79,6 +85,19 @@ Legacy files without the v1 fields load as reviewed `handoff` entries with an
 empty provenance list. Rewriting them is not required. Entries declaring a
 newer schema version are not interpreted as v1.
 
+## Rules
+
+A kept decision or fact can become a project rule ("Make it a rule",
+`memory_promote`). Rust writes its lines (1 to 5 bullets, 600 characters)
+into a `## Rules kept in Klide Foundations` section right under the title of
+the rules file Klide already reads (`AGENTS.md`, else `CLAUDE.md`, else a new
+`AGENTS.md`), never elsewhere in the file and never committed, then stamps
+`promotedTo` and `rule` on the note. The file is per checkout: promoting from
+a worktree edits that branch's file. Listing marks `ruleActive` while every
+line is still in the file; recall skips those notes, since the file already
+reaches every run. Deleting the lines retires the rule and the note is
+recalled again. The panel re-reads the rules file after a promotion.
+
 ## Retrieval contract
 
 The first engine uses deterministic local ranking. It requires every normalized
@@ -113,7 +132,7 @@ Both Tools have capability `ReadProjectMemory` and wire spelling
 ```json
 {
   "query": "permission architecture",
-  "kinds": ["decision", "failure"],
+  "kinds": ["decision", "fact"],
   "maxResults": 5,
   "includeInactive": false
 }
@@ -180,7 +199,7 @@ ranking, storage, review state, or authorization policy.
 
 `memory_propose({title, kind, notes, why, evidence: {path, quote}})` accepts
 file-backed lessons in native Plan/Goal and authenticated Delegate MCP. `kind`
-is decision/convention/fact/failure/pattern. Title, notes, rationale and quote
+is decision or fact. Title, notes, rationale and quote
 are limited to 160/4,000/1,000/2,000 characters. The quote must occur exactly in
 an Agent-readable Workspace file outside `.klide/` — Klide's own state (memory
 notes, this inbox, missions) is never evidence. Host identity stamps Run provenance; caller

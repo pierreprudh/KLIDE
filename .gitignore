@@ -55,7 +55,6 @@ docs/*
 !docs/REMOTE_MACHINES.md
 !docs/SCHEDULED_RUNS.md
 !docs/SOFTWARE_FACTORY.md
-!docs/shared-notes.md
 !docs/DESIGN_AGENT_PLAN.md
 !docs/RUN_LIMITS.md
 !docs/MULTI_MACHINE.md

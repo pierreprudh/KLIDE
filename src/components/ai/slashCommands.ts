@@ -120,7 +120,7 @@ export const SLASH_DESC = {
   reviewMode: "Review every edit before it applies (default)",
   clear: "Start a new conversation",
   compact: "Summarize older turns to free up context",
-  handoff: "Save this task state into Project Memory",
+  handoff: "Save this task state into Foundations",
   start: "Start the local server (Ollama / MLX) for this provider",
   explain: "Explain a file — pick one next (read-only)",
   init: "Analyze the repo and create a CLAUDE.md",

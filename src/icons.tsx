@@ -262,7 +262,7 @@ export function MemoryIcon(p: GlyphProps) {
   return <Icon as={BookmarkSimple} {...p} />;
 }
 
-/** The Library — Memory, Skills and Foundations behind one destination. */
+/** The Library — Foundations and Skills behind one destination. */
 export function LibraryIcon(p: GlyphProps) {
   return <Icon as={Books} {...p} />;
 }

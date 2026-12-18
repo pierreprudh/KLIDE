@@ -320,7 +320,7 @@ mod tests {
     fn note(root: &std::path::Path, title: &str, notes: &str, files: &[&str]) -> MemoryEntry {
         write_memory(root.to_string_lossy().into(), MemoryInput {
             title: title.into(),
-            kind: MemoryKind::Convention,
+            kind: MemoryKind::Decision,
             tags: vec![title.to_lowercase()],
             source_refs: Vec::new(),
             supersedes: None,

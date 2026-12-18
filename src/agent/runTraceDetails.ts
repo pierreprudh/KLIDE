@@ -1,7 +1,7 @@
 import type { AgentEvent, AgentUsage } from "./types";
 import { timelineRuns } from "./runTimeline";
 
-export type ContextSource = { kind: "Attachment" | "Project context" | "Memory" | "Omitted"; label: string; detail: string };
+export type ContextSource = { kind: "Attachment" | "Project context" | "Foundations" | "Omitted"; label: string; detail: string };
 export type ContextTraceItem = {
   id: string;
   ts: number;
@@ -34,7 +34,7 @@ export function buildContextTrace(events: AgentEvent[]): ContextTraceItem[] {
         const sources: ContextSource[] = [
           ...snapshot.attachments.map(item => ({ kind: "Attachment" as const, label: item.path, detail: item.mime?.startsWith("image/") ? `Image attachment (${item.mime})` : item.content })),
           ...snapshot.lensItems.map(item => ({ kind: "Project context" as const, label: item.label || item.path, detail: [item.path, item.detail].filter(Boolean).join("\n") })),
-          ...(snapshot.memory?.entries.map(item => ({ kind: "Memory" as const, label: item.title, detail: item.relPath })) ?? []),
+          ...(snapshot.memory?.entries.map(item => ({ kind: "Foundations" as const, label: item.title, detail: item.relPath })) ?? []),
           ...snapshot.omitted.map(item => ({ kind: "Omitted" as const, label: item.path ?? "Context omitted", detail: `${item.reason}${item.count !== undefined ? ` (${item.count})` : ""}` })),
         ];
         items.push({ ...common, kind: "snapshot", label: "Supplied context", size: recordedNumber(snapshot.estimatedTokens), estimated: true, sources, detail: snapshot.memory?.prompt ?? "" });

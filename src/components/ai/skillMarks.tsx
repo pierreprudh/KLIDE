@@ -46,7 +46,7 @@ export const MARK_NAMES: Record<SkillMark, string> = {
   skills: "Skill",
   ai: "Conversation",
   ask: "Question",
-  memory: "Memory",
+  memory: "Foundations",
   git: "Git",
   terminal: "Terminal",
   search: "Search",

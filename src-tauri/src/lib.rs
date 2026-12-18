@@ -59,7 +59,6 @@ mod local_setup;
 mod mcp_client;
 pub mod mcp_server;
 mod memory;
-mod shared_notes;
 mod missions;
 mod model_capabilities;
 mod models;
@@ -1585,14 +1584,13 @@ pub fn run() {
             skills::list_filesystem_skills,
             memory::proposals::memory_proposals_list,
             memory::proposals::memory_proposal_review,
+            memory::proposals::memory_propose_from_conversation,
+            memory::rules::memory_promote,
             memory::tidy::memory_tidy,
             memory::tidy::memory_tidy_apply,
             memory_write,
             memory_list,
             memory_read,
-            shared_notes::shared_notes_read,
-            shared_notes::shared_notes_apply,
-            shared_notes::shared_notes_terminal_prompt,
             coordination::coordination_apply_command,
             coordination::coordination_snapshot,
             coordination::coordination_events,

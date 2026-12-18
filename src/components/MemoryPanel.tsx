@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import {
   listMemory,
@@ -13,11 +12,12 @@ import {
   reviewMemoryProposal,
   readMemory,
   relativeMemoryTime,
-  writeMemory,
+  promoteToRule,
   tidyMemory,
   applyTidySuggestion,
   type MemoryEntry,
   type MemoryKind,
+  type MemoryProposal,
   type TidySuggestion,
 } from "../memory";
 import { SparkleIcon } from "../icons";
@@ -25,14 +25,6 @@ import { modelLabel } from "./ai/ModelPicker";
 import { ModelPairControl } from "./ai/ModelPairControl";
 import { defaultModelForProvider } from "../agent/providers";
 import type { ProviderId } from "../agent/types";
-import {
-  subscribeMemoryDrafts,
-  getMemoryDrafts,
-  removeMemoryDraft,
-  dismissMemoryDraft,
-  MEMORY_DRAFT_TTL,
-  type MemoryDraft,
-} from "../memoryDrafts";
 import {
   matchesMemoryQuery,
   memoryMatchNote,
@@ -92,26 +84,21 @@ function NavReviewIcon() {
   );
 }
 
+/** A proposal waiting in the review inbox. */
+type MemoryDraft = MemoryProposal;
+
 /* ------------------------------------------------------------- vocabulary */
 
-const KIND_ORDER: MemoryKind[] = ["decision", "convention", "pattern", "fact", "failure", "handoff", "run"];
+const KIND_ORDER: MemoryKind[] = ["decision", "fact", "handoff"];
 const KIND_GROUP: Record<MemoryKind, string> = {
   decision: "Decisions",
-  convention: "Conventions",
-  pattern: "Patterns",
   fact: "Facts",
-  failure: "Failures",
   handoff: "Handoffs",
-  run: "Run notes",
 };
 const KIND_ONE: Record<MemoryKind, string> = {
   decision: "Decision",
-  convention: "Convention",
-  pattern: "Pattern",
   fact: "Fact",
-  failure: "Failure",
   handoff: "Handoff",
-  run: "Run note",
 };
 
 /** "3d ago" → "3d": the row's hint column is narrow and always about age. */
@@ -187,9 +174,8 @@ export function MemoryPanel({
     setSelectedDraftId(initialDraftId);
   }, [initialDraftId]);
 
-  // Pending memory drafts (from finished runs) awaiting keep / dismiss.
-  // The store snapshot is shared across panels; filter to this workspace.
-  const localDrafts = useSyncExternalStore(subscribeMemoryDrafts, getMemoryDrafts);
+  // The one review inbox: lessons agents proposed and lessons drafted after
+  // a run, each waiting for Keep or Dismiss.
   const [proposals, setProposals] = useState<MemoryDraft[]>([]);
   const [proposalError, setProposalError] = useState<string | null>(null);
   // Bumped by every Keep / Dismiss: a poll that started before one lands
@@ -210,7 +196,7 @@ export function MemoryPanel({
         setProposals((current) =>
           current.length === items.length && current.every((p, i) => p.draftId === items[i].draftId)
             ? current
-            : items.map((p) => ({ ...p, workspaceRoot: workspaceRoot!, backendProposal: true })),
+            : items.map((p) => ({ ...p, workspaceRoot: workspaceRoot! })),
         );
       } catch (err) {
         if (!disposed) setProposalError(String(err));
@@ -220,11 +206,7 @@ export function MemoryPanel({
     const timer = setInterval(() => void load(), 2000);
     return () => { disposed = true; clearInterval(timer); };
   }, [workspaceRoot]);
-  const allDrafts = useMemo(() => [...proposals, ...localDrafts], [proposals, localDrafts]);
-  const drafts = useMemo(
-    () => allDrafts.filter((d) => d.workspaceRoot === workspaceRoot && (!d.automatic || Date.now() - d.createdAtMs < MEMORY_DRAFT_TTL)),
-    [allDrafts, workspaceRoot]
-  );
+  const drafts = proposals;
   // A failed inbox poll clears itself on the next good one; an action's
   // error stays until the next action.
   const shownError = error ?? proposalError;
@@ -245,19 +227,23 @@ export function MemoryPanel({
     void refresh();
   }, [workspaceRoot, refreshKey]);
 
+  // Make a kept note a rule; the updated note replaces its row.
+  async function makeRule(entry: MemoryEntry, rule: string) {
+    if (!workspaceRoot) return;
+    const updated = await promoteToRule(workspaceRoot, entry.id, rule);
+    setEntries((list) => list.map((e) => (e.id === updated.id ? updated : e)));
+  }
+
   // Keep a draft: write it to durable memory and drop it. The next proposal
   // opens in its place; the last one hands over to the note it became.
   async function acceptDraft(draft: MemoryDraft) {
     if (!workspaceRoot || savingDraftId) return;
     setSavingDraftId(draft.draftId);
     try {
-      const { draftId, createdAtMs: _created, workspaceRoot: _ws, automatic: _auto, why: _why, evidence: _evidence, backendProposal: _backend, ...input } = draft;
-      if (draft.backendProposal) reviewGeneration.current += 1;
-      const entry = draft.backendProposal
-        ? await reviewMemoryProposal(workspaceRoot, draftId, { title: draft.title, notes: draft.notes, goal: draft.goal, decisions: draft.decisions })
-        : await writeMemory(workspaceRoot, input);
-      if (draft.backendProposal) setProposals((items) => items.filter((p) => p.draftId !== draftId));
-      else removeMemoryDraft(draftId);
+      const { draftId } = draft;
+      reviewGeneration.current += 1;
+      const entry = await reviewMemoryProposal(workspaceRoot, draftId, { title: draft.title, notes: draft.notes, goal: draft.goal, decisions: draft.decisions });
+      setProposals((items) => items.filter((p) => p.draftId !== draftId));
       const next = drafts.find((d) => d.draftId !== draftId) ?? null;
       setSelectedDraftId(next?.draftId ?? null);
       await refresh();
@@ -276,17 +262,15 @@ export function MemoryPanel({
     if (!workspaceRoot || savingDraftId) return;
     setSavingDraftId(draft.draftId);
     try {
-      if (draft.backendProposal) {
-        reviewGeneration.current += 1;
-        // An interrupted Keep had already saved it: say so rather than
-        // pretend the lesson is gone.
-        const saved = await reviewMemoryProposal(workspaceRoot, draft.draftId, null);
-        setProposals((items) => items.filter((p) => p.draftId !== draft.draftId));
-        if (saved) {
-          notify(`"${saved.title}" was already saved to Project Memory.`, { tone: "warn" });
-          await refresh();
-        }
-      } else dismissMemoryDraft(draft);
+      reviewGeneration.current += 1;
+      // An interrupted Keep had already saved it: say so rather than
+      // pretend the lesson is gone.
+      const saved = await reviewMemoryProposal(workspaceRoot, draft.draftId, null);
+      setProposals((items) => items.filter((p) => p.draftId !== draft.draftId));
+      if (saved) {
+        notify(`"${saved.title}" was already saved to Foundations.`, { tone: "warn" });
+        await refresh();
+      }
       setSelectedDraftId(drafts.find((d) => d.draftId !== draft.draftId)?.draftId ?? null);
     } catch (err) {
       setError(String(err));
@@ -366,7 +350,6 @@ export function MemoryPanel({
   const groups = useMemo(
     () => KIND_ORDER
       .map((kind) => ({ kind, label: KIND_GROUP[kind], items: filtered.filter((e) => e.kind === kind) }))
-      .concat([{ kind: "run" as MemoryKind, label: "Other", items: filtered.filter((e) => !KIND_ORDER.includes(e.kind)) }])
       .filter((g) => g.items.length > 0),
     [filtered],
   );
@@ -429,7 +412,7 @@ export function MemoryPanel({
   const hl = useSlidingHighlight(activeKey, `${view}|${orderedIds.join("|")}`);
 
   return (
-    <div className="klide-skills" data-embedded role="region" aria-label="Memory">
+    <div className="klide-skills" data-embedded role="region" aria-label="Foundations">
       <div className="klide-cmd-header">
         <SearchIcon />
         <input
@@ -440,11 +423,11 @@ export function MemoryPanel({
             if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
             else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
           }}
-          placeholder={view === "saved" ? "Search memories…" : "Search proposals…"}
+          placeholder={view === "saved" ? "Search Foundations…" : "Search proposals…"}
           title={view === "saved" ? "Narrow with file:, run: or decision:" : undefined}
           spellCheck={false}
           autoComplete="off"
-          aria-label={view === "saved" ? "Search memories" : "Search proposals"}
+          aria-label={view === "saved" ? "Search Foundations" : "Search proposals"}
         />
         {query.trim() && view === "saved" && <span className="klide-cmd-hint">file: · run: · decision:</span>}
       </div>
@@ -526,7 +509,7 @@ export function MemoryPanel({
                             <span>{e.title}</span>
                             {sub && <small title={sub}>{sub}</small>}
                           </div>
-                          <span className="klide-cmd-hint">{age(e.createdAtMs)}</span>
+                          <span className="klide-cmd-hint">{e.ruleActive ? "Rule" : age(e.createdAtMs)}</span>
                         </div>
                       );
                     })}
@@ -593,6 +576,7 @@ export function MemoryPanel({
                 onOpenInEditor={onOpenInEditor ? () => void openInEditor(selected) : undefined}
                 onOpenTouchedFile={onOpenTouchedFile}
                 onSearchRun={(runId) => searchFacet(`run:${runId}`)}
+                onPromote={workspaceRoot ? (rule) => makeRule(selected, rule) : undefined}
               />
             ) : view === "tidy" && workspaceRoot ? (
               <TidySetup choice={tidyChoice} onChoose={chooseTidy} running={tidyRunning} disabled={applyingTidy} ran={tidyRan} onStart={() => void runTidy()} />
@@ -625,6 +609,7 @@ function MemoryDetail({
   onOpenInEditor,
   onOpenTouchedFile,
   onSearchRun,
+  onPromote,
 }: {
   entry: MemoryEntry;
   rawView: boolean;
@@ -635,6 +620,8 @@ function MemoryDetail({
   onOpenTouchedFile?: (path: string) => void;
   /** Filter the list to every note written from this run ("browse by run"). */
   onSearchRun?: (runId: string) => void;
+  /** Absent without a workspace. Throws with a message the section shows. */
+  onPromote?: (rule: string) => Promise<void>;
 }) {
   const body = noteMarkdown(entry);
   const goal = entry.goal.trim();
@@ -670,6 +657,8 @@ function MemoryDetail({
           </button>
         )}
       </div>
+
+      <RuleSection key={entry.id} entry={entry} onPromote={onPromote} onOpenFile={onOpenTouchedFile} />
 
       {showGoal && (
         <blockquote className="klide-quote" style={{ marginTop: 20, fontSize: 13 }}>
@@ -725,6 +714,86 @@ function MemoryDetail({
         </div>
       </section>
     </div>
+  );
+}
+
+/* ============================================================== rule === */
+
+/** The rule's first draft: the note's first decision, else its first sentence. */
+function ruleDraft(entry: MemoryEntry): string {
+  const decision = entry.decisions.find((d) => d.trim());
+  if (decision) return decision.trim();
+  const text = (entry.notes.split(/\n#/)[0] || entry.goal || entry.title).replace(/\s+/g, " ").trim();
+  const sentence = text.match(/^.*?[.!?](\s|$)/)?.[0] ?? text;
+  return sentence.trim().slice(0, 300);
+}
+
+// A kept decision or fact can become a line in the project's rules file,
+// which every agent reads. Below the title: a quiet action, the editor once
+// asked, or where the rule lives now.
+function RuleSection({ entry, onPromote, onOpenFile }: {
+  entry: MemoryEntry;
+  onPromote?: (rule: string) => Promise<void>;
+  onOpenFile?: (path: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const file = entry.promotedTo ?? "AGENTS.md";
+  const canPromote = !!onPromote && entry.reviewState === "reviewed" && entry.kind !== "handoff";
+  const line = { marginTop: 14, fontSize: 12.5, color: "var(--fg-subtle)", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" } as const;
+
+  if (entry.ruleActive) {
+    return (
+      <div style={line}>
+        <span>A rule in {file}. Every agent follows it, so it is no longer recalled from here.</span>
+        {onOpenFile && (
+          <button onClick={() => onOpenFile(file)} className="klide-button klide-button-ghost" style={{ minHeight: 28, padding: "0 10px" }}>Open {file}</button>
+        )}
+      </div>
+    );
+  }
+  if (!canPromote) return null;
+  if (!editing) {
+    return (
+      <div style={line}>
+        {entry.rule && <span>Its rule was removed from {file}; it is recalled again when relevant.</span>}
+        <button onClick={() => { setText(entry.rule ?? ruleDraft(entry)); setFailure(null); setEditing(true); }}
+          className="klide-button klide-button-ghost" style={{ minHeight: 28, padding: "0 10px" }}>
+          Make it a rule
+        </button>
+      </div>
+    );
+  }
+  async function add() {
+    if (!onPromote || busy) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await onPromote(text);
+      setEditing(false);
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section style={{ marginTop: 20 }}>
+      <label htmlFor={`rule-${entry.id}`} style={labelStyle}>Rule</label>
+      <textarea id={`rule-${entry.id}`} value={text} onChange={(e) => setText(e.target.value)} rows={3} autoFocus
+        style={{ ...fieldStyle, resize: "vertical", lineHeight: 1.6 }} />
+      <div style={{ marginTop: 8, fontSize: 12, color: failure ? "var(--danger)" : "var(--fg-subtle)" }}>
+        {failure ?? "One short line per rule, up to five. Klide adds them near the top of AGENTS.md (or CLAUDE.md if that is your file). Nothing is committed."}
+      </div>
+      <div style={{ marginTop: 12, display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <button onClick={() => setEditing(false)} disabled={busy} className="klide-button klide-button-ghost" style={{ minHeight: 30, padding: "0 12px", color: "var(--fg-subtle)" }}>Cancel</button>
+        <button onClick={() => void add()} disabled={busy || !text.trim()} className={text.trim() ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"} style={{ minHeight: 30, padding: "0 14px" }}>
+          {busy ? "Adding…" : "Add rule"}
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -791,7 +860,7 @@ function DraftReview({
       <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", rowGap: 6, columnGap: 22, alignItems: "center", fontSize: 12, color: "var(--fg-subtle)" }}>
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-dim)" }}>{KIND_ONE[draft.kind] ?? draft.kind}</span>
         <span>Proposed {relativeMemoryTime(draft.createdAtMs)}</span>
-        {draft.automatic && <span>after a finished run</span>}
+        {draft.evidence.startsWith("From the conversation:") && <span>after a finished run</span>}
       </div>
       {draft.why?.trim() && (
         <blockquote className="klide-quote" style={{ marginTop: 18, fontSize: 13, WebkitLineClamp: 3 }}>

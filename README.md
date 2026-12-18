@@ -86,18 +86,14 @@ Coding agents work well in terminals, but their sessions, diffs, and evidence sp
 | **Keep work visible** | See working, waiting, blocked, and completed runs across the workspace |
 | **Review before trust** | Approve commands, inspect proposed edits, comment on diffs, and check validation evidence |
 | **Any agent, any intelligence** | Keep Claude Code, Codex, OpenCode, or Hermes as the agent and choose what powers it: an API key, Ollama or MLX, a self-hosted endpoint, or a subscription such as Nous Portal |
-| **Resume with context** | Reopen transcripts, share editable working notes across conversations and providers, and promote useful lessons to reviewed project memory |
+| **Resume with context** | Reopen transcripts and keep useful lessons in Foundations, the project's reviewed memory |
 
 ## How work moves through Klide
 
-The **Foundations** icon in the conversation’s right-side panel opens a compact
-summary. Use **Library → Foundations** to create a named foundation, select the
-conversations that should share it, and save decisions, open
-questions, and next steps. An answer's **Add to Foundations** action stages its
-text for editing before you save. Linked chats read the saved notes on their
-next turn, whichever provider they use. **Review lesson** extracts a
-lesson into the existing review inbox; it becomes Project Memory only when you
-keep it. See [Foundations](docs/shared-notes.md) for scope and storage details.
+**Foundations** is the project's memory. Agents propose lessons, decisions and
+handoffs; you keep or skip each one in **Library → Foundations**. Kept notes
+come back on their own in later conversations when they are relevant,
+whichever agent you use.
 
 ```mermaid
 flowchart LR
@@ -120,7 +116,7 @@ A model that cannot call tools collapses to a tool-less chat. `Tab` toggles the 
 
 ## Work beyond one conversation
 
-- **Library** brings Memory, Skills and Foundations into one window. Review proposed lessons before keeping them; link conversations to Foundations to share working notes across providers.
+- **Library** brings Foundations and Skills into one window. Review proposed lessons before keeping them.
 - **Mission Control → Scheduled** manages one-off and repeating local Runs, with history, Run now, pause/resume and Open Run. On macOS, a login service can keep them running after Klide closes while the Mac is awake and the user logged in. Approvals wait for you to reopen the app; uncertain dispatches require explicit retry. Remote scheduling remains unavailable. See [Scheduled Runs](docs/SCHEDULED_RUNS.md).
 - **Settings → Machines** configures SSH machines and their existing checkouts. **Where it runs** above the Focus start composer chooses this Mac or a configured machine. The current Remote path runs Claude Code's terminal in tmux over SSH and reconnects to that session; it does not yet provide Klide-native Remote Runs, routed models, Missions or integrated Remote diff retrieval. See [Remote machines](docs/REMOTE_MACHINES.md#built-first-the-picker-on-tmux-2026-11-09).
 - **Design mode** (`⌘⇧D`, with a conversation open) puts a local web app's dev server on a canvas. Select elements to preview changes, pin comments, then send the review back to that conversation as a Work turn. Preview changes do not edit source files. See [Design mode](docs/DESIGN_MODE.md).

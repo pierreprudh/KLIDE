@@ -1,0 +1,235 @@
+//! A Foundations note made into a project rule.
+//!
+//! The rule is a few bullet lines in the project's rules file, the one Klide
+//! already reads (`AGENTS.md`, else `CLAUDE.md`), inside one section Klide
+//! owns. Every agent reads that file, inside Klide and out, and it is in git:
+//! there is no second store of "always on" knowledge. The note remembers the
+//! rule text; while those lines are in the file the note stays out of recall
+//! (the rule already reaches every run), and once they are deleted it comes
+//! back. Klide writes only inside its section and never commits.
+use super::{MemoryEntry, MemoryKind, MemoryReviewState};
+use crate::workspace::Workspace;
+use std::path::PathBuf;
+
+pub const SECTION: &str = "## Rules kept in Klide Foundations";
+const FILES: [&str; 2] = ["AGENTS.md", "CLAUDE.md"];
+const MAX_RULE_CHARS: usize = 600;
+const MAX_RULE_LINES: usize = 5;
+const INTRO: &str = "Kept from Klide's Foundations. Edit or delete these lines freely.";
+
+/// The rules file Klide reads, if the project has one: (name, path).
+fn existing_file(ws: &Workspace) -> Option<(&'static str, PathBuf)> {
+    FILES
+        .iter()
+        .find_map(|name| ws.resolve_existing(name).ok().filter(|p| p.is_file()).map(|p| (*name, p)))
+}
+
+/// The rule as the bullet lines it becomes in the file.
+fn bullets(rule: &str) -> Vec<String> {
+    rule.lines()
+        .map(|l| l.trim().trim_start_matches("- ").trim_start_matches("* ").trim())
+        .filter(|l| !l.is_empty())
+        .map(|l| format!("- {l}"))
+        .collect()
+}
+
+/// Every line of the rule is still in Klide's section of the file. The same
+/// words elsewhere in the file are the person's own, not this rule.
+pub fn is_active(file_text: &str, rule: &str) -> bool {
+    let lines: Vec<&str> = file_text
+        .lines()
+        .skip_while(|l| l.trim() != SECTION)
+        .skip(1)
+        .take_while(|l| !l.starts_with("# ") && !l.starts_with("## "))
+        .map(str::trim)
+        .collect();
+    let wanted = bullets(rule);
+    !wanted.is_empty() && wanted.iter().all(|b| lines.contains(&b.as_str()))
+}
+
+/// The rules file's text, for recall and listing. Empty when there is none or
+/// it cannot be read: then notes are simply recalled as usual. Only reads.
+pub fn file_text(ws: &Workspace) -> String {
+    existing_file(ws)
+        .and_then(|(_, path)| std::fs::read_to_string(path).ok())
+        .unwrap_or_default()
+}
+
+/// Mark each listed note whose rule is still in this checkout's file.
+pub fn mark_active(ws: &Workspace, entries: &mut [MemoryEntry]) {
+    if !entries.iter().any(|e| e.rule.is_some()) {
+        return;
+    }
+    let text = file_text(ws);
+    for entry in entries {
+        entry.rule_active = entry.rule.as_deref().is_some_and(|r| is_active(&text, r));
+    }
+}
+
+/// Add `lines` to Klide's section, creating it right after the file's title.
+/// Near the top on purpose: Klide reads only the first 6000 characters.
+fn insert(text: &str, lines: &[String]) -> String {
+    let all: Vec<&str> = text.lines().collect();
+    let block = lines.join("\n");
+    if let Some(start) = all.iter().position(|l| l.trim() == SECTION) {
+        // Klide's lines are the bullet block right after the heading (and its
+        // one-line intro); anything past it belongs to the person.
+        let anchor = (start + 1..all.len().min(start + 3))
+            .find(|&i| all[i].trim() == INTRO)
+            .unwrap_or(start);
+        let mut i = anchor + 1;
+        while i < all.len() && all[i].trim().is_empty() {
+            i += 1;
+        }
+        let first = i;
+        while i < all.len() && all[i].trim_start().starts_with("- ") {
+            i += 1;
+        }
+        let mut out: Vec<String> = if i > first {
+            all[..i].iter().map(|l| l.to_string()).collect()
+        } else {
+            let mut head: Vec<String> = all[..=anchor].iter().map(|l| l.to_string()).collect();
+            head.push(String::new());
+            head
+        };
+        out.extend(lines.iter().cloned());
+        let rest: Vec<&str> = all[i..].iter().skip_while(|l| l.trim().is_empty()).copied().collect();
+        if !rest.is_empty() {
+            out.push(String::new());
+            out.extend(rest.iter().map(|l| l.to_string()));
+        }
+        return out.join("\n") + "\n";
+    }
+    let section = format!("{SECTION}\n\n{INTRO}\n\n{block}\n");
+    match all.iter().position(|l| !l.trim().is_empty()) {
+        Some(first) if all[first].starts_with("# ") => {
+            let head = all[..=first].join("\n");
+            let rest = all[first + 1..].join("\n");
+            let rest = rest.trim_start_matches('\n').trim_end();
+            if rest.trim().is_empty() {
+                format!("{head}\n\n{section}")
+            } else {
+                format!("{head}\n\n{section}\n{rest}\n")
+            }
+        }
+        _ if text.trim().is_empty() => format!("# Project rules\n\n{section}"),
+        _ => format!("{section}\n{}\n", text.trim_end()),
+    }
+}
+
+fn check_rule(rule: &str) -> Result<Vec<String>, String> {
+    let lines = bullets(rule);
+    if lines.is_empty() || rule.chars().count() > MAX_RULE_CHARS || lines.len() > MAX_RULE_LINES {
+        return Err(format!("A rule is 1 to {MAX_RULE_LINES} short lines ({MAX_RULE_CHARS} characters at most)."));
+    }
+    if lines.iter().any(|l| l.contains("<!--") || l[2..].starts_with('#')) {
+        return Err("A rule line cannot be a heading or a comment.".into());
+    }
+    Ok(lines)
+}
+
+/// Write `rule` into the rules file and record it on the note.
+pub fn promote(workspace_root: &str, memory_id: &str, rule: &str) -> Result<MemoryEntry, String> {
+    if !super::valid_memory_id(memory_id) {
+        return Err("Not a Project Memory id.".into());
+    }
+    let lines = check_rule(rule)?;
+    let base = Workspace::new(workspace_root)?;
+    let hop = super::resolve_memory_workspace(&base);
+    let store = hop.as_ref().unwrap_or(&base);
+    let note = store.resolve_existing(&format!(".klide/memory/{memory_id}.md"))?;
+    let entry = super::parse_entry_from_file(&note, store.root())
+        .ok_or_else(|| "Unable to read this note.".to_string())?;
+    if entry.review_state != MemoryReviewState::Reviewed {
+        return Err("Only a kept note can become a rule.".into());
+    }
+    if entry.kind == MemoryKind::Handoff {
+        return Err("A handoff says where work stopped; make a decision or a fact a rule.".into());
+    }
+    // A file that exists but cannot be read stops here: writing would replace
+    // the person's rules with Klide's section alone.
+    let (name, path, text) = match existing_file(&base) {
+        Some((name, path)) => {
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| format!("Unable to read {name}, so it was left unchanged: {e}"))?;
+            (name, path, text)
+        }
+        None => ("AGENTS.md", base.resolve_new("AGENTS.md")?, String::new()),
+    };
+    let rule = lines.join("\n");
+    if !is_active(&text, &rule) {
+        crate::durable::write_atomic(&path, insert(&text, &lines).as_bytes())
+            .map_err(|e| format!("Unable to write {name}: {e}"))?;
+    }
+    super::stamp_frontmatter(
+        &note,
+        &[("promotedTo", Some(name.to_string())), ("rule", serde_json::to_string(&rule).ok())],
+    )?;
+    let mut updated = super::parse_entry_from_file(&note, store.root())
+        .ok_or_else(|| "Unable to read this note.".to_string())?;
+    updated.rule_active = true;
+    Ok(updated)
+}
+
+#[tauri::command]
+pub async fn memory_promote(workspace_root: String, memory_id: String, rule: String) -> Result<MemoryEntry, String> {
+    crate::blocking::run(move || promote(&workspace_root, &memory_id, &rule)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_section_goes_under_the_title_and_grows_in_place() {
+        let text = "# Klide\n\nIntro.\n\n## Build\n\nnpm run\n";
+        let once = insert(text, &["- Use pnpm.".into()]);
+        assert!(once.starts_with("# Klide\n\n## Rules kept in Klide Foundations\n"));
+        assert!(once.contains("- Use pnpm.\n\nIntro.\n\n## Build"), "{once}");
+        let twice = insert(&once, &["- Never touch prod.".into()]);
+        assert!(twice.contains("- Use pnpm.\n- Never touch prod.\n\nIntro."), "{twice}");
+        assert_eq!(twice.matches(SECTION).count(), 1);
+        assert!(insert("", &["- A.".into()]).starts_with("# Project rules\n\n## Rules kept"));
+        // The person's own blank lines and code are left as they were.
+        let code = "# T\n\n```\na\n\n\n\nb\n```\n";
+        assert!(insert(code, &["- A.".into()]).contains("a\n\n\n\nb"));
+        assert_eq!(insert("# T\n", &["- A.".into()]).matches("\n\n\n").count(), 0);
+    }
+
+    #[test]
+    fn a_rule_is_active_while_all_its_lines_are_in_the_file() {
+        let text = format!("# X\n\n{SECTION}\n\n- Use pnpm.\n  - Never touch prod.  \n\n## Build\n\n- Run tests.\n");
+        assert!(is_active(&text, "Use pnpm.\n- Never touch prod."));
+        assert!(!is_active(&text, "Run tests."), "outside Klide's section");
+        assert!(!is_active("- Use pnpm.\n", "Use pnpm."), "no section, no rule");
+        assert!(!is_active(&text, "   "));
+        assert!(check_rule("# heading").is_err());
+        assert!(check_rule("a\nb\nc\nd\ne\nf").is_err());
+    }
+
+    #[test]
+    fn promoting_writes_the_file_once_and_marks_the_note() {
+        let dir = std::env::temp_dir().join(format!("klide-rules-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("CLAUDE.md"), "# Project\n\nNotes.\n").unwrap();
+        let root = dir.to_string_lossy().to_string();
+        let note = super::super::write_memory(
+            root.clone(),
+            serde_json::from_value(serde_json::json!({"title": "Package manager", "kind": "decision", "notes": "We use pnpm."})).unwrap(),
+        )
+        .unwrap();
+        let promoted = promote(&root, &note.id, "Use pnpm, never npm.").unwrap();
+        assert_eq!(promoted.promoted_to.as_deref(), Some("CLAUDE.md"), "the file Klide already reads");
+        assert!(promoted.rule_active);
+        promote(&root, &note.id, "Use pnpm, never npm.").unwrap();
+        let file = std::fs::read_to_string(dir.join("CLAUDE.md")).unwrap();
+        assert_eq!(file.matches("- Use pnpm, never npm.").count(), 1, "{file}");
+        assert!(!dir.join("AGENTS.md").exists());
+        // Deleting the line from the file retires the rule.
+        std::fs::write(dir.join("CLAUDE.md"), "# Project\n").unwrap();
+        let listed = super::super::list_memory(root.clone(), None).unwrap();
+        assert!(!listed[0].rule_active && listed[0].rule.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
