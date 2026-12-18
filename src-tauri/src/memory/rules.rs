@@ -181,11 +181,13 @@ pub fn promote(workspace_root: &str, memory_id: &str, rule: &str) -> Result<Memo
 fn edit_section(text: &str, old: &[String], new: Option<&[String]>) -> Option<String> {
     let all: Vec<&str> = text.lines().collect();
     let (_, block) = klide_block(&all)?;
-    let mut hits: Vec<usize> = Vec::new();
-    for line in old {
-        let at = block.clone().find(|&i| all[i].trim() == line && !hits.contains(&i))?;
-        hits.push(at);
-    }
+    // The rule's lines as one contiguous run, found exactly once: anything
+    // less certain is not edited.
+    let runs: Vec<usize> = (block.start..block.end.saturating_sub(old.len().saturating_sub(1)))
+        .filter(|&s| !old.is_empty() && old.iter().enumerate().all(|(k, l)| all[s + k].trim() == l))
+        .collect();
+    let [run] = runs[..] else { return None };
+    let hits: Vec<usize> = (run..run + old.len()).collect();
     let first = *hits.iter().min()?;
     let mut out: Vec<String> = Vec::with_capacity(all.len());
     for (i, line) in all.iter().enumerate() {
@@ -202,8 +204,16 @@ fn edit_section(text: &str, old: &[String], new: Option<&[String]>) -> Option<St
 /// Tidy's two rule changes, each confirmed by the person: reword the rule a
 /// note became (`Some`), or take it out of the file (`None`). The note keeps
 /// its `rule`, so a removed rule shows as removed and the note is recalled again.
-pub(crate) fn change(workspace_root: &str, entry: &MemoryEntry, new_rule: Option<&str>) -> Result<(), String> {
+pub(crate) fn change(workspace_root: &str, entry: &MemoryEntry, others: &[MemoryEntry], new_rule: Option<&str>) -> Result<(), String> {
     let old = entry.rule.as_deref().ok_or("This note is not a rule.")?;
+    // A line another rule note also stands behind is not this rule's alone.
+    let mine = bullets(old);
+    let shared = others.iter().filter(|o| o.id != entry.id && o.rule_active).any(|o| {
+        o.rule.as_deref().is_some_and(|r| bullets(r).iter().any(|b| mine.contains(b)))
+    });
+    if shared {
+        return Err("Another rule shares a line with this one. Edit the rules file by hand.".into());
+    }
     let new_lines = new_rule.map(check_rule).transpose()?;
     let base = Workspace::new(workspace_root)?;
     // The file the rule was written to, even if another rules file appeared
@@ -314,5 +324,9 @@ mod tests {
         assert!(removed.contains(&format!("{INTRO}\n\n- Never touch prod.")) && removed.ends_with("## Mine\n\n- Use pnpm.\n"), "{removed}");
         assert!(edit_section(&text, &bullets("Run tests."), None).is_none(), "gone from the section");
         assert!(edit_section("# T\n- Use pnpm.\n", &old, None).is_none(), "no section");
+        let split = format!("# T\n\n{SECTION}\n\n- A.\n- B.\n- A.\n");
+        assert!(edit_section(&split, &bullets("A."), None).is_none(), "found twice: ambiguous");
+        assert!(edit_section(&split, &bullets("A.\nX."), None).is_none(), "not contiguous");
+        assert!(edit_section(&split, &bullets("B.\nA."), None).is_some());
     }
 }

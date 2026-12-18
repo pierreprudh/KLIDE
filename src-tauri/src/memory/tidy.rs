@@ -320,11 +320,11 @@ fn apply(workspace_root: String, suggestion: TidySuggestion) -> Result<Option<Me
             Ok(None)
         }
         TidySuggestion::UpdateRule { id, rule, .. } => {
-            super::rules::change(&workspace_root, find(&id)?, Some(&rule))?;
+            super::rules::change(&workspace_root, find(&id)?, &entries, Some(&rule))?;
             Ok(None)
         }
         TidySuggestion::RemoveRule { id, .. } => {
-            super::rules::change(&workspace_root, find(&id)?, None)?;
+            super::rules::change(&workspace_root, find(&id)?, &entries, None)?;
             Ok(None)
         }
         TidySuggestion::Merge { ids, title, notes, .. } => {
@@ -587,7 +587,12 @@ mod tests {
         std::fs::write(root.join("AGENTS.md"), "# A\n").unwrap();
         let mut entry = super::super::list_memory(ws.clone(), None).unwrap().into_iter().find(|e| e.id == rule.id).unwrap();
         entry.rule_active = true;
-        super::super::rules::change(&ws, &entry, None).unwrap();
+        // A rule that shares a line with another active rule is refused.
+        let mut other = entry.clone();
+        other.id = "other".into();
+        other.rule = Some("Use pnpm.\nRun tests.".into());
+        assert!(super::super::rules::change(&ws, &entry, &[other], None).is_err());
+        super::super::rules::change(&ws, &entry, &[], None).unwrap();
         assert!(!std::fs::read_to_string(root.join("CLAUDE.md")).unwrap().contains("- Use pnpm."));
         assert_eq!(std::fs::read_to_string(root.join("AGENTS.md")).unwrap(), "# A\n");
         let _ = std::fs::remove_dir_all(root);
