@@ -66,6 +66,11 @@
     "reviewState": {
       "$ref": "#/$defs/reviewState"
     },
+    "binding": {
+      "type": "boolean",
+      "default": false,
+      "description": "Operator-set: every new conversation opens with this reviewed entry. Absent means false."
+    },
     "tags": {
       "type": "array",
       "maxItems": 32,

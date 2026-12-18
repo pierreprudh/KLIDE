@@ -162,6 +162,11 @@ pub struct MemoryEntry {
     /// Durable notes are reviewed; retained superseded/stale notes are hidden
     /// from normal recall but remain inspectable evidence.
     pub review_state: MemoryReviewState,
+    /// The operator marked this entry as binding: every new conversation in
+    /// the project opens with it, whatever the agent, mode or prompt. Recall
+    /// is otherwise pulled by relevance; binding is pushed.
+    #[serde(default)]
+    pub binding: bool,
     /// Small user/model-authored retrieval hints.
     pub tags: Vec<String>,
     /// Evidence links back to Runs, Transcript regions, files, or commits.
@@ -403,6 +408,9 @@ fn render_markdown(entry: &MemoryEntry) -> String {
     out.push_str(&format!("title: {}\n", frontmatter_value(&entry.title)));
     out.push_str(&format!("kind: {}\n", entry.kind.as_str()));
     out.push_str(&format!("reviewState: {}\n", entry.review_state.as_str()));
+    if entry.binding {
+        out.push_str("binding: true\n");
+    }
     if !entry.tags.is_empty() {
         if let Ok(tags) = serde_json::to_string(&entry.tags) {
             out.push_str(&format!("tags: {tags}\n"));
@@ -482,6 +490,7 @@ fn parse_entry_from_file(path: &Path, workspace_root: &Path) -> Option<MemoryEnt
     let mut title = String::new();
     let mut kind = MemoryKind::default();
     let mut review_state = MemoryReviewState::default();
+    let mut binding = false;
     let mut tags = Vec::new();
     let mut source_refs = Vec::new();
     let mut supersedes = None;
@@ -523,6 +532,7 @@ fn parse_entry_from_file(path: &Path, workspace_root: &Path) -> Option<MemoryEnt
                         Some(parsed) => review_state = parsed,
                         None => unknown_enum_value = true,
                     },
+                    "binding" => binding = value.eq_ignore_ascii_case("true"),
                     "tags" => tags = serde_json::from_str(&value).unwrap_or_default(),
                     "sourceRefs" => source_refs = serde_json::from_str(&value).unwrap_or_default(),
                     "supersedes" => supersedes = Some(value),
@@ -557,6 +567,7 @@ fn parse_entry_from_file(path: &Path, workspace_root: &Path) -> Option<MemoryEnt
             title: if title.is_empty() { id } else { title },
             kind: MemoryKind::default(),
             review_state: MemoryReviewState::Stale,
+            binding: false,
             tags: Vec::new(),
             source_refs: Vec::new(),
             supersedes: None,
@@ -600,6 +611,7 @@ this Klide (v{MEMORY_SCHEMA_VERSION}). The Markdown file is intact — open it d
         title,
         kind,
         review_state,
+        binding,
         tags,
         source_refs,
         supersedes,
@@ -751,6 +763,76 @@ fn demote(path: &Path, state: MemoryReviewState) -> Result<(), String> {
         .map_err(|e| format!("Unable to demote superseded memory entry: {e}"))
 }
 
+/// Whether an entry's frontmatter carries `binding: true`.
+fn frontmatter_binding(path: &Path) -> bool {
+    let Ok(raw) = std::fs::read_to_string(path) else { return false };
+    let mut lines = raw.lines();
+    if lines.next().map(str::trim_end) != Some("---") {
+        return false;
+    }
+    lines
+        .take_while(|line| line.trim_end() != "---")
+        .filter_map(|line| line.split_once(':'))
+        .any(|(k, v)| k.trim() == "binding" && v.trim().eq_ignore_ascii_case("true"))
+}
+
+/// Add, replace or drop the `binding:` frontmatter line, leaving every other
+/// byte alone (same surgical rule as [`demote`]).
+fn stamp_binding(path: &Path, binding: bool) -> Result<(), String> {
+    let raw =
+        std::fs::read_to_string(path).map_err(|e| format!("Unable to read memory file: {e}"))?;
+    let lines: Vec<&str> = raw.split_inclusive('\n').collect();
+    if lines.first().map(|line| line.trim_end()) != Some("---") {
+        return Err("This note has no frontmatter; open it and add `binding: true` by hand.".into());
+    }
+    let Some(close) = lines.iter().skip(1).position(|l| l.trim_end() == "---").map(|i| i + 1) else {
+        return Err("This note's frontmatter is not closed.".into());
+    };
+    let mut out: Vec<&str> = Vec::with_capacity(lines.len() + 1);
+    out.extend(lines[..close].iter().filter(|l| {
+        l.split_once(':').map(|(k, _)| k.trim() != "binding").unwrap_or(true)
+    }));
+    if binding {
+        out.push("binding: true\n");
+    }
+    out.extend(&lines[close..]);
+    crate::durable::write_atomic(path, out.concat().as_bytes())
+        .map_err(|e| format!("Unable to update memory entry: {e}"))
+}
+
+/// Synchronous body of `memory_set_binding`. Only a reviewed note can bind
+/// future runs: a proposal, a superseded or a stale note is evidence, not a rule.
+pub fn set_memory_binding(
+    workspace_root: String,
+    memory_id: String,
+    binding: bool,
+) -> Result<MemoryEntry, String> {
+    if !valid_memory_id(&memory_id) {
+        return Err("Not a Project Memory id.".into());
+    }
+    let base = Workspace::new(&workspace_root)?;
+    let hop = resolve_memory_workspace(&base);
+    let workspace = hop.as_ref().unwrap_or(&base);
+    let path = workspace.resolve_existing(&format!(".klide/memory/{memory_id}.md"))?;
+    let entry = parse_entry_from_file(&path, workspace.root())
+        .ok_or_else(|| "Unable to read this memory note.".to_string())?;
+    if binding && entry.review_state != MemoryReviewState::Reviewed {
+        return Err("Only a reviewed note can be binding.".into());
+    }
+    stamp_binding(&path, binding)?;
+    parse_entry_from_file(&path, workspace.root())
+        .ok_or_else(|| "Unable to read this memory note.".to_string())
+}
+
+#[tauri::command]
+pub async fn memory_set_binding(
+    workspace_root: String,
+    memory_id: String,
+    binding: bool,
+) -> Result<MemoryEntry, String> {
+    crate::blocking::run(move || set_memory_binding(workspace_root, memory_id, binding)).await
+}
+
 #[tauri::command]
 pub async fn memory_write(workspace_root: String, input: MemoryInput) -> Result<MemoryEntry, String> {
     crate::blocking::run(move || write_memory(workspace_root, input)).await
@@ -765,6 +847,7 @@ pub fn write_memory(workspace_root: String, input: MemoryInput) -> Result<Memory
     // `supersedes` is renderer/model input that becomes both a frontmatter
     // line and a file lookup — hold it to the id charset before either.
     let supersedes = opt_str(&input.supersedes);
+    let mut inherits_binding = false;
     if let Some(target_id) = &supersedes {
         if !valid_memory_id(target_id) {
             return Err(
@@ -777,6 +860,10 @@ pub fn write_memory(workspace_root: String, input: MemoryInput) -> Result<Memory
         // pointer still records the intent.
         if let Ok(target_path) = workspace.resolve_existing(&format!(".klide/memory/{target_id}.md"))
         {
+            // A rule the operator made binding stays binding through a
+            // rewrite (Tidy merges, accepted revisions): replacing its text is
+            // not a decision to stop enforcing it.
+            inherits_binding = frontmatter_binding(&target_path);
             demote_to_superseded(&target_path)?;
         }
     }
@@ -803,6 +890,7 @@ pub fn write_memory(workspace_root: String, input: MemoryInput) -> Result<Memory
         // Drafts live in the review inbox (legacy frontend drafts and Rust
         // proposals). This command is the acceptance boundary.
         review_state: MemoryReviewState::Reviewed,
+        binding: inherits_binding,
         tags: input.tags,
         source_refs: input.source_refs,
         supersedes,
@@ -1162,6 +1250,7 @@ mod tests {
             title: title.to_string(),
             kind: MemoryKind::Handoff,
             review_state: MemoryReviewState::Reviewed,
+            binding: false,
             tags: Vec::new(),
             source_refs: Vec::new(),
             supersedes: None,
@@ -1292,6 +1381,39 @@ mod tests {
         assert!(std::fs::read_to_string(&first.path).unwrap().contains("first note"));
         assert!(std::fs::read_to_string(&second.path).unwrap().contains("second note"));
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn binding_is_a_surgical_toggle_that_survives_supersession() {
+        let base = std::env::temp_dir().join(format!("klide-memory-binding-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join(".klide/memory")).unwrap();
+        let root = base.to_string_lossy().to_string();
+        write_entry(&base, sample_entry("rule", "Never touch prod"));
+        let path = base.join(".klide/memory/rule.md");
+        let before = std::fs::read_to_string(&path).unwrap();
+
+        let on = super::set_memory_binding(root.clone(), "rule".into(), true).unwrap();
+        assert!(on.binding);
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(raw.matches("binding: true").count(), 1);
+        // Idempotent, and off restores the original bytes exactly.
+        super::set_memory_binding(root.clone(), "rule".into(), true).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
+        assert!(!super::set_memory_binding(root.clone(), "rule".into(), false).unwrap().binding);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        assert!(super::set_memory_binding(root.clone(), "../x".into(), true).is_err());
+
+        // A rewrite of a binding rule keeps binding; the old one cannot be re-bound.
+        super::set_memory_binding(root.clone(), "rule".into(), true).unwrap();
+        let mut input: super::MemoryInput = serde_json::from_value(serde_json::json!({
+            "title": "Never touch prod (revised)"
+        }))
+        .unwrap();
+        input.supersedes = Some("rule".into());
+        assert!(super::write_memory(root.clone(), input).unwrap().binding);
+        assert!(super::set_memory_binding(root, "rule".into(), true).is_err());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

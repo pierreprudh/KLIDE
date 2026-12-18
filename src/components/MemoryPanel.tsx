@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   listMemory,
+  setMemoryBinding,
   listMemoryProposals,
   reviewMemoryProposal,
   readMemory,
@@ -47,6 +48,7 @@ import {
   SearchIcon,
   SectionLabel,
   ViewToggle,
+  Toggle,
   fieldStyle,
   labelStyle,
   renderMarkdown,
@@ -244,6 +246,17 @@ export function MemoryPanel({
   useEffect(() => {
     void refresh();
   }, [workspaceRoot, refreshKey]);
+
+  async function toggleBinding(entry: MemoryEntry, binding: boolean) {
+    if (!workspaceRoot) return;
+    setError(null);
+    try {
+      const updated = await setMemoryBinding(workspaceRoot, entry.id, binding);
+      setEntries((list) => list.map((e) => (e.id === updated.id ? updated : e)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   // Keep a draft: write it to durable memory and drop it. The next proposal
   // opens in its place; the last one hands over to the note it became.
@@ -526,7 +539,7 @@ export function MemoryPanel({
                             <span>{e.title}</span>
                             {sub && <small title={sub}>{sub}</small>}
                           </div>
-                          <span className="klide-cmd-hint">{age(e.createdAtMs)}</span>
+                          <span className="klide-cmd-hint">{e.binding ? "Binding" : age(e.createdAtMs)}</span>
                         </div>
                       );
                     })}
@@ -593,6 +606,7 @@ export function MemoryPanel({
                 onOpenInEditor={onOpenInEditor ? () => void openInEditor(selected) : undefined}
                 onOpenTouchedFile={onOpenTouchedFile}
                 onSearchRun={(runId) => searchFacet(`run:${runId}`)}
+                onSetBinding={workspaceRoot ? (binding) => void toggleBinding(selected, binding) : undefined}
               />
             ) : view === "tidy" && workspaceRoot ? (
               <TidySetup choice={tidyChoice} onChoose={chooseTidy} running={tidyRunning} disabled={applyingTidy} ran={tidyRan} onStart={() => void runTidy()} />
@@ -625,6 +639,7 @@ function MemoryDetail({
   onOpenInEditor,
   onOpenTouchedFile,
   onSearchRun,
+  onSetBinding,
 }: {
   entry: MemoryEntry;
   rawView: boolean;
@@ -635,8 +650,11 @@ function MemoryDetail({
   onOpenTouchedFile?: (path: string) => void;
   /** Filter the list to every note written from this run ("browse by run"). */
   onSearchRun?: (runId: string) => void;
+  /** Absent for a note that cannot bind (not reviewed, no workspace). */
+  onSetBinding?: (binding: boolean) => void;
 }) {
   const body = noteMarkdown(entry);
+  const canBind = onSetBinding && entry.reviewState === "reviewed";
   const goal = entry.goal.trim();
   const showGoal = goal && goal.toLowerCase() !== entry.title.trim().toLowerCase();
   const raw = rawContent?.trim() ?? "";
@@ -648,6 +666,12 @@ function MemoryDetail({
         <h1 style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 22, fontWeight: 600, color: "var(--fg-strong)", letterSpacing: "-0.018em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={entry.title}>
           {entry.title}
         </h1>
+        {canBind && (
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: entry.binding ? "var(--fg)" : "var(--fg-subtle)" }}>
+            Binding
+            <Toggle on={entry.binding} onClick={() => onSetBinding!(!entry.binding)} label={entry.binding ? "Stop opening every conversation with this note" : "Open every new conversation with this note"} />
+          </label>
+        )}
         {onOpenInEditor && (
           <DetailAction label="Open in editor" onClick={onOpenInEditor}><PencilIcon /></DetailAction>
         )}
@@ -670,6 +694,12 @@ function MemoryDetail({
           </button>
         )}
       </div>
+
+      {entry.binding && (
+        <div style={{ marginTop: 10, fontSize: 12, color: "var(--fg-subtle)" }}>
+          Every new conversation in this project opens with this note, whichever agent takes it.
+        </div>
+      )}
 
       {showGoal && (
         <blockquote className="klide-quote" style={{ marginTop: 20, fontSize: 13 }}>

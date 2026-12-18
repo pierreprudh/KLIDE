@@ -19,6 +19,7 @@ the body remains readable Markdown.
 | `id` | plain string component | Stable id and file stem |
 | `kind` | enum | `run`, `handoff`, `decision`, `convention`, `fact`, `failure`, or `pattern` |
 | `reviewState` | enum | `proposed`, `reviewed`, `superseded`, or `stale` |
+| `binding` | boolean, optional | Operator-set; see Binding entries below. Written only when true |
 | `tags` | string array | Small retrieval hints |
 | `sourceRefs` | source array | Evidence links |
 | `supersedes` | memory id or null | Older knowledge replaced by this entry |
@@ -78,6 +79,23 @@ Keep renderer input from granting command trust.
 Legacy files without the v1 fields load as reviewed `handoff` entries with an
 empty provenance list. Rewriting them is not required. Entries declaring a
 newer schema version are not interpreted as v1.
+
+## Binding entries
+
+Recall is pulled by relevance; a **binding** entry is pushed. The operator
+turns it on from the Memory detail view (`memory_set_binding`), which edits the
+one `binding:` frontmatter line and nothing else. Only a `reviewed` entry can
+be made binding, and an entry that supersedes a binding one inherits it, so a
+Tidy merge or a revision does not quietly drop a rule.
+
+At the start of every new conversation, whatever the mode (Chat included),
+agent or prompt, the reviewed binding entries open the memory block under a
+`[Binding Project Memory]` header that asks the model to follow them and to say
+so before deviating. They are oldest first, whole records only, at most 12 and
+4000 bytes, on a budget separate from relevance recall. The block is frozen
+in the conversation's `ContextSnapshot` like the rest of recall, so a toggle
+applies from the next new conversation and never breaks a thread's prompt cache.
+Delegate CLIs receive it through the same system text.
 
 ## Retrieval contract
 

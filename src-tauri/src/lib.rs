@@ -102,7 +102,7 @@ mod workspace_trust;
 mod worktree_setup;
 
 use crate::providers::{AiChatResponse, ProviderKeyStatus, StreamChunk};
-use memory::{memory_list, memory_read, memory_write};
+use memory::{memory_list, memory_read, memory_set_binding, memory_write};
 use pty::{
     delegate_daemon_set_enabled, delegate_daemon_status, delegate_pty_live_sessions,
     delegate_pty_recent_sessions, delegate_pty_resize, delegate_pty_snapshot, delegate_pty_spawn,
@@ -1585,6 +1585,7 @@ pub fn run() {
             memory::tidy::memory_tidy,
             memory::tidy::memory_tidy_apply,
             memory_write,
+            memory_set_binding,
             memory_list,
             memory_read,
             shared_notes::shared_notes_read,

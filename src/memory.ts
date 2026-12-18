@@ -43,6 +43,8 @@ export type MemoryEntry = {
   title: string;
   kind: MemoryKind;
   reviewState: MemoryReviewState;
+  /** Opens every new conversation in the project, for every agent and mode. */
+  binding: boolean;
   tags: string[];
   sourceRefs: MemorySourceRef[];
   supersedes: string | null;
@@ -68,6 +70,7 @@ export type MemoryInput = Omit<
   | "createdAtMs"
   | "dateIso"
   | "reviewState"
+  | "binding"
 >;
 
 // Read the most-recent memory entries (newest first). Empty when the
@@ -99,6 +102,19 @@ export async function writeMemory(
   input: MemoryInput
 ): Promise<MemoryEntry> {
   const entry = await invoke<MemoryEntry>("memory_write", { workspaceRoot, input });
+  for (const fn of memoryChangeListeners) fn();
+  return entry;
+}
+
+// Make a reviewed note binding (or stop). Rust edits only the frontmatter
+// line; the change applies from the next new conversation, never mid-thread
+// (the opening context is frozen for the prompt cache).
+export async function setMemoryBinding(
+  workspaceRoot: string,
+  memoryId: string,
+  binding: boolean
+): Promise<MemoryEntry> {
+  const entry = await invoke<MemoryEntry>("memory_set_binding", { workspaceRoot, memoryId, binding });
   for (const fn of memoryChangeListeners) fn();
   return entry;
 }

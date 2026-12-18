@@ -17,6 +17,7 @@ const entry = (over: Partial<MemoryEntry>): MemoryEntry => ({
   title: "Ship the advisor",
   kind: "handoff",
   reviewState: "reviewed",
+  binding: false,
   tags: [],
   sourceRefs: [],
   supersedes: null,
