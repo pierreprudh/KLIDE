@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<!-- Source for the DMG installer background. Render with scripts/render-dmg-background.mjs.
+     Canvas 660×420 (window content 660×400, extra bottom strip covers title-bar slack); Finder places Klide.app at (180,190) and Applications at (480,190).
+     Smooth periwinkle light field over pale lavender + one frosted glass panel. -->
+<html><head><meta charset="utf-8"><style>
+  html,body{margin:0;width:660px;height:420px;overflow:hidden}
+  body{position:relative;background:#D3CDD8}
+  .layer{position:absolute;inset:0}
+  /* a smooth light field: one periwinkle body with a soft curved edge over pale lavender */
+  .haze{position:absolute;left:-120px;top:-200px;width:640px;height:460px;border-radius:50%;
+        background:#979ACD;filter:blur(70px);opacity:.8}
+  .body{position:absolute;left:170px;top:-260px;width:620px;height:560px;border-radius:46% 54% 50% 50%/50% 44% 56% 50%;
+        transform:rotate(-18deg);
+        background:radial-gradient(70% 70% at 62% 38%,#5462D2 0%,#5D6DDA 40%,#7F8DEC 72%,#97A3F3 100%);
+        filter:blur(16px)}
+  .lift{position:absolute;left:300px;top:-60px;width:300px;height:240px;border-radius:50%;
+        background:#4E5BC9;filter:blur(50px);opacity:.7}
+  .warm{position:absolute;left:380px;top:250px;width:420px;height:260px;border-radius:50%;
+        background:#DCD0D3;filter:blur(50px);opacity:.9}
+  .mist{position:absolute;left:-80px;top:240px;width:520px;height:240px;border-radius:50%;
+        background:#C9CBE6;filter:blur(60px);opacity:.7}
+  /* film grain: keeps the gradient smooth at 2x, no banding */
+  .grain{position:absolute;inset:0;opacity:.045;mix-blend-mode:overlay}
+  /* the glass panel */
+  .glass{position:absolute;left:76px;top:94px;width:508px;height:214px;border-radius:20px;
+         background:#B9BCE4;
+         box-shadow:inset 0 1px 0 rgba(255,255,255,.85),inset 0 -1px 0 rgba(255,255,255,.18),
+                    0 0 0 .5px rgba(40,44,110,.14),0 12px 28px -14px rgba(40,44,110,.28)}
+  .glass{overflow:hidden;isolation:isolate}
+  .frost{position:absolute;left:-76px;top:-94px;width:660px;height:420px;filter:blur(22px) saturate(1.3);z-index:-1}
+  .glass::before{content:"";position:absolute;inset:0;border-radius:inherit;
+         background:linear-gradient(180deg,rgba(255,255,255,.22) 0%,rgba(255,255,255,0) 38%)}
+  .glass .tint{position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.34),rgba(255,255,255,.24))}
+  .glass::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;
+         background:linear-gradient(115deg,oklch(0.88 0.08 210 / .7),rgba(255,255,255,.15) 35%,rgba(255,255,255,.05) 65%,oklch(0.86 0.09 340 / .6));
+         -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+  .glint{position:absolute;left:100px;top:94px;width:110px;height:1px;background:linear-gradient(90deg,rgba(255,255,255,0),#fff 40%,rgba(255,255,255,0))}
+  .arrow{position:absolute;left:304px;top:180px}
+</style></head><body>
+  <div id="bg" class="layer">
+  <div class="haze"></div><div class="mist"></div><div class="warm"></div><div class="body"></div><div class="lift"></div>
+  <svg class="grain" width="660" height="420"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="660" height="420" filter="url(#n)"/></svg>
+  </div>
+  <div class="glass"><div class="frost"></div><div class="tint"></div></div>
+  <div class="glint"></div>
+  <svg class="arrow" width="52" height="20" viewBox="0 0 52 20" fill="none" stroke="#fff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 3.5l6.5 6.5L6 16.5" stroke-opacity=".35"/>
+    <path d="M22 3.5l6.5 6.5L22 16.5" stroke-opacity=".6"/>
+    <path d="M38 3.5l6.5 6.5L38 16.5" stroke-opacity=".95"/>
+  </svg>
+<script>document.querySelector('.frost').append(...[...document.getElementById('bg').children].map(n=>n.cloneNode(true)));
+  document.querySelector('.frost').style.background=getComputedStyle(document.body).backgroundImage;</script>
+</body></html>
