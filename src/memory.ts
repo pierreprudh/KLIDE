@@ -52,6 +52,12 @@ export type MemoryEntry = {
   tags: string[];
   sourceRefs: MemorySourceRef[];
   supersedes: string | null;
+  /** The rule this note became in the rules file, as written there. */
+  rule?: string | null;
+  /** The rules file it went into (AGENTS.md or CLAUDE.md). */
+  promotedTo?: string | null;
+  /** Its lines are still in that file (computed on listing). */
+  ruleActive?: boolean;
   goal: string;
   plan: string[];
   decisions: string[];
@@ -74,6 +80,9 @@ export type MemoryInput = Omit<
   | "createdAtMs"
   | "dateIso"
   | "reviewState"
+  | "rule"
+  | "promotedTo"
+  | "ruleActive"
 >;
 
 // Read the most-recent memory entries (newest first). Empty when the
@@ -105,6 +114,15 @@ export async function writeMemory(
   input: MemoryInput
 ): Promise<MemoryEntry> {
   const entry = await invoke<MemoryEntry>("memory_write", { workspaceRoot, input });
+  for (const fn of memoryChangeListeners) fn();
+  return entry;
+}
+
+// Make a kept note a project rule: Rust adds its lines to Klide's section of
+// the rules file (AGENTS.md, else CLAUDE.md) and records it on the note.
+// Nothing is committed; the edit shows in Changes.
+export async function promoteToRule(workspaceRoot: string, memoryId: string, rule: string): Promise<MemoryEntry> {
+  const entry = await invoke<MemoryEntry>("memory_promote", { workspaceRoot, memoryId, rule });
   for (const fn of memoryChangeListeners) fn();
   return entry;
 }

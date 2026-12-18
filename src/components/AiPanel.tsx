@@ -201,7 +201,7 @@ import { EXPLAIN_PREFIX, GOAL_PREFIX, MISSION_PREFIX, SLASH_PROMPTS, replaceSlas
 import { admitDraft, asksForWorkspaceInspection, builtinSlashCommands, composeSlashMenu, loadAgentMode, modePeekText, saveAgentMode, turnModeFor, workModeFor } from "./ai/composerCommands";
 import { navigatePromptHistory, promptHistoryEntries } from "./ai/promptHistory";
 import { summarizeAndHandoff, generateMemoryLessons, detectAndGenerateSkill } from "./ai/summarize";
-import { proposeFromConversation, writeMemory } from "../memory";
+import { proposeFromConversation, subscribeMemoryChanged, writeMemory } from "../memory";
 import { shouldReadoptConversation } from "./ai/leavingRun";
 import { extractAssistantText } from "../agent/foldEvents";
 import {
@@ -2011,6 +2011,10 @@ export function AiPanel({
 
   const [projectRules, setProjectRules] = useState("");
   const [projectRulesFile, setProjectRulesFile] = useState<string | undefined>(undefined);
+  // A note made into a rule edits the rules file: read it again so the next
+  // turn carries it without reopening the project.
+  const [rulesVersion, setRulesVersion] = useState(0);
+  useEffect(() => subscribeMemoryChanged(() => setRulesVersion((v) => v + 1)), []);
   useEffect(() => {
     let cancelled = false;
     async function loadRules() {
@@ -2028,7 +2032,7 @@ export function AiPanel({
     }
     void loadRules();
     return () => { cancelled = true; };
-  }, [workspaceRoot]);
+  }, [workspaceRoot, rulesVersion]);
 
   async function ensureFileList() {
     if (!workspaceRoot || fileList.length > 0) return;
