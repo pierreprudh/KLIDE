@@ -62,7 +62,8 @@ klide companion serve
 Scan the QR with the iPhone camera and tap **Pair this device** in
 Safari. The code works once and expires in five minutes. On a Mac,
 Settings › Phone first checks Tailscale (installed, on, MagicDNS, HTTPS
-certificates, your iPhone online) and names the one step missing. Turning
+certificates) and names the one step missing; under the code it says whether
+your iPhone is online in the tailnet. Turning
 phone access on registers a launchd agent (`com.klide.phone.<id>`, running
 `klide companion serve --service`), so the phone keeps reaching the Mac after
 Klide quits, if the server ends, and after a restart; Turn off removes it. A

@@ -40,7 +40,7 @@ export function PhoneSection() {
   const [state, setState] = useState<CompanionState | null>(null);
   const [offer, setOffer] = useState<CompanionOffer | null>(null);
   const [busy, setBusy] = useState<"start" | "stop" | string | null>(null);
-  const [ready, setReady] = useState<CompanionReadiness | null>(null);
+  const [ready, setReady] = useState<CompanionReadiness | null | undefined>(undefined);
 
   const refresh = useCallback(async () => {
     void companionReadiness().then(setReady, () => setReady(null));
@@ -113,6 +113,7 @@ export function PhoneSection() {
 
   const conversations = state?.conversations.length ?? 0;
   const serving = state?.serving ?? false;
+  // undefined: still checking; null: this platform cannot tell, so pairing stays open.
   const step = ready ? nextStep(ready) : null;
   const description =
     state === null
@@ -148,7 +149,7 @@ export function PhoneSection() {
               <button
                 type="button"
                 className="klide-button klide-button-primary"
-                disabled={busy !== null || (step !== null && !serving)}
+                disabled={busy !== null || ((ready === undefined || step !== null) && !serving)}
                 onClick={() => void start()}
               >
                 {busy === "start" ? "Turning on…" : offer || serving ? "New code" : "Show code"}
