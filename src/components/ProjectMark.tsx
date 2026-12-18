@@ -125,7 +125,7 @@ export function GlassOrb({
   size?: number;
   style?: CSSProperties;
 }) {
-  const id = useId().replace(/:/g, "");
+  const id = `orb${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const u = (name: string) => `url(#${id}-${name})`;
   // A hairline in screen pixels: half a pixel on a Retina rail, a touch more
   // when the orb is shown large.
