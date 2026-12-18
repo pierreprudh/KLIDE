@@ -8,7 +8,8 @@
 
 import { isTauri } from "@tauri-apps/api/core";
 import { readAgentRunEvents } from "./agent/client";
-import type { AgentEvent, ProviderId } from "./agent/types";
+import type { AgentEvent } from "./agent/types";
+import { isProviderId } from "./agent/providers";
 import { companionStarted, companionStartedListed } from "./ipc/companion";
 import { eventsToConversation } from "./components/ai/replayConversation";
 import { deriveTitle, loadConversations, persistConversation } from "./components/ai/storedConversations";
@@ -35,7 +36,7 @@ export async function listPhoneConversations(): Promise<void> {
       persistConversation({
         ...snapshot,
         title,
-        provider: started.provider as ProviderId,
+        provider: isProviderId(started.provider) ? started.provider : "claude-code", // the phone runs Claude Code
         model: started.model,
         cwd: started.workspaceRoot,
       });

@@ -32,6 +32,7 @@ const OPEN = "klide-conversation";
 let current = localStorage.getItem(OPEN); // the conversation on screen
 let list = [];                            // [{ id, title, updated, working, waiting, project }]
 let draft = null;                         // a new conversation: { from, project }
+let draftFrom = null;                     // its last picked project, kept across back/forward
 let fresh = 0;                            // until when a just-started conversation may 404
 let changes = null;                       // the open conversation's project: /api/changes
 let changesAt = -1;                       // the transcript position they were read at
@@ -601,7 +602,7 @@ function fileView(file) {
   const path = make("span", "file-path");
   // bdi keeps "src/" reading left to right inside the right-to-left ellipsis.
   path.append(make("bdi", "", file.path));
-  row.append(chevron(), path, file.add == null ? make("span", "stat binary", "Binary") : stat(file.add, file.remove));
+  row.append(chevron(), path, file.large ? make("span", "stat binary", "Large") : file.add == null ? make("span", "stat binary", "Binary") : stat(file.add, file.remove));
   view.append(row);
   row.addEventListener("click", () => {
     const open = view.toggleAttribute("data-open");
@@ -614,7 +615,8 @@ function fileView(file) {
       const text = kind === "add" || kind === "remove" ? `${kind === "add" ? "+" : "−"} ${line.slice(1)}` : kind === "same" ? `  ${line.slice(1)}` : line;
       paper.append(make("div", kind, text));
     }
-    if (!file.patch) paper.append(make("div", "more", file.add == null ? "Not shown: a binary file." : "Too large to show here."));
+    if (!file.patch) paper.append(make("div", "more", file.large || file.add != null ? "Too large to show here." : "Not shown: a binary file."));
+    else if (file.truncated) paper.append(make("div", "more", "Only the first 400 lines are shown."));
     paper.classList.add("diff");
     view.append(paper);
   });
@@ -667,12 +669,15 @@ function openDraft(push = true) {
     current = null;
     localStorage.removeItem(OPEN);
     reset();
-    draft = choices[0];
+    // Back to a draft keeps the project picked before.
+    draft = choices.find(choice => choice.from === draftFrom) ?? choices[0];
+    draftFrom = draft.from;
     projectPicker.replaceChildren(...choices.map(choice => {
       const option = make("option", "", choice.project);
       option.value = choice.from;
       return option;
     }));
+    projectPicker.value = draft.from;
     projectPicker.hidden = choices.length < 2;
     title.textContent = "New conversation";
     document.title = title.textContent;
@@ -689,6 +694,7 @@ function openDraft(push = true) {
 
 projectPicker.addEventListener("change", () => {
   draft = projects().find(choice => choice.from === projectPicker.value) ?? draft;
+  draftFrom = draft?.from ?? draftFrom;
   showStatus();
 });
 newButton.addEventListener("click", () => openDraft());

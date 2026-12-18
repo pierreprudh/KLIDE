@@ -749,29 +749,30 @@ fn workspace_changes(root: &str) -> Result<Value, String> {
         for record in numstat.split('\0').filter(|record| !record.is_empty()) {
             let mut fields = record.splitn(3, '\t');
             let (Some(add), Some(remove), Some(path)) = (fields.next(), fields.next(), fields.next()) else { continue };
-            files.push((path.to_owned(), add.parse::<u64>().ok(), remove.parse::<u64>().ok(), None::<String>));
+            files.push((path.to_owned(), add.parse::<u64>().ok(), remove.parse::<u64>().ok(), None::<String>, false));
         }
     }
     let untracked = git_output(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
     for path in untracked.split('\0').filter(|path| !path.is_empty()) {
         let full = Path::new(root).join(path);
         let meta = std::fs::symlink_metadata(&full).ok();
+        let large = meta.as_ref().is_some_and(|meta| meta.is_file() && meta.len() > MAX_NEW_FILE_BYTES);
         let text = meta
             .filter(|meta| meta.is_file() && meta.len() <= MAX_NEW_FILE_BYTES)
             .and_then(|_| std::fs::read(&full).ok())
             .and_then(|bytes| String::from_utf8(bytes).ok());
         let lines = text.as_ref().map(|text| text.lines().count() as u64);
         let patch = text.map(|text| {
-            let body: Vec<String> = text.lines().take(MAX_PATCH_LINES).map(|line| format!("+{line}")).collect();
+            let body: Vec<String> = text.lines().take(MAX_PATCH_LINES + 1).map(|line| format!("+{line}")).collect();
             format!("@@ new file @@\n{}", body.join("\n"))
         });
-        files.push((path.to_owned(), lines, Some(0), patch));
+        files.push((path.to_owned(), lines, Some(0), patch, large));
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
     let total = files.len();
     let (mut added, mut removed) = (0, 0);
     let mut shown = Vec::new();
-    for (path, add, remove, patch) in files {
+    for (path, add, remove, patch, large) in files {
         added += add.unwrap_or(0);
         removed += remove.unwrap_or(0);
         if shown.len() == MAX_CHANGED_FILES {
@@ -785,13 +786,16 @@ fn workspace_changes(root: &str) -> Result<Value, String> {
                     // Hunks only: the header repeats what the row says.
                     diff.lines()
                         .skip_while(|line| !line.starts_with("@@"))
-                        .take(MAX_PATCH_LINES)
+                        .take(MAX_PATCH_LINES + 1)
                         .collect::<Vec<_>>()
                         .join("\n")
                 }),
-            None => None, // binary
+            None => None, // binary, or a new file too large to read
         };
-        shown.push(json!({"path": path, "add": add, "remove": remove, "patch": patch}));
+        // One line past the cap says the patch was cut, without counting it all.
+        let truncated = patch.as_ref().is_some_and(|patch| patch.lines().count() > MAX_PATCH_LINES);
+        let patch = patch.map(|patch| if truncated { patch.lines().take(MAX_PATCH_LINES).collect::<Vec<_>>().join("\n") } else { patch });
+        shown.push(json!({"path": path, "add": add, "remove": remove, "patch": patch, "truncated": truncated, "large": large}));
     }
     let project = Path::new(root).file_name().map(|name| name.to_string_lossy().into_owned());
     Ok(json!({
@@ -1411,16 +1415,33 @@ pub struct StartedConversation {
     model: String,
 }
 
-fn started_conversations(data: &Path) -> Vec<StartedConversation> {
-    desktop_hosts(data)
-        .iter()
-        .map(|host| host.join(crate::agent::daemon::PHONE_STARTED_DIR))
-        .filter_map(|dir| std::fs::read_dir(dir).ok())
-        .flatten()
-        .flatten()
-        .filter_map(|entry| serde_json::from_slice::<StartedConversation>(&std::fs::read(entry.path()).ok()?).ok())
-        .filter(|started| validate_run_id(&started.id).is_ok())
-        .collect()
+/// A note that can't be read as a phone conversation is removed with a
+/// logged reason, so it never hides the rest or comes back every pass.
+fn started_conversations(data: &Path) -> Result<Vec<StartedConversation>, String> {
+    let mut started = Vec::new();
+    for host in desktop_hosts(data) {
+        let dir = host.join(crate::agent::daemon::PHONE_STARTED_DIR);
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("Cannot read {}: {error}", dir.display())),
+        };
+        for entry in entries {
+            let path = entry.map_err(|error| error.to_string())?.path();
+            if crate::durable::is_tmp_path(&path) {
+                continue;
+            }
+            let bytes = std::fs::read(&path).map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+            match serde_json::from_slice::<StartedConversation>(&bytes) {
+                Ok(note) if validate_run_id(&note.id).is_ok() => started.push(note),
+                Ok(_) | Err(_) => {
+                    eprintln!("klide: removing an unreadable phone conversation note {}", path.display());
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
+    }
+    Ok(started)
 }
 
 fn forget_started(data: &Path, id: &str) -> Result<(), String> {
@@ -1439,7 +1460,7 @@ fn forget_started(data: &Path, id: &str) -> Result<(), String> {
 /// Conversations a paired phone started that the sidebar has not listed yet.
 #[tauri::command]
 pub async fn companion_started() -> Result<Vec<StartedConversation>, String> {
-    crate::blocking::run(|| Ok(started_conversations(&data_dir()?))).await
+    crate::blocking::run(|| started_conversations(&data_dir()?)).await
 }
 
 /// The sidebar now lists `id`: stop offering it.
@@ -1788,6 +1809,7 @@ pub fn cli_main(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     #[test]
     fn changes_list_edits_and_new_files_but_never_follow_a_link_out() {
         let dir = std::env::temp_dir().join(format!("klide-companion-changes-{}", std::process::id()));
