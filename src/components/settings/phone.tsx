@@ -42,8 +42,12 @@ export function PhoneSection() {
   const [busy, setBusy] = useState<"start" | "stop" | string | null>(null);
   const [ready, setReady] = useState<CompanionReadiness | null | undefined>(undefined);
 
-  const refresh = useCallback(async () => {
+  // Tailscale and launchd are asked on open, start and stop, not on every poll.
+  const check = useCallback(() => {
     void companionReadiness().then(setReady, () => setReady(null));
+  }, []);
+
+  const refresh = useCallback(async () => {
     try {
       const next = await companionState();
       setState(next);
@@ -54,8 +58,9 @@ export function PhoneSection() {
   }, []);
 
   useEffect(() => {
+    check();
     void refresh();
-  }, [refresh]);
+  }, [check, refresh]);
 
   // A code is good once, for five minutes; a pairing shows up as a device.
   useEffect(() => {
@@ -78,6 +83,7 @@ export function PhoneSection() {
     setBusy("start");
     try {
       setOffer(await startCompanion());
+      check();
       await refresh();
     } catch (error) {
       notify(`Couldn't turn on phone access: ${errMessage(error)}`, { tone: "error" });
@@ -91,6 +97,7 @@ export function PhoneSection() {
     try {
       await stopCompanion();
       setOffer(null);
+      check();
       await refresh();
     } catch (error) {
       notify(`Couldn't turn off phone access: ${errMessage(error)}`, { tone: "error" });
@@ -162,7 +169,7 @@ export function PhoneSection() {
                 <QrCode rows={offer.qr} />
                 <p>
                   The code works once and expires in {OFFER_MINUTES} minutes.
-                  {ready?.phone ? ` ${ready.phone} is online in your tailnet.` : ready ? " Open Tailscale on your iPhone first." : ""}
+                  {ready?.phone ? ` ${ready.phone} is online in your tailnet.` : ready ? " Open Tailscale on your iPhone, signed in to the same account." : ""}
                 </p>
               </div>
             ) : undefined

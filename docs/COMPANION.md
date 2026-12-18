@@ -67,7 +67,8 @@ your iPhone is online in the tailnet. Turning
 phone access on registers a launchd agent (`com.klide.phone.<id>`, running
 `klide companion serve --service`), so the phone keeps reaching the Mac after
 Klide quits, if the server ends, and after a restart; Turn off removes it. A
-Linux machine uses the `klide-phone.service` systemd unit the same way. The menu lists every conversation Claude Code ran in Klide's background
+Linux Remote machine uses the `klide-phone.service` systemd unit the same way;
+a Linux desktop still runs a detached session. The menu lists every conversation Claude Code ran in Klide's background
 host, newest first; Safari remembers the one it had open. The composer sends
 the next message as a new turn on the settings of the turn the Mac last started
 there (the host keeps them in `companion-turns/`, the 32 newest). Starting a

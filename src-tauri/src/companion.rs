@@ -787,10 +787,21 @@ pub struct Readiness {
     service: bool,
 }
 
+/// `serve.ready`: "<pid> <origin>", written by a service once Tailscale
+/// serves it. An older build wrote the origin alone.
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
+fn read_ready(state_dir: &Path) -> Option<(Option<u32>, String)> {
+    let body = std::fs::read_to_string(state_dir.join("serve.ready")).ok()?;
+    Some(match body.split_once(' ') {
+        Some((pid, origin)) if pid.parse::<u32>().is_ok() => (pid.parse().ok(), origin.to_owned()),
+        _ => (None, body),
+    })
+}
+
 fn readiness_from(status: &Value) -> Readiness {
     let running = status["BackendState"] == "Running";
     let owner = &status["Self"]["UserID"];
-    let phone = status["Peer"].as_object().and_then(|peers| {
+    let phone = status["Peer"].as_object().filter(|_| !owner.is_null()).and_then(|peers| {
         peers
             .values()
             .find(|peer| peer["OS"] == "iOS" && peer["Online"] == true && &peer["UserID"] == owner)
@@ -1190,7 +1201,7 @@ fn start_service(data: &Path, name: &str) -> Result<Option<String>, String> {
     }
     let deadline = Instant::now() + Duration::from_secs(30);
     let origin = loop {
-        if let Ok(origin) = std::fs::read_to_string(state_dir.join("serve.ready")) {
+        if let Some((_, origin)) = read_ready(&state_dir) {
             break origin;
         }
         if Instant::now() > deadline {
@@ -1392,8 +1403,10 @@ fn start_service(data: &Path, name: &str) -> Result<Option<String>, String> {
     let log = state_dir.join("service.log");
     let deadline = Instant::now() + Duration::from_secs(30);
     let origin = loop {
-        if launch_agent::pid(data).is_some() {
-            if let Ok(origin) = std::fs::read_to_string(state_dir.join("serve.ready")) {
+        // Only the running job's own file: one killed without its cleanup
+        // left an older pid's behind.
+        if let (Some(pid), Some((Some(ready), origin))) = (launch_agent::pid(data), read_ready(&state_dir)) {
+            if pid == ready {
                 break origin;
             }
         }
@@ -1416,7 +1429,13 @@ fn stop_everything(data: &Path) -> Result<(), String> {
     // A job launchd still holds would only restart a stopped session, so
     // the error says so instead.
     #[cfg(target_os = "macos")]
-    launch_agent::remove(data)?;
+    if launch_agent::leaves_registration_alone() {
+        if launch_agent::exists(data) {
+            return Err("A development build doesn't turn off the installed Klide's phone access. Turn it off there, or set KLIDE_DEV_PHONE_SERVICE=1.".into());
+        }
+    } else {
+        launch_agent::remove(data)?;
+    }
     stop_session(&data.join("companion"))
 }
 
@@ -1720,7 +1739,7 @@ async fn serve(data: &Path, runs_dir: PathBuf, for_app: bool, machine: Option<St
             if service {
                 // Removed when the session ends, so `companion start` never hands a code to a dead one.
                 let ready = state_dir.join("serve.ready");
-                crate::durable::write_atomic_private(&ready, origin.as_bytes())?;
+                crate::durable::write_atomic_private(&ready, format!("{} {origin}", std::process::id()).as_bytes())?;
                 let _ready = SessionRecordGuard(ready);
                 return std::future::pending::<Result<(), String>>().await;
             }
@@ -1844,6 +1863,19 @@ pub fn cli_main(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ready_file_names_its_pid_and_an_owner_is_required() {
+        let dir = std::env::temp_dir().join(format!("klide-ready-{}", random::<12>().unwrap()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("serve.ready"), "42 https://mac.ts.net:8443").unwrap();
+        assert_eq!(read_ready(&dir), Some((Some(42), "https://mac.ts.net:8443".into())));
+        std::fs::write(dir.join("serve.ready"), "https://mac.ts.net:8443").unwrap();
+        assert_eq!(read_ready(&dir), Some((None, "https://mac.ts.net:8443".into())));
+        let _ = std::fs::remove_dir_all(&dir);
+        let no_owner = json!({"BackendState": "Running", "Self": {}, "Peer": {"a": {"OS": "iOS", "Online": true, "HostName": "iphone"}}});
+        assert_eq!(readiness_from(&no_owner).phone, None);
+    }
 
     #[test]
     fn readiness_names_each_missing_step() {
