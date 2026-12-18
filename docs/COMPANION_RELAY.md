@@ -15,7 +15,8 @@ end-to-end encrypted relay the operator can't read, and QR pairing. Its pairing
 has no phone key, so whoever holds the QR gets in (`docs/competitors-paseo.md`).
 
 Goal: **pair once, from Klide; the phone sees every machine, on any network;
-the relay can read nothing.** Tailscale stays, as the direct path.
+the relay can read nothing** (fully with the native app; see Trust for the
+web app's limit). Tailscale stays, as the direct path.
 
 ## Shape
 
@@ -25,15 +26,16 @@ the relay can read nothing.** Tailscale stays, as the direct path.
                         └──────────wss─────── klide-vps run host (systemd)
 ```
 
-- **Host**: each machine that runs agents. It has a long-lived X25519 key
-  (`<data>/companion/host.key`, 0600), and keeps one outbound WebSocket to
+- **Host**: each machine that runs agents. It has two long-lived keys in
+  `<data>/companion/` (0600): an Ed25519 signing key, which is its identity,
+  and an X25519 key for Noise. It keeps one outbound WebSocket to
   the relay from a background service. That means a LaunchAgent on the Mac and
   the existing `klide-phone.service` on Linux. Nothing listens for inbound
   connections.
 - **Phone**: has its own X25519 key, created on the phone at pairing time,
   stored as a non-extractable WebCrypto key in IndexedDB.
 - **Relay**: `klide relay serve`, in the same binary. It pairs connections by
-  host id (the hash of the host's public key) and forwards opaque frames. It
+  host id (the hash of the host's Ed25519 public key) and forwards opaque frames. It
   stores nothing.
 
 ## Trust
@@ -56,8 +58,19 @@ Every phone↔host channel is **Noise IK** (`Noise_IK_25519_AESGCM_SHA256`):
    rolling lease, as today), and burns the PSK.
 
 **What the relay sees:** host ids, IP addresses, timing and frame sizes. It
-never sees content, tokens or keys. It authenticates each host's registration
-by a signature over a relay challenge, so no one can take another host's slot.
+never sees content, tokens or keys in the frames it forwards. To register, a
+host sends its Ed25519 public key and signs a fresh relay challenge with it;
+the relay checks that the key hashes to the host id and that the signature
+verifies, so no one can take another host's slot. The QR code carries the
+X25519 key signed by the Ed25519 key, so the phone can tie the two together.
+
+**Where that stops:** the web phone app is served by the relay, so a relay
+that serves altered JavaScript could read the pairing fragment and the phone's
+key. "The relay can read nothing" therefore holds fully for the native app
+(slice 4) and, for the web app, against a relay that forwards honestly but
+whose logs or traffic leak. That is acceptable while the relay is your own
+VPS; a hosted relay must not serve the web app (pin it to a separate origin
+or ship only the native app).
 
 **Revoke** in Settings › Phone deletes the phone's key on the Mac and pushes
 the deletion to every machine. An open channel closes when its device goes.
