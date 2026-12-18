@@ -8741,7 +8741,7 @@ mod run_loop_tests {
         sup.coordination_apply(&root, CoordinationCommand::SendEnvelope {
             from: CoordinationActor::Run { run_id: "run_peer".into() },
             to_run_id: id.into(), kind: CoordinationEnvelopeKind::Answer,
-            body: "K19 825".into(), reply_to: Some(question), correlation_id: None,
+            body: "K19 825".into(), reply_to: Some(question.clone()), correlation_id: None,
             idempotency_key: None, source_refs: vec![],
         }).unwrap();
         assert!(follow.pending(sup.as_ref(), id));
@@ -8751,6 +8751,7 @@ mod run_loop_tests {
         drive_loop(sup.clone(), &runs, id, report, reader.clone()).await;
         assert_eq!(*reader.seen_tools.lock().unwrap(), vec![false]);
         let messages = serde_json::to_string(&*reader.seen_messages.lock().unwrap()).unwrap();
+        assert!(messages.contains(&format!("replyTo: {question}")));
         assert!(messages.contains("K19 825") && !messages.contains("Do not consume me."));
         assert_eq!(follow.state(sup.as_ref(), id), None);
         let snapshot = sup.coordination_snapshot(&root).unwrap();

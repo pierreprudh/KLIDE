@@ -34,7 +34,15 @@ fn register(id: &str, label: &str, worker_kind: Worker) -> Command {
 
 // Only these remote delegates expose agent_send on their native turns.
 fn can_reply(provider: &str) -> bool {
-    matches!(provider, "codex" | "claude-code" | "opencode")
+    static PROVIDERS: OnceLock<Vec<&'static str>> = OnceLock::new();
+    PROVIDERS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!(
+                "../../../../schemas/remote-question-providers.json"
+            ))
+            .expect("valid remote question providers")
+        })
+        .contains(&provider)
 }
 
 // Advertise only conversations this client actually started or opened.
@@ -253,7 +261,7 @@ pub async fn approve_machine_question(
 ) -> Result<(), String> {
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
     crate::blocking::run(move || {
-        let _lock = placement::lock(&base, &run_id)?;
+        let lock = placement::lock(&base, &run_id)?;
         let host = TauriSupervisor::new(app.clone());
         let root = &workspace_root;
         let (binding, repo) = route(&base, root, &run_id)?;
@@ -284,14 +292,21 @@ pub async fn approve_machine_question(
         let key = key_for(&binding, root, &row.envelope);
         let path = receipt(&base, &key);
         std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+        // SSH may reconnect. Never block a move while waiting on the host.
+        drop(lock);
         exchange_on(
             crate::machine_connection::live(),
             &binding,
-            repo,
+            repo.clone(),
             &run_id,
             &key,
             Exchange::Ask { body },
         )?;
+        let _lock = placement::lock(&base, &run_id)?;
+        let (current, current_repo) = route(&base, root, &run_id)?;
+        if current_repo != repo || key_for(&current, root, &row.envelope) != key {
+            return Err("The conversation moved during delivery. Check the original machine before retrying.".into());
+        }
         // Only a question explicitly approved here can start background reads.
         crate::durable::write_atomic_private(&path, b"pending")?;
         let outcome = host.coordination_apply(root, accept(&run_id, &envelope_id))?;
@@ -362,7 +377,15 @@ pub(crate) fn resume(app: &tauri::AppHandle, root: &str, snapshot: &Snapshot) {
             question.clone(),
             TauriSupervisor::new(app.clone()),
         );
+        struct ActiveRead(&'static Mutex<HashSet<String>>, String);
+        impl Drop for ActiveRead {
+            fn drop(&mut self) {
+                self.0.lock().unwrap().remove(&self.1);
+            }
+        }
+        let guard = ActiveRead(active, key.clone());
         std::thread::spawn(move || {
+            let _guard = guard;
             let id = &question.to_run_id;
             for attempt in 0..60 {
                 if !path.is_file() {
@@ -412,7 +435,6 @@ pub(crate) fn resume(app: &tauri::AppHandle, root: &str, snapshot: &Snapshot) {
                 }
                 std::thread::sleep(std::time::Duration::from_secs((2 + attempt).min(30)));
             }
-            active.lock().unwrap().remove(&key);
         });
     }
 }
@@ -460,6 +482,12 @@ mod tests {
 
     #[test]
     fn kit_and_delegate_recover_a_single_answer_across_two_stores() {
+        for provider in ["codex", "claude-code", "opencode"] {
+            check_round_trip(provider);
+        }
+    }
+
+    fn check_round_trip(provider: &str) {
         let base = std::env::temp_dir().join(transcripts::run_id());
         let client = base.join("client");
         let data = base.join("server");
@@ -475,32 +503,32 @@ mod tests {
             run_id: "kit",
             workspace_root: here,
         };
-        let codex = ops::Actor {
-            run_id: "codex",
+        let delegate = ops::Actor {
+            run_id: "delegate",
             workspace_root: there,
         };
         let local = host(&client);
         let remote = host(&data);
         std::fs::write(
-            data.join("runs/codex.checkout.json"),
+            data.join("runs/delegate.checkout.json"),
             serde_json::to_vec(&project).unwrap(),
         )
         .unwrap();
         transcripts::append_event(
             &data.join("runs"),
-            "codex",
+            "delegate",
             0,
             &AgentEvent::RunStarted {
-                run_id: "codex".into(),
+                run_id: "delegate".into(),
                 cwd: None,
-                provider: "codex".into(),
+                provider: provider.into(),
                 mode: AgentMode::Chat,
                 model: "default".into(),
                 ts: 1,
             },
         )
         .unwrap();
-        for (id, kind) in [("kit", Worker::Harness), ("codex", Worker::Delegate)] {
+        for (id, kind) in [("kit", Worker::Harness), ("delegate", Worker::Delegate)] {
             local
                 .coordination_apply(here, register(id, id, kind))
                 .unwrap();
@@ -509,7 +537,7 @@ mod tests {
             local.as_ref(),
             kit,
             ops::SendRequest {
-                to_run_id: "codex".into(),
+                to_run_id: "delegate".into(),
                 kind: Some("question".into()),
                 body: "Which test failed?".into(),
                 ..Default::default()
@@ -537,6 +565,9 @@ mod tests {
         assert_eq!(&key[..32], &other[..32]);
         assert_ne!(key, other);
         assert_ne!(key, key_for(&binding, "/another-project", q));
+        let mut moved = binding.clone();
+        moved.machine_id = "another-host".into();
+        assert_ne!(key, key_for(&moved, here, q));
         assert!(!can_reply("vibe"));
         let ask = || Exchange::Ask {
             body: q.body.clone(),
@@ -548,14 +579,14 @@ mod tests {
         let call = |root: &str, action| {
             let mut route = binding.clone();
             route.checkout = root.into();
-            exchange_on(&connection, &route, None, "codex", &key, action)
+            exchange_on(&connection, &route, None, "delegate", &key, action)
         };
         assert!(call(unrelated.to_str().unwrap(), ask()).is_err());
         assert!(exchange_on(
             &connection,
             &binding,
             Some("other/project".into()),
-            "codex",
+            "delegate",
             &key,
             ask()
         )
@@ -573,16 +604,16 @@ mod tests {
         )
         .is_err());
         local
-            .coordination_apply(here, accept("codex", &q.id))
+            .coordination_apply(here, accept("delegate", &q.id))
             .unwrap();
-        let delivered = read_one(remote.as_ref(), codex, None);
+        let delivered = read_one(remote.as_ref(), delegate, None);
         assert_eq!(delivered.body, q.body);
         let Actor::Run { run_id: proxy } = delivered.from else {
             panic!("peer became operator")
         };
         send(
             remote.as_ref(),
-            codex,
+            delegate,
             ops::SendRequest {
                 to_run_id: proxy,
                 kind: Some("answer".into()),
@@ -603,7 +634,7 @@ mod tests {
         assert_eq!(
             answer.from,
             Actor::Run {
-                run_id: "codex".into()
+                run_id: "delegate".into()
             }
         );
         for snapshot in [

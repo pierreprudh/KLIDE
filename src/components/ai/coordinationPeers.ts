@@ -21,6 +21,7 @@ import {
   type CoordinationEnvelopeSnapshot,
   type CoordinationSnapshot,
 } from "../../agent/coordination";
+import remoteQuestionProviders from "../../../schemas/remote-question-providers.json";
 import { openMachineConversation } from "../../ipc/placement";
 import { createListenerScope } from "../../tauriEvents";
 import type { Conversation, Msg } from "./types";
@@ -310,7 +311,7 @@ export function inboxPresentation(msgs: Msg[], selfId: string, pending: Coordina
 /** Match the remote delegates that expose a native reply tool. */
 export function remoteQuestionBlock(provider: string, kind: string): string | null {
   if (kind !== "question") return "Only questions can be sent across machines";
-  return ["codex", "claude-code", "opencode"].includes(provider)
+  return remoteQuestionProviders.includes(provider)
     ? null
     : "Switch to Codex, Claude Code or OpenCode to answer a remote question";
 }
