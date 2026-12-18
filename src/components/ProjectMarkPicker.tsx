@@ -2,8 +2,10 @@
 //
 // Opened by right-clicking a project in the rail's Project view. The orb is
 // shown large, the palette under it as small orbs — the same eight every mark
-// is drawn from. Two icons at the top: shuffle lays the pixels out afresh,
-// reset gives the project back the mark its name gives it.
+// is drawn from. Each swatch is its own design — its colour and its own
+// pixel layout — and picking one takes both. Shuffle deals new layouts to the
+// other swatches (the one the project wears keeps its own); reset gives the
+// project back the mark its name gives it.
 //
 // Every choice applies at once (the rail's own mark changes behind the
 // sheet), so there is no Save; Escape or a click outside closes it.
@@ -52,6 +54,13 @@ export function ProjectMarkPicker({
   const swatchRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const current = Math.max(0, PROJECT_MARK_TINTS.findIndex((t) => t.name === tint.name));
 
+  // One layout per swatch. The worn one keeps the project's seed; the rest
+  // start from the name and each colour, so every swatch differs.
+  const dealFrom = (worn: number, wornSeed: string) =>
+    PROJECT_MARK_TINTS.map((t, i) => (i === worn ? wornSeed : `${name}·${t.name}`));
+  const [deal, setDeal] = useState<string[]>(() => dealFrom(current, seed));
+  const random = () => Math.random().toString(36).slice(2, 10);
+
   // Focus goes back to the project's line on close (or whatever had it).
   useEffect(() => {
     const back = returnFocusTo ?? (document.activeElement as HTMLElement | null);
@@ -71,7 +80,7 @@ export function ProjectMarkPicker({
   function choose(index: number) {
     const n = PROJECT_MARK_TINTS.length;
     const i = ((index % n) + n) % n;
-    setProjectMarkChoice(root, { tint: PROJECT_MARK_TINTS[i].name });
+    setProjectMarkChoice(root, { tint: PROJECT_MARK_TINTS[i].name, seed: deal[i] });
     swatchRefs.current[i]?.focus({ preventScroll: true });
   }
 
@@ -165,9 +174,9 @@ export function ProjectMarkPicker({
             ref={shuffleRef}
             type="button"
             className="klide-mark-picker-icon"
-            title="Shuffle the pixels"
-            aria-label="Shuffle the pixels"
-            onClick={() => setProjectMarkChoice(root, { seed: Math.random().toString(36).slice(2, 10) })}
+            title="New designs"
+            aria-label="New designs"
+            onClick={() => setDeal((d) => d.map((s, i) => (i === current ? s : random())))}
           >
             <ShuffleIcon size={14} />
           </button>
@@ -180,6 +189,8 @@ export function ProjectMarkPicker({
             aria-label="Reset to the default mark"
             onClick={() => {
               clearProjectMarkChoice(root);
+              const back = PROJECT_MARK_TINTS.findIndex((t) => t.name === projectMarkTint(name).name);
+              setDeal(dealFrom(Math.max(0, back), name));
               // The button goes quiet once used; focus moves to the palette.
               requestAnimationFrame(() => {
                 const back = PROJECT_MARK_TINTS.findIndex((t) => t.name === projectMarkTint(name).name);
@@ -210,7 +221,7 @@ export function ProjectMarkPicker({
               data-on={t.name === tint.name || undefined}
               onClick={() => choose(i)}
             >
-              <GlassOrb tint={t} seed={seed} size={22} />
+              <GlassOrb tint={t} seed={deal[i]} size={22} />
             </button>
           ))}
         </div>
