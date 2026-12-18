@@ -5730,6 +5730,8 @@ input.klide-rail-search:focus-visible {
 }
 
 .klide-rail-section-head {
+  /* A right-click (a project's mark picker) must not select the name. */
+  user-select: none;
   width: 100%;
   height: 24px;
   display: flex;
@@ -5867,6 +5869,10 @@ input.klide-rail-search:focus-visible {
   display: block;
   flex-shrink: 0;
   fill: #0E0F12;
+}
+
+.klide-project-mark,
+.klide-mark-picker-swatch {
   --project-mark-accent: var(--project-mark-light);
 }
 
@@ -5876,7 +5882,108 @@ input.klide-rail-search:focus-visible {
 
 :root:is([data-theme="sage-garden-dark"], [data-theme="cursor-dark"], [data-theme="dark"], [data-theme="vscode-dark"], [data-theme="solarized-dark"]) .klide-project-mark {
   fill: #F5F5F2;
+}
+
+:root:is([data-theme="sage-garden-dark"], [data-theme="cursor-dark"], [data-theme="dark"], [data-theme="vscode-dark"], [data-theme="solarized-dark"]) :is(.klide-project-mark, .klide-mark-picker-swatch) {
   --project-mark-accent: var(--project-mark-dark);
+}
+
+/* The mark picker: a small glass sheet — the project's name, the mark large
+   with its pebbles as the control, the palette under it. A rounded group, its
+   controls rounded too; fades only. */
+.klide-mark-picker {
+  position: fixed;
+  width: 216px;
+  padding: 14px 14px 16px;
+  border-radius: 20px;
+  color: var(--fg-strong);
+  user-select: none;
+}
+
+.klide-mark-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.klide-mark-picker-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.klide-mark-picker-auto {
+  flex-shrink: 0;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-xl);
+  color: var(--fg-dim);
+  font-size: var(--fs-xs);
+  transition: color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out);
+}
+
+.klide-mark-picker-auto:not(:disabled):hover,
+.klide-mark-picker-auto:focus-visible {
+  color: var(--fg-strong);
+  background: var(--bg-hover);
+}
+
+/* On the automatic mark already: says so, quietly, and does nothing. */
+.klide-mark-picker-auto:disabled {
+  color: var(--fg-subtle);
+}
+
+.klide-mark-picker-preview {
+  width: 112px;
+  height: 112px;
+  margin: 14px auto 18px;
+  overflow: visible;
+}
+
+.klide-mark-picker-preview path {
+  outline: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: fill var(--motion-slow) var(--ease-soft), opacity var(--motion-fast) var(--ease-out);
+}
+
+/* An ink pebble answers the pointer by lifting a little out of the ink —
+   "the colour can go here". */
+.klide-mark-picker-pebble:hover,
+.klide-mark-picker-pebble:focus-visible {
+  opacity: 0.55;
+}
+
+.klide-mark-picker-swatches {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+  justify-items: center;
+}
+
+.klide-mark-picker-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--project-mark-accent);
+  /* The chosen one wears a fine ring, set off from the swatch by the sheet's
+     own colour so it reads on every tint. */
+  box-shadow: 0 0 0 0 transparent;
+  transition: box-shadow var(--motion-fast) var(--ease-out), opacity var(--motion-fast) var(--ease-out);
+}
+
+.klide-mark-picker-swatch:hover {
+  opacity: 0.8;
+}
+
+.klide-mark-picker-swatch[data-on] {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--fg-dim);
 }
 
 /* Projects: a fine line runs down from the project's mark beside its rows,

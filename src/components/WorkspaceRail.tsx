@@ -86,6 +86,7 @@ import { canonicalWorkspaceRoot, linkedProjectForPath } from "../projectPaths";
 import { errMessage } from "../errors";
 import { useFadeWhileMoreBelow } from "./useFadeWhileMoreBelow";
 import { ProjectMark } from "./ProjectMark";
+import { ProjectMarkPicker } from "./ProjectMarkPicker";
 
 /** A row above the conversations. `onClick` receives the meta/ctrl modifier so
  *  the workbench can keep ⌘+click stacking on its sidebar tools. */
@@ -1061,6 +1062,7 @@ function RailSection({
   tree,
   empty,
   action,
+  onContextMenu,
   children,
 }: {
   label: string;
@@ -1080,6 +1082,8 @@ function RailSection({
   tree?: boolean;
   /** Nothing to unfold: the heading keeps its line but drops the caret. */
   empty?: boolean;
+  /** Right-click on the heading — a project's opens its mark picker. */
+  onContextMenu?: (event: React.MouseEvent) => void;
   children: ReactNode;
 }) {
   return (
@@ -1092,6 +1096,7 @@ function RailSection({
           data-tone={tone}
           data-current={current === undefined ? undefined : String(current)}
           onClick={onToggle}
+          onContextMenu={onContextMenu}
         >
           {icon ? <span className="klide-rail-section-icon" aria-hidden="true">{icon}</span> : null}
           <span className="klide-rail-section-label">{label}</span>
@@ -1185,17 +1190,22 @@ const VIEWS: { id: ConversationView; label: string }[] = [
   { id: "projects", label: "Project" },
 ];
 
+const CLASSIC_VIEWS = VIEWS.filter((v) => v.id !== "projects");
+
 /** The way the list is read, as one word — "Sections", "Agent" or "Project".
  *  A click morphs it into the next — one word dissolving into the next. */
 function ViewSwitch({
   value,
+  views,
   onChange,
 }: {
   value: ConversationView;
+  /** The views this rail offers, in cycle order. */
+  views: readonly { id: ConversationView; label: string }[];
   onChange: (view: ConversationView) => void;
 }) {
-  const current = VIEWS.find((v) => v.id === value) ?? VIEWS[0];
-  const next = VIEWS[(VIEWS.indexOf(current) + 1) % VIEWS.length];
+  const current = views.find((v) => v.id === value) ?? views[0];
+  const next = views[(views.indexOf(current) + 1) % views.length];
   // Each word's width, so the box can travel between them — `width: auto`
   // does not transition.
   const measureRef = useRef<HTMLSpanElement>(null);
@@ -1205,14 +1215,14 @@ function ViewSwitch({
       const spans = measureRef.current?.children;
       if (!spans) return;
       const next: Partial<Record<ConversationView, number>> = {};
-      VIEWS.forEach((v, i) => { next[v.id] = (spans[i] as HTMLElement | undefined)?.offsetWidth; });
+      views.forEach((v, i) => { next[v.id] = (spans[i] as HTMLElement | undefined)?.offsetWidth; });
       setWidths(next);
     };
     measure();
     // The words are measured in the UI font; measure again once it is in.
     void document.fonts?.ready.then(measure);
-  }, []);
-  const width = widths[value];
+  }, [views]);
+  const width = widths[current.id];
   return (
     <button
       type="button"
@@ -1223,14 +1233,14 @@ function ViewSwitch({
       onClick={() => onChange(next.id)}
     >
       <span className="klide-rail-view-words" style={width ? { width } : undefined} aria-hidden="true">
-        {VIEWS.map((v) => (
-          <span key={v.id} className="klide-rail-view-word" data-on={v.id === value || undefined}>
+        {views.map((v) => (
+          <span key={v.id} className="klide-rail-view-word" data-on={v.id === current.id || undefined}>
             {v.label}
           </span>
         ))}
       </span>
       <span ref={measureRef} className="klide-rail-view-measure" aria-hidden="true">
-        {VIEWS.map((v) => <span key={v.id}>{v.label}</span>)}
+        {views.map((v) => <span key={v.id}>{v.label}</span>)}
       </span>
     </button>
   );
@@ -1281,7 +1291,14 @@ export function WorkspaceRail({
   // whichever one you come back through. ⌘B (App.tsx) writes the same setting.
   const [railWidth, setRailWidth] = useSetting(SETTINGS.railWidth);
   const [collapsed, setCollapsed] = useSetting(SETTINGS.railCollapsed);
-  const [view, setView] = useSetting(SETTINGS.railConversationView);
+  const [storedView, setView] = useSetting(SETTINGS.railConversationView);
+  // The Project view is Workspace style's: there every open project already
+  // sits in the strip, and the rail lists them all with their conversations.
+  // The classic rail picks one folder in its card, so it keeps two views — a
+  // stored "projects" reads as Sections there, and comes back in Workspace.
+  // Stable per variant: the switch re-measures its words when this changes.
+  const views = variant === "workspace" ? VIEWS : CLASSIC_VIEWS;
+  const view: ConversationView = views.some((v) => v.id === storedView) ? storedView : "sections";
   // unfoldFor runs from a mount-time listener; it reads the folders through
   // a ref so it never sees the first render's list.
   const railProjectsRef = useRef(railProjects);
@@ -1304,6 +1321,8 @@ export function WorkspaceRail({
   // Everything starts open; the session remembers what you folded.
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   const needsYouIds = useNeedsYouIds();
+  // The Project view's mark picker, open at the right-click that asked for it.
+  const [markPicker, setMarkPicker] = useState<{ root: string; name: string; x: number; y: number } | null>(null);
 
   function toggleFolded(key: string) {
     setFolded((prev) => {
@@ -1522,7 +1541,11 @@ export function WorkspaceRail({
             <RailSection
               key={key}
               label={name}
-              icon={<ProjectMark name={name} size={16} />}
+              icon={<ProjectMark name={name} root={group.folder} size={16} />}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setMarkPicker({ root: group.folder, name, x: event.clientX, y: event.clientY });
+              }}
               current={activeProjectRoot ? isCurrent : undefined}
               tree
               empty={group.conversations.length === 0}
@@ -1809,7 +1832,7 @@ export function WorkspaceRail({
 
           <div className="klide-rail-convos-head">
             <h2 className="klide-rail-convos-label">{searching ? "Results" : "Conversations"}</h2>
-            {searching ? null : <ViewSwitch value={view} onChange={setView} />}
+            {searching ? null : <ViewSwitch value={view} views={views} onChange={setView} />}
           </div>
 
           <div ref={bodyRef} className="klide-focus-rail-body">
@@ -1869,6 +1892,15 @@ export function WorkspaceRail({
           </div>
         </div>
       </div>
+      {markPicker ? (
+        <ProjectMarkPicker
+          root={markPicker.root}
+          name={markPicker.name}
+          x={markPicker.x}
+          y={markPicker.y}
+          onClose={() => setMarkPicker(null)}
+        />
+      ) : null}
     </aside>
   );
 }

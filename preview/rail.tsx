@@ -1,7 +1,8 @@
 // The sidebar — the real WorkspaceRail over seeded local history.
 // npx vite --port 1436 --strictPort → /preview/rail.html?theme=klide-light
 //   &view=agent      the By agent view (default: Sections)
-//   &view=projects   the Projects view
+//   &view=projects   the Projects view (needs &variant=workspace)
+//   &variant=workspace  Workspace style's rail (no folder card)
 //   &picker=1        the folder menu open
 //   &quiet=1         nothing waiting
 //   &search=ses      the search field with a query
@@ -82,6 +83,7 @@ function Page() {
   return (
     <div className="klide-app-row" style={{ height: "100vh", display: "flex" }}>
       <WorkspaceRail
+        variant={params.get("variant") === "workspace" ? "workspace" : "classic"}
         workspaceRoot={KIDE}
         projects={[KIDE, WEB, DECK, "/Users/pierre/Documents/Private/klide-acceptance", "/private/tmp/klide-btw-live-20261026", "/Users/pierre/Documents/Private/klide-delegate-smoke-with-a-long-name", "/Users/pierre/Documents/Private/usage_tool", "/Users/pierre/Documents/Private/Portfolio"]}
         newTask={{ id: "new-task", label: "New task", icon: <NewTaskIcon size={15} />, onClick: () => {} }}
