@@ -53,46 +53,91 @@ export function useProjectMarkLook(name: string, root?: string): ProjectMarkTint
   return (choice && tintByName(choice.tint)) || projectMarkTint(name);
 }
 
-/** The orb itself, for a given pair of colours. */
+/** The orb itself, for a given pair of colours.
+ *
+ *  Built the way Apple draws glass, back to front: a soft contact shadow; the
+ *  body, the pair blended corner to corner; depth darkening toward the edge;
+ *  a caustic — light that passed through the glass pooling at the bottom; the
+ *  glossy cap across the top; one crisp specular glint; and at the edge three
+ *  hairlines — a bright refracted rim, a faint chromatic fringe where the
+ *  glass splits the light, and the theme's outline. Every line is a true
+ *  hairline at any size (`non-scaling-stroke`), so the rim stays fine whether
+ *  the orb is 16px in the rail or 72px in the picker. */
 export function GlassOrb({ tint, size = 16, style }: { tint: ProjectMarkTint; size?: number; style?: CSSProperties }) {
   const id = useId().replace(/:/g, "");
+  const u = (name: string) => `url(#${id}-${name})`;
+  // A hairline in screen pixels: half a pixel on a Retina rail, a touch more
+  // when the orb is shown large.
+  const hair = size >= 40 ? 0.75 : 0.5;
   return (
     <svg
       className="klide-project-mark"
       width={size}
       height={size}
-      viewBox="0 0 32 32"
+      viewBox="0 0 64 64"
       aria-hidden="true"
       style={style}
     >
       <defs>
-        {/* The body: the pair, blended corner to corner. */}
-        <linearGradient id={`${id}-body`} x1="0.15" y1="0.1" x2="0.85" y2="0.95">
+        <linearGradient id={`${id}-body`} x1="0.18" y1="0.08" x2="0.82" y2="0.96">
           <stop offset="0" stopColor={tint.from} />
           <stop offset="1" stopColor={tint.to} />
         </linearGradient>
-        {/* Depth: the far edge a little deeper, the way a lens darkens. */}
-        <radialGradient id={`${id}-depth`} cx="0.42" cy="0.38" r="0.62">
-          <stop offset="0.55" stopColor="#000" stopOpacity="0" />
-          <stop offset="1" stopColor="#000" stopOpacity="0.16" />
+        <radialGradient id={`${id}-depth`} cx="0.46" cy="0.4" r="0.6">
+          <stop offset="0.62" stopColor="#000" stopOpacity="0" />
+          <stop offset="0.92" stopColor="#000" stopOpacity="0.14" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.22" />
         </radialGradient>
-        {/* The highlight: soft light pooled up-left. */}
-        <radialGradient id={`${id}-light`} cx="0.36" cy="0.26" r="0.42">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.85" />
+        <radialGradient id={`${id}-caustic`} cx="0.5" cy="0.86" r="0.46" fx="0.5" fy="0.95">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.62" />
+          <stop offset="0.45" stopColor="#fff" stopOpacity="0.18" />
           <stop offset="1" stopColor="#fff" stopOpacity="0" />
         </radialGradient>
-        {/* The rim: bright where the light hits, gone underneath. */}
-        <linearGradient id={`${id}-rim`} x1="0.2" y1="0" x2="0.8" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.9" />
-          <stop offset="0.5" stopColor="#fff" stopOpacity="0.15" />
-          <stop offset="1" stopColor="#fff" stopOpacity="0.45" />
+        <linearGradient id={`${id}-cap`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.72" />
+          <stop offset="0.55" stopColor="#fff" stopOpacity="0.16" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
         </linearGradient>
+        <radialGradient id={`${id}-glint`} cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.95" />
+          <stop offset="0.6" stopColor="#fff" stopOpacity="0.35" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${id}-rim`} x1="0.25" y1="0" x2="0.75" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.95" />
+          <stop offset="0.38" stopColor="#fff" stopOpacity="0.12" />
+          <stop offset="0.7" stopColor="#fff" stopOpacity="0.08" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0.7" />
+        </linearGradient>
+        <linearGradient id={`${id}-fringe`} x1="0" y1="0.2" x2="1" y2="0.8">
+          <stop offset="0" stopColor="oklch(0.86 0.12 200)" stopOpacity="0.7" />
+          <stop offset="0.5" stopColor="#fff" stopOpacity="0" />
+          <stop offset="1" stopColor="oklch(0.82 0.13 340)" stopOpacity="0.7" />
+        </linearGradient>
+        <radialGradient id={`${id}-shadow`} cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#000" stopOpacity="0.22" />
+          <stop offset="1" stopColor="#000" stopOpacity="0" />
+        </radialGradient>
+        <clipPath id={`${id}-clip`}>
+          <circle cx="32" cy="31" r="28" />
+        </clipPath>
       </defs>
-      <circle cx="16" cy="16" r="15" fill={`url(#${id}-body)`} />
-      <circle cx="16" cy="16" r="15" fill={`url(#${id}-depth)`} />
-      <circle cx="16" cy="16" r="15" fill={`url(#${id}-light)`} />
-      <circle cx="16" cy="16" r="14.4" fill="none" stroke={`url(#${id}-rim)`} strokeWidth="1.2" />
-      <circle className="klide-project-mark-edge" cx="16" cy="16" r="15.5" fill="none" strokeWidth="1" />
+
+      <ellipse cx="32" cy="59.5" rx="19" ry="3.2" fill={u("shadow")} />
+
+      <circle cx="32" cy="31" r="28" fill={u("body")} />
+      <g clipPath={u("clip")}>
+        <circle cx="32" cy="31" r="28" fill={u("depth")} />
+        <circle cx="32" cy="31" r="28" fill={u("caustic")} />
+        {/* The glossy cap: a wide lens of light across the top. */}
+        <ellipse cx="32" cy="17.5" rx="21" ry="13" fill={u("cap")} />
+        {/* The glint: one small, crisp reflection of the light source. */}
+        <ellipse cx="22.5" cy="14.5" rx="6.2" ry="3.4" transform="rotate(-32 22.5 14.5)" fill={u("glint")} />
+      </g>
+
+      <circle cx="32" cy="31" r="27.6" fill="none" stroke={u("rim")} strokeWidth={hair} vectorEffect="non-scaling-stroke" />
+      <circle cx="32" cy="31" r="27.1" fill="none" stroke={u("fringe")} strokeWidth={hair * 0.8} vectorEffect="non-scaling-stroke" />
+      <circle className="klide-project-mark-edge" cx="32" cy="31" r="28" fill="none" strokeWidth={hair} vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }

@@ -5872,7 +5872,7 @@ input.klide-rail-search:focus-visible {
 }
 
 .klide-project-mark-edge {
-  stroke: rgba(0, 0, 0, 0.12);
+  stroke: rgba(0, 0, 0, 0.16);
 }
 
 :root:is([data-theme="sage-garden-dark"], [data-theme="cursor-dark"], [data-theme="dark"], [data-theme="vscode-dark"], [data-theme="solarized-dark"]) .klide-project-mark-edge {
