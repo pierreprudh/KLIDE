@@ -5024,19 +5024,14 @@ button:focus-visible .menu-leadout {
 
 /* More / Less under a folded list — one quiet word, centred under the
    list, so it reads as the list's own tail rather than another row. */
-/* More / Less sits under the list it unfolds, its word on the same line as
-   the conversation titles above it — the way Finder's "Show More" lines up
-   with its items — never floating centred under them. `--more-indent` is
-   where the list's rows start; each kind of list sets its own. */
+/* More / Less sits centred under the list it unfolds. */
 .klide-focus-more-conversations {
-  --more-pad: 8px;
   width: fit-content;
   height: calc(var(--rail-row-h) - 6px);
   display: flex;
   align-items: center;
-  margin: 2px 0 0
-    calc(var(--more-indent, 0px) + var(--rail-row-pad) + var(--rail-icon) + var(--rail-gap) - var(--more-pad));
-  padding: 0 var(--more-pad);
+  margin: 2px auto 0;
+  padding: 0 12px;
   border-radius: var(--radius-lg);
   color: var(--fg-dim);
   font-size: 11.5px;
@@ -5996,12 +5991,12 @@ input.klide-rail-search:focus-visible {
 /* Projects: a fine line runs down from the project's mark beside its rows,
    so they read as the folder's contents. Centred under the mark. */
 /* A project's name is the parent of the rows under it: the macOS sidebar
-   hierarchy says so with weight, not size — the same 12.5px as its
-   conversations, semibold where they are regular. (Section headings in the
+   hierarchy says so with weight more than size — 12px semibold over its
+   conversations' 12.5px regular. (Section headings in the
    other views stay the small, dim captions they are.) */
 .klide-rail-section[data-tree] > .klide-rail-section-row > .klide-rail-section-head {
   height: 26px;
-  font-size: 12.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 
@@ -6011,13 +6006,7 @@ input.klide-rail-search:focus-visible {
   border-left: 1px solid var(--border);
 }
 
-.klide-rail-section > .klide-focus-more-conversations {
-  --more-indent: var(--rail-indent);
-}
 
-.klide-rail-section[data-tree] > .klide-focus-more-conversations {
-  --more-indent: calc(var(--rail-row-pad) + var(--rail-icon) / 2 + var(--rail-indent));
-}
 
 /* A row arriving — a list opening, a heading unfolding, More — fades and
    settles into place, a beat after the row above it (WorkspaceRail sets
