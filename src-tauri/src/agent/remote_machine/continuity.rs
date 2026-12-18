@@ -9,17 +9,7 @@ fn github_project(root: &str) -> Option<String> {
     crate::machine_github::Repo::from_origin(&origin).map(|repo| repo.slug().to_ascii_lowercase())
 }
 
-fn destination(
-    conn: &dyn MachineConnection,
-    machine: Option<crate::machines::Machine>,
-    root: &str,
-) -> Result<(Binding, Option<String>), String> {
-    let machine = machine.ok_or("Connect this computer in Settings → Machines first.")?;
-    crate::machines::validate_machine(&machine)?;
-    if !Path::new(root).is_absolute() || !Path::new(root).is_dir() {
-        return Err("Open the local project first.".into());
-    }
-    let checkout = machine.remote_checkout(root);
+pub(super) fn project_scope(machine: &crate::machines::Machine, root: &str) -> Result<Option<String>, String> {
     let mapped = machine.checkouts.contains_key(root.trim_end_matches('/'))
         || machine.checkouts.contains_key(root);
     // A folder name alone isn't evidence that both clients mean the same repo.
@@ -31,6 +21,21 @@ fn destination(
                 .ok_or("Choose this project’s checkout in Settings → Machines first.")?,
         )
     };
+    Ok(repo)
+}
+
+fn destination(
+    conn: &dyn MachineConnection,
+    machine: Option<crate::machines::Machine>,
+    root: &str,
+) -> Result<(Binding, Option<String>), String> {
+    let machine = machine.ok_or("Connect this computer in Settings → Machines first.")?;
+    crate::machines::validate_machine(&machine)?;
+    if !Path::new(root).is_absolute() || !Path::new(root).is_dir() {
+        return Err("Open the local project first.".into());
+    }
+    let checkout = machine.remote_checkout(root);
+    let repo = project_scope(&machine, root)?;
     let os = conn.target(&machine.ssh_host)?.os;
     Ok((
         Binding {
@@ -111,7 +116,11 @@ pub async fn open_machine_conversation(
         {
             return Err(run_host::busy(&run_id));
         }
-        attach(conn, &base, &app_runs_dir(&app)?, &binding, repo, &run_id)
+        let events = attach(conn, &base, &app_runs_dir(&app)?, &binding, repo, &run_id)?;
+        if let Some(provider) = last_turn_provider(&run_id, &events) {
+            peer::advertise(&app, &workspace_root, &run_id, provider);
+        }
+        Ok(events)
     })
     .await
 }

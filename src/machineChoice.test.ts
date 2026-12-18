@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runConversationMove } from "./components/ai/MoveToMachine";
 import { machineCheck, moveConversationToMachine, prepareMachineProject, type MachineStatus } from "./ipc/machines";
-import { machineBlock, machineChoice, machineSource, verifyMachineChoice } from "./machineChoice";
+import { machineBlock, machineChoice, machinePickerCaption, machineSource, verifyMachineChoice } from "./machineChoice";
 import { machineStatusCheck, refreshMachineStatus } from "./machineStatus";
 
 vi.mock("./ipc/machines", async (original) => ({
@@ -27,6 +27,13 @@ const probe = vi.mocked(machineCheck);
 
 describe("machine choice at dispatch", () => {
   beforeEach(() => vi.resetAllMocks());
+
+  it("shows availability and system in the picker while preserving blockers", () => {
+    const linux = { ...ready, target: { os: "linux", arch: "x86_64" } as const };
+    expect(machinePickerCaption(linux, "codex", model)).toBe("Online Linux");
+    expect(machinePickerCaption(ready, "codex", model)).toBe("Online");
+    expect(machinePickerCaption(missing, "codex", model)).toBe("No checkout");
+  });
 
   it("waits out a background probe and checks again after Send", async () => {
     let finish!: (status: MachineStatus) => void;

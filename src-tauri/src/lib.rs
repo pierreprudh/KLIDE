@@ -1344,6 +1344,8 @@ pub fn run() {
             companion::companion_started,
             #[cfg(unix)]
             companion::companion_started_listed,
+            #[cfg(unix)]
+            companion::companion_readiness,
             pty_spawn,
             pty::pty_restore,
             pty::pty_resume_list,
@@ -1488,6 +1490,7 @@ pub fn run() {
             machine_repository::machine_github_accounts,
             machine_repository::machine_github_logout,
             agent::remote_machine::machine_run_changes,
+            agent::remote_machine::peer::approve_machine_question,
             agent::remote_machine::agent_move_conversation,
             agent::remote_machine::agent_bring_back_conversation,
             agent::placement::agent_conversation_placements,

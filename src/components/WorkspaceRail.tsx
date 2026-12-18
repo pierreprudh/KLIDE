@@ -85,6 +85,7 @@ import { orderProviderHistory } from "../focusHistory";
 import { canonicalWorkspaceRoot, linkedProjectForPath } from "../projectPaths";
 import { errMessage } from "../errors";
 import { useFadeWhileMoreBelow } from "./useFadeWhileMoreBelow";
+import { ProjectMark } from "./ProjectMark";
 
 /** A row above the conversations. `onClick` receives the meta/ctrl modifier so
  *  the workbench can keep ⌘+click stacking on its sidebar tools. */
@@ -893,6 +894,33 @@ function groupHistoryByProvider(conversations: Conversation[]): ProviderHistory[
   }).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+/** The Projects view: every rail folder with its conversations, the open
+ *  folder first and the rest by their latest conversation. A folder with no
+ *  conversations still gets its line — the list is also the way to the
+ *  projects themselves — but sits after the ones that have something. */
+export function railProjectGroups(
+  conversations: readonly Conversation[],
+  folderOf: (conversation: Conversation) => string | null,
+  folders: readonly string[],
+  current: string | null,
+): { folder: string; conversations: Conversation[] }[] {
+  const byFolder = new Map<string, Conversation[]>(folders.map((f) => [f, []]));
+  for (const conversation of conversations) {
+    const folder = folderOf(conversation);
+    if (folder) byFolder.get(folder)?.push(conversation);
+  }
+  const groups = Array.from(byFolder, ([folder, list]) => ({
+    folder,
+    conversations: list.sort((a, b) => b.updatedAt - a.updatedAt),
+  }));
+  const latest = (g: { conversations: Conversation[] }) => g.conversations[0]?.updatedAt ?? 0;
+  return groups.sort((a, b) => {
+    if (a.folder === current) return -1;
+    if (b.folder === current) return 1;
+    return latest(b) - latest(a);
+  });
+}
+
 /** The entrance cascade: each row starts a beat after the one above, so a
  *  list opening reads as one wave down the rail. Capped, so a long list
  *  lands in a fraction of a second rather than a queue. */
@@ -1030,6 +1058,8 @@ function RailSection({
   onToggle,
   tone,
   current,
+  tree,
+  empty,
   action,
   children,
 }: {
@@ -1045,15 +1075,20 @@ function RailSection({
   current?: boolean;
   /** A control at the trailing edge of the heading, revealed with the line. */
   action?: ReactNode;
+  /** Projects: a fine line runs down beside the rows, tying them to the
+   *  heading — the rows are a folder's contents, not a category. */
+  tree?: boolean;
+  /** Nothing to unfold: the heading keeps its line but drops the caret. */
+  empty?: boolean;
   children: ReactNode;
 }) {
   return (
-    <section className="klide-rail-section">
+    <section className="klide-rail-section" data-tree={tree || undefined}>
       <div className="klide-rail-section-row">
         <button
           type="button"
           className="klide-rail-section-head"
-          aria-expanded={open}
+          aria-expanded={empty ? undefined : open}
           data-tone={tone}
           data-current={current === undefined ? undefined : String(current)}
           onClick={onToggle}
@@ -1061,9 +1096,11 @@ function RailSection({
           {icon ? <span className="klide-rail-section-icon" aria-hidden="true">{icon}</span> : null}
           <span className="klide-rail-section-label">{label}</span>
           {count !== undefined ? <span className="klide-rail-section-count">{count}</span> : null}
-          <span className="klide-rail-section-caret" data-open={open || undefined} aria-hidden="true">
-            <ChevronIcon size={9} />
-          </span>
+          {empty ? null : (
+            <span className="klide-rail-section-caret" data-open={open || undefined} aria-hidden="true">
+              <ChevronIcon size={9} />
+            </span>
+          )}
         </button>
         {action}
       </div>
@@ -1141,14 +1178,15 @@ function RowList({
   );
 }
 
-type ConversationView = "sections" | "agent";
+type ConversationView = "sections" | "agent" | "projects";
 const VIEWS: { id: ConversationView; label: string }[] = [
   { id: "sections", label: "Sections" },
   { id: "agent", label: "Agent" },
+  { id: "projects", label: "Project" },
 ];
 
-/** The way the list is read, as one word — "Sections" or "Agent". A click
- *  morphs it into the other — one word dissolving into the next. */
+/** The way the list is read, as one word — "Sections", "Agent" or "Project".
+ *  A click morphs it into the next — one word dissolving into the next. */
 function ViewSwitch({
   value,
   onChange,
@@ -1244,6 +1282,10 @@ export function WorkspaceRail({
   const [railWidth, setRailWidth] = useSetting(SETTINGS.railWidth);
   const [collapsed, setCollapsed] = useSetting(SETTINGS.railCollapsed);
   const [view, setView] = useSetting(SETTINGS.railConversationView);
+  // unfoldFor runs from a mount-time listener; it reads the folders through
+  // a ref so it never sees the first render's list.
+  const railProjectsRef = useRef(railProjects);
+  railProjectsRef.current = railProjects;
   // The width the pointer is currently holding the rail at, or null when no
   // drag is in flight. It exists so a drag can be *exactly* the pointer — every
   // width, including ones the rail is not allowed to rest at — while the stored
@@ -1257,7 +1299,8 @@ export function WorkspaceRail({
   // The list fades out into the foot only while there is more of it below —
   // scrolled to the end, the last row reads whole.
   useFadeWhileMoreBelow(bodyRef);
-  // Folded headings, by key: "needs", "pinned", "agent:<provider>".
+  // Folded headings, by key: "needs", "pinned", "agent:<provider>",
+  // "project:<folder>".
   // Everything starts open; the session remembers what you folded.
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   const needsYouIds = useNeedsYouIds();
@@ -1273,9 +1316,11 @@ export function WorkspaceRail({
 
   /** Make sure a conversation's heading is open — it was opened from
    *  somewhere other than its row, so its row has to be findable. */
-  function unfoldFor(provider: ProviderId | undefined) {
+  function unfoldFor(provider: ProviderId | undefined, cwd?: string | null) {
     setFolded((prev) => {
       const keys = ["needs", "pinned", `agent:${provider ?? "ollama"}`];
+      const folder = linkedProjectForPath(cwd, railProjectsRef.current);
+      if (folder) keys.push(`project:${folder}`);
       if (!keys.some((key) => prev.has(key))) return prev;
       const next = new Set(prev);
       for (const key of keys) next.delete(key);
@@ -1309,7 +1354,7 @@ export function WorkspaceRail({
       const detail = (event as CustomEvent<ConversationChangedDetail | undefined>).detail;
       // Work in a secondary AI panel still belongs in the rail: its heading
       // opens rather than leaving the new row folded away.
-      if (detail) unfoldFor(detail.provider);
+      if (detail) unfoldFor(detail.provider, detail.cwd);
     };
     window.addEventListener(CONVERSATIONS_CHANGED_EVENT, reload);
     return () => window.removeEventListener(CONVERSATIONS_CHANGED_EVENT, reload);
@@ -1349,6 +1394,11 @@ export function WorkspaceRail({
     const here = convos.filter((c) => folderById.get(c.id) === activeProjectRoot);
     return orderProviderHistory(groupHistoryByProvider(here), orderMemory.current, activeProjectRoot);
   }, [convos, folderById, activeProjectRoot]);
+
+  const projectGroups = useMemo(
+    () => railProjectGroups(convos, (c) => folderById.get(c.id) ?? null, railProjects, activeProjectRoot),
+    [convos, folderById, railProjects, activeProjectRoot],
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -1414,7 +1464,7 @@ export function WorkspaceRail({
     for (const id of openIds) {
       if (previouslyOpen.has(id)) continue;
       const convo = convos.find((c) => c.id === id);
-      if (convo) unfoldFor(convo.provider);
+      if (convo) unfoldFor(convo.provider, convo.cwd);
     }
   }, [openIds, convos]);
 
@@ -1425,7 +1475,7 @@ export function WorkspaceRail({
 
   const row = (
     conversation: Conversation,
-    options: { markBy?: "agent" | "model"; showPin?: boolean; delay?: string } = {},
+    options: { markBy?: "agent" | "model"; showPin?: boolean; delay?: string; hideWhere?: boolean } = {},
   ) => {
     const folder = folderById.get(conversation.id);
     return (
@@ -1435,7 +1485,7 @@ export function WorkspaceRail({
         markBy={options.markBy}
         revealDelay={options.delay}
         showPin={options.showPin}
-        where={folder && folder !== activeProjectRoot ? basename(folder) : undefined}
+        where={!options.hideWhere && folder && folder !== activeProjectRoot ? basename(folder) : undefined}
         selected={selectedIds.has(conversation.id)}
         open={openIds.has(conversation.id)}
         onOpen={() => openHistoryConversation(conversation)}
@@ -1460,6 +1510,53 @@ export function WorkspaceRail({
       <p className="klide-focus-rail-empty">No conversations match.</p>
     ) : (
       <div className="klide-rail-list">{filtered.map((c) => row(c, { showPin: true }))}</div>
+    );
+  } else if (view === "projects") {
+    conversationBody = (
+      <>
+        {projectGroups.map((group, index) => {
+          const key = `project:${group.folder}`;
+          const isCurrent = group.folder === activeProjectRoot;
+          const name = basename(group.folder);
+          return (
+            <RailSection
+              key={key}
+              label={name}
+              icon={<ProjectMark name={name} size={16} />}
+              current={activeProjectRoot ? isCurrent : undefined}
+              tree
+              empty={group.conversations.length === 0}
+              open={group.conversations.length > 0 && !folded.has(key)}
+              onToggle={() => toggleFolded(key)}
+              action={
+                isCurrent ? null : (
+                  <button
+                    type="button"
+                    className="klide-rail-section-new"
+                    data-sound="tap"
+                    title={`Switch to ${name}`}
+                    aria-label={`Switch to ${name}`}
+                    onClick={() => {
+                      onNavigateAway?.();
+                      onSwitchProject(group.folder);
+                    }}
+                  >
+                    <SwitcherIcon size={13} />
+                  </button>
+                )
+              }
+            >
+              <RowList
+                rows={orderPinnedFirst(group.conversations, pinnedIds)}
+                limit={index === 0 && isCurrent ? RECENT_ROW_LIMIT : CONVERSATION_ROW_LIMIT}
+                keepIds={new Set([...openIds, ...pinnedIds])}
+                label={`${name} conversations`}
+                render={(c, delay) => row(c, { showPin: true, delay, hideWhere: true })}
+              />
+            </RailSection>
+          );
+        })}
+      </>
     );
   } else if (view === "agent") {
     const currentAgentProvider = agentGroups.find((g) =>
@@ -1719,7 +1816,7 @@ export function WorkspaceRail({
             {!searching && !activeProjectRoot ? (
               <p className="klide-focus-rail-empty">Open a folder to start.</p>
             ) : null}
-            {!searching && activeProjectRoot && here === 0 && sections.needs.length === 0 ? (
+            {!searching && activeProjectRoot && view !== "projects" && here === 0 && sections.needs.length === 0 ? (
               <p className="klide-focus-rail-empty">No conversations here yet.</p>
             ) : null}
             {conversationBody}

@@ -39,12 +39,14 @@ pub(crate) enum DeliveredItem {
 impl DeliveredItem {
     fn header(&self) -> String {
         match self {
-            DeliveredItem::PeerMail(entry) => format!(
-                "{} {} from {}",
-                kind_label(entry.envelope.kind),
-                entry.envelope.id,
-                actor_label(&entry.envelope.from)
-            ),
+            DeliveredItem::PeerMail(entry) => {
+                let mail = &entry.envelope;
+                let mut header = format!("{} {} from {}", kind_label(mail.kind), mail.id, actor_label(&mail.from));
+                if let Some(question) = &mail.reply_to {
+                    header.push_str(&format!(" (replyTo: {question})"));
+                }
+                header
+            }
             DeliveredItem::ObserverCompletion { shell_id, .. } => format!("observer {shell_id}"),
             DeliveredItem::WorkerReport { run_id, .. } => format!("worker {run_id} reported"),
             DeliveredItem::WorkspaceFeed { .. } => "workspace feed".to_string(),

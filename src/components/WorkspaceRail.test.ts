@@ -14,10 +14,12 @@ import {
   railDragWidth,
   railFromEdge,
   railConversationSections,
+  railProjectGroups,
   railProjectRoots,
   retrievableConversation,
   visibleProviderConversations,
 } from "./WorkspaceRail";
+import { PROJECT_MARK_TINTS, projectMarkTint } from "./ProjectMark";
 import type { Conversation } from "./ai/types";
 
 const KIDE = "/Users/pierre/Documents/Private/KIDE";
@@ -289,5 +291,38 @@ describe("rail conversation mark", () => {
 
   it("draws the same mark in both views for a thread that names no model", () => {
     expect(drawn("default", "model")).toBe(drawn("default", "agent"));
+  });
+});
+
+describe("railProjectGroups", () => {
+  const c = (id: string, cwd: string, updatedAt: number) =>
+    ({ id, title: id, cwd, msgs: [], updatedAt }) as unknown as Parameters<typeof railProjectGroups>[0][number];
+  const folderOf = (x: { cwd?: string | null }) => x.cwd ?? null;
+
+  it("puts the open folder first, then folders by their newest conversation", () => {
+    const groups = railProjectGroups(
+      [c("a", "/a", 1), c("b", "/b", 5), c("c", "/c", 9), c("a2", "/a", 3)],
+      folderOf,
+      ["/a", "/b", "/c", "/empty"],
+      "/b",
+    );
+    expect(groups.map((g) => g.folder)).toEqual(["/b", "/c", "/a", "/empty"]);
+    expect(groups[2].conversations.map((x) => x.id)).toEqual(["a2", "a"]);
+  });
+
+  it("drops conversations from folders the rail doesn't list", () => {
+    const groups = railProjectGroups([c("x", "/elsewhere", 1)], folderOf, ["/a"], "/a");
+    expect(groups).toEqual([{ folder: "/a", conversations: [] }]);
+  });
+});
+
+describe("projectMarkTint", () => {
+  it("gives a project the same tint every time, from the palette", () => {
+    expect(projectMarkTint("KIDE")).toEqual(projectMarkTint("kide "));
+    expect(PROJECT_MARK_TINTS.map((t) => t.name)).toContain(projectMarkTint("Onetraak").name);
+    const places = new Set(["KIDE", "Onetraak", "models", "website", "deck", "api", "mobile", "notes"].map((n) => projectMarkTint(n).pebble));
+    expect(places.size).toBeGreaterThan(2);
+    const spread = new Set(["KIDE", "Onetraak", "models", "website", "deck", "api"].map((n) => projectMarkTint(n).name));
+    expect(spread.size).toBeGreaterThan(2);
   });
 });

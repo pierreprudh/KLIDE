@@ -29,7 +29,7 @@ fn agent_path(data: &Path) -> Result<PathBuf, String> {
         .join(format!("{}.plist", label(data))))
 }
 
-fn xml(value: &str) -> String {
+pub(crate) fn xml(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -140,7 +140,7 @@ pub(crate) fn status(data: &Path) -> ServiceInfo {
 }
 
 #[cfg(target_os = "macos")]
-fn launchctl(args: &[&std::ffi::OsStr]) -> Result<std::process::Output, String> {
+pub(crate) fn launchctl(args: &[&std::ffi::OsStr]) -> Result<std::process::Output, String> {
     std::process::Command::new("/bin/launchctl")
         .args(args)
         .output()

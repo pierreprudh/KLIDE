@@ -59,3 +59,19 @@ export function companionStarted(): Promise<StartedConversation[]> {
 export function companionStartedListed(id: string): Promise<void> {
   return invoke("companion_started_listed", { id });
 }
+
+/** What phone access needs from Tailscale, checked before it starts. */
+export type CompanionReadiness = {
+  installed: boolean;
+  running: boolean;
+  magicDns: boolean;
+  https: boolean;
+  /** An iPhone of the same owner online in the tailnet now. */
+  phone: string | null;
+  /** This Mac's phone service is registered, even between restarts. */
+  service: boolean;
+};
+
+export function companionReadiness(): Promise<CompanionReadiness> {
+  return invoke<CompanionReadiness>("companion_readiness");
+}

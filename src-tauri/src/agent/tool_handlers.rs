@@ -1175,11 +1175,16 @@ fn coordination_tool_error(message: impl Into<String>) -> ToolOutcome {
 /// sleep as the floor. Subscribed before the core's first read, so mail
 /// landing between a read and the park still wakes it.
 struct HarnessPark<'a> {
+    question_budget: Option<budget::ExecutionBudget>,
     cancel: &'a CancellationToken,
     changes: Option<tokio::sync::watch::Receiver<u64>>,
 }
 
 impl ops::Park for HarnessPark<'_> {
+    fn question_wait(&self) -> Option<std::time::Duration> {
+        self.question_budget.map(|budget| budget.before_reserve())
+    }
+
     fn park(
         &mut self,
         pause: std::time::Duration,
@@ -1406,6 +1411,10 @@ where
     };
     let host = SupervisorHost(ctx.sup);
     let mut park = HarnessPark {
+        question_budget: match ctx.request.reply_policy {
+            types::ReplyPolicy::FollowUntilReserve => ctx.request.execution_budget,
+            _ => None,
+        },
         cancel: ctx.cancel,
         changes: ctx.sup.coordination_changes(workspace_root),
     };

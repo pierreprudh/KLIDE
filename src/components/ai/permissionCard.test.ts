@@ -62,6 +62,13 @@ describe("permissionCard", () => {
     expect(card.suggestedPattern).toBeUndefined();
   });
 
+  it("keeps the sending agent identity on a message review", () => {
+    const sender = { title: "Reconnect tests", provider: "codex" as const, model: "gpt-5.4" };
+    const card = permissionCard("run-1", { ...relayed, input: { fromRunId: "run-2", body: "Can you review?" } }, new Map([["run-2", sender]]));
+    expect(card.peer).toBe(sender.title);
+    expect(card.peerProvider).toBe("codex");
+  });
+
   it("names an unknown peer by its short id when no index is given", () => {
     const card = permissionCard("run-1", { ...relayed, input: { fromRunId: "mv9abcdef0123456", envelopeId: "env-1", body: "Can you review?" } });
     expect(card.kind).toBe("message");

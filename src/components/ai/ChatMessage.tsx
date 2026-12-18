@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useId, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import type { Msg } from "./types";
 import { DelegateConsole } from "../lazySurfaces";
 import {
@@ -8,10 +8,12 @@ import {
   peerName,
   usePeerIndex,
   type DeliveredEnvelopeRef,
+  type PeerAgent,
+  type PeerIndex,
 } from "./coordinationPeers";
 import { readCoordinationSnapshot, type CoordinationEnvelope, type CoordinationEnvelopeSnapshot } from "../../agent/coordination";
-import { DotGridLoader, KlideMark, ProviderLogo, ToolIcon } from "./icons";
-import { AskIcon, CheckIcon, CompactIcon } from "../../icons";
+import { DotGridLoader, ProviderLogo, ToolIcon } from "./icons";
+import { AskIcon, CheckIcon, ChevronIcon, CompactIcon } from "../../icons";
 import "./askCard.css";
 import { SIGHT_TOOL } from "../../agent/foldEvents";
 import { eyesName } from "./sight";
@@ -19,10 +21,11 @@ import { formatCost } from "../../runs";
 import type { ResponseCost, ResponseStats } from "./responseCost";
 import { ConnectorMark } from "../linkMark";
 import { renderMarkdown, splitThinking, stripPlanJson } from "../markdown";
-import { isDelegateProvider, providerName } from "../../agent/providers";
+import { providerName } from "../../agent/providers";
 import type { ProviderId } from "../../agent/types";
 import { conversationMark } from "../../modelIdentity";
 import { AgentMark } from "../fileMarks";
+import { codingAgentMark } from "./agentMark";
 import { formatElapsed, useElapsed } from "./WorkingRow";
 import { MissionCard, MissionReportCard, parsePlanMissionReceipt } from "./MissionCard";
 import { liftLetteredChoices } from "./QuestionCard";
@@ -528,7 +531,7 @@ function AgentCoordinationCallRow({ name, args, count = 1 }: { name: string; arg
           : name === "agent_feed"
             ? "Caught up on the project"
             : "Checked agent network";
-  return <CoordinationLine verb={action} peerId={targetId} peer={target} body={body} count={count} />;
+  return <CoordinationLine verb={action} peerId={targetId} peer={target} peerAgent={titles.get(targetId)?.provider} body={body} count={count} />;
 }
 
 // The one line every agent-to-agent event is drawn as — the sender's call
@@ -539,6 +542,7 @@ function CoordinationLine({
   verb,
   peerId,
   peer,
+  peerAgent,
   body,
   count = 1,
   trailing,
@@ -547,6 +551,7 @@ function CoordinationLine({
   verb: string;
   peerId: string;
   peer: string;
+  peerAgent?: PeerAgent | null;
   body: string;
   /** How many identical messages this one line stands for. */
   count?: number;
@@ -554,6 +559,7 @@ function CoordinationLine({
   trailing?: ReactNode;
   margin?: string;
 }) {
+  const mark = peerAgent && codingAgentMark(peerAgent, 13);
   const preview = body.length > 96 ? `${body.slice(0, 95)}…` : body;
   const folds = body.length > 96;
   const [hover, setHover] = useState(false);
@@ -569,6 +575,7 @@ function CoordinationLine({
         style={{
           display: "flex",
           alignItems: "center",
+          justifyContent: "center",
           gap: 7,
           padding: 0,
           cursor: "default",
@@ -579,13 +586,17 @@ function CoordinationLine({
       >
         <span style={{ fontSize: 12, color: "var(--fg-subtle)", flexShrink: 0 }}>{verb}</span>
         {peer && (
-          <span title={peerId} style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, fontWeight: 500, color: "var(--accent)", flexShrink: 0 }}>
-            @{peer}
+          <span
+            title={peerId}
+            style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, maxWidth: "40%", fontFamily: "var(--font-mono)", fontSize: 11.5, fontWeight: 500, color: "var(--accent)" }}
+          >
+            {mark && <span aria-hidden="true" style={{ display: "inline-flex", flexShrink: 0 }}>{mark.node}</span>}
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>@{peer}</span>
           </span>
         )}
         {preview && (
-          <span style={{ fontSize: 12, color: "var(--fg-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            · {preview}
+          <span title={body} className="ai-coordination-preview">
+            {preview}
           </span>
         )}
         {count > 1 && (
@@ -593,7 +604,7 @@ function CoordinationLine({
             · ×{count}
           </span>
         )}
-        {trailing && <span style={{ ...COMPACT_MONO, marginLeft: "auto", color: "var(--fg-dim)", flexShrink: 0 }}>{trailing}</span>}
+        {trailing && <span style={{ ...COMPACT_MONO, color: "var(--fg-dim)", flexShrink: 0 }}>{trailing}</span>}
       </summary>
       {folds && (
         <div style={{ margin: "3px 0 3px 13px", padding: "6px 10px", fontSize: 12, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", whiteSpace: "pre-wrap" }}>
@@ -1325,18 +1336,19 @@ function foldIdentical<T>(items: T[], keyOf: (item: T) => string | null): { item
 
 // Messages another agent left for this conversation, delivered at a turn
 // boundary. Drawn in the same line as the sender's call, from the other side:
-// "Asked by @peer · body". The panel hoists this row into the top of the
-// response it opened, so it shares that response's model mark.
+// The delivery remains visible above the response even when its tools fold.
 export function AgentInboxRow({
   delivered,
+  remoteQuestions,
   workspaceRoot,
 }: {
   delivered: DeliveredEnvelopeRef[];
+  remoteQuestions?: Record<string, string>;
   workspaceRoot?: string | null;
 }) {
   const titles = usePeerIndex();
   const bodies = useEnvelopeBodies(workspaceRoot, delivered.map((ref) => ref.envelopeId));
-  const bodyOf = (ref: DeliveredEnvelopeRef) => bodies.get(ref.envelopeId)?.body.replace(/\s+/g, " ").trim() ?? "";
+  const bodyOf = (ref: DeliveredEnvelopeRef) => (remoteQuestions?.[ref.envelopeId] ?? bodies.get(ref.envelopeId)?.body ?? "").replace(/\s+/g, " ").trim();
   return (
     <>
       {foldIdentical(delivered, (ref) => `${ref.kind}\n${ref.from}\n${bodyOf(ref)}`).map(({ item: ref, count }) => (
@@ -1344,9 +1356,11 @@ export function AgentInboxRow({
           key={ref.envelopeId}
           verb={inboundVerb(ref.kind)}
           peerId={ref.from}
-          peer={peerName(ref.from, titles)}
+          peer={remoteQuestions?.[ref.envelopeId] != null ? "Kit" : peerName(ref.from, titles)}
+          peerAgent={remoteQuestions?.[ref.envelopeId] != null ? "kit" : titles.get(ref.from)?.provider}
           body={bodyOf(ref)}
           count={count}
+          margin="0"
         />
       ))}
     </>
@@ -1369,27 +1383,42 @@ function inboundVerb(kind: string): string {
 // not taken in yet, once the user has let them through — the ones still to be
 // reviewed sit on the approval card by the composer instead. They arrive at
 // the next turn boundary; until then the panel would otherwise show nothing.
-// Same slim idiom as the sender's call row: the verb, the peer by name, the
-// sentence. The right end says what is left to happen.
-export function PendingInboxRow({ pending }: { pending: CoordinationEnvelopeSnapshot[] }) {
-  const titles = usePeerIndex();
+export function PendingInboxRow({ pending, titles }: { pending: CoordinationEnvelopeSnapshot[]; titles: PeerIndex }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
   const fromOf = (e: CoordinationEnvelopeSnapshot) => (e.envelope.from.type === "run" ? e.envelope.from.runId : "operator");
   const bodyOf = (e: CoordinationEnvelopeSnapshot) => e.envelope.body.replace(/\s+/g, " ").trim();
+  const questions = pending.every(e => e.envelope.kind === "question");
+  const delivered = pending.every(e => e.deliveryState === "delivered");
+  const noun = questions ? "question" : "message";
   return (
-    <>
-      {foldIdentical(pending, (e) => `${e.envelope.kind}\n${fromOf(e)}\n${bodyOf(e)}\n${e.deliveryState}`).map(({ item: e, count }) => (
-        <CoordinationLine
-          key={e.envelope.id}
-          verb={inboundVerb(e.envelope.kind)}
-          peerId={fromOf(e)}
-          peer={peerName(fromOf(e), titles)}
-          body={bodyOf(e)}
-          count={count}
-          trailing={e.deliveryState === "delivered" ? "delivered" : "for its next turn"}
-          margin="0"
-        />
-      ))}
-    </>
+    <div className="ai-inbox-waiting" data-open={open}>
+      <button type="button" aria-expanded={open} aria-controls={listId}
+        onClick={() => setOpen(value => !value)}
+        onKeyDown={event => {
+          if (open && event.key === "Escape") { event.stopPropagation(); setOpen(false); }
+        }}>
+        <ChevronIcon size={13} aria-hidden="true" />
+        {pending.length} {noun}{pending.length === 1 ? "" : "s"} {delivered ? "delivered" : "pending"}
+      </button>
+      <div id={listId} className="ai-inbox-reveal" inert={!open} aria-hidden={!open}>
+        <div>
+          {pending.map(e => {
+            const sender = fromOf(e);
+            const provider = titles.get(sender)?.provider;
+            const agent = provider && codingAgentMark(provider, 14);
+            return (
+              <div key={e.envelope.id}>
+                <strong title={peerName(sender, titles)}>
+                  {agent ? <>{agent.node}{agent.label}</> : peerName(sender, titles)}
+                </strong>
+                <span>{bodyOf(e)}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1435,16 +1464,13 @@ export function SteeringRow({ reason, check }: { reason: string; check?: { verif
 export function HeadsUpRow({ runId, text }: { runId: string | null; text: string }) {
   const peers = usePeerIndex();
   const info = runId ? peers.get(runId) : undefined;
-  // Who did it, not which model: a Delegate wears its CLI's mark, a Kit
-  // conversation Klide's own, whatever model it ran on.
-  const delegate = info?.provider && isDelegateProvider(info.provider);
-  const mark = delegate ? conversationMark(info.model, info.provider, 14) : null;
+  const mark = codingAgentMark(info?.provider ?? "kit", 14);
   const line = runId ? text : text.charAt(0).toUpperCase() + text.slice(1);
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, margin: "5px 0", minWidth: 0, fontSize: 12, color: "var(--fg-subtle)" }}>
       {runId && (
         <span title={mark?.label} style={{ display: "grid", placeItems: "center", flexShrink: 0 }}>
-          {mark?.node ?? <KlideMark size={13} />}
+          {mark.node}
         </span>
       )}
       {runId && (
@@ -1644,7 +1670,7 @@ function MessageBodyImpl({ m, active = false, workspaceRoot, results, onOpenRun,
   }
   if (m.role === "system" && m.steering) {
     const delivered = parseDeliveryReason(m.steering.reason);
-    if (delivered) return <AgentInboxRow delivered={delivered} workspaceRoot={workspaceRoot} />;
+    if (delivered) return <AgentInboxRow delivered={delivered} remoteQuestions={m.remoteQuestions} workspaceRoot={workspaceRoot} />;
     const headsUp = parseHeadsUp(m.steering.reason);
     if (headsUp) return <HeadsUpRow runId={headsUp.runId} text={headsUp.text} />;
     return <SteeringRow reason={m.steering.reason} check={m.steering.check} />;

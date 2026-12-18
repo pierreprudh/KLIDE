@@ -127,7 +127,7 @@ struct HandedOffer {
     expires: u64,
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 fn hand_offer(state_dir: &Path) -> Result<String, String> {
     let code = random::<24>()?;
     let offer = HandedOffer { digest: digest(&code), expires: unix_time() + OFFER_LIFETIME.as_secs() };
@@ -941,6 +941,76 @@ fn tailnet_identity(cli: &str) -> Result<(String, String), String> {
     Ok((format!("{hostname}:{PORT}"), user.login_name.clone()))
 }
 
+/// What phone access needs from Tailscale, checked before anything starts,
+/// so Settings can name the one step to fix. `phone`: an iPhone of the same
+/// owner online in the tailnet now.
+#[derive(Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Readiness {
+    installed: bool,
+    running: bool,
+    magic_dns: bool,
+    https: bool,
+    phone: Option<String>,
+    /// This Mac's phone agent is registered, running or between restarts.
+    service: bool,
+}
+
+/// `serve.ready`: "<pid> <origin>", written by a service once Tailscale
+/// serves it. An older build wrote the origin alone.
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
+fn read_ready(state_dir: &Path) -> Option<(Option<u32>, String)> {
+    let body = std::fs::read_to_string(state_dir.join("serve.ready")).ok()?;
+    let (pid, origin) = match body.split_once(' ') {
+        Some((pid, origin)) if pid.parse::<u32>().is_ok() => (pid.parse().ok(), origin.to_owned()),
+        _ => (None, body),
+    };
+    // A torn or foreign file never becomes a pairing link.
+    origin.starts_with("https://").then_some((pid, origin))
+}
+
+fn readiness_from(status: &Value) -> Readiness {
+    let running = status["BackendState"] == "Running";
+    let owner = &status["Self"]["UserID"];
+    let phone = status["Peer"].as_object().filter(|_| !owner.is_null()).and_then(|peers| {
+        peers
+            .values()
+            .find(|peer| peer["OS"] == "iOS" && peer["Online"] == true && &peer["UserID"] == owner)
+            .and_then(|peer| peer["HostName"].as_str().map(str::to_owned))
+    });
+    Readiness {
+        installed: true,
+        running,
+        magic_dns: running && status["MagicDNSSuffix"].as_str().is_some_and(|suffix| !suffix.trim_end_matches('.').is_empty()),
+        https: running && status["CertDomains"].as_array().is_some_and(|domains| !domains.is_empty()),
+        phone: phone.filter(|_| running),
+        service: false,
+    }
+}
+
+fn readiness() -> Readiness {
+    #[cfg(target_os = "macos")]
+    // Registered: loaded now, or a plist that comes back at login.
+    let service = data_dir().is_ok_and(|data| {
+        launch_agent::exists(&data) || launch_agent::path(&data).is_ok_and(|plist| plist.exists())
+    });
+    #[cfg(not(target_os = "macos"))]
+    let service = false;
+    let Ok(cli) = tailscale_cli() else {
+        return Readiness { service, ..Readiness::default() };
+    };
+    match tailscale_json(&cli, &["status", "--json"]) {
+        Ok(status) => Readiness { service, ..readiness_from(&status) },
+        // Installed but stopped or signed out: the CLI can't answer.
+        Err(_) => Readiness { installed: true, service, ..Readiness::default() },
+    }
+}
+
+#[tauri::command]
+pub async fn companion_readiness() -> Result<Readiness, String> {
+    crate::blocking::run(|| Ok(readiness())).await
+}
+
 fn serve_port_in_use(value: &Value, host: &str) -> bool {
     let Some(map) = value.as_object() else {
         return false;
@@ -1250,7 +1320,23 @@ pub async fn companion_state() -> Result<CompanionState, String> {
 
 #[tauri::command]
 pub async fn companion_start() -> Result<CompanionOffer, String> {
-    crate::blocking::run(|| start_session(&data_dir()?, None)).await
+    crate::blocking::run(|| {
+        let data = data_dir()?;
+        // Phone access stays on after Klide quits: a background service where
+        // there is one, a detached session otherwise.
+        #[cfg(target_os = "macos")]
+        let service = start_service(&data, "")?;
+        #[cfg(not(target_os = "macos"))]
+        let service: Option<String> = None;
+        match service {
+            Some(url) => {
+                let qr = render_qr(&url, &data.join("companion"), true)?;
+                Ok(CompanionOffer { url, qr })
+            }
+            None => start_session(&data, None),
+        }
+    })
+    .await
 }
 
 /// The machine's phone session as a systemd user service: it outlives SSH,
@@ -1294,8 +1380,12 @@ fn start_service(data: &Path, name: &str) -> Result<Option<String>, String> {
     }
     let deadline = Instant::now() + Duration::from_secs(30);
     let origin = loop {
-        if let Ok(origin) = std::fs::read_to_string(state_dir.join("serve.ready")) {
-            break origin;
+        // The running unit's own file; an older build's has no pid.
+        let main = systemctl(&["show", "-p", "MainPID", "--value", SERVICE]).ok().and_then(|pid| pid.parse::<u32>().ok());
+        match read_ready(&state_dir) {
+            Some((Some(pid), origin)) if Some(pid) == main => break origin,
+            Some((None, origin)) => break origin,
+            _ => {}
         }
         if Instant::now() > deadline {
             let log = Command::new("journalctl")
@@ -1310,16 +1400,231 @@ fn start_service(data: &Path, name: &str) -> Result<Option<String>, String> {
     Ok(Some(format!("{origin}/#pair={}", hand_offer(&state_dir)?)))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn start_service(_data: &Path, _name: &str) -> Result<Option<String>, String> {
     Ok(None)
 }
 
+/// This Mac's phone service: a launchd agent that serves the phone at login
+/// and again if it ends, so the phone keeps reaching the Mac after Klide
+/// quits or the Mac restarts. The Linux twin is the systemd unit above.
+#[cfg(target_os = "macos")]
+mod launch_agent {
+    use super::*;
+    use std::ffi::OsStr;
+
+    pub(super) fn label(data: &Path) -> String {
+        crate::scheduled_service::label(data).replacen("com.klide.scheduled", "com.klide.phone", 1)
+    }
+
+    pub(super) fn path(data: &Path) -> Result<PathBuf, String> {
+        Ok(crate::cli::home_dir_path()
+            .ok_or("Cannot locate your home directory")?
+            .join("Library/LaunchAgents")
+            .join(format!("{}.plist", label(data))))
+    }
+
+    fn job(data: &Path) -> String {
+        format!("gui/{}/{}", unsafe { libc::geteuid() }, label(data))
+    }
+
+    /// No `--data-dir`: this Mac's transcripts live where its settings say.
+    /// launchd starts jobs with a bare PATH; this one finds a Homebrew
+    /// `tailscale` too. Fixed, so a different shell PATH never rewrites the
+    /// plist (each rewrite is a new background-item notice).
+    pub(super) fn definition(data: &Path, executable: &Path) -> String {
+        use crate::scheduled_service::xml;
+        let log = xml(&data.join("companion/service.log").to_string_lossy());
+        let path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>{label}</string>
+<key>ProgramArguments</key><array><string>{exe}</string><string>companion</string><string>serve</string><string>--service</string></array>
+<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+<key>ThrottleInterval</key><integer>30</integer>
+<key>ProcessType</key><string>Background</string>
+<key>Umask</key><integer>63</integer>
+<key>StandardOutPath</key><string>/dev/null</string>
+<key>StandardErrorPath</key><string>{log}</string>
+<key>EnvironmentVariables</key><dict><key>PATH</key><string>{path}</string></dict>
+</dict></plist>
+"#,
+            label = xml(&label(data)),
+            exe = xml(&executable.to_string_lossy()),
+        )
+    }
+
+    /// The pid launchd reports for the agent, when it runs.
+    pub(super) fn pid(data: &Path) -> Option<u32> {
+        let output = crate::scheduled_service::launchctl(&[OsStr::new("print"), OsStr::new(&job(data))]).ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("pid = ")?.parse().ok())
+    }
+
+    fn loaded(data: &Path) -> bool {
+        crate::scheduled_service::launchctl(&[OsStr::new("print"), OsStr::new(&job(data))])
+            .is_ok_and(|output| output.status.success())
+    }
+
+    fn control(args: &[&OsStr], doing: &str) -> Result<(), String> {
+        let output = crate::scheduled_service::launchctl(args)?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(format!("Could not {doing} phone access: {}", String::from_utf8_lossy(&output.stderr).trim()))
+        }
+    }
+
+    /// The agent is registered with these exact bytes and has a process.
+    pub(super) fn up_to_date(data: &Path) -> bool {
+        let Ok(executable) = std::env::current_exe() else { return false };
+        let Ok(plist) = path(data) else { return false };
+        std::fs::read_to_string(plist).is_ok_and(|body| body == definition(data, &executable)) && pid(data).is_some()
+    }
+
+    /// A development build shares the installed app's data and label, so it
+    /// would re-point the installed agent at `target/debug/klide`. It uses the
+    /// agent as it is; `KLIDE_DEV_PHONE_SERVICE=1` opts in to registering it.
+    pub(super) fn leaves_registration_alone() -> bool {
+        cfg!(debug_assertions) && std::env::var_os("KLIDE_DEV_PHONE_SERVICE").is_none()
+    }
+
+    pub(super) fn exists(data: &Path) -> bool {
+        path(data).is_ok_and(|plist| plist.exists()) && loaded(data)
+    }
+
+    /// Registers (or re-points) the agent and makes sure it runs. Identical
+    /// bytes are never rewritten: macOS announces a background item on each change.
+    pub(super) fn ensure(data: &Path) -> Result<(), String> {
+        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+        let contents = definition(data, &executable);
+        let plist = path(data)?;
+        let same = std::fs::read_to_string(&plist).is_ok_and(|body| body == contents);
+        let was_loaded = loaded(data);
+        if same && was_loaded {
+            if pid(data).is_none() {
+                control(&[OsStr::new("kickstart"), OsStr::new(&job(data))], "start")?;
+            }
+            return Ok(());
+        }
+        if !same {
+            std::fs::create_dir_all(plist.parent().unwrap()).map_err(|error| error.to_string())?;
+            crate::durable::write_atomic_private(&plist, contents.as_bytes())?;
+        }
+        if was_loaded {
+            control(&[OsStr::new("bootout"), OsStr::new(&job(data))], "update")?;
+        }
+        // bootout returns before launchd lets the label go; bootstrapping
+        // too soon fails ("Operation already in progress"), as on each update.
+        let domain = format!("gui/{}", unsafe { libc::geteuid() });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if !loaded(data) {
+                match control(&[OsStr::new("bootstrap"), OsStr::new(&domain), plist.as_os_str()], "turn on") {
+                    Ok(()) => return Ok(()),
+                    Err(error) if Instant::now() > deadline => return Err(error),
+                    Err(_) => {}
+                }
+            } else if Instant::now() > deadline {
+                return Err("Could not turn on phone access: macOS is still stopping the previous one.".into());
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
+    /// Phone access off: launchd forgets the agent, and it won't come back at login.
+    /// The plist goes first: even if launchd refuses, it won't come back at login.
+    pub(super) fn remove(data: &Path) -> Result<(), String> {
+        let removed = match std::fs::remove_file(path(data)?) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        };
+        if loaded(data) {
+            control(&[OsStr::new("bootout"), OsStr::new(&job(data))], "turn off")?;
+        }
+        removed
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn start_service(data: &Path, name: &str) -> Result<Option<String>, String> {
+    // The agent serves this Mac's own data. A Mac set up as someone's Remote
+    // machine (`--data-dir`, with or without `--name`) keeps a detached session.
+    if !name.is_empty() || data_dir().ok().as_deref() != Some(data) {
+        return Ok(None);
+    }
+    // A dev build only uses an agent the installed app registered.
+    if launch_agent::leaves_registration_alone() && !launch_agent::exists(data) {
+        return Ok(None);
+    }
+    let state_dir = data.join("companion");
+    std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
+    // Two Show codes at once would boot the same job out twice.
+    let _lease = crate::process_lock::exclusive(&state_dir.join("install.lock"))?;
+    // A session started by hand, or by an older Klide, holds the port.
+    if SessionRecord::live(&state_dir).is_some_and(|record| Some(record.pid) != launch_agent::pid(data)) {
+        stop_session(&state_dir)?;
+    }
+    if launch_agent::leaves_registration_alone() {
+        if launch_agent::pid(data).is_none() {
+            let _ = std::fs::remove_file(state_dir.join("serve.ready"));
+        }
+    } else {
+        // A job about to be (re)started would leave the old one's file behind
+        // (bootout ends it without its cleanup), and that would read as ready.
+        if !launch_agent::up_to_date(data) {
+            let _ = std::fs::remove_file(state_dir.join("serve.ready"));
+        }
+        launch_agent::ensure(data)?;
+    }
+    let log = state_dir.join("service.log");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let origin = loop {
+        // Only the running job's own file: one killed without its cleanup
+        // left an older pid's behind.
+        if let (Some(pid), Some((Some(ready), origin))) = (launch_agent::pid(data), read_ready(&state_dir)) {
+            if pid == ready {
+                break origin;
+            }
+        }
+        if Instant::now() > deadline {
+            let reason = std::fs::read_to_string(&log).unwrap_or_default();
+            let last = reason.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or_default().trim();
+            return Err(if last.is_empty() { "Phone access did not start.".into() } else { last.to_owned() });
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    Ok(Some(format!("{origin}/#pair={}", hand_offer(&state_dir)?)))
+}
+
 /// Ends the phone session for good: the service no longer starts at boot.
 fn stop_everything(data: &Path) -> Result<(), String> {
+    // Not while a Show code is registering the agent.
+    #[cfg(target_os = "macos")]
+    let _lease = {
+        let state_dir = data.join("companion");
+        std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
+        crate::process_lock::exclusive(&state_dir.join("install.lock"))?
+    };
     #[cfg(target_os = "linux")]
     if crate::cli::home_dir_path().is_some_and(|home| home.join(".config/systemd/user").join(SERVICE).exists()) {
         crate::machine_clock::systemctl(&["disable", "--now", SERVICE])?;
+    }
+    // A job launchd still holds would only restart a stopped session, so
+    // the error says so instead.
+    #[cfg(target_os = "macos")]
+    if launch_agent::leaves_registration_alone() {
+        if launch_agent::exists(data) {
+            return Err("A development build doesn't turn off the installed Klide's phone access. Turn it off there, or set KLIDE_DEV_PHONE_SERVICE=1.".into());
+        }
+    } else {
+        launch_agent::remove(data)?;
     }
     stop_session(&data.join("companion"))
 }
@@ -1402,7 +1707,7 @@ pub async fn companion_stop_on_machine(machine_id: String) -> Result<(), String>
 
 #[tauri::command]
 pub async fn companion_stop() -> Result<(), String> {
-    crate::blocking::run(|| stop_session(&data_dir()?.join("companion"))).await
+    crate::blocking::run(|| stop_everything(&data_dir()?)).await
 }
 
 /// A conversation a phone started, for the app's sidebar.
@@ -1690,7 +1995,7 @@ async fn serve(data: &Path, runs_dir: PathBuf, for_app: bool, machine: Option<St
             if service {
                 // Removed when the session ends, so `companion start` never hands a code to a dead one.
                 let ready = state_dir.join("serve.ready");
-                crate::durable::write_atomic_private(&ready, origin.as_bytes())?;
+                crate::durable::write_atomic_private(&ready, format!("{} {origin}", std::process::id()).as_bytes())?;
                 let _ready = SessionRecordGuard(ready);
                 return std::future::pending::<Result<(), String>>().await;
             }
@@ -1753,6 +2058,10 @@ fn run_cli(args: &[String]) -> Result<(), String> {
             let label = machine.as_ref().map(|_| name.clone().unwrap_or_default());
             let url = match &label {
                 Some(label) => start_service(&data, label)?,
+                // This Mac's own phone access: the launchd agent, as Settings starts it.
+                #[cfg(target_os = "macos")]
+                None => start_service(&data, "")?,
+                #[cfg(not(target_os = "macos"))]
                 None => None,
             };
             let url = match url {
@@ -1843,6 +2152,53 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn ready_file_names_its_pid_and_an_owner_is_required() {
+        let dir = std::env::temp_dir().join(format!("klide-ready-{}", random::<12>().unwrap()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("serve.ready"), "42 https://mac.ts.net:8443").unwrap();
+        assert_eq!(read_ready(&dir), Some((Some(42), "https://mac.ts.net:8443".into())));
+        std::fs::write(dir.join("serve.ready"), "https://mac.ts.net:8443").unwrap();
+        assert_eq!(read_ready(&dir), Some((None, "https://mac.ts.net:8443".into())));
+        let _ = std::fs::remove_dir_all(&dir);
+        let no_owner = json!({"BackendState": "Running", "Self": {}, "Peer": {"a": {"OS": "iOS", "Online": true, "HostName": "iphone"}}});
+        assert_eq!(readiness_from(&no_owner).phone, None);
+    }
+
+    #[test]
+    fn readiness_names_each_missing_step() {
+        let ready = json!({
+            "BackendState": "Running", "MagicDNSSuffix": "tail.ts.net", "CertDomains": ["mac.tail.ts.net"],
+            "Self": {"UserID": 7},
+            "Peer": {
+                "a": {"OS": "iOS", "Online": true, "UserID": 8, "HostName": "someone-else"},
+                "b": {"OS": "iOS", "Online": true, "UserID": 7, "HostName": "iphone"},
+            },
+        });
+        assert_eq!(readiness_from(&ready), Readiness { installed: true, running: true, magic_dns: true, https: true, phone: Some("iphone".into()), service: false });
+        let no_https = json!({"BackendState": "Running", "MagicDNSSuffix": "tail.ts.net", "CertDomains": null, "Self": {"UserID": 7}, "Peer": {}});
+        assert_eq!(readiness_from(&no_https), Readiness { installed: true, running: true, magic_dns: true, https: false, phone: None, service: false });
+        let custom = json!({"BackendState": "Running", "MagicDNSSuffix": "ts.example.com.", "CertDomains": ["mac.ts.example.com"], "Self": {"UserID": 7}, "Peer": {}});
+        assert!(readiness_from(&custom).magic_dns);
+        let stopped = json!({"BackendState": "Stopped", "MagicDNSSuffix": "tail.ts.net", "CertDomains": ["x"], "Self": {"UserID": 7}});
+        assert_eq!(readiness_from(&stopped), Readiness { installed: true, ..Readiness::default() });
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_phone_agent_is_a_valid_plist_that_quotes_its_paths() {
+        let dir = std::env::temp_dir().join(format!("klide-phone-agent-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let body = launch_agent::definition(Path::new("/Users/me/Library/Application Support/a&b"), Path::new("/Applications/K<l>ide.app/Contents/MacOS/klide"));
+        assert!(body.contains("a&amp;b/companion/service.log"));
+        assert!(body.contains("K&lt;l&gt;ide.app"));
+        assert!(!body.contains("--data-dir"));
+        let plist = dir.join("agent.plist");
+        std::fs::write(&plist, body).unwrap();
+        assert!(Command::new("/usr/bin/plutil").arg("-lint").arg(&plist).output().unwrap().status.success());
+        let _ = std::fs::remove_dir_all(dir);
+    }
     use crate::agent::{transcripts::append_event, types::AgentMode};
     use http_body_util::BodyExt;
 

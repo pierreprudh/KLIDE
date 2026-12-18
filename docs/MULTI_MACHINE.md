@@ -73,13 +73,61 @@ a second Run.
 | Capability | Current boundary |
 |---|---|
 | [Remote execution](REMOTE_MACHINES.md) | Standalone conversations can run over SSH with Codex, Claude Code, OpenCode, Vibe or Kit on a supported hosted API. Available logins and model choices vary by host. |
-| [Moving a conversation](MACHINE_SWAP.md) | Moves happen between turns. Klide can carry native Codex, Claude Code and Vibe sessions when available. OpenCode uses conversation history. The external request flow currently starts in Codex on Mac. |
-| [Agent communication](AGENT_COORDINATION.md) | Kit and participating Delegates share a workspace journal. Separate checkouts on different machines do not automatically share it. A message can wait for an agent to resume. |
+| [Moving a conversation](MACHINE_SWAP.md) | Moves happen between turns. Klide can carry native Codex, Claude Code, Vibe and OpenCode 2 sessions. OpenCode can assign a new ID when an earlier copy exists. The external request flow currently starts in Codex on Mac. |
+| [Agent communication](AGENT_COORDINATION.md) | Local Kit can send a reviewed question to a supported remote Delegate. Each checkout keeps its own journal. See [the workflow](#ask-a-delegate-on-another-machine). |
 | [Missions](MISSION_ORCHESTRATION.md) | The supervisor already tracks tasks, dependencies, approvals and evidence. Remote admission currently excludes Mission tasks and child Runs. |
 
 A standalone remote task has already finished overnight with the laptop
 off. The next test is whether agents on different machines can exchange a
 result and start dependent work while the laptop remains off.
+
+## Ask a delegate on another machine
+
+A local Kit conversation can ask a question in a remote Codex, Claude Code
+or OpenCode conversation. Both machines need a Klide build that supports
+remote questions. Vibe can move sessions but does not expose the reply tool.
+Use a checkout selected in Settings → Machines or a matching GitHub origin.
+A matching folder name alone does not establish a project.
+
+1. In Focus, start a remote delegate in the project or open its existing
+   conversation from the machine. Let it finish its current turn.
+2. Open a local Kit conversation in the same project. Ask Kit to use
+   `agent_list` to find the remote delegate, then `agent_send` with
+   `kind: "question"` to ask which test covers a specific change.
+3. In the remote conversation, review the exact question and choose
+   **Accept** or **Decline**. Accepting sends that question and wakes an
+   idle conversation. A busy agent can read it on its next turn or with
+   `agent_wait`.
+4. The delegate answers through `agent_send` with the question's remote
+   envelope ID as `replyTo`. A regular chat response stays in that chat.
+   Kit can receive the answer through `agent_wait` or at its next turn.
+
+For Codex, the tested setup is **Work** with **Approve for me**. This uses
+Codex’s automatic reviewer inside the workspace sandbox. In Chat, Codex may
+answer only in the conversation. A headless turn that requires interactive
+tool approval can also fail to send. Accepting a question never changes the
+agent’s permissions. If the reply was blocked, ask the delegate to retry
+`agent_send` for the same envelope once its tools are available.
+
+Klide sends only the approved question and an opaque address. The receiving
+host checks the checkout and conversation before each operation and assigns
+a peer identity. The reply returns as agent output. It grants no permissions.
+If approval loses its connection, retry the same question. Repeated sends
+reuse one journal entry. The client records receipt only after storing the
+answer locally. A disconnected client resumes checking outstanding replies
+when the project inbox reopens. Each polling window makes up to 60 attempts
+with a maximum delay of 30 seconds between attempts.
+
+This flow depends on the desktop client to relay answers. Unattended
+server-to-server Mission dispatch remains separate.
+
+### Offline verification
+
+Run `cargo test --manifest-path src-tauri/Cargo.toml --lib kit_and_delegate_recover_a_single_answer_across_two_stores`.
+The test uses the real coordination tools, separate journals and a fresh
+authenticated socket server per request. It exercises a lost acceptance
+response, duplicate reads, a changed message, an unrelated checkout and a
+mismatched repository. It requires no model subscription or live SSH host.
 
 ## System design
 
