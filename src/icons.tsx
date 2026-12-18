@@ -484,8 +484,6 @@ export function VisualExpandIcon({ expanded = false, size = 18, ...props }: Glyp
 
 /** Refresh, or play again from the start. */
 export function ReplayIcon(p: GlyphProps) { return <Icon as={ArrowCounterClockwise} {...p} />; }
-/** Back to the default — a project's mark returning to the one its name gives it. */
-export function ResetIcon(p: GlyphProps) { return <Icon as={ArrowCounterClockwise} {...p} />; }
 /** A new random arrangement — a project mark's pixels reshuffled. */
 export function ShuffleIcon(p: GlyphProps) { return <Icon as={Shuffle} {...p} />; }
 

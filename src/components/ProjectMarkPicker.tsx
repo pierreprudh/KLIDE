@@ -4,23 +4,22 @@
 // shown large, the palette under it as small orbs — the same eight every mark
 // is drawn from. Each swatch is its own design — its colour and its own
 // pixel layout — and picking one takes both. Shuffle deals new layouts to the
-// other swatches (the one the project wears keeps its own); reset gives the
-// project back the mark its name gives it.
+// other swatches; the one the project wears keeps its own.
 //
 // Every choice applies at once (the rail's own mark changes behind the
 // sheet), so there is no Save; Escape or a click outside closes it.
 //
 // From the keyboard it behaves like a native colour well: it opens with focus
 // on the current colour, the arrows walk the palette (and choose, the way a
-// radio group does), Tab moves between the icons and the palette without
+// radio group does), Tab moves between shuffle and the palette without
 // leaving the sheet, and closing hands focus back to where it was.
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Z } from "../zLayers";
-import { clearProjectMarkChoice, setProjectMarkChoice, useProjectMarkChoice } from "../projectMarks";
-import { GlassOrb, PROJECT_MARK_TINTS, projectMarkTint, useProjectMarkLook } from "./ProjectMark";
-import { ResetIcon, ShuffleIcon } from "../icons";
+import { setProjectMarkChoice } from "../projectMarks";
+import { GlassOrb, PROJECT_MARK_TINTS, useProjectMarkLook } from "./ProjectMark";
+import { ShuffleIcon } from "../icons";
 
 const MARGIN = 8;
 /** Swatches per row — the arrows move by this much up and down. */
@@ -49,8 +48,6 @@ export function ProjectMarkPicker({
   const [placed, setPlaced] = useState<{ left: number; top: number } | null>(null);
   const { tint, seed } = useProjectMarkLook(name, root);
   const shuffleRef = useRef<HTMLButtonElement>(null);
-  const chosen = useProjectMarkChoice(root) !== undefined;
-  const resetRef = useRef<HTMLButtonElement>(null);
   const swatchRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const current = Math.max(0, PROJECT_MARK_TINTS.findIndex((t) => t.name === tint.name));
 
@@ -103,11 +100,11 @@ export function ProjectMarkPicker({
     }
   }
 
-  // Tab and Shift-Tab stay inside the sheet: shuffle, reset (when it can
-  // act) and the palette's one tab stop, round and round.
+  // Tab and Shift-Tab stay inside the sheet: shuffle and the palette's one
+  // tab stop, round and round.
   function onSheetKey(e: ReactKeyboardEvent) {
     if (e.key !== "Tab") return;
-    const stops = [shuffleRef.current, chosen ? resetRef.current : null, swatchRefs.current[current]].filter(
+    const stops = [shuffleRef.current, swatchRefs.current[current]].filter(
       (el): el is HTMLButtonElement => !!el,
     );
     if (stops.length === 0) return;
@@ -179,26 +176,6 @@ export function ProjectMarkPicker({
             onClick={() => setDeal((d) => d.map((s, i) => (i === current ? s : random())))}
           >
             <ShuffleIcon size={14} />
-          </button>
-          <button
-            ref={resetRef}
-            type="button"
-            className="klide-mark-picker-icon"
-            disabled={!chosen}
-            title="Reset to the default mark"
-            aria-label="Reset to the default mark"
-            onClick={() => {
-              clearProjectMarkChoice(root);
-              const back = PROJECT_MARK_TINTS.findIndex((t) => t.name === projectMarkTint(name).name);
-              setDeal(dealFrom(Math.max(0, back), name));
-              // The button goes quiet once used; focus moves to the palette.
-              requestAnimationFrame(() => {
-                const back = PROJECT_MARK_TINTS.findIndex((t) => t.name === projectMarkTint(name).name);
-                swatchRefs.current[Math.max(0, back)]?.focus({ preventScroll: true });
-              });
-            }}
-          >
-            <ResetIcon size={14} />
           </button>
         </div>
 

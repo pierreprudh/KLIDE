@@ -5940,7 +5940,7 @@ input.klide-rail-search:focus-visible {
   font-size: 13px;
 }
 
-/* Shuffle and reset: bare glyphs, a soft fill only under the pointer. */
+/* Shuffle: a bare glyph, a soft fill only under the pointer. */
 .klide-mark-picker-icon {
   flex-shrink: 0;
   width: 26px;
@@ -5963,10 +5963,7 @@ input.klide-rail-search:focus-visible {
   background: var(--bg-hover);
 }
 
-/* On the default mark already: reset stays in place, faded, and does nothing. */
-.klide-mark-picker-icon:disabled {
-  opacity: 0.35;
-}
+
 
 .klide-mark-picker-preview {
   display: grid;
