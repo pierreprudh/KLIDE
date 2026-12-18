@@ -28,12 +28,18 @@ pub fn now_ms() -> i64 {
 }
 
 pub fn run_id() -> String {
-    let ts = now_ms();
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(0);
-    format!("run_{ts}_{nanos:x}")
+    run_id_at(now_ms())
+}
+
+// SystemTime can repeat even at nanosecond precision. A collision would
+// append two conversations to the same journal and replace its checkout.
+fn run_id_at(ts: i64) -> String {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let nonce = getrandom::u64().unwrap_or_else(|_| {
+        (u64::from(std::process::id()) << 32) | u64::from(NEXT.fetch_add(1, Ordering::Relaxed))
+    });
+    format!("run_{ts}_{nonce:016x}")
 }
 
 /// Where this app's run transcripts live. The folder is configurable
@@ -653,6 +659,16 @@ pub fn list_summaries(
 mod tests {
     use super::*;
     use crate::agent::types::{AgentUsage, PermissionRequest, ToolResult};
+
+    #[test]
+    fn conversations_created_in_one_clock_tick_have_distinct_journals() {
+        let mut ids = std::collections::HashSet::new();
+        for _ in 0..1024 {
+            let id = run_id_at(123);
+            validate_run_id(&id).unwrap();
+            assert!(ids.insert(id));
+        }
+    }
 
     fn file_changed(id: &str, path: &str) -> AgentEvent {
         AgentEvent::FileChanged {
