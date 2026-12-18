@@ -953,13 +953,15 @@ function openConversation(id, push = true, animate = true) {
     showScreen("conversation", fallback && animate ? "push" : null);
     fitComposer();
     scrollTo({ top: 0 });
+    // Here, not after morph(): a view transition runs this a frame later, and
+    // read() skips a hidden conversation, so its poll never started.
+    void read();
   };
   if (!chats.hidden && animate) {
     nameRow(id);
     morph(update);
   } else update(true);
   title.focus({ preventScroll: true });
-  void read();
 }
 
 async function start() {
