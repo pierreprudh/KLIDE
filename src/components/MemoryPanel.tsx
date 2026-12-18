@@ -928,6 +928,12 @@ function DraftReview({
   );
 }
 
+/** The limits Rust holds a rule to (memory/rules.rs `check_rule`). */
+function ruleFits(rule: string): boolean {
+  const lines = rule.split("\n").filter((l) => l.trim());
+  return lines.length > 0 && lines.length <= 5 && [...rule].length <= 600;
+}
+
 function TidyReview({
   suggestion,
   notes,
@@ -950,7 +956,7 @@ function TidyReview({
   const ruleNote = suggestion.action === "updateRule" || suggestion.action === "removeRule" ? sources[0]?.entry : null;
   const file = ruleNote?.promotedTo ?? "the rules file";
   const canApply = isMerge ? title.trim().length > 0 && merged.trim().length > 0
-    : suggestion.action === "updateRule" ? rule.trim().length > 0
+    : suggestion.action === "updateRule" ? ruleFits(rule)
     : true;
   const copy = {
     merge: { heading: "Merge these notes?", action: "Merge", note: "Writes one note in their place. The originals are hidden from recall and kept as files. If one of them is a rule, the new note keeps it." },
@@ -1013,6 +1019,9 @@ function TidyReview({
           <label style={labelStyle} htmlFor="tidy-rule">New rule</label>
           <textarea id="tidy-rule" value={rule} onChange={(e) => setRule(e.target.value)} rows={3}
             style={{ ...fieldStyle, resize: "vertical", lineHeight: 1.65 }} />
+          <div style={{ marginTop: 6, fontSize: 12, color: ruleFits(rule) || !rule.trim() ? "var(--fg-subtle)" : "var(--danger)" }}>
+            One short line per rule, up to five lines and 600 characters.
+          </div>
         </div>
       )}
 

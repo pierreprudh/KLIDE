@@ -33,16 +33,33 @@ fn bullets(rule: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every line of the rule is still in Klide's section of the file. The same
-/// words elsewhere in the file are the person's own, not this rule.
+/// Klide's lines in the file: the section heading, the line its bullets
+/// follow (the intro, else the heading) and the range of its contiguous
+/// bullet block (empty when there are none). Anything past that block is the
+/// person's own, even under the same heading. One boundary for reading,
+/// adding, rewording and removing.
+fn klide_block(all: &[&str]) -> Option<(usize, std::ops::Range<usize>)> {
+    let start = all.iter().position(|l| l.trim() == SECTION)?;
+    let anchor = (start + 1..all.len().min(start + 3))
+        .find(|&i| all[i].trim() == INTRO)
+        .unwrap_or(start);
+    let mut i = anchor + 1;
+    while i < all.len() && all[i].trim().is_empty() {
+        i += 1;
+    }
+    let first = i;
+    while i < all.len() && all[i].trim_start().starts_with("- ") {
+        i += 1;
+    }
+    Some((anchor, first..i))
+}
+
+/// Every line of the rule is still in Klide's bullet block. The same words
+/// elsewhere in the file are the person's own, not this rule.
 pub fn is_active(file_text: &str, rule: &str) -> bool {
-    let lines: Vec<&str> = file_text
-        .lines()
-        .skip_while(|l| l.trim() != SECTION)
-        .skip(1)
-        .take_while(|l| !l.starts_with("# ") && !l.starts_with("## "))
-        .map(str::trim)
-        .collect();
+    let all: Vec<&str> = file_text.lines().collect();
+    let Some((_, block)) = klide_block(&all) else { return false };
+    let lines: Vec<&str> = all[block].iter().map(|l| l.trim()).collect();
     let wanted = bullets(rule);
     !wanted.is_empty() && wanted.iter().all(|b| lines.contains(&b.as_str()))
 }
@@ -71,20 +88,8 @@ pub fn mark_active(ws: &Workspace, entries: &mut [MemoryEntry]) {
 fn insert(text: &str, lines: &[String]) -> String {
     let all: Vec<&str> = text.lines().collect();
     let block = lines.join("\n");
-    if let Some(start) = all.iter().position(|l| l.trim() == SECTION) {
-        // Klide's lines are the bullet block right after the heading (and its
-        // one-line intro); anything past it belongs to the person.
-        let anchor = (start + 1..all.len().min(start + 3))
-            .find(|&i| all[i].trim() == INTRO)
-            .unwrap_or(start);
-        let mut i = anchor + 1;
-        while i < all.len() && all[i].trim().is_empty() {
-            i += 1;
-        }
-        let first = i;
-        while i < all.len() && all[i].trim_start().starts_with("- ") {
-            i += 1;
-        }
+    if let Some((anchor, block)) = klide_block(&all) {
+        let (first, i) = (block.start, block.end);
         let mut out: Vec<String> = if i > first {
             all[..i].iter().map(|l| l.to_string()).collect()
         } else {
@@ -175,14 +180,10 @@ pub fn promote(workspace_root: &str, memory_id: &str, rule: &str) -> Result<Memo
 /// section only. `None` when its lines are no longer all there.
 fn edit_section(text: &str, old: &[String], new: Option<&[String]>) -> Option<String> {
     let all: Vec<&str> = text.lines().collect();
-    let start = all.iter().position(|l| l.trim() == SECTION)?;
-    let end = all[start + 1..]
-        .iter()
-        .position(|l| l.starts_with("# ") || l.starts_with("## "))
-        .map_or(all.len(), |i| start + 1 + i);
+    let (_, block) = klide_block(&all)?;
     let mut hits: Vec<usize> = Vec::new();
     for line in old {
-        let at = (start + 1..end).find(|&i| all[i].trim() == line && !hits.contains(&i))?;
+        let at = block.clone().find(|&i| all[i].trim() == line && !hits.contains(&i))?;
         hits.push(at);
     }
     let first = *hits.iter().min()?;
@@ -205,7 +206,12 @@ pub(crate) fn change(workspace_root: &str, entry: &MemoryEntry, new_rule: Option
     let old = entry.rule.as_deref().ok_or("This note is not a rule.")?;
     let new_lines = new_rule.map(check_rule).transpose()?;
     let base = Workspace::new(workspace_root)?;
-    let (name, path) = existing_file(&base).ok_or("The rules file is gone. Run Tidy up again.")?;
+    // The file the rule was written to, even if another rules file appeared
+    // since (a later AGENTS.md beside the CLAUDE.md it went into).
+    let recorded = entry.promoted_to.as_deref().and_then(|name| {
+        FILES.iter().find(|f| **f == name).and_then(|f| base.resolve_existing(f).ok().filter(|p| p.is_file()).map(|p| (*f, p)))
+    });
+    let (name, path) = recorded.or_else(|| existing_file(&base)).ok_or("The rules file is gone. Run Tidy up again.")?;
     let text = std::fs::read_to_string(&path)
         .map_err(|e| format!("Unable to read {name}, so it was left unchanged: {e}"))?;
     let edited = edit_section(&text, &bullets(old), new_lines.as_deref())

@@ -212,7 +212,10 @@ fn parse_reply(reply: &str, known: &HashMap<&str, &MemoryEntry>) -> Vec<TidySugg
         if merged.contains(&id) {
             continue;
         }
-        let why: String = str_field(item, "why").chars().take(400).collect();
+        let mut why: String = str_field(item, "why").chars().take(400).collect();
+        if why.is_empty() {
+            why = "A newer note changes this rule.".into();
+        }
         let suggestion = match str_field(item, "action").as_str() {
             "remove" => TidySuggestion::RemoveRule { id: id.clone(), why },
             "update" => {
@@ -329,11 +332,11 @@ fn apply(workspace_root: String, suggestion: TidySuggestion) -> Result<Option<Me
                 return Err("A merge needs two notes, a title and the merged text.".into());
             }
             let sources = ids.iter().map(|id| find(id)).collect::<Result<Vec<_>, _>>()?;
-            let rules: Vec<&&MemoryEntry> = sources.iter().filter(|e| e.rule_active).collect();
+            let rules: Vec<&MemoryEntry> = sources.iter().copied().filter(|e| e.rule_active).collect();
             if rules.len() > 1 {
                 return Err("Two of these notes are rules; one note can carry one rule.".into());
             }
-            let carried = rules.first().map(|e| (**e).clone());
+            let carried = rules.first().copied();
             let union = |pick: &dyn Fn(&MemoryEntry) -> &Vec<String>| {
                 let mut seen = BTreeSet::new();
                 sources.iter().flat_map(|e| pick(e).iter()).filter(|v| seen.insert((*v).clone())).cloned().collect::<Vec<_>>()
@@ -351,7 +354,9 @@ fn apply(workspace_root: String, suggestion: TidySuggestion) -> Result<Option<Me
                 kind: sources[0].kind,
                 tags: union(&|e| &e.tags),
                 source_refs: refs,
-                supersedes: Some(sources[0].id.clone()),
+                // With a rule to carry, `supersedes` is stamped only once the
+                // rule is: no source is hidden before the new note holds it.
+                supersedes: carried.is_none().then(|| sources[0].id.clone()),
                 goal: String::new(),
                 plan: Vec::new(),
                 decisions: Vec::new(),
@@ -368,18 +373,23 @@ fn apply(workspace_root: String, suggestion: TidySuggestion) -> Result<Option<Me
                 mode: None,
                 status: None,
             })?;
-            // The first source is demoted by `supersedes`; the rest here.
-            for entry in &sources[1..] {
-                demote(std::path::Path::new(&entry.path), MemoryReviewState::Superseded)?;
-            }
             // The merged note takes over the rule its source was, so the
-            // rule's lines keep a note behind them and are not recalled twice.
+            // rule's lines keep a note behind them and are not recalled
+            // twice. It holds the rule before any source is hidden.
             let mut merged = merged;
             if let Some(source) = carried {
-                super::rules::carry(std::path::Path::new(&merged.path), &source)?;
+                let path = std::path::Path::new(&merged.path);
+                super::rules::carry(path, source)?;
+                super::stamp_frontmatter(path, &[("supersedes", Some(sources[0].id.clone()))])?;
+                demote(std::path::Path::new(&sources[0].path), MemoryReviewState::Superseded)?;
                 merged.rule = source.rule.clone();
                 merged.promoted_to = source.promoted_to.clone();
                 merged.rule_active = true;
+                merged.supersedes = Some(sources[0].id.clone());
+            }
+            // The first source is demoted by `supersedes`; the rest here.
+            for entry in &sources[1..] {
+                demote(std::path::Path::new(&entry.path), MemoryReviewState::Superseded)?;
             }
             Ok(Some(merged))
         }
@@ -563,6 +573,23 @@ mod tests {
         assert!(!std::fs::read_to_string(root.join("AGENTS.md")).unwrap().contains("- Use bun."));
         let after = super::super::list_memory(ws, None).unwrap();
         assert!(!after.iter().find(|e| e.id == merged.id).unwrap().rule_active, "back to normal recall");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_rule_is_changed_in_the_file_it_was_written_to() {
+        let root = scratch("rules-file");
+        let ws = root.to_string_lossy().to_string();
+        std::fs::write(root.join("CLAUDE.md"), "# C\n").unwrap();
+        let rule = note(&root, "Package manager", "We use pnpm.", &[]);
+        super::super::rules::promote(&ws, &rule.id, "Use pnpm.").unwrap();
+        // An AGENTS.md appears later; the rule still lives in CLAUDE.md.
+        std::fs::write(root.join("AGENTS.md"), "# A\n").unwrap();
+        let mut entry = super::super::list_memory(ws.clone(), None).unwrap().into_iter().find(|e| e.id == rule.id).unwrap();
+        entry.rule_active = true;
+        super::super::rules::change(&ws, &entry, None).unwrap();
+        assert!(!std::fs::read_to_string(root.join("CLAUDE.md")).unwrap().contains("- Use pnpm."));
+        assert_eq!(std::fs::read_to_string(root.join("AGENTS.md")).unwrap(), "# A\n");
         let _ = std::fs::remove_dir_all(root);
     }
 }
