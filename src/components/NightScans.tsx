@@ -2,21 +2,32 @@ import { useEffect, useRef, useState } from "react";
 import { mergeScheduleRows, scheduleReport, scheduleHistory, scheduleMachine, type ScheduledRun, type Schedule } from "../agent/schedules";
 import { errMessage } from "../errors";
 import { useScheduleRows } from "../hooks/useScheduleRows";
-import { ArrowRightIcon, CheckIcon, ChevronIcon, ClockIcon, DiagramIcon, FocusLayoutIcon, NewTaskIcon, ReviewIcon, ShieldCheckIcon } from "../icons";
+import { ArrowRightIcon, CheckIcon, ChevronIcon, ClockIcon, DiagramIcon, FocusLayoutIcon, FolderIcon, NewTaskIcon, ReviewIcon, ShieldCheckIcon } from "../icons";
 import { machineLabel } from "../ipc/machines";
-import { isProjectScan, scanAreas, scanDraft, type ScanArea } from "../nightScans";
+import { isScan, projectLabel, scanAreas, scanDraft, scanProject, scanProjects, type ScanArea } from "../nightScans";
 import { openSchedule } from "../scheduleNavigation";
 import { formatDayStamp, formatSpan } from "../time";
 import { renderMarkdown } from "./markdown";
 import { scanRunnerLabel, ScanRunnerMark } from "./ScanRunner";
 import { ScheduleEditor, type ScheduleDefaults } from "./Scheduled";
+import { ScheduleSelect } from "./ScheduleSelect";
+import type { NightShiftProps } from "./NightShift";
 
 const icons = { architecture: DiagramIcon, security: ShieldCheckIcon, performance: ClockIcon, quality: ReviewIcon, ux: FocusLayoutIcon };
 const states = { pending: "Scheduled", dispatching: "Starting", running: "Scanning", completed: "Completed", failed: "Failed", paused: "Paused", cancelled: "Cancelled" };
 
-export function NightScans(props: ScheduleDefaults & { workspaceRoot: string; onDiscussReport: (report: string) => void }) {
-  const { rows, setRows, applyAction, machines, unavailable, refresh, reads, error } = useScheduleRows();
-  const scans = rows.filter(row => isProjectScan(row, props.workspaceRoot));
+export function NightScans(props: NightShiftProps) {
+  const { rows, setRows, applyAction, machines, unavailable, refresh, reads, error, checking, loading } = useScheduleRows();
+  const [filter, setFilter] = useState("");
+  const allScans = rows.filter(isScan);
+  const projects = scanProjects(allScans, props.workspaceRoot);
+  const labels = new Map(projects.map(p => [p.value, p.label]));
+  const scope = labels.has(filter) ? filter : "";
+  useEffect(() => {
+    if (filter && !scope) setFilter("");
+  }, [filter, scope]);
+  const scans = scope ? allScans.filter(row => scanProject(row).key === scope) : allScans;
+  const label = (row: Schedule) => labels.get(scanProject(row).key)!;
   const previous = scans.filter(row => row.runId && !row.activeRunId);
   const [id, select] = useState<string | null>(null);
   const [areas, setAreas] = useState<ScanArea[]>(["architecture"]);
@@ -25,7 +36,7 @@ export function NightScans(props: ScheduleDefaults & { workspaceRoot: string; on
   const opener = useRef<HTMLButtonElement>(null);
   const current = scans.find(row => row.id === id);
   const owner = current && scheduleMachine(current);
-  const project = props.workspaceRoot.split(/[\\/]/).filter(Boolean).pop();
+  const project = projectLabel(props.workspaceRoot);
   const host = (row: Schedule) => {
     const machine = scheduleMachine(row);
     return machine ? machineLabel(machines.find(m => m.id === machine) ?? { id: machine }) : "This Mac";
@@ -35,6 +46,7 @@ export function NightScans(props: ScheduleDefaults & { workspaceRoot: string; on
     setRows(prev => mergeScheduleRows(prev, [row]));
     const machine = scheduleMachine(row);
     if (machine) void refresh(machine, true);
+    if (scope && scope !== scanProject(row).key) setFilter("");
     select(row.id);
     setEditing(false);
     setFocus("");
@@ -48,27 +60,39 @@ export function NightScans(props: ScheduleDefaults & { workspaceRoot: string; on
       <button className="night-shift-action" disabled={reads[m.id].checking} onClick={() => void refresh(m.id)}>Retry</button>
     </div>)}
     <div className="scheduled-body night-shift-body">
-      {!!scans.length && <nav className="scheduled-pane scheduled-list" aria-label="Project scans">
-        <div className="scan-picker">
-          <select className="night-shift-picker" aria-label="Choose a scan" value={current?.id ?? ""} onChange={e => select(e.target.value || null)}>
-            <option value="">New scan</option>
-            {scans.map(row => <option key={row.id} value={row.id}>{row.name} · {states[row.status]}</option>)}
-          </select>
-          <ChevronIcon size={14} />
+      <nav className="scheduled-pane scheduled-list" aria-label="Project scans">
+        <div className="scan-filters">
+          <ScheduleSelect label="Project" portalContainer={null} value={scope} menuClassName="scan-project-menu"
+            options={[{ value: "", label: "All projects" }, ...projects].map(p => ({ ...p, icon: <FolderIcon size={15} /> }))}
+            onChange={value => {
+              setFilter(value);
+              if (value && current && scanProject(current).key !== value) select(null);
+            }} />
+          <div className="scan-picker">
+            <select className="night-shift-picker" aria-label="Choose a scan" value={current?.id ?? ""} onChange={e => select(e.target.value || null)}>
+              <option value="">{props.workspaceRoot ? "New scan" : "Choose a scan"}{scans.length > 0 && ` · ${scans.length} saved`}</option>
+              {scans.map(row => <option key={row.id} value={row.id}>{!scope && `${label(row)} · `}{row.name} · {states[row.status]} · {host(row)}</option>)}
+            </select>
+            <ChevronIcon size={14} />
+          </div>
         </div>
-        <div className="scheduled-pane-heading"><h2>Scans</h2><span>{scans.length}</span></div>
+        {!scans.length && <div className="scan-empty" role="status">
+          {loading || checking ? "Checking for scans…" : scope ? "No scans for this project." : "No scans yet."}
+          {scope && <button className="scan-text-action" type="button" onClick={() => setFilter("")}>Show all projects</button>}
+        </div>}
         <div className="scheduled-list-scroll klide-scroll-slim">
-          <button type="button" className="scheduled-list-row scan-new" aria-current={!current ? "page" : undefined} onClick={() => select(null)}>
+          {props.workspaceRoot && <button type="button" className="scheduled-list-row scan-new" aria-current={!current ? "page" : undefined} onClick={() => select(null)}>
             <NewTaskIcon size={15} /> New scan
-          </button>
+          </button>}
           {scans.filter(row => !row.runId || row.activeRunId).map(scanRow)}
           {!!previous.length && <h3 className="scan-previous">Previous runs</h3>}
           {previous.map(scanRow)}
         </div>
-      </nav>}
+      </nav>
       <main className="scheduled-pane scheduled-detail">
-        {current ? <ScanResult key={JSON.stringify([id, current.runId, current.activeRunId])} row={current} host={host(current)}
+        {current ? <ScanResult key={JSON.stringify([id, owner, current.runId, current.activeRunId])} row={current} host={host(current)} project={label(current)}
           offline={!!owner && !!reads[owner]?.error} onStart={() => applyAction(current, "run_now")} onOpenRun={props.onOpenRun} onDiscussReport={props.onDiscussReport} /> :
+          !props.workspaceRoot ? <div className="scheduled-empty">Open a project to schedule a scan.</div> :
           <div className="scheduled-detail-scroll klide-scroll-slim">
             <form className="scan-setup" onSubmit={event => { event.preventDefault(); if (areas.length) setEditing(true); }}>
               <h2>Scan your codebase</h2>
@@ -105,14 +129,15 @@ export function NightScans(props: ScheduleDefaults & { workspaceRoot: string; on
     return <button type="button" key={row.id} className="scheduled-list-row scan-row" aria-current={row.id === id ? "page" : undefined} onClick={() => select(row.id)}>
       <ScanRunnerMark provider={row.provider} />
       <strong>{row.name}</strong>
+      <span className="scan-row-project" title={scanProject(row).path ?? undefined}>{label(row)}</span>
       <span className="scheduled-list-row-meta"><span data-failed={row.status === "failed" || undefined}>{states[row.status]}</span><span>{host(row)}</span></span>
     </button>;
   }
 }
 
-function ScanResult({ row, host, offline, onStart, onOpenRun, onDiscussReport }: {
-  onDiscussReport: (report: string) => void;
-  row: Schedule; host: string; offline: boolean; onStart: () => Promise<void>; onOpenRun: (id: string) => void;
+function ScanResult({ row, host, project, offline, onStart, onOpenRun, onDiscussReport }: {
+  onDiscussReport: NightShiftProps["onDiscussReport"];
+  row: Schedule; host: string; project: string; offline: boolean; onStart: () => Promise<void>; onOpenRun: ScheduleDefaults["onOpenRun"];
 }) {
   const [history, setHistory] = useState<ScheduledRun[]>([]);
   const [previousId, setPreviousId] = useState("");
@@ -122,6 +147,7 @@ function ScanResult({ row, host, offline, onStart, onOpenRun, onDiscussReport }:
   const [starting, setStarting] = useState(false);
   const [actionError, setActionError] = useState<string>();
   const machine = scheduleMachine(row);
+  const { path, localRoot } = scanProject(row);
   const { activeRunId, runId, id } = row;
   const immediate = activeRunId ?? runId;
   const selected = previousId || immediate;
@@ -166,6 +192,7 @@ function ScanResult({ row, host, offline, onStart, onOpenRun, onDiscussReport }:
       </div>
     </div>
     <div className="night-shift-meta">
+      <span className="scan-identity" title={path ?? undefined}><FolderIcon size={14} />{project}</span>
       <span>{states[row.status]}</span><span>{host}</span>
       <span className="scan-identity"><ScanRunnerMark provider={row.provider} />{scanRunnerLabel(row.provider, row.model)}</span>
       {row.status === "pending" && <time>Next run {formatDayStamp(row.dueAt)}</time>}
@@ -180,8 +207,8 @@ function ScanResult({ row, host, offline, onStart, onOpenRun, onDiscussReport }:
         <h3>{selected === activeRunId ? "Scan in progress" : previousId ? "Previous report" : "Latest report"}
           {history.length === 1 && history[0].runId === immediate && <span className="scan-history-stamp">{formatDayStamp(history[0].startedAt)}{duration(history[0])}</span>}
         </h3>
-        {machine ? answer && <button type="button" className="night-shift-action" data-primary onClick={() => onDiscussReport(answer)}>Discuss in new chat</button>
-          : <button type="button" className="night-shift-action" data-primary onClick={() => onOpenRun(selected)}>{answer ? "Discuss findings" : "Open run"}</button>}
+        {machine ? answer && localRoot && <button type="button" className="night-shift-action" data-primary title={`Discuss in ${localRoot}`} onClick={() => onDiscussReport(answer, localRoot)}>Discuss in new chat</button>
+          : <button type="button" className="night-shift-action" data-primary onClick={() => onOpenRun(selected, localRoot ?? undefined)}>{answer ? "Discuss findings" : "Open run"}</button>}
       </div>
       {(error || historyError) && <p className="scheduled-error" role="alert">{error || "Couldn’t load older reports. " + historyError} <button type="button" className="night-shift-action" disabled={offline} onClick={() => setRetry(n => n + 1)}>Retry</button></p>}
       {selected !== activeRunId && !offline && !error && <div className="scan-report-text">
