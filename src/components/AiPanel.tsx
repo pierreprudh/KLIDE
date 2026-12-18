@@ -17,7 +17,7 @@ import { providerMenuStacks } from "./providerMenuViews";
 import { useRemoteRunConnection } from "./ai/useRemoteRunConnection";
 import { appendMissionReports } from "./ai/missionReports";
 import { MissionLibrary } from "./missionControl/MissionLibrary";
-import { listDurableMissions } from "../agent/durableMissions";
+import { listDurableMissionsForCoordinator } from "../agent/durableMissions";
 import { assistantPlaceholder } from "./ai/assistantPlaceholder";
 import { ObserverConnections } from "./ai/ObserverConnections";
 import { TranscriptSkeleton, isHeavyTranscript } from "./ai/TranscriptSkeleton";
@@ -916,9 +916,10 @@ export function AiPanel({
     let timer: ReturnType<typeof setTimeout>;
     const read = async () => {
       try {
-        const bundles = await listDurableMissions(workspaceRoot);
+        // Filter on the Rust side: read only this conversation's missions
+        // instead of every mission's full bundle every 1.5 s.
+        const owned = await listDurableMissionsForCoordinator(workspaceRoot, currentId);
         if (!live || conversationSessionRef.current.conversationId !== currentId) return;
-        const owned = bundles.filter((bundle) => bundle.mission.coordinatorRunId === currentId);
         setMissionPresent(owned.length > 0);
         if (conversationSessionRef.current.run.active) return;
         const next = appendMissionReports(msgsRef.current, owned, currentId);

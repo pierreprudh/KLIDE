@@ -1797,6 +1797,7 @@ pub fn run() {
             coordination::coordination_events,
             missions::mission_create,
             missions::mission_list,
+            missions::mission_list_for_coordinator,
             missions::mission_save_task,
             missions::mission_approve,
             missions::mission_set_policy,
