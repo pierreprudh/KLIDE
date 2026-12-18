@@ -48,8 +48,10 @@ Every phone↔host channel is **Noise IK** (`Noise_IK_25519_AESGCM_SHA256`):
 - AES-GCM and SHA-256 because Safari's WebCrypto has them (X25519 since
   Safari 17); Rust uses the `snow` crate.
 
-**Pairing** (the one time a secret travels in the QR code):
-1. Settings › Phone shows a QR code:
+**Pairing** happens once, with the Mac's host only. It is the one time a
+secret travels in a QR code; Remote machines never show one (see "Every
+machine from one pairing").
+1. Settings › Phone on the Mac shows a QR code:
    `https://<relay>/#host=<id>&key=<host pub>&psk=<32 random bytes>`.
    The fragment never reaches the relay's logs. It works once and expires
    after 5 minutes, as today.
@@ -77,14 +79,18 @@ the deletion to every machine. An open channel closes when its device goes.
 
 ## Every machine from one pairing
 
-The Mac is where you pair. After pairing, it:
-1. Pushes the phone's public key to each Remote machine's host over the
-   existing SSH connection (`machine_connection`), the same way key sync
-   already reaches them.
-2. Sends the phone the list of hosts (name, host id, host public key) inside
-   the channel.
+The Mac is where you pair. Each Remote machine's host makes its own two keys
+on first run, like the Mac's, but mints no PSK. After pairing, the Mac:
+1. Reads each Remote host's host id and X25519 public key, and pushes the
+   phone's public key to it, over the existing SSH connection
+   (`machine_connection`), the same way key sync already reaches them. SSH is
+   what makes those keys trustworthy.
+2. Sends the phone the list of hosts (name, host id, X25519 public key)
+   inside the Mac channel, which pairing already authenticated.
 
-The phone then opens a separate channel to each host through the relay. The
+The phone then opens a separate `Noise_IK` channel (no PSK) to each host
+through the relay. The host admits it because its key was pushed over SSH;
+the phone trusts the host's key because the Mac vouched for it. The
 VPS answers with the Mac asleep. "Continue on phone" stops being its own
 pairing: it just opens that conversation. This is also what the Machines tab
 needs.
