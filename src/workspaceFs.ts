@@ -54,6 +54,41 @@ export function readWorkspaceTextFile(workspaceRoot: string, path: string): Prom
   });
 }
 
+export type FileMetric = {
+  exists: boolean;
+  mtimeMs: number;
+  size: number;
+};
+
+/**
+ * Lightweight metadata (mtime + size) for several files in one IPC call.
+ * Used by the editor's external-change watcher to skip unchanged files
+ * without reading their full content across the bridge every poll tick.
+ */
+export function fileMetrics(
+  workspaceRoot: string,
+  paths: string[],
+): Promise<Record<string, FileMetric>> {
+  return invoke<Record<string, FileMetric>>("file_metrics", {
+    workspaceRoot,
+    paths: paths.map((p) => workspacePath(workspaceRoot, p)),
+  });
+}
+
+/**
+ * Read several text files in one IPC call. Returns a map of path → content;
+ * files that fail to read are omitted. Used for files whose metadata changed.
+ */
+export function readWorkspaceTextFilesBatch(
+  workspaceRoot: string,
+  paths: string[],
+): Promise<Record<string, string>> {
+  return invoke<Record<string, string>>("read_text_files_batch", {
+    workspaceRoot,
+    paths: paths.map((p) => workspacePath(workspaceRoot, p)),
+  });
+}
+
 export function writeWorkspaceTextFile(
   workspaceRoot: string,
   path: string,

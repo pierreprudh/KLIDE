@@ -617,6 +617,77 @@ async fn list_dir_batch(
     .await
 }
 
+/// Lightweight file metadata for change detection. Returns mtime (ms since
+/// epoch) and size for each path; a missing/unreadable file gets `exists:
+/// false`. Used by the editor's external-change watcher so the common case
+/// (no file changed) costs one tiny IPC call instead of N full-file reads.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileMetric {
+    exists: bool,
+    mtime_ms: u64,
+    size: u64,
+}
+
+#[tauri::command]
+async fn file_metrics(
+    workspace_root: String,
+    paths: Vec<String>,
+) -> Result<std::collections::HashMap<String, FileMetric>, String> {
+    blocking::run(move || {
+        let ws = workspace::Workspace::new(&workspace_root)?;
+        let mut out = std::collections::HashMap::new();
+        for path in &paths {
+            let metric = match ws.resolve_abs_read(path) {
+                Ok(resolved) => match std::fs::metadata(&resolved) {
+                    Ok(md) => {
+                        let mtime_ms = md
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0);
+                        FileMetric {
+                            exists: true,
+                            mtime_ms,
+                            size: md.len(),
+                        }
+                    }
+                    Err(_) => FileMetric { exists: false, mtime_ms: 0, size: 0 },
+                },
+                Err(_) => FileMetric { exists: false, mtime_ms: 0, size: 0 },
+            };
+            out.insert(path.clone(), metric);
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Read several text files in one IPC call. Returns a map of the requested
+/// path → its content; a path that fails to read is omitted from the map.
+/// Used by the editor's external-change watcher for files whose metadata
+/// changed, collapsing N read_text_file calls into one.
+#[tauri::command]
+async fn read_text_files_batch(
+    workspace_root: String,
+    paths: Vec<String>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    blocking::run(move || {
+        let ws = workspace::Workspace::new(&workspace_root)?;
+        let mut out = std::collections::HashMap::new();
+        for path in &paths {
+            if let Ok(resolved) = ws.resolve_abs_read(path) {
+                if let Ok(content) = ws.read_text(&resolved, workspace::Access::User) {
+                    out.insert(path.clone(), content);
+                }
+            }
+        }
+        Ok(out)
+    })
+    .await
+}
+
 /// Directories skipped during the workspace file walk. Mirrors the
 /// `WALK_IGNORE` set that `src/components/ai/workspaceFiles.ts` used when the
 /// walk was chatty per-directory IPC; now the walk runs entirely in Rust so
@@ -1486,6 +1557,8 @@ pub fn run() {
             list_dir,
             list_dir_batch,
             list_workspace_files,
+            file_metrics,
+            read_text_files_batch,
             read_text_file,
             read_file_data_uri,
             favicons::favicon_for,
