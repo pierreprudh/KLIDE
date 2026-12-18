@@ -3,8 +3,8 @@
 // Opened by right-clicking a project in the rail's Project view. The orb is
 // shown large, the palette under it as small orbs — the same eight every mark
 // is drawn from. Each swatch is its own design — its colour and its own
-// pixel layout — and picking one takes both. Shuffle deals new layouts to the
-// other swatches; the one the project wears keeps its own.
+// pixel layout — and picking one takes both. Shuffle gives the
+// selected swatch a new layout, and the project wears it at once.
 //
 // Every choice applies at once (the rail's own mark changes behind the
 // sheet), so there is no Save; Escape or a click outside closes it.
@@ -171,9 +171,14 @@ export function ProjectMarkPicker({
             ref={shuffleRef}
             type="button"
             className="klide-mark-picker-icon"
-            title="New designs"
-            aria-label="New designs"
-            onClick={() => setDeal((d) => d.map((s, i) => (i === current ? s : random())))}
+            title="New design"
+            aria-label="New design"
+            onClick={() => {
+              // Only the selected swatch is redrawn, and the project wears it.
+              const next = random();
+              setDeal((d) => d.map((s, i) => (i === current ? next : s)));
+              setProjectMarkChoice(root, { tint: PROJECT_MARK_TINTS[current].name, seed: next });
+            }}
           >
             <ShuffleIcon size={14} />
           </button>
