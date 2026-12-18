@@ -1340,6 +1340,8 @@ pub fn run() {
             companion::companion_stop_on_machine,
             #[cfg(unix)]
             companion::companion_revoke,
+            #[cfg(unix)]
+            companion::companion_readiness,
             pty_spawn,
             pty::pty_restore,
             pty::pty_resume_list,
