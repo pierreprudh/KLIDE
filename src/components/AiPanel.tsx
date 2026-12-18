@@ -5433,7 +5433,10 @@ This user request requires workspace inspection. Before answering, you MUST call
                   : `${e.kind} · read by this conversation at its next turn once approved`}
                 onReject={() => { void reviewEnvelope(workspaceRoot, currentId, e.id, false).catch((err) => notify(`Couldn't decline the message: ${errMessage(err)}`, { tone: "error" })); }}
                 onApproveOnce={blocked ? undefined : () => {
-                  if (e.toRunId !== currentId) return;
+                  if (e.toRunId !== currentId) {
+                    notify("The conversation changed. Reopen the question to approve it.", { tone: "error" });
+                    return;
+                  }
                   const approved = nativeRemoteMachine
                     ? approveMachineQuestion(workspaceRoot, nativeRemoteMachine, e)
                     : reviewEnvelope(workspaceRoot, currentId, e.id, true);
