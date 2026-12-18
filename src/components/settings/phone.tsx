@@ -5,7 +5,6 @@
 // one-time QR code, turns it off, and lists paired devices.
 
 import { useCallback, useEffect, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   companionReadiness,
   companionState,
@@ -17,6 +16,7 @@ import {
   type CompanionState,
 } from "../../ipc/companion";
 import { errMessage } from "../../errors";
+import { openExternal } from "../../externalLink";
 import { notify } from "../../toast";
 import { GhostButton, LinkButton, Panel, Row, SettingBlock } from "./controls";
 import { QrCode } from "../QrCode";
@@ -86,11 +86,12 @@ export function PhoneSection() {
     setBusy("start");
     try {
       setOffer(await startCompanion());
-      check();
-      await refresh();
     } catch (error) {
       notify(`Couldn't turn on phone access: ${errMessage(error)}`, { tone: "error" });
     } finally {
+      // A failed start can still leave the agent registered: show Turn off.
+      check();
+      await refresh();
       setBusy(null);
     }
   }
@@ -100,11 +101,11 @@ export function PhoneSection() {
     try {
       await stopCompanion();
       setOffer(null);
-      check();
-      await refresh();
     } catch (error) {
       notify(`Couldn't turn off phone access: ${errMessage(error)}`, { tone: "error" });
     } finally {
+      check();
+      await refresh();
       setBusy(null);
     }
   }
@@ -149,7 +150,7 @@ export function PhoneSection() {
           control={
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {step?.fix && !serving && (
-                <LinkButton onClick={() => void openUrl(step.fix!.url)}>{step.fix.label}</LinkButton>
+                <LinkButton onClick={() => void openExternal(step.fix!.url)}>{step.fix.label}</LinkButton>
               )}
               {(serving || offer || ready?.service) && (
                 <GhostButton onClick={() => void stop()} disabled={busy !== null}>

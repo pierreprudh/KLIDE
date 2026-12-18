@@ -821,7 +821,10 @@ fn readiness_from(status: &Value) -> Readiness {
 
 fn readiness() -> Readiness {
     #[cfg(target_os = "macos")]
-    let service = data_dir().is_ok_and(|data| launch_agent::exists(&data));
+    // Registered: loaded now, or a plist that comes back at login.
+    let service = data_dir().is_ok_and(|data| {
+        launch_agent::exists(&data) || launch_agent::path(&data).is_ok_and(|plist| plist.exists())
+    });
     #[cfg(not(target_os = "macos"))]
     let service = false;
     let Ok(cli) = tailscale_cli() else {
@@ -1203,8 +1206,12 @@ fn start_service(data: &Path, name: &str) -> Result<Option<String>, String> {
     }
     let deadline = Instant::now() + Duration::from_secs(30);
     let origin = loop {
-        if let Some((_, origin)) = read_ready(&state_dir) {
-            break origin;
+        // The running unit's own file; an older build's has no pid.
+        let main = systemctl(&["show", "-p", "MainPID", "--value", SERVICE]).ok().and_then(|pid| pid.parse::<u32>().ok());
+        match read_ready(&state_dir) {
+            Some((Some(pid), origin)) if Some(pid) == main => break origin,
+            Some((None, origin)) => break origin,
+            _ => {}
         }
         if Instant::now() > deadline {
             let log = Command::new("journalctl")
