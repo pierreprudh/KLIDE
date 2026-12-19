@@ -76,9 +76,10 @@ export async function reviewMove(ticket: string, open: (c: Conversation) => void
   const check = await checkAtDispatch(machine.id, root);
   if (check?.state !== "done") throw new Error(check?.state === "failed" ? check.error : "Connection not verified.");
   const choice = machineChoice(check.status, root, provider, model);
-  if (choice.host !== machine.sshHost || !choice.checkout) throw new Error(changed);
+  // No checkout yet is fine: runConversationMove puts the project there first.
+  if (choice.host !== machine.sshHost) throw new Error(changed);
   try {
-    if (!await runConversationMove(id, choice, root, { session, provider, host: choice.host, checkout: choice.checkout })) return;
+    if (!await runConversationMove(id, choice, root, { session, provider, host: choice.host, checkout: choice.checkout || null })) return;
   } finally {
     await refreshConversationMachines();
   }

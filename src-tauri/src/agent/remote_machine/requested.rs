@@ -6,7 +6,9 @@ use super::*;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReviewedMove {
     host: String,
-    checkout: String,
+    /// None when the machine doesn't have the project yet: the move puts it
+    /// at `remote_checkout(root)`, so only an existing checkout is pinned.
+    checkout: Option<String>,
     provider: String,
     session: Option<String>,
 }
@@ -24,7 +26,10 @@ impl ReviewedMove {
         machine: &crate::machines::Machine,
         root: &str,
     ) -> Result<(), String> {
-        if self.host != machine.ssh_host || self.checkout != machine.remote_checkout(root) {
+        let checkout = machine.remote_checkout(root);
+        if self.host != machine.ssh_host
+            || self.checkout.as_ref().is_some_and(|c| *c != checkout)
+        {
             return Err("Destination changed. Request the move again.".into());
         }
         Ok(())
@@ -173,7 +178,7 @@ mod tests {
             provider: "codex".into(),
             session: Some("abc".into()),
             host: "build".into(),
-            checkout: "/remote/app".into(),
+            checkout: Some("/remote/app".into()),
         };
         let mut events = vec![];
         let id = "external-codex-abc";

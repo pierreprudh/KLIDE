@@ -138,7 +138,7 @@ export function bringConversationBack(runId: string, workspaceRoot: string): Pro
 
 /** Move a conversation that ran on this Mac to a machine, files and history,
  *  between turns (`remote_machine::agent_move_conversation`). */
-export type ReviewedMove = { host: string; checkout: string; provider: string; session: string | null };
+export type ReviewedMove = { host: string; checkout: string | null; provider: string; session: string | null };
 export function moveConversationToMachine(runId: string, machineId: string, workspaceRoot: string, reviewed?: ReviewedMove): Promise<void> {
   return invoke("agent_move_conversation", { runId, machineId, workspaceRoot, reviewed });
 }
