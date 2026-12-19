@@ -23,6 +23,7 @@ mod chat_anthropic_wire;
 mod claude_nous_bridge;
 mod anthropic_bridge_wire;
 mod deep_link;
+mod mobility;
 mod cli_update;
 mod agent;
 mod coordination;
@@ -1437,6 +1438,8 @@ pub fn run() {
                     deep_link::receive(handle, urls.into_iter().map(|u| u.to_string()));
                 }
             }
+            #[cfg(target_os = "macos")]
+            mobility::watch(handle.clone());
 
             // The login shell's environment for agent commands, captured now
             // so the first command of the session doesn't wait for it.
@@ -1721,6 +1724,7 @@ pub fn run() {
             connectors::connectors_discover,
             connectors::connectors_probe,
             deep_link::deep_link_take,
+            mobility::take_move_request,
             services_menu::services_ask_kit_status,
             services_menu::services_ask_kit_set,
             klide_skill::klide_skill_status,

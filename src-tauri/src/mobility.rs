@@ -1,0 +1,162 @@
+//! An MCP request can open a review, never start a move. The request is a
+//! short-lived, single-use file; the running app picks it up itself (`watch`),
+//! so a dev build and the installed app never take each other's requests.
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) enum Source {
+    Conversation { run: String, root: String },
+    Native { provider: String, session: String },
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Request {
+    source: Source,
+    machine: String,
+    created: i64,
+}
+
+fn directory() -> Result<PathBuf, String> {
+    Ok(crate::cli::home_dir_path()
+        .ok_or("Home directory unavailable")?
+        .join(if cfg!(debug_assertions) { ".klide/move-requests-dev" } else { ".klide/move-requests" }))
+}
+
+pub(crate) fn destination(machine: &str) -> Result<String, String> {
+    let name = machine.trim();
+    if name.is_empty() || name.len() > 160 || name.chars().any(char::is_control) {
+        return Err("Use a configured Klide machine name.".into());
+    }
+    Ok(name.into())
+}
+
+pub(crate) fn request(source: Source, machine: &str) -> Result<serde_json::Value, String> {
+    if !cfg!(target_os = "macos") {
+        return Err("Request a move from Klide on the source Mac.".into());
+    }
+    let req = Request {
+        source,
+        machine: destination(machine)?,
+        created: crate::agent::transcripts::now_ms(),
+    };
+    let dir = directory()?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).map_err(|e| e.to_string())?;
+    let ticket = format!("{:032x}", u128::from_le_bytes(random));
+    let path = dir.join(&ticket);
+    crate::durable::write_atomic_private(
+        &path,
+        &serde_json::to_vec(&req).map_err(|e| e.to_string())?,
+    )?;
+    // Bring the installed app forward (or launch it); `watch` delivers the
+    // ticket. A dev build is already running and must not launch the other.
+    if !cfg!(debug_assertions) {
+        let opened = std::process::Command::new("/usr/bin/open")
+            .args(["-b", "com.pierre.klide"])
+            .status();
+        if !opened.is_ok_and(|s| s.success()) {
+            let _ = std::fs::remove_file(path);
+            return Err("Could not open the Klide app for approval.".into());
+        }
+    }
+    Ok(
+        serde_json::json!({"status":"requested","text":"Requested a move in Klide. Nothing has moved yet. End this turn now and ask the user to review the destination in Klide. Do not retry or continue working here."}),
+    )
+}
+
+pub(crate) fn valid_ticket(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn take(dir: &Path, ticket: &str, now: i64) -> Result<Request, String> {
+    if !valid_ticket(ticket) {
+        return Err("Invalid move request".into());
+    }
+    let path = dir.join(ticket);
+    let expired = "This move request expired or was already opened.";
+    let bytes = std::fs::read(&path).map_err(|_| expired)?;
+    std::fs::remove_file(path).map_err(|_| expired)?;
+    let req: Request = serde_json::from_slice(&bytes).map_err(|_| "Invalid move request")?;
+    if !(0..300_000).contains(&now.saturating_sub(req.created)) {
+        return Err(expired.into());
+    }
+    Ok(req)
+}
+
+#[tauri::command]
+pub(crate) fn take_move_request(ticket: String) -> Result<Request, String> {
+    take(&directory()?, &ticket, crate::agent::transcripts::now_ms())
+}
+
+/// Tickets waiting in `dir` that this app has not handed to the window yet.
+fn fresh(dir: &Path, seen: &mut std::collections::HashSet<String>) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let names: Vec<String> = entries.flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| valid_ticket(n))
+        // A request nobody reviewed in time (the app was closed) is dropped
+        // quietly instead of surfacing as an error on the next launch.
+        .filter(|n| {
+            let old = std::fs::metadata(dir.join(n)).and_then(|m| m.modified()).ok()
+                .and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() >= 300);
+            if old { let _ = std::fs::remove_file(dir.join(n)); }
+            !old
+        })
+        .collect();
+    seen.retain(|n| names.contains(n));
+    names.into_iter().filter(|n| seen.insert(n.clone())).collect()
+}
+
+/// Hand each new move request to the window as a `klide://move` link, the
+/// same review path a link takes. Polls once a second: a request is rare and
+/// the directory is tiny.
+pub(crate) fn watch(app: tauri::AppHandle) {
+    let Ok(dir) = directory() else { return };
+    std::thread::spawn(move || {
+        let mut seen = std::collections::HashSet::new();
+        loop {
+            let urls: Vec<String> = fresh(&dir, &mut seen).into_iter()
+                .map(|t| format!("klide://move?ticket={t}")).collect();
+            if !urls.is_empty() { crate::deep_link::receive(&app, urls); }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn move_tickets_are_local_single_use_and_expire() {
+        let dir = std::env::temp_dir().join(crate::agent::transcripts::run_id());
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = "ab".repeat(16);
+        let write = || {
+            std::fs::write(dir.join(&id),br#"{"source":{"kind":"native","provider":"codex","session":"abc"},"machine":"box","created":12}"#).unwrap()
+        };
+        write();
+        assert!(take(&dir, "../escape", 13).is_err());
+        assert_eq!(take(&dir, &id, 13).unwrap().machine, "box");
+        assert!(take(&dir, &id, 13).is_err());
+        write();
+        assert!(take(&dir, &id, 300012).is_err());
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn the_watcher_delivers_each_ticket_once() {
+        let dir = std::env::temp_dir().join(crate::agent::transcripts::run_id());
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = "cd".repeat(16);
+        std::fs::write(dir.join(&id), b"{}").unwrap();
+        std::fs::write(dir.join("not-a-ticket"), b"{}").unwrap();
+        let mut seen = Default::default();
+        assert_eq!(fresh(&dir, &mut seen), vec![id.clone()]);
+        assert!(fresh(&dir, &mut seen).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

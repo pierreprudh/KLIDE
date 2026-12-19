@@ -12,6 +12,7 @@ import type { DelegateId } from "../delegates";
 export type RecapTarget = { repo: string | null; recap: number | null };
 
 export type LinkAction =
+  | { kind: "move"; ticket: string }
   /** A new conversation with `prompt` in the composer — pre-filled, never sent. */
   | { kind: "new"; prompt: string; project: string | null }
   /** A file in a tab, at `line` when given; `project` is its repository. */

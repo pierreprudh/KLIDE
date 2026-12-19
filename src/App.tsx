@@ -815,6 +815,11 @@ function App() {
   const pendingLinkResumeRef = useRef<{ root: string; provider: DelegateId; session: string } | null>(null);
   const deepLinkRef = useRef<(action: LinkAction) => void>(() => {});
   deepLinkRef.current = (action) => {
+    if (action.kind === "move") {
+      void import("./requestedMove").then(({ reviewMove }) => reviewMove(action.ticket, openConversationInAiPanel))
+        .catch(error => notify(errMessage(error), { tone: "error" }));
+      return;
+    }
     // A link may not switch to a folder nobody trusted without a yes; it
     // then opens restricted. Declining opens nothing and queues nothing.
     const targetRoot = action.kind === "project" ? action.path : action.kind === "nightShift" ? null : action.project;
@@ -824,7 +829,7 @@ function App() {
     }
     applyDeepLink(action);
   };
-  const applyDeepLink = (action: LinkAction) => {
+  const applyDeepLink = (action: Exclude<LinkAction, { kind: "move" }>) => {
     if (action.kind === "nightShift") {
       openRecap(action);
       return;

@@ -7,7 +7,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { MachineIcon, PhoneIcon, ThisMacIcon } from "../../icons";
 import { PhoneHandoff } from "./PhoneHandoff";
-import { THIS_MAC, bringConversationBack, machineLabel, machinesList, moveConversationToMachine, prepareMachineProject, subscribeMachines, type Machine, type MachineStatus, type ProjectStage } from "../../ipc/machines";
+import { THIS_MAC, bringConversationBack, machineLabel, machinesList, moveConversationToMachine, prepareMachineProject, subscribeMachines, type Machine, type MachineStatus, type ProjectStage, type ReviewedMove } from "../../ipc/machines";
 import { errMessage } from "../../errors";
 import { machineStatusCheck, machineStatusVersion, refreshMachineStatus, subscribeMachineStatus } from "../../machineStatus";
 import { InlineMenu } from "../InlineMenu";
@@ -208,7 +208,7 @@ export async function runConversationBringBack(id: string, machineId: string, wo
 
 /** Move one conversation and say how it went. True when it now lives on the
  *  machine; the caller records that. */
-export async function runConversationMove(id: string, choice: MachineChoice, workspaceRoot: string): Promise<boolean> {
+export async function runConversationMove(id: string, choice: MachineChoice, workspaceRoot: string, reviewed?: ReviewedMove): Promise<boolean> {
   const machineId = choice.id;
   const label = await machinesList().then((list) => {
     const m = list.find((item) => item.id === machineId);
@@ -227,7 +227,8 @@ export async function runConversationMove(id: string, choice: MachineChoice, wor
       await verifyMachineChoice(choice);
     }
     // Rust waits out a turn that is just settling before it refuses.
-    await moveConversationToMachine(id, machineId, workspaceRoot);
+    if (reviewed) await moveConversationToMachine(id, machineId, workspaceRoot, reviewed);
+    else await moveConversationToMachine(id, machineId, workspaceRoot);
     pushToast(`Moved to ${label}. It keeps working when this Mac sleeps.`, { tone: "success" });
     return true;
   } catch (error) {

@@ -48,6 +48,7 @@ pub enum LinkAction {
     /// A new conversation with `prompt` in its composer, in `project` when
     /// given (else the project open now).
     New { prompt: String, project: Option<String> },
+    Move { ticket: String },
     /// A file in an editor tab, at `line` (1-based) when given. `project` is
     /// the repository the file lives in (its nearest `.git`), so a file of a
     /// project that isn't open brings that project along.
@@ -101,6 +102,11 @@ pub fn parse_with(raw: &str, sessions: Sessions<'_>) -> Result<LinkAction, Strin
             .filter(|v| !v.trim().is_empty())
     };
     match url.host_str().unwrap_or_default() {
+        "move" => {
+            let ticket = query("ticket").filter(|s| crate::mobility::valid_ticket(s))
+                .ok_or("Open a move request from a connected session.")?;
+            Ok(LinkAction::Move { ticket })
+        }
         "new" => {
             let prompt = clean_prompt(&query("prompt").unwrap_or_default());
             let project = match query("project") {
