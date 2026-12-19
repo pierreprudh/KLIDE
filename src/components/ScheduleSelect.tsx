@@ -12,11 +12,11 @@ export type ScheduleSelectOption = {
 type Props = {
   label: string; value: string; options: ScheduleSelectOption[];
   onChange: (value: string) => void; portalContainer: HTMLElement | null;
-  searchable?: boolean; disabled?: boolean; compact?: boolean;
+  searchable?: boolean; disabled?: boolean; compact?: boolean; menuClassName?: string;
 };
 
 /** A modal-safe selector using the command palette's search and glass rows. */
-export function ScheduleSelect({ label, value, options, onChange, portalContainer, searchable = false, disabled, compact }: Props) {
+export function ScheduleSelect({ label, value, options, onChange, portalContainer, searchable = false, disabled, compact, menuClassName = "" }: Props) {
   const id = useId();
   const search = useRef<HTMLInputElement>(null);
   const header = useRef<HTMLDivElement>(null);
@@ -88,7 +88,7 @@ export function ScheduleSelect({ label, value, options, onChange, portalContaine
       onKeyDown={event => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); open(); } }}>
       {selected?.icon}<span>{selected?.label ?? value}</span><ChevronIcon size={12} />
     </button>
-    {menu.open && menu.pos && createPortal(<div ref={menu.menuRef} className="scheduled-select-menu menu-glass picker-menu" data-sized={sized || undefined}
+    {menu.open && menu.pos && createPortal(<div ref={menu.menuRef} className={["scheduled-select-menu menu-glass picker-menu", menuClassName].filter(Boolean).join(" ")} data-sized={sized || undefined}
       tabIndex={-1} style={{ position: "fixed", ...menu.pos, height: height ?? undefined, zIndex: Z.popover }}
       onKeyDown={event => {
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }

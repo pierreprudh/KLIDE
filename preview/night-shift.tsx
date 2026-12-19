@@ -41,11 +41,11 @@ const list = {
     { number: 690, title: "Night shift — Nov 30", url: "https://github.com/pierreprudh/KLIDE/issues/690", issueState: "closed", createdAtMs: now - 75 * 3600e3, updatedAtMs: 0, job: "", error: "This recap uses format version 2; this Klide reads version 1.", prs: [] },
   ],
 };
-const root = "/Users/pierre/KLIDE";
+const root = params.has("global") ? "/Users/pierre/token-usage-island" : "/Users/pierre/KLIDE";
 const machine = { id: "linux", label: "Build server", sshHost: "fixture.invalid" };
 const remote: Schedule = {
   ...scanDraft(["architecture"], ""), id: "night", provider: params.has("kit") ? "openai" : "codex", model: params.has("kit") ? "gpt-4.1" : "gpt-5.4", mode: "plan",
-  target: { kind: "remote", machine_id: machine.id }, sourceRoot: root, workspaceRoot: "/home/build/KLIDE",
+  target: { kind: "remote", machine_id: machine.id }, sourceRoot: params.has("unmapped") ? undefined : params.has("global") ? "/Users/pierre/KIDE" : root, workspaceRoot: "/home/build/KLIDE",
   dueAt: now + 20 * 3600000, intervalMs: 86400000, runId: "report-1", activeRunId: params.has("running") ? "report-1" : null, status: params.has("running") ? "running" : "pending", error: null,
 };
 let checks = 0;
@@ -61,6 +61,7 @@ Object.assign(window, {
   invoke: async (cmd: string, args: Record<string, unknown>) => {
     if (cmd.startsWith("agent_schedule")) calls.push({ cmd, args });
     if (cmd === "machines_list") return [machine];
+    if (cmd === "plugin:dialog|open") return params.has("cancel") ? null : "/Users/pierre/checkout";
     if (cmd === "machine_check") {
       checks++;
       if (params.has("offline")) throw Error("The machine is offline.");
@@ -78,6 +79,7 @@ Object.assign(window, {
     if (cmd === "agent_schedule_create") {
       const request = args.request as ReturnType<typeof toStartRunRequest>;
       saved = { ...remote, id: "created", name: String(args.name), provider: request.provider, model: request.model, target: args.target as Schedule["target"],
+        workspaceRoot: request.workspaceRoot ?? null, sourceRoot: undefined,
         text: request.initialText, mode: request.mode, runId: null, dueAt: Number(args.dueAt), intervalMs: args.intervalMs as number | null };
       return saved;
     }
@@ -132,7 +134,10 @@ function Preview() {
   const note = useNightShiftNotice(params.has("toast") ? root : null, setRequest);
   return <>
     <NightShift workspaceRoot={params.has("no-workspace") ? null : root} defaultProvider="codex" defaultModel="gpt-5.4"
-      onDiscussReport={text => { document.title = text.startsWith("## Share one schedule reader") ? "Discuss report-1" : text; }}
+      onDiscussReport={(text, project) => {
+        document.documentElement.dataset.discussProject = project;
+        document.title = text.startsWith("## Share one schedule reader") ? "Discuss report-1" : text;
+      }}
       harnessSettings={{}} onOpenRun={id => { document.title = "Opened " + id; }} navigation={{ onChange: openMissionPreview, nightShiftNote: list.recaps.length ? note ?? "2 PRs need fixes" : undefined }} request={request} />
     <ToastHost />
   </>;

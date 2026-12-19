@@ -45,7 +45,7 @@ function mergeRequested(pr: RecapPr, state?: RowState) {
 }
 
 export type NightShiftProps = ScheduleDefaults & {
-  onDiscussReport: (report: string) => void;
+  onDiscussReport: (report: string, project: string) => void;
   navigation: MissionNavigation;
   request: RecapTarget | null;
 };
@@ -60,9 +60,9 @@ export function NightShift(props: NightShiftProps) {
         {recaps ? "Scans" : "PR recaps"}
       </button>
     </header>
-    {!props.workspaceRoot ? <main className="scheduled-empty">Open a project to see its night shifts.</main>
-      : recaps ? <Recaps {...props} onScan={() => setRecaps(false)} />
-      : <NightScans {...props} workspaceRoot={props.workspaceRoot} />}
+    {!recaps ? <NightScans {...props} />
+      : props.workspaceRoot ? <Recaps {...props} onScan={() => setRecaps(false)} />
+      : <main className="scheduled-empty">Open a project to see its night shifts.</main>}
   </section>;
 }
 
