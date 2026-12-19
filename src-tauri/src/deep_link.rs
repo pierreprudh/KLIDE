@@ -1,8 +1,11 @@
 //! `klide://` links — how Raycast, a Shortcut, a terminal or the Services menu
 //! reach Klide.
 //!
-//! Five actions, all addressed by the URL's host:
+//! Six actions, all addressed by the URL's host:
 //!
+//! * `klide://move?ticket=<32 hex>` — review a move an agent requested
+//!   (`mobility.rs`). The ticket only names a local request file; the move
+//!   itself always waits for approval.
 //! * `klide://new?prompt=…&project=/abs/dir` — start a conversation with the
 //!   composer **pre-filled**. Never sent: any web page can fire a `klide://`
 //!   link, so a link may put words in front of you but never runs an agent.

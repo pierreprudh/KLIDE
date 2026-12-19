@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { getAgentRunStatus, isActiveRunStatus } from "./agent/client";
 import { providerName } from "./agent/providers";
@@ -7,7 +6,7 @@ import { loadConversations, persistConversation } from "./components/ai/storedCo
 import { eventsToConversation } from "./components/ai/replayConversation";
 import { runConversationMove } from "./components/ai/MoveToMachine";
 import { conversationMachine, refreshConversationMachines } from "./conversationMachines";
-import { isRemoteProvider, machinesList, machineLabel, type Machine } from "./ipc/machines";
+import { isRemoteProvider, machinesList, machineLabel, takeMoveRequest, type Machine, type MoveSource as Source } from "./ipc/machines";
 import { openMachineConversation } from "./ipc/placement";
 import { workspaceTrustStatus } from "./ipc/workspaceTrust";
 import { machineChoice } from "./machineChoice";
@@ -15,9 +14,6 @@ import { checkAtDispatch } from "./machineStatus";
 import { fetchCliSessionRun } from "./runs";
 import { notify } from "./toast";
 
-type Source = { kind: "native"; provider: "codex" | "claude-code"; session: string }
-  | { kind: "conversation"; run: string; root: string };
-type Request = { machine: string; source: Source };
 
 export function resolveDestination(machines: Machine[], name: string) {
   const matches = machines.filter(m => m.id === name || machineLabel(m) === name);
@@ -57,7 +53,7 @@ async function resolveSource(source: Source) {
 }
 
 export async function reviewMove(ticket: string, open: (c: Conversation) => void) {
-  const request = await invoke<Request>("take_move_request", { ticket });
+  const request = await takeMoveRequest(ticket);
   const machine = resolveDestination(await machinesList(), request.machine);
   const { id, title, root, provider, model, session } = await resolveSource(request.source);
   await refreshConversationMachines();

@@ -5,9 +5,8 @@ const f = vi.hoisted(() => ({
   take: vi.fn(), confirm: vi.fn(), machines: vi.fn(), check: vi.fn(), move: vi.fn(),
   native: vi.fn(), placement: vi.fn(), open: vi.fn(), saved: vi.fn(),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: f.take }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: f.confirm }));
-vi.mock("./ipc/machines", () => ({ machinesList: f.machines, machineLabel: (m: {label:string}) => m.label, isRemoteProvider: () => true }));
+vi.mock("./ipc/machines", () => ({ takeMoveRequest: f.take, machinesList: f.machines, machineLabel: (m: {label:string}) => m.label, isRemoteProvider: () => true }));
 vi.mock("./machineStatus", () => ({ checkAtDispatch: f.check }));
 vi.mock("./machineChoice", () => ({ machineChoice: () => ({ id: "box", host: "build", checkout: "/srv/app" }) }));
 vi.mock("./runs", () => ({ fetchCliSessionRun: f.native }));

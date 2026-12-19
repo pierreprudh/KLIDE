@@ -143,6 +143,15 @@ export function moveConversationToMachine(runId: string, machineId: string, work
   return invoke("agent_move_conversation", { runId, machineId, workspaceRoot, reviewed });
 }
 
+/** A move an agent asked for, taken once from its single-use ticket
+ *  (`mobility::take_move_request`). */
+export type MoveSource = { kind: "native"; provider: "codex" | "claude-code"; session: string }
+  | { kind: "conversation"; run: string; root: string };
+export type MoveRequest = { machine: string; source: MoveSource };
+export function takeMoveRequest(ticket: string): Promise<MoveRequest> {
+  return invoke("take_move_request", { ticket });
+}
+
 /** A step of putting this project on a machine (`machine_project.rs`). */
 export type ProjectStage = "folder" | "copy" | "checkout";
 

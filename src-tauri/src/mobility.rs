@@ -88,8 +88,8 @@ fn take(dir: &Path, ticket: &str, now: i64) -> Result<Request, String> {
 }
 
 #[tauri::command]
-pub(crate) fn take_move_request(ticket: String) -> Result<Request, String> {
-    take(&directory()?, &ticket, crate::agent::transcripts::now_ms())
+pub(crate) async fn take_move_request(ticket: String) -> Result<Request, String> {
+    crate::blocking::run(move || take(&directory()?, &ticket, crate::agent::transcripts::now_ms())).await
 }
 
 /// Tickets waiting in `dir` that this app has not handed to the window yet.
