@@ -88,7 +88,7 @@ export function ScheduleSelect({ label, value, options, onChange, portalContaine
       onKeyDown={event => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); open(); } }}>
       {selected?.icon}<span>{selected?.label ?? value}</span><ChevronIcon size={12} />
     </button>
-    {menu.open && menu.pos && createPortal(<div ref={menu.menuRef} className={`scheduled-select-menu menu-glass picker-menu ${menuClassName}`} data-sized={sized || undefined}
+    {menu.open && menu.pos && createPortal(<div ref={menu.menuRef} className={["scheduled-select-menu menu-glass picker-menu", menuClassName].filter(Boolean).join(" ")} data-sized={sized || undefined}
       tabIndex={-1} style={{ position: "fixed", ...menu.pos, height: height ?? undefined, zIndex: Z.popover }}
       onKeyDown={event => {
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }

@@ -2553,10 +2553,14 @@ function App() {
   const [pendingScan, setPendingScan] = useState<{ project: string; convo: Conversation } | null>(null);
   useEffect(() => {
     if (!pendingScan) return;
+    // Always consume the request on the first render after changeRoot.
+    // A different folder must never revive it on a later navigation.
     setPendingScan(null);
-    if (pendingScan.project === workspaceRoot) {
-      admit({ kind: "resume-run", runId: pendingScan.convo.id, convo: pendingScan.convo });
+    if (pendingScan.project !== workspaceRoot) {
+      notify("The workspace changed. Reopen the scan to discuss it.", { tone: "warn" });
+      return;
     }
+    admit({ kind: "resume-run", runId: pendingScan.convo.id, convo: pendingScan.convo });
   }, [pendingScan, workspaceRoot, admit]);
 
   async function resumeKlideRun(runId: string, project?: string) {

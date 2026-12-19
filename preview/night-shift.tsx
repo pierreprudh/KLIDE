@@ -45,7 +45,7 @@ const root = params.has("global") ? "/Users/pierre/token-usage-island" : "/Users
 const machine = { id: "linux", label: "Build server", sshHost: "fixture.invalid" };
 const remote: Schedule = {
   ...scanDraft(["architecture"], ""), id: "night", provider: params.has("kit") ? "openai" : "codex", model: params.has("kit") ? "gpt-4.1" : "gpt-5.4", mode: "plan",
-  target: { kind: "remote", machine_id: machine.id }, sourceRoot: params.has("global") ? "/Users/pierre/KIDE" : root, workspaceRoot: "/home/build/KLIDE",
+  target: { kind: "remote", machine_id: machine.id }, sourceRoot: params.has("unmapped") ? undefined : params.has("global") ? "/Users/pierre/KIDE" : root, workspaceRoot: "/home/build/KLIDE",
   dueAt: now + 20 * 3600000, intervalMs: 86400000, runId: "report-1", activeRunId: params.has("running") ? "report-1" : null, status: params.has("running") ? "running" : "pending", error: null,
 };
 let checks = 0;
@@ -61,6 +61,7 @@ Object.assign(window, {
   invoke: async (cmd: string, args: Record<string, unknown>) => {
     if (cmd.startsWith("agent_schedule")) calls.push({ cmd, args });
     if (cmd === "machines_list") return [machine];
+    if (cmd === "plugin:dialog|open") return params.has("cancel") ? null : "/Users/pierre/checkout";
     if (cmd === "machine_check") {
       checks++;
       if (params.has("offline")) throw Error("The machine is offline.");

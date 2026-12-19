@@ -132,6 +132,20 @@ test("filtering history never changes where a new scan is saved", async ({ page 
   await expect(page.getByRole("button", { name: /Architecture scan token-usage-island/ })).toHaveAttribute("aria-current", "page");
 });
 
+test("a machine-only report asks for a local folder and respects cancellation", async ({ page }) => {
+  for (const cancel of [true, false]) {
+    await page.goto("/preview/night-shift.html?global&unmapped&report" + (cancel ? "&cancel" : ""));
+    await page.getByRole("button", { name: /Architecture scan/ }).click();
+    await page.getByRole("button", { name: "Discuss in new chat" }).click();
+    if (cancel) {
+      await expect(page.locator("html")).not.toHaveAttribute("data-discuss-project");
+      await expect(page.getByRole("main")).toContainText("One shared hook");
+    } else {
+      await expect(page.locator("html")).toHaveAttribute("data-discuss-project", "/Users/pierre/checkout");
+    }
+  }
+});
+
 test("narrow global history works without an open folder", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/preview/night-shift.html?no-workspace&report&global&local");

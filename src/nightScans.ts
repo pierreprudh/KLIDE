@@ -38,8 +38,8 @@ export function isScan(row: Schedule): boolean {
 export function scanProject(row: Schedule) {
   const localRoot = row.sourceRoot || (row.target.kind === "local" ? row.workspaceRoot : null);
   const path = localRoot || row.workspaceRoot;
-  const key = !localRoot && row.target.kind === "remote"
-    ? JSON.stringify([row.target.machine_id, path]) : localRoot || "unknown";
+  const key = localRoot || (row.target.kind === "remote"
+    ? JSON.stringify(["remote", row.target.machine_id, path]) : JSON.stringify(["local", row.id]));
   return { key, path, localRoot };
 }
 

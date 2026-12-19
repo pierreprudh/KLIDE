@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
 import { mergeScheduleRows, scheduleReport, scheduleHistory, scheduleMachine, type ScheduledRun, type Schedule } from "../agent/schedules";
 import { errMessage } from "../errors";
 import { useScheduleRows } from "../hooks/useScheduleRows";
@@ -27,7 +28,10 @@ export function NightScans(props: NightShiftProps) {
     if (filter && !scope) setFilter("");
   }, [filter, scope]);
   const scans = scope ? allScans.filter(row => scanProject(row).key === scope) : allScans;
-  const label = (row: Schedule) => labels.get(scanProject(row).key)!;
+  const label = (row: Schedule) => {
+    const { key, path } = scanProject(row);
+    return labels.get(key) ?? projectLabel(path);
+  };
   const previous = scans.filter(row => row.runId && !row.activeRunId);
   const [id, select] = useState<string | null>(null);
   const [areas, setAreas] = useState<ScanArea[]>(["architecture"]);
@@ -63,7 +67,7 @@ export function NightScans(props: NightShiftProps) {
       <nav className="scheduled-pane scheduled-list" aria-label="Project scans">
         <div className="scan-filters">
           <ScheduleSelect label="Project" portalContainer={null} value={scope} menuClassName="scan-project-menu"
-            options={[{ value: "", label: "All projects" }, ...projects].map(p => ({ ...p, icon: <FolderIcon size={15} /> }))}
+            options={[{ value: "", label: "All projects" }, ...projects.map(p => ({ ...p, icon: <FolderIcon size={15} /> }))]}
             onChange={value => {
               setFilter(value);
               if (value && current && scanProject(current).key !== value) select(null);
@@ -181,6 +185,16 @@ function ScanResult({ row, host, project, offline, onStart, onOpenRun, onDiscuss
     catch (e) { setActionError(errMessage(e)); setStarting(false); }
   }
 
+  async function discuss(report: string) {
+    setActionError(undefined);
+    try {
+      // Older machine-only scans have no Mac folder. Never open a remote
+      // path locally or assume the current workspace contains that project.
+      const root = localRoot ?? await open({ directory: true, title: `Choose the local folder for ${project}` });
+      if (typeof root === "string" && root) onDiscussReport(report, root);
+    } catch (e) { setActionError(errMessage(e)); }
+  }
+
   return <div className="scheduled-detail-scroll klide-scroll-slim">
     <div className="night-shift-heading">
       <h2>{row.name}</h2>
@@ -207,7 +221,9 @@ function ScanResult({ row, host, project, offline, onStart, onOpenRun, onDiscuss
         <h3>{selected === activeRunId ? "Scan in progress" : previousId ? "Previous report" : "Latest report"}
           {history.length === 1 && history[0].runId === immediate && <span className="scan-history-stamp">{formatDayStamp(history[0].startedAt)}{duration(history[0])}</span>}
         </h3>
-        {machine ? answer && localRoot && <button type="button" className="night-shift-action" data-primary title={`Discuss in ${localRoot}`} onClick={() => onDiscussReport(answer, localRoot)}>Discuss in new chat</button>
+        {machine ? answer && <button type="button" className="night-shift-action" data-primary
+          title={localRoot ? `Discuss in ${localRoot}` : "Choose the matching local folder to discuss this report"}
+          onClick={() => void discuss(answer)}>Discuss in new chat</button>
           : <button type="button" className="night-shift-action" data-primary onClick={() => onOpenRun(selected, localRoot ?? undefined)}>{answer ? "Discuss findings" : "Open run"}</button>}
       </div>
       {(error || historyError) && <p className="scheduled-error" role="alert">{error || "Couldn’t load older reports. " + historyError} <button type="button" className="night-shift-action" disabled={offline} onClick={() => setRetry(n => n + 1)}>Retry</button></p>}
