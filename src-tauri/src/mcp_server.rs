@@ -167,6 +167,7 @@ pub fn tool_list() -> Value {
             "additionalProperties": false
         }
     }));
+    if cfg!(target_os = "macos") { tools.push(move_tool()); }
     Value::Array(tools)
 }
 
@@ -196,6 +197,13 @@ pub fn bridge_request_for(name: &str, args: &Value) -> Result<BridgeRequest, Str
         "mission_orchestrate" => Ok(BridgeRequest::Orchestrate {
             request: serde_json::from_value(args.clone()).map_err(|e| format!("Invalid Mission request: {e}"))?,
         }),
+        "agent_request_move" => {
+            if args.as_object().map(|o| o.len()) != Some(1) {
+                return Err("Only the destination machine may be supplied.".into());
+            }
+            let machine = str_arg(args, "machine").ok_or("Specify a destination machine.")?;
+            Ok(BridgeRequest::RequestMove { machine: crate::mobility::destination(&machine)? })
+        }
         "agent_list" => Ok(BridgeRequest::List),
         "permission" => Ok(BridgeRequest::Permission {
             tool_name: str_arg(args, "tool_name").ok_or("permission requires tool_name.")?,
@@ -437,6 +445,10 @@ fn serve(name: &str, handle: fn(&Value, &dyn Bridge) -> Option<Value>) -> ! {
             std::process::exit(2);
         }
     };
+    serve_stdio(|message| handle(message, &bridge))
+}
+
+fn serve_stdio(handle: impl Fn(&Value) -> Option<Value>) -> ! {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     for line in stdin.lock().lines() {
@@ -454,7 +466,7 @@ fn serve(name: &str, handle: fn(&Value, &dyn Bridge) -> Option<Value>) -> ! {
                 continue;
             }
         };
-        if let Some(reply) = handle(&message, &bridge) {
+        if let Some(reply) = handle(&message) {
             let mut out = stdout.lock();
             let _ = writeln!(out, "{reply}");
             let _ = out.flush();
@@ -631,6 +643,8 @@ mod tests {
         // `permission` is the one tool here the model is not meant to call:
         // it is Claude Code's permission-prompt wire, listed because the CLI
         // looks the prompt tool up on tools/list like any other.
+        let mut names = names;
+        if cfg!(target_os = "macos") { assert_eq!(names.pop(), Some("agent_request_move")); }
         assert_eq!(
             names,
             ["mission_orchestrate", "search_conversations", "read_conversation", "memory_propose", "memory_search", "memory_read", "read_skill", "permission", "agent_list", "agent_send", "agent_wait", "agent_cancel", "agent_read_result", "agent_feed", "agent_publish_result"]
@@ -1432,5 +1446,116 @@ mod chain {
             "the child reached the real journal: {called}"
         );
         let _ = child.kill();
+    }
+}
+fn move_tool() -> Value {
+    json!({
+        "name":"agent_request_move",
+        "description":"Only when the user asks to move this conversation to another machine, request approval in Klide. Give the exact saved machine name. End the turn after requesting. The operator must approve the native session and project transfer and can continue there on the next turn.",
+        "inputSchema":{"type":"object","properties":{"machine":{"type":"string","minLength":1,"maxLength":160}},"required":["machine"],"additionalProperties":false}
+    })
+}
+
+// External clients get no coordination bridge, inventory or transcript access.
+// The launching client binds the session. A tool argument can never select it.
+fn external_session(
+    codex: Option<String>,
+    claude: Option<String>,
+) -> Result<crate::mobility::Source, String> {
+    let (provider, session) = match (codex, claude) {
+        (Some(id), None) => ("codex", id),
+        (None, Some(id)) => ("claude-code", id),
+        _ => return Err("Launch this server with exactly one of CODEX_THREAD_ID or CLAUDE_CODE_SESSION_ID for this session.".into()),
+    };
+    if !crate::delegate::run_sessions::plain_id(&session) {
+        return Err("Invalid native session ID.".into());
+    }
+    Ok(crate::mobility::Source::Native {
+        provider: provider.into(),
+        session,
+    })
+}
+
+fn mobility_message(
+    message: &Value,
+    request: impl FnOnce(&str) -> Result<Value, String>,
+) -> Option<Value> {
+    let id = message.get("id").filter(|id| !id.is_null())?;
+    let params = &message["params"];
+    Some(match message["method"].as_str()? {
+        "initialize" => initialize(
+            id,
+            params,
+            "klide-mobility",
+            "Request a move of this session with local approval.",
+        ),
+        "ping" => rpc_result(id, json!({})),
+        "tools/list" => rpc_result(id, json!({"tools":[move_tool()]})),
+        "tools/call" => {
+            let result = if params["name"] == "agent_request_move" {
+                match bridge_request_for("agent_request_move", &params["arguments"]) {
+                    Ok(BridgeRequest::RequestMove { machine }) => request(&machine),
+                    _ => Err("Supply only the destination machine.".into()),
+                }
+            } else {
+                Err("Only agent_request_move is available.".into())
+            };
+            rpc_result(
+                id,
+                tool_result(result.map(|v| BridgeResponse {
+                    ok: true,
+                    value: Some(v),
+                    error: None,
+                })),
+            )
+        }
+        "resources/list" => rpc_result(id, json!({"resources":[]})),
+        "prompts/list" => rpc_result(id, json!({"prompts":[]})),
+        _ => rpc_error(id, -32601, "Method not found"),
+    })
+}
+
+pub fn request_native_move(machine: &str) -> Result<Value, String> {
+    let source = external_session(
+        std::env::var("CODEX_THREAD_ID").ok(),
+        std::env::var("CLAUDE_CODE_SESSION_ID").ok(),
+    )?;
+    crate::mobility::request(source, machine)
+}
+
+pub fn serve_mobility_main() -> ! {
+    serve_stdio(|msg| mobility_message(msg, request_native_move))
+}
+
+#[cfg(test)]
+mod mobility_tests {
+    use super::*;
+    #[test]
+    fn move_is_bound_to_the_caller_and_only_requests_approval() {
+        assert!(external_session(None, None).is_err());
+        assert!(external_session(Some("a".into()), Some("b".into())).is_err());
+        assert!(external_session(Some("../other".into()), None).is_err());
+        let call = |args: Value| json!({"id":1,"method":"tools/call","params":{"name":"agent_request_move","arguments":args}});
+        for bad in [
+            json!({"machine":"box","runId":"b"}),
+            json!({"machine":"box","approve":true}),
+            json!({"machine":" "}),
+        ] {
+            assert_eq!(
+                mobility_message(&call(bad), |_| panic!()).unwrap()["result"]["isError"],
+                true
+            );
+        }
+        let reply = mobility_message(&call(json!({"machine":"box"})), |machine| {
+            assert_eq!(machine, "box");
+            Ok(json!({"status":"requested"}))
+        })
+        .unwrap();
+        assert_eq!(reply["result"]["structuredContent"]["status"], "requested");
+        assert_eq!(
+            mobility_message(&json!({"id":2,"method":"tools/list"}), |_| panic!()).unwrap()
+                ["result"]["tools"],
+            json!([move_tool()])
+        );
     }
 }

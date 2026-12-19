@@ -133,6 +133,7 @@ pub type SessionMap = Arc<Mutex<HashMap<String, BridgeSession>>>;
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "op", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum BridgeRequest {
+    RequestMove { machine: String },
     List,
     ReadSkill { command: String },
     SearchConversations { input: serde_json::Value },
@@ -371,6 +372,12 @@ fn execute_inner(
     };
     let history_tool = if matches!(&request, BridgeRequest::ReadConversation { .. }) { "read_conversation" } else { "search_conversations" };
     let operation = match request {
+        BridgeRequest::RequestMove { machine } => {
+            if session.terminal { return Err("A Mission attempt cannot move itself.".into()); }
+            return crate::mobility::request(crate::mobility::Source::Conversation {
+                run: me.to_owned(), root: root.to_owned(),
+            }, &machine);
+        }
         BridgeRequest::SearchConversations { input } | BridgeRequest::ReadConversation { input } => {
             return hooks.history.as_ref().ok_or("Conversation history is unavailable in this host.")?(session, history_tool, input);
         }

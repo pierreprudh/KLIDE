@@ -138,8 +138,18 @@ export function bringConversationBack(runId: string, workspaceRoot: string): Pro
 
 /** Move a conversation that ran on this Mac to a machine, files and history,
  *  between turns (`remote_machine::agent_move_conversation`). */
-export function moveConversationToMachine(runId: string, machineId: string, workspaceRoot: string): Promise<void> {
-  return invoke("agent_move_conversation", { runId, machineId, workspaceRoot });
+export type ReviewedMove = { host: string; checkout: string | null; provider: string; session: string | null };
+export function moveConversationToMachine(runId: string, machineId: string, workspaceRoot: string, reviewed?: ReviewedMove): Promise<void> {
+  return invoke("agent_move_conversation", { runId, machineId, workspaceRoot, reviewed });
+}
+
+/** A move an agent asked for, taken once from its single-use ticket
+ *  (`mobility::take_move_request`). */
+export type MoveSource = { kind: "native"; provider: "codex" | "claude-code"; session: string }
+  | { kind: "conversation"; run: string; root: string };
+export type MoveRequest = { machine: string; source: MoveSource };
+export function takeMoveRequest(ticket: string): Promise<MoveRequest> {
+  return invoke("take_move_request", { ticket });
 }
 
 /** A step of putting this project on a machine (`machine_project.rs`). */

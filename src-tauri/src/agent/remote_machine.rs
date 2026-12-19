@@ -2,6 +2,7 @@
 //! stores placement, never an authoritative copy of the remote transcript.
 pub(crate) mod continuity;
 mod opencode;
+pub(crate) mod requested;
 pub(crate) mod peer;
 use super::*;
 use crate::machine_connection::MachineConnection;
@@ -1284,6 +1285,7 @@ pub async fn agent_move_conversation(
     run_id: String,
     machine_id: String,
     workspace_root: String,
+    reviewed: Option<requested::ReviewedMove>,
 ) -> Result<(), String> {
     validate_run_id(&run_id)?;
     // The history's paths are rewritten from a Unix root (`rewrite_root`).
@@ -1308,7 +1310,7 @@ pub async fn agent_move_conversation(
         .await?
     };
     crate::blocking::run(move || {
-        move_to_machine(crate::machine_connection::live(), &base, &machine_id, &|id| crate::machines::get(id), &run_id, &workspace_root, events)
+        move_to_machine(crate::machine_connection::live(), &base, &machine_id, &|id| crate::machines::get(id), &run_id, &workspace_root, events, reviewed)
     })
     .await
 }
@@ -1322,7 +1324,8 @@ fn move_to_machine(
     machines: &dyn Fn(&str) -> Option<crate::machines::Machine>,
     run_id: &str,
     workspace_root: &str,
-    events: Vec<AgentEvent>,
+    mut events: Vec<AgentEvent>,
+    reviewed: Option<requested::ReviewedMove>,
 ) -> Result<(), String> {
     let (base, run_id, workspace_root) = (base.to_path_buf(), run_id.to_string(), workspace_root.to_string());
     let query = |binding: &Binding, request: &Request| query_on(conn, binding, request);
@@ -1332,6 +1335,10 @@ fn move_to_machine(
             return Err("This conversation already runs on a machine".into());
         }
         let machine = machines(machine_id).ok_or("Remote machine is no longer configured")?;
+        let snapshot = if let Some(review) = reviewed {
+            review.check(&machine, &workspace_root)?;
+            Some(review.prepare(&run_id, &workspace_root, &mut events)?)
+        } else { None };
         let os = conn.target(&machine.ssh_host)?.os;
         if os == crate::remote_platform::HostOs::Windows {
             return Err("Moving a conversation to a Windows machine isn't supported yet".into());
@@ -1357,11 +1364,15 @@ fn move_to_machine(
         // The CLI's own session first: the Transcript's last page publishes
         // the conversation there, so everything it needs is already in place.
         let mut opencode_session = None;
-        if let Some((provider, session)) = carried_session(&run_id, &events) {
+        let native = match snapshot {
+            Some(data) => Some((data.provider, data.session, Some(data.lines))),
+            None => carried_session(&run_id, &events).map(|(provider, session)| (provider, session, None)),
+        };
+        if let Some((provider, session, snapshot)) = native {
             if provider == "opencode" {
                 opencode_session = Some(session.clone());
             }
-            let pages = session_pages(transfer_lines(&provider, &session)?)?;
+            let pages = session_pages(match snapshot { Some(lines) => lines, None => transfer_lines(&provider, &session)? })?;
             let count = pages.len();
             let mut from_line = 0u64;
             for (index, lines) in pages.into_iter().enumerate() {
@@ -2394,7 +2405,7 @@ mod tests {
 
         fn move_with(&self, conn: &dyn MachineConnection, events: Vec<AgentEvent>) -> Result<(), String> {
             let machine = self.machine();
-            move_to_machine(conn, &self.base, "box", &move |id| (id == "box").then(|| machine.clone()), &self.id, &self.root(), events)
+            move_to_machine(conn, &self.base, "box", &move |id| (id == "box").then(|| machine.clone()), &self.id, &self.root(), events, None)
         }
 
         fn bring_back_with(&self, conn: &dyn MachineConnection) -> Result<BroughtBack, String> {

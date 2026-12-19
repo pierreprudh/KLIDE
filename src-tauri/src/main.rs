@@ -44,12 +44,27 @@ fn main() {
     // the ptyd daemon below. Every platform: an MCP child has no PTY.
     {
         let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.first().map(String::as_str) == Some("request-move") {
+            if args.len() != 2 {
+                eprintln!("usage: klide request-move <saved-machine-name>");
+                std::process::exit(2);
+            }
+            match klide_lib::mcp_server::request_native_move(&args[1]) {
+                Ok(receipt) => println!("{receipt}"),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
+            }
+            return;
+        }
         if args.first().map(String::as_str) == Some("mcp") {
             match args.get(1).map(String::as_str) {
+                Some("mobility") => klide_lib::mcp_server::serve_mobility_main(),
                 Some("coordination") => klide_lib::mcp_server::serve_main(),
                 Some(klide_lib::connector_relay::SUBCOMMAND) => klide_lib::mcp_server::serve_connectors_main(),
                 _ => {
-                    eprintln!("usage: klide mcp coordination | klide mcp connectors");
+                    eprintln!("usage: klide mcp coordination | klide mcp connectors | klide mcp mobility");
                     std::process::exit(2);
                 }
             }
