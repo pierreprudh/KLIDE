@@ -31,7 +31,7 @@ import "./scheduled.css";
 export type ScheduleDefaults = {
   workspaceRoot: string | null; defaultProvider: ProviderId; defaultModel: string;
   harnessSettings: HarnessSettings;
-  onOpenRun: (id: string) => void;
+  onOpenRun: (id: string, project?: string) => void;
 };
 
 type Props = ScheduleDefaults & {

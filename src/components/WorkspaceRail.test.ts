@@ -19,7 +19,7 @@ import {
   retrievableConversation,
   visibleProviderConversations,
 } from "./WorkspaceRail";
-import { PROJECT_MARK_TINTS, projectMarkTint } from "./ProjectMark";
+import { projectMarkPixels, PROJECT_MARK_TINTS, projectMarkTint } from "./ProjectMark";
 import type { Conversation } from "./ai/types";
 
 const KIDE = "/Users/pierre/Documents/Private/KIDE";
@@ -317,12 +317,24 @@ describe("railProjectGroups", () => {
 });
 
 describe("projectMarkTint", () => {
-  it("gives a project the same tint every time, from the palette", () => {
-    expect(projectMarkTint("KIDE")).toEqual(projectMarkTint("kide "));
-    expect(PROJECT_MARK_TINTS.map((t) => t.name)).toContain(projectMarkTint("Onetraak").name);
-    const places = new Set(["KIDE", "Onetraak", "models", "website", "deck", "api", "mobile", "notes"].map((n) => projectMarkTint(n).pebble));
-    expect(places.size).toBeGreaterThan(2);
+  it("gives a project the same colours every time, from the palette", () => {
+    expect(projectMarkTint("KIDE")).toBe(projectMarkTint("kide "));
+    expect(PROJECT_MARK_TINTS).toContain(projectMarkTint("Onetraak"));
     const spread = new Set(["KIDE", "Onetraak", "models", "website", "deck", "api"].map((n) => projectMarkTint(n).name));
     expect(spread.size).toBeGreaterThan(2);
+  });
+});
+
+describe("projectMarkPixels", () => {
+  it("is a 6×6 mosaic of steps 0–4, the same for the same seed", () => {
+    const a = projectMarkPixels("KIDE");
+    expect(a).toHaveLength(36);
+    expect(a.every((v) => Number.isInteger(v) && v >= 0 && v <= 4)).toBe(true);
+    expect(projectMarkPixels("KIDE")).toEqual(a);
+  });
+
+  it("lays different seeds out differently", () => {
+    const layouts = new Set(["a", "b", "c", "d", "e", "f"].map((s) => projectMarkPixels(s).join("")));
+    expect(layouts.size).toBe(6);
   });
 });

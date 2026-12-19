@@ -33,16 +33,33 @@ fn bullets(rule: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every line of the rule is still in Klide's section of the file. The same
-/// words elsewhere in the file are the person's own, not this rule.
+/// Klide's lines in the file: the section heading, the line its bullets
+/// follow (the intro, else the heading) and the range of its contiguous
+/// bullet block (empty when there are none). Anything past that block is the
+/// person's own, even under the same heading. One boundary for reading,
+/// adding, rewording and removing.
+fn klide_block(all: &[&str]) -> Option<(usize, std::ops::Range<usize>)> {
+    let start = all.iter().position(|l| l.trim() == SECTION)?;
+    let anchor = (start + 1..all.len().min(start + 3))
+        .find(|&i| all[i].trim() == INTRO)
+        .unwrap_or(start);
+    let mut i = anchor + 1;
+    while i < all.len() && all[i].trim().is_empty() {
+        i += 1;
+    }
+    let first = i;
+    while i < all.len() && all[i].trim_start().starts_with("- ") {
+        i += 1;
+    }
+    Some((anchor, first..i))
+}
+
+/// Every line of the rule is still in Klide's bullet block. The same words
+/// elsewhere in the file are the person's own, not this rule.
 pub fn is_active(file_text: &str, rule: &str) -> bool {
-    let lines: Vec<&str> = file_text
-        .lines()
-        .skip_while(|l| l.trim() != SECTION)
-        .skip(1)
-        .take_while(|l| !l.starts_with("# ") && !l.starts_with("## "))
-        .map(str::trim)
-        .collect();
+    let all: Vec<&str> = file_text.lines().collect();
+    let Some((_, block)) = klide_block(&all) else { return false };
+    let lines: Vec<&str> = all[block].iter().map(|l| l.trim()).collect();
     let wanted = bullets(rule);
     !wanted.is_empty() && wanted.iter().all(|b| lines.contains(&b.as_str()))
 }
@@ -71,20 +88,8 @@ pub fn mark_active(ws: &Workspace, entries: &mut [MemoryEntry]) {
 fn insert(text: &str, lines: &[String]) -> String {
     let all: Vec<&str> = text.lines().collect();
     let block = lines.join("\n");
-    if let Some(start) = all.iter().position(|l| l.trim() == SECTION) {
-        // Klide's lines are the bullet block right after the heading (and its
-        // one-line intro); anything past it belongs to the person.
-        let anchor = (start + 1..all.len().min(start + 3))
-            .find(|&i| all[i].trim() == INTRO)
-            .unwrap_or(start);
-        let mut i = anchor + 1;
-        while i < all.len() && all[i].trim().is_empty() {
-            i += 1;
-        }
-        let first = i;
-        while i < all.len() && all[i].trim_start().starts_with("- ") {
-            i += 1;
-        }
+    if let Some((anchor, block)) = klide_block(&all) {
+        let (first, i) = (block.start, block.end);
         let mut out: Vec<String> = if i > first {
             all[..i].iter().map(|l| l.to_string()).collect()
         } else {
@@ -171,6 +176,81 @@ pub fn promote(workspace_root: &str, memory_id: &str, rule: &str) -> Result<Memo
     Ok(updated)
 }
 
+/// Replace a rule's lines (or, with `new: None`, remove them) inside Klide's
+/// section only. `None` when its lines are no longer all there.
+fn edit_section(text: &str, old: &[String], new: Option<&[String]>) -> Option<String> {
+    let all: Vec<&str> = text.lines().collect();
+    let (_, block) = klide_block(&all)?;
+    // The rule's lines as one contiguous run, found exactly once: anything
+    // less certain is not edited.
+    let runs: Vec<usize> = (block.start..block.end.saturating_sub(old.len().saturating_sub(1)))
+        .filter(|&s| !old.is_empty() && old.iter().enumerate().all(|(k, l)| all[s + k].trim() == l))
+        .collect();
+    let [run] = runs[..] else { return None };
+    let hits: Vec<usize> = (run..run + old.len()).collect();
+    let first = *hits.iter().min()?;
+    let mut out: Vec<String> = Vec::with_capacity(all.len());
+    for (i, line) in all.iter().enumerate() {
+        if i == first {
+            out.extend(new.unwrap_or(&[]).iter().cloned());
+        }
+        if !hits.contains(&i) {
+            out.push((*line).to_string());
+        }
+    }
+    Some(out.join("\n") + if text.ends_with('\n') { "\n" } else { "" })
+}
+
+/// Tidy's two rule changes, each confirmed by the person: reword the rule a
+/// note became (`Some`), or take it out of the file (`None`). The note keeps
+/// its `rule`, so a removed rule shows as removed and the note is recalled again.
+pub(crate) fn change(workspace_root: &str, entry: &MemoryEntry, others: &[MemoryEntry], new_rule: Option<&str>) -> Result<(), String> {
+    let old = entry.rule.as_deref().ok_or("This note is not a rule.")?;
+    // A line another rule note also stands behind is not this rule's alone.
+    let mine = bullets(old);
+    let shared = others.iter().filter(|o| o.id != entry.id && o.rule_active).any(|o| {
+        o.rule.as_deref().is_some_and(|r| bullets(r).iter().any(|b| mine.contains(b)))
+    });
+    if shared {
+        return Err("Another rule shares a line with this one. Edit the rules file by hand.".into());
+    }
+    let new_lines = new_rule.map(check_rule).transpose()?;
+    let base = Workspace::new(workspace_root)?;
+    // The file the rule was written to, even if another rules file appeared
+    // since (a later AGENTS.md beside the CLAUDE.md it went into).
+    let recorded = entry.promoted_to.as_deref().and_then(|name| {
+        FILES.iter().find(|f| **f == name).and_then(|f| base.resolve_existing(f).ok().filter(|p| p.is_file()).map(|p| (*f, p)))
+    });
+    let (name, path) = recorded.or_else(|| existing_file(&base)).ok_or("The rules file is gone. Run Tidy up again.")?;
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("Unable to read {name}, so it was left unchanged: {e}"))?;
+    let edited = edit_section(&text, &bullets(old), new_lines.as_deref())
+        .ok_or_else(|| format!("The rule changed in {name} since the suggestion was made. Run Tidy up again."))?;
+    crate::durable::write_atomic(&path, edited.as_bytes()).map_err(|e| format!("Unable to write {name}: {e}"))?;
+    if let Some(lines) = new_lines {
+        super::stamp_frontmatter(std::path::Path::new(&entry.path), &[("rule", serde_json::to_string(&lines.join("\n")).ok())])?;
+    }
+    Ok(())
+}
+
+/// Record on `path`'s note that it carries `from`'s rule (a Tidy merge).
+pub(crate) fn carry(path: &std::path::Path, from: &MemoryEntry) -> Result<(), String> {
+    super::stamp_frontmatter(path, &[
+        ("promotedTo", from.promoted_to.clone()),
+        ("rule", from.rule.as_ref().and_then(|r| serde_json::to_string(r).ok())),
+    ])
+}
+
+/// The same rule, however its bullets are spelled.
+pub(crate) fn same_rule(a: &str, b: &str) -> bool {
+    bullets(a) == bullets(b)
+}
+
+/// A rule's text as Tidy may suggest it: the same limits as Make it a rule.
+pub(crate) fn valid_rule(rule: &str) -> bool {
+    check_rule(rule).is_ok()
+}
+
 #[tauri::command]
 pub async fn memory_promote(workspace_root: String, memory_id: String, rule: String) -> Result<MemoryEntry, String> {
     crate::blocking::run(move || promote(&workspace_root, &memory_id, &rule)).await
@@ -231,5 +311,22 @@ mod tests {
         let listed = super::super::list_memory(root.clone(), None).unwrap();
         assert!(!listed[0].rule_active && listed[0].rule.is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_rule_is_reworded_or_removed_inside_the_section_only() {
+        let text = format!("# T\n\n{SECTION}\n\n{INTRO}\n\n- Use pnpm.\n- Never touch prod.\n\n## Mine\n\n- Use pnpm.\n");
+        let old = bullets("Use pnpm.");
+        let new = bullets("Use bun.");
+        let edited = edit_section(&text, &old, Some(&new)).unwrap();
+        assert!(edited.contains("- Use bun.\n- Never touch prod.\n\n## Mine\n\n- Use pnpm.\n"), "{edited}");
+        let removed = edit_section(&text, &old, None).unwrap();
+        assert!(removed.contains(&format!("{INTRO}\n\n- Never touch prod.")) && removed.ends_with("## Mine\n\n- Use pnpm.\n"), "{removed}");
+        assert!(edit_section(&text, &bullets("Run tests."), None).is_none(), "gone from the section");
+        assert!(edit_section("# T\n- Use pnpm.\n", &old, None).is_none(), "no section");
+        let split = format!("# T\n\n{SECTION}\n\n- A.\n- B.\n- A.\n");
+        assert!(edit_section(&split, &bullets("A."), None).is_none(), "found twice: ambiguous");
+        assert!(edit_section(&split, &bullets("A.\nX."), None).is_none(), "not contiguous");
+        assert!(edit_section(&split, &bullets("B.\nA."), None).is_some());
     }
 }

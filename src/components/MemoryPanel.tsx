@@ -458,7 +458,10 @@ export function MemoryPanel({
                     {tidyItems.map((t) => {
                       const active = t.key === selectedTidyKey;
                       const s = t.suggestion;
-                      const label = s.action === "merge" ? `Merge ${s.ids.length} notes` : `Retire: ${titleOf(s.id)}`;
+                      const label = s.action === "merge" ? `Merge ${s.ids.length} notes`
+                        : s.action === "updateRule" ? `Update rule: ${titleOf(s.id)}`
+                        : s.action === "removeRule" ? `Remove rule: ${titleOf(s.id)}`
+                        : `Retire: ${titleOf(s.id)}`;
                       const sub = s.action === "merge" ? s.title : s.why;
                       return (
                         <div
@@ -925,6 +928,12 @@ function DraftReview({
   );
 }
 
+/** The limits Rust holds a rule to (memory/rules.rs `check_rule`). */
+function ruleFits(rule: string): boolean {
+  const lines = rule.split("\n").filter((l) => l.trim());
+  return lines.length > 0 && lines.length <= 5 && [...rule].length <= 600;
+}
+
 function TidyReview({
   suggestion,
   notes,
@@ -940,32 +949,43 @@ function TidyReview({
 }) {
   const [title, setTitle] = useState(suggestion.action === "merge" ? suggestion.title : "");
   const [merged, setMerged] = useState(suggestion.action === "merge" ? suggestion.notes : "");
+  const [rule, setRule] = useState(suggestion.action === "updateRule" ? suggestion.rule : "");
   const ids = suggestion.action === "merge" ? suggestion.ids : [suggestion.id];
   const sources = ids.map((id) => ({ id, entry: notes.find((e) => e.id === id) ?? null }));
   const isMerge = suggestion.action === "merge";
-  const canApply = !isMerge || (title.trim().length > 0 && merged.trim().length > 0);
+  const ruleNote = suggestion.action === "updateRule" || suggestion.action === "removeRule" ? sources[0]?.entry : null;
+  const file = ruleNote?.promotedTo ?? "the rules file";
+  const canApply = isMerge ? title.trim().length > 0 && merged.trim().length > 0
+    : suggestion.action === "updateRule" ? ruleFits(rule)
+    : true;
+  const copy = {
+    merge: { heading: "Merge these notes?", action: "Merge", note: "Writes one note in their place. The originals are hidden from recall and kept as files. If one of them is a rule, the new note keeps it." },
+    retire: { heading: "Retire this note?", action: "Retire", note: "Hides it from recall. The file stays, marked stale." },
+    updateRule: { heading: "Update this rule?", action: "Update rule", note: `Rewrites its lines in ${file}, inside Klide's section only. Nothing is committed.` },
+    removeRule: { heading: "Remove this rule?", action: "Remove rule", note: `Takes its lines out of ${file}. The note stays and is recalled again when relevant.` },
+  }[suggestion.action];
 
   function apply() {
-    onApply(suggestion.action === "merge" ? { ...suggestion, title: title.trim(), notes: merged.trim() } : suggestion);
+    onApply(suggestion.action === "merge" ? { ...suggestion, title: title.trim(), notes: merged.trim() }
+      : suggestion.action === "updateRule" ? { ...suggestion, rule: rule.trim() }
+      : suggestion);
   }
 
   return (
     <div style={{ padding: "32px 36px", maxWidth: 720 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <h2 style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 19, fontWeight: 600, color: "var(--fg-strong)", letterSpacing: "-0.014em" }}>
-          {isMerge ? "Merge these notes?" : "Retire this note?"}
+          {copy.heading}
         </h2>
         <button onClick={onSkip} disabled={busy} className="klide-button klide-button-ghost" style={{ minHeight: 30, padding: "0 12px", color: "var(--fg-subtle)" }}>
           Skip
         </button>
         <button onClick={apply} disabled={busy || !canApply} className={canApply ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"} style={{ minHeight: 30, padding: "0 14px" }}>
-          {busy ? "Applying…" : isMerge ? "Merge" : "Retire"}
+          {busy ? "Applying…" : copy.action}
         </button>
       </div>
       <p style={{ margin: "10px 0 0", fontSize: 12, color: "var(--fg-subtle)", lineHeight: 1.55 }}>
-        {isMerge
-          ? "Writes one note in their place. The originals are hidden from recall and kept as files."
-          : "Hides it from recall. The file stays, marked stale."}
+        {copy.note}
       </p>
       {suggestion.why.trim() && (
         <blockquote className="klide-quote" style={{ marginTop: 18, fontSize: 13, WebkitLineClamp: 3 }}>
@@ -982,11 +1002,28 @@ function TidyReview({
               {entry && summaryOf(entry) && (
                 <div style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)" }}>{summaryOf(entry)}</div>
               )}
-              {entry && <div style={{ marginTop: 6, fontSize: 11, color: "var(--fg-dim)" }}>{KIND_ONE[entry.kind] ?? entry.kind} · {relativeMemoryTime(entry.createdAtMs)}</div>}
+              {entry && <div style={{ marginTop: 6, fontSize: 11, color: "var(--fg-dim)" }}>{KIND_ONE[entry.kind] ?? entry.kind} · {relativeMemoryTime(entry.createdAtMs)}{entry.ruleActive ? ` · a rule in ${entry.promotedTo ?? "the rules file"}` : ""}</div>}
             </div>
           ))}
         </div>
       </section>
+
+      {ruleNote?.rule && (
+        <section style={{ marginBottom: 18 }}>
+          <SectionLabel>{suggestion.action === "updateRule" ? "Rule now" : "Rule"}</SectionLabel>
+          <pre style={{ margin: "10px 0 0", whiteSpace: "pre-wrap", fontFamily: "var(--font-mono)", fontSize: 12, lineHeight: 1.65, color: "var(--fg)" }}>{ruleNote.rule}</pre>
+        </section>
+      )}
+      {suggestion.action === "updateRule" && (
+        <div style={{ marginBottom: 18 }}>
+          <label style={labelStyle} htmlFor="tidy-rule">New rule</label>
+          <textarea id="tidy-rule" value={rule} onChange={(e) => setRule(e.target.value)} rows={3}
+            style={{ ...fieldStyle, resize: "vertical", lineHeight: 1.65 }} />
+          <div style={{ marginTop: 6, fontSize: 12, color: ruleFits(rule) || !rule.trim() ? "var(--fg-subtle)" : "var(--danger)" }}>
+            One short line per rule, up to five lines and 600 characters.
+          </div>
+        </div>
+      )}
 
       {isMerge && (
         <>
