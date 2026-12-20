@@ -35,6 +35,33 @@ const CLOUD: Particle[] = (() => {
   });
 })();
 
+type Gathered = Vec & { size: number; reach: number };
+
+/** Particles gathered on the surface around `at`: dense close in, thinning out.
+ *  `reach` is each one's angular distance, which the waves ride on. */
+function gather(at: Vec, count: number, seed: number): Gathered[] {
+  const next = random(seed);
+  // Two directions along the surface at `at`.
+  const helper = Math.abs(at.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+  const cross = (p: Vec, q: Vec): Vec => ({ x: p.y * q.z - p.z * q.y, y: p.z * q.x - p.x * q.z, z: p.x * q.y - p.y * q.x });
+  const norm = (p: Vec) => { const l = Math.hypot(p.x, p.y, p.z); return { x: p.x / l, y: p.y / l, z: p.z / l }; };
+  const u = norm(cross(at, helper));
+  const v = cross(at, u);
+  return Array.from({ length: count }, () => {
+    const reach = Math.pow(next(), 1.6) * 0.38;
+    const turn = next() * Math.PI * 2;
+    const [c, s] = [Math.cos(reach), Math.sin(reach)];
+    const [du, dv] = [Math.cos(turn) * s, Math.sin(turn) * s];
+    return {
+      x: at.x * c + u.x * du + v.x * dv,
+      y: at.y * c + u.y * du + v.y * dv,
+      z: at.z * c + u.z * du + v.z * dv,
+      size: 0.3 + Math.pow(next(), 3) * 1.1,
+      reach,
+    };
+  });
+}
+
 function slerp(a: Vec, b: Vec, t: number, lift: number): Vec {
   const omega = Math.acos(Math.min(1, a.x * b.x + a.y * b.y + a.z * b.z));
   const s = Math.sin(omega);
@@ -76,6 +103,7 @@ export function TripGlobe({ width, height, from, to, moving }: { width: number; 
       const v = slerp(a, b, t, 0.14);
       return { x: cx + v.x * r, y: cy + v.y * r };
     };
+    const crowds = [gather(a, 900, 11), gather(b, 900, 23)];
 
     let frame = 0;
     let clock = 0;
@@ -106,6 +134,23 @@ export function TripGlobe({ width, height, from, to, moving }: { width: number; 
         ctx.arc(cx + x * r, sy, p.size * (0.7 + depth * 0.45), 0, Math.PI * 2);
         ctx.fill();
       }
+
+      // Around each end, a gathering of particles with slow rings passing
+      // outward through it, so both places feel alive.
+      const landed = Math.min(1, phase) >= 1;
+      crowds.forEach((crowd, end) => {
+        const presence = end === 0 || landed ? 1 : 0.4;
+        for (const p of crowd) {
+          const wave = 0.5 + 0.5 * Math.sin(p.reach * 30 - clock * 1.6 - end * 1.3);
+          const lift = 1 + wave * 0.012;
+          const sy = cy + p.y * lift * r;
+          if (sy > height + 2) continue;
+          ctx.globalAlpha = presence * (0.12 + wave * 0.78) * (1 - p.reach / 0.4) * (0.6 + p.z * 0.4);
+          ctx.beginPath();
+          ctx.arc(cx + p.x * lift * r, sy, p.size * (0.8 + wave * 0.35), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
 
       // The trip: one solid arc, as far as the flight has come.
       const reach = ease(Math.min(1, phase));
