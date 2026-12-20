@@ -74,6 +74,8 @@ describe("agent-requested moves", () => {
   it("Try again reruns the move after a failure", async () => {
     f.confirm.mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValue(false);
     f.check.mockResolvedValueOnce({ state: "failed", error: "offline" }).mockResolvedValue({ state: "done", status: {} });
+    // Still on this Mac when Try again re-checks; on the machine once moved.
+    f.placement.mockReset().mockReturnValueOnce(null).mockReturnValueOnce(null).mockReturnValue("box");
     await reviewMove("ticket",vi.fn());
     expect(f.failed).toHaveBeenCalledWith("offline");
     expect(f.move).toHaveBeenCalledTimes(1);
@@ -83,6 +85,16 @@ describe("agent-requested moves", () => {
     f.saved.mockReturnValueOnce([{ id:"r",title:"Test",provider:"codex",cwd:"/app",msgs:[{}] }]).mockReturnValue([]);
     const open=vi.fn();
     await reviewMove("ticket",open);
+    expect(f.done).toHaveBeenCalledWith(false);
+    expect(open).not.toHaveBeenCalled();
+  });
+  it("a step failing after the move landed never offers to move again", async () => {
+    f.confirm.mockReset().mockResolvedValue(true);
+    f.open.mockRejectedValue(new Error("ssh dropped"));
+    const open=vi.fn();
+    await reviewMove("ticket",open);
+    expect(f.move).toHaveBeenCalledTimes(1);
+    expect(f.failed).not.toHaveBeenCalled();
     expect(f.done).toHaveBeenCalledWith(false);
     expect(open).not.toHaveBeenCalled();
   });

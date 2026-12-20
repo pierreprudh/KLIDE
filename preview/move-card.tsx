@@ -16,11 +16,11 @@ const start: Record<string, MoveCardState> = {
 };
 
 function Demo() {
-  const [state, setState] = useState<MoveCardState>(start[params.get("state") ?? "review"]);
+  const [state, setState] = useState<MoveCardState>(start[params.get("state") ?? ""] ?? start.review);
   const run = () => {
     const steps: MoveStep[] = ["files", "history", "start"];
     // &fail=1 stops the move halfway, to watch the error arrive.
-    const fail = params.has("fail");
+    const fail = params.get("fail") === "1";
     steps.slice(0, fail ? 2 : 3).forEach((step, i) => setTimeout(() => setState({ kind: "moving", step }), i * 1700));
     setTimeout(() => setState(fail ? start.failed : { kind: "done" }), (fail ? 2 : 3) * 1700);
   };

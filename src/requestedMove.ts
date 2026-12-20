@@ -75,21 +75,32 @@ export async function reviewMove(ticket: string, open: (c: Conversation) => void
       if (!(await card.approved())) return;
     }
   }
-  const { machine, source } = ready;
+  let { machine, source } = ready;
   const fields = {
     provider: source.provider, title: source.title.replace(/\s+/g, " "), project: source.root,
     machine: machineLabel(machine), stats: source.stats,
   };
   if (card) card.review(fields); else card = showMoveCard(fields);
-  // Move, and Try again after a failure, run the same checks from the top.
+  let retry = false;
   while (await card.approved()) {
+    let moved = false;
     try {
-      // Landed is final: the card closes from here, never offering a second move.
-      const landed = await moveApproved(request.machine, machine, source, card);
+      // Try again starts from the top: the machine, the session, trust.
+      if (retry) ({ machine, source } = await prepare(request.machine, request.source));
+      await sendApproved(request.machine, machine, source, card);
+      moved = true;
+      // From here the conversation is on the machine: nothing below may
+      // offer to move it again. Opening it is a bonus.
+      const landed = await openLanded(machine, source, card).catch((error) => {
+        notify(`Moved to ${machineLabel(machine)}, but ${errMessage(error)}`, { tone: "error" });
+        return null;
+      });
       if (await card.done(!!landed) && landed) open(landed);
       return;
     } catch (error) {
+      if (moved) throw error;
       card.failed(errMessage(error));
+      retry = true;
     }
   }
 }
@@ -113,9 +124,9 @@ function roughFields(machine: string, source: MoveSource) {
 
 type Source = Awaited<ReturnType<typeof resolveSource>>;
 
-/** The move itself, after Move: the conversation to open when it's done. */
-async function moveApproved(name: string, machine: Machine, source: Source, card: MoveCardControl): Promise<Conversation | null> {
-  const { id, title, root, provider, model, session } = source;
+/** The move itself, after Move: checks again, then sends everything. */
+async function sendApproved(name: string, machine: Machine, source: Source, card: MoveCardControl) {
+  const { id, root, provider, model, session } = source;
   card.step("files");
   const current = resolveDestination(await machinesList(), name);
   const changed = "The destination changed. Request the move again.";
@@ -131,12 +142,15 @@ async function moveApproved(name: string, machine: Machine, source: Source, card
   } finally {
     await refreshConversationMachines();
   }
-  if (conversationMachine(id) !== machine.id) throw new Error("Couldn’t verify the new placement. Open Remote conversations.");
+}
+
+/** After the send: the conversation to open here, once it's confirmed there. */
+async function openLanded(machine: Machine, source: Source, card: MoveCardControl): Promise<Conversation | null> {
+  const { id, title, root, provider, model, session } = source;
+  if (conversationMachine(id) !== machine.id) throw new Error("couldn’t verify where it runs. Open Remote conversations.");
   card.step("start");
   if (!session) return loadConversations<Conversation>().find(c => c.id === id) ?? null;
   const events = await openMachineConversation(machine.id, root, id);
   const snapshot = eventsToConversation(events, id, title);
-  // Moved already: a conversation that won't save locally is opened from the
-  // machine instead, not moved again.
   return persistConversation({ ...snapshot, provider, model, cwd: root }).find(c => c.id === id) ?? null;
 }
