@@ -124,6 +124,15 @@ impl ReviewedMove {
             model: run.model.unwrap_or_else(|| "default".into()),
             ts: run.created_ms,
         });
+        // The phone and other machines read titles from the transcript.
+        // The Mac's local conversation snapshot isn't available there.
+        if !run.title.trim().is_empty() {
+            events.push(AgentEvent::ConversationTitled {
+                run_id: id.into(),
+                title: run.title,
+                ts: run.created_ms,
+            });
+        }
         for (i, msg) in messages.into_iter().enumerate() {
             let message_id = format!("import-{i}");
             if msg.text.trim().is_empty() {
@@ -205,10 +214,11 @@ mod tests {
             events.as_slice(),
             [
                 AgentEvent::RunStarted { .. },
+                AgentEvent::ConversationTitled { run_id, title, .. },
                 AgentEvent::UserMessage { .. },
                 AgentEvent::AssistantMessage { .. },
                 AgentEvent::RunResult { .. }
-            ]
+            ] if run_id == id && title == "Codex session"
         ));
         std::fs::remove_dir_all(dir).unwrap();
     }

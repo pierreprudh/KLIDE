@@ -1185,6 +1185,12 @@ fn conversation_summary(runs: &Path, id: &str) -> (String, bool) {
     for event in events {
         match event {
             AgentEvent::ConversationTitled { title: named, .. } if !named.trim().is_empty() => title = Some(named),
+            // Older native imports have no title event. Use the same short
+            // first line as the Claude parser until a real title is available.
+            AgentEvent::UserMessage { text, .. }
+                if title.is_none() && id.starts_with("external-claude-code-") && !text.trim().is_empty() => {
+                    title = Some(crate::delegate::clean_title(text.trim()));
+                }
             AgentEvent::PermissionRequested { request, auto_answered: false, .. }
                 if request.id.starts_with("delegate-permission-") => { open.insert(request.id); }
             AgentEvent::UserQuestionRequested { request_id, .. }
@@ -2283,6 +2289,29 @@ mod tests {
             model: "default".into(),
             ts: 1,
         }
+    }
+
+    #[test]
+    fn phone_prefers_the_imported_title_and_recognizes_older_claude_imports() {
+        let fixture = Fixture::new();
+        let id = "external-claude-code-abc";
+        let message = AgentEvent::UserMessage {
+            run_id: id.into(),
+            message_id: "import-0".into(),
+            text: "Check mobility\nPrivate details".into(),
+            attachments: vec![],
+            ts: 1,
+        };
+        let title = AgentEvent::ConversationTitled {
+            run_id: id.into(),
+            title: "Test handoff".into(),
+            ts: 2,
+        };
+        append_event(&fixture.root, id, 0, &message).unwrap();
+        assert_eq!(conversation_title(&fixture.root, id), "Check mobility");
+        append_event(&fixture.root, id, 1, &title).unwrap();
+        append_event(&fixture.root, id, 2, &message).unwrap();
+        assert_eq!(conversation_title(&fixture.root, id), "Test handoff");
     }
 
     #[tokio::test]

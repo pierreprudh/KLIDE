@@ -47,7 +47,7 @@ pub use copilot::Copilot;
 pub use home::{home_dir, Env, ProcessEnv};
 pub use omp::Omp;
 pub use opencode::OpenCode;
-pub(crate) use runs::{fill_worktree_evidence, retain_candidates_in_workspace, worktree_label};
+pub(crate) use runs::{clean_title, fill_worktree_evidence, retain_candidates_in_workspace, worktree_label};
 pub use runs::{AgentRun, RunCandidate, RunMessage};
 pub use vibe::Vibe;
 pub use antigravity::Antigravity;

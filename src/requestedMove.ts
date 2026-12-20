@@ -1,5 +1,5 @@
 import { confirm } from "@tauri-apps/plugin-dialog";
-import { getAgentRunStatus, isActiveRunStatus } from "./agent/client";
+import { getAgentRunStatus, isActiveRunStatus, readAgentRunEvents } from "./agent/client";
 import { providerName } from "./agent/providers";
 import type { Conversation } from "./components/ai/types";
 import { loadConversations, persistConversation } from "./components/ai/storedConversations";
@@ -7,7 +7,8 @@ import { eventsToConversation } from "./components/ai/replayConversation";
 import { runConversationMove } from "./components/ai/MoveToMachine";
 import { conversationMachine, refreshConversationMachines } from "./conversationMachines";
 import { isRemoteProvider, machinesList, machineLabel, takeMoveRequest, type Machine, type MoveSource as Source } from "./ipc/machines";
-import { openMachineConversation } from "./ipc/placement";
+import { errMessage } from "./errors";
+import { conversationPlacements } from "./ipc/placement";
 import { workspaceTrustStatus } from "./ipc/workspaceTrust";
 import { machineChoice } from "./machineChoice";
 import { checkAtDispatch } from "./machineStatus";
@@ -83,11 +84,39 @@ export async function reviewMove(ticket: string, open: (c: Conversation) => void
   } finally {
     await refreshConversationMachines();
   }
-  if (conversationMachine(id) !== machine.id) throw new Error("Couldn’t verify the new placement. Open Remote conversations.");
-  if (!session) return;
-  const events = await openMachineConversation(machine.id, root, id);
-  const snapshot = eventsToConversation(events, id, title);
-  const saved = persistConversation({ ...snapshot, provider, model, cwd: root }).find(c => c.id === id);
-  if (!saved) throw new Error("The move completed. Open the conversation from the remote machine.");
-  open(saved);
+  if (!session) {
+    if (conversationMachine(id) !== machine.id) throw new Error("Couldn’t verify the new placement. Open Remote conversations.");
+    return;
+  }
+
+  // Retry only replay. The transfer already bound this run to the reviewed
+  // checkout, even for a local repo that machine browsing cannot discover.
+  const openTransferred = async (retry = false): Promise<void> => {
+    try {
+      if (retry) {
+        const target = (await machinesList()).find(m => m.id === machine.id);
+        if (target?.sshHost !== machine.sshHost) throw new Error("The destination changed.");
+        if (!(await workspaceTrustStatus(root)).trusted) throw new Error("Review the project’s trust settings.");
+        await refreshConversationMachines();
+      }
+      if (conversationMachine(id) !== machine.id || (await conversationPlacements())[id] !== machine.id) {
+        throw new Error("Couldn’t verify the new placement.");
+      }
+      const events = await readAgentRunEvents(id);
+      const first = events[0];
+      if (first?.type !== "run_started" || first.runId !== id || first.provider !== provider) {
+        throw new Error("Couldn’t verify the transferred history.");
+      }
+      const snapshot = eventsToConversation(events, id, title);
+      const saved = persistConversation({ ...snapshot, provider, model, cwd: root }).find(c => c.id === id);
+      if (!saved) throw new Error("Couldn’t save the conversation on this Mac.");
+      open(saved);
+    } catch (error) {
+      notify(`Moved to ${label}, but couldn’t open the conversation — ${errMessage(error)}`, {
+        tone: "error",
+        action: { label: "Retry opening", run: () => openTransferred(true) },
+      });
+    }
+  };
+  await openTransferred();
 }

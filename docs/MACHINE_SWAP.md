@@ -19,6 +19,36 @@ files. The swap is the feature; the VPS only matters while the person is away.
 Every conversation has exactly one **home machine** at a time. A move changes the
 home; nothing runs in two places, so nothing has to merge live.
 
+## Request a move from a conversation
+
+Ask “Move this conversation to klide-vps” using a machine name saved in
+Klide. In Klide, the agent uses `agent_request_move`. For external Codex and
+Claude Code on macOS, install the bundled Klide skill under **Settings →
+General → From other apps**. Refresh an older copy by toggling it off and
+on after updating Klide. The skill runs the installed app’s `request-move`
+command with the current shell’s session identity. It needs exactly one of
+`CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`. No global MCP setup is needed.
+
+Wait for the requesting turn to end. Review the conversation, project and
+destination in Klide within five minutes. Choose **Move** to proceed. Leave
+the source session idle. Klide opens the transferred external conversation
+automatically, even for a local Git project with no GitHub origin or saved
+checkout mapping. If Klide reports a completed move but cannot open the
+conversation, choose **Retry opening**. This checks the destination again
+and reopens the transferred history without repeating the move. Browsing
+remote conversations still requires a matching GitHub repository or an
+explicit mapping.
+
+For Claude Code, open the paired phone’s conversation list and choose the
+same title shown in the move review. Older imports without a saved title
+use the first line of the first user message on an updated phone helper.
+
+To verify a move, give the source a harmless test label, then ask for the
+label and current execution location on the next turn. Klide records the
+destination in the conversation when a move completes and records the return
+on the Mac. Repeat after bringing the conversation back and moving it to the
+same host again.
+
 ## What the field does (Dec 2026)
 
 - **Orca** — `orca serve` on a server owns sessions; laptop and phone attach

@@ -1017,6 +1017,9 @@ fn record_moved_session(id: &str, provider: &str, session: &str) -> Result<(), S
     if run_sessions::get(id, provider).as_deref() != Some(session) {
         return Err("Could not save the moved conversation's session".into());
     }
+    // A long-lived host can remember a previous visit, even with the
+    // same native id. Refresh the session and its instructions both ways.
+    crate::delegate::adopt_session(id, provider, session);
     Ok(())
 }
 
@@ -1764,7 +1767,6 @@ fn bring_back_from_machine(
                 session
             };
             record_moved_session(&run_id, &provider, &imported)?;
-            crate::delegate::adopt_session(&run_id, &provider, &imported);
         }
         if staged.exists() {
             std::fs::rename(&staged, transcript_path(&runs, &run_id)).map_err(|e| e.to_string())?;

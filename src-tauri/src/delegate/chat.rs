@@ -176,14 +176,12 @@ fn seed_session(key: &str, seed: &str) -> bool {
     true
 }
 
-/// A conversation came back from a machine on `session`: its next turn here
-/// continues that session, and is told Klide's instructions again since this
-/// process last saw an older one.
+/// Adopt an already persisted import. The next resume needs this host's
+/// instructions even when the native id matched the previous visit.
 pub(crate) fn adopt_session(run_id: &str, provider: &str, session: &str) {
     let key = session_key(run_id, provider);
     forget_session(&key);
     remember_session(&key, session);
-    super::run_sessions::record(run_id, provider, session);
 }
 
 fn forget_session(key: &str) {
@@ -1323,6 +1321,21 @@ mod tests {
         // cold start rather than a permanent failure.
         forget_session(&a);
         assert_eq!(remembered_session(&a), None);
+    }
+
+    #[test]
+    fn returning_to_the_same_host_refreshes_the_native_prompt() {
+        let run = "returning-to-host";
+        let key = session_key(run, "codex");
+        let system = "Current execution location: remote";
+        let messages = [msg("system", system), msg("user", "Where are we?")];
+        remember_session(&key, "same-id");
+        remember_instructions(&key, instructions_fingerprint(system));
+        assert_eq!(stale_instructions(true, Some(&key), &messages), None);
+        adopt_session(run, "codex", "same-id");
+        assert_eq!(remembered_session(&key).as_deref(), Some("same-id"));
+        assert_eq!(stale_instructions(true, Some(&key), &messages).as_deref(), Some(system));
+        forget_session(&key);
     }
 
     #[test]
