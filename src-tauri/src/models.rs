@@ -1281,10 +1281,13 @@ fn vibe_reasoning_levels_in(cache: &std::path::Path, model: &str) -> Option<Vec<
 fn vibe_catalog_models(cache: &std::path::Path) -> Option<Vec<serde_json::Value>> {
     let bytes = std::fs::read(cache).ok()?;
     let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    // One entry per login Vibe has seen; a stale one from an older login
+    // stays behind. serde_json sorts keys, so "first" is alphabetical, not
+    // the live account: take the most recently stored entry instead.
     value
         .as_object()?
         .values()
-        .next()?
+        .max_by_key(|entry| entry.get("stored_at_timestamp").and_then(|t| t.as_f64()).unwrap_or(0.0) as i64)?
         .get("payload")?
         .get("models")?
         .as_array()
@@ -2008,6 +2011,22 @@ mod tests {
         assert_eq!(vibe_model_context_window_in(&cache, "mistral-medium-latest"), Some(262_144));
         // A model the catalogue doesn't list is unknown, not zero.
         assert_eq!(vibe_model_context_window_in(&cache, "gpt-9-imaginary"), None);
+    }
+
+    #[test]
+    fn vibe_catalog_reads_the_newest_login_not_the_first_key() {
+        // A stale login's entry sorts first ("63fa…" < "oidc…"); the live
+        // one is newer and lists more models.
+        let cache = vibe_cache_fixture("vibe-two-logins", r#"{
+          "63fa44d2": { "stored_at_timestamp": 1797347355,
+            "payload": { "models": [ { "id": "mistral-large-4-0" } ] } },
+          "oidc:v1:96dd": { "stored_at_timestamp": 1797779939,
+            "payload": { "models": [ { "id": "mistral-large-4-0" }, { "id": "mistral-5-0-flash" } ] } }
+        }"#);
+        assert_eq!(
+            vibe_cached_models_in(&cache).unwrap(),
+            ["mistral-large-4-0", "mistral-5-0-flash"]
+        );
     }
 
     #[test]
