@@ -1434,11 +1434,15 @@ fn move_to_machine(
 /// the operator's next message (`delegate::chat::resumed_turn_text`), and Kit
 /// replays it in place.
 fn moved_note(run_id: &str, label: &str) -> Result<AgentEvent, String> {
-    let text = format!(
+    placement_note(run_id, format!(
         "The operator moved this conversation from their Mac to the machine {label}. \
          The move is complete: from this turn on you run on {label}. The working folder, \
          files and commands are there, a copy of the project including its uncommitted changes."
-    );
+    ))
+}
+
+/// Where the conversation runs now, as a fenced delivery (`DeliveredItem::Moved`).
+fn placement_note(run_id: &str, text: String) -> Result<AgentEvent, String> {
     let delivery = super::delivery::Delivery::new(vec![super::delivery::DeliveredItem::Moved { text }])?;
     Ok(AgentEvent::ContextInjected {
         run_id: run_id.to_string(),
@@ -1682,10 +1686,15 @@ fn bring_back_from_machine(
         remote.apply(&mut fetch_files);
         let fetched = fetch_files.output().map_err(|e| e.to_string())?;
         git_text(fetched, &format!("Could not fetch this conversation's files from {label}"))?;
-        let events = fetch_on(conn, &binding, &run_id, 0)?
+        let mut events = fetch_on(conn, &binding, &run_id, 0)?
             .into_iter()
             .map(|event| rewrite_back(event, &exported, &workspace_root))
             .collect::<Result<Vec<_>, _>>()?;
+        // Retracts the move's note: the next turn runs on this Mac again.
+        events.push(placement_note(&run_id, format!(
+            "The operator brought this conversation back from the machine {label} to their Mac. \
+             From this turn on you run on their Mac again: the working folder, files and commands are local."
+        ))?);
         // Older helpers selected the first known agent in a fixed order.
         // Never adopt a mismatched session from one of those helpers.
         let session = match exported.session.as_ref().filter(|(provider, _)| {
@@ -2511,9 +2520,11 @@ mod tests {
         assert_eq!(std::fs::read_to_string(swap.mac.join("a.txt")).unwrap(), "one\nmachine\n");
         assert_eq!(std::fs::read_to_string(swap.mac.join("b.txt")).unwrap(), "committed\n");
         let events = read_events(&swap.runs, &swap.id).unwrap();
-        assert_eq!(events.len(), 3, "hello, the move note, the machine's turn");
+        assert_eq!(events.len(), 4, "hello, the move note, the machine's turn, the return note");
         let AgentEvent::AssistantDelta { text, .. } = &events[2] else { panic!() };
         assert_eq!(text, &format!("edited {}/a.txt", swap.root()), "paths point at this Mac again");
+        let AgentEvent::ContextInjected { content, .. } = &events[3] else { panic!("{:?}", events[3]) };
+        assert!(content.contains("you run on their Mac again"), "the move's note is retracted: {content}");
         assert!(binding(&swap.base, &swap.id).unwrap().is_none(), "the conversation is this Mac's");
         assert!(!placement::pending_release_path(&swap.base, &swap.id).unwrap().exists(), "the machine let go");
         assert!(!transcript_path(&swap.data.join("runs"), &swap.id).exists());
