@@ -155,8 +155,16 @@ pub(super) async fn start(
     validate_run_id(id)?;
     let dispatch = dispatch_cancel::Dispatch::register(id).map_err(|_| run_host::busy(id))?;
     let cancel = dispatch.cancel.clone();
-    let _storage_guard = crate::storage::RUN_STORAGE_GATE.lock().await;
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    // The Mac's own skills, so `/a-skill` works there too. Before any lock:
+    // a slow machine delays only this start. A read without the placement
+    // lock is only a hint of the host; it never blocks the turn.
+    let host = binding(&base, id).ok().flatten().map(|b| b.ssh_host)
+        .or_else(|| machine_id.as_deref().and_then(crate::machines::get).map(|m| m.ssh_host));
+    if let Some(host) = host {
+        crate::blocking::run_infallible(move || crate::machine_skills::sync_before_run(&host)).await;
+    }
+    let _storage_guard = crate::storage::RUN_STORAGE_GATE.lock().await;
     crate::blocking::run(move || {
         let _storage_lease = crate::process_lock::exclusive(&base.join("run-storage.lock"))?;
         let id = request.run_id.clone().ok_or("A remote conversation needs a stable id")?;
@@ -191,8 +199,6 @@ pub(super) async fn start(
             return Err("Install the matching Run host in Settings → Machines before launching this task".into());
         }
         if matches!(query(&binding, &Request::ChatStatus { run_id: id.clone() })?, Response::ChatStatus { status: Some(_), .. }) { return Err(run_host::busy(&id)); }
-        // The Mac's own skills, so `/a-skill` works there too. Never blocks.
-        crate::machine_skills::sync_before_run(&binding.ssh_host, binding.os);
         let reader = crate::pty_client::subscribe_on(&transport(&binding))?;
         // Optional local helper models and CLI resume ids must not cross
         // machines. The destination uses its own Claude login and transcript.

@@ -172,7 +172,17 @@ fn sent() -> &'static Mutex<HashMap<String, String>> {
 }
 
 /// Bring `host`'s skills in step with this Mac's. `Ok(false)`: nothing to do.
+/// One sync per host at a time: two turns starting together on a machine
+/// must not install over each other.
+fn host_lock(host: &str) -> std::sync::Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<String, std::sync::Arc<Mutex<()>>>>> = OnceLock::new();
+    let mut locks = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner());
+    locks.entry(host.to_string()).or_default().clone()
+}
+
 pub(crate) fn sync(conn: &dyn MachineConnection, host: &str, roots: &Roots, stage: PathBuf) -> Result<bool, String> {
+    let lock = host_lock(host);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|p| p.into_inner());
     let bundle = bundle(roots, stage)?;
     if sent().lock().map_err(|_| "Skill sync state unavailable")?.get(host) == Some(&bundle.digest) {
         return Ok(false);
@@ -193,9 +203,11 @@ pub(crate) fn forget(host: &str) {
 }
 
 /// [`sync`] before a remote turn: never blocks the turn, only logs.
-pub(crate) fn sync_before_run(host: &str, os: crate::remote_platform::HostOs) {
-    if os == crate::remote_platform::HostOs::Windows {
-        return;
+pub(crate) fn sync_before_run(host: &str) {
+    // The install script is POSIX shell.
+    match crate::machine_connection::target(host) {
+        Ok(t) if t.os != crate::remote_platform::HostOs::Windows => {}
+        _ => return,
     }
     let roots = crate::delegate::home::machine_skill_roots(&crate::delegate::ProcessEnv);
     let stage = std::env::temp_dir().join(format!("klide-skills-{}", crate::agent::transcripts::run_id()));
