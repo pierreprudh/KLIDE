@@ -34,6 +34,9 @@ pub(crate) enum DeliveredItem {
     /// What happened elsewhere in the Workspace since this Run's last turn
     /// (`coordination::feed`): Klide's observations, quoted for awareness.
     WorkspaceFeed { text: String },
+    /// The operator moved this conversation to another machine
+    /// (`remote_machine::move_to_machine`): where the next turns run.
+    Moved { text: String },
 }
 
 impl DeliveredItem {
@@ -50,6 +53,7 @@ impl DeliveredItem {
             DeliveredItem::ObserverCompletion { shell_id, .. } => format!("observer {shell_id}"),
             DeliveredItem::WorkerReport { run_id, .. } => format!("worker {run_id} reported"),
             DeliveredItem::WorkspaceFeed { .. } => "workspace feed".to_string(),
+            DeliveredItem::Moved { .. } => "conversation moved".to_string(),
         }
     }
 
@@ -59,6 +63,7 @@ impl DeliveredItem {
             DeliveredItem::ObserverCompletion { text, .. } => text,
             DeliveredItem::WorkerReport { text, .. } => text,
             DeliveredItem::WorkspaceFeed { text } => text,
+            DeliveredItem::Moved { text } => text,
         }
     }
 }
@@ -117,7 +122,8 @@ impl Delivery {
                 )),
                 DeliveredItem::ObserverCompletion { .. }
                 | DeliveredItem::WorkerReport { .. }
-                | DeliveredItem::WorkspaceFeed { .. } => None,
+                | DeliveredItem::WorkspaceFeed { .. }
+                | DeliveredItem::Moved { .. } => None,
             })
             .collect::<Vec<_>>();
         if parts.is_empty() {

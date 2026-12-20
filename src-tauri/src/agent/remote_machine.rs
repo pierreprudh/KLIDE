@@ -1394,6 +1394,8 @@ fn move_to_machine(
                 from_line += len;
             }
         }
+        // The next turn runs there: tell the agent, so it doesn't doubt the move.
+        events.push(moved_note(&run_id, &machine.label())?);
         let pages = import_pages(events)?;
         let count = pages.len();
         let mut from_seq = 0u64;
@@ -1425,6 +1427,26 @@ fn move_to_machine(
         }
         Ok(())
     }
+}
+
+/// What the moved conversation's next turn reads first, as a fenced
+/// delivery after its last answer: a resumed CLI session gets it in front of
+/// the operator's next message (`delegate::chat::resumed_turn_text`), and Kit
+/// replays it in place.
+fn moved_note(run_id: &str, label: &str) -> Result<AgentEvent, String> {
+    let text = format!(
+        "The operator moved this conversation from their Mac to the machine {label}. \
+         The move is complete: from this turn on you run on {label}. The working folder, \
+         files and commands are there, a copy of the project including its uncommitted changes."
+    );
+    let delivery = super::delivery::Delivery::new(vec![super::delivery::DeliveredItem::Moved { text }])?;
+    Ok(AgentEvent::ContextInjected {
+        run_id: run_id.to_string(),
+        role: "user".into(),
+        content: delivery.render(),
+        before_user: false,
+        ts: transcripts::now_ms(),
+    })
 }
 
 // ── Bringing a conversation back to the Mac ─────────────────────────────────
@@ -2433,7 +2455,11 @@ mod tests {
         assert_eq!(placed.checkout, swap.checkout.to_string_lossy());
         let worktree = swap.data.join("worktrees").join(&swap.id);
         assert_eq!(std::fs::read_to_string(worktree.join("a.txt")).unwrap(), "one\nuncommitted\n", "uncommitted work travels");
-        assert_eq!(read_events(&swap.data.join("runs"), &swap.id).unwrap().len(), 2);
+        let arrived = read_events(&swap.data.join("runs"), &swap.id).unwrap();
+        assert_eq!(arrived.len(), 3);
+        let AgentEvent::ContextInjected { role, content, before_user: false, .. } = &arrived[2] else { panic!("{:?}", arrived[2]) };
+        assert_eq!(role, "user");
+        assert!(content.starts_with(super::super::delivery::DELIVERED_MARKER) && content.contains("you run on box"), "{content}");
 
         let calls = fake.calls();
         let at = |prefix: &str| calls.iter().position(|c| c.starts_with(prefix)).unwrap_or_else(|| panic!("{prefix} in {calls:?}"));
@@ -2477,7 +2503,7 @@ mod tests {
         git(&worktree, &["add", "b.txt"]);
         git(&worktree, &["commit", "-q", "-m", "machine work"]);
         std::fs::write(worktree.join("a.txt"), "one\nmachine\n").unwrap();
-        append_event(&swap.data.join("runs"), &swap.id, 1, &delta(&format!("edited {}/a.txt", worktree.to_string_lossy()))).unwrap();
+        append_event(&swap.data.join("runs"), &swap.id, 2, &delta(&format!("edited {}/a.txt", worktree.to_string_lossy()))).unwrap();
 
         let back = swap.bring_back_with(&fake).unwrap();
         assert!(back.applied, "{:?}", back.reason);
@@ -2485,8 +2511,8 @@ mod tests {
         assert_eq!(std::fs::read_to_string(swap.mac.join("a.txt")).unwrap(), "one\nmachine\n");
         assert_eq!(std::fs::read_to_string(swap.mac.join("b.txt")).unwrap(), "committed\n");
         let events = read_events(&swap.runs, &swap.id).unwrap();
-        assert_eq!(events.len(), 2);
-        let AgentEvent::AssistantDelta { text, .. } = &events[1] else { panic!() };
+        assert_eq!(events.len(), 3, "hello, the move note, the machine's turn");
+        let AgentEvent::AssistantDelta { text, .. } = &events[2] else { panic!() };
         assert_eq!(text, &format!("edited {}/a.txt", swap.root()), "paths point at this Mac again");
         assert!(binding(&swap.base, &swap.id).unwrap().is_none(), "the conversation is this Mac's");
         assert!(!placement::pending_release_path(&swap.base, &swap.id).unwrap().exists(), "the machine let go");
