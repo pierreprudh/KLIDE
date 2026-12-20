@@ -75,6 +75,27 @@ pub fn is_under(root: &Path, path: &Path) -> bool {
     }
 }
 
+/// The personal skill folders a Remote machine needs from this Mac: Claude
+/// Code's and Codex's, each as (where it is here, overrides honoured; where
+/// it sits under a machine's home, which Klide never relocates).
+pub fn machine_skill_roots(env: &dyn Env) -> Vec<(PathBuf, String)> {
+    struct Bare;
+    impl Env for Bare {
+        fn var(&self, key: &str) -> Option<String> {
+            (key == "HOME").then(|| "/".to_string())
+        }
+    }
+    let clis: [&dyn super::Delegate; 2] = [&super::ClaudeCode, &super::Codex];
+    clis.iter()
+        .filter_map(|cli| {
+            let here = cli.config_home(env)?.join("skills");
+            let there = cli.config_home(&Bare)?.join("skills");
+            let rel = there.to_str()?.replace('\\', "/");
+            Some((here, rel.trim_start_matches('/').to_string()))
+        })
+        .collect()
+}
+
 /// A fixed environment for tests: only the pairs it was given, nothing from
 /// the process. `with_home` is the common case — a throwaway directory as
 /// HOME, every override unset.
@@ -360,6 +381,17 @@ mod tests {
         let files = super::super::secret_files(&MapEnv::with_home(&home).set("CODEX_HOME", &moved));
         assert!(files.contains(&moved.join("auth.json")));
         assert!(!files.contains(&home.join(".codex/auth.json")));
+    }
+
+    #[test]
+    fn machine_skill_roots_follow_a_moved_home_here_but_not_there() {
+        let home = Path::new("/u");
+        let moved = Path::new("/elsewhere/codex");
+        let roots = machine_skill_roots(&MapEnv::with_home(home).set("CODEX_HOME", moved));
+        assert_eq!(roots, vec![
+            (home.join(".claude/skills"), ".claude/skills".to_string()),
+            (moved.join("skills"), ".codex/skills".to_string()),
+        ]);
     }
 
     /// Source-scan: no Rust file outside `delegate/` spells a CLI's home by

@@ -42,6 +42,7 @@ mod custom_cli;
 mod machines;
 mod machine_connection;
 mod machine_project;
+mod machine_skills;
 pub mod machine_credentials;
 pub mod machine_inference;
 pub mod machine_github;
