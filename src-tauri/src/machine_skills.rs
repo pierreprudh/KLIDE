@@ -2,8 +2,8 @@
 //!
 //! Claude Code and Codex only load skills from folders on the machine they run
 //! on, so a remote turn never saw a skill written on the Mac. Before each
-//! remote turn the Mac sends its personal skills (`~/.claude/skills`,
-//! `~/.codex/skills`) over the same SSH connection; nothing crosses when they
+//! remote turn the Mac sends its personal skills (Claude Code's and Codex's,
+//! as their adapters locate them) over the same SSH connection; nothing crosses when they
 //! haven't changed since the last send.
 //!
 //! The Mac is the source. On the machine, Klide only replaces or removes the
@@ -16,8 +16,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-/// The skill folders each CLI reads, relative to the home folder.
-pub(crate) const ROOTS: [&str; 2] = [".claude/skills", ".codex/skills"];
+/// (where the folder is on this Mac, where it sits under a machine's home).
+pub(crate) type Roots = Vec<(PathBuf, String)>;
 /// Never copied: dependencies, VCS data, secrets, Finder litter.
 const SKIP: [&str; 4] = ["node_modules", ".git", ".DS_Store", "__pycache__"];
 /// A larger bundle is refused rather than sent before every turn.
@@ -91,14 +91,14 @@ impl Drop for Bundle {
     }
 }
 
-pub(crate) fn bundle(home: &Path, stage: PathBuf) -> Result<Bundle, String> {
+pub(crate) fn bundle(roots: &Roots, stage: PathBuf) -> Result<Bundle, String> {
     // Dropped on any error below, which removes the staging folder.
     let mut b = Bundle { stage, digest: String::new(), count: 0 };
     let mut hash = Sha256::new();
     let mut bytes = 0;
-    for root in ROOTS {
+    for (here, root) in roots {
         std::fs::create_dir_all(b.stage.join(root)).map_err(|e| e.to_string())?;
-        for (name, dir) in skills_in(&home.join(root)) {
+        for (name, dir) in skills_in(here) {
             hash.update(format!("s {root}/{name}\n"));
             copy_tree(&dir, &b.stage.join(root).join(&name), &format!("{root}/{name}"), &mut hash, &mut bytes)?;
             b.count += 1;
@@ -111,8 +111,8 @@ pub(crate) fn bundle(home: &Path, stage: PathBuf) -> Result<Bundle, String> {
 /// Unpack the bundle on the machine (stdin: a gzip tar of the staging
 /// folder). Replaces the skills it lists, removes the ones Klide sent before
 /// that are gone from the Mac, and leaves every other skill alone.
-pub(crate) fn install_script(digest: &str) -> String {
-    let roots = ROOTS.join(" ");
+pub(crate) fn install_script(digest: &str, roots: &Roots) -> String {
+    let roots = roots.iter().map(|(_, r)| format!("'{r}'")).collect::<Vec<_>>().join(" ");
     format!(
         r#"set -e
 state="$HOME/.klide/skills-sync"
@@ -166,13 +166,13 @@ fn sent() -> &'static Mutex<HashMap<String, String>> {
 }
 
 /// Bring `host`'s skills in step with this Mac's. `Ok(false)`: nothing to do.
-pub(crate) fn sync(conn: &dyn MachineConnection, host: &str, home: &Path, stage: PathBuf) -> Result<bool, String> {
-    let bundle = bundle(home, stage)?;
+pub(crate) fn sync(conn: &dyn MachineConnection, host: &str, roots: &Roots, stage: PathBuf) -> Result<bool, String> {
+    let bundle = bundle(roots, stage)?;
     if sent().lock().map_err(|_| "Skill sync state unavailable")?.get(host) == Some(&bundle.digest) {
         return Ok(false);
     }
     let input = archive(&bundle.stage)?;
-    let out = conn.run_input(host, &install_script(&bundle.digest), input)?;
+    let out = conn.run_input(host, &install_script(&bundle.digest, roots), input)?;
     let changed = String::from_utf8_lossy(&out.stdout).contains("synced");
     sent().lock().map_err(|_| "Skill sync state unavailable")?.insert(host.to_string(), bundle.digest.clone());
     Ok(changed)
@@ -183,9 +183,9 @@ pub(crate) fn sync_before_run(host: &str, os: crate::remote_platform::HostOs) {
     if os == crate::remote_platform::HostOs::Windows {
         return;
     }
-    let Some(home) = crate::cli::home_dir_path() else { return };
+    let roots = crate::delegate::home::machine_skill_roots(&crate::delegate::ProcessEnv);
     let stage = std::env::temp_dir().join(format!("klide-skills-{}", crate::agent::transcripts::run_id()));
-    if let Err(error) = sync(crate::machine_connection::live(), host, &home, stage) {
+    if let Err(error) = sync(crate::machine_connection::live(), host, &roots, stage) {
         eprintln!("skill sync to {host}: {error}");
     }
 }
@@ -200,8 +200,17 @@ mod tests {
         dir
     }
 
-    fn skill(home: &Path, root: &str, name: &str, body: &str) {
-        let dir = home.join(root).join(name);
+    fn roots(home: &Path) -> Roots {
+        crate::delegate::home::machine_skill_roots(&crate::delegate::home::test_env(home))
+    }
+
+    /// Claude Code's folder (0) or Codex's (1), under `home`.
+    fn at(home: &Path, cli: usize) -> PathBuf {
+        home.join(&roots(Path::new("/unused"))[cli].1)
+    }
+
+    fn skill(home: &Path, cli: usize, name: &str, body: &str) {
+        let dir = at(home, cli).join(name);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("SKILL.md"), body).unwrap();
     }
@@ -209,25 +218,25 @@ mod tests {
     #[test]
     fn bundles_only_the_macs_own_skills() {
         let home = temp("home");
-        skill(&home, ".claude/skills", "review", "a");
-        std::fs::write(home.join(".claude/skills/review/.env"), "SECRET=1").unwrap();
-        std::fs::create_dir_all(home.join(".claude/skills/review/node_modules/x")).unwrap();
-        skill(&home, ".claude/skills", "synced", "account");
-        skill(&home, ".claude/skills", ".trash", "old");
-        std::fs::create_dir_all(home.join(".claude/skills/notes")).unwrap();
-        skill(&home, ".codex/skills", ".system", "builtin");
-        skill(&home, ".codex/skills", "deploy", "b");
-        let b = bundle(&home, temp("stage")).unwrap();
+        skill(&home, 0, "review", "a");
+        std::fs::write(at(&home, 0).join("review/.env"), "SECRET=1").unwrap();
+        std::fs::create_dir_all(at(&home, 0).join("review/node_modules/x")).unwrap();
+        skill(&home, 0, "synced", "account");
+        skill(&home, 0, ".trash", "old");
+        std::fs::create_dir_all(at(&home, 0).join("notes")).unwrap();
+        skill(&home, 1, ".system", "builtin");
+        skill(&home, 1, "deploy", "b");
+        let b = bundle(&roots(&home), temp("stage")).unwrap();
         assert_eq!(b.count, 2);
-        assert!(b.stage.join(".claude/skills/review/SKILL.md").is_file());
-        assert!(b.stage.join(".codex/skills/deploy/SKILL.md").is_file());
-        for gone in [".claude/skills/review/.env", ".claude/skills/review/node_modules", ".claude/skills/synced", ".claude/skills/.trash", ".claude/skills/notes", ".codex/skills/.system"] {
-            assert!(!b.stage.join(gone).exists(), "{gone}");
+        assert!(at(&b.stage, 0).join("review/SKILL.md").is_file());
+        assert!(at(&b.stage, 1).join("deploy/SKILL.md").is_file());
+        for (cli, gone) in [(0, "review/.env"), (0, "review/node_modules"), (0, "synced"), (0, ".trash"), (0, "notes"), (1, ".system")] {
+            assert!(!at(&b.stage, cli).join(gone).exists(), "{gone}");
         }
-        let again = bundle(&home, temp("stage")).unwrap();
+        let again = bundle(&roots(&home), temp("stage")).unwrap();
         assert_eq!(b.digest, again.digest);
-        std::fs::write(home.join(".claude/skills/review/SKILL.md"), "changed").unwrap();
-        assert_ne!(b.digest, bundle(&home, temp("stage")).unwrap().digest);
+        std::fs::write(at(&home, 0).join("review/SKILL.md"), "changed").unwrap();
+        assert_ne!(b.digest, bundle(&roots(&home), temp("stage")).unwrap().digest);
         std::fs::remove_dir_all(home).unwrap();
     }
 
@@ -237,12 +246,12 @@ mod tests {
     fn the_machine_keeps_its_own_skills_and_drops_only_ours() {
         let mac = temp("mac");
         let remote = temp("remote");
-        skill(&remote, ".claude/skills", "made-there", "keep");
-        skill(&remote, ".claude/skills", "synced", "account");
+        skill(&remote, 0, "made-there", "keep");
+        skill(&remote, 0, "synced", "account");
         let install = |mac: &Path| {
-            let b = bundle(mac, temp("stage")).unwrap();
+            let b = bundle(&roots(mac), temp("stage")).unwrap();
             let mut child = std::process::Command::new("sh")
-                .arg("-c").arg(install_script(&b.digest)).env("HOME", &remote)
+                .arg("-c").arg(install_script(&b.digest, &roots(mac))).env("HOME", &remote)
                 .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
                 .spawn().unwrap();
             use std::io::Write;
@@ -251,19 +260,19 @@ mod tests {
             assert!(out.status.success());
             String::from_utf8_lossy(&out.stdout).trim().to_string()
         };
-        skill(&mac, ".claude/skills", "review", "v1");
-        skill(&mac, ".claude/skills", "old", "x");
+        skill(&mac, 0, "review", "v1");
+        skill(&mac, 0, "old", "x");
         assert_eq!(install(&mac), "synced");
-        assert_eq!(std::fs::read_to_string(remote.join(".claude/skills/review/SKILL.md")).unwrap(), "v1");
+        assert_eq!(std::fs::read_to_string(at(&remote, 0).join("review/SKILL.md")).unwrap(), "v1");
         assert_eq!(install(&mac), "unchanged");
 
-        std::fs::remove_dir_all(mac.join(".claude/skills/old")).unwrap();
-        std::fs::write(mac.join(".claude/skills/review/SKILL.md"), "v2").unwrap();
+        std::fs::remove_dir_all(at(&mac, 0).join("old")).unwrap();
+        std::fs::write(at(&mac, 0).join("review/SKILL.md"), "v2").unwrap();
         assert_eq!(install(&mac), "synced");
-        assert_eq!(std::fs::read_to_string(remote.join(".claude/skills/review/SKILL.md")).unwrap(), "v2");
-        assert!(!remote.join(".claude/skills/old").exists());
-        assert!(remote.join(".claude/skills/made-there/SKILL.md").is_file());
-        assert!(remote.join(".claude/skills/synced/SKILL.md").is_file());
+        assert_eq!(std::fs::read_to_string(at(&remote, 0).join("review/SKILL.md")).unwrap(), "v2");
+        assert!(!at(&remote, 0).join("old").exists());
+        assert!(at(&remote, 0).join("made-there/SKILL.md").is_file());
+        assert!(at(&remote, 0).join("synced/SKILL.md").is_file());
         std::fs::remove_dir_all(mac).unwrap();
         std::fs::remove_dir_all(remote).unwrap();
     }
@@ -271,12 +280,12 @@ mod tests {
     #[test]
     fn an_unchanged_set_costs_no_ssh() {
         let home = temp("cache");
-        skill(&home, ".claude/skills", "review", "a");
+        skill(&home, 0, "review", "a");
         let fake = crate::machine_connection::Fake::new(|_| Err("unused".into()));
         fake.replies.lock().unwrap().push_back(Ok(crate::machine_connection::Fake::output("synced\n")));
         let host = format!("cache-{}", crate::agent::transcripts::run_id());
-        assert!(sync(&fake, &host, &home, temp("stage")).unwrap());
-        assert!(!sync(&fake, &host, &home, temp("stage")).unwrap());
+        assert!(sync(&fake, &host, &roots(&home), temp("stage")).unwrap());
+        assert!(!sync(&fake, &host, &roots(&home), temp("stage")).unwrap());
         assert_eq!(fake.calls().iter().filter(|c| c.starts_with("run_input")).count(), 1);
         std::fs::remove_dir_all(home).unwrap();
     }
