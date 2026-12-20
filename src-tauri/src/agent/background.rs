@@ -459,8 +459,9 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn the_wait_ends_when_checks_exist_and_the_watch_runs() {
+    #[cfg(unix)]
+    #[test]
+    fn the_wait_ends_when_checks_exist_and_the_watch_runs() {
         // A stub gh: "checks" reports none twice, then passes.
         let dir = std::env::temp_dir().join(format!("klide-await-checks-{}", rand_suffix()));
         std::fs::create_dir_all(&dir).unwrap();
