@@ -28,7 +28,7 @@
 use crate::coordination_bridge::{bridge_url, read_endpoint, BridgeRequest, BridgeResponse};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Where the app publishes the bridge's live port and token.
 pub const ENV_ENDPOINT: &str = "KLIDE_COORD_ENDPOINT";
@@ -1449,9 +1449,19 @@ mod chain {
     }
 }
 fn move_tool() -> Value {
+    move_tool_for(&[])
+}
+
+/// The tool, naming the saved machines when there are any, so "move to my
+/// VPS" resolves without a lookup.
+fn move_tool_for(machines: &[String]) -> Value {
+    let mut description = "Only when the user asks to move this conversation to another machine, request approval in Klide. Give the exact saved machine name. End the turn after requesting. The operator must approve the native session and project transfer and can continue there on the next turn.".to_string();
+    if !machines.is_empty() {
+        description.push_str(&format!(" Saved machines: {}.", machines.join(", ")));
+    }
     json!({
         "name":"agent_request_move",
-        "description":"Only when the user asks to move this conversation to another machine, request approval in Klide. Give the exact saved machine name. End the turn after requesting. The operator must approve the native session and project transfer and can continue there on the next turn.",
+        "description":description,
         "inputSchema":{"type":"object","properties":{"machine":{"type":"string","minLength":1,"maxLength":160}},"required":["machine"],"additionalProperties":false}
     })
 }
@@ -1490,7 +1500,7 @@ fn mobility_message(
             "Request a move of this session with local approval.",
         ),
         "ping" => rpc_result(id, json!({})),
-        "tools/list" => rpc_result(id, json!({"tools":[move_tool()]})),
+        "tools/list" => rpc_result(id, json!({"tools":[move_tool_for(&saved_machines())]})),
         "tools/call" => {
             let result = if params["name"] == "agent_request_move" {
                 match bridge_request_for("agent_request_move", &params["arguments"]) {
@@ -1520,7 +1530,39 @@ pub fn request_native_move(machine: &str) -> Result<Value, String> {
         std::env::var("CODEX_THREAD_ID").ok(),
         std::env::var("CLAUDE_CODE_SESSION_ID").ok(),
     )?;
+    if let crate::mobility::Source::Native { provider, session } = &source {
+        if provider == "claude-code" {
+            let projects = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from)
+                .or_else(|| crate::cli::home_dir_path().map(|h| h.join(".claude")))
+                .ok_or("Home directory unavailable")?
+                .join("projects");
+            claude_session_is_live(&projects, session, std::time::SystemTime::now())?;
+        }
+    }
     crate::mobility::request(source, machine)
+}
+
+fn saved_machines() -> Vec<String> {
+    crate::machines::list().iter().map(|m| m.label().to_string()).collect()
+}
+
+/// An MCP server outlives `/clear`, which starts a new session id while the
+/// server keeps the one it was launched with. The calling session is the one
+/// writing its log right now; a quiet log means the binding went stale, and
+/// moving it would carry off an older conversation.
+fn claude_session_is_live(projects: &Path, session: &str, now: std::time::SystemTime) -> Result<(), String> {
+    let stale = "This Claude Code session changed since the Klide tool started (for example after /clear). Run /mcp, reconnect klide-mobility, then ask again.";
+    let name = format!("{session}.jsonl");
+    let log = std::fs::read_dir(projects).map_err(|_| stale.to_string())?
+        .flatten()
+        .map(|dir| dir.path().join(&name))
+        .find(|path| path.is_file())
+        .ok_or(stale)?;
+    let modified = std::fs::metadata(&log).and_then(|m| m.modified()).map_err(|e| e.to_string())?;
+    match now.duration_since(modified) {
+        Ok(age) if age > std::time::Duration::from_secs(120) => Err(stale.into()),
+        _ => Ok(()),
+    }
 }
 
 pub fn serve_mobility_main() -> ! {
@@ -1555,7 +1597,25 @@ mod mobility_tests {
         assert_eq!(
             mobility_message(&json!({"id":2,"method":"tools/list"}), |_| panic!()).unwrap()
                 ["result"]["tools"],
-            json!([move_tool()])
+            json!([move_tool_for(&saved_machines())])
         );
+        assert!(move_tool_for(&["klide-vps".into(), "dev mini".into()])["description"]
+            .as_str().unwrap().ends_with(" Saved machines: klide-vps, dev mini."));
+        assert!(!move_tool()["description"].as_str().unwrap().contains("Saved machines"));
+    }
+
+    #[test]
+    fn a_claude_session_moves_only_while_its_log_is_live() {
+        let projects = std::env::temp_dir().join(format!("klide-mobility-live-{}", std::process::id()));
+        let folder = projects.join("-Users-x-proj");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("live.jsonl"), "{}\n").unwrap();
+        let now = std::time::SystemTime::now();
+        assert!(claude_session_is_live(&projects, "live", now).is_ok());
+        // After /clear the server still holds the old id: its log went quiet.
+        let later = now + std::time::Duration::from_secs(600);
+        assert!(claude_session_is_live(&projects, "live", later).unwrap_err().contains("/clear"));
+        assert!(claude_session_is_live(&projects, "gone", now).is_err());
+        let _ = std::fs::remove_dir_all(projects);
     }
 }
