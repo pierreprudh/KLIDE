@@ -18,13 +18,14 @@ use std::sync::{Mutex, OnceLock};
 
 /// (where the folder is on this Mac, where it sits under a machine's home).
 pub(crate) type Roots = Vec<(PathBuf, String)>;
-/// Never copied: dependencies, VCS data, secrets, Finder litter.
+/// Never copied: dependencies, VCS data, Finder litter, and `.env*` files
+/// (`.env`, `.env.local`, `.envrc`), which hold secrets.
 const SKIP: [&str; 4] = ["node_modules", ".git", ".DS_Store", "__pycache__"];
 /// A larger bundle is refused rather than sent before every turn.
 const MAX_BYTES: u64 = 20 * 1024 * 1024;
 
 fn skipped(name: &str) -> bool {
-    SKIP.contains(&name) || name == ".env" || name.starts_with(".env.")
+    SKIP.contains(&name) || name.starts_with(".env")
 }
 
 /// The skills under one root that travel: visible folders (or links to
@@ -133,6 +134,11 @@ for root in {roots}; do
   for dir in "$tmp/$root"/*/; do
     [ -d "$dir" ] || continue
     name=$(basename "$dir")
+    # A skill made on this machine under the same name is never replaced.
+    if [ -e "$HOME/$root/$name" ] && ! grep -Fxq "$name" "$list" 2>/dev/null; then
+      echo "kept $root/$name" >&2
+      continue
+    fi
     rm -rf "$HOME/$root/$name"
     mv "$dir" "$HOME/$root/$name"
     printf '%s\n' "$name" >> "$list.new"
@@ -176,6 +182,14 @@ pub(crate) fn sync(conn: &dyn MachineConnection, host: &str, roots: &Roots, stag
     let changed = String::from_utf8_lossy(&out.stdout).contains("synced");
     sent().lock().map_err(|_| "Skill sync state unavailable")?.insert(host.to_string(), bundle.digest.clone());
     Ok(changed)
+}
+
+/// Forget what `host` was sent: its alias may now point at another machine.
+/// Called from [`crate::machine_connection::forget`].
+pub(crate) fn forget(host: &str) {
+    if let Ok(mut sent) = sent().lock() {
+        sent.remove(host);
+    }
 }
 
 /// [`sync`] before a remote turn: never blocks the turn, only logs.
@@ -247,6 +261,7 @@ mod tests {
         let mac = temp("mac");
         let remote = temp("remote");
         skill(&remote, 0, "made-there", "keep");
+        skill(&remote, 0, "same-name", "machine's own");
         skill(&remote, 0, "synced", "account");
         let install = |mac: &Path| {
             let b = bundle(&roots(mac), temp("stage")).unwrap();
@@ -262,6 +277,7 @@ mod tests {
         };
         skill(&mac, 0, "review", "v1");
         skill(&mac, 0, "old", "x");
+        skill(&mac, 0, "same-name", "mac's");
         assert_eq!(install(&mac), "synced");
         assert_eq!(std::fs::read_to_string(at(&remote, 0).join("review/SKILL.md")).unwrap(), "v1");
         assert_eq!(install(&mac), "unchanged");
@@ -272,6 +288,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(at(&remote, 0).join("review/SKILL.md")).unwrap(), "v2");
         assert!(!at(&remote, 0).join("old").exists());
         assert!(at(&remote, 0).join("made-there/SKILL.md").is_file());
+        assert_eq!(std::fs::read_to_string(at(&remote, 0).join("same-name/SKILL.md")).unwrap(), "machine's own");
         assert!(at(&remote, 0).join("synced/SKILL.md").is_file());
         std::fs::remove_dir_all(mac).unwrap();
         std::fs::remove_dir_all(remote).unwrap();
@@ -287,6 +304,10 @@ mod tests {
         assert!(sync(&fake, &host, &roots(&home), temp("stage")).unwrap());
         assert!(!sync(&fake, &host, &roots(&home), temp("stage")).unwrap());
         assert_eq!(fake.calls().iter().filter(|c| c.starts_with("run_input")).count(), 1);
+        forget(&host);
+        fake.replies.lock().unwrap().push_back(Ok(crate::machine_connection::Fake::output("unchanged\n")));
+        assert!(!sync(&fake, &host, &roots(&home), temp("stage")).unwrap());
+        assert_eq!(fake.calls().iter().filter(|c| c.starts_with("run_input")).count(), 2, "a forgotten host is asked again");
         std::fs::remove_dir_all(home).unwrap();
     }
 }

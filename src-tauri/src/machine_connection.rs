@@ -189,6 +189,7 @@ pub(crate) fn run_input(host: &str, script: &str, input: Vec<u8>) -> Result<Outp
 /// Called when a machine is saved or removed; a failed call forgets too.
 pub(crate) fn forget(host: &str) {
     live().forget(host);
+    crate::machine_skills::forget(host);
 }
 
 impl OpenSsh {
