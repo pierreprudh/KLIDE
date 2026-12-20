@@ -5,7 +5,7 @@ const f = vi.hoisted(() => ({
   take: vi.fn(), confirm: vi.fn(), failed: vi.fn(), done: vi.fn(), step: vi.fn(), machines: vi.fn(), check: vi.fn(), move: vi.fn(),
   native: vi.fn(), placement: vi.fn(), open: vi.fn(), saved: vi.fn(),
 }));
-vi.mock("./components/moveCardHost", () => ({ showMoveCard: () => ({ approved: f.confirm, failed: f.failed, done: f.done, step: f.step, close: vi.fn() }) }));
+vi.mock("./components/moveCardHost", () => ({ showMoveCard: () => ({ approved: f.confirm, failed: f.failed, done: f.done, step: f.step, review: vi.fn(), close: vi.fn() }) }));
 vi.mock("./ipc/machines", () => ({ takeMoveRequest: f.take, machinesList: f.machines, machineLabel: (m: {label:string}) => m.label, isRemoteProvider: () => true }));
 vi.mock("./machineStatus", () => ({ checkAtDispatch: f.check }));
 vi.mock("./machineChoice", () => ({ machineChoice: () => ({ id: "box", host: "build", checkout: "/srv/app" }) }));
@@ -38,8 +38,11 @@ describe("agent-requested moves", () => {
   it("does not guess between machines or sessions", async () => {
     expect(() => resolveDestination([box, { ...box, id: "b" }], box.label)).toThrow();
     f.native.mockResolvedValue({ ...run, id: "s2" });
-    await expect(reviewMove("ticket",vi.fn())).rejects.toThrow("exact");
-    expect(f.confirm).not.toHaveBeenCalled();
+    f.confirm.mockReset().mockResolvedValue(false);
+    await reviewMove("ticket",vi.fn());
+    expect(f.failed).toHaveBeenCalledWith(expect.stringContaining("exact"));
+    expect(f.check).not.toHaveBeenCalled();
+    expect(f.move).not.toHaveBeenCalled();
   });
   it("cancel performs no network check or transfer", async () => {
     f.confirm.mockReset().mockResolvedValue(false);

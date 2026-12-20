@@ -13,12 +13,15 @@ export type MoveCardControl = {
   failed: (error: string) => void;
   /** Shows the landed state; resolves true on Open in Klide, false on Close. */
   done: () => Promise<boolean>;
+  /** Back to review with fuller fields, after a failure before review. */
+  review: (fields: Fixed) => void;
   close: () => void;
 };
 
 let showing: MoveCardControl | null = null;
 
-export function showMoveCard(fixed: Fixed): MoveCardControl {
+export function showMoveCard(initial: Fixed): MoveCardControl {
+  let fixed = initial;
   showing?.close();
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -33,6 +36,7 @@ export function showMoveCard(fixed: Fixed): MoveCardControl {
   const control: MoveCardControl = {
     approved: () => { const next = wait(); render(); return next; },
     step: (step) => { state = { kind: "moving", step }; render(); },
+    review: (fields) => { fixed = fields; state = { kind: "review" }; render(); },
     failed: (error) => { state = { kind: "failed", error }; render(); },
     done: () => { state = { kind: "done" }; const next = wait(); render(); return next.finally(() => control.close()); },
     close: () => {

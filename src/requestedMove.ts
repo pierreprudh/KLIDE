@@ -61,15 +61,26 @@ async function resolveSource(source: MoveSource) {
 
 export async function reviewMove(ticket: string, open: (c: Conversation) => void) {
   const request = await takeMoveRequest(ticket);
-  const machine = resolveDestination(await machinesList(), request.machine);
-  const source = await resolveSource(request.source);
-  await refreshConversationMachines();
-  if (conversationMachine(source.id)) throw new Error("This conversation is already on a remote machine.");
-  if (!(await workspaceTrustStatus(source.root)).trusted) throw new Error("Review and trust the project in Klide before moving it.");
-  const card = showMoveCard({
+  // Anything that stops the move shows on the card, with Try again, even
+  // before the conversation is known well enough to review.
+  let card: MoveCardControl | null = null;
+  let ready: Awaited<ReturnType<typeof prepare>>;
+  for (;;) {
+    try {
+      ready = await prepare(request.machine, request.source);
+      break;
+    } catch (error) {
+      card ??= showMoveCard(roughFields(request.machine, request.source));
+      card.failed(errMessage(error));
+      if (!(await card.approved())) return;
+    }
+  }
+  const { machine, source } = ready;
+  const fields = {
     provider: source.provider, title: source.title.replace(/\s+/g, " "), project: source.root,
     machine: machineLabel(machine), stats: source.stats,
-  });
+  };
+  if (card) card.review(fields); else card = showMoveCard(fields);
   // Move, and Try again after a failure, run the same checks from the top.
   while (await card.approved()) {
     try {
@@ -80,6 +91,23 @@ export async function reviewMove(ticket: string, open: (c: Conversation) => void
       card.failed(errMessage(error));
     }
   }
+}
+
+/** Everything that must hold before the operator is asked. */
+async function prepare(name: string, request: MoveSource) {
+  const machine = resolveDestination(await machinesList(), name);
+  const source = await resolveSource(request);
+  await refreshConversationMachines();
+  if (conversationMachine(source.id)) throw new Error("This conversation is already on a remote machine.");
+  if (!(await workspaceTrustStatus(source.root)).trusted) throw new Error("Review and trust the project in Klide before moving it.");
+  return { machine, source };
+}
+
+/** What the card can say before the conversation is resolved. */
+function roughFields(machine: string, source: MoveSource) {
+  if (source.kind === "native") return { provider: source.provider, title: "This conversation", project: "", machine };
+  const convo = loadConversations<Conversation>().find(c => c.id === source.run);
+  return { provider: convo?.provider, title: convo?.title.replace(/\s+/g, " ") || "This conversation", project: source.root, machine };
 }
 
 type Source = Awaited<ReturnType<typeof resolveSource>>;

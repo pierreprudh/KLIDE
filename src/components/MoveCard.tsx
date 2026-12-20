@@ -28,7 +28,8 @@ function size(bytes: number) {
 }
 
 export type MoveCardProps = {
-  provider: ProviderId;
+  /** Unknown when the move failed before its conversation was found. */
+  provider?: ProviderId;
   title: string;
   project: string;
   machine: string;
@@ -93,9 +94,9 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
 
       <div className="klide-move-body">
         <p className="klide-move-eyebrow">
-          <ProviderLogo id={provider} size={14} />
-          <span>{providerName(provider)}</span>
-          <span className="klide-move-project" title={project}>{folder}</span>
+          {provider && <ProviderLogo id={provider} size={14} />}
+          <span>{provider ? providerName(provider) : "Conversation"}</span>
+          {folder && <span className="klide-move-project" title={project}>{folder}</span>}
         </p>
         <div className="klide-move-title">
           <h2 id="klide-move-title" title={title}>{title}</h2>
