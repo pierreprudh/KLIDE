@@ -82,6 +82,9 @@ const span = (t: number, start: number, length: number) => Math.min(1, Math.max(
 /** The choreography, in seconds from the click. */
 const T = { gatherA: [0, 1.1], waveA: [0.7, 0.8], trip: [1.3, 1.5], gatherB: [2.5, 1.1], waveB: [3.2, 0.8], pulse: 3.8 } as const;
 const SETTLED = 4.4;
+/** Rings: one leaves the dot every RING_EVERY s, travelling RING_SPEED
+ *  (radians of the sphere per second) until it fades at RING_REACH. */
+const RING_EVERY = 1.5, RING_SPEED = 0.2, RING_REACH = 0.36, RING_WIDTH = 0.045;
 
 export type TripMode = "rest" | "flying" | "landed";
 
@@ -118,6 +121,7 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
       const v = slerp(a, b, t, 0.14);
       return { x: cx + v.x * r, y: cy + v.y * r };
     };
+    const ends = [a, b];
     const crowds = [gather(a, 240, 11), gather(b, 240, 23)];
 
     let frame = 0;
@@ -150,31 +154,58 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
         ctx.fill();
       }
 
-      // Each place: its particles glide in from the cloud, then rings pass
-      // outward through them.
+      // Each place: its particles glide in from the cloud. Then the dot sends
+      // out rings, one at a time; as a ring passes, each particle hops outward
+      // and brightens, then settles back, like water after a drop.
       const gathered = [smooth(span(tl, ...T.gatherA)), smooth(span(tl, ...T.gatherB))];
-      const rippling = [span(tl, ...T.waveA), span(tl, ...T.waveB)].map((w) => w * (0.25 + 0.75 * motion));
+      const strength = [span(tl, ...T.waveA), span(tl, ...T.waveB)].map((w) => smooth(w) * (0.2 + 0.8 * motion));
+      const since = [tl - T.waveA[0], tl - T.waveB[0]];
+      const ringFronts = (end: number) => {
+        const fronts: number[] = [];
+        if (since[end] <= 0 || strength[end] <= 0) return fronts;
+        const latest = Math.floor(since[end] / RING_EVERY);
+        for (let k = latest; k >= Math.max(0, latest - 2); k--) fronts.push((since[end] - k * RING_EVERY) * RING_SPEED);
+        return fronts;
+      };
       crowds.forEach((crowd, end) => {
         const g = gathered[end];
         if (g <= 0) return;
+        const at = ends[end];
+        const fronts = ringFronts(end);
         for (const p of crowd) {
+          let hop = 0;
+          for (const front of fronts) {
+            if (front > RING_REACH) continue;
+            const d = (p.reach - front) / RING_WIDTH;
+            hop += Math.exp(-d * d) * Math.pow(1 - front / RING_REACH, 1.6);
+          }
+          hop *= strength[end];
+          // Outward along the surface, away from the dot, and a touch off it.
+          const out = { x: p.x - at.x, y: p.y - at.y, z: p.z - at.z };
+          const len = Math.hypot(out.x, out.y, out.z) || 1;
+          const push = hop * 0.03 / len;
+          const lift = 1 + hop * 0.03;
+          const tx = (p.x + out.x * push) * lift, ty = (p.y + out.y * push) * lift, tz = p.z;
           const loose = spin(p.from, angle);
-          const x = loose.x + (p.x - loose.x) * g;
-          const y = loose.y + (p.y - loose.y) * g;
-          const z = loose.z + (p.z - loose.z) * g;
-          const swell = 0.5 + 0.5 * Math.sin(p.reach * 30 - clock * 1.6 - end * 1.3);
-          const wave = 0.35 + (swell - 0.35) * rippling[end];
-          const lift = 1 + wave * 0.012 * rippling[end];
-          const sy = cy + y * lift * r;
+          const x = loose.x + (tx - loose.x) * g;
+          const y = loose.y + (ty - loose.y) * g;
+          const z = loose.z + (tz - loose.z) * g;
+          const sy = cy + y * r;
           if (sy > height + 2) continue;
           const near = 1 - p.reach / 0.36;
           const loosely = 0.06 + ((z + 1) / 2) * 0.4;
-          const together = (0.1 + wave * 0.6) * near * (0.6 + z * 0.4);
-          ctx.globalAlpha = loosely + (together - loosely) * g;
+          const together = (0.22 + hop * 0.6) * near * (0.6 + z * 0.4);
+          ctx.globalAlpha = Math.min(1, loosely + (together - loosely) * g);
           ctx.beginPath();
-          ctx.arc(cx + x * lift * r, sy, p.size * (0.85 + wave * 0.25), 0, Math.PI * 2);
+          ctx.arc(cx + x * r, sy, p.size * (0.9 + hop * 0.35), 0, Math.PI * 2);
           ctx.fill();
         }
+      });
+      // The moment a ring leaves, its dot swells a little.
+      const release = [0, 1].map((end) => {
+        if (since[end] <= 0 || strength[end] <= 0) return 0;
+        const age = since[end] % RING_EVERY;
+        return Math.exp(-age * 5) * Math.min(1, age * 20) * strength[end];
       });
 
       // The trip: faint while it's only a plan, drawn solid on its turn.
@@ -221,7 +252,7 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
         ctx.strokeStyle = ink;
         ctx.lineWidth = 1.25;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 3.25, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, 3.25 + release[t] * 1.6, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fillStyle = ink;
         ctx.lineWidth = 5;
