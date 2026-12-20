@@ -68,13 +68,13 @@ export function TripGlobe({ width, height, from, to, moving }: { width: number; 
 
     const r = 116;
     const [cx, cy] = [width / 2, height - 58];
-    const a = face(-0.66, 0.04);
-    const b = face(0.58, -0.22);
+    // Leaves near the left edge, lands high on the face: the path between
+    // them follows the sphere's own curve, lifted just off the surface.
+    const a = face(-0.8, 0.1);
+    const b = face(0.42, -0.5);
     const trip = (t: number) => {
-      // Seen face on, lifting off the surface barely shows: the trip also
-      // rises on screen, like a flight path drawn over a globe.
-      const v = slerp(a, b, t, 0.2);
-      return { x: cx + v.x * r, y: cy + v.y * r - Math.sin(Math.PI * t) * 58 };
+      const v = slerp(a, b, t, 0.14);
+      return { x: cx + v.x * r, y: cy + v.y * r };
     };
 
     let frame = 0;
@@ -113,7 +113,7 @@ export function TripGlobe({ width, height, from, to, moving }: { width: number; 
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       // A hairline of the stage colour first, so the arc lifts off the cloud.
-      for (const [colour, w, alpha] of [[stage, 5, 0.9], [ink, 1.6, 1]] as const) {
+      for (const [colour, w, alpha] of [[stage, 4, 0.85], [ink, 1.25, 1]] as const) {
         ctx.globalAlpha = alpha * fade;
         ctx.strokeStyle = colour;
         ctx.lineWidth = w;
@@ -134,11 +134,11 @@ export function TripGlobe({ width, height, from, to, moving }: { width: number; 
         ctx.globalAlpha = shown;
         ctx.fillStyle = stage;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 6.5, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, 5.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = ink;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
         ctx.fill();
         ctx.lineWidth = 5;
         ctx.strokeStyle = stage;
