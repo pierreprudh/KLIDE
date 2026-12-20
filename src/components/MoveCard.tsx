@@ -65,7 +65,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
               : state.kind === "failed" ? state.error
               : "It keeps working there when this Mac sleeps."}
           </p>
-          <div className="klide-move-orb" aria-hidden><DotOrb size={300} speed={moving ? 3 : 1} /></div>
+          <div className="klide-move-orb" aria-hidden><DotOrb size={320} speed={moving ? 2.2 : 0.8} route={{ from: "This Mac", to: machine }} /></div>
         </div>
 
         {!moving && (

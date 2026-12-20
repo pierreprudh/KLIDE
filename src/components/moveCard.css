@@ -8,11 +8,11 @@
 .klide-move-where { display: grid; justify-items: end; gap: 2px; color: var(--fg-subtle); white-space: nowrap; }
 .klide-move-where > span { display: inline-flex; align-items: center; gap: 5px; }
 .klide-move-where strong { color: var(--fg-strong); font-size: 15px; font-weight: 600; }
-.klide-move-stage { position: relative; height: 230px; overflow: hidden; border-radius: 16px; background: var(--bg); text-align: center; }
+.klide-move-stage { position: relative; height: 260px; overflow: hidden; border-radius: 16px; background: var(--bg); text-align: center; }
 .klide-move-stage h3 { position: relative; z-index: 1; margin: 26px 0 0; font-size: 15px; font-weight: 600; color: var(--fg-strong); }
 .klide-move-stage p { position: relative; z-index: 1; display: flex; justify-content: center; align-items: center; gap: 8px; margin: 6px 24px 0; color: var(--fg-subtle); overflow-wrap: anywhere; }
 .klide-move-stage p[role="alert"] { color: var(--danger); }
-.klide-move-orb { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent 82%); mask-image: linear-gradient(to bottom, #000 45%, transparent 82%); }
+.klide-move-orb { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent 85%); mask-image: linear-gradient(to bottom, #000 55%, transparent 85%); }
 .klide-move-spin { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--border); border-top-color: var(--fg-subtle); animation: klide-move-rotate 900ms linear infinite; }
 .klide-move-card footer { display: flex; justify-content: flex-end; gap: 10px; }
 .klide-move-card .klide-button { min-height: 36px; padding: 0 18px; border-radius: 12px; }

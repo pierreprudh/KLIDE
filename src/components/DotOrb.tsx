@@ -1,26 +1,42 @@
-// DotOrb: a slowly turning sphere of fine dots, in perspective. Near dots are
-// larger and darker, far ones recede into the page.
-// Drawn in the theme's strongest ink, so it reads on light and dark.
+// DotOrb: a dotted globe with a flight route between two places on it.
+// The globe sways gently so the route stays in view; a small plane dot flies
+// the arc on a loop, faster while a move runs. Drawn in the theme's strongest
+// ink, so it reads on light and dark.
 import { useEffect, useRef } from "react";
 
-type Point = { x: number; y: number; z: number };
+type Vec = { x: number; y: number; z: number };
 
 /** Evenly spread points on a unit sphere (Fibonacci lattice). */
-function lattice(count: number): Point[] {
+function lattice(count: number): Vec[] {
   const golden = Math.PI * (3 - Math.sqrt(5));
-  const points: Point[] = [];
-  for (let i = 0; i < count; i++) {
+  return Array.from({ length: count }, (_, i) => {
     const y = 1 - (i / (count - 1)) * 2;
     const r = Math.sqrt(1 - y * y);
-    points.push({ x: Math.cos(golden * i) * r, y, z: Math.sin(golden * i) * r });
-  }
-  return points;
+    return { x: Math.cos(golden * i) * r, y, z: Math.sin(golden * i) * r };
+  });
 }
 
-export function DotOrb({ size = 220, count = 640, speed = 1 }: { size?: number; count?: number; speed?: number }) {
+/** A place on the globe; negative latitude sits on the upper half on screen. */
+function place(lat: number, lon: number): Vec {
+  return { x: Math.cos(lat) * Math.sin(lon), y: Math.sin(lat), z: Math.cos(lat) * Math.cos(lon) };
+}
+
+/** Along the great circle from a to b, lifted off the surface mid-flight. */
+function along(a: Vec, b: Vec, t: number): Vec {
+  const dot = a.x * b.x + a.y * b.y + a.z * b.z;
+  const omega = Math.acos(Math.min(1, Math.max(-1, dot)));
+  const s = Math.sin(omega);
+  const [ka, kb] = [Math.sin((1 - t) * omega) / s, Math.sin(t * omega) / s];
+  const lift = 1 + 0.1 * Math.sin(Math.PI * t);
+  return { x: (a.x * ka + b.x * kb) * lift, y: (a.y * ka + b.y * kb) * lift, z: (a.z * ka + b.z * kb) * lift };
+}
+
+export type DotOrbRoute = { from: string; to: string };
+
+export function DotOrb({ size = 220, count = 240, speed = 1, route }: { size?: number; count?: number; speed?: number; route?: DotOrbRoute }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const turn = useRef(speed);
-  turn.current = speed;
+  const pace = useRef(speed);
+  pace.current = speed;
 
   useEffect(() => {
     const el = canvas.current;
@@ -31,44 +47,92 @@ export function DotOrb({ size = 220, count = 640, speed = 1 }: { size?: number; 
     el.height = size * dpr;
     ctx.scale(dpr, dpr);
     const points = lattice(count);
-    const ink = getComputedStyle(el).getPropertyValue("--fg-strong").trim() || "#1c1c1c";
+    const style = getComputedStyle(el);
+    const ink = style.getPropertyValue("--fg-strong").trim() || "#1c1c1c";
+    const subtle = style.getPropertyValue("--fg-subtle").trim() || ink;
+    const font = `500 11px ${style.fontFamily}`;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const tilt = 0.32;
-    const [ct, st] = [Math.cos(tilt), Math.sin(tilt)];
-    const radius = size * 0.46;
+    const [ct, st] = [Math.cos(0.3), Math.sin(0.3)];
+    const radius = size * 0.44;
     const centre = size / 2;
-    let angle = 0.6;
+    const from = place(-0.42, -0.7);
+    const to = place(-0.3, 0.68);
+    let flight = 0.35;
     let frame = 0;
-    let last = performance.now();
+    const start = performance.now();
+    let last = start;
+
+    const project = (p: Vec, angle: number) => {
+      const [ca, sa] = [Math.cos(angle), Math.sin(angle)];
+      const x = p.x * ca + p.z * sa;
+      const z0 = -p.x * sa + p.z * ca;
+      const y = p.y * ct - z0 * st;
+      const z = p.y * st + z0 * ct;
+      const scale = 1.9 / (1.9 - z * 0.45);
+      return { sx: centre + x * radius * scale, sy: centre + y * radius * scale, depth: (Math.min(1, z) + 1) / 2 };
+    };
 
     const draw = (now: number) => {
-      angle += ((now - last) / 1000) * 0.18 * turn.current;
+      const dt = (now - last) / 1000;
       last = now;
-      const [ca, sa] = [Math.cos(angle), Math.sin(angle)];
-      const projected = points.map((p) => {
-        const x = p.x * ca + p.z * sa;
-        const z0 = -p.x * sa + p.z * ca;
-        const y = p.y * ct - z0 * st;
-        const z = p.y * st + z0 * ct;
-        // A gentle perspective: the near side swells a little.
-        const scale = 1 / (1.9 - z * 0.45);
-        return { sx: centre + x * radius * scale * 1.9, sy: centre + y * radius * scale * 1.9, depth: (z + 1) / 2 };
-      });
+      // Sway rather than spin: the route never turns away.
+      const angle = 0.28 * Math.sin((now - start) / 1000 * 0.22);
+      flight = still ? 1 : (flight + dt * 0.32 * pace.current) % 1.25;
       ctx.clearRect(0, 0, size, size);
+
       ctx.fillStyle = ink;
-      for (const { sx, sy, depth } of projected.sort((a, b) => a.depth - b.depth)) {
+      for (const { sx, sy, depth } of points.map((p) => project(p, angle)).sort((a, b) => a.depth - b.depth)) {
         const d = depth * depth;
-        ctx.globalAlpha = 0.06 + d * 0.84;
+        ctx.globalAlpha = 0.05 + d * 0.5;
         ctx.beginPath();
-        ctx.arc(sx, sy, 0.45 + d * 1.35, 0, Math.PI * 2);
+        ctx.arc(sx, sy, 0.5 + d * 1.2, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      if (route) {
+        // The route: a fine dotted arc, then the plane and a short fading trail.
+        const steps = 44;
+        for (let i = 1; i < steps; i++) {
+          const p = project(along(from, to, i / steps), angle);
+          ctx.globalAlpha = 0.28;
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, 0.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        const t = Math.min(1, flight);
+        for (let k = 0; k < 10; k++) {
+          const tk = t - k * 0.012;
+          if (tk <= 0) break;
+          const p = project(along(from, to, tk), angle);
+          ctx.globalAlpha = (1 - k / 10) * (flight > 1 ? 1 - (flight - 1) * 4 : 1);
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, k === 0 ? 3 : 2.2 - k * 0.16, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // The two places: a ring for where it leaves, a filled one for where it lands.
+        ctx.font = font;
+        ctx.textAlign = "center";
+        for (const [spot, label, landing] of [[from, route.from, false], [to, route.to, true]] as const) {
+          const p = project(spot, angle);
+          ctx.globalAlpha = 1;
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = ink;
+          ctx.fillStyle = landing ? ink : style.getPropertyValue("--bg").trim() || "#fff";
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = landing ? ink : subtle;
+          ctx.fillText(label, p.sx, p.sy + 18);
+          ctx.fillStyle = ink;
+        }
       }
       ctx.globalAlpha = 1;
       if (!still) frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [size, count]);
+  }, [size, count, route?.from, route?.to]);
 
   return <canvas ref={canvas} style={{ width: size, height: size, display: "block" }} aria-hidden />;
 }
