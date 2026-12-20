@@ -6,7 +6,7 @@ import { ArrowRightIcon } from "../icons";
 import { ProviderLogo } from "./ai/icons";
 import type { ProviderId } from "../agent/types";
 import { providerName } from "../agent/providers";
-import { ProjectMark } from "./ProjectMark";
+import { DotOrb } from "./DotOrb";
 import "./moveCard.css";
 
 export type MoveStep = "files" | "history" | "start";
@@ -65,7 +65,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
               : state.kind === "failed" ? state.error
               : "It keeps working there when this Mac sleeps."}
           </p>
-          <div className="klide-move-orb" aria-hidden><ProjectMark name={folder} root={project} size={220} /></div>
+          <div className="klide-move-orb" aria-hidden><DotOrb size={260} speed={moving ? 3 : 1} /></div>
         </div>
 
         {!moving && (
