@@ -86,7 +86,9 @@ const SETTLED = 4.4;
  *  (radians of the sphere per second) until it fades at RING_REACH. */
 const RING_EVERY = 1.5, RING_SPEED = 0.2, RING_REACH = 0.36, RING_WIDTH = 0.045;
 
-export type TripMode = "rest" | "flying" | "landed";
+export type TripMode = "rest" | "flying" | "landed" | "stopped";
+/** Where a stopped trip breaks off, as a share of the route. */
+const CUT = 0.42;
 
 /** At rest the art holds still with the route drawn faintly; on Move it comes
  *  alive and the trip draws itself on a loop; once landed it settles, the
@@ -130,6 +132,9 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
     let motion = 0; // 0 still … 1 fully alive, eased toward the mode's target
     let tl = 0; // seconds since Move, for the choreography
     let last = 0;
+    let cut = 0; // how far a stopped trip is drawn, easing to CUT
+    let fail = 0; // 0 … 1 through the stop: the far end fades, the rest goes quiet
+    let lastReach = 0;
 
     const spin = (p: Vec, angle: number): Vec => {
       const [ca, sa, ct, st] = [Math.cos(angle), Math.sin(angle), Math.cos(0.42), Math.sin(0.42)];
@@ -210,8 +215,10 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
 
       // The trip: faint while it's only a plan, drawn solid on its turn.
       const planned = modeRef.current === "rest";
-      const reach = planned ? 1 : ease(span(tl, ...T.trip));
-      const arrived = reach >= 1 && !planned;
+      const stopped = modeRef.current === "stopped";
+      const reach = planned ? 1 : stopped ? cut : ease(span(tl, ...T.trip));
+      if (!stopped) lastReach = planned ? 0 : reach;
+      const arrived = reach >= 1 && !planned && !stopped;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       const stroke = (from: number, to: number, colour: string, w: number, alpha: number) => {
@@ -229,6 +236,17 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
       if (planned) {
         stroke(0, 1, stage, 4, 0.85);
         stroke(0, 1, ink, 1.25, 0.3);
+      } else if (stopped) {
+        // Solid as far as it got, thinning out into a short break, and only
+        // a ghost of the way it meant to go.
+        const solid = Math.max(0, reach - 0.1);
+        stroke(0, reach, stage, 4, 0.85);
+        if (solid > 0) stroke(0, solid, ink, 1.25, 1);
+        for (let i = 0; i < 6; i++) {
+          const from = solid + (reach - solid) * (i / 6);
+          stroke(from, from + (reach - solid) / 6 + 0.005, ink, 1.25, 1 - (i + 1) / 7);
+        }
+        if (reach < 0.94) stroke(Math.min(1, reach + 0.06), 1, ink, 1, 0.14 * fail);
       } else if (reach > 0) {
         stroke(0, reach, stage, 4, 0.85);
         stroke(0, reach, ink, 1.25, 1);
@@ -244,7 +262,7 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
       ctx.textAlign = "center";
       for (const [t, label] of [[0, from], [1, to]] as const) {
         const p = trip(t);
-        ctx.globalAlpha = t === 0 || arrived || planned ? 1 : 0.4;
+        ctx.globalAlpha = stopped ? (t === 0 ? 1 : 1 - 0.65 * fail) : t === 0 || arrived || planned ? 1 : 0.4;
         ctx.fillStyle = stage;
         ctx.beginPath();
         ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
@@ -271,14 +289,22 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
       const playing = m === "flying" || (m === "landed" && tl < SETTLED);
       motion += ((playing ? 1 : 0) - motion) * Math.min(1, dt * 2.2);
       clock += dt * motion;
-      if (m !== "rest") tl += dt;
+      if (m === "stopped") {
+        cut += (CUT - cut) * Math.min(1, dt * 3.2);
+        fail = Math.min(1, fail + dt * 1.4);
+      } else if (m !== "rest") tl += dt;
       render();
-      if (playing || motion > 0.01) frame = requestAnimationFrame(tick);
+      const settling = m === "stopped" && (fail < 1 || Math.abs(CUT - cut) > 0.002);
+      if (playing || settling || motion > 0.01) frame = requestAnimationFrame(tick);
       else running = false;
     };
     kick.current = () => {
       const m = modeRef.current;
       if (m === "rest") { tl = 0; motion = 0; }
+      // A stop draws on from wherever the line was (nothing, before Move).
+      if (m === "stopped" && fail === 0) cut = lastReach;
+      if (m !== "stopped") fail = 0;
+      if (reduced && m === "stopped") { cut = CUT; fail = 1; }
       if (reduced || (m === "landed" && !running && tl === 0)) {
         // Shown landed without the flight (or with reduced motion): the end state.
         if (m !== "rest") tl = SETTLED + 10;

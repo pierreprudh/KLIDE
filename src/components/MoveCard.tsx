@@ -27,6 +27,9 @@ function size(bytes: number) {
   return `${bytes < 10 && i ? bytes.toFixed(1) : Math.round(bytes)} ${units[i]}`;
 }
 
+/** Just the gist: the card says what stopped, not the whole diagnosis. */
+const firstSentence = (text: string) => text.trim().split(/(?<=[.!?])\s/)[0];
+
 export type MoveCardProps = {
   /** Unknown when the move failed before its conversation was found. */
   provider?: ProviderId;
@@ -89,7 +92,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
     <section className="klide-move-card" role="dialog" aria-modal={!inline} aria-labelledby="klide-move-title" data-state={kind}>
       <div className="klide-move-stage">
         <TripGlobe width={404} height={236} from="This Mac" to={machine}
-          mode={kind === "moving" ? "flying" : kind === "done" ? "landed" : "rest"} />
+          mode={kind === "moving" ? "flying" : kind === "done" ? "landed" : kind === "failed" ? "stopped" : "rest"} />
       </div>
 
       <div className="klide-move-body">
@@ -117,7 +120,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
             </dl>
           </div>
         )}
-        {kind === "failed" && <p className="klide-move-error" role="alert">{state.error}</p>}
+        {kind === "failed" && <p key={state.error} className="klide-move-error" role="alert" title={state.error}>{firstSentence(state.error)}</p>}
       </div>
 
       <Morph id={kind === "done" ? "done" : kind === "moving" ? "moving" : "choose"}>

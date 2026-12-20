@@ -1,5 +1,6 @@
 // The Move card, live: Move runs the steps on a timer, then offers Open in Klide.
-// ?state=review|moving|done|failed starts it there; &theme=… picks the theme.
+// ?state=review|moving|done|failed starts it there; &theme=… picks the theme;
+// &fail=1 makes Move stop halfway.
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/styles/tokens.css";
@@ -11,15 +12,17 @@ const start: Record<string, MoveCardState> = {
   review: { kind: "review" },
   moving: { kind: "moving", step: "history" },
   done: { kind: "done" },
-  failed: { kind: "failed", error: "Can't reach klide-personal-vps. Check that it's on, then try again." },
+  failed: { kind: "failed", error: "Can't reach klide-vps. ssh: connect to host 100.64.0.2 port 22: Operation timed out" },
 };
 
 function Demo() {
   const [state, setState] = useState<MoveCardState>(start[params.get("state") ?? "review"]);
   const run = () => {
     const steps: MoveStep[] = ["files", "history", "start"];
-    steps.forEach((step, i) => setTimeout(() => setState({ kind: "moving", step }), i * 1700));
-    setTimeout(() => setState({ kind: "done" }), steps.length * 1700);
+    // &fail=1 stops the move halfway, to watch the error arrive.
+    const fail = params.has("fail");
+    steps.slice(0, fail ? 2 : 3).forEach((step, i) => setTimeout(() => setState({ kind: "moving", step }), i * 1700));
+    setTimeout(() => setState(fail ? start.failed : { kind: "done" }), (fail ? 2 : 3) * 1700);
   };
   return (
     <div style={{ background: "var(--bg)", minHeight: "100vh", display: "grid", placeItems: "center" }}>
