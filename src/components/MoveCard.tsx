@@ -28,7 +28,7 @@ function size(bytes: number) {
 }
 
 /** Just the gist: the card says what stopped, not the whole diagnosis. */
-const firstSentence = (text: string) => text.trim().split(/(?<=[.!?])\s/)[0];
+const firstSentence = (text: string) => text.trim().match(/^.*?[.!?](?=\s|$)/)?.[0] ?? text.trim();
 
 export type MoveCardProps = {
   /** Unknown when the move failed before its conversation was found. */
@@ -125,7 +125,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
           )}
         </div>
         {hasStats && (
-          <div className="klide-move-reveal" data-open={details}
+          <div className="klide-move-reveal" data-open={details} aria-hidden={!details}
             style={{ height: details ? statsRef.current?.scrollHeight : 0 }}>
             <dl ref={statsRef} id="klide-move-stats" className="klide-move-stats">
               {stats.messages != null && <div><dt>Messages</dt><dd>{compact.format(stats.messages)}</dd></div>}

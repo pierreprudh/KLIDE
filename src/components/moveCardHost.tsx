@@ -33,10 +33,16 @@ export function showMoveCard(initial: Fixed): MoveCardControl {
   const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let answer: ((value: boolean) => void) | null = null;
   const reply = (value: boolean) => { const settle = answer; answer = null; settle?.(value); };
-  const render = () => root.render(
+  let closed = false;
+  // After close every call is a no-op: a move still running behind a newer
+  // card keeps going, it just has nothing left to draw on.
+  const render = () => closed || root.render(
     <MoveCard {...fixed} state={state} canOpen={canOpen} onMove={() => reply(true)} onCancel={() => { reply(false); control.close(); }} onOpen={() => reply(true)} />,
   );
-  const wait = () => new Promise<boolean>((resolve) => { reply(false); answer = resolve; });
+  const wait = () => new Promise<boolean>((resolve) => {
+    reply(false);
+    if (closed) resolve(false); else answer = resolve;
+  });
   const control: MoveCardControl = {
     approved: () => { const next = wait(); render(); return next; },
     step: (step) => { state = { kind: "moving", step }; render(); },
@@ -44,8 +50,9 @@ export function showMoveCard(initial: Fixed): MoveCardControl {
     failed: (error) => { state = { kind: "failed", error }; render(); },
     done: (open = true) => { canOpen = open; state = { kind: "done" }; const next = wait(); render(); return next.finally(() => control.close()); },
     close: () => {
-      if (showing !== control) return;
-      showing = null;
+      if (closed) return;
+      closed = true;
+      if (showing === control) showing = null;
       reply(false);
       // Unmount after the current event, so React isn't torn down mid-handler.
       queueMicrotask(() => { root.unmount(); host.remove(); if (before?.isConnected) before.focus(); });

@@ -155,5 +155,7 @@ async function openLanded(machine: Machine, source: Source, card: MoveCardContro
   if (!session) return loadConversations<Conversation>().find(c => c.id === id) ?? null;
   const events = await openMachineConversation(machine.id, root, id);
   const snapshot = eventsToConversation(events, id, title);
-  return persistConversation({ ...snapshot, provider, model, cwd: root }).find(c => c.id === id) ?? null;
+  const saved = persistConversation({ ...snapshot, provider, model, cwd: root }).find(c => c.id === id);
+  if (!saved) throw new Error("open it from the remote machine.");
+  return saved;
 }
