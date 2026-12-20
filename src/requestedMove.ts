@@ -84,6 +84,8 @@ export async function reviewMove(ticket: string, open: (c: Conversation) => void
   while (await card.approved()) {
     let moved = false;
     try {
+      // Moving from the click: no Cancel is left to press while it runs.
+      card.step("files");
       // Try again starts from the top: the machine, the session, trust.
       if (retry) ({ machine, source } = await prepare(request.machine, request.source));
       await sendApproved(request.machine, machine, source, card);
