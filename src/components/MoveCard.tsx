@@ -16,6 +16,16 @@ export type MoveCardState =
   | { kind: "done" }
   | { kind: "failed"; error: string };
 
+export type MoveStats = { messages?: number; tokens?: number; bytes?: number };
+
+const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+function size(bytes: number) {
+  const units = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  while (bytes >= 1000 && i < units.length - 1) { bytes /= 1000; i++; }
+  return `${bytes < 10 && i ? bytes.toFixed(1) : Math.round(bytes)} ${units[i]}`;
+}
+
 export type MoveCardProps = {
   provider: ProviderId;
   title: string;
@@ -25,6 +35,8 @@ export type MoveCardProps = {
   onMove: () => void;
   onCancel: () => void;
   onOpen: () => void;
+  /** What travels: shown as a quiet row under the title when known. */
+  stats?: MoveStats;
   /** Drawn in place, without the scrim: for previews. */
   inline?: boolean;
 };
@@ -56,7 +68,7 @@ function Morph({ children, id }: { children: ReactNode; id: string }) {
   );
 }
 
-export function MoveCard({ provider, title, project, machine, state, onMove, onCancel, onOpen, inline }: MoveCardProps) {
+export function MoveCard({ provider, title, project, machine, state, onMove, onCancel, onOpen, stats, inline }: MoveCardProps) {
   const primary = useRef<HTMLButtonElement>(null);
   const { kind } = state;
   useEffect(() => { if (kind === "review" || kind === "done") primary.current?.focus({ focusVisible: false } as FocusOptions); }, [kind]);
@@ -82,6 +94,13 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
           <span className="klide-move-project" title={project}>{folder}</span>
         </p>
         <h2 id="klide-move-title" title={title}>{title}</h2>
+        {stats && (
+          <dl className="klide-move-stats">
+            {stats.messages != null && <div><dt>Messages</dt><dd>{compact.format(stats.messages)}</dd></div>}
+            {stats.tokens != null && <div><dt>Tokens</dt><dd>{compact.format(stats.tokens)}</dd></div>}
+            {stats.bytes != null && <div><dt>Files</dt><dd>{size(stats.bytes)}</dd></div>}
+          </dl>
+        )}
         {kind === "failed" && <p className="klide-move-error" role="alert">{state.error}</p>}
       </div>
 
