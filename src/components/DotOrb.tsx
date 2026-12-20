@@ -1,9 +1,9 @@
-// DotOrb: a slowly turning sphere of dots. Near dots are larger and darker,
-// far ones fade, and the far side carries faint links between neighbours.
+// DotOrb: a slowly turning sphere of fine dots, in perspective. Near dots are
+// larger and darker, far ones recede into the page.
 // Drawn in the theme's strongest ink, so it reads on light and dark.
 import { useEffect, useRef } from "react";
 
-type Point = { x: number; y: number; z: number; near: number[] };
+type Point = { x: number; y: number; z: number };
 
 /** Evenly spread points on a unit sphere (Fibonacci lattice). */
 function lattice(count: number): Point[] {
@@ -12,20 +12,12 @@ function lattice(count: number): Point[] {
   for (let i = 0; i < count; i++) {
     const y = 1 - (i / (count - 1)) * 2;
     const r = Math.sqrt(1 - y * y);
-    points.push({ x: Math.cos(golden * i) * r, y, z: Math.sin(golden * i) * r, near: [] });
-  }
-  // Two nearest neighbours each, for the far side's links.
-  for (const p of points) {
-    p.near = points
-      .map((q, j) => ({ j, d: (p.x - q.x) ** 2 + (p.y - q.y) ** 2 + (p.z - q.z) ** 2 }))
-      .sort((a, b) => a.d - b.d)
-      .slice(1, 3)
-      .map((n) => n.j);
+    points.push({ x: Math.cos(golden * i) * r, y, z: Math.sin(golden * i) * r });
   }
   return points;
 }
 
-export function DotOrb({ size = 220, count = 260, speed = 1 }: { size?: number; count?: number; speed?: number }) {
+export function DotOrb({ size = 220, count = 640, speed = 1 }: { size?: number; count?: number; speed?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const turn = useRef(speed);
   turn.current = speed;
@@ -58,28 +50,17 @@ export function DotOrb({ size = 220, count = 260, speed = 1 }: { size?: number; 
         const z0 = -p.x * sa + p.z * ca;
         const y = p.y * ct - z0 * st;
         const z = p.y * st + z0 * ct;
-        return { sx: centre + x * radius, sy: centre + y * radius, depth: (z + 1) / 2 };
+        // A gentle perspective: the near side swells a little.
+        const scale = 1 / (1.9 - z * 0.45);
+        return { sx: centre + x * radius * scale * 1.9, sy: centre + y * radius * scale * 1.9, depth: (z + 1) / 2 };
       });
       ctx.clearRect(0, 0, size, size);
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 0.5;
-      points.forEach((p, i) => {
-        const a = projected[i];
-        if (a.depth > 0.45) return;
-        for (const j of p.near) {
-          const b = projected[j];
-          ctx.globalAlpha = 0.14 * (1 - Math.max(a.depth, b.depth) / 0.45);
-          ctx.beginPath();
-          ctx.moveTo(a.sx, a.sy);
-          ctx.lineTo(b.sx, b.sy);
-          ctx.stroke();
-        }
-      });
       ctx.fillStyle = ink;
       for (const { sx, sy, depth } of projected.sort((a, b) => a.depth - b.depth)) {
-        ctx.globalAlpha = 0.12 + depth * 0.78;
+        const d = depth * depth;
+        ctx.globalAlpha = 0.06 + d * 0.84;
         ctx.beginPath();
-        ctx.arc(sx, sy, 0.7 + depth * 2.1, 0, Math.PI * 2);
+        ctx.arc(sx, sy, 0.45 + d * 1.35, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
