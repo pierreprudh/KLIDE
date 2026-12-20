@@ -4,7 +4,6 @@ import { loadConversations, persistConversation } from "./components/ai/storedCo
 import { eventsToConversation } from "./components/ai/replayConversation";
 import { runConversationMove } from "./components/ai/MoveToMachine";
 import { showMoveCard, type MoveCardControl } from "./components/moveCardHost";
-import type { MoveStats } from "./components/MoveCard";
 import { errMessage } from "./errors";
 import { conversationMachine, refreshConversationMachines } from "./conversationMachines";
 import { isRemoteProvider, machinesList, machineLabel, takeMoveRequest, type Machine, type MoveSource } from "./ipc/machines";
@@ -39,7 +38,7 @@ async function resolveSource(source: MoveSource) {
       if (run.status === "done") return {
         id: `external-${source.provider}-${source.session}`, title: run.title, root: run.cwd,
         provider: source.provider, model: run.model ?? "default", session: source.session,
-        stats: { messages: run.messageCount, tokens: tokens(run.inputTokens, run.outputTokens) } as MoveStats,
+        stats: { messages: run.messageCount, tokens: tokens(run.inputTokens, run.outputTokens) },
       };
     } else if (!isActiveRunStatus(await getAgentRunStatus(source.run))) {
       const convo = loadConversations<Conversation>().find(c => c.id === source.run);
@@ -50,7 +49,7 @@ async function resolveSource(source: MoveSource) {
       const used = convo.msgs.reduce((sum, m) => sum + ("meta" in m && m.meta ? (m.meta.promptTokens ?? 0) + (m.meta.tokens ?? 0) : 0), 0);
       return { id: convo.id, title: convo.title, root: source.root,
         provider: convo.provider, model: convo.model ?? "default", session: null,
-        stats: { messages: convo.msgs.length, tokens: used || undefined } as MoveStats };
+        stats: { messages: convo.msgs.length, tokens: used || undefined } };
     }
     if (!waiting) notify("Waiting for the current turn to finish before reviewing the move.");
     waiting = true;
@@ -137,11 +136,15 @@ async function sendApproved(name: string, machine: Machine, source: Source, card
   const choice = machineChoice(check.status, root, provider, model);
   // No checkout yet is fine: runConversationMove puts the project there first.
   if (choice.host !== machine.sshHost) throw new Error(changed);
+  const refresh = () => Promise.resolve().then(refreshConversationMachines).catch(() => {});
   try {
     await runConversationMove(id, choice, root, { session, provider, host: choice.host, checkout: choice.checkout || null }, { onStep: card.step });
-  } finally {
-    await refreshConversationMachines();
+  } catch (error) {
+    await refresh();
+    throw error;
   }
+  // Sent: nothing after this line may throw back into Try again.
+  await refresh();
 }
 
 /** After the send: the conversation to open here, once it's confirmed there. */

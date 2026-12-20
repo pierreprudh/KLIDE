@@ -79,7 +79,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
   const primary = useRef<HTMLButtonElement>(null);
   const section = useRef<HTMLElement>(null);
   const { kind } = state;
-  useEffect(() => { if (kind === "review" || kind === "done") primary.current?.focus(); }, [kind]);
+  useEffect(() => { if (kind !== "moving") primary.current?.focus(); }, [kind]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape" && kind !== "moving") onCancel();

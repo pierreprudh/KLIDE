@@ -36,7 +36,7 @@ export function showMoveCard(initial: Fixed): MoveCardControl {
   const render = () => root.render(
     <MoveCard {...fixed} state={state} canOpen={canOpen} onMove={() => reply(true)} onCancel={() => { reply(false); control.close(); }} onOpen={() => reply(true)} />,
   );
-  const wait = () => new Promise<boolean>((resolve) => { answer = resolve; });
+  const wait = () => new Promise<boolean>((resolve) => { reply(false); answer = resolve; });
   const control: MoveCardControl = {
     approved: () => { const next = wait(); render(); return next; },
     step: (step) => { state = { kind: "moving", step }; render(); },
@@ -48,7 +48,7 @@ export function showMoveCard(initial: Fixed): MoveCardControl {
       showing = null;
       reply(false);
       // Unmount after the current event, so React isn't torn down mid-handler.
-      queueMicrotask(() => { root.unmount(); host.remove(); before?.focus(); });
+      queueMicrotask(() => { root.unmount(); host.remove(); if (before?.isConnected) before.focus(); });
     },
   };
   showing = control;

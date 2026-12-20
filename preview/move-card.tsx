@@ -1,7 +1,7 @@
 // The Move card, live: Move runs the steps on a timer, then offers Open in Klide.
 // ?state=review|moving|done|failed starts it there; &theme=… picks the theme;
 // &fail=1 makes Move stop halfway.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/styles/tokens.css";
 import { MoveCard, type MoveCardState, type MoveStep } from "../src/components/MoveCard";
@@ -17,12 +17,16 @@ const start: Record<string, MoveCardState> = {
 
 function Demo() {
   const [state, setState] = useState<MoveCardState>(start[params.get("state") ?? ""] ?? start.review);
+  const timers = useRef<number[]>([]);
+  const later = (fn: () => void, ms: number) => { timers.current.push(window.setTimeout(fn, ms)); };
   const run = () => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
     const steps: MoveStep[] = ["files", "history", "start"];
     // &fail=1 stops the move halfway, to watch the error arrive.
     const fail = params.get("fail") === "1";
-    steps.slice(0, fail ? 2 : 3).forEach((step, i) => setTimeout(() => setState({ kind: "moving", step }), i * 1700));
-    setTimeout(() => setState(fail ? start.failed : { kind: "done" }), (fail ? 2 : 3) * 1700);
+    steps.slice(0, fail ? 2 : 3).forEach((step, i) => later(() => setState({ kind: "moving", step }), i * 1700));
+    later(() => setState(fail ? start.failed : { kind: "done" }), (fail ? 2 : 3) * 1700);
   };
   return (
     <div style={{ background: "var(--bg)", minHeight: "100vh", display: "grid", placeItems: "center" }}>
