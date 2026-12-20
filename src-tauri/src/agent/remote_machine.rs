@@ -191,6 +191,8 @@ pub(super) async fn start(
             return Err("Install the matching Run host in Settings → Machines before launching this task".into());
         }
         if matches!(query(&binding, &Request::ChatStatus { run_id: id.clone() })?, Response::ChatStatus { status: Some(_), .. }) { return Err(run_host::busy(&id)); }
+        // The Mac's own skills, so `/a-skill` works there too. Never blocks.
+        crate::machine_skills::sync_before_run(&binding.ssh_host, binding.os);
         let reader = crate::pty_client::subscribe_on(&transport(&binding))?;
         // Optional local helper models and CLI resume ids must not cross
         // machines. The destination uses its own Claude login and transcript.
