@@ -6,14 +6,18 @@ import { useEffect, useRef } from "react";
 
 type Vec = { x: number; y: number; z: number };
 
-/** Evenly spread points on a unit sphere (Fibonacci lattice). */
-function lattice(count: number): Vec[] {
-  const golden = Math.PI * (3 - Math.sqrt(5));
-  return Array.from({ length: count }, (_, i) => {
-    const y = 1 - (i / (count - 1)) * 2;
-    const r = Math.sqrt(1 - y * y);
-    return { x: Math.cos(golden * i) * r, y, z: Math.sin(golden * i) * r };
-  });
+/** A dotted globe: rings of latitude, dots spaced evenly along each ring. */
+function lattice(rings: number): Vec[] {
+  const points: Vec[] = [];
+  for (let i = 1; i < rings; i++) {
+    const lat = -Math.PI / 2 + (i / rings) * Math.PI;
+    const around = Math.max(1, Math.round(rings * 2 * Math.cos(lat)));
+    for (let j = 0; j < around; j++) {
+      const lon = (j / around) * Math.PI * 2 + (i % 2) * (Math.PI / around);
+      points.push({ x: Math.cos(lat) * Math.sin(lon), y: Math.sin(lat), z: Math.cos(lat) * Math.cos(lon) });
+    }
+  }
+  return points;
 }
 
 /** A place on the globe; negative latitude sits on the upper half on screen. */
@@ -27,13 +31,13 @@ function along(a: Vec, b: Vec, t: number): Vec {
   const omega = Math.acos(Math.min(1, Math.max(-1, dot)));
   const s = Math.sin(omega);
   const [ka, kb] = [Math.sin((1 - t) * omega) / s, Math.sin(t * omega) / s];
-  const lift = 1 + 0.1 * Math.sin(Math.PI * t);
+  const lift = 1 + 0.07 * Math.sin(Math.PI * t);
   return { x: (a.x * ka + b.x * kb) * lift, y: (a.y * ka + b.y * kb) * lift, z: (a.z * ka + b.z * kb) * lift };
 }
 
 export type DotOrbRoute = { from: string; to: string };
 
-export function DotOrb({ size = 220, count = 240, speed = 1, route }: { size?: number; count?: number; speed?: number; route?: DotOrbRoute }) {
+export function DotOrb({ size = 220, count = 14, speed = 1, route }: { size?: number; count?: number; speed?: number; route?: DotOrbRoute }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const pace = useRef(speed);
   pace.current = speed;
@@ -55,8 +59,8 @@ export function DotOrb({ size = 220, count = 240, speed = 1, route }: { size?: n
     const [ct, st] = [Math.cos(0.3), Math.sin(0.3)];
     const radius = size * 0.44;
     const centre = size / 2;
-    const from = place(-0.42, -0.7);
-    const to = place(-0.3, 0.68);
+    const from = place(-0.3, -0.52);
+    const to = place(-0.3, 0.52);
     let flight = 0.35;
     let frame = 0;
     const start = performance.now();
@@ -80,12 +84,14 @@ export function DotOrb({ size = 220, count = 240, speed = 1, route }: { size?: n
       flight = still ? 1 : (flight + dt * 0.32 * pace.current) % 1.25;
       ctx.clearRect(0, 0, size, size);
 
+      const clear = route ? [from, to].map((spot) => project(spot, angle)) : [];
       ctx.fillStyle = ink;
       for (const { sx, sy, depth } of points.map((p) => project(p, angle)).sort((a, b) => a.depth - b.depth)) {
+        if (clear.some((c) => Math.abs(sx - c.sx) < 34 && sy - c.sy > -9 && sy - c.sy < 26)) continue;
         const d = depth * depth;
-        ctx.globalAlpha = 0.05 + d * 0.5;
+        ctx.globalAlpha = 0.04 + d * 0.32;
         ctx.beginPath();
-        ctx.arc(sx, sy, 0.5 + d * 1.2, 0, Math.PI * 2);
+        ctx.arc(sx, sy, 0.6 + d * 0.9, 0, Math.PI * 2);
         ctx.fill();
       }
 
