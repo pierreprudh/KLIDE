@@ -206,15 +206,20 @@ export async function runConversationBringBack(id: string, machineId: string, wo
   }
 }
 
+/** How a caller with its own surface (the Move card) follows a move: it hears
+ *  each step, and a failure is thrown to it instead of toasted. */
+export type MoveWatch = { onStep: (step: "files" | "history") => void };
+
 /** Move one conversation and say how it went. True when it now lives on the
- *  machine; the caller records that. */
-export async function runConversationMove(id: string, choice: MachineChoice, workspaceRoot: string, reviewed?: ReviewedMove): Promise<boolean> {
+ *  machine; the caller records that. With `watch`, the caller says it. */
+export async function runConversationMove(id: string, choice: MachineChoice, workspaceRoot: string, reviewed?: ReviewedMove, watch?: MoveWatch): Promise<boolean> {
   const machineId = choice.id;
   const label = await machinesList().then((list) => {
     const m = list.find((item) => item.id === machineId);
     return m ? machineLabel(m) : machineId;
   }).catch(() => machineId);
   try {
+    watch?.onStep("files");
     // A machine that only lacks this project gets it first, step by step.
     // Asked fresh: a pick queued behind a turn can be minutes old.
     const fresh = await verifyMachineChoice(choice, true);
@@ -226,12 +231,14 @@ export async function runConversationMove(id: string, choice: MachineChoice, wor
       }
       await verifyMachineChoice(choice);
     }
+    watch?.onStep("history");
     // Rust waits out a turn that is just settling before it refuses.
     if (reviewed) await moveConversationToMachine(id, machineId, workspaceRoot, reviewed);
     else await moveConversationToMachine(id, machineId, workspaceRoot);
-    pushToast(`Moved to ${label}. It keeps working when this Mac sleeps.`, { tone: "success" });
+    if (!watch) pushToast(`Moved to ${label}. It keeps working when this Mac sleeps.`, { tone: "success" });
     return true;
   } catch (error) {
+    if (watch) throw error;
     pushToast(`Couldn't move to ${label}: ${errMessage(error)}`, { tone: "error", duration: 10000 });
     return false;
   }

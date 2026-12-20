@@ -79,6 +79,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
     return () => window.removeEventListener("keydown", key);
   }, [kind, onCancel]);
   const [details, setDetails] = useState(false);
+  const hasStats = !!stats && Object.values(stats).some((v) => v != null);
   const statsRef = useRef<HTMLDListElement>(null);
   const folder = project.split("/").filter(Boolean).pop() ?? project;
   const at = kind === "moving" ? STEPS.findIndex((s) => s.id === state.step) : kind === "done" ? STEPS.length : -1;
@@ -98,20 +99,20 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
         </p>
         <div className="klide-move-title">
           <h2 id="klide-move-title" title={title}>{title}</h2>
-          {stats && (
+          {hasStats && (
             <button type="button" className="klide-move-more" aria-expanded={details} aria-controls="klide-move-stats"
               aria-label={details ? "Hide details" : "Show details"} onClick={() => setDetails((d) => !d)}>
               <ChevronIcon open={details} size={14} />
             </button>
           )}
         </div>
-        {stats && (
+        {hasStats && (
           <div className="klide-move-reveal" data-open={details}
             style={{ height: details ? statsRef.current?.scrollHeight : 0 }}>
             <dl ref={statsRef} id="klide-move-stats" className="klide-move-stats">
-              <div><dt>Messages</dt><dd>{stats.messages != null ? compact.format(stats.messages) : "—"}</dd></div>
-              <div><dt>Tokens</dt><dd>{stats.tokens != null ? compact.format(stats.tokens) : "—"}</dd></div>
-              <div><dt>Files</dt><dd>{stats.bytes != null ? size(stats.bytes) : "—"}</dd></div>
+              {stats.messages != null && <div><dt>Messages</dt><dd>{compact.format(stats.messages)}</dd></div>}
+              {stats.tokens != null && <div><dt>Tokens</dt><dd>{compact.format(stats.tokens)}</dd></div>}
+              {stats.bytes != null && <div><dt>Files</dt><dd>{size(stats.bytes)}</dd></div>}
             </dl>
           </div>
         )}
