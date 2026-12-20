@@ -470,7 +470,15 @@ behind is a separate question, answered by bracketing the workspace's dirty set
 around the command (`agent/artifacts.rs`). `documents.rs` decides Open / Reveal
 / Refuse; the webview only picks a surface.
 
-### Where the product is (v0.8.1 released 2026-12-10)
+### Where the product is (v0.9.0 released 2026-12-20)
+
+0.9.0 (2026-12-20) opened Kit in the terminal (`klide run` with no task),
+let Claude Code, Vibe, Codex and OpenCode carry their own session across
+machine moves (and let an agent request one), added the workspace feed,
+simplified project memory into Foundations with Tidy up, gave runs a
+spending cap and outcomes, prepared and sandboxed Linux servers with their
+own scheduled-run clock, added Night shift scans, and shipped the phone
+companion as a preview.
 
 0.8.1 (2026-12-10) let Claude Code's background tasks wait in the composer
 tray (with Send now and a live GitHub card), gave Claude Code Full auto,
