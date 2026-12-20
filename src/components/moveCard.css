@@ -13,12 +13,9 @@
 @keyframes klide-move-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes klide-move-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .klide-move-scrim, .klide-move-card { animation: none; } }
-
-.klide-move-art { margin: 4px 0 0; }
-.klide-move-art figcaption { display: flex; justify-content: space-between; margin: 2px auto 0; width: 380px; max-width: 100%; padding: 0 40px; box-sizing: border-box; font-size: 12px; color: var(--fg-subtle); }
-.klide-move-art figcaption strong { color: var(--fg-strong); font-weight: 500; }
-.klide-move-art[data-art="pair"] figcaption { padding: 0 44px; }
-.klide-move-say { text-align: center; }
+.klide-move-stage { position: relative; height: 270px; overflow: hidden; border-radius: 16px; background: var(--bg); }
+.klide-move-stage > canvas { position: absolute; inset: 0; }
+.klide-move-say { position: relative; padding: 22px 24px 0; text-align: center; }
 .klide-move-say h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--fg-strong); }
-.klide-move-say p { margin: 4px 0 0; color: var(--fg-subtle); overflow-wrap: anywhere; }
+.klide-move-say p { margin: 3px 0 0; color: var(--fg-subtle); overflow-wrap: anywhere; }
 .klide-move-say p[role="alert"] { color: var(--danger); }
