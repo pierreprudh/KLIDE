@@ -12,7 +12,7 @@ const states: Record<string, MoveCardState> = {
 };
 createRoot(document.getElementById("root")!).render(
   <div style={{ background: "var(--bg)", minHeight: "100vh" }}>
-    <MoveCard agent="Claude Code" title="Yo remember the word watermelon" project="/Users/pierre.prudhomme/Code/KIDE"
-      machine="klide-vps" native state={states[params.get("state") ?? "review"]} onMove={() => {}} onCancel={() => {}} />
+    <MoveCard provider="claude-code" title="Yo remember the word watermelon" project="/Users/pierre.prudhomme/Code/KIDE"
+      machine="klide-vps" state={states[params.get("state") ?? "review"]} onMove={() => {}} onCancel={() => {}} />
   </div>,
 );
