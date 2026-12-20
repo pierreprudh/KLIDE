@@ -1,0 +1,47 @@
+.klide-move-scrim { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--modal-scrim); animation: klide-move-fade 160ms ease-out; }
+/* One group: an inset stage for the art, the conversation, then the choice
+   or the steps. The stage's radius sits inside the card's (20 − 8 = 12). */
+.klide-move-card { display: grid; width: min(420px, calc(100vw - 40px)); box-sizing: border-box; padding: 8px; color: var(--fg); background: var(--bg-panel); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--panel-shadow); font-size: 13px; line-height: 1.5; animation: klide-move-in 180ms ease-out; }
+.klide-move-stage { position: relative; height: 236px; overflow: hidden; border-radius: 12px; background: var(--bg); }
+.klide-move-stage > canvas { position: absolute; inset: 0; }
+.klide-move-body { display: grid; gap: 4px; padding: 18px 16px 0; }
+.klide-move-eyebrow { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--fg-subtle); font-size: 12px; }
+.klide-move-project { margin-left: auto; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
+.klide-move-body h2 { margin: 0; min-width: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; color: var(--fg-strong); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.klide-move-title { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 8px; }
+.klide-move-more { display: grid; place-items: center; width: 26px; height: 26px; margin-right: -6px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--fg-muted); cursor: default; transition: color 160ms ease-out; }
+.klide-move-more:hover { background: none; color: var(--fg-strong); }
+.klide-move-more:focus:not(:focus-visible) { outline: none; }
+/* Details open by growing the row from nothing: height glides, words fade. */
+.klide-move-reveal { overflow: hidden; opacity: 0; transition: height 360ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 260ms ease-out; }
+.klide-move-reveal[data-open="true"] { opacity: 1; }
+.klide-move-stats { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; margin: 0 24px; padding-top: 14px; }
+.klide-move-stats > div { display: grid; gap: 1px; justify-items: center; text-align: center; }
+.klide-move-stats dt { color: var(--fg-muted); font-size: 11px; }
+.klide-move-stats dd { margin: 0; color: var(--fg-strong); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.klide-move-error { margin: 8px 0 0; color: var(--danger); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: klide-move-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.klide-move-actions { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; padding: 20px 8px 8px; }
+.klide-move-card .klide-button { min-height: 40px; padding: 0 16px; border-radius: 12px; font-size: 13px; }
+/* The steps: three names over one hairline; the current name breathes. */
+.klide-move-steps { display: grid; gap: 10px; padding: 22px 16px 14px; }
+.klide-move-steps ol { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.klide-move-steps li { color: var(--fg-subtle); opacity: 0.55; transition: opacity 300ms ease-out, color 300ms ease-out; }
+.klide-move-steps li:nth-child(2) { text-align: center; }
+.klide-move-steps li:nth-child(3) { text-align: right; }
+.klide-move-steps li[data-step="done"] { opacity: 1; }
+.klide-move-steps li[data-step="now"] { opacity: 1; color: var(--fg-strong); animation: klide-move-breathe 1.6s ease-in-out infinite; }
+.klide-move-track { position: relative; height: 2px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.klide-move-track > span { position: absolute; inset: 0; background: var(--fg-strong); transform-origin: left; transition: transform 700ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+[data-state="moving"] .klide-move-track::after { content: ""; position: absolute; inset: 0; width: 24%; background: var(--bg-panel); opacity: 0.55; animation: klide-move-sweep 1.4s ease-in-out infinite; }
+.klide-move-steps .klide-move-actions { padding: 10px 0 0; margin: 0 -8px; animation: klide-move-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+/* The footer's morph: height glides, the new content rises in softly. */
+.klide-move-morph { overflow: hidden; margin: 0 -8px -8px; padding: 0 8px 8px; box-sizing: content-box; transition: height 420ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.klide-move-morph-in { animation: klide-move-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.klide-move-body h2, .klide-move-eyebrow { transition: opacity 300ms ease-out; }
+@keyframes klide-move-rise { from { opacity: 0; transform: translateY(6px); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes klide-move-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes klide-move-in { from { opacity: 0; transform: translateY(8px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes klide-move-breathe { 50% { opacity: 0.55; } }
+@keyframes klide-move-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .klide-move-reveal { transition: none; } .klide-move-scrim, .klide-move-card, .klide-move-morph-in, .klide-move-error, .klide-move-steps .klide-move-actions, .klide-move-steps li, .klide-move-track::after { animation: none; } .klide-move-track > span, .klide-move-morph { transition: none; } }
+.klide-move-actions > :only-child { grid-column: 1 / -1; }

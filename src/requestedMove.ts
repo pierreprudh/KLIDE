@@ -1,12 +1,12 @@
-import { confirm } from "@tauri-apps/plugin-dialog";
 import { getAgentRunStatus, isActiveRunStatus } from "./agent/client";
-import { providerName } from "./agent/providers";
 import type { Conversation } from "./components/ai/types";
 import { loadConversations, persistConversation } from "./components/ai/storedConversations";
 import { eventsToConversation } from "./components/ai/replayConversation";
 import { runConversationMove } from "./components/ai/MoveToMachine";
+import { showMoveCard, type MoveCardControl } from "./components/moveCardHost";
+import { errMessage } from "./errors";
 import { conversationMachine, refreshConversationMachines } from "./conversationMachines";
-import { isRemoteProvider, machinesList, machineLabel, takeMoveRequest, type Machine, type MoveSource as Source } from "./ipc/machines";
+import { isRemoteProvider, machinesList, machineLabel, takeMoveRequest, type Machine, type MoveSource } from "./ipc/machines";
 import { openMachineConversation } from "./ipc/placement";
 import { workspaceTrustStatus } from "./ipc/workspaceTrust";
 import { machineChoice } from "./machineChoice";
@@ -21,9 +21,12 @@ export function resolveDestination(machines: Machine[], name: string) {
   return matches[0];
 }
 
+const tokens = (input?: number, output?: number) =>
+  input == null && output == null ? undefined : (input ?? 0) + (output ?? 0);
+
 // The MCP response has to reach the original agent before its turn can settle.
 // Never wait for the operator inside the tool call.
-async function resolveSource(source: Source) {
+async function resolveSource(source: MoveSource) {
   const deadline = Date.now() + 120_000;
   let waiting = false;
   while (Date.now() < deadline) {
@@ -35,6 +38,7 @@ async function resolveSource(source: Source) {
       if (run.status === "done") return {
         id: `external-${source.provider}-${source.session}`, title: run.title, root: run.cwd,
         provider: source.provider, model: run.model ?? "default", session: source.session,
+        stats: { messages: run.messageCount, tokens: tokens(run.inputTokens, run.outputTokens) },
       };
     } else if (!isActiveRunStatus(await getAgentRunStatus(source.run))) {
       const convo = loadConversations<Conversation>().find(c => c.id === source.run);
@@ -42,8 +46,10 @@ async function resolveSource(source: Source) {
           || convo.cwd !== source.root || !convo.msgs.length) {
         throw new Error("Open this local coding conversation in Klide before requesting a move.");
       }
+      const used = convo.msgs.reduce((sum, m) => sum + ("meta" in m && m.meta ? (m.meta.promptTokens ?? 0) + (m.meta.tokens ?? 0) : 0), 0);
       return { id: convo.id, title: convo.title, root: source.root,
-        provider: convo.provider, model: convo.model ?? "default", session: null };
+        provider: convo.provider, model: convo.model ?? "default", session: null,
+        stats: { messages: convo.msgs.length, tokens: used || undefined } };
     }
     if (!waiting) notify("Waiting for the current turn to finish before reviewing the move.");
     waiting = true;
@@ -54,22 +60,76 @@ async function resolveSource(source: Source) {
 
 export async function reviewMove(ticket: string, open: (c: Conversation) => void) {
   const request = await takeMoveRequest(ticket);
-  const machine = resolveDestination(await machinesList(), request.machine);
-  const { id, title, root, provider, model, session } = await resolveSource(request.source);
-  await refreshConversationMachines();
-  if (conversationMachine(id)) throw new Error("This conversation is already on a remote machine.");
-  if (!(await workspaceTrustStatus(root)).trusted) throw new Error("Review and trust the project in Klide before moving it.");
-  const label = machineLabel(machine);
-  const approved = await confirm([
-    `Move this ${providerName(provider)} conversation to ${label}?`,
-    `“${title.replace(/\s+/g, " ").slice(0, 100)}”`,
-    `Session  ${session ?? id}\nProject  ${root}\nHost  ${machine.sshHost}`,
-    "Klide will send the native session, conversation history and project files, including uncommitted changes and non-ignored new files.",
-    session ? "Leave the original session idle. Continue in Klide after the move." : "Your next message will run there.",
-  ].join("\n\n"), { title: "Move conversation", okLabel: "Move", cancelLabel: "Cancel" });
-  if (!approved) return;
+  // Anything that stops the move shows on the card, with Try again, even
+  // before the conversation is known well enough to review.
+  let card: MoveCardControl | null = null;
+  let ready: Awaited<ReturnType<typeof prepare>>;
+  for (;;) {
+    try {
+      ready = await prepare(request.machine, request.source);
+      break;
+    } catch (error) {
+      card ??= showMoveCard(roughFields(request.machine, request.source));
+      card.failed(errMessage(error));
+      if (!(await card.approved())) return;
+    }
+  }
+  let { machine, source } = ready;
+  const fields = {
+    provider: source.provider, title: source.title.replace(/\s+/g, " "), project: source.root,
+    machine: machineLabel(machine), stats: source.stats,
+  };
+  if (card) card.review(fields); else card = showMoveCard(fields);
+  let retry = false;
+  while (await card.approved()) {
+    let moved = false;
+    try {
+      // Moving from the click: no Cancel is left to press while it runs.
+      card.step("files");
+      // Try again starts from the top: the machine, the session, trust.
+      if (retry) ({ machine, source } = await prepare(request.machine, request.source));
+      await sendApproved(request.machine, machine, source, card);
+      moved = true;
+      // From here the conversation is on the machine: nothing below may
+      // offer to move it again. Opening it is a bonus.
+      const landed = await openLanded(machine, source, card).catch((error) => {
+        notify(`Moved to ${machineLabel(machine)}, but ${errMessage(error)}`, { tone: "error" });
+        return null;
+      });
+      if (await card.done(!!landed) && landed) open(landed);
+      return;
+    } catch (error) {
+      if (moved) throw error;
+      card.failed(errMessage(error));
+      retry = true;
+    }
+  }
+}
 
-  const current = resolveDestination(await machinesList(), request.machine);
+/** Everything that must hold before the operator is asked. */
+async function prepare(name: string, request: MoveSource) {
+  const machine = resolveDestination(await machinesList(), name);
+  const source = await resolveSource(request);
+  await refreshConversationMachines();
+  if (conversationMachine(source.id)) throw new Error("This conversation is already on a remote machine.");
+  if (!(await workspaceTrustStatus(source.root)).trusted) throw new Error("Review and trust the project in Klide before moving it.");
+  return { machine, source };
+}
+
+/** What the card can say before the conversation is resolved. */
+function roughFields(machine: string, source: MoveSource) {
+  if (source.kind === "native") return { provider: source.provider, title: "This conversation", project: "", machine };
+  const convo = loadConversations<Conversation>().find(c => c.id === source.run);
+  return { provider: convo?.provider, title: convo?.title.replace(/\s+/g, " ") || "This conversation", project: source.root, machine };
+}
+
+type Source = Awaited<ReturnType<typeof resolveSource>>;
+
+/** The move itself, after Move: checks again, then sends everything. */
+async function sendApproved(name: string, machine: Machine, source: Source, card: MoveCardControl) {
+  const { id, root, provider, model, session } = source;
+  card.step("files");
+  const current = resolveDestination(await machinesList(), name);
   const changed = "The destination changed. Request the move again.";
   if (current.id !== machine.id || current.sshHost !== machine.sshHost ||
       current.checkouts?.[root] !== machine.checkouts?.[root]) throw new Error(changed);
@@ -78,16 +138,26 @@ export async function reviewMove(ticket: string, open: (c: Conversation) => void
   const choice = machineChoice(check.status, root, provider, model);
   // No checkout yet is fine: runConversationMove puts the project there first.
   if (choice.host !== machine.sshHost) throw new Error(changed);
+  const refresh = () => Promise.resolve().then(refreshConversationMachines).catch(() => {});
   try {
-    if (!await runConversationMove(id, choice, root, { session, provider, host: choice.host, checkout: choice.checkout || null })) return;
-  } finally {
-    await refreshConversationMachines();
+    await runConversationMove(id, choice, root, { session, provider, host: choice.host, checkout: choice.checkout || null }, { onStep: card.step });
+  } catch (error) {
+    await refresh();
+    throw error;
   }
-  if (conversationMachine(id) !== machine.id) throw new Error("Couldn’t verify the new placement. Open Remote conversations.");
-  if (!session) return;
+  // Sent: nothing after this line may throw back into Try again.
+  await refresh();
+}
+
+/** After the send: the conversation to open here, once it's confirmed there. */
+async function openLanded(machine: Machine, source: Source, card: MoveCardControl): Promise<Conversation | null> {
+  const { id, title, root, provider, model, session } = source;
+  if (conversationMachine(id) !== machine.id) throw new Error("couldn’t verify where it runs. Open Remote conversations.");
+  card.step("start");
+  if (!session) return loadConversations<Conversation>().find(c => c.id === id) ?? null;
   const events = await openMachineConversation(machine.id, root, id);
   const snapshot = eventsToConversation(events, id, title);
   const saved = persistConversation({ ...snapshot, provider, model, cwd: root }).find(c => c.id === id);
-  if (!saved) throw new Error("The move completed. Open the conversation from the remote machine.");
-  open(saved);
+  if (!saved) throw new Error("open it from the remote machine.");
+  return saved;
 }
