@@ -26,7 +26,7 @@ function Demo() {
   };
   return (
     <div style={{ background: "var(--bg)", minHeight: "100vh", display: "grid", placeItems: "center" }}>
-      <MoveCard inline provider="claude-code" title="Yo remember the word watermelon" project="/Users/pierre.prudhomme/Code/KIDE"
+      <MoveCard inline provider="claude-code" title="Yo remember the word watermelon" project="/Users/you/Code/klide"
         machine="klide-vps" stats={{ messages: 48, tokens: 312_400, bytes: 14_200_000 }} state={state} onMove={run} onCancel={() => setState({ kind: "review" })} onOpen={() => setState({ kind: "review" })} />
     </div>
   );

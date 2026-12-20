@@ -78,6 +78,14 @@ describe("agent-requested moves", () => {
     expect(f.failed).toHaveBeenCalledWith("offline");
     expect(f.move).toHaveBeenCalledTimes(1);
   });
+  it("a landed move that can't be opened here offers Close only", async () => {
+    f.take.mockResolvedValue({ machine:"box", source:{ kind:"conversation",run:"r",root:"/app" } });
+    f.saved.mockReturnValueOnce([{ id:"r",title:"Test",provider:"codex",cwd:"/app",msgs:[{}] }]).mockReturnValue([]);
+    const open=vi.fn();
+    await reviewMove("ticket",open);
+    expect(f.done).toHaveBeenCalledWith(false);
+    expect(open).not.toHaveBeenCalled();
+  });
   it("uses the bound run and project for a managed conversation", async () => {
     f.take.mockResolvedValue({ machine:"box", source:{ kind:"conversation",run:"r",root:"/app" } });
     f.saved.mockReturnValue([{ id:"r",title:"Test",provider:"codex",cwd:"/app",msgs:[{}] }]);

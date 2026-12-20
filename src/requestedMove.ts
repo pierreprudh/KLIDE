@@ -84,8 +84,9 @@ export async function reviewMove(ticket: string, open: (c: Conversation) => void
   // Move, and Try again after a failure, run the same checks from the top.
   while (await card.approved()) {
     try {
+      // Landed is final: the card closes from here, never offering a second move.
       const landed = await moveApproved(request.machine, machine, source, card);
-      if (landed && await card.done()) open(landed);
+      if (await card.done(!!landed) && landed) open(landed);
       return;
     } catch (error) {
       card.failed(errMessage(error));
@@ -135,7 +136,7 @@ async function moveApproved(name: string, machine: Machine, source: Source, card
   if (!session) return loadConversations<Conversation>().find(c => c.id === id) ?? null;
   const events = await openMachineConversation(machine.id, root, id);
   const snapshot = eventsToConversation(events, id, title);
-  const saved = persistConversation({ ...snapshot, provider, model, cwd: root }).find(c => c.id === id);
-  if (!saved) throw new Error("The move completed. Open the conversation from the remote machine.");
-  return saved;
+  // Moved already: a conversation that won't save locally is opened from the
+  // machine instead, not moved again.
+  return persistConversation({ ...snapshot, provider, model, cwd: root }).find(c => c.id === id) ?? null;
 }

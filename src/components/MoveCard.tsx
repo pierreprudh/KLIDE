@@ -40,6 +40,8 @@ export type MoveCardProps = {
   onMove: () => void;
   onCancel: () => void;
   onOpen: () => void;
+  /** False when a landed move can't be opened here: Close only. */
+  canOpen?: boolean;
   /** What travels: shown as a quiet row under the title when known. */
   stats?: MoveStats;
   /** Drawn in place, without the scrim: for previews. */
@@ -73,15 +75,27 @@ function Morph({ children, id }: { children: ReactNode; id: string }) {
   );
 }
 
-export function MoveCard({ provider, title, project, machine, state, onMove, onCancel, onOpen, stats, inline }: MoveCardProps) {
+export function MoveCard({ provider, title, project, machine, state, onMove, onCancel, onOpen, canOpen = true, stats, inline }: MoveCardProps) {
   const primary = useRef<HTMLButtonElement>(null);
+  const section = useRef<HTMLElement>(null);
   const { kind } = state;
-  useEffect(() => { if (kind === "review" || kind === "done") primary.current?.focus({ focusVisible: false } as FocusOptions); }, [kind]);
+  useEffect(() => { if (kind === "review" || kind === "done") primary.current?.focus(); }, [kind]);
   useEffect(() => {
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape" && kind !== "moving") onCancel(); };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && kind !== "moving") onCancel();
+      // A modal keeps Tab inside itself.
+      if (event.key === "Tab" && !inline && section.current) {
+        const stops = [...section.current.querySelectorAll<HTMLElement>("button:not([disabled])")];
+        if (!stops.length) { event.preventDefault(); return; }
+        const [first, last] = [stops[0], stops[stops.length - 1]];
+        const at = document.activeElement;
+        if (event.shiftKey && (at === first || !section.current.contains(at))) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && (at === last || !section.current.contains(at))) { event.preventDefault(); first.focus(); }
+      }
+    };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [kind, onCancel]);
+  }, [kind, onCancel, inline]);
   const [details, setDetails] = useState(false);
   const hasStats = !!stats && Object.values(stats).some((v) => v != null);
   const statsRef = useRef<HTMLDListElement>(null);
@@ -89,7 +103,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
   const at = kind === "moving" ? STEPS.findIndex((s) => s.id === state.step) : kind === "done" ? STEPS.length : -1;
 
   const card = (
-    <section className="klide-move-card" role="dialog" aria-modal={!inline} aria-labelledby="klide-move-title" data-state={kind}>
+    <section ref={section} className="klide-move-card" role="dialog" aria-modal={!inline} aria-labelledby="klide-move-title" data-state={kind}>
       <div className="klide-move-stage">
         <TripGlobe width={404} height={236} from="This Mac" to={machine}
           mode={kind === "moving" ? "flying" : kind === "done" ? "landed" : kind === "failed" ? "stopped" : "rest"} />
@@ -134,8 +148,8 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
             <div className="klide-move-track"><span style={{ transform: `scaleX(${kind === "done" ? 1 : (at + 0.5) / STEPS.length})` }} /></div>
             {kind === "done" && (
               <div className="klide-move-actions">
-                <button type="button" className="klide-button klide-button-ghost" onClick={onCancel}>Close</button>
-                <button ref={primary} type="button" className="klide-button klide-button-primary" onClick={onOpen}>Open in Klide</button>
+                <button ref={canOpen ? undefined : primary} type="button" className="klide-button klide-button-ghost" onClick={onCancel}>Close</button>
+                {canOpen && <button ref={primary} type="button" className="klide-button klide-button-primary" onClick={onOpen}>Open in Klide</button>}
               </div>
             )}
           </footer>

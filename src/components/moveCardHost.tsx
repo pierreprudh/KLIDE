@@ -11,8 +11,9 @@ export type MoveCardControl = {
   approved: () => Promise<boolean>;
   step: (step: MoveStep) => void;
   failed: (error: string) => void;
-  /** Shows the landed state; resolves true on Open in Klide, false on Close. */
-  done: () => Promise<boolean>;
+  /** Shows the landed state; resolves true on Open in Klide, false on Close.
+   *  Without `canOpen` it offers only Close. */
+  done: (canOpen?: boolean) => Promise<boolean>;
   /** Back to review with fuller fields, after a failure before review. */
   review: (fields: Fixed) => void;
   close: () => void;
@@ -27,10 +28,13 @@ export function showMoveCard(initial: Fixed): MoveCardControl {
   document.body.appendChild(host);
   const root: Root = createRoot(host);
   let state: MoveCardState = { kind: "review" };
+  let canOpen = true;
+  // Focus goes back where it was when the card closes.
+  const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let answer: ((value: boolean) => void) | null = null;
   const reply = (value: boolean) => { const settle = answer; answer = null; settle?.(value); };
   const render = () => root.render(
-    <MoveCard {...fixed} state={state} onMove={() => reply(true)} onCancel={() => { reply(false); control.close(); }} onOpen={() => reply(true)} />,
+    <MoveCard {...fixed} state={state} canOpen={canOpen} onMove={() => reply(true)} onCancel={() => { reply(false); control.close(); }} onOpen={() => reply(true)} />,
   );
   const wait = () => new Promise<boolean>((resolve) => { answer = resolve; });
   const control: MoveCardControl = {
@@ -38,13 +42,13 @@ export function showMoveCard(initial: Fixed): MoveCardControl {
     step: (step) => { state = { kind: "moving", step }; render(); },
     review: (fields) => { fixed = fields; state = { kind: "review" }; render(); },
     failed: (error) => { state = { kind: "failed", error }; render(); },
-    done: () => { state = { kind: "done" }; const next = wait(); render(); return next.finally(() => control.close()); },
+    done: (open = true) => { canOpen = open; state = { kind: "done" }; const next = wait(); render(); return next.finally(() => control.close()); },
     close: () => {
       if (showing !== control) return;
       showing = null;
       reply(false);
       // Unmount after the current event, so React isn't torn down mid-handler.
-      queueMicrotask(() => { root.unmount(); host.remove(); });
+      queueMicrotask(() => { root.unmount(); host.remove(); before?.focus(); });
     },
   };
   showing = control;

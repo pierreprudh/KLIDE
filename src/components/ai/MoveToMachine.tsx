@@ -207,8 +207,8 @@ export async function runConversationBringBack(id: string, machineId: string, wo
 }
 
 /** How a caller with its own surface (the Move card) follows a move: it hears
- *  each step, and a failure is thrown to it instead of toasted. */
-export type MoveWatch = { onStep: (step: "files" | "history") => void };
+ *  the history step (it shows the files step itself), and a failure is thrown to it instead of toasted. */
+export type MoveWatch = { onStep: (step: "history") => void };
 
 /** Move one conversation and say how it went. True when it now lives on the
  *  machine; the caller records that. With `watch`, the caller says it. */
@@ -219,7 +219,6 @@ export async function runConversationMove(id: string, choice: MachineChoice, wor
     return m ? machineLabel(m) : machineId;
   }).catch(() => machineId);
   try {
-    watch?.onStep("files");
     // A machine that only lacks this project gets it first, step by step.
     // Asked fresh: a pick queued behind a turn can be minutes old.
     const fresh = await verifyMachineChoice(choice, true);

@@ -1,7 +1,7 @@
 .klide-move-scrim { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--modal-scrim); animation: klide-move-fade 160ms ease-out; }
 /* One group: an inset stage for the art, the conversation, then the choice
    or the steps. The stage's radius sits inside the card's (20 − 8 = 12). */
-.klide-move-card { display: grid; width: min(420px, calc(100vw - 40px)); box-sizing: border-box; padding: 8px; color: var(--fg); background: var(--bg-panel); border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 24px 56px -16px rgb(0 0 0 / 22%); font-size: 13px; line-height: 1.5; animation: klide-move-in 180ms ease-out; }
+.klide-move-card { display: grid; width: min(420px, calc(100vw - 40px)); box-sizing: border-box; padding: 8px; color: var(--fg); background: var(--bg-panel); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--panel-shadow); font-size: 13px; line-height: 1.5; animation: klide-move-in 180ms ease-out; }
 .klide-move-stage { position: relative; height: 236px; overflow: hidden; border-radius: 12px; background: var(--bg); }
 .klide-move-stage > canvas { position: absolute; inset: 0; }
 .klide-move-body { display: grid; gap: 4px; padding: 18px 16px 0; }
@@ -44,3 +44,4 @@
 @keyframes klide-move-breathe { 50% { opacity: 0.55; } }
 @keyframes klide-move-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 @media (prefers-reduced-motion: reduce) { .klide-move-reveal { transition: none; } .klide-move-scrim, .klide-move-card, .klide-move-morph-in, .klide-move-error, .klide-move-steps .klide-move-actions, .klide-move-steps li, .klide-move-track::after { animation: none; } .klide-move-track > span, .klide-move-morph { transition: none; } }
+.klide-move-actions > :only-child { grid-column: 1 / -1; }
