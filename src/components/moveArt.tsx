@@ -1,7 +1,8 @@
-// The Move card's art: a sphere of fine particles, turning slowly and
-// breathing a little, with one trip arcing high across its face from This Mac
-// to the machine. While a move runs the trip draws itself again and again;
-// otherwise it rests drawn. Everything is in the theme's strongest ink.
+// The Move card's art: a sphere of fine particles with one trip across its
+// face from This Mac to the machine. On Move it plays in order: particles
+// gather at This Mac and ripple, the trip draws itself, then they gather and
+// ripple at the machine; a soft pulse runs the line while the move finishes.
+// Everything is in the theme's strongest ink.
 import { useEffect, useRef } from "react";
 
 type Particle = { x: number; y: number; z: number; size: number; phase: number };
@@ -35,7 +36,7 @@ const CLOUD: Particle[] = (() => {
   });
 })();
 
-type Gathered = Vec & { size: number; reach: number };
+type Gathered = Vec & { size: number; reach: number; from: Vec };
 
 /** Particles gathered on the surface around `at`: dense close in, thinning out.
  *  `reach` is each one's angular distance, which the waves ride on. */
@@ -58,6 +59,8 @@ function gather(at: Vec, count: number, seed: number): Gathered[] {
       z: at.z * c + u.z * du + v.z * dv,
       size: 0.45 + Math.pow(next(), 4) * 0.55,
       reach,
+      // Where it waits, scattered in the cloud, before it gathers.
+      from: (() => { const y = next() * 2 - 1, lon = next() * Math.PI * 2, ring = Math.sqrt(1 - y * y); return { x: Math.cos(lon) * ring, y, z: Math.sin(lon) * ring }; })(),
     };
   });
 }
@@ -73,6 +76,12 @@ function slerp(a: Vec, b: Vec, t: number, lift: number): Vec {
 /** A point on the face of the sphere, given where it shows on screen. */
 const face = (x: number, y: number): Vec => ({ x, y, z: Math.sqrt(Math.max(0, 1 - x * x - y * y)) });
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
+const smooth = (t: number) => t * t * (3 - 2 * t);
+const span = (t: number, start: number, length: number) => Math.min(1, Math.max(0, (t - start) / length));
+
+/** The choreography, in seconds from the click. */
+const T = { gatherA: [0, 1.1], waveA: [0.7, 0.8], trip: [1.3, 1.5], gatherB: [2.5, 1.1], waveB: [3.2, 0.8], pulse: 3.8 } as const;
+const SETTLED = 4.4;
 
 export type TripMode = "rest" | "flying" | "landed";
 
@@ -113,65 +122,90 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
 
     let frame = 0;
     let running = false;
-    let clock = 0;
+    let clock = 0; // drives turning and breathing, slowed by `motion`
     let motion = 0; // 0 still … 1 fully alive, eased toward the mode's target
-    let phase = 0; // the trip's progress while flying, looping past 1
+    let tl = 0; // seconds since Move, for the choreography
     let last = 0;
 
+    const spin = (p: Vec, angle: number): Vec => {
+      const [ca, sa, ct, st] = [Math.cos(angle), Math.sin(angle), Math.cos(0.42), Math.sin(0.42)];
+      const x = p.x * ca + p.z * sa;
+      const z0 = -p.x * sa + p.z * ca;
+      return { x, y: p.y * ct - z0 * st, z: p.y * st + z0 * ct };
+    };
+
     const render = () => {
-      const m = modeRef.current;
       ctx.clearRect(0, 0, width, height);
       const angle = clock * 0.16;
-      const [ca, sa, ct, st] = [Math.cos(angle), Math.sin(angle), Math.cos(0.42), Math.sin(0.42)];
       ctx.fillStyle = ink;
       for (const p of CLOUD) {
         const breathe = 1 + Math.sin(clock * 0.9 + p.phase) * 0.018 * motion;
-        const x = (p.x * ca + p.z * sa) * breathe;
-        const z0 = (-p.x * sa + p.z * ca) * breathe;
-        const y = p.y * ct * breathe - z0 * st;
-        const z = p.y * st * breathe + z0 * ct;
-        const depth = (z + 1) / 2;
-        const sy = cy + y * r;
+        const q = spin(p, angle);
+        const depth = (q.z + 1) / 2;
+        const sy = cy + q.y * breathe * r;
         if (sy > height + 2) continue;
         ctx.globalAlpha = 0.06 + depth * 0.4;
         ctx.beginPath();
-        ctx.arc(cx + x * r, sy, p.size * (0.7 + depth * 0.45), 0, Math.PI * 2);
+        ctx.arc(cx + q.x * breathe * r, sy, p.size * (0.7 + depth * 0.45), 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Each end gathers particles; while alive, slow rings pass outward.
-      const reach = m === "flying" ? ease(Math.min(1, phase)) : 1;
-      const arrived = m === "landed" || (m === "flying" && phase >= 1);
+      // Each place: its particles glide in from the cloud, then rings pass
+      // outward through them.
+      const gathered = [smooth(span(tl, ...T.gatherA)), smooth(span(tl, ...T.gatherB))];
+      const rippling = [span(tl, ...T.waveA), span(tl, ...T.waveB)].map((w) => w * (0.25 + 0.75 * motion));
       crowds.forEach((crowd, end) => {
-        const presence = end === 0 || arrived || m === "rest" ? 1 : 0.4;
+        const g = gathered[end];
+        if (g <= 0) return;
         for (const p of crowd) {
-          const wave = 0.35 + (0.5 + 0.5 * Math.sin(p.reach * 30 - clock * 1.6 - end * 1.3) - 0.35) * motion;
-          const lift = 1 + wave * 0.012 * motion;
-          const sy = cy + p.y * lift * r;
+          const loose = spin(p.from, angle);
+          const x = loose.x + (p.x - loose.x) * g;
+          const y = loose.y + (p.y - loose.y) * g;
+          const z = loose.z + (p.z - loose.z) * g;
+          const swell = 0.5 + 0.5 * Math.sin(p.reach * 30 - clock * 1.6 - end * 1.3);
+          const wave = 0.35 + (swell - 0.35) * rippling[end];
+          const lift = 1 + wave * 0.012 * rippling[end];
+          const sy = cy + y * lift * r;
           if (sy > height + 2) continue;
-          ctx.globalAlpha = presence * (0.1 + wave * 0.6) * (1 - p.reach / 0.36) * (0.6 + p.z * 0.4);
+          const near = 1 - p.reach / 0.36;
+          const loosely = 0.06 + ((z + 1) / 2) * 0.4;
+          const together = (0.1 + wave * 0.6) * near * (0.6 + z * 0.4);
+          ctx.globalAlpha = loosely + (together - loosely) * g;
           ctx.beginPath();
-          ctx.arc(cx + p.x * lift * r, sy, p.size * (0.85 + wave * 0.25), 0, Math.PI * 2);
+          ctx.arc(cx + x * lift * r, sy, p.size * (0.85 + wave * 0.25), 0, Math.PI * 2);
           ctx.fill();
         }
       });
 
-      // The trip: faint while it's only a plan, solid once it flies.
-      const fade = m === "flying" && phase > 1.3 ? 1 - (phase - 1.3) / 0.2 : 1;
-      const strength = m === "rest" ? 0.35 : fade;
+      // The trip: faint while it's only a plan, drawn solid on its turn.
+      const planned = modeRef.current === "rest";
+      const reach = planned ? 1 : ease(span(tl, ...T.trip));
+      const arrived = reach >= 1 && !planned;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
-      for (const [colour, w, alpha] of [[stage, 4, 0.85], [ink, 1.25, 1]] as const) {
-        ctx.globalAlpha = alpha * strength;
+      const stroke = (from: number, to: number, colour: string, w: number, alpha: number) => {
+        ctx.globalAlpha = alpha;
         ctx.strokeStyle = colour;
         ctx.lineWidth = w;
         ctx.beginPath();
         const steps = 80;
-        for (let i = 0; i <= Math.round(steps * reach); i++) {
+        for (let i = Math.round(steps * from); i <= Math.round(steps * to); i++) {
           const p = trip(i / steps);
-          if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+          if (i === Math.round(steps * from)) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
         }
         ctx.stroke();
+      };
+      if (planned) {
+        stroke(0, 1, stage, 4, 0.85);
+        stroke(0, 1, ink, 1.25, 0.3);
+      } else if (reach > 0) {
+        stroke(0, reach, stage, 4, 0.85);
+        stroke(0, reach, ink, 1.25, 1);
+      }
+      // While the move finishes, a soft pulse keeps running the line.
+      if (modeRef.current === "flying" && tl > T.pulse) {
+        const u = ((tl - T.pulse) * 0.45) % 1;
+        stroke(Math.max(0, u - 0.1), u, stage, 2.6, 0.9 * Math.sin(Math.PI * u));
       }
 
       // The two places: a fine ring each, and the name under it.
@@ -179,7 +213,7 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
       ctx.textAlign = "center";
       for (const [t, label] of [[0, from], [1, to]] as const) {
         const p = trip(t);
-        ctx.globalAlpha = t === 0 || arrived || m === "rest" ? 1 : 0.4;
+        ctx.globalAlpha = t === 0 || arrived || planned ? 1 : 0.4;
         ctx.fillStyle = stage;
         ctx.beginPath();
         ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
@@ -202,17 +236,26 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const m = modeRef.current;
-      motion += ((m === "flying" ? 1 : 0) - motion) * Math.min(1, dt * 2.2);
+      // Landing lets the choreography finish before everything settles.
+      const playing = m === "flying" || (m === "landed" && tl < SETTLED);
+      motion += ((playing ? 1 : 0) - motion) * Math.min(1, dt * 2.2);
       clock += dt * motion;
-      if (m === "flying") phase = phase >= 1.5 ? 0 : phase + dt * 0.6;
+      if (m !== "rest") tl += dt;
       render();
-      if (m === "flying" || motion > 0.01) frame = requestAnimationFrame(tick);
+      if (playing || motion > 0.01) frame = requestAnimationFrame(tick);
       else running = false;
     };
     kick.current = () => {
-      if (modeRef.current === "flying" && !reduced && !running) {
+      const m = modeRef.current;
+      if (m === "rest") { tl = 0; motion = 0; }
+      if (reduced || (m === "landed" && !running && tl === 0)) {
+        // Shown landed without the flight (or with reduced motion): the end state.
+        if (m !== "rest") tl = SETTLED + 10;
+        render();
+        return;
+      }
+      if (m !== "rest" && !running) {
         running = true;
-        phase = 0;
         last = performance.now();
         frame = requestAnimationFrame(tick);
       } else if (!running) render();

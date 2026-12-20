@@ -1,7 +1,7 @@
 // The Move card: approve moving a conversation to another machine, watch it
 // go, then open it there. Replaces the native confirm() the requested-move
 // flow used. The art holds still until Move; the steps run along the bottom.
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ProviderLogo } from "./ai/icons";
 import type { ProviderId } from "../agent/types";
@@ -35,6 +35,27 @@ const STEPS: { id: MoveStep; label: string }[] = [
   { id: "start", label: "Starting" },
 ];
 
+/** Grows or shrinks to its content smoothly, fading the new content in:
+ *  the footer morphs from the choice, to the steps, to the way out. */
+function Morph({ children, id }: { children: ReactNode; id: string }) {
+  const inner = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number>();
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el) return;
+    const measure = () => setHeight(el.offsetHeight);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div className="klide-move-morph" style={{ height }}>
+      <div ref={inner}><div key={id} className="klide-move-morph-in">{children}</div></div>
+    </div>
+  );
+}
+
 export function MoveCard({ provider, title, project, machine, state, onMove, onCancel, onOpen, inline }: MoveCardProps) {
   const primary = useRef<HTMLButtonElement>(null);
   const { kind } = state;
@@ -64,29 +85,31 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
         {kind === "failed" && <p className="klide-move-error" role="alert">{state.error}</p>}
       </div>
 
-      {kind === "moving" || kind === "done" ? (
-        <footer className="klide-move-steps" aria-live="polite">
-          <ol>
-            {STEPS.map((step, i) => (
-              <li key={step.id} data-step={i < at ? "done" : i === at ? "now" : "next"}>{step.label}</li>
-            ))}
-          </ol>
-          <div className="klide-move-track"><span style={{ transform: `scaleX(${kind === "done" ? 1 : (at + 0.5) / STEPS.length})` }} /></div>
-          {kind === "done" && (
-            <div className="klide-move-actions">
-              <button type="button" className="klide-button klide-button-ghost" onClick={onCancel}>Close</button>
-              <button ref={primary} type="button" className="klide-button klide-button-primary" onClick={onOpen}>Open in Klide</button>
-            </div>
-          )}
-        </footer>
-      ) : (
-        <footer className="klide-move-actions">
-          <button type="button" className="klide-button klide-button-ghost" onClick={onCancel}>Cancel</button>
-          <button ref={primary} type="button" className="klide-button klide-button-primary" onClick={onMove}>
-            {kind === "failed" ? "Try again" : `Move to ${machine}`}
-          </button>
-        </footer>
-      )}
+      <Morph id={kind === "done" ? "done" : kind === "moving" ? "moving" : "choose"}>
+        {kind === "moving" || kind === "done" ? (
+          <footer className="klide-move-steps" aria-live="polite">
+            <ol>
+              {STEPS.map((step, i) => (
+                <li key={step.id} data-step={i < at ? "done" : i === at ? "now" : "next"}>{step.label}</li>
+              ))}
+            </ol>
+            <div className="klide-move-track"><span style={{ transform: `scaleX(${kind === "done" ? 1 : (at + 0.5) / STEPS.length})` }} /></div>
+            {kind === "done" && (
+              <div className="klide-move-actions">
+                <button type="button" className="klide-button klide-button-ghost" onClick={onCancel}>Close</button>
+                <button ref={primary} type="button" className="klide-button klide-button-primary" onClick={onOpen}>Open in Klide</button>
+              </div>
+            )}
+          </footer>
+        ) : (
+          <footer className="klide-move-actions">
+            <button type="button" className="klide-button klide-button-ghost" onClick={onCancel}>Cancel</button>
+            <button ref={primary} type="button" className="klide-button klide-button-primary" onClick={onMove}>
+              {kind === "failed" ? "Try again" : `Move to ${machine}`}
+            </button>
+          </footer>
+        )}
+      </Morph>
     </section>
   );
   if (inline) return card;
