@@ -6,7 +6,7 @@
 .klide-move-stage > canvas { position: absolute; inset: 0; }
 .klide-move-body { display: grid; gap: 4px; padding: 18px 16px 0; }
 .klide-move-eyebrow { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--fg-subtle); font-size: 12px; }
-.klide-move-project { margin-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
+.klide-move-project { margin-left: auto; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
 .klide-move-body h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; color: var(--fg-strong); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .klide-move-error { margin: 4px 0 0; color: var(--danger); overflow-wrap: anywhere; }
 .klide-move-actions { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; padding: 20px 8px 8px; }
