@@ -20,7 +20,7 @@ function random(seed: number) {
 /** Particles scattered over a thin shell: mostly fine, a few larger. */
 const CLOUD: Particle[] = (() => {
   const next = random(7);
-  return Array.from({ length: 2600 }, () => {
+  return Array.from({ length: 1100 }, () => {
     const y = next() * 2 - 1;
     const lon = next() * Math.PI * 2;
     const ring = Math.sqrt(1 - y * y);
@@ -29,7 +29,7 @@ const CLOUD: Particle[] = (() => {
       x: Math.cos(lon) * ring * shell,
       y: y * shell,
       z: Math.sin(lon) * ring * shell,
-      size: 0.3 + Math.pow(next(), 3.6) * 1.25,
+      size: 0.45 + Math.pow(next(), 4) * 0.7,
       phase: next() * Math.PI * 2,
     };
   });
@@ -48,7 +48,7 @@ function gather(at: Vec, count: number, seed: number): Gathered[] {
   const u = norm(cross(at, helper));
   const v = cross(at, u);
   return Array.from({ length: count }, () => {
-    const reach = Math.pow(next(), 1.6) * 0.38;
+    const reach = Math.pow(next(), 1.4) * 0.34;
     const turn = next() * Math.PI * 2;
     const [c, s] = [Math.cos(reach), Math.sin(reach)];
     const [du, dv] = [Math.cos(turn) * s, Math.sin(turn) * s];
@@ -56,7 +56,7 @@ function gather(at: Vec, count: number, seed: number): Gathered[] {
       x: at.x * c + u.x * du + v.x * dv,
       y: at.y * c + u.y * du + v.y * dv,
       z: at.z * c + u.z * du + v.z * dv,
-      size: 0.3 + Math.pow(next(), 3) * 1.1,
+      size: 0.45 + Math.pow(next(), 4) * 0.55,
       reach,
     };
   });
@@ -103,7 +103,7 @@ export function TripGlobe({ width, height, from, to, moving }: { width: number; 
       const v = slerp(a, b, t, 0.14);
       return { x: cx + v.x * r, y: cy + v.y * r };
     };
-    const crowds = [gather(a, 900, 11), gather(b, 900, 23)];
+    const crowds = [gather(a, 240, 11), gather(b, 240, 23)];
 
     let frame = 0;
     let clock = 0;
@@ -129,7 +129,7 @@ export function TripGlobe({ width, height, from, to, moving }: { width: number; 
         const depth = (z + 1) / 2;
         const sy = cy + y * r;
         if (sy > height + 2) continue;
-        ctx.globalAlpha = 0.1 + depth * 0.5;
+        ctx.globalAlpha = 0.06 + depth * 0.4;
         ctx.beginPath();
         ctx.arc(cx + x * r, sy, p.size * (0.7 + depth * 0.45), 0, Math.PI * 2);
         ctx.fill();
@@ -145,9 +145,9 @@ export function TripGlobe({ width, height, from, to, moving }: { width: number; 
           const lift = 1 + wave * 0.012;
           const sy = cy + p.y * lift * r;
           if (sy > height + 2) continue;
-          ctx.globalAlpha = presence * (0.12 + wave * 0.78) * (1 - p.reach / 0.4) * (0.6 + p.z * 0.4);
+          ctx.globalAlpha = presence * (0.1 + wave * 0.6) * (1 - p.reach / 0.36) * (0.6 + p.z * 0.4);
           ctx.beginPath();
-          ctx.arc(cx + p.x * lift * r, sy, p.size * (0.8 + wave * 0.35), 0, Math.PI * 2);
+          ctx.arc(cx + p.x * lift * r, sy, p.size * (0.85 + wave * 0.25), 0, Math.PI * 2);
           ctx.fill();
         }
       });
