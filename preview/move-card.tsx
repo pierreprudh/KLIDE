@@ -1,19 +1,31 @@
-// The Move card in each state: ?state=review|moving|failed&theme=…
+// The Move card, live: Move runs the steps on a timer, then offers Open in Klide.
+// ?state=review|moving|done|failed starts it there; &theme=… picks the theme.
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/styles/tokens.css";
-import { MoveCard, type MoveCardState } from "../src/components/MoveCard";
+import { MoveCard, type MoveCardState, type MoveStep } from "../src/components/MoveCard";
 
 const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = params.get("theme") ?? "klide-light";
-const states: Record<string, MoveCardState> = {
+const start: Record<string, MoveCardState> = {
   review: { kind: "review" },
   moving: { kind: "moving", step: "history" },
+  done: { kind: "done" },
   failed: { kind: "failed", error: "Can't reach klide-personal-vps. Check that it's on, then try again." },
 };
-const state = states[params.get("state") ?? "review"];
-createRoot(document.getElementById("root")!).render(
-  <div style={{ background: "var(--bg)", minHeight: "100vh", display: "grid", placeItems: "center" }}>
-    <MoveCard inline provider="claude-code" title="Yo remember the word watermelon" project="/Users/pierre.prudhomme/Code/KIDE"
-      machine="klide-vps" state={state} onMove={() => {}} onCancel={() => {}} />
-  </div>,
-);
+
+function Demo() {
+  const [state, setState] = useState<MoveCardState>(start[params.get("state") ?? "review"]);
+  const run = () => {
+    const steps: MoveStep[] = ["files", "history", "start"];
+    steps.forEach((step, i) => setTimeout(() => setState({ kind: "moving", step }), i * 1700));
+    setTimeout(() => setState({ kind: "done" }), steps.length * 1700);
+  };
+  return (
+    <div style={{ background: "var(--bg)", minHeight: "100vh", display: "grid", placeItems: "center" }}>
+      <MoveCard inline provider="claude-code" title="Yo remember the word watermelon" project="/Users/pierre.prudhomme/Code/KIDE"
+        machine="klide-vps" state={state} onMove={run} onCancel={() => setState({ kind: "review" })} onOpen={() => setState({ kind: "review" })} />
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<Demo />);

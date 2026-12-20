@@ -1,8 +1,8 @@
-// The Move card: approve moving a conversation to another machine, then
-// watch it go. Replaces the native confirm() the requested-move flow used.
+// The Move card: approve moving a conversation to another machine, watch it
+// go, then open it there. Replaces the native confirm() the requested-move
+// flow used. The art holds still until Move; the steps run along the bottom.
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { ArrowRightIcon } from "../icons";
 import { ProviderLogo } from "./ai/icons";
 import type { ProviderId } from "../agent/types";
 import { providerName } from "../agent/providers";
@@ -13,6 +13,7 @@ export type MoveStep = "files" | "history" | "start";
 export type MoveCardState =
   | { kind: "review" }
   | { kind: "moving"; step: MoveStep }
+  | { kind: "done" }
   | { kind: "failed"; error: string };
 
 export type MoveCardProps = {
@@ -23,58 +24,66 @@ export type MoveCardProps = {
   state: MoveCardState;
   onMove: () => void;
   onCancel: () => void;
+  onOpen: () => void;
   /** Drawn in place, without the scrim: for previews. */
   inline?: boolean;
 };
 
-const STEP_TEXT: Record<MoveStep, (machine: string) => string> = {
-  files: () => "Sending your project files…",
-  history: () => "Sending the conversation…",
-  start: (machine) => `Opening it on ${machine}…`,
-};
+const STEPS: { id: MoveStep; label: string }[] = [
+  { id: "files", label: "Project files" },
+  { id: "history", label: "Conversation" },
+  { id: "start", label: "Starting" },
+];
 
-export function MoveCard({ provider, title, project, machine, state, onMove, onCancel, inline }: MoveCardProps) {
-  const move = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (state.kind === "review") move.current?.focus({ focusVisible: false } as FocusOptions); }, [state.kind]);
+export function MoveCard({ provider, title, project, machine, state, onMove, onCancel, onOpen, inline }: MoveCardProps) {
+  const primary = useRef<HTMLButtonElement>(null);
+  const { kind } = state;
+  useEffect(() => { if (kind === "review" || kind === "done") primary.current?.focus({ focusVisible: false } as FocusOptions); }, [kind]);
   useEffect(() => {
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape" && state.kind !== "moving") onCancel(); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape" && kind !== "moving") onCancel(); };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [state.kind, onCancel]);
+  }, [kind, onCancel]);
   const folder = project.split("/").filter(Boolean).pop() ?? project;
-  const moving = state.kind === "moving";
+  const at = kind === "moving" ? STEPS.findIndex((s) => s.id === state.step) : kind === "done" ? STEPS.length : -1;
 
   const card = (
-    <section className="klide-move-card" role="dialog" aria-modal={!inline} aria-labelledby="klide-move-title">
-      <header>
-        <ProviderLogo id={provider} size={30} />
-        <div className="klide-move-who">
-          <h2 id="klide-move-title" title={title}>{title}</h2>
-          <p>{providerName(provider)} · <span title={project}>{folder}</span></p>
-        </div>
-        <div className="klide-move-where">
-          <span>This Mac <ArrowRightIcon size={11} /></span>
-          <strong>{machine}</strong>
-        </div>
-      </header>
-
+    <section className="klide-move-card" role="dialog" aria-modal={!inline} aria-labelledby="klide-move-title" data-state={kind}>
       <div className="klide-move-stage">
-        <TripGlobe width={410} height={270} from="This Mac" to={machine} moving={moving} />
-        <div className="klide-move-say">
-          <h3>{moving ? `Moving to ${machine}` : state.kind === "failed" ? "The move stopped" : `Move to ${machine}?`}</h3>
-          <p role={state.kind === "failed" ? "alert" : undefined} aria-live="polite">
-            {moving ? STEP_TEXT[state.step](machine)
-              : state.kind === "failed" ? state.error
-              : "It keeps working there when this Mac sleeps."}
-          </p>
-        </div>
+        <TripGlobe width={404} height={236} from="This Mac" to={machine}
+          mode={kind === "moving" ? "flying" : kind === "done" ? "landed" : "rest"} />
       </div>
 
-      {!moving && (
-        <footer>
+      <div className="klide-move-body">
+        <p className="klide-move-eyebrow">
+          <ProviderLogo id={provider} size={14} />
+          <span>{providerName(provider)}</span>
+          <span className="klide-move-project" title={project}>{folder}</span>
+        </p>
+        <h2 id="klide-move-title" title={title}>{title}</h2>
+        {kind === "failed" && <p className="klide-move-error" role="alert">{state.error}</p>}
+      </div>
+
+      {kind === "moving" || kind === "done" ? (
+        <footer className="klide-move-steps" aria-live="polite">
+          <ol>
+            {STEPS.map((step, i) => (
+              <li key={step.id} data-step={i < at ? "done" : i === at ? "now" : "next"}>{step.label}</li>
+            ))}
+          </ol>
+          <div className="klide-move-track"><span style={{ transform: `scaleX(${kind === "done" ? 1 : (at + 0.5) / STEPS.length})` }} /></div>
+          {kind === "done" && (
+            <div className="klide-move-actions">
+              <button type="button" className="klide-button klide-button-ghost" onClick={onCancel}>Close</button>
+              <button ref={primary} type="button" className="klide-button klide-button-primary" onClick={onOpen}>Open in Klide</button>
+            </div>
+          )}
+        </footer>
+      ) : (
+        <footer className="klide-move-actions">
           <button type="button" className="klide-button klide-button-ghost" onClick={onCancel}>Cancel</button>
-          <button ref={move} type="button" className="klide-button klide-button-primary" onClick={onMove}>
-            {state.kind === "failed" ? "Try again" : "Move"}
+          <button ref={primary} type="button" className="klide-button klide-button-primary" onClick={onMove}>
+            {kind === "failed" ? "Try again" : `Move to ${machine}`}
           </button>
         </footer>
       )}
@@ -82,7 +91,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
   );
   if (inline) return card;
   return createPortal(
-    <div className="klide-move-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && !moving) onCancel(); }}>{card}</div>,
+    <div className="klide-move-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && kind !== "moving") onCancel(); }}>{card}</div>,
     document.body,
   );
 }
