@@ -1490,7 +1490,7 @@ fn move_to_machine(
         let machine = machines(machine_id).ok_or("Remote machine is no longer configured")?;
         let snapshot = if let Some(review) = reviewed {
             review.check(&machine, &workspace_root)?;
-            Some(review.prepare(&run_id, &workspace_root, &mut events)?)
+            review.prepare(&run_id, &workspace_root, &mut events)?
         } else { None };
         let os = conn.target(&machine.ssh_host)?.os;
         if os == crate::remote_platform::HostOs::Windows {
@@ -2602,8 +2602,12 @@ mod tests {
         }
 
         fn move_with(&self, conn: &dyn MachineConnection, events: Vec<AgentEvent>) -> Result<(), String> {
+            self.move_reviewed(conn, events, None)
+        }
+
+        fn move_reviewed(&self, conn: &dyn MachineConnection, events: Vec<AgentEvent>, reviewed: Option<requested::ReviewedMove>) -> Result<(), String> {
             let machine = self.machine();
-            move_to_machine(conn, &self.base, "box", &move |id| (id == "box").then(|| machine.clone()), &self.id, &self.root(), events, None)
+            move_to_machine(conn, &self.base, "box", &move |id| (id == "box").then(|| machine.clone()), &self.id, &self.root(), events, reviewed)
         }
 
         fn bring_back_with(&self, conn: &dyn MachineConnection) -> Result<BroughtBack, String> {
@@ -2642,6 +2646,29 @@ mod tests {
         assert!(at("target klide-box") < at("request klide-box ping"));
         assert!(at("request klide-box chat_status") < at("git_remote klide-box"));
         assert!(at("git_remote klide-box") < at("request klide-box remote_import"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_approved_move_of_a_kit_conversation_sends_its_transcript() {
+        let swap = Swap::new("move-kit");
+        let fake = on_machine(&swap.host, &swap.data, &swap.checkout, |_| None);
+        let review = |provider: &str| serde_json::from_value::<requested::ReviewedMove>(serde_json::json!({
+            "host": "klide-box", "checkout": swap.checkout.to_string_lossy(), "provider": provider, "session": null,
+        })).ok();
+        let ran = |provider: &str, cwd: &str| AgentEvent::RunStarted {
+            run_id: swap.id.clone(), cwd: Some(cwd.into()), provider: provider.into(), mode: AgentMode::Goal, model: "m".into(), ts: 1,
+        };
+        for events in [vec![], vec![ran("mistral", "/elsewhere")], vec![ran("claude-code", &swap.root())]] {
+            assert!(swap.move_reviewed(&fake, events, review("mistral")).unwrap_err().contains("Conversation changed"));
+        }
+        assert!(swap.move_reviewed(&fake, vec![ran("claude-code", &swap.root())], review("claude-code")).unwrap_err().contains("no transferable"));
+        assert!(binding(&swap.base, &swap.id).unwrap().is_none());
+
+        swap.move_reviewed(&fake, vec![ran("mistral", &swap.root()), delta("hello")], review("mistral")).unwrap();
+        assert!(binding(&swap.base, &swap.id).unwrap().is_some(), "placed on the machine");
+        assert_eq!(read_events(&swap.data.join("runs"), &swap.id).unwrap().len(), 3);
+        assert!(!fake.calls().iter().any(|c| c.contains("remote_import_session")), "Kit has no CLI session to send");
     }
 
     #[cfg(unix)]

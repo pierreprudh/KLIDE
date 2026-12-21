@@ -57,8 +57,9 @@ one of `CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`.
 
 Kit has the same tool, with no setup. It is offered in a conversation of
 its own in the Mac app. Side questions, subagents, Missions, schedules, the
-terminal and conversations already on a machine do not get it. If the
-name is not a saved machine, Kit is told the saved names and can ask you which.
+terminal and conversations already on a machine do not get it. Your own words
+are enough: “move to my VPS” finds klide-vps when it is the only saved machine
+with that word. If several or none fit, Kit gets the saved names and can ask.
 A conversation on a local model cannot move until it uses a hosted one.
 
 Klide forgets the Codex or Claude Code session it was opened from, so a
