@@ -29,7 +29,7 @@ const MODEL = "deepseek/deepseek-v4.1-flash";
 if (params.has("size")) localStorage.setItem("klide.btw.size", params.get("size")!);
 const now = Date.now();
 const resume = {
-  id: "preview-main", title: "/goal fix a typo", createdAt: now, updatedAt: now,
+  id: "preview-main", cwd: "/fixture", branch: "codex/night-shift-mac-900", title: "/goal fix a typo", createdAt: now, updatedAt: now,
   provider: (params.get("provider") ?? "openrouter") as ProviderId, model: MODEL,
   msgs: [
     { role: "user", content: "/goal fix a typo" },
@@ -59,7 +59,7 @@ function Preview() {
     <div className="klide-focus-main" style={{ width: Number(params.get("w") ?? 1080), height: Number(params.get("h") ?? 760), margin: 20, border: "1px solid var(--border)", borderRadius: 20, overflow: "hidden", display: "flex" }}>
       <AiPanel fill visible width={360} panelId="preview" variant="focus" workspaceRoot="/fixture" workspaceBranch="codex/night-shift-mac-900"
         provider={provider} onProviderChange={setProvider} model={model} onModelChange={setModel}
-        availableModels={models} onAvailableModelsChange={setModels} requireDiffReview stopAfterRejection={false} skills={[]}
+        availableModels={models} onAvailableModelsChange={setModels} requireDiffReview onRequireDiffReviewChange={() => {}} stopAfterRejection={false} skills={[]}
         resumeConversation={conversation} onResumeConsumed={() => setConversation(null)} />
     </div>
   );

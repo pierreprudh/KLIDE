@@ -8793,6 +8793,14 @@ input.klide-rail-search:focus-visible {
   .klide-status-destination { grid-column: 1 / -1; }
   .klide-status-destination:empty, .klide-status-context:empty { display: none; }
 }
+/* One line for as long as it can be: the branch shortens first, and only a
+   very narrow panel puts the machine on a second row. */
+@container conversation-status (min-width: 340px) and (max-width: 560px) {
+  .klide-status-context { grid-column: 1; flex-wrap: nowrap; }
+  .klide-status-context > * { flex-shrink: 0; }
+  .klide-status-context > :is(.klide-ai-local-branch, .klide-ai-worktree-label) { flex-shrink: 1; min-width: 0; }
+  .klide-status-destination { grid-column: 3; flex-wrap: nowrap; }
+}
 
 .ai-inbox-delivery {
   display: flex;
