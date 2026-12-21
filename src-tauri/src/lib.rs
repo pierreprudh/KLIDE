@@ -24,6 +24,7 @@ mod claude_nous_bridge;
 mod anthropic_bridge_wire;
 mod deep_link;
 mod mobility;
+pub mod mobility_clients;
 mod cli_update;
 mod agent;
 mod coordination;
@@ -1728,6 +1729,7 @@ pub fn run() {
             mobility::take_move_request,
             services_menu::services_ask_kit_status,
             services_menu::services_ask_kit_set,
+            mobility_clients::mobility_clients,
             klide_skill::klide_skill_status,
             klide_skill::klide_skill_set,
             connectors::connectors_add_github,

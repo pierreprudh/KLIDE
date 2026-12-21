@@ -145,7 +145,7 @@ export function moveConversationToMachine(runId: string, machineId: string, work
 
 /** A move an agent asked for, taken once from its single-use ticket
  *  (`mobility::take_move_request`). */
-export type MoveSource = { kind: "native"; provider: "codex" | "claude-code"; session: string }
+export type MoveSource = { kind: "native"; provider: "codex" | "claude-code" | "opencode" | "vibe"; session: string }
   | { kind: "conversation"; run: string; root: string };
 export type MoveRequest = { machine: string; source: MoveSource };
 export function takeMoveRequest(ticket: string): Promise<MoveRequest> {

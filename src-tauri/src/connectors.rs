@@ -204,7 +204,10 @@ pub fn discover(workspace: Option<&Path>) -> Vec<Discovered> {
     let existing = list();
     let mut found: Vec<Discovered> = Vec::new();
     let mut push = |mut candidate: Discovered| {
-        if candidate.id == OWN_SERVER_ID || candidate.server.is_blank() {
+        if candidate.id == OWN_SERVER_ID || candidate.server.is_blank()
+            || matches!(&candidate.server, ServerSpec::Stdio(s)
+                if candidate.id == "klide-mobility" && s.args.starts_with(&["mcp".into(), "mobility".into()]))
+        {
             return;
         }
         // First source wins. A server configured in three CLIs is one offer,

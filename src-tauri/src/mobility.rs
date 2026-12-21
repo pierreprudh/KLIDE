@@ -1,6 +1,8 @@
 //! An MCP request can open a review, never start a move. The request is a
 //! short-lived, single-use file; the running app picks it up itself (`watch`),
 //! so a dev build and the installed app never take each other's requests.
+mod vibe_receipt;
+pub(crate) use vibe_receipt::request_vibe;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -9,6 +11,8 @@ use std::path::{Path, PathBuf};
 pub(crate) enum Source {
     Conversation { run: String, root: String },
     Native { provider: String, session: String },
+    // Internal only, resolved before returning a request to the webview.
+    VibeReceipt { receipt: String },
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -89,7 +93,21 @@ fn take(dir: &Path, ticket: &str, now: i64) -> Result<Request, String> {
 
 #[tauri::command]
 pub(crate) async fn take_move_request(ticket: String) -> Result<Request, String> {
-    crate::blocking::run(move || take(&directory()?, &ticket, crate::agent::transcripts::now_ms())).await
+    crate::blocking::run(move || {
+        let mut request = take(&directory()?, &ticket, crate::agent::transcripts::now_ms())?;
+        if let Source::VibeReceipt { receipt } = &request.source {
+            request.source = vibe_receipt::resolve(receipt, &request.machine, request.created)?;
+        }
+        if let Source::Native { provider, session } = &request.source {
+            if let Some(run) = crate::delegate::run_sessions::hosted_run(provider, session)? {
+                let root = crate::delegate::find_run(&crate::delegate::ProcessEnv, provider, session)
+                    .and_then(|row| row.cwd)
+                    .ok_or("Could not verify the project for this Klide conversation.")?;
+                request.source = Source::Conversation { run, root };
+            }
+        }
+        Ok(request)
+    }).await
 }
 
 /// Tickets waiting in `dir` that this app has not handed to the window yet.

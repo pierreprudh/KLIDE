@@ -27,9 +27,7 @@ impl ReviewedMove {
         root: &str,
     ) -> Result<(), String> {
         let checkout = machine.remote_checkout(root);
-        if self.host != machine.ssh_host
-            || self.checkout.as_ref().is_some_and(|c| *c != checkout)
-        {
+        if self.host != machine.ssh_host || self.checkout.as_ref().is_some_and(|c| *c != checkout) {
             return Err("Destination changed. Request the move again.".into());
         }
         Ok(())
@@ -68,7 +66,7 @@ impl ReviewedMove {
                 lines,
             });
         };
-        if !matches!(provider.as_str(), "codex" | "claude-code")
+        if !CARRIED_SESSION_PROVIDERS.contains(&provider.as_str())
             || !crate::delegate::run_sessions::plain_id(session)
             || id != format!("external-{provider}-{session}")
             || !events.is_empty()
@@ -77,6 +75,11 @@ impl ReviewedMove {
                 "This session is invalid or already attached. Open the existing conversation."
                     .into(),
             );
+        }
+        if provider == "opencode" {
+            return self.snapshot(id, root, events, session, session, || {
+                opencode::export(session)
+            });
         }
         let dir = cli_sessions_dir(provider).ok_or("Session folder unavailable")?;
         self.read_native(id, root, events, session, &dir)
@@ -91,27 +94,50 @@ impl ReviewedMove {
         dir: &Path,
     ) -> Result<Snapshot, String> {
         let provider = &self.provider;
-        let env = crate::delegate::ProcessEnv;
-        let adapter = crate::delegate::lookup(provider).ok_or("Unknown coding agent")?;
         let dir = dir.canonicalize().map_err(|e| e.to_string())?;
         let file = find_session(provider, &dir, session).ok_or("Native session was not found")?;
         if file.canonicalize().map_err(|e| e.to_string())? != file || !file.starts_with(&dir) {
             return Err("Session must be inside the agent's session folder.".into());
         }
         let path = file.to_str().ok_or("Unsupported session path")?;
-        let lines = session_lines(provider, &file)?;
+        self.snapshot(id, root, events, session, path, || {
+            session_lines(provider, &file)
+        })
+    }
+
+    // OpenCode uses a database key, the other providers use a checked path.
+    // In both cases compare the exact transferable data around the parse.
+    fn snapshot(
+        &self,
+        id: &str,
+        root: &str,
+        events: &mut Vec<AgentEvent>,
+        session: &str,
+        path: &str,
+        read: impl Fn() -> Result<Vec<String>, String>,
+    ) -> Result<Snapshot, String> {
+        let provider = &self.provider;
+        let env = crate::delegate::ProcessEnv;
+        let adapter = crate::delegate::lookup(provider).ok_or("Unknown coding agent")?;
+        let lines = read()?;
         let run = adapter
             .run_parser(&env)
             .parse(path)
             .ok_or("Could not read the native session.")?;
-        if run.id != session || run.cwd.as_deref() != Some(root) || run.source != *provider {
+        if run.id != session
+            || run.cwd.as_deref() != Some(root)
+            || run.source != *provider
+            || run.klide_hosted
+            || crate::delegate::run_sessions::hosted_run(provider, session)?.is_some()
+            || (run.parent_id.is_some() && matches!(provider.as_str(), "vibe" | "opencode"))
+        {
             return Err("The native session or project changed. Request the move again.".into());
         }
         if run.status != "done" {
             return Err("Finish the turn in the original app before moving this session.".into());
         }
         let messages = adapter.read_run(&env, path)?;
-        if messages.is_empty() || lines.is_empty() || lines != session_lines(provider, &file)? {
+        if messages.is_empty() || lines.is_empty() || lines != read()? {
             return Err(
                 "The session is empty or changed during review. Request the move again.".into(),
             );
@@ -173,6 +199,45 @@ impl ReviewedMove {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn external_vibe_preserves_the_native_folder_and_current_display_history() {
+        let dir = std::env::temp_dir().join(transcripts::run_id());
+        let session = dir.join("abc");
+        let generation = session.join("generations/0000000000000007");
+        std::fs::create_dir_all(&generation).unwrap();
+        std::fs::create_dir_all(session.join("chunks")).unwrap();
+        std::fs::write(session.join("meta.json"), r#"{"session_id":"abc","environment":{"working_directory":"/app"},"title":"Test thread"}"#).unwrap();
+        std::fs::write(
+            session.join("CURRENT"),
+            r#"{"generation":"0000000000000007"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            generation.join("manifest.json"),
+            r#"{"execution_state":"quiescent","projection_state":{"chunks":["1b"]}}"#,
+        )
+        .unwrap();
+        std::fs::write(session.join("chunks/1b.json"), r#"[{"type":"message","role":"user","content":[{"type":"text","text":"hello"}],"createdAt":1}]"#).unwrap();
+        let review = ReviewedMove {
+            provider: "vibe".into(),
+            session: Some("abc".into()),
+            host: "build".into(),
+            checkout: None,
+        };
+        let mut events = vec![];
+        let snapshot = review
+            .read_native("external-vibe-abc", "/app", &mut events, "abc", &dir)
+            .unwrap();
+        assert_eq!(snapshot.lines, folder_session_lines(&session).unwrap());
+        assert!(matches!(events.as_slice(), [
+            AgentEvent::RunStarted { .. },
+            AgentEvent::ConversationTitled { title, .. },
+            AgentEvent::UserMessage { text, .. },
+            AgentEvent::RunResult { .. }
+        ] if title == "Test thread" && text == "hello"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn native_move_checks_identity_project_and_settlement_and_keeps_raw_cli_history() {
         let dir = std::env::temp_dir().join(transcripts::run_id());

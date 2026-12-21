@@ -21,23 +21,39 @@ home; nothing runs in two places, so nothing has to merge live.
 
 ## Request a move from a conversation
 
-Ask “Move this conversation to klide-vps” using a machine name saved in
-Klide. In Klide, the agent uses `agent_request_move`. For external Codex and
-Claude Code on macOS, install the bundled Klide skill under **Settings →
-General → From other apps**. Refresh an older copy by toggling it off and
-on after updating Klide. The skill runs the installed app’s `request-move`
-command with the current shell’s session identity. It needs exactly one of
-`CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`. No global MCP setup is needed.
+On a Mac with Klide in Applications, open **Settings → General → From other
+apps** and enable **Move conversations from CLI agents**. Check the status
+beside each installed CLI and restart those sessions. Choose **Enable
+remaining** after installing another supported CLI. The same setup is
+available through `/Applications/Klide.app/Contents/MacOS/klide mobility`
+with `status`, `enable` or `disable`. Turning it off removes the entries
+Klide manages. It leaves custom servers and unrelated settings in place.
+
+Ask “Move this conversation to klide-vps.” Substitute the exact machine
+name saved in Klide. The agent calls `agent_request_move` once. The tool
+only requests a review. The CLI may ask for permission to call it.
+
+- Codex supplies its thread ID with each MCP call. Claude Code supplies the
+  session ID when it starts the MCP server.
+- Vibe needs MCP and session logging enabled. Klide matches a unique receipt
+  in Vibe’s post-tool journal to identify the session.
+- OpenCode needs version 2 on both machines. A local plugin gets the session
+  ID directly from OpenCode. Other agents without native transfer support
+  stay unchanged.
+
+The optional Klide skill also supports the shell command `request-move` for
+external Codex or Claude Code when MCP is unavailable. It requires exactly
+one of `CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`.
 
 Wait for the requesting turn to end. Review the conversation, project and
 destination in Klide within five minutes. Choose **Move** to proceed. Leave
-the source session idle. Klide opens the transferred external conversation
-automatically, even for a local Git project with no GitHub origin or saved
-checkout mapping. If Klide reports a completed move but cannot open the
-conversation, choose **Retry opening**. This checks the destination again
-and reopens the transferred history without repeating the move. Browsing
-remote conversations still requires a matching GitHub repository or an
-explicit mapping.
+the source session idle. When the transfer finishes, choose **Open in Klide**
+to continue here or **Close** to leave the conversation on the destination.
+The verified history can open even without a GitHub origin or saved checkout
+mapping. If it cannot open, choose **Retry opening** to recheck the destination
+and reopen the history without repeating the move. Browsing remote
+conversations still requires a matching GitHub repository or an explicit
+mapping.
 
 For Claude Code, open the paired phone’s conversation list and choose the
 same title shown in the move review. Older imports without a saved title

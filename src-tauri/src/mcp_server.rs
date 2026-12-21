@@ -1515,6 +1515,15 @@ fn mobility_message(
     })
 }
 
+pub fn request_opencode_move(machine: &str) -> Result<Value, String> {
+    let session = std::env::var("KLIDE_OPENCODE_SESSION_ID")
+        .ok().filter(|id| id.starts_with("ses_") && crate::delegate::run_sessions::plain_id(id))
+        .ok_or("OpenCode did not supply a valid native session.")?;
+    crate::mobility::request(crate::mobility::Source::Native {
+        provider: "opencode".into(), session,
+    }, machine)
+}
+
 pub fn request_native_move(machine: &str) -> Result<Value, String> {
     let source = external_session(
         std::env::var("CODEX_THREAD_ID").ok(),
@@ -1523,13 +1532,45 @@ pub fn request_native_move(machine: &str) -> Result<Value, String> {
     crate::mobility::request(source, machine)
 }
 
-pub fn serve_mobility_main() -> ! {
-    serve_stdio(|msg| mobility_message(msg, request_native_move))
+// Codex can share a stdio server across threads. Bind each call to the
+// runtime's metadata, never a tool argument or a parent shell's thread.
+fn codex_source(message: &Value) -> Result<crate::mobility::Source, String> {
+    let meta = &message["params"]["_meta"];
+    let thread = meta["threadId"].as_str().ok_or("Codex did not supply a thread ID. Update Codex or use the Klide skill.")?;
+    if let Some(other) = meta["x-codex-turn-metadata"]["thread_id"].as_str() {
+        if thread != other {
+            return Err("Codex supplied conflicting thread IDs.".into());
+        }
+    }
+    external_session(Some(thread.into()), None)
+}
+
+pub fn serve_mobility_main(provider: Option<&str>) -> ! {
+    serve_stdio(|msg| mobility_message(msg, |machine| {
+        let source = match provider {
+            Some("codex") => codex_source(msg)?,
+            Some("claude-code") => external_session(None, std::env::var("CLAUDE_CODE_SESSION_ID").ok())?,
+            Some("vibe") => return crate::mobility::request_vibe(machine),
+            None => return request_native_move(machine),
+            _ => return Err("Unknown mobility client.".into()),
+        };
+        crate::mobility::request(source, machine)
+    }))
 }
 
 #[cfg(test)]
 mod mobility_tests {
     use super::*;
+    #[test]
+    fn codex_uses_call_metadata_and_rejects_spoofed_or_conflicting_ids() {
+        let mut call = json!({"params":{"arguments":{"threadId":"untrusted"}}});
+        assert!(codex_source(&call).is_err());
+        call["params"]["_meta"] = json!({"threadId":"abc","x-codex-turn-metadata":{"thread_id":"abc"}});
+        assert_eq!(codex_source(&call).unwrap(), external_session(Some("abc".into()), None).unwrap());
+        call["params"]["_meta"]["threadId"] = json!("different");
+        assert!(codex_source(&call).is_err());
+    }
+
     #[test]
     fn move_is_bound_to_the_caller_and_only_requests_approval() {
         assert!(external_session(None, None).is_err());
