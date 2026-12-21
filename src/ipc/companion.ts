@@ -10,7 +10,7 @@ export type CompanionState = {
   devices: CompanionDevice[];
   /** A session runs: the phone can reach this Mac. */
   serving: boolean;
-  /** Agent CLI conversations the phone can open. */
+  /** Conversations the phone lists. */
   conversations: CompanionConversation[];
 };
 /** A one-time pairing link and its QR modules, one "0"/"1" string per row. */

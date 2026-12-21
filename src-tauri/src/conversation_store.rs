@@ -83,18 +83,25 @@ fn put(conn: &Connection, record: &ConversationRecord) -> Result<(), String> {
     Ok(())
 }
 
-/// Every conversation's title as the sidebar shows it, for a reader outside
-/// the app (the phone session). Read-only: the app stays the one writer, and
-/// a machine without this database simply has no titles here.
-pub(crate) fn titles(dir: &Path) -> std::collections::HashMap<String, String> {
-    let read = || -> rusqlite::Result<std::collections::HashMap<String, String>> {
+/// A conversation as the sidebar lists it.
+pub(crate) struct Listed {
+    pub id: String,
+    pub title: String,
+    pub cwd: Option<String>,
+}
+
+/// The sidebar's conversations, newest first, for a reader outside the app
+/// (the phone session). Read-only: the app stays the one writer, and a
+/// machine without this database simply lists nothing here.
+pub(crate) fn listed(dir: &Path) -> Vec<Listed> {
+    let read = || -> rusqlite::Result<Vec<Listed>> {
         let conn = Connection::open_with_flags(dir.join("conversations.sqlite3"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         conn.busy_timeout(std::time::Duration::from_millis(500))?;
         let mut statement = conn.prepare(
-            "SELECT id, trim(json_extract(metadata, '$.title')) FROM conversations
-             WHERE trim(coalesce(json_extract(metadata, '$.title'), '')) != ''",
+            "SELECT id, trim(coalesce(json_extract(metadata, '$.title'), '')), json_extract(metadata, '$.cwd')
+             FROM conversations ORDER BY updated_at DESC, id",
         )?;
-        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let rows = statement.query_map([], |row| Ok(Listed { id: row.get(0)?, title: row.get(1)?, cwd: row.get(2)? }))?;
         rows.collect()
     };
     read().unwrap_or_default()

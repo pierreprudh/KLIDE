@@ -405,6 +405,9 @@ button.round:active { transform: scale(.95); }
 .actions .pill { flex: none; min-width: 6.5rem; }
 
 .options { margin-top: 0; }
+.choices { list-style: none; padding: 2px 12px; }
+.choices li { padding: 10px 0; font-size: 1rem; line-height: 1.4; overflow-wrap: anywhere; }
+.choices li + li { box-shadow: inset 0 1px 0 var(--border); }
 .options button {
   display: block;
   width: 100%;

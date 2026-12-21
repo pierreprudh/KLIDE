@@ -137,7 +137,7 @@ export function PhoneSection() {
           ? conversations === 1
             ? "Your phone can open 1 conversation."
             : `Your phone can open ${conversations} conversations.`
-          : "Read, reply to and answer your agent conversations from your phone.";
+          : "Read your conversations from your phone, and reply to Claude Code, Codex and other agent CLIs.";
 
   return (
     <SettingBlock title="Phone">

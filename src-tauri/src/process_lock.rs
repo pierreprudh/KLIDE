@@ -12,6 +12,12 @@ pub(crate) fn exclusive(path: &Path) -> Result<Lease, String> {
 pub(crate) fn try_exclusive(path: &Path) -> Result<Option<Lease>, String> {
     lock(path, true)
 }
+/// Whether a process holds the lease at `path` now. Creates nothing. Only for
+/// a reader that will not take the lease: for an instant the probe itself
+/// makes `try_exclusive` answer "held".
+pub(crate) fn held(path: &Path) -> bool {
+    std::fs::File::open(path).is_ok_and(|file| matches!(file.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock)))
+}
 fn lock(path: &Path, nonblocking: bool) -> Result<Option<Lease>, String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -54,7 +60,9 @@ mod tests {
             "klide-lock-{}",
             crate::agent::transcripts::run_id()
         ));
+        assert!(!held(&path) && !path.exists(), "probing creates nothing");
         let first = exclusive(&path).unwrap();
+        assert!(held(&path));
         assert!(try_exclusive(&path).unwrap().is_none());
         let (tx, rx) = std::sync::mpsc::channel();
         let p = path.clone();
@@ -68,6 +76,7 @@ mod tests {
         drop(first);
         rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
         second.join().unwrap();
+        assert!(!held(&path));
         std::fs::remove_file(path).unwrap();
     }
 }
