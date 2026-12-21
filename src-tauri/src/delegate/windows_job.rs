@@ -102,7 +102,7 @@ mod tests {
             "klide-job-{}.pid",
             crate::agent::transcripts::run_id()
         ));
-        let script=format!("$p=[Diagnostics.ProcessStartInfo]::new('powershell.exe','-NoProfile -Command Start-Sleep -Seconds 30'); $p.UseShellExecute=$false; $p.CreateNoWindow=$true; $child=[Diagnostics.Process]::Start($p); [IO.File]::WriteAllText({},$child.Id.ToString()); Start-Sleep -Seconds 30",crate::remote_platform::ps_quote(&path.to_string_lossy()));
+        let script=format!("$p=[Diagnostics.ProcessStartInfo]::new('powershell.exe','-NoProfile -Command Start-Sleep -Seconds 120'); $p.UseShellExecute=$false; $p.CreateNoWindow=$true; $child=[Diagnostics.Process]::Start($p); [IO.File]::WriteAllText({},$child.Id.ToString()); Start-Sleep -Seconds 120",crate::remote_platform::ps_quote(&path.to_string_lossy()));
         let mut command = tokio::process::Command::new("powershell.exe");
         command
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
@@ -111,11 +111,13 @@ mod tests {
             .stderr(std::process::Stdio::null());
         let child = super::super::Child::spawn(&mut command).unwrap();
         let mut unrelated = tokio::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-Command", "Start-Sleep -Seconds 30"])
+            .args(["-NoProfile", "-Command", "Start-Sleep -Seconds 120"])
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        // A cold PowerShell on a busy CI runner can take over ten seconds. The
+        // processes above outlive this wait, so only the drop can end them.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let pid = loop {
             if let Ok(text) = std::fs::read_to_string(&path) {
                 if let Ok(pid) = text.parse::<u32>() {
