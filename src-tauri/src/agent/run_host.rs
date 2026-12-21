@@ -108,9 +108,11 @@ pub(super) fn admit(
     // Cross-process admission: the per-run lease lives in the handle, so the
     // app, `klide ptyd` and `klide scheduled` cannot claim the same
     // conversation at once — whichever host holds the lease owns the run.
-    // try_exclusive never blocks: a held lease means another process owns it.
-    let lease = crate::process_lock::try_exclusive(
+    // A lease still held after a few milliseconds belongs to another process;
+    // a shorter hold is the phone session asking whether the run is live.
+    let lease = crate::process_lock::try_exclusive_past_probes(
         &runs_dir.join("run-locks").join(format!("{id}.lock")),
+        || std::thread::sleep(std::time::Duration::from_millis(2)),
     )?
     .ok_or_else(|| busy(id))?;
     let cancel = dispatch_cancel::token(id).unwrap_or_default();

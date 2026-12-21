@@ -607,7 +607,7 @@ impl Session {
             .iter()
             .find_map(|dir| kept_request(dir, id))
             .and_then(|request| request.workspace_root)
-            .or_else(|| self.sidebar().into_iter().find(|listed| listed.id == id)?.cwd)
+            .or_else(|| self.sidebar().ok()?.into_iter().find(|listed| listed.id == id)?.cwd)
         else {
             return error(StatusCode::NOT_FOUND, "This conversation has no project.");
         };
@@ -648,7 +648,7 @@ impl Session {
         error(StatusCode::NOT_FOUND, &format!("This conversation is no longer on {}.", self.place()))
     }
 
-    fn sidebar(&self) -> Vec<crate::conversation_store::Listed> {
+    fn sidebar(&self) -> Result<Vec<crate::conversation_store::Listed>, String> {
         crate::conversation_store::listed(&self.data.join("conversations"))
     }
 
@@ -657,7 +657,11 @@ impl Session {
     /// Run has a transcript too, but no place in the list.
     fn readable(&self, id: &str) -> Result<(), HttpResponse> {
         validate_run_id(id).map_err(|_| self.gone())?;
-        if (self.locate_host)(&self.data, id).is_some() || self.sidebar().iter().any(|listed| listed.id == id) {
+        if (self.locate_host)(&self.data, id).is_some() {
+            return Ok(());
+        }
+        // An unreadable sidebar is asked again; "gone" would close the conversation.
+        if self.sidebar().map_err(|_| unavailable())?.iter().any(|listed| listed.id == id) {
             return Ok(());
         }
         Err(self.gone())
@@ -1435,7 +1439,7 @@ fn conversation_list(data: &Path, runs: &Path, transcripts: &Transcripts) -> Res
         statuses.extend(host_conversations(&dir));
     }
     // The sidebar's title first: it is the one a person sees and renames.
-    let sidebar = crate::conversation_store::listed(&data.join("conversations"));
+    let sidebar = crate::conversation_store::listed(&data.join("conversations"))?;
     let mut ids: std::collections::BTreeSet<&str> = statuses.keys().map(String::as_str).collect();
     ids.extend(sidebar.iter().take(MAX_LISTED).map(|listed| listed.id.as_str()));
     let sidebar: std::collections::HashMap<&str, _> = sidebar.iter().map(|listed| (listed.id.as_str(), listed)).collect();
@@ -2556,17 +2560,17 @@ mod tests {
         let dir = fixture.root.join("conversations");
         std::fs::create_dir_all(&dir).unwrap();
         let db = rusqlite::Connection::open(dir.join("conversations.sqlite3")).unwrap();
-        db.execute_batch(&format!("CREATE TABLE conversations (id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, metadata TEXT NOT NULL);
+        db.execute_batch(&format!("CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, metadata TEXT NOT NULL);
             INSERT INTO conversations VALUES {rows};")).unwrap();
     }
 
     #[test]
     fn the_sidebar_is_read_without_writing_the_database() {
         let fixture = Fixture::new();
-        assert!(fixture.session.sidebar().is_empty());
+        assert!(fixture.session.sidebar().unwrap().is_empty());
         assert!(!fixture.root.join("conversations").exists(), "reading creates nothing");
         sidebar(&fixture, r#"('a', 1, '{"title":" Renamed "}'), ('b', 2, '{}')"#);
-        let rows: Vec<_> = fixture.session.sidebar().into_iter().map(|row| (row.id, row.title)).collect();
+        let rows: Vec<_> = fixture.session.sidebar().unwrap().into_iter().map(|row| (row.id, row.title)).collect();
         assert_eq!(rows, [("b".to_owned(), String::new()), ("a".to_owned(), "Renamed".to_owned())]);
     }
 
@@ -2595,6 +2599,12 @@ mod tests {
         assert!(fixture.session.readable("b").is_ok());
         assert_eq!(fixture.session.locate("b").unwrap_err().status(), StatusCode::CONFLICT);
         assert_eq!(fixture.session.readable("d").unwrap_err().status(), StatusCode::NOT_FOUND);
+        // A malformed row costs only its title; an unreadable database is not "gone".
+        sidebar(&fixture, r#"('e', 5, 'not json'), ('f', 6, '{"title":3,"cwd":[]}')"#);
+        assert!(fixture.session.readable("b").is_ok() && fixture.session.readable("e").is_ok());
+        std::fs::write(fixture.root.join("conversations/conversations.sqlite3"), "not a database").unwrap();
+        assert_eq!(fixture.session.readable("b").unwrap_err().status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(conversation_list(&fixture.root, &fixture.root, &fixture.session.transcripts).is_err());
     }
 
     #[test]
