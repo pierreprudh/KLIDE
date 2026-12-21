@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import mobility from "../src-tauri/src/delegate/mobility.json";
 import { reviewMove, resolveDestination } from "./requestedMove";
 
 const f = vi.hoisted(() => ({
@@ -31,6 +32,7 @@ describe("agent-requested moves", () => {
     f.read.mockResolvedValue([{ type: "run_started", runId: "external-codex-s1", provider: "codex" }]);
     f.trust.mockResolvedValue({ trusted: true });
     f.placements.mockResolvedValue({ "external-codex-s1": "box", "external-claude-code-s1": "box",
+      "external-omp-s1": "box", "external-copilot-s1": "box", "external-hermes-s1": "box", "external-antigravity-s1": "box",
       "external-vibe-s1": "box", "external-opencode-s1": "box" });
     f.take.mockResolvedValue(request);
     f.machines.mockResolvedValue([box]);
@@ -62,7 +64,7 @@ describe("agent-requested moves", () => {
     expect(f.failed).toHaveBeenCalledWith(expect.stringContaining("destination changed"));
     expect(f.move).not.toHaveBeenCalled();
   });
-  it.each(["codex", "claude-code", "opencode", "vibe"])("opens the bound %s run without a checkout mapping", async provider => {
+  it.each(Object.keys(mobility))("opens the bound %s run without a checkout mapping", async provider => {
     const id = `external-${provider}-s1`;
     f.take.mockResolvedValue({ ...request, source: { ...request.source, provider } });
     f.native.mockResolvedValue({ ...run, source: provider });

@@ -45,7 +45,7 @@ export function MachineCredentials({ machine, status, disabled, onAction, onChec
       <p>Sign in to use an agent’s own models, or sync API keys from your Mac.</p>
     </header>
     <section className="klide-machine-credential-card" aria-label="Agent accounts">
-      <div className="klide-machine-credential-heading"><h4>Agent accounts</h4><span className="klide-machine-agent-count">{agents.filter((agent) => agent.state === "ready").length} of {agents.length} signed in</span></div>
+      <div className="klide-machine-credential-heading"><h4>Agent accounts</h4><span className="klide-machine-agent-count">{agents.filter((agent) => agent.state === "ready").length} of {agents.length} ready</span></div>
       {agents.map((agent) => <div className="klide-machine-agent-row" key={agent.id}>
         <span className="klide-machine-agent-logo" aria-hidden="true"><ProviderLogo id={agent.id} size={22} /></span>
         <div className="klide-machine-agent-copy">
@@ -53,11 +53,11 @@ export function MachineCredentials({ machine, status, disabled, onAction, onChec
           {agent.version && <span>{agent.version}</span>}
         </div>
         <span className="klide-machine-credential-status" data-tone={agent.state === "ready" ? "ok" : "quiet"}>
-          {agent.state === "ready" ? "Signed in" : agent.state === "missing" ? "Not installed" : agent.state === "needsLogin" ? "Not signed in" : "Not checked"}
+          {agent.state === "ready" ? (["omp", "hermes", "copilot"].includes(agent.id) ? "CLI-managed" : "Signed in") : agent.state === "missing" ? "Not installed" : agent.state === "needsLogin" ? "Not signed in" : "Not checked"}
         </span>
         {agent.state === "missing" && (agent.id === "claude-code" || unix) && AGENT_ACTIONS[agent.id]?.install && <button type="button" className="klide-button klide-button-ghost" disabled={disabled}
           aria-label={`Install ${delegateLabel(agent.id)}`} onClick={() => onAction(AGENT_ACTIONS[agent.id]!.install!)}>Install</button>}
-        {(agent.id === "claude-code" || unix) && agent.state !== "ready" && agent.state !== "missing" && <button type="button" className="klide-button klide-button-ghost" disabled={disabled}
+        {(agent.id === "claude-code" || unix) && AGENT_ACTIONS[agent.id] && agent.state !== "ready" && agent.state !== "missing" && <button type="button" className="klide-button klide-button-ghost" disabled={disabled}
           aria-label={`Sign in to ${delegateLabel(agent.id)}`}
           onClick={() => onAction(AGENT_ACTIONS[agent.id]!.signIn)}>Sign in</button>}
       </div>)}

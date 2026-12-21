@@ -48,6 +48,10 @@ export function remoteRunBlocked(
   if (need.kind !== "kit") {
     const agent = setup.agents?.find((a) => a.id === need.agent);
     // No row: the machine doesn't report this agent, so it can't run it.
+    // parse_inventory validates complete sets. Legacy hosts always report four.
+    if (!agent && setup.agents?.length === 4) {
+      return { why: `Update the Run host to use ${label} there`, fix: "verify" };
+    }
     if (!agent) return { why: `${label} can't run there yet`, fix: "install" };
     if (!agent.version) return { why: `${label} isn't installed there`, fix: "install" };
     if (need.kind === "agentLogin") {

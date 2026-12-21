@@ -100,7 +100,7 @@ function MobilitySettings() {
     <Row
       title={title}
       description="Ask a coding agent to move this conversation to a saved machine. Klide asks you to review the move first."
-      help="Adds a Klide MCP server to Claude Code, Codex and Vibe, and a session tool to OpenCode 2. Restart your CLI after setup. Try “Move this conversation to klide-vps.”"
+      help="Adds a Klide MCP server or session tool to supported CLIs. Antigravity also uses a hook to identify the calling conversation. Restart your CLI after setup. Try “Move this conversation to klide-vps.”"
       control={busy ? <span role="status">Checking…</span> : supported.length > 0 &&
         <Toggle label={title} checked={configured.length > 0} onChange={v => void apply(v)} />}
       footer={

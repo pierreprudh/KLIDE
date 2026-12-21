@@ -30,12 +30,8 @@ use std::time::{Duration, Instant};
 /// The only Delegate the first slice runs remotely.
 pub const REMOTE_PROVIDER: &str = "claude-code";
 
-/// The CLI agents a Remote machine runs, each installed and signed in there
-/// (Settings → Machines → Credentials) or routed to a synced API key. Claude
-/// Code first: it is the default. Every one runs inside the host's secret wall.
-pub const REMOTE_AGENTS: &[&str] = &["claude-code", "codex", "opencode", "vibe"];
-
-pub fn is_remote_agent(id: &str) -> bool { REMOTE_AGENTS.contains(&id) }
+/// Machine readiness, session transfer and settings all use the same registry.
+pub fn is_remote_agent(id: &str) -> bool { crate::delegate::mobility::capability(id).is_some() }
 
 /// One CLI agent on a machine, as the probe found it.
 #[derive(Serialize, Clone, Debug, Default)]
@@ -373,7 +369,7 @@ pub struct SetupFacts {
     /// `running` | `needsLinger` | `stopped` | `unsupported` | `unknown`.
     pub clock: String,
     pub schedule_reports: bool,
-    /// The CLI agents of [`REMOTE_AGENTS`], installed or not.
+    /// The CLI agents of the mobility registry, installed or not.
     pub agents: Vec<AgentFact>,
     pub credentials: String,
     pub github: String,
@@ -552,7 +548,7 @@ pub fn remote_need(provider: &str, model: &str) -> Result<RemoteNeed, String> {
     } else {
         match crate::providers::lookup(provider).filter(|entry| entry.group == crate::providers::ProviderGroup::Hosted) {
             Some(entry) => RemoteNeed::Kit { api: entry.id.to_string() },
-            None => return Err("Remote tasks support standalone conversations with Claude Code, Codex, OpenCode, Vibe, or Kit on an API".into()),
+            None => return Err("Remote tasks need a supported CLI or a hosted Kit API".into()),
         }
     };
     if let Some(api) = need.api() {

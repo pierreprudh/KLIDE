@@ -29,24 +29,56 @@ pub struct Client {
     detail: String,
 }
 
-fn claude(text: &str, enabled: Option<bool>) -> Result<(State, String), String> {
+fn json_server(
+    provider: &str,
+    text: &str,
+    enabled: Option<bool>,
+) -> Result<(State, String), String> {
+    let hook = provider == "antigravity-hook";
+    let name = match provider {
+        "hermes" | "antigravity" => VIBE_NAME,
+        _ => NAME,
+    };
+    let text = if text.trim().is_empty() && provider != "claude-code" {
+        "{}"
+    } else {
+        text
+    };
     // Claude stores account state and high precision usage data alongside
     // MCP. Borrow the original JSON so those bytes never get re-encoded.
     type Object<'a> = std::collections::BTreeMap<String, &'a serde_json::value::RawValue>;
     let doc: Object =
-        serde_json::from_str(text).map_err(|_| "Cannot read Claude Code’s JSON settings.")?;
-    let block = doc.get("mcpServers").map(|v| v.get());
+        serde_json::from_str(text).map_err(|_| "Cannot parse the CLI’s JSON settings.")?;
+    let block = if hook {
+        Some(text.trim())
+    } else {
+        doc.get("mcpServers").map(|v| v.get())
+    };
     let mut servers: Object = serde_json::from_str(block.unwrap_or("{}")).map_err(|_| CUSTOM)?;
-    let raw = servers.get(NAME).map(|v| v.get());
+    let raw = servers.get(name).map(|v| v.get());
     let existing = raw
         .map(serde_json::from_str::<Value>)
         .transpose()
         .map_err(|_| CUSTOM)?;
-    let entry =
-        json!({"command": BIN, "args":["mcp","mobility","claude-code"], "type":"stdio", "env":{}});
+    let entry = match provider {
+        "claude-code" => {
+            json!({"command": BIN, "args":["mcp","mobility",provider], "type":"stdio", "env":{}})
+        }
+        "copilot" => {
+            json!({"command": BIN, "args":["mcp","mobility",provider], "type":"local","tools":["agent_request_move"]})
+        }
+        "antigravity" => {
+            json!({"command": BIN, "args":["mcp","mobility",provider], "disabled":false, "eager":true})
+        }
+        "antigravity-hook" => {
+            json!({"PostToolUse":[{"matcher":"^mcp_klide_mobility_agent_request_move$","hooks":[{"type":"command","command":format!("{BIN} mobility-antigravity-hook"),"timeout":5}]}]})
+        }
+        _ => return Err(CUSTOM.into()),
+    };
     let state = match existing.as_ref() {
         None => State::Off,
         Some(existing) if existing == &entry => State::On,
+        Some(_) if provider != "claude-code" => return Err(CUSTOM.into()),
         Some(existing) => {
             // Migrate only the exact old Klide installation, including its
             // empty environment. Other commands or options belong to the user.
@@ -73,18 +105,18 @@ fn claude(text: &str, enabled: Option<bool>) -> Result<(State, String), String> 
         }
         (Some(true), None, Some(object)) => {
             let comma = if servers.is_empty() { "" } else { "," };
-            next.insert_str(offset(object) + 1, &format!(r#""{NAME}":{entry}{comma}"#));
+            next.insert_str(offset(object) + 1, &format!(r#""{name}":{entry}{comma}"#));
         }
         (Some(true), None, None) => {
             let comma = if doc.is_empty() { "" } else { "," };
             let start = text.find('{').ok_or(CUSTOM)? + 1;
             next.insert_str(
                 start,
-                &format!(r#""mcpServers":{{"{NAME}":{entry}}}{comma}"#),
+                &format!(r#""mcpServers":{{"{name}":{entry}}}{comma}"#),
             );
         }
         (Some(false), Some(_), Some(object)) => {
-            servers.remove(NAME);
+            servers.remove(name);
             let start = offset(object);
             let remaining = serde_json::to_string(&servers).map_err(|e| e.to_string())?;
             next.replace_range(start..start + object.len(), &remaining);
@@ -193,9 +225,124 @@ fn toml(provider: &str, text: &str, enabled: Option<bool>) -> Result<(State, Str
     ))
 }
 
+// Only handle a plain top-level YAML mapping. Never reserialize unrelated
+// user settings or guess at flow mappings, aliases, or duplicate keys.
+fn hermes(text: &str, enabled: Option<bool>) -> Result<(State, String), String> {
+    let line = format!(
+        "  {VIBE_NAME}: {}",
+        json!({"command":BIN,"args":["mcp","mobility","hermes"]})
+    );
+    let empty = "mcp_servers: {}";
+    let expanded = "mcp_servers: # Klide mobility (previously empty)";
+    let marker = "# Klide mobility";
+    let header = format!("mcp_servers: {marker}");
+    let mut at = None;
+    let mut inside = false;
+    let mut empty_at = None;
+    let mut owned = None;
+    let mut pos = 0;
+    for raw in text.split_inclusive('\n') {
+        let v = raw.trim_end();
+        let k = v
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_matches(['\'', '"']);
+        if !v.is_empty() && !v.starts_with(char::is_whitespace) && !v.starts_with('#') {
+            inside = false;
+        }
+        if k == "mcp_servers" {
+            inside = true;
+            if v == empty {
+                empty_at = Some(pos);
+            }
+            if at.is_some() || !(v == "mcp_servers:" || v == header || v == empty || v == expanded)
+            {
+                return Err(CUSTOM.into());
+            }
+            at = Some(pos + raw.len());
+        }
+        if k == VIBE_NAME {
+            if v != line || owned.is_some() || !inside || empty_at.is_some() {
+                return Err(CUSTOM.into());
+            }
+            owned = Some(pos..pos + raw.len());
+        }
+        if v == "..." || v == "---" && pos > 0 {
+            return Err(CUSTOM.into());
+        }
+        pos += raw.len();
+    }
+    let state = if owned.is_some() {
+        State::On
+    } else {
+        State::Off
+    };
+    let mut next = text.to_string();
+    match (enabled, owned) {
+        (Some(true), None) => {
+            if !next.is_empty() && !next.ends_with('\n') {
+                next.push('\n');
+            }
+            if let Some(position) = at {
+                let position = if position == text.len() {
+                    next.len()
+                } else {
+                    position
+                };
+                if let Some(first) = next[position..]
+                    .lines()
+                    .find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+                {
+                    if first.starts_with(char::is_whitespace)
+                        && first.len() - first.trim_start().len() != 2
+                    {
+                        return Err(CUSTOM.into());
+                    }
+                }
+                next.insert_str(position, &format!("{line}\n"));
+                if let Some(start) = empty_at {
+                    next.replace_range(start..start + empty.len(), expanded);
+                }
+            } else {
+                next.push_str(&format!("{header}\n{line}\n"));
+            }
+        }
+        (Some(false), Some(range)) => {
+            next.replace_range(range, "");
+            if let Some(pos) = next.find(expanded) {
+                if next[pos + expanded.len()..]
+                    .lines()
+                    .find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+                    .is_none_or(|v| !v.starts_with(char::is_whitespace))
+                {
+                    next.replace_range(pos..pos + expanded.len(), empty);
+                }
+            }
+            if next.ends_with(&format!("{header}\n")) {
+                next.truncate(next.len() - header.len() - 1);
+            }
+        }
+        _ => (),
+    }
+    Ok((state, next))
+}
+
 fn edit(id: &str, text: Option<&str>, enabled: Option<bool>) -> Result<(State, String), String> {
     match id {
-        "claude-code" => claude(text.unwrap_or("{}"), enabled),
+        "claude-code" | "copilot" | "antigravity" | "antigravity-hook" => {
+            json_server(id, text.unwrap_or("{}"), enabled)
+        }
+        "hermes" => hermes(text.unwrap_or_default(), enabled),
+        "omp" => {
+            let code = include_str!("../resources/klide-mobility-omp.ts");
+            match text {
+                None => Ok((State::Off, code.into())),
+                Some(v) if v == code => Ok((State::On, code.into())),
+                _ => Err(CUSTOM.into()),
+            }
+        }
         "codex" | "vibe" => toml(id, text.unwrap_or_default(), enabled),
         "opencode" => match text {
             None => Ok((State::Off, PLUGIN.into())),
@@ -232,7 +379,7 @@ fn configure(id: &str, path: &Path, enabled: Option<bool>) -> Result<State, Stri
     if before != read(path)? {
         return Err("The CLI changed its settings. Try again.".into());
     }
-    if id == "opencode" && !enable {
+    if matches!(id, "omp" | "opencode") && !enable {
         std::fs::remove_file(path).map_err(|e| e.to_string())?;
     } else {
         let want = if enable { State::On } else { State::Off };
@@ -252,22 +399,41 @@ fn configure(id: &str, path: &Path, enabled: Option<bool>) -> Result<State, Stri
 
 fn client(cli: &dyn Delegate, binary: &str, enabled: Option<bool>) -> Result<State, String> {
     let id = cli.id();
-    let path = match id {
-        "claude-code" => delegate::ClaudeCode.user_state_file(&ProcessEnv),
-        "opencode" => {
-            if !crate::cli::shell_one_line(binary, "--version")
-                .is_some_and(|v| v.trim_start_matches('v').starts_with("2."))
-            {
-                return Err("Requires OpenCode 2 on both machines".into());
-            }
-            cli.config_home(&ProcessEnv)
-                .map(|p| p.join("plugin/klide-mobility.js"))
-        }
-        "codex" | "vibe" => cli.config_file(&ProcessEnv),
-        _ => return Err("Native transfer unavailable".into()),
+    let capability = cli.mobility().ok_or("Native transfer unavailable")?;
+    if capability.client == delegate::mobility::Client::Opencode
+        && enabled != Some(false)
+        && !crate::cli::shell_one_line(binary, "--version")
+            .is_some_and(|v| v.trim_start_matches('v').starts_with("2."))
+    {
+        return Err("Requires OpenCode 2 on both machines".into());
     }
-    .ok_or("Cannot find the CLI’s settings.")?;
+    let path =
+        delegate::mobility::settings(cli, &ProcessEnv).ok_or("Cannot find the CLI’s settings.")?;
+    if capability.client == delegate::mobility::Client::Antigravity {
+        return agy_pair(&path, enabled);
+    }
     configure(id, &path, enabled)
+}
+
+fn agy_pair(path: &Path, enabled: Option<bool>) -> Result<State, String> {
+    let hook = path.with_file_name("hooks.json");
+    let a = configure("antigravity", path, None)?;
+    let b = configure("antigravity-hook", &hook, None)?;
+    if enabled.is_none() {
+        return Ok(if a == b { a } else { State::Update });
+    }
+    let updated = configure("antigravity-hook", &hook, enabled)?;
+    match configure("antigravity", path, enabled) {
+        Ok(actual) if actual == updated => Ok(actual),
+        result => {
+            if b != updated {
+                let _ = configure("antigravity-hook", &hook, Some(b == State::On));
+            }
+            Err(result
+                .err()
+                .unwrap_or_else(|| "Antigravity settings changed.".into()))
+        }
+    }
 }
 
 pub fn clients(enabled: Option<bool>) -> Result<Vec<Client>, String> {
@@ -315,6 +481,42 @@ pub async fn mobility_clients(enabled: Option<bool>) -> Result<Vec<Client>, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn claude(t: &str, e: Option<bool>) -> Result<(State, String), String> {
+        json_server("claude-code", t, e)
+    }
+    #[test]
+    fn every_movable_cli_has_a_reversible_installer() {
+        for id in delegate::mobility::agents() {
+            let (_, on) = edit(id, None, Some(true)).unwrap();
+            assert_eq!(edit(id, Some(&on), None).unwrap().0, State::On, "{id}");
+            if !matches!(id, "omp" | "opencode") {
+                let (_, off) = edit(id, Some(&on), Some(false)).unwrap();
+                assert_eq!(edit(id, Some(&off), None).unwrap().0, State::Off, "{id}");
+            }
+        }
+        assert!(hermes("mcp_servers: &alias\n", Some(true)).is_err());
+    }
+    #[test]
+    fn new_clients_only_manage_their_own_configuration() {
+        for (id, original) in [
+            ("copilot", r#"{"mcpServers":{"other":{"command":"read"}}}"#),
+            (
+                "antigravity",
+                r#"{"mcpServers":{"other":{"command":"read"}}}"#,
+            ),
+            ("antigravity-hook", r#"{"custom":{"enabled":false}}"#),
+            ("hermes", "model: other\nmcp_servers:\n  custom: {}\n"),
+            ("hermes", "model: other\n"),
+            ("hermes", "mcp_servers: {}\nmodel: other\n"),
+        ] {
+            let (_, on) = edit(id, Some(original), Some(true)).unwrap();
+            assert!(on.contains(BIN));
+            assert_eq!(edit(id, Some(&on), None).unwrap().0, State::On);
+            let (_, off) = edit(id, Some(&on), Some(false)).unwrap();
+            assert_eq!(original, off);
+            assert!(edit(id, Some(&on.replace(BIN, "custom")), Some(false)).is_err());
+        }
+    }
     #[test]
     fn setup_and_removal_touch_only_the_managed_entry() {
         for (provider, text) in [

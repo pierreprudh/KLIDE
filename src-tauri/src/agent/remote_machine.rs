@@ -2,6 +2,7 @@
 //! stores placement, never an authoritative copy of the remote transcript.
 pub(crate) mod continuity;
 mod opencode;
+use crate::delegate::{session_db,mobility::{store,Store}};
 pub(crate) mod requested;
 pub(crate) mod peer;
 use super::*;
@@ -325,7 +326,7 @@ fn validate_request(request: &StartRunRequest) -> Result<crate::machines::Remote
         && request.mission_task_id.is_none()
         && request.side_question_of.is_none();
     if !standalone {
-        return Err("Remote tasks support standalone conversations with Claude Code, Codex, OpenCode, Vibe, or Kit on an API".into());
+        return Err("Remote tasks need a standalone conversation with a supported CLI or hosted Kit API".into());
     }
     crate::machines::remote_need(&request.provider, &request.model)
 }
@@ -784,23 +785,49 @@ fn replace_whole_path(text: &str, from: &str, to: &str) -> String {
 // by its id, with paths rewritten like Claude Code's. Other agents keep the
 // folded history.
 
-const CARRIED_SESSION_PROVIDERS: &[&str] = &["claude-code", "vibe", "codex", "opencode"];
+fn database_session(provider: &str) -> bool {
+    store(provider) == Some(Store::Opencode) || session_db::handles(provider)
+}
 
 /// A CLI whose session is a folder named by its id, not one jsonl file.
 fn folder_session(provider: &str) -> bool {
-    provider == "vibe"
+    store(provider) == Some(Store::Folder)
 }
 
 /// The session on this side, in the CLI's own layout.
 fn find_session(provider: &str, sessions: &Path, session: &str) -> Option<PathBuf> {
-    if provider == "codex" {
+    if !crate::delegate::run_sessions::plain_id(session) {
+        return None;
+    }
+    if store(provider) == Some(Store::Copilot) {
+        let path = sessions.join(session).join("events.jsonl");
+        return (path.is_file() && !path.is_symlink() && !path.parent()?.is_symlink())
+            .then_some(path);
+    }
+    if store(provider) == Some(Store::Omp) {
+        let suffix = format!("_{session}.jsonl");
+        let mut found = None;
+        for folder in std::fs::read_dir(sessions).ok()?.flatten() {
+            if !folder.file_type().ok()?.is_dir() {
+                continue;
+            }
+            for file in std::fs::read_dir(folder.path()).ok()?.flatten() {
+                if file.file_type().ok()?.is_file()
+                    && file.file_name().to_string_lossy().ends_with(&suffix)
+                {
+                    if found.replace(file.path()).is_some() {
+                        return None;
+                    }
+                }
+            }
+        }
+        return found;
+    }
+    if store(provider) == Some(Store::Codex) {
         return find_codex_rollout(sessions, session);
     }
     if !folder_session(provider) {
         return find_session_file(sessions, session);
-    }
-    if !crate::delegate::run_sessions::plain_id(session) {
-        return None;
     }
     let dir = sessions.join(session);
     dir.is_dir().then_some(dir)
@@ -850,21 +877,124 @@ fn find_codex_rollout(sessions: &Path, session: &str) -> Option<PathBuf> {
 /// Codex finds a thread anywhere by id: it lands over this side's own copy
 /// when there is one (a round trip, so no stale twin is left), else in the
 /// day folder of the thread's first timestamp.
-fn session_file_target(provider: &str, sessions: &Path, root: &str, session: &str, text: &str) -> Result<PathBuf, String> {
-    if provider != "codex" {
-        return Ok(sessions.join(claude_project_dir_name(root)).join(format!("{session}.jsonl")));
+fn session_file_target(
+    provider: &str,
+    sessions: &Path,
+    root: &str,
+    session: &str,
+    text: &str,
+) -> Result<PathBuf, String> {
+    if !crate::delegate::run_sessions::plain_id(session) {
+        return Err("Invalid CLI session".into());
+    }
+    if matches!(store(provider), Some(Store::Copilot | Store::Omp)) {
+        let mut rows = text.lines();
+        let header = |v: &str| {
+            serde_json::from_str::<serde_json::Value>(v).map_err(|_| "Invalid CLI session header")
+        };
+        let mut first = header(rows.next().unwrap_or_default())?;
+        // OMP 19 reserves its first line for a fixed-size title record.
+        if store(provider) == Some(Store::Omp) && first["type"] == "title" {
+            first = header(rows.next().unwrap_or_default())?;
+        }
+        if store(provider) == Some(Store::Copilot) {
+            if first["type"] != "session.start" || first["data"]["sessionId"] != session {
+                return Err("Copilot session ID changed".into());
+            }
+            return Ok(sessions.join(session).join("events.jsonl"));
+        }
+        if first["type"] != "session" || first["id"] != session || first["cwd"] != root {
+            return Err("Oh My Pi session or project changed".into());
+        }
+        if let Some(path) = find_session(provider, sessions, session) {
+            return Ok(path);
+        }
+        let stamp = first["timestamp"]
+            .as_str()
+            .filter(|v| chrono::DateTime::parse_from_rfc3339(v).is_ok())
+            .ok_or("Missing Oh My Pi start time")?
+            .replace([':', '.'], "-");
+        let encode = |p: &Path| p.to_string_lossy().replace(['/', '\\', ':'], "-");
+        let path = Path::new(root);
+        let temp = std::env::temp_dir();
+        let name = if let Ok(rel) = path.strip_prefix(&temp) {
+            format!("-tmp-{}", encode(rel))
+        } else if let Some(rel) =
+            crate::cli::home_dir_path().and_then(|h| path.strip_prefix(h).ok())
+        {
+            format!("-{}", encode(rel))
+        } else {
+            format!("--{}--", encode(path).trim_start_matches('-'))
+        };
+        return Ok(sessions.join(name).join(format!("{stamp}_{session}.jsonl")));
+    }
+    if store(provider) == Some(Store::Claude) {
+        return Ok(sessions
+            .join(claude_project_dir_name(root))
+            .join(format!("{session}.jsonl")));
     }
     if let Some(existing) = find_codex_rollout(sessions, session) {
         return Ok(existing);
     }
-    let stamp = text.lines().next()
+    let stamp = text
+        .lines()
+        .next()
         .and_then(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .and_then(|v| v.get("timestamp").and_then(|t| t.as_str()).map(str::to_string))
-        .filter(|t| t.len() >= 19 && t.is_char_boundary(19) && t[..19].chars().all(|c| c.is_ascii_digit() || "-T:".contains(c)))
+        .and_then(|v| {
+            v.get("timestamp")
+                .and_then(|t| t.as_str())
+                .map(str::to_string)
+        })
+        .filter(|t| {
+            t.len() >= 19
+                && t.is_char_boundary(19)
+                && t[..19]
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || "-T:".contains(c))
+        })
         .ok_or("The Codex session has no start time to file it under")?;
     let (date, time) = (&stamp[..10], stamp[11..19].replace(':', "-"));
     let day: PathBuf = date.split('-').collect();
-    Ok(sessions.join(day).join(format!("rollout-{date}T{time}-{session}.jsonl")))
+    Ok(sessions
+        .join(day)
+        .join(format!("rollout-{date}T{time}-{session}.jsonl")))
+}
+
+fn save_native_log(projects: &Path, target: &Path, text: &str) -> Result<(), String> {
+    let folder = target.parent().ok_or("Missing session folder")?;
+    if target.is_symlink()
+        || !folder
+            .canonicalize()
+            .map_err(|e| e.to_string())?
+            .starts_with(projects.canonicalize().map_err(|e| e.to_string())?)
+    {
+        return Err("Session path leaves the CLI store.".into());
+    }
+    if !target.exists() {
+        return crate::durable::write_atomic_new(target, text.as_bytes());
+    }
+    // Path rewrites can change whitespace or key order. Only OMP's title
+    // record is mutable. Never drop a locally appended or edited event.
+    let previous = std::fs::read_to_string(target).map_err(|e| e.to_string())?;
+    let mut next = text.lines().filter(|v| !v.trim().is_empty());
+    for (index, line) in previous
+        .lines()
+        .filter(|v| !v.trim().is_empty())
+        .enumerate()
+    {
+        let parse = |s: &str| {
+            serde_json::from_str::<serde_json::Value>(s).map_err(|_| "Invalid session event")
+        };
+        let before = parse(line)?;
+        let after = parse(next.next().ok_or("The destination has newer messages.")?)?;
+        if before != after && !(index == 0 && before["type"] == "title" && after["type"] == "title")
+        {
+            return Err(
+                "Conversation histories diverged. The destination was left unchanged.".into(),
+            );
+        }
+    }
+    crate::durable::write_atomic_private(target, text.as_bytes())
 }
 
 /// Base64 chunk size: well under a page, so a page always holds one.
@@ -954,12 +1084,12 @@ fn session_for_move(run_id: &str, events: &[AgentEvent]) -> Option<(String, Stri
         Some(provider) => (provider.to_owned(), run_sessions::get(run_id, provider)?),
         None => run_sessions::sole_session(run_id)?,
     };
-    CARRIED_SESSION_PROVIDERS.contains(&provider.as_str()).then_some((provider, id))
+    crate::machines::is_remote_agent(&provider).then_some((provider, id))
 }
 
 fn carried_session(run_id: &str, events: &[AgentEvent]) -> Option<(String, String)> {
     let (provider, session) = session_for_move(run_id, events)?;
-    if provider != "opencode" {
+    if !database_session(&provider) {
         find_session(&provider, &cli_sessions_dir(&provider)?, &session)?;
     }
     Some((provider, session))
@@ -1004,7 +1134,7 @@ pub(crate) struct SessionPage<'a> {
 }
 
 pub(crate) fn import_session_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str, page: SessionPage<'_>) -> Result<(), String> {
-    if page.provider == "opencode" {
+    if database_session(page.provider) {
         return import_session_into(host, data, data, id, page);
     }
     let projects = cli_sessions_dir(page.provider).ok_or("This machine has no home for the agent's sessions")?;
@@ -1025,7 +1155,7 @@ fn record_moved_session(id: &str, provider: &str, session: &str) -> Result<(), S
 
 fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path, id: &str, page: SessionPage<'_>) -> Result<(), String> {
     validate_run_id(id)?;
-    if !CARRIED_SESSION_PROVIDERS.contains(&page.provider) || !crate::delegate::run_sessions::plain_id(page.session) {
+    if !crate::machines::is_remote_agent(page.provider) || !crate::delegate::run_sessions::plain_id(page.session) {
         return Err("This agent's session can't be moved".into());
     }
     if host.status(id).0.is_some() {
@@ -1067,7 +1197,7 @@ fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path
     let mut text = String::new();
     for line in page.lines {
         // A folder's chunks are opaque bytes; only a jsonl names paths.
-        let line = if folder || page.provider == "opencode" { line } else { rewrite_root_in_json(&line, page.local_root, &remote_root)?.unwrap_or(line) };
+        let line = if folder || database_session(page.provider) { line } else { rewrite_root_in_json(&line, page.local_root, &remote_root)?.unwrap_or(line) };
         text.push_str(&line);
         text.push('\n');
     }
@@ -1083,6 +1213,15 @@ fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path
         }
         return Ok(());
     }
+    if session_db::handles(page.provider) {
+        if page.last {
+            let text = std::fs::read_to_string(&staged).map_err(|e| e.to_string())?;
+            let imported = session_db::install(page.provider, page.session, &text, &root)?;
+            record_moved_session(id, page.provider, &imported)?;
+            let _ = std::fs::remove_file(staged);
+        }
+        return Ok(());
+    }
     if page.last && folder {
         let staged_text = std::fs::read_to_string(&staged).map_err(|e| e.to_string())?;
         let lines: Vec<String> = staged_text.lines().map(str::to_string).collect();
@@ -1095,7 +1234,10 @@ fn import_session_into(host: &Arc<daemon::RunHost>, data: &Path, projects: &Path
         if let Some(dir) = target.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        if std::fs::rename(&staged, &target).is_err() {
+        if matches!(store(page.provider), Some(Store::Copilot | Store::Omp)) {
+            save_native_log(projects, &target, &staged_text)?;
+            let _ = std::fs::remove_file(&staged);
+        } else if std::fs::rename(&staged, &target).is_err() {
             std::fs::copy(&staged, &target).map_err(|e| e.to_string())?;
             let _ = std::fs::remove_file(&staged);
         }
@@ -1511,16 +1653,25 @@ pub(crate) fn export_on_host(host: &Arc<daemon::RunHost>, data: &Path, id: &str)
 }
 
 fn transfer_lines(provider: &str, session: &str) -> Result<Vec<String>, String> {
-    if provider == "opencode" {
+    if session_db::handles(provider) {
+        let data = session_db::read(provider, session, &crate::delegate::ProcessEnv, true)?;
+        if data.row.status != "done" || data.messages.is_empty() {
+            return Err("Finish the turn before moving this session.".into());
+        }
+        return Ok(data.lines);
+    }
+    if store(provider) == Some(Store::Opencode) {
         return opencode::export(session);
     }
-    let file = cli_sessions_dir(provider).and_then(|dir| find_session(provider, &dir, session)).ok_or("The agent's session is no longer on this machine")?;
+    let file = cli_sessions_dir(provider)
+        .and_then(|dir| find_session(provider, &dir, session))
+        .ok_or("The agent's session is no longer on this machine")?;
     session_lines(provider, &file)
 }
 
 pub(crate) fn read_session_on_host(id: &str, provider: &str, session: &str, from_line: u64) -> Result<(Vec<String>, u64, bool), String> {
     validate_run_id(id)?;
-    if !CARRIED_SESSION_PROVIDERS.contains(&provider) || crate::delegate::run_sessions::get(id, provider).as_deref() != Some(session) {
+    if !crate::machines::is_remote_agent(provider) || crate::delegate::run_sessions::get(id, provider).as_deref() != Some(session) {
         return Err("That session isn't this conversation's".into());
     }
     let all = transfer_lines(provider, session)?;
@@ -1709,7 +1860,7 @@ fn bring_back_from_machine(
         // Older helpers selected the first known agent in a fixed order.
         // Never adopt a mismatched session from one of those helpers.
         let session = match exported.session.as_ref().filter(|(provider, _)| {
-            CARRIED_SESSION_PROVIDERS.contains(&provider.as_str())
+            crate::machines::is_remote_agent(provider)
                 && last_turn_provider(&run_id, &events).is_none_or(|last| last == provider)
         }) {
             Some((provider, session)) => {
@@ -1722,7 +1873,7 @@ fn bring_back_from_machine(
                     };
                     for line in lines {
                         // A folder's chunks are opaque bytes; only a jsonl names paths.
-                        let line = if provider == "opencode" || folder_session(provider) { line } else { rewrite_line_back(line, &exported, &workspace_root)? };
+                        let line = if database_session(provider) || folder_session(provider) { line } else { rewrite_line_back(line, &exported, &workspace_root)? };
                         text.push_str(&line);
                         text.push('\n');
                     }
@@ -1750,7 +1901,9 @@ fn bring_back_from_machine(
         // 2. Install and verify the session before publishing local history.
         // Leave placement on the machine if any required CLI store is missing.
         if let Some((provider, session, text)) = session {
-            let imported = if provider == "opencode" {
+            let imported = if session_db::handles(&provider) {
+                session_db::install(&provider, &session, &text, Path::new(&workspace_root))?
+            } else if provider == "opencode" {
                 opencode::import(&text, &session, Path::new(&workspace_root), &staging)?
             } else {
                 let projects = cli_sessions_dir(&provider).ok_or("This Mac has no home for the agent's sessions")?;
@@ -1762,7 +1915,11 @@ fn bring_back_from_machine(
                     if let Some(dir) = target.parent() {
                         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                     }
-                    crate::durable::write_atomic_private(&target, text.as_bytes())?;
+                    if matches!(store(&provider), Some(Store::Copilot | Store::Omp)) {
+                        save_native_log(&projects, &target, &text)?;
+                    } else {
+                        crate::durable::write_atomic_private(&target, text.as_bytes())?;
+                    }
                 }
                 session
             };

@@ -60,15 +60,27 @@ fn main() {
             }
             return;
         }
-        if matches!(args.first().map(String::as_str), Some("request-move" | "request-opencode-move")) {
+        if args.first().map(String::as_str) == Some("mobility-antigravity-hook") {
+            if let Err(e) = klide_lib::mcp_server::antigravity_hook() {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        if matches!(
+            args.first().map(String::as_str),
+            Some("request-move" | "request-opencode-move" | "request-omp-move")
+        ) {
             if args.len() != 2 {
                 eprintln!("usage: klide request-move <saved-machine-name>");
                 std::process::exit(2);
             }
-            let request = if args[0] == "request-opencode-move" {
-                klide_lib::mcp_server::request_opencode_move(&args[1])
-            } else {
-                klide_lib::mcp_server::request_native_move(&args[1])
+            let request = match args[0].as_str() {
+                "request-opencode-move" => {
+                    klide_lib::mcp_server::request_plugin_move("opencode", &args[1])
+                }
+                "request-omp-move" => klide_lib::mcp_server::request_plugin_move("omp", &args[1]),
+                _ => klide_lib::mcp_server::request_native_move(&args[1]),
             };
             match request {
                 Ok(receipt) => println!("{receipt}"),

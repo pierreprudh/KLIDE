@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
-import machinesRs from "../../src-tauri/src/machines.rs?raw";
+import mobility from "../../src-tauri/src/delegate/mobility.json";
 import { isRemoteProvider, REMOTE_AGENTS, machineSave, machineRemove, subscribeMachines } from "./machines";
 
 describe("machine configuration updates", () => {
@@ -38,9 +38,8 @@ describe("machine configuration updates", () => {
     expect(isRemoteProvider("azure")).toBe(false);
     expect(isRemoteProvider("google-vertex")).toBe(false);
   });
-  it("lists the same CLI agents as Rust machines::REMOTE_AGENTS", () => {
-    const rust = machinesRs;
-    const listed = /pub const REMOTE_AGENTS: &\[&str\] = &\[([^\]]*)\]/.exec(rust)![1].match(/"([^"]+)"/g)!.map((id) => id.slice(1, -1));
-    expect([...REMOTE_AGENTS].sort()).toEqual(listed.sort());
+  it("has a delegate for each mobility implementation", () => {
+    expect([...REMOTE_AGENTS].sort()).toEqual(Object.keys(mobility).sort());
+    for (const id of ["copilot", "hermes", "omp", "antigravity"]) expect(isRemoteProvider(id)).toBe(true);
   });
 });

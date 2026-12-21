@@ -28,6 +28,8 @@ mod cli_commands;
 mod codex;
 mod copilot;
 pub mod home;
+pub mod mobility;
+pub(crate) mod session_db;
 mod hosted_sessions;
 pub(crate) mod run_sessions;
 mod omp;
@@ -163,6 +165,10 @@ pub struct McpWiring {
 }
 
 pub trait Delegate: Sync {
+    fn mobility(&self) -> Option<&'static mobility::Capability> {
+        mobility::capability(self.id())
+    }
+
     /// A bidirectional ACP turn, rather than a one-way stdout stream.
     fn uses_acp(&self, _spec: &ChatSpec) -> bool {
         false
@@ -793,6 +799,9 @@ pub fn catalog() -> Vec<DelegateFacts> {
 /// for a `klide://resume` link costs one stat walk and one parse, never a
 /// page of transcripts. `None`: unknown delegate, or no such session on disk.
 pub fn find_run(env: &dyn Env, provider: &str, session_id: &str) -> Option<AgentRun> {
+    if session_db::handles(provider) {
+        return session_db::read(provider, session_id, env, false).ok().map(|s| s.row);
+    }
     let delegate = ALL.iter().find(|d| d.id() == provider)?;
     let stamp = delegate.parse_inputs_stamp(env);
     let parser = delegate.run_parser(env);
@@ -801,6 +810,8 @@ pub fn find_run(env: &dyn Env, provider: &str, session_id: &str) -> Option<Agent
         .into_iter()
         .filter(|c| {
             c.key == session_id
+                || (mobility::store(provider) == Some(mobility::Store::Copilot)
+                    && std::path::Path::new(&c.key).parent().and_then(|p| p.file_name()).is_some_and(|s| s == session_id))
                 || std::path::Path::new(&c.key)
                     .file_stem()
                     .is_some_and(|stem| {

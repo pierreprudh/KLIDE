@@ -2,7 +2,7 @@
 //! short-lived, single-use file; the running app picks it up itself (`watch`),
 //! so a dev build and the installed app never take each other's requests.
 mod vibe_receipt;
-pub(crate) use vibe_receipt::request_vibe;
+pub(crate) mod receipt;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -12,7 +12,7 @@ pub(crate) enum Source {
     Conversation { run: String, root: String },
     Native { provider: String, session: String },
     // Internal only, resolved before returning a request to the webview.
-    VibeReceipt { receipt: String },
+    Receipt { provider: String, receipt: String },
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -95,8 +95,8 @@ fn take(dir: &Path, ticket: &str, now: i64) -> Result<Request, String> {
 pub(crate) async fn take_move_request(ticket: String) -> Result<Request, String> {
     crate::blocking::run(move || {
         let mut request = take(&directory()?, &ticket, crate::agent::transcripts::now_ms())?;
-        if let Source::VibeReceipt { receipt } = &request.source {
-            request.source = vibe_receipt::resolve(receipt, &request.machine, request.created)?;
+        if let Source::Receipt { provider, receipt } = &request.source {
+            request.source = receipt::resolve(provider, receipt, &request.machine, request.created)?;
         }
         if let Source::Native { provider, session } = &request.source {
             if let Some(run) = crate::delegate::run_sessions::hosted_run(provider, session)? {

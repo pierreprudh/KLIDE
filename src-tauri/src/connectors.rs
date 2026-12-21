@@ -206,7 +206,7 @@ pub fn discover(workspace: Option<&Path>) -> Vec<Discovered> {
     let mut push = |mut candidate: Discovered| {
         if candidate.id == OWN_SERVER_ID || candidate.server.is_blank()
             || matches!(&candidate.server, ServerSpec::Stdio(s)
-                if candidate.id == "klide-mobility" && s.args.starts_with(&["mcp".into(), "mobility".into()]))
+                if matches!(candidate.id.as_str(), "klide-mobility" | "klide_mobility") && s.args.starts_with(&["mcp".into(), "mobility".into()]))
         {
             return;
         }

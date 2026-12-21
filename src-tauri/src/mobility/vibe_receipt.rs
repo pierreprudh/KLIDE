@@ -1,28 +1,11 @@
 //! Vibe 3 has no session ID in MCP metadata. Its post-tool journal contains
 //! the server's verbatim response, even when the caller discards the result.
 //! A random receipt binds the request without guessing the most recent chat.
-use super::{destination, request, Source};
+use super::{destination, Source};
 use crate::delegate::{Delegate, ProcessEnv, Vibe};
 use serde_json::Value;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
-
-pub(crate) fn request_vibe(machine: &str) -> Result<Value, String> {
-    let mut random = [0; 16];
-    getrandom::fill(&mut random).map_err(|e| e.to_string())?;
-    let receipt = format!("klide-move-{:032x}", u128::from_le_bytes(random));
-    let mut reply = request(
-        Source::VibeReceipt {
-            receipt: receipt.clone(),
-        },
-        machine,
-    )?;
-    reply["text"] = Value::String(format!(
-        "{} Receipt {receipt}",
-        reply["text"].as_str().unwrap_or_default()
-    ));
-    Ok(reply)
-}
 
 fn matches_result(line: &str, receipt: &str, machine: &str) -> bool {
     if !line.contains(receipt) {

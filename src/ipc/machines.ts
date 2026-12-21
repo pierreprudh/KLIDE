@@ -1,9 +1,10 @@
+import mobility from "../../src-tauri/src/delegate/mobility.json";
 // Remote machines wire — `machines_list` / `machine_check` (src-tauri/src/machines.rs).
 // A Remote machine is an SSH host from ~/.klide/machines.json; a Claude Code
 // conversation placed on it streams from its durable Run host.
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { providerEndpointVars, providerGroup, providerRow } from "../agent/providerCatalog";
-import { DELEGATE_IDS, type DelegateId } from "../delegates";
+import { DELEGATE_IDS } from "../delegates";
 
 export type MachineFactTone = "ok" | "warn" | "bad" | "quiet";
 
@@ -97,10 +98,9 @@ export type MachineStatus = {
 /** The default agent on a Remote machine (Rust `REMOTE_PROVIDER`). */
 export const REMOTE_PROVIDER = "claude-code";
 
-/** The CLI agents a Remote machine runs, in catalog order (Rust
- *  `machines::REMOTE_AGENTS`; `machines.test.ts` pins the two together). */
-const REMOTE_AGENT_SET: ReadonlySet<DelegateId> = new Set<DelegateId>(["claude-code", "opencode", "codex", "vibe"]);
-export const REMOTE_AGENTS: readonly DelegateId[] = DELEGATE_IDS.filter((id) => REMOTE_AGENT_SET.has(id));
+/** Both the Run host and the client consume this capability registry. */
+export type MobileDelegate = keyof typeof mobility;
+export const REMOTE_AGENTS = DELEGATE_IDS.filter((id): id is MobileDelegate => Object.prototype.hasOwnProperty.call(mobility, id));
 
 /** What a conversation on a Remote machine may run: one of its CLI agents, or
  *  Kit on a hosted API whose key the machine holds (Rust `remote_machine::validate_request`). */
@@ -145,7 +145,7 @@ export function moveConversationToMachine(runId: string, machineId: string, work
 
 /** A move an agent asked for, taken once from its single-use ticket
  *  (`mobility::take_move_request`). */
-export type MoveSource = { kind: "native"; provider: "codex" | "claude-code" | "opencode" | "vibe"; session: string }
+export type MoveSource = { kind: "native"; provider: MobileDelegate; session: string }
   | { kind: "conversation"; run: string; root: string };
 export type MoveRequest = { machine: string; source: MoveSource };
 export function takeMoveRequest(ticket: string): Promise<MoveRequest> {

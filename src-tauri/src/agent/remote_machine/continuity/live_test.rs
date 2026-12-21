@@ -124,10 +124,7 @@ fn live_continuity() {
     std::fs::create_dir_all(&root).unwrap();
     let scratch = get("KLIDE_TEST_VPS_DIR");
     let provider = get("KLIDE_TEST_PROVIDER");
-    assert!(matches!(
-        provider.as_str(),
-        "codex" | "claude-code" | "vibe" | "opencode"
-    ));
+    assert!(crate::machines::is_remote_agent(&provider));
     let dir = Path::new(&scratch);
     assert!(dir.is_absolute() && !scratch.contains(".."));
     assert!(dir

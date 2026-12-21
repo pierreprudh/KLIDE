@@ -1515,13 +1515,33 @@ fn mobility_message(
     })
 }
 
-pub fn request_opencode_move(machine: &str) -> Result<Value, String> {
-    let session = std::env::var("KLIDE_OPENCODE_SESSION_ID")
-        .ok().filter(|id| id.starts_with("ses_") && crate::delegate::run_sessions::plain_id(id))
-        .ok_or("OpenCode did not supply a valid native session.")?;
-    crate::mobility::request(crate::mobility::Source::Native {
-        provider: "opencode".into(), session,
-    }, machine)
+pub fn request_plugin_move(provider: &str, machine: &str) -> Result<Value, String> {
+    let key = match provider {
+        "omp" => "KLIDE_OMP_SESSION_ID",
+        "opencode" => "KLIDE_OPENCODE_SESSION_ID",
+        _ => return Err("Unknown CLI session plugin.".into()),
+    };
+    let session = std::env::var(key)
+        .ok()
+        .filter(|id| {
+            crate::delegate::run_sessions::plain_id(id)
+                && (provider != "opencode" || id.starts_with("ses_"))
+        })
+        .ok_or("Missing or invalid native session ID.")?;
+    crate::mobility::request(
+        crate::mobility::Source::Native {
+            provider: provider.into(),
+            session,
+        },
+        machine,
+    )
+}
+
+pub fn antigravity_hook() -> Result<(), String> {
+    use std::io::Read;
+    let input = serde_json::from_reader(std::io::stdin().lock().take(2 * 1024 * 1024))
+        .map_err(|_| "Invalid hook payload")?;
+    crate::mobility::receipt::hook(&input)
 }
 
 pub fn request_native_move(machine: &str) -> Result<Value, String> {
@@ -1546,16 +1566,25 @@ fn codex_source(message: &Value) -> Result<crate::mobility::Source, String> {
 }
 
 pub fn serve_mobility_main(provider: Option<&str>) -> ! {
-    serve_stdio(|msg| mobility_message(msg, |machine| {
-        let source = match provider {
-            Some("codex") => codex_source(msg)?,
-            Some("claude-code") => external_session(None, std::env::var("CLAUDE_CODE_SESSION_ID").ok())?,
-            Some("vibe") => return crate::mobility::request_vibe(machine),
-            None => return request_native_move(machine),
-            _ => return Err("Unknown mobility client.".into()),
-        };
-        crate::mobility::request(source, machine)
-    }))
+    serve_stdio(|msg| {
+        mobility_message(msg, |machine| {
+            use crate::delegate::mobility::{capability, Identity};
+            let Some(id) = provider else {
+                return request_native_move(machine);
+            };
+            let source = match capability(id).map(|c| c.identity) {
+                Some(Identity::Thread) => codex_source(msg)?,
+                Some(Identity::Environment) => {
+                    external_session(None, std::env::var("CLAUDE_CODE_SESSION_ID").ok())?
+                }
+                Some(
+                    Identity::Journal | Identity::Messages | Identity::Events | Identity::Hook,
+                ) => return crate::mobility::receipt::issue(id, machine),
+                _ => return Err("Unknown mobility client.".into()),
+            };
+            crate::mobility::request(source, machine)
+        })
+    })
 }
 
 #[cfg(test)]

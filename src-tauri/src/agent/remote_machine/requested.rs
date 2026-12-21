@@ -66,7 +66,7 @@ impl ReviewedMove {
                 lines,
             });
         };
-        if !CARRIED_SESSION_PROVIDERS.contains(&provider.as_str())
+        if !crate::machines::is_remote_agent(provider)
             || !crate::delegate::run_sessions::plain_id(session)
             || id != format!("external-{provider}-{session}")
             || !events.is_empty()
@@ -76,9 +76,9 @@ impl ReviewedMove {
                     .into(),
             );
         }
-        if provider == "opencode" {
+        if database_session(provider) {
             return self.snapshot(id, root, events, session, session, || {
-                opencode::export(session)
+                transfer_lines(provider, session)
             });
         }
         let dir = cli_sessions_dir(provider).ok_or("Session folder unavailable")?;
@@ -120,10 +120,18 @@ impl ReviewedMove {
         let env = crate::delegate::ProcessEnv;
         let adapter = crate::delegate::lookup(provider).ok_or("Unknown coding agent")?;
         let lines = read()?;
-        let run = adapter
-            .run_parser(&env)
-            .parse(path)
-            .ok_or("Could not read the native session.")?;
+        let (run, messages) = if session_db::handles(provider) {
+            let native = session_db::read(provider, session, &env, false)?;
+            (native.row, native.messages)
+        } else {
+            (
+                adapter
+                    .run_parser(&env)
+                    .parse(path)
+                    .ok_or("Could not read the native session.")?,
+                adapter.read_run(&env, path)?,
+            )
+        };
         if run.id != session
             || run.cwd.as_deref() != Some(root)
             || run.source != *provider
@@ -136,7 +144,6 @@ impl ReviewedMove {
         if run.status != "done" {
             return Err("Finish the turn in the original app before moving this session.".into());
         }
-        let messages = adapter.read_run(&env, path)?;
         if messages.is_empty() || lines.is_empty() || lines != read()? {
             return Err(
                 "The session is empty or changed during review. Request the move again.".into(),
@@ -286,5 +293,60 @@ mod tests {
             ] if run_id == id && title == "Codex session"
         ));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn file_adapters_preserve_native_history_and_recheck_identity() {
+        for (provider, text) in [
+            (
+                "omp",
+                r#"{"type":"title","v":1,"title":"","pad":"    "}
+{"type":"session","version":3,"id":"abc","cwd":"/app","timestamp":"2026-10-21T14:07:30.000Z"}
+{"type":"message","message":{"role":"user","content":[{"type":"text","text":"mint"}]}}
+{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"ok"}]}}"#,
+            ),
+            (
+                "copilot",
+                r#"{"type":"session.start","data":{"sessionId":"abc","startTime":"2026-10-21T14:07:30.000Z","context":{"cwd":"/app"}}}
+{"type":"user.message","data":{"content":"mint"}}
+{"type":"assistant.message","data":{"content":"ok"}}
+{"type":"session.shutdown","data":{}}"#,
+            ),
+        ] {
+            let dir = std::env::temp_dir().join(transcripts::run_id());
+            let path = session_file_target(provider, &dir, "/app", "abc", text).unwrap();
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            save_native_log(&dir, &path, text).unwrap();
+            assert!(save_native_log(&dir, &path, &text.replace("mint", "conflict")).is_err());
+            assert!(save_native_log(&dir, &path, text.lines().next().unwrap()).is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+            let review = ReviewedMove {
+                host: "box".into(),
+                checkout: None,
+                session: Some("abc".into()),
+                provider: provider.into(),
+            };
+            let mut events = vec![];
+            let id = format!("external-{provider}-abc");
+            let s = review
+                .read_native(&id, "/app", &mut events, "abc", &dir)
+                .unwrap();
+            assert_eq!(s.lines.join("\n"), text);
+            assert!(events
+                .iter()
+                .any(|e| matches!(e,AgentEvent::UserMessage{text,..} if text=="mint")));
+            assert!(session_file_target(provider, &dir, "/app", "wrong", text).is_err());
+            let other = dir.join("other");
+            let moved = rewrite_root_in_json(text, "/app", "/remote")
+                .unwrap()
+                .unwrap();
+            let target = session_file_target(provider, &other, "/remote", "abc", &moved).unwrap();
+            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+            save_native_log(&other, &target, &moved).unwrap();
+            assert!(review
+                .read_native(&id, "/remote", &mut vec![], "abc", &other)
+                .is_ok());
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 }
