@@ -72,6 +72,9 @@ pub const RUN_COMMAND_TOOL: &str = "run_command";
 pub const MISSION_ORCHESTRATE_TOOL: &str = "mission_orchestrate";
 /// Authors a draft Mission from a conversation; Goal-only like orchestration.
 pub const PLAN_MISSION_TOOL: &str = "plan_mission";
+/// Opens the Move card for this conversation. Only offered where a person at
+/// this Mac's app can review it — see `GateSubject::move_offered`.
+pub const REQUEST_MOVE_TOOL: &str = "agent_request_move";
 
 /// Which Pause ceremony a Pause entry runs. Tool identity is registry data:
 /// the run loop dispatches on this, never on a tool-name literal.
@@ -110,6 +113,7 @@ pub enum CoordinationFlavor {
     Cancel,
     ReadResult,
     Feed,
+    RequestMove,
 }
 
 pub fn coordination_flavor(name: &str) -> Option<CoordinationFlavor> {
@@ -123,6 +127,7 @@ pub fn coordination_flavor(name: &str) -> Option<CoordinationFlavor> {
         ops::AGENT_CANCEL => Some(CoordinationFlavor::Cancel),
         ops::AGENT_READ_RESULT => Some(CoordinationFlavor::ReadResult),
         ops::AGENT_FEED => Some(CoordinationFlavor::Feed),
+        REQUEST_MOVE_TOOL => Some(CoordinationFlavor::RequestMove),
         _ => None,
     }
 }
@@ -1296,6 +1301,17 @@ fn build_registry() -> Vec<ToolEntry> {
             run_read: None,
             run_write_preview: None,
             summary: |_| "read the workspace feed".to_string(),
+        },
+        // The same object the MCP doors list, so Kit and a CLI agent read one
+        // text. It only files a request: the move starts from the card.
+        ToolEntry {
+            kind: ToolKind::Coordination,
+            schema: function_schema(&crate::mcp_server::move_tool()),
+            run_read: None,
+            run_write_preview: None,
+            summary: |call| call.input.get("machine").and_then(|v| v.as_str())
+                .map(|machine| format!("request a move to {machine}"))
+                .unwrap_or_else(|| "request a move".to_string()),
         },
         ToolEntry {
             kind: ToolKind::Write,
@@ -5495,6 +5511,30 @@ mod tests {
         }
     }
 
+    /// Only a conversation in this Mac's app has someone to review the card.
+    #[test]
+    fn a_move_is_offered_to_app_conversations_only() {
+        use crate::agent::admission::{scrub, RunKind};
+        let offered = |kind: RunKind, change: fn(&mut crate::agent::types::StartRunRequest)| {
+            let mut request = crate::agent::test_support::test_request("/w", &[]);
+            request.mode = AgentMode::Goal;
+            change(&mut request);
+            scrub(kind, &mut request);
+            list_tools_for_workspace(&GateSubject::from_request(&request), None)
+                .iter()
+                .any(|t| t["function"]["name"] == REQUEST_MOVE_TOOL)
+        };
+        assert_eq!(offered(RunKind::Manual, |_| {}), cfg!(target_os = "macos"));
+        assert_eq!(offered(RunKind::Manual, |r| r.mode = AgentMode::Plan), cfg!(target_os = "macos"));
+        assert!(!offered(RunKind::Manual, |r| r.mode = AgentMode::Chat));
+        assert!(!offered(RunKind::Manual, |r| r.parent_id = Some("p".into())));
+        assert!(!offered(RunKind::Manual, |r| r.mission_id = Some("m".into())));
+        assert!(!offered(RunKind::Manual, |r| r.side_question_of = Some("p".into())));
+        for kind in [RunKind::Remote, RunKind::Schedule, RunKind::CiWatch, RunKind::Cli, RunKind::Terminal] {
+            assert!(!offered(kind, |_| {}), "{kind:?}");
+        }
+    }
+
     #[test]
     fn every_coordination_entry_has_one_native_flavor() {
         let mut seen = Vec::new();
@@ -5514,7 +5554,7 @@ mod tests {
                 (_, None) => {}
             }
         }
-        assert_eq!(seen.len(), 8, "expected eight native coordination Tools: six peer operations, orchestrate, plan");
+        assert_eq!(seen.len(), 9, "expected nine native coordination Tools: six peer operations, orchestrate, plan, move");
         assert!(tool_allowed_in_mode(
             &AgentMode::Plan,
             ToolKind::Coordination
