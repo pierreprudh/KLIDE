@@ -943,10 +943,13 @@ pub(crate) fn origin_repo(workspace_root: &str) -> Option<String> {
 
 #[tauri::command]
 pub async fn machines_list() -> Result<Vec<Machine>, String> {
-    crate::blocking::run(|| {
-        let path = store_path().ok_or("Home directory unavailable")?;
-        Ok(read_store(&path)?.machines)
-    }).await
+    crate::blocking::run(saved).await
+}
+
+/// Every machine saved in Settings › Machines.
+pub(crate) fn saved() -> Result<Vec<Machine>, String> {
+    let path = store_path().ok_or("Home directory unavailable")?;
+    Ok(read_store(&path)?.machines)
 }
 
 /// Readiness of one machine for one workspace — an SSH round trip, so the
