@@ -3718,7 +3718,7 @@ This user request requires workspace inspection. Before answering, you MUST call
     const commandTimeoutSecs = harnessSettings?.commandTimeoutSecs;
     const testAfterEditCommand = harnessSettings?.testAfterEditCommand?.trim();
     const parentContext = sideQuestion?.getContext() ?? (sideQuestionParent ? loadConversations<Conversation>().find(conversation => conversation.id === sideQuestionParent)?.msgs : undefined);
-    const attachments = parentContext ? [...carriedTurn.attachments, { path: "Parent conversation snapshot", content: sideQuestionContext(parentContext, sideQuestionParent!) }] : carriedTurn.attachments;
+    const attachments = parentContext ? [...carriedTurn.attachments, { path: "Parent conversation snapshot", content: sideQuestionContext(parentContext, sideQuestionParent) }] : carriedTurn.attachments;
     return {
       sideQuestionOf: sideQuestionParent,
       workspaceRoot, mode: sideQuestionParent ? "plan" : turn.mode, provider: turn.provider, model: turn.model,

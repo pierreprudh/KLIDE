@@ -226,8 +226,14 @@ fn load_cursor(dir: &Path, run_id: &str) -> Option<Cursor> {
     serde_json::from_slice(&bytes).ok()
 }
 
+/// Serialises the read-modify-write below: a step's peek notice and a turn
+/// boundary's `mark_seen` may move the same Run's cursor at once, each its own
+/// field. One process runs a Run, so an in-process lock is enough.
+static CURSOR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Change this Run's stored cursor. Best-effort, like the feed itself.
 fn move_cursor(workspace_root: &str, run_id: &str, change: impl FnOnce(&mut Cursor)) {
+    let _guard = CURSOR_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let result = (|| -> Result<(), String> {
         let dir = coordination_dir(workspace_root, true)?
             .ok_or_else(|| "no coordination directory".to_string())?;

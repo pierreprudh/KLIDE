@@ -3113,7 +3113,7 @@ async fn loop_body(
                         }
                         // A CLI turn is one long provider call, so its steps
                         // are where a peek at it can be shown while it works.
-                        for reason in crate::coordination::feed::take_peeks(root, &stream_run_id, now_ms()) {
+                        for reason in off_the_worker(|| crate::coordination::feed::take_peeks(root, &stream_run_id, now_ms())) {
                             let _ = stream_channel.send(AgentEvent::SteeringInjected {
                                 run_id: stream_run_id.clone(),
                                 reason,

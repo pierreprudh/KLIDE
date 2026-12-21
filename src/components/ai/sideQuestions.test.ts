@@ -29,6 +29,12 @@ describe("side questions", () => {
     expect(context).not.toMatch(/private reasoning|unsent next task|raw terminal bytes/);
   });
 
+  it("names no Run to look at when the parent is unknown", () => {
+    const context = sideQuestionContext([{ role: "user", content: "original question" }], undefined);
+    expect(context).toContain("original question");
+    expect(context).not.toMatch(/agent_peek|undefined/);
+  });
+
   it("keeps a valid recent row when quoted text expands during JSON encoding", () => {
     const context = sideQuestionContext([{ role: "assistant", content: '"\\'.repeat(1000) + "recent" }], "parent-run", 800);
     const row = context.split("\n")[1];
