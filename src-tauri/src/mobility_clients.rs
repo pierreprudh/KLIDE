@@ -30,21 +30,21 @@ pub struct Client {
 }
 
 fn claude(text: &str, enabled: Option<bool>) -> Result<(State, String), String> {
-    let mut doc: Value = if text.is_empty() {
-        json!({})
-    } else {
-        serde_json::from_str(text).map_err(|_| "Cannot read Claude Code’s JSON settings.")?
-    };
-    let servers = doc
-        .as_object_mut()
-        .ok_or(CUSTOM)?
-        .entry("mcpServers")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .ok_or(CUSTOM)?;
+    // Claude stores account state and high precision usage data alongside
+    // MCP. Borrow the original JSON so those bytes never get re-encoded.
+    type Object<'a> = std::collections::BTreeMap<String, &'a serde_json::value::RawValue>;
+    let doc: Object =
+        serde_json::from_str(text).map_err(|_| "Cannot read Claude Code’s JSON settings.")?;
+    let block = doc.get("mcpServers").map(|v| v.get());
+    let mut servers: Object = serde_json::from_str(block.unwrap_or("{}")).map_err(|_| CUSTOM)?;
+    let raw = servers.get(NAME).map(|v| v.get());
+    let existing = raw
+        .map(serde_json::from_str::<Value>)
+        .transpose()
+        .map_err(|_| CUSTOM)?;
     let entry =
         json!({"command": BIN, "args":["mcp","mobility","claude-code"], "type":"stdio", "env":{}});
-    let state = match servers.get(NAME) {
+    let state = match existing.as_ref() {
         None => State::Off,
         Some(existing) if existing == &entry => State::On,
         Some(existing) => {
@@ -62,19 +62,36 @@ fn claude(text: &str, enabled: Option<bool>) -> Result<(State, String), String> 
             State::Update
         }
     };
-    match enabled {
-        Some(true) => {
-            servers.insert(NAME.into(), entry);
+    // Both spans are borrowed from text via RawValue, even if another
+    // project in the same file has a server with identical contents.
+    let mut next = text.to_owned();
+    let offset = |span: &str| span.as_ptr() as usize - text.as_ptr() as usize;
+    match (enabled, raw, block) {
+        (Some(true), Some(value), _) => {
+            let start = offset(value);
+            next.replace_range(start..start + value.len(), &entry.to_string());
         }
-        Some(false) => {
+        (Some(true), None, Some(object)) => {
+            let comma = if servers.is_empty() { "" } else { "," };
+            next.insert_str(offset(object) + 1, &format!(r#""{NAME}":{entry}{comma}"#));
+        }
+        (Some(true), None, None) => {
+            let comma = if doc.is_empty() { "" } else { "," };
+            let start = text.find('{').ok_or(CUSTOM)? + 1;
+            next.insert_str(
+                start,
+                &format!(r#""mcpServers":{{"{NAME}":{entry}}}{comma}"#),
+            );
+        }
+        (Some(false), Some(_), Some(object)) => {
             servers.remove(NAME);
+            let start = offset(object);
+            let remaining = serde_json::to_string(&servers).map_err(|e| e.to_string())?;
+            next.replace_range(start..start + object.len(), &remaining);
         }
-        None => {}
+        _ => {}
     }
-    Ok((
-        state,
-        serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())? + "\n",
-    ))
+    Ok((state, next))
 }
 
 fn server(provider: &str) -> Table {
@@ -334,6 +351,28 @@ mod tests {
         assert!(claude("broken", Some(true)).is_err());
         assert!(toml("codex", "[broken", Some(true)).is_err());
         assert!(toml("vibe", "enable_mcp=false", Some(true)).is_err());
+    }
+
+    #[test]
+    fn claude_only_edits_the_user_server_and_keeps_raw_numbers() {
+        let metric = r#""lastCost": 1.1234567890123456789"#;
+        let other = r#"{"limit":1.1234567890123456789}"#;
+        let block = format!(r#"{{"docs":{other}}}"#);
+        let text = format!(r#"{{{metric}, "project":{block}, "mcpServers":{block}}}"#);
+        let (_, on) = claude(&text, Some(true)).unwrap();
+        assert!(on.contains(metric));
+        assert!(on.contains(&format!(r#""project":{block}"#)));
+        assert_eq!(claude(&on, Some(false)).unwrap().1, text);
+        for fresh in ["{}", r#"{"theme":"dark"}"#] {
+            let (_, on) = claude(fresh, Some(true)).unwrap();
+            assert_eq!(claude(&on, None).unwrap().0, State::On);
+        }
+        let old = json!({"command":BIN,"args":["mcp","mobility"],"type":"stdio","env":{}});
+        let text = format!(r#"{{{metric},"project":{old},"mcpServers":{{"{NAME}":{old}}}}}"#);
+        let (state, updated) = claude(&text, Some(true)).unwrap();
+        assert_eq!(state, State::Update);
+        assert!(updated.starts_with(&format!(r#"{{{metric},"project":{old},"mcpServers":"#)));
+        assert_eq!(claude(&updated, None).unwrap().0, State::On);
     }
 
     #[test]
