@@ -246,8 +246,8 @@
 }
 
 /* Light-theme content is white, with light-grey navigation chrome. */
-:root:not([data-theme]) :is(.klide-focus-main, .klide-focus-ai-surface),
-:root:is([data-theme="klide-light"], [data-theme="sage-garden"], [data-theme="github-light"], [data-theme="cerulean"]) :is(.klide-focus-main, .klide-focus-ai-surface) {
+:root:not([data-theme]) :is(.klide-focus-main, .klide-focus-ai-surface, .klide-btw-pane.on-canvas > .klide-btw-heading),
+:root:is([data-theme="klide-light"], [data-theme="sage-garden"], [data-theme="github-light"], [data-theme="cerulean"]) :is(.klide-focus-main, .klide-focus-ai-surface, .klide-btw-pane.on-canvas > .klide-btw-heading) {
   background: var(--bg-elevated);
 }
 :root:not([data-theme]) .klide-focus-rail,
@@ -9251,6 +9251,17 @@ input.klide-rail-search:focus-visible {
   gap: 7px;
   padding: 6px 8px;
   border-top: 1px solid color-mix(in srgb, var(--panel-border) 82%, transparent);
+}
+
+/* A composer in a narrow pane (a side question, a Focus half) gives up words
+   before it lets two controls overlap: the provider keeps its mark, then the
+   effort bars step aside. Its name stays in the tooltip. */
+.klide-composer-foot { container: composer-foot / inline-size; }
+@container composer-foot (max-width: 400px) {
+  .klide-composer-provider-name { display: none; }
+}
+@container composer-foot (max-width: 300px) {
+  .klide-composer-effort { display: none; }
 }
 
 .klide-focus-provider-control {

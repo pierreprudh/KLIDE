@@ -22,7 +22,7 @@
   top: 50%;
   left: var(--btw-edge, 60%);
   width: 18px;
-  height: calc(100% - 80px);
+  height: 100%;
   transform: translate(-50%, -50%);
   cursor: col-resize;
   touch-action: none;
@@ -32,44 +32,49 @@
 .klide-btw-resize::after {
   content: "";
   position: absolute;
-  top: 10px;
-  bottom: 10px;
+  top: 0;
+  bottom: 0;
   left: 50%;
   width: 1px;
   background: var(--border);
-  opacity: 1;
-  transition: opacity var(--motion-fast), background var(--motion-fast);
+  transition: background var(--motion-fast);
 }
 .klide-btw-resize:hover::after, .klide-btw-resize:focus-visible::after,
-.klide-btw-columns[data-resizing] > .klide-btw-resize::after { opacity: 0.8; background: var(--accent); }
+.klide-btw-columns[data-resizing] > .klide-btw-resize::after { background: var(--border-strong); }
 .klide-btw-resize:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .klide-btw-layout.has-side > .klide-btw-columns > aside { width: 100% !important; height: 100% !important; }
 
-.klide-btw-toggle {
-  align-self: flex-end;
-  position: relative;
+/* One band across both columns: the pane's title on the right, and on the left
+   the way back in while the pane is closed. The left one keeps its height when
+   empty, so opening and closing never moves the conversation. */
+.klide-btw-bar, .klide-btw-heading {
   display: flex;
   align-items: center;
-  justify-content: center;
   box-sizing: border-box;
-  gap: 5px;
-  height: 28px;
+  height: 40px;
   flex-shrink: 0;
-  margin: 0 10px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
+  font: 12.5px/16px var(--font-ui);
+}
+.klide-btw-bar { justify-content: flex-end; padding: 0 12px; }
+.klide-btw-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px 0 7px;
+  border-radius: 12px;
   color: var(--fg-subtle);
-  font: 11px/16px var(--font-ui);
+  font: inherit;
+  animation: klide-btw-fade var(--motion-med) var(--ease-out);
   transition: color var(--motion-fast), background var(--motion-fast);
 }
 .klide-btw-toggle:hover { background: var(--bg-hover); color: var(--fg-strong); }
-.klide-btw-toggle.is-open { background: var(--accent-soft); color: var(--accent); }
 .klide-btw-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.klide-btw-icon-arrow {
-  transform-origin: 12px 12px;
-  transition: transform var(--motion-med) var(--ease-out);
+.klide-btw-toggle-status { color: var(--fg-dim); }
+@keyframes klide-btw-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .klide-btw-toggle { transition: none; animation: none; }
 }
-.klide-btw-toggle.is-open .klide-btw-icon-arrow { transform: rotate(180deg); }
 .klide-btw-inline {
   display: inline;
   padding: 0;
@@ -85,26 +90,6 @@
 }
 .klide-btw-inline:hover { text-decoration-color: currentColor; }
 .klide-btw-inline:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.klide-btw-status {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 2px var(--bg);
-  pointer-events: none;
-}
-.klide-btw-status.is-working { animation: klide-btw-working 1.4s ease-in-out infinite; }
-@keyframes klide-btw-working {
-  50% { opacity: 0.35; transform: scale(0.8); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .klide-btw-toggle, .klide-btw-icon-arrow { transition: none; }
-  .klide-btw-status.is-working { animation: none; }
-}
-.klide-btw-label { display: flex; align-items: center; box-sizing: border-box; height: 28px; flex-shrink: 0; padding: 0 12px; color: var(--fg-subtle); font: 11px/16px var(--font-ui); }
 .klide-btw-pane {
   display: flex;
   min-width: 0;
@@ -130,18 +115,37 @@
   from { opacity: 0; transform: translateX(12px); }
   to { opacity: 1; transform: translateX(0); }
 }
-.klide-btw-heading {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  box-sizing: border-box;
-  height: 28px;
-  padding: 0 12px;
+/* In Focus the pane is the same canvas as the conversation, split by a line. */
+.klide-btw-pane.on-canvas { background: transparent; }
+.klide-btw-pane.on-canvas > .klide-btw-heading { background: color-mix(in srgb, var(--panel-glass) 24%, transparent); }
+.klide-btw-heading { justify-content: space-between; padding: 0 12px 0 20px; color: var(--fg-strong); font-weight: 500; }
+.klide-btw-heading button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 12px;
   color: var(--fg-subtle);
-  font: 11px/16px var(--font-ui);
-  flex-shrink: 0;
+  transition: color var(--motion-fast), background var(--motion-fast);
 }
-.klide-btw-heading button { display: grid; place-items: center; padding: 4px; }
+.klide-btw-heading button:hover { background: var(--bg-hover); color: var(--fg-strong); }
+
+.klide-btw-empty { align-self: safe center; width: min(280px, 100%); color: var(--fg-subtle); font: 12.5px/1.55 var(--font-ui); }
+.klide-btw-empty h2 { margin: 0 0 4px; color: var(--fg-strong); font-size: 14px; font-weight: 500; }
+.klide-btw-empty p { margin: 0; text-wrap: pretty; }
+.klide-btw-empty ul { margin: 16px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
+.klide-btw-empty li { border-bottom: 1px solid var(--border); }
+.klide-btw-empty li button {
+  display: block;
+  width: 100%;
+  padding: 9px 0;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  transition: color var(--motion-fast);
+}
+.klide-btw-empty li button:hover { color: var(--fg-strong); }
+.klide-btw-empty li button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 .klide-btw-pane > .klide-btw-layout > .klide-btw-columns > aside { flex: 1; height: 0 !important; }
 
 @container btw (max-width: 700px) {
@@ -153,8 +157,10 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, var(--btw-main-track, 60fr)) minmax(0, var(--btw-side-track, 40fr));
   }
-  .klide-btw-resize { top: var(--btw-edge, 60%); left: 50%; width: calc(100% - 80px); height: 18px; cursor: row-resize; }
-  .klide-btw-resize::after { top: 50%; bottom: auto; left: 10px; right: 10px; width: auto; height: 1px; }
+  /* Stacked, the pane is short: the sentence stays, the suggestions go. */
+  .klide-btw-empty ul { display: none; }
+  .klide-btw-resize { top: var(--btw-edge, 60%); left: 50%; width: 100%; height: 18px; cursor: row-resize; }
+  .klide-btw-resize::after { top: 50%; bottom: auto; left: 0; right: 0; width: auto; height: 1px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .klide-btw-layout.has-side > .klide-btw-columns,
