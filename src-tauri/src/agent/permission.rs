@@ -89,6 +89,10 @@ pub struct GateSubject {
     /// Whether `read_many` (the batch-read prototype, read_many.rs) is open
     /// to this Run.
     pub read_many_offered: bool,
+    /// Whether this Run may ask to move to another machine: a conversation of
+    /// its own, on a Mac, where the app shows the Move card. Admission turns
+    /// the Tool off for the kinds of Run no app window owns.
+    pub move_offered: bool,
 }
 
 impl GateSubject {
@@ -102,6 +106,7 @@ impl GateSubject {
             requested_full_auto: false,
             script_offered: false,
             read_many_offered: false,
+            move_offered: false,
         }
     }
 
@@ -146,6 +151,10 @@ impl GateSubject {
             read_only_side_question: request.side_question_of.is_some(),
             script_offered,
             read_many_offered,
+            move_offered: cfg!(target_os = "macos")
+                && lineage == RunLineage::Conversation
+                && request.side_question_of.is_none()
+                && request.mode != AgentMode::Chat,
         }
     }
 
@@ -159,7 +168,8 @@ impl GateSubject {
             return Err(BlockReason::Disabled);
         }
         if self.disabled.contains(name) || (name == super::script::RUN_SCRIPT_TOOL && !self.script_offered)
-            || (name == super::read_many::READ_MANY_TOOL && !self.read_many_offered) {
+            || (name == super::read_many::READ_MANY_TOOL && !self.read_many_offered)
+            || (name == tools::REQUEST_MOVE_TOOL && !self.move_offered) {
             return Err(BlockReason::Disabled);
         }
         // consult_advisor is side-effect free, so Plan may escalate too.

@@ -1,6 +1,6 @@
 import "./library/library.css";
 import "./memoryPanel.css";
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useModalFocus } from "../hooks/useModalFocus";
 import { MemoryPanel } from "./MemoryPanel";
 import { Z } from "../zLayers";
@@ -32,6 +32,8 @@ type Props = {
   refreshKey?: number;
   /** The model Memory's Tidy up uses (the app's current default). */
   tidyModel?: { provider: string; model: string; label: string } | null;
+  /** Settings › API keys, offered on a hosted provider Tidy's menu shows keyless. */
+  onOpenKeySettings?: () => void;
   /** Open a newly proposed lesson directly in the existing review editor. */
   initialDraftId?: string | null;
   /** Open a memory entry's raw markdown as an editor tab. */
@@ -53,6 +55,7 @@ export function LibraryModal({
   skills,
   refreshKey = 0,
   tidyModel = null,
+  onOpenKeySettings,
   initialDraftId,
   onOpenInEditor,
   onOpenTouchedFile,
@@ -60,6 +63,8 @@ export function LibraryModal({
 }: Props) {
   const modalRoot = useRef<HTMLDivElement>(null);
   useModalFocus(modalRoot, open);
+  // The root again, as state: menus inside mount in it (`portalContainer`).
+  const [dialog, setDialog] = useState<HTMLDivElement | null>(null);
   const [section, setSectionState] = useState(initialSection);
   function setSection(next: LibrarySection) {
     setSectionState(next);
@@ -80,6 +85,8 @@ export function LibraryModal({
       // The Skills tab answers Escape itself: it first leaves an open edit,
       // and only then closes the Library through `close`.
       if (section === "skills") return;
+      // An open menu already took this Escape.
+      if (e.defaultPrevented) return;
       const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
       if (e.key === "Escape" && dialogs[dialogs.length - 1] === modalRoot.current) close();
     }
@@ -87,11 +94,16 @@ export function LibraryModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose, section]);
 
+  const attachRoot = useCallback((el: HTMLDivElement | null) => {
+    modalRoot.current = el;
+    setDialog(el);
+  }, []);
+
   if (!open) return null;
 
   return (
     <div
-      ref={modalRoot}
+      ref={attachRoot}
       tabIndex={-1}
       role="dialog"
       aria-modal="true"
@@ -140,6 +152,8 @@ export function LibraryModal({
               workspaceRoot={workspaceRoot}
               refreshKey={refreshKey}
               tidyModel={tidyModel}
+              onOpenKeySettings={onOpenKeySettings}
+              portalContainer={dialog}
               initialDraftId={initialDraftId}
               onOpenInEditor={onOpenInEditor}
               onOpenTouchedFile={onOpenTouchedFile}

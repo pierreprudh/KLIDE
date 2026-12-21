@@ -16,6 +16,9 @@
   background: color-mix(in srgb, var(--modal-scrim) 70%, transparent);
   animation: library-fade var(--motion-med) var(--ease-out);
 }
+/* A menu mounted in the Library sits right on its text, which showed through
+   the glass: give it a solid surface. */
+.library-scrim .menu-glass { background: var(--bg-elevated); }
 .library-window {
   width: min(1120px, calc(100vw - 32px));
   height: min(720px, calc(100vh - 32px));

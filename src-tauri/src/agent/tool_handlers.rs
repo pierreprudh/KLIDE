@@ -1337,6 +1337,29 @@ where
         )));
     };
 
+    if flavor == tools::CoordinationFlavor::RequestMove {
+        let machine = match crate::mcp_server::bridge_request_for(&call.name, &call.input) {
+            Ok(crate::coordination_bridge::BridgeRequest::RequestMove { machine }) => machine,
+            Ok(_) => return Ok(coordination_tool_error("Specify a destination machine.")),
+            Err(error) => return Ok(coordination_tool_error(error)),
+        };
+        let provider = ctx.request.provider.clone();
+        let source = crate::mobility::Source::Conversation {
+            run: ctx.id.to_string(),
+            root: workspace_root.to_string(),
+        };
+        return Ok(match crate::blocking::run(move || {
+            crate::mobility::request_from_kit(source, &provider, &machine)
+        }).await {
+            Ok(value) => ToolOutcome::Produced(ToolResult {
+                ok: true,
+                content: value["text"].as_str().unwrap_or_default().to_string(),
+                metadata: Some(value),
+            }),
+            Err(error) => coordination_tool_error(error),
+        });
+    }
+
     if matches!(flavor, tools::CoordinationFlavor::Orchestrate | tools::CoordinationFlavor::PlanMission) {
         let planning = flavor == tools::CoordinationFlavor::PlanMission;
         if !(matches!(ctx.request.mode, AgentMode::Goal)

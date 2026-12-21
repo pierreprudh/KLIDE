@@ -19,8 +19,9 @@ import { remoteRunBlocked, type RemoteBlock } from "../machineReadiness";
 /** Where the menu is shown. A side question can't host a CLI session (it is a
  *  quick aside on the parent's thread); a schedule and Watch CI run with
  *  nobody watching, so a fix that needs a click (a CLI login) can't happen
- *  at run time and the row is quieted there. */
-export type ProviderMenuSurface = "panel" | "focus" | "schedule" | "ciWatch" | "sideQuestion";
+ *  at run time and the row is quieted there. Tidy up is watched, but its menu
+ *  offers no CLI login either, so a signed-out CLI is quieted there too. */
+export type ProviderMenuSurface = "panel" | "focus" | "schedule" | "ciWatch" | "sideQuestion" | "tidy";
 
 /** Why a row can't run as things stand. */
 export type ProviderRowBlock =
@@ -97,9 +98,11 @@ function offersClis(surface: ProviderMenuSurface): boolean {
   return surface !== "sideQuestion";
 }
 
-/** Nobody is there to click "Log in" when the run starts. */
-function unattended(surface: ProviderMenuSurface): boolean {
-  return surface === "schedule" || surface === "ciWatch";
+/** Surfaces whose menu wires the CLI's own login, so a signed-out CLI stays
+ *  bright: the login is one click away. Everywhere else — a schedule or
+ *  Watch CI with nobody watching, Tidy up with no login action — it is quieted. */
+function loginOneClickAway(surface: ProviderMenuSurface): boolean {
+  return surface === "panel" || surface === "focus";
 }
 
 function blockFor(id: ProviderId, facts: ProviderMenuFacts, machine: ProviderMenuMachine | undefined): ProviderRowBlock | null {
@@ -157,7 +160,7 @@ export function providerMenu(
     if (items.length === 0) return [];
     const rows = items.map((item): ProviderMenuRow => {
       const block = blockFor(item.id, facts, machine);
-      const dimmed = !!block && (block.kind !== "signedOut" || unattended(surface));
+      const dimmed = !!block && (block.kind !== "signedOut" || !loginOneClickAway(surface));
       return { id: item.id, name: item.name, block, dimmed };
     });
     // A missing CLI sinks to the bottom of its group.

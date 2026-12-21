@@ -55,6 +55,15 @@ The optional Klide skill also supports the shell command `request-move` for
 external Codex or Claude Code when MCP is unavailable. It requires exactly
 one of `CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`.
 
+Kit has the same tool, with no setup. It is offered in a conversation of
+its own in the Mac app. Side questions, subagents, Missions, schedules, the
+terminal and conversations already on a machine do not get it. If the
+name is not a saved machine, Kit is told the saved names and can ask you which.
+A conversation on a local model cannot move until it uses a hosted one.
+
+Klide forgets the Codex or Claude Code session it was opened from, so a
+command Kit runs cannot request a move of that other conversation.
+
 Wait for the requesting turn to end. Review the conversation, project and
 destination in Klide within five minutes. Choose **Move** to proceed. Leave
 the source session idle. When the transfer finishes, choose **Open in Klide**

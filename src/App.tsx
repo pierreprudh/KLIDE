@@ -4710,6 +4710,14 @@ function App() {
             workspaceRoot={workspaceRoot}
             refreshKey={memoryRefreshKey}
             tidyModel={{ provider: focusShownProvider, model: focusShownModel, label: modelLabel(focusShownModel) }}
+            onOpenKeySettings={() => {
+              // Tidy's provider menu leads out to Settings › API keys for a
+              // hosted provider with no key; the Library closes so the two
+              // modals never stack.
+              setLibrarySection(null);
+              setSettingsInitial("api");
+              openOverlay("settings");
+            }}
             skills={{ skills, onChange: updateSkills, onReloadFilesystemSkills: reloadFilesystemSkills }}
             onOpenInEditor={(path: string, content: string) => openFile(path, content)}
             onOpenTouchedFile={async (path: string) => {

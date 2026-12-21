@@ -1451,9 +1451,9 @@ mod chain {
         let _ = child.kill();
     }
 }
-fn move_tool() -> Value {
+pub(crate) fn move_tool() -> Value {
     json!({
-        "name":"agent_request_move",
+        "name":crate::agent::tools::REQUEST_MOVE_TOOL,
         "description":"Only when the user asks to move this conversation to another machine, request approval in Klide. Give the exact saved machine name. End the turn after requesting. The operator must approve the native session and project transfer and can continue there on the next turn.",
         "inputSchema":{"type":"object","properties":{"machine":{"type":"string","minLength":1,"maxLength":160}},"required":["machine"],"additionalProperties":false}
     })

@@ -8063,6 +8063,8 @@ mod run_loop_tests {
         let mut request = test_request(&root, &[]);
         request.initial_text = "Read the four files.".into();
         request.num_ctx = Some(21_150);
+        // Offered on macOS only: without it the schemas weigh the same everywhere.
+        request.disabled_tools = vec![tools::REQUEST_MOVE_TOOL.into()];
         let sup = Arc::new(FakeSupervisor::with_run("thread"));
         drive_loop(sup.clone(), &runs_dir, "thread", request.clone(), first.clone()).await;
 
