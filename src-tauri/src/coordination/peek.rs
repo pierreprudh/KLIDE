@@ -48,10 +48,13 @@ pub fn render(events: &[AgentEvent], now_ms: i64) -> String {
     // How the turn stands. An interrupted app leaves no end, hence "last
     // activity" beside it.
     let mut turn = "in progress".to_string();
+    let mut agent = String::new();
     for event in events {
         match event {
             // A new turn: anything an interrupted one left open is over.
-            AgentEvent::RunStarted { .. } => {
+            AgentEvent::RunStarted { provider, .. } => {
+                // "Claude Code" is how the user asks for it, not a Run id.
+                agent = crate::delegate::lookup(provider).map_or("Kit", |delegate| delegate.label()).to_string();
                 steps.clear();
                 waiting.clear();
                 draft.clear();
@@ -95,7 +98,7 @@ pub fn render(events: &[AgentEvent], now_ms: i64) -> String {
 
     let mut parts = Vec::new();
     if let Some(last) = events.last() {
-        parts.push(format!("Turn: {turn}\nLast activity: {}", ago(now_ms - last.ts())));
+        parts.push(format!("Agent: {agent}\nTurn: {turn}\nLast activity: {}", ago(now_ms - last.ts())));
     }
     for (_, what) in &waiting {
         parts.push(format!("Waiting for {what}."));
@@ -193,6 +196,7 @@ mod tests {
             { "type": "assistant_delta", "runId": "a", "messageId": "m", "text": "so I'm running the tests.", "thinking": null, "ts": 3_000 },
             call("2", "npm test", 4_000)
         ])), 64_000);
+        assert!(text.contains("Agent: Claude Code\nTurn: in progress"), "{text}");
         assert!(text.contains("user: Fix the login page"), "{text}");
         assert!(text.contains("Writing now:\nThe token is stale, so I'm running the tests."), "{text}");
         assert!(text.contains("- Read login.ts\n- npm test — running, started 1 min ago"), "{text}");

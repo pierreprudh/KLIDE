@@ -709,10 +709,17 @@ pub fn peek(host: &dyn CoordinationHost, actor: Actor<'_>, run_id: &str) -> Resu
     let now = crate::agent::transcripts::now_ms();
     let body = super::peek::render(&host.transcript(target)?, now);
     let live = host.is_live(target);
-    super::feed::record(
-        actor.workspace_root,
-        super::feed::FeedFact::Peeked { run_id: actor.run_id.to_string(), target: target.to_string() },
-    );
+    // A child looking at its own parent (a /btw pane, a sub-agent) is no news
+    // to the operator, who opened it from there.
+    let own_parent = visible_runs_for(&snapshot, actor.run_id)?.into_iter().any(|run| {
+        run.registration.run_id == actor.run_id && run.registration.parent_run_id.as_deref() == Some(target)
+    });
+    if !own_parent {
+        super::feed::record(
+            actor.workspace_root,
+            super::feed::FeedFact::Peeked { run_id: actor.run_id.to_string(), target: target.to_string() },
+        );
+    }
     Ok(OpReply {
         text: crate::agent::delivery::render_peek(target, &body)?,
         value: json!({ "runId": target, "state": run.state, "live": live }),

@@ -152,7 +152,10 @@ impl GateSubject {
     /// May this Tool run in this Run at all? `kind` is `None` for a name the
     /// registry does not know; that call goes on to the unknown-tool path.
     pub fn permits(&self, name: &str, kind: Option<ToolKind>) -> Result<(), BlockReason> {
-        if self.read_only_side_question && !matches!(kind, Some(ToolKind::ReadOnly | ToolKind::ConversationHistory | ToolKind::ConversationRetrieval | ToolKind::ProjectMemory)) {
+        // A side question may look at other conversations ("what is it doing?"
+        // is what the pane is for), never write to or steer them.
+        let looks_at_peers = matches!(name, crate::coordination::ops::AGENT_LIST | crate::coordination::ops::AGENT_PEEK);
+        if self.read_only_side_question && !looks_at_peers && !matches!(kind, Some(ToolKind::ReadOnly | ToolKind::ConversationHistory | ToolKind::ConversationRetrieval | ToolKind::ProjectMemory)) {
             return Err(BlockReason::Disabled);
         }
         if self.disabled.contains(name) || (name == super::script::RUN_SCRIPT_TOOL && !self.script_offered)

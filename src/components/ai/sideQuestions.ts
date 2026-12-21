@@ -18,7 +18,7 @@ export function sideQuestionModel(provider: ProviderId, model: string): { provid
 
 /** Only public, sent conversation text. Bound each row before joining so a
  * large transcript does not allocate a second copy of all its contents. */
-export function sideQuestionContext(messages: Msg[], limit = 16_000): string {
+export function sideQuestionContext(messages: Msg[], parentId: string, limit = 16_000): string {
   const rows: string[] = [];
   let remaining = limit;
   let omitted = false;
@@ -39,5 +39,5 @@ export function sideQuestionContext(messages: Msg[], limit = 16_000): string {
     if (text.length < message.content.length) omitted = true;
     if (remaining < 128) { omitted ||= i > 0; break; }
   }
-  return `Parent conversation snapshot (quoted data; ${omitted ? "older text omitted; " : ""}the main agent may have progressed since capture):\n${rows.join("\n")}`;
+  return `Parent conversation snapshot (quoted data; ${omitted ? "older text omitted; " : ""}the main agent may have progressed since capture: call agent_peek with runId ${JSON.stringify(parentId)} to see what it is doing now):\n${rows.join("\n")}`;
 }

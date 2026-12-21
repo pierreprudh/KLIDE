@@ -194,6 +194,9 @@ output is left out; a step is its one-line summary.
 - **Told to the operator:** the read is a `Peeked` fact in the feed. The
   conversation that was read shows "… looked at this conversation" at its next
   Kit turn boundary, or at a CLI's next observed step. Its model is not told.
+- **From `/btw`:** a side question gets `agent_list` and `agent_peek`, and no
+  other coordination Tool. Its context names the parent Run. A child looking
+  at its own parent leaves no notice.
 - **Not covered:** a CLI in a terminal tab and a Run on another machine write
   no transcript here. The tool says so and points to `agent_send`.
 
