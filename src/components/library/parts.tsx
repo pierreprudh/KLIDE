@@ -1,9 +1,9 @@
-// The Library's shared parts — the command menu's field, rail, rows and paper,
+// The Library's shared parts — its rail, rows, fields and paper (library.css),
 // drawn once for every tab that lists things and opens one (Skills, Memory).
 // A tab composes these; it does not restyle them.
 
 import type { CSSProperties, ReactNode } from "react";
-import { useSlidingHighlight } from "../../hooks/useSlidingHighlight";
+import "./library.css";
 
 /* ------------------------------------------------------------------ icons */
 
@@ -143,33 +143,33 @@ export function renderMarkdown(text: string): ReactNode[] {
 export const fieldStyle: CSSProperties = {
   width: "100%",
   background: "var(--bg-elevated)",
-  border: "1px solid var(--border-strong)",
-  borderRadius: "var(--radius-sm)",
+  border: "1px solid var(--border)",
+  borderRadius: 12,
   color: "var(--fg-strong)",
   font: "inherit",
   fontSize: 13,
-  padding: "8px 10px",
+  padding: "10px 14px",
   outline: "none",
   display: "block",
 };
-// The command menu's heading: small, dim, sentence case — never shouted.
+// A field's label: small, quiet, sentence case — never shouted.
 export const labelStyle: CSSProperties = {
   display: "block",
-  fontSize: 11,
-  color: "var(--fg-dim)",
+  fontSize: 12,
+  color: "var(--fg-subtle)",
   marginBottom: 6,
 };
 
 export function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <span style={{ ...labelStyle, fontSize: 12, color: "var(--fg-subtle)", marginBottom: 0, display: "inline-flex", alignItems: "center" }}>
+    <span style={{ ...labelStyle, fontSize: 13, fontWeight: 500, color: "var(--fg-strong)", marginBottom: 0, display: "inline-flex", alignItems: "center" }}>
       {children}
     </span>
   );
 }
 
-export function segBtn(active: boolean): CSSProperties {
-  return { width: 28, height: 24, display: "grid", placeItems: "center", borderRadius: "var(--radius-xs)", color: active ? "var(--fg-strong)" : "var(--fg-subtle)", background: active ? "var(--bg-hover)" : "transparent" };
+function segBtn(active: boolean): CSSProperties {
+  return { width: 32, height: 28, display: "grid", placeItems: "center", borderRadius: 8, color: active ? "var(--fg-strong)" : "var(--fg-subtle)", background: active ? "var(--bg-hover)" : "transparent" };
 }
 
 /** Preview / Source — the two eyes over a paper card. */
@@ -185,7 +185,7 @@ export function ViewToggle({ raw, onChange }: { raw: boolean; onChange: (raw: bo
 /** A quiet icon action in a detail title row — dim until pointed at. */
 export function DetailAction({ label, onClick, danger = false, children }: { label: string; onClick: () => void; danger?: boolean; children: ReactNode }) {
   return (
-    <button onClick={onClick} aria-label={label} title={label} className="klide-button klide-button-subtle" style={{ minHeight: 30, padding: "0 8px", color: "var(--fg-subtle)" }}
+    <button onClick={onClick} aria-label={label} title={label} className="klide-button klide-button-subtle" style={{ padding: "0 9px", color: "var(--fg-subtle)" }}
       onMouseEnter={(e) => { e.currentTarget.style.color = danger ? "var(--danger)" : "var(--fg-strong)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
       onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-subtle)"; e.currentTarget.style.background = "transparent"; }}>
       {children}
@@ -205,19 +205,13 @@ export function Toggle({ on, onClick, label, disabled = false }: { on: boolean; 
       onClick={onClick}
       style={{
         flexShrink: 0, width: 30, height: 18, borderRadius: 999, padding: 0, position: "relative", opacity: disabled ? 0.45 : 1, cursor: "default",
-        background: on ? "var(--accent)" : "var(--border-strong)",
+        background: on ? "var(--control-primary-bg)" : "var(--border-strong)",
         transition: "background var(--motion-med) var(--ease-out)",
       }}
     >
       <span style={{ position: "absolute", top: 2, left: on ? 14 : 2, width: 14, height: 14, borderRadius: "50%", background: "var(--control-primary-fg)", transition: "left var(--motion-med) var(--ease-out)" }} />
     </button>
   );
-}
-
-/** The command menu's highlight, placed by `useSlidingHighlight`. */
-export function Highlight({ at }: { at: ReturnType<typeof useSlidingHighlight>["indicator"] }) {
-  if (!at) return null;
-  return <div className="klide-cmd-indicator" data-ready={at.ready || undefined} style={at.style} aria-hidden="true" />;
 }
 
 export type NavItem<T extends string> = { id: T; label: string; icon: ReactNode; count: number | null };
@@ -231,16 +225,13 @@ export function NavRail<T extends string>({
   onTabChange: (t: T) => void;
   action?: { label: string; icon: ReactNode; onClick: () => void };
 }) {
-  const hl = useSlidingHighlight(tab, navItems.map((n) => `${n.id}:${n.count}`).join("|"));
   return (
-    <div className="klide-skills-list" {...hl.list}>
-      <Highlight at={hl.indicator} />
+    <div className="klide-skills-list">
       {navItems.map((n) => {
         const active = tab === n.id;
         return (
           <button
             key={n.id}
-            {...hl.row(n.id)}
             onClick={() => onTabChange(n.id)}
             className="klide-cmd-option klide-skills-option"
             data-active={active || undefined}
@@ -255,7 +246,7 @@ export function NavRail<T extends string>({
       {action && (
         <>
           <div className="klide-skills-rule" />
-          <button {...hl.row("__action")} onClick={action.onClick} className="klide-cmd-option klide-skills-option">
+          <button onClick={action.onClick} className="klide-cmd-option klide-skills-option">
             {action.icon}
             <span className="klide-cmd-label"><span>{action.label}</span></span>
           </button>

@@ -7443,10 +7443,8 @@ input.klide-rail-search:focus-visible {
 }
 
 /* Skills — the command menu's materials at window size: composer glass, 16px
-   corners, the same search header and Esc key, and the menu's one sliding
-   highlight in every list. The lists hand their selection to a page beside
-   them, so the highlight follows the pointer and settles back on the
-   selected row (useSlidingHighlight). */
+   corners, the same search header and Esc key. What the Library's two tabs
+   add on top lives in components/library/library.css. */
 .klide-skills-scrim {
   position: fixed;
   inset: 0;

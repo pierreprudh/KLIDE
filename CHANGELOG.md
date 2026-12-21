@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A calmer Library.** One grey ground with the page as a white sheet on it, a centred Foundations / Skills switch, search on the list it filters, grouped rows, and no accent colour on focus, selection or switches. Foundations and Skills share one stylesheet.
+
 ## 0.9.0 (2026-12-20) — Kit in the terminal, agents that move, memory that tidies itself
 
 - **Kit in the terminal.** `klide run` with no task opens Kit as a conversation in your shell, on the same agent loop as the app: it reflows on resize, has shell-style editing keys, shows tool output on ctrl-o, folds reads, renders Markdown tables, and asks before commands and edits like the composer does (⇧⇥ switches mode, ctrl-p sets permissions).

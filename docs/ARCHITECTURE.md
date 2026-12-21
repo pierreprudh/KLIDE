@@ -167,7 +167,7 @@ Klide/
 │   │   ├── lazySurfaces.tsx     The heavy surfaces (Monaco, xterm, sheets) loaded on first render, not first paint
 │   │   ├── markdown.tsx         Hand-rolled markdown renderer (code highlighting, tool markers)
 │   │   ├── visualHtml.ts        Sanitize + scope model-authored markup for the inline visualizer
-│   │   ├── LibraryModal.tsx     The Library — Foundations (Project Memory) / Skills tabs in one centered window (MemoryPanel.tsx: the Foundations body)
+│   │   ├── LibraryModal.tsx     The Library — Foundations (Project Memory) / Skills tabs in one centered window (MemoryPanel.tsx: the Foundations body; library/: the parts and CSS both tabs share)
 │   │   ├── MissionControl.tsx   Run board, attention/review, races + delegate handoff
 │   │   ├── MissionControlSkeleton.tsx Geometry-matched loading skeleton
 │   │   ├── missionControl/glyphs.tsx Mission Control's source marks + action glyphs, out of the board file

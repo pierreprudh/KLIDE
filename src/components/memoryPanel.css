@@ -1,12 +1,5 @@
-/* The Library window, and the two links on a Memory page. Memory's body is the
-   Skills body (`.klide-skills` and the command menu's rows in tokens.css), so
-   nothing here restyles a list, a row or a field. */
-.memory-window { border-radius: 12px !important; background: var(--bg) !important; }
-/* A menu mounted in the Library sits right on its text, which showed
-   through the glass: give it a solid surface. */
-.library-overlay .menu-glass { background: var(--bg-elevated); }
-.memory-window > header { height: 48px !important; padding: 0 22px !important; background: var(--bg); }
-.memory-window > header > span { font-size: 13px !important; letter-spacing: -.025em !important; }
+/* The links and the fold on a Foundations page. Everything the two tabs share
+   lives in library/library.css. */
 
 /* A run id or a touched file: mono text that opens something — no box. */
 .memory-run-link,
@@ -20,7 +13,7 @@
   cursor: default;
   transition: color var(--motion-fast) var(--ease-out);
 }
-.memory-run-link { font-size: 11px; color: var(--fg-subtle); }
+.memory-run-link { font-size: 12px; color: var(--fg-subtle); }
 .memory-file-link { color: var(--fg); }
 .memory-run-link:hover,
 .memory-file-link:hover { color: var(--fg-strong); text-decoration: underline; text-underline-offset: 3px; }
@@ -31,6 +24,10 @@
 .memory-more { margin-bottom: 22px; }
 .memory-more > summary {
   width: fit-content;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
   color: var(--fg-subtle);
   font-size: 12px;
   cursor: default;
@@ -38,10 +35,6 @@
 }
 .memory-more > summary:hover { color: var(--fg-strong); }
 .memory-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 2px; }
-
-/* The Library's tabs (Foundations, Skills), beside its title. */
-.memory-sections { display:flex; gap:4px; margin-left:12px; }
-.memory-sections button { padding:6px 10px; border:0; border-radius:6px; color:var(--fg-subtle); background:transparent; font:12px var(--font-ui); cursor: default; }
-.memory-section-note { margin-left:6px; color:var(--warning); font-size:11px; }
-.memory-sections button[aria-selected="true"] { color:var(--fg-strong); background:var(--bg-hover); }
-.memory-sections button:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }
+.memory-more > summary::-webkit-details-marker { display: none; }
+.memory-more > summary > svg { transition: transform var(--motion-med) var(--ease-soft); }
+.memory-more[open] > summary > svg { transform: rotate(180deg) !important; }
