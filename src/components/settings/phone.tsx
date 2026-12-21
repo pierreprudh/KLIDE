@@ -1,4 +1,4 @@
-// Settings › Phone — open this Mac's Claude Code conversations on an iPhone.
+// Settings › Phone — open this Mac's agent conversations on an iPhone.
 // Phone access runs as `klide companion serve --service` under launchd
 // (companion.rs), so the phone keeps working after Klide quits and after the
 // Mac restarts. This pane checks Tailscale first, turns access on with a
@@ -135,9 +135,9 @@ export function PhoneSection() {
         ? "Scan with your iPhone's camera, then tap Pair this device."
         : serving
           ? conversations === 1
-            ? "Your phone can open 1 Claude Code conversation."
-            : `Your phone can open ${conversations} Claude Code conversations.`
-          : "Read, reply to and answer your Claude Code conversations from your phone.";
+            ? "Your phone can open 1 conversation."
+            : `Your phone can open ${conversations} conversations.`
+          : "Read, reply to and answer your agent conversations from your phone.";
 
   return (
     <SettingBlock title="Phone">

@@ -30,8 +30,8 @@ const projectPicker = $("#project");
 const STORE = "klide-device";
 const OPEN = "klide-conversation";
 let current = localStorage.getItem(OPEN); // the conversation on screen
-let list = [];                            // [{ id, title, updated, working, waiting, project }]
-let draft = null;                         // a new conversation: { from, project }
+let list = [];                            // [{ id, title, updated, working, waiting, project, agent }]
+let draft = null;                         // a new conversation: { from, project, agent }
 let draftFrom = null;                     // its last picked project, kept across back/forward
 let fresh = 0;                            // until when a just-started conversation may 404
 let changes = null;                       // the open conversation's project: /api/changes
@@ -242,7 +242,7 @@ function permissionCard(card, article, collapse, inner) {
   } else {
     head.append(make("strong", "", card.tool || "Approval"));
     paper.classList.add("summary");
-    paper.textContent = card.summary || "Claude Code is asking to continue.";
+    paper.textContent = card.summary || `${agent().name} is asking to continue.`;
   }
   if (Array.isArray(externalPaths) && externalPaths.length) {
     const outside = make("div", "summary", `Outside the workspace: ${externalPaths.join(", ")}`);
@@ -459,7 +459,7 @@ function noteComposer(text, tone) {
 }
 
 function updateComposer() {
-  message.placeholder = draft ? "Ask Claude Code" : working() ? "Claude Code is working…" : "Reply to Claude Code";
+  message.placeholder = draft ? `Ask ${agent().name}` : working() ? `${agent().name} is working…` : `Reply to ${agent().name}`;
   sendButton.disabled = sending || working() || !message.value.trim();
 }
 
@@ -539,6 +539,7 @@ async function startConversation(text) {
       return;
     }
     context = draft.project || "";
+    started = { id: result.id, agent: draft.agent };
     draft = null;
     projectPicker.hidden = true;
     current = result.id;
@@ -656,7 +657,7 @@ $("#changes-back").addEventListener("click", () => {
 function projects() {
   const seen = new Map();
   for (const item of list) {
-    if (item.project && !seen.has(item.project)) seen.set(item.project, { from: item.id, project: item.project });
+    if (item.project && !seen.has(item.project)) seen.set(item.project, { from: item.id, project: item.project, agent: item.agent });
   }
   return [...seen.values()];
 }
@@ -684,7 +685,7 @@ function openDraft(push = true) {
     showScreen("conversation", fallback ? "push" : null);
     showStatus();
     fitComposer();
-    updateComposer();
+    showAgent();
     scrollTo({ top: 0 });
   };
   if (!chats.hidden) morph(update);
@@ -696,6 +697,7 @@ projectPicker.addEventListener("change", () => {
   draft = projects().find(choice => choice.from === projectPicker.value) ?? draft;
   draftFrom = draft?.from ?? draftFrom;
   showStatus();
+  showAgent();
 });
 newButton.addEventListener("click", () => openDraft());
 
@@ -816,20 +818,54 @@ function forget(message) {
 
 /* ── conversations ───────────────────────────────────────────────────── */
 
+/* The agent on screen: the draft's, or the open conversation's. One just
+   started is not listed yet and keeps the agent its draft had. */
+let started = null; // { id, agent }
+function agent() {
+  return draft?.agent
+    ?? list.find(item => item.id === current)?.agent
+    ?? (started?.id === current ? started.agent : null)
+    ?? { id: "", name: "the agent" };
+}
+
+/* Its mark, bare, in the ink of the theme. */
+function agentMark(agent, size) {
+  const picture = make("picture");
+  const dark = make("source");
+  const url = `/marks/${encodeURIComponent(agent.id)}`;
+  dark.media = "(prefers-color-scheme: dark)";
+  dark.srcset = `${url}?dark`;
+  const mark = make("img");
+  mark.src = url;
+  mark.alt = "";
+  mark.width = mark.height = size;
+  picture.append(dark, mark);
+  return picture;
+}
+
+/* Redrawn only when the agent changes, so a poll never makes it flicker. */
+function showMark(slot, agent, size) {
+  if (slot.dataset.agent === agent.id) return;
+  slot.dataset.agent = agent.id;
+  slot.replaceChildren(...(agent.id ? [agentMark(agent, size)] : []));
+}
+
+function showAgent() {
+  showMark($("#conversation-mark"), agent(), 20);
+  updateComposer();
+}
+
 /* One row: the model's mark bare, the title, then what it is doing. */
 function chatRow(item) {
   const row = make("button", "chat");
   row.type = "button";
   row.dataset.id = item.id;
-  const mark = make("img");
-  mark.src = "/claude-code.png";
-  mark.alt = "";
-  mark.width = mark.height = 22;
+  const mark = agentMark(item.agent, 22);
   const text = make("span", "chat-text");
   const top = make("span", "chat-top");
-  top.append(make("strong", "", item.title || "Claude Code"), make("time", "", item.working ? "" : short(item.updated)));
+  top.append(make("strong", "", item.title || item.agent.name), make("time", "", item.working ? "" : short(item.updated)));
   const meta = make("span", "chat-meta");
-  const state = make("span", "", item.waiting ? "Needs you" : item.working ? "Working" : "Claude Code");
+  const state = make("span", "", item.waiting ? "Needs you" : item.working ? "Working" : item.agent.name);
   if (item.waiting) state.dataset.waiting = "";
   else if (item.working) state.className = "live";
   meta.append(state, make("span", "", ` · ${where.name}`));
@@ -877,7 +913,8 @@ function drawChats() {
   }
   running.hidden = !live;
   if (live) {
-    $("#running-title").textContent = live.title || "Claude Code";
+    $("#running-title").textContent = live.title || live.agent.name;
+    showMark($("#running-mark"), live.agent, 18);
     $("#running-where").textContent = ` · ${where.name}`;
     $("#running-state").textContent = live.waiting ? "Needs you" : "Working";
     $("#running-state").toggleAttribute("data-waiting", live.waiting);
@@ -912,6 +949,7 @@ async function loadList() {
     if (!response.ok) return false;
     list = result.conversations;
     drawChats();
+    if (!conversation.hidden) showAgent();
     return true;
   } catch {
     return false;
@@ -947,10 +985,11 @@ function openConversation(id, push = true, animate = true) {
       localStorage.setItem(OPEN, id);
       reset();
       const item = list.find(entry => entry.id === id);
-      title.textContent = item?.title || "Claude Code";
+      title.textContent = item?.title || "Conversation";
     }
     document.title = title.textContent;
     showScreen("conversation", fallback && animate ? "push" : null);
+    showAgent();
     fitComposer();
     scrollTo({ top: 0 });
     // Here, not after morph(): a view transition runs this a frame later, and
@@ -1017,8 +1056,8 @@ function cap(text) { return text.charAt(0).toUpperCase() + text.slice(1); }
 function showWhere() {
   $("#chats-where").textContent = where.machine ? `On ${where.name} · keeps working while your Mac sleeps` : `On ${where.name}`;
   $("#empty-hint").textContent = where.machine
-    ? `Move a Claude Code conversation to ${where.name} in Klide, then pick Continue on phone.`
-    : "Start a Claude Code conversation in Klide on your Mac. It shows up here.";
+    ? `Move a conversation to ${where.name} in Klide, then pick Continue on phone.`
+    : "Start a conversation with Claude Code, Codex or another agent in Klide on your Mac. It shows up here.";
   if (!pairing.hidden) showPairing(code ? confirmLine() : "", Boolean(code));
   if (!conversation.hidden && current) showStatus();
   if (!chats.hidden) drawChats();

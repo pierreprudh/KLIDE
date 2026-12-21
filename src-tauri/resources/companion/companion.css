@@ -191,7 +191,7 @@ button.round:active { transform: scale(.95); }
 .lists[data-animate] > * { animation: rise var(--motion-slow) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 30ms); }
 /* Down is immediate, up settles: the row lifts a hair, its text never shrinks. */
 .chat:active { background: var(--bg-hover); transform: scale(.995); transition-duration: var(--motion-fast); }
-.chat > img { flex: none; display: block; width: 22px; height: 22px; object-fit: contain; }
+.chat img { flex: none; display: block; width: 22px; height: 22px; object-fit: contain; }
 .chat-text { flex: 1; min-width: 0; }
 .chat-top { display: flex; align-items: baseline; gap: 10px; }
 .chat-top strong { flex: 1; min-width: 0; font-size: 1rem; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -233,7 +233,8 @@ button.round:active { transform: scale(.95); }
 .running { view-transition-name: running; }
 .running[data-enter] { animation: rise var(--motion-slow) var(--ease-out) both; }
 .running:active { transform: scale(.985); transition-duration: var(--motion-fast); }
-.running img { flex: none; display: block; }
+.running .mark { flex: none; }
+.running img { display: block; }
 .running-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .running-text strong { font-weight: 400; }
 .running-text span { color: var(--fg-subtle); }
