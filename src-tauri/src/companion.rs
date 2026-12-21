@@ -788,7 +788,9 @@ fn public_event(event: AgentEvent) -> Option<Value> {
             "summary":request.summary, "details":request.input,
         })),
         AgentEvent::DiffProposed { proposal, auto_applied: false, .. } => {
-            let mut lines = proposal.unified_diff.lines().filter(|line| !line.starts_with("---") && !line.starts_with("+++"));
+            // Klide's own diffs start at `@@`, with no `---`/`+++` file header: a
+            // line that looks like one is a changed line (a removed `-- comment`).
+            let mut lines = proposal.unified_diff.lines();
             let patch: Vec<&str> = lines.by_ref().take(MAX_CARD_LINES).collect();
             Some(json!({
                 "type":"permission", "mac":true, "id":proposal.id, "tool":"Edit",
@@ -2910,6 +2912,21 @@ mod tests {
             .unwrap();
         assert_eq!(standing_approval.status(), StatusCode::BAD_REQUEST);
         server.abort();
+    }
+
+    #[test]
+    fn an_edit_card_keeps_changed_lines_that_look_like_file_headers() {
+        let patch = "@@ -1,2 +1,2 @@\n--- old comment\n+++i;\n same";
+        let event: AgentEvent = serde_json::from_value(json!({
+            "type":"diff_proposed", "runId":"conversation", "ts":1,
+            "proposal":{
+                "id":"diff-example", "runId":"conversation", "toolCallId":"tool-example",
+                "path":"query.sql", "oldContent":"", "newContent":"", "oldHash":"a", "newHash":"b",
+                "unifiedDiff":patch, "isCreate":false, "reason":null
+            }
+        })).unwrap();
+        let card = public_event(event).unwrap();
+        assert_eq!((&card["details"]["patch"], &card["details"]["cut"]), (&json!(patch), &json!(0)));
     }
 
     #[test]

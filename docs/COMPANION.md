@@ -55,6 +55,8 @@ also lists the sidebar's 50 newest conversations, Kit's included, to read and
 follow live. The app runs those itself, so their cards say "Answer on your
 Mac" and the composer is off until slice 1 lands. A turn counts as running
 while a process holds its admission lease; one that died reads "Interrupted".
+A conversation moved to a Remote machine runs out of that lease's sight, so its
+open turn reads as working until its end reaches this Mac.
 Put the Mac and iPhone on Tailscale under the same account. The tailnet needs
 MagicDNS, HTTPS certificates, and Tailscale Serve enabled. Open
 **Settings › Phone** and click **Show code**, or run this from the companion
