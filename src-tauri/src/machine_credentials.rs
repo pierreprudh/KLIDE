@@ -3,7 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 pub const CAPABILITY: &str = "agent-credentials-v1";
-pub const AGENTS: [&str; 4] = ["claude-code", "codex", "opencode", "vibe"];
+// Keep accepting the complete inventory from older four-agent helpers.
+const LEGACY: &[&str] = &["claude-code", "codex", "opencode", "vibe"];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -18,20 +19,19 @@ pub struct AgentCredentials {
 }
 
 pub fn inventory() -> Vec<AgentCredentials> {
-    AGENTS
-        .iter()
+    crate::delegate::mobility::agents()
         .map(|id| {
             let adapter = crate::delegate::lookup(id).expect("remote account adapter");
             let Ok(path) = crate::cli::resolve_command(adapter.binary()) else {
                 return AgentCredentials {
-                    id: (*id).into(),
+                    id: id.into(),
                     state: "missing".into(),
                     version: None,
                     account_hint: None,
                     models: None,
                 };
             };
-            let state = if *id == "vibe" && cfg!(target_os = "linux") {
+            let state = if id == "vibe" && cfg!(target_os = "linux") {
                 vibe_linux_auth(&path)
             } else {
                 match adapter.check_auth(&path) {
@@ -52,12 +52,14 @@ pub fn inventory() -> Vec<AgentCredentials> {
                         .map(|line| line.trim().chars().take(120).collect::<String>())
                 })
                 .filter(|text| !text.is_empty());
-            let codex = *id == "codex" && state == "ready";
+            let codex = id == "codex" && state == "ready";
             AgentCredentials {
                 account_hint: codex.then(crate::accounts::live_codex_hint).flatten(),
-                models: codex.then(crate::models::codex_cached_models).flatten()
+                models: codex
+                    .then(crate::models::codex_cached_models)
+                    .flatten()
                     .filter(|list| list.len() <= 256 && list.iter().all(|m| m.len() <= 128)),
-                id: (*id).into(),
+                id: id.into(),
                 state: state.into(),
                 version,
             }
@@ -97,8 +99,13 @@ fn vibe_linux_auth(path: &str) -> &'static str {
 /// replies and preserve the existing shell probe for backward compatibility.
 pub fn parse_inventory(json: &str) -> Option<Vec<AgentCredentials>> {
     let agents: Vec<AgentCredentials> = serde_json::from_str(json).ok()?;
-    if agents.len() != AGENTS.len()
-        || !AGENTS
+    let expected = if agents.len() == LEGACY.len() {
+        LEGACY.to_vec()
+    } else {
+        crate::delegate::mobility::agents().collect()
+    };
+    if agents.len() != expected.len()
+        || !expected
             .iter()
             .all(|id| agents.iter().filter(|agent| agent.id == *id).count() == 1)
         || !agents.iter().all(|agent| {
@@ -117,6 +124,20 @@ pub fn parse_inventory(json: &str) -> Option<Vec<AgentCredentials>> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn accepts_the_full_registry_and_rejects_partial_updates() {
+        let mut rows: Vec<_> = crate::delegate::mobility::agents()
+            .map(|id| serde_json::json!({"id":id,"state":"missing","version":null}))
+            .collect();
+        assert_eq!(
+            parse_inventory(&serde_json::to_string(&rows).unwrap())
+                .unwrap()
+                .len(),
+            rows.len()
+        );
+        rows.pop();
+        assert!(parse_inventory(&serde_json::to_string(&rows).unwrap()).is_none());
+    }
     #[test]
     fn inventory_preserves_unknown_instead_of_claiming_a_missing_login() {
         let json = r#"[{"id":"claude-code","state":"ready","version":"2"},{"id":"codex","state":"needsLogin","version":"1"},{"id":"opencode","state":"missing","version":null},{"id":"vibe","state":"unknown","version":"3"}]"#;

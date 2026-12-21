@@ -1,4 +1,4 @@
-import { getAgentRunStatus, isActiveRunStatus } from "./agent/client";
+import { getAgentRunStatus, isActiveRunStatus, readAgentRunEvents } from "./agent/client";
 import type { Conversation } from "./components/ai/types";
 import { loadConversations, persistConversation } from "./components/ai/storedConversations";
 import { eventsToConversation } from "./components/ai/replayConversation";
@@ -7,7 +7,7 @@ import { showMoveCard, type MoveCardControl } from "./components/moveCardHost";
 import { errMessage } from "./errors";
 import { conversationMachine, refreshConversationMachines } from "./conversationMachines";
 import { isRemoteProvider, machinesList, machineLabel, takeMoveRequest, type Machine, type MoveSource } from "./ipc/machines";
-import { openMachineConversation } from "./ipc/placement";
+import { conversationPlacements } from "./ipc/placement";
 import { workspaceTrustStatus } from "./ipc/workspaceTrust";
 import { machineChoice } from "./machineChoice";
 import { checkAtDispatch } from "./machineStatus";
@@ -94,10 +94,24 @@ export async function reviewMove(ticket: string, open: (c: Conversation) => void
       moved = true;
       // From here the conversation is on the machine: nothing below may
       // offer to move it again. Opening it is a bonus.
-      const landed = await openLanded(machine, source, card).catch((error) => {
-        notify(`Moved to ${machineLabel(machine)}. ${errMessage(error)}`, { tone: "error" });
-        return null;
-      });
+      const retryOpening = async (): Promise<void> => {
+        try {
+          const target = (await machinesList()).find(m => m.id === machine.id);
+          if (target?.sshHost !== machine.sshHost) throw new Error("The destination changed.");
+          if (!(await workspaceTrustStatus(source.root)).trusted) throw new Error("Review the project’s trust settings.");
+          await refreshConversationMachines();
+          const saved = await openLanded(machine, source);
+          if (saved) open(saved);
+        } catch (error) {
+          report(error);
+        }
+      };
+      const report = (error: unknown) => notify(
+        `Moved to ${machineLabel(machine)}, but couldn’t open the conversation — ${errMessage(error)}`,
+        { tone: "error", action: { label: "Retry opening", run: retryOpening } },
+      );
+      card.step("start");
+      const landed = await openLanded(machine, source).catch(error => { report(error); return null; });
       if (await card.done(!!landed) && landed) open(landed);
       return;
     } catch (error) {
@@ -152,12 +166,17 @@ async function sendApproved(name: string, machine: Machine, source: Source, card
 }
 
 /** After the send: the conversation to open here, once it's confirmed there. */
-async function openLanded(machine: Machine, source: Source, card: MoveCardControl): Promise<Conversation | null> {
+async function openLanded(machine: Machine, source: Source): Promise<Conversation | null> {
   const { id, title, root, provider, model, session } = source;
-  if (conversationMachine(id) !== machine.id) throw new Error("Couldn’t confirm it runs there yet: check Remote conversations.");
-  card.step("start");
+  if (conversationMachine(id) !== machine.id) throw new Error("Couldn’t verify the new placement.");
   if (!session) return loadConversations<Conversation>().find(c => c.id === id) ?? null;
-  const events = await openMachineConversation(machine.id, root, id);
+  // Replay the reviewed binding directly, even for repos with no saved checkout or origin.
+  if ((await conversationPlacements())[id] !== machine.id) throw new Error("Couldn’t verify the new placement.");
+  const events = await readAgentRunEvents(id);
+  const first = events[0];
+  if (first?.type !== "run_started" || first.runId !== id || first.provider !== provider) {
+    throw new Error("Couldn’t verify the transferred history.");
+  }
   const snapshot = eventsToConversation(events, id, title);
   const saved = persistConversation({ ...snapshot, provider, model, cwd: root }).find(c => c.id === id);
   if (!saved) throw new Error("Couldn’t open it here: open it from the machine.");

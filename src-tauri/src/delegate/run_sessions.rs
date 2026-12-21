@@ -65,6 +65,28 @@ pub(crate) fn get(run_id: &str, provider: &str) -> Option<String> {
     read(run_id).remove(provider).filter(|s| plain_id(s))
 }
 
+/// A user-level tool can also run inside a Klide-managed CLI. Bind only
+/// a recorded, unique, current owner. Never guess from the project or age.
+pub(crate) fn hosted_run(provider: &str, session: &str) -> Result<Option<String>, String> {
+    if !super::hosted_sessions::all().contains(&(provider.into(), session.into())) {
+        return Ok(None);
+    }
+    let unavailable = "Open this conversation in Klide and request the move there.";
+    let mut owner = None;
+    for entry in std::fs::read_dir(dir().ok_or(unavailable)?).map_err(|_| unavailable)? {
+        let entry = entry.map_err(|_| unavailable)?;
+        let name = entry.file_name();
+        let Some(run) = name.to_str().and_then(|n| n.strip_suffix(".json")) else { continue };
+        if entry.file_type().is_ok_and(|kind| kind.is_file())
+            && get(run, provider).as_deref() == Some(session)
+            && owner.replace(run.to_owned()).is_some()
+        {
+            return Err(unavailable.into());
+        }
+    }
+    owner.map(Some).ok_or_else(|| unavailable.into())
+}
+
 /// A conversation imported before its first Klide turn has no RunStarted
 /// event. Only an unambiguous binding can identify its original agent.
 pub(crate) fn sole_session(run_id: &str) -> Option<(String, String)> {
@@ -99,6 +121,26 @@ pub(crate) fn record(run_id: &str, provider: &str, session: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_unique_current_hosted_conversation_owns_a_cli_request() {
+        let dir = std::env::temp_dir().join(crate::agent::transcripts::run_id());
+        use_test_dir(Some(dir.clone()));
+        super::super::hosted_sessions::use_test_path(Some(dir.join("hosted.jsonl")));
+        let id = crate::agent::transcripts::run_id();
+        record("a", "vibe", &id);
+        assert!(hosted_run("vibe", &id).unwrap().is_none());
+        super::super::hosted_sessions::record("vibe", &id);
+        assert_eq!(hosted_run("vibe", &id).unwrap().as_deref(), Some("a"));
+        record("b", "vibe", &id);
+        assert!(hosted_run("vibe", &id).is_err());
+        record("a", "vibe", "other");
+        record("b", "vibe", "different");
+        assert!(hosted_run("vibe", &id).is_err());
+        super::super::hosted_sessions::use_test_path(None);
+        use_test_dir(None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_conversation_keeps_the_newest_session_per_provider() {

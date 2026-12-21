@@ -5,19 +5,14 @@
 //! it is still the file Klide wrote. Same shape as the Ask Kit Quick Action
 //! (services_menu.rs): a tiny file that opens a link; Klide owns the rules.
 //!
-//! Why a skill and not an MCP server: a server would be a child of the CLI
-//! and would not know the parent's session id either — the id reaches a
-//! shell as `CLAUDE_CODE_SESSION_ID`, so a skill that runs `open` is the whole
-//! bridge. Other CLIs get copies that resume the newest session in the folder
-//! (`~/.agents/skills`) or, for Antigravity, by id or a pre-filled brief.
-
+//! A move uses the calling shell's native session environment and opens
+//! a review. Only local resume may select the newest session in a folder.
 use std::path::PathBuf;
 
 /// Claude Code's copy: exact, because its shell knows `$CLAUDE_CODE_SESSION_ID`.
 const SKILL_CLAUDE: &str = include_str!("../resources/klide-skill/SKILL.md");
 /// The copy every other CLI reads from `~/.agents/skills` (Codex documents the
-/// folder; OpenCode and omp read it too): the newest session in the folder,
-/// since those CLIs don't tell their shell their own id.
+/// folder; OpenCode and omp read it too).
 const SKILL_AGENTS: &str = include_str!("../resources/klide-skill/SKILL.agents.md");
 /// Antigravity's copy, in `~/.gemini/config/skills` (the global folder its CLI
 /// and app share): it does not read `~/.agents/skills`, and Klide cannot list

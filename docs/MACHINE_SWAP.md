@@ -19,6 +19,62 @@ files. The swap is the feature; the VPS only matters while the person is away.
 Every conversation has exactly one **home machine** at a time. A move changes the
 home; nothing runs in two places, so nothing has to merge live.
 
+## Request a move from a conversation
+
+On a Mac with Klide in Applications, open **Settings → General → From other
+apps** and enable **Move conversations from CLI agents**. Check the status
+beside each installed CLI and restart those sessions. Choose **Enable
+remaining** after installing another supported CLI. The same setup is
+available through `/Applications/Klide.app/Contents/MacOS/klide mobility`
+with `status`, `enable` or `disable`. Turning it off removes the entries
+Klide manages. It leaves custom servers and unrelated settings in place.
+
+Ask “Move this conversation to klide-vps.” Substitute the exact machine
+name saved in Klide. The agent calls `agent_request_move` once. The tool
+only requests a review. The CLI may ask for permission to call it.
+
+- Codex supplies its thread ID with each MCP call. Claude Code supplies the
+  session ID when it starts the MCP server.
+- Vibe needs MCP and session logging enabled. Klide matches a unique receipt
+  in Vibe’s post-tool journal to identify the session.
+- OpenCode needs version 2 on both machines. A local plugin gets the session
+  ID directly from OpenCode.
+- Oh My Pi uses a local extension and requires a saved session.
+- Copilot and Hermes use MCP. Klide matches the receipt to the native
+  tool call and destination in the event log or message database.
+- Antigravity uses MCP and a PostToolUse hook. It requires a CLI that
+  includes the tool result in the hook and a single local workspace.
+  Native resume across machines still needs live verification.
+
+Install and initialize the same CLI on the destination. Both machines need
+a Klide build that supports the agent. Update the Run host if it still
+reports only the original four. Copilot, Hermes and Oh My Pi manage their
+own credentials. Verify their model access on the destination separately.
+
+The optional Klide skill also supports the shell command `request-move` for
+external Codex or Claude Code when MCP is unavailable. It requires exactly
+one of `CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`.
+
+Wait for the requesting turn to end. Review the conversation, project and
+destination in Klide within five minutes. Choose **Move** to proceed. Leave
+the source session idle. When the transfer finishes, choose **Open in Klide**
+to continue here or **Close** to leave the conversation on the destination.
+The verified history can open even without a GitHub origin or saved checkout
+mapping. If it cannot open, choose **Retry opening** to recheck the destination
+and reopen the history without repeating the move. Browsing remote
+conversations still requires a matching GitHub repository or an explicit
+mapping.
+
+For Claude Code, open the paired phone’s conversation list and choose the
+same title shown in the move review. Older imports without a saved title
+use the first line of the first user message on an updated phone helper.
+
+To verify a move, give the source a harmless test label, then ask for the
+label and current execution location on the next turn. Klide records the
+destination in the conversation when a move completes and records the return
+on the Mac. Repeat after bringing the conversation back and moving it to the
+same host again.
+
 ## What the field does (Dec 2026)
 
 - **Orca** — `orca serve` on a server owns sessions; laptop and phone attach
@@ -53,12 +109,31 @@ between turns and can also copy a native session in either direction.
 | Codex | Locate the thread rollout by ID, translate workspace paths and restore the dated JSONL file. |
 | Vibe | Transfer the checksummed session folder byte for byte. |
 | OpenCode | OpenCode 2 exports and imports one native session. If the destination already has an older copy, Klide keeps it intact and resumes a verified copy under a new native ID. The Klide conversation stays the same. |
+| Oh My Pi | Transfer the session JSONL with its title and translated project path. |
+| Copilot | Transfer the selected session’s events.jsonl. Keep unrelated session directories private. |
+| Hermes | Import active, uncompacted messages and tool calls into the initialized database in a transaction. Preserve an existing session by allocating a separate ID on conflict. |
+| Antigravity | Snapshot only the selected conversation database and transcript, including committed WAL changes. Leave the global conversation index to the CLI. |
 
 Klide selects the provider from the latest turn. Before the first Klide turn,
 only a single unambiguous binding identifies a session. The destination needs
 its own working CLI and sign-in. A missing session leaves the transcript
 available for a fresh turn. An error copying a selected session can stop
 the move. A running process is never transferred.
+
+#### Adding mobility to a CLI
+
+Register a resumable delegate in `src-tauri/src/delegate/mobility.json`.
+Both the Run host and the frontend read this registry. The `client` selects
+the user configuration, `identity` determines how to prove which conversation
+called the tool, and `store` selects native session handling. Reuse an existing
+implementation only when its format and identity checks apply. Leave a CLI
+unregistered until all three work. Never accept a model-supplied session ID.
+
+Test enable, repeat enable, removal, custom settings, stale or ambiguous
+identity, busy sessions, interrupted imports, return and native resume.
+The registry drives the setup and review tests. Add a readiness case to
+`src/machineReadiness.cases.json` and verify the actual CLI can continue
+a disposable session with its earlier messages on the destination.
 
 ### 2 · Bring back to this Mac
 

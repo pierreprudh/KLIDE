@@ -1,23 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import mobility from "../src-tauri/src/delegate/mobility.json";
 import { reviewMove, resolveDestination } from "./requestedMove";
 
 const f = vi.hoisted(() => ({
   take: vi.fn(), confirm: vi.fn(), failed: vi.fn(), done: vi.fn(), step: vi.fn(), machines: vi.fn(), check: vi.fn(), move: vi.fn(),
-  native: vi.fn(), placement: vi.fn(), open: vi.fn(), saved: vi.fn(),
+  notify: vi.fn(), placements: vi.fn(), trust: vi.fn(),
+  native: vi.fn(), placement: vi.fn(), read: vi.fn(), saved: vi.fn(),
 }));
 vi.mock("./components/moveCardHost", () => ({ showMoveCard: () => ({ approved: f.confirm, failed: f.failed, done: f.done, step: f.step, review: vi.fn(), close: vi.fn() }) }));
 vi.mock("./ipc/machines", () => ({ takeMoveRequest: f.take, machinesList: f.machines, machineLabel: (m: {label:string}) => m.label, isRemoteProvider: () => true }));
 vi.mock("./machineStatus", () => ({ checkAtDispatch: f.check }));
-vi.mock("./machineChoice", () => ({ machineChoice: () => ({ id: "box", host: "build", checkout: "/srv/app" }) }));
+vi.mock("./machineChoice", () => ({ machineChoice: () => ({ id: "box", host: "build", checkout: null }) }));
 vi.mock("./runs", () => ({ fetchCliSessionRun: f.native }));
-vi.mock("./ipc/workspaceTrust", () => ({ workspaceTrustStatus: async () => ({ trusted: true }) }));
+vi.mock("./ipc/workspaceTrust", () => ({ workspaceTrustStatus: f.trust }));
+vi.mock("./ipc/placement", () => ({ conversationPlacements: f.placements }));
 vi.mock("./conversationMachines", () => ({ refreshConversationMachines: vi.fn(), conversationMachine: f.placement }));
 vi.mock("./components/ai/MoveToMachine", () => ({ runConversationMove: f.move }));
-vi.mock("./agent/client", () => ({ getAgentRunStatus: async () => null, isActiveRunStatus: () => false }));
+vi.mock("./agent/providers", () => ({ providerName: () => "Codex" }));
+vi.mock("./agent/client", () => ({ getAgentRunStatus: async () => null, isActiveRunStatus: () => false, readAgentRunEvents: f.read }));
 vi.mock("./components/ai/storedConversations", () => ({ loadConversations: f.saved, persistConversation: (c: unknown) => [c] }));
 vi.mock("./components/ai/replayConversation", () => ({ eventsToConversation: (_: unknown,id: string) => ({ id }) }));
-vi.mock("./ipc/placement", () => ({ openMachineConversation: f.open }));
-vi.mock("./toast", () => ({ notify: vi.fn() }));
+vi.mock("./toast", () => ({ notify: f.notify }));
 
 const box = { id: "box", label: "klide-vps", sshHost: "build" };
 const request = { machine: box.label, source: { kind: "native", session: "s1", provider: "codex" } };
@@ -26,6 +29,11 @@ const run = { id: "s1", title: "Test", cwd: "/app", source: "codex", status: "do
 describe("agent-requested moves", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    f.read.mockResolvedValue([{ type: "run_started", runId: "external-codex-s1", provider: "codex" }]);
+    f.trust.mockResolvedValue({ trusted: true });
+    f.placements.mockResolvedValue({ "external-codex-s1": "box", "external-claude-code-s1": "box",
+      "external-omp-s1": "box", "external-copilot-s1": "box", "external-hermes-s1": "box", "external-antigravity-s1": "box",
+      "external-vibe-s1": "box", "external-opencode-s1": "box" });
     f.take.mockResolvedValue(request);
     f.machines.mockResolvedValue([box]);
     f.native.mockResolvedValue(run);
@@ -56,13 +64,60 @@ describe("agent-requested moves", () => {
     expect(f.failed).toHaveBeenCalledWith(expect.stringContaining("destination changed"));
     expect(f.move).not.toHaveBeenCalled();
   });
-  it("opens the approved native session only after confirmed placement", async () => {
-    const open=vi.fn();
-    await reviewMove("ticket",open);
-    expect(f.move).toHaveBeenCalledWith("external-codex-s1",expect.anything(),"/app",
-      { provider:"codex",session:"s1",host:"build",checkout:"/srv/app" }, expect.anything());
-    expect(f.open).toHaveBeenCalledWith("box","/app","external-codex-s1");
-    expect(open).toHaveBeenCalledTimes(1);
+  it.each(Object.keys(mobility))("opens the bound %s run without a checkout mapping", async provider => {
+    const id = `external-${provider}-s1`;
+    f.take.mockResolvedValue({ ...request, source: { ...request.source, provider } });
+    f.native.mockResolvedValue({ ...run, source: provider });
+    f.read.mockResolvedValue([{ type: "run_started", runId: id, provider }]);
+    const open = vi.fn();
+    await reviewMove("ticket", open);
+    expect(f.move).toHaveBeenCalledWith(id, expect.anything(), "/app",
+      { provider, session: "s1", host: "build", checkout: null }, expect.anything());
+    expect(f.read).toHaveBeenCalledWith(id);
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ id, cwd: "/app", provider }));
+  });
+  it("does not read a run whose placement could not be verified", async () => {
+    f.placement.mockReturnValue("another-machine");
+    await reviewMove("ticket", vi.fn());
+    expect(f.notify).toHaveBeenCalledWith(expect.stringContaining("verify the new placement"), expect.anything());
+    expect(f.read).not.toHaveBeenCalled();
+  });
+  it("retries opening after a connection failure without moving twice", async () => {
+    const open = vi.fn();
+    f.read.mockRejectedValueOnce(new Error("SSH unavailable"))
+      .mockResolvedValue([{ type: "run_started", runId: "external-codex-s1", provider: "codex" }]);
+    await reviewMove("ticket", open);
+    const [message, options] = f.notify.mock.calls[0];
+    expect(message).toMatch(/Moved to klide-vps.*SSH unavailable/);
+    expect(options.action.label).toBe("Retry opening");
+    expect(open).not.toHaveBeenCalled();
+    await options.action.run();
+    expect(open).toHaveBeenCalledOnce();
+    expect(f.move).toHaveBeenCalledOnce();
+    expect(f.take).toHaveBeenCalledOnce();
+  });
+  it.each(["host", "trust", "placement"])("blocks a retry after a change in %s", async change => {
+    const open = vi.fn();
+    f.read.mockRejectedValueOnce(new Error("SSH unavailable"));
+    await reviewMove("ticket", open);
+    if (change === "host") f.machines.mockResolvedValue([{ ...box, sshHost: "other" }]);
+    if (change === "trust") f.trust.mockResolvedValue({ trusted: false });
+    if (change === "placement") f.placements.mockResolvedValue({});
+    await f.notify.mock.calls[0][1].action.run();
+    expect(f.read).toHaveBeenCalledOnce();
+    expect(f.move).toHaveBeenCalledOnce();
+    expect(open).not.toHaveBeenCalled();
+  });
+  it.each([
+    { reason: "empty history", events: [] },
+    { reason: "another session", events: [{ type: "run_started", runId: "other", provider: "codex" }] },
+    { reason: "another provider", events: [{ type: "run_started", runId: "external-codex-s1", provider: "claude-code" }] },
+  ])("rejects $reason after transfer", async ({ events }) => {
+    const open = vi.fn();
+    f.read.mockResolvedValue(events);
+    await reviewMove("ticket", open);
+    expect(f.notify).toHaveBeenCalledWith(expect.stringContaining("verify the transferred history"), expect.anything());
+    expect(open).not.toHaveBeenCalled();
   });
   it("opens nothing when the operator closes the landed card", async () => {
     const open=vi.fn();
@@ -90,7 +145,7 @@ describe("agent-requested moves", () => {
   });
   it("a step failing after the move landed never offers to move again", async () => {
     f.confirm.mockReset().mockResolvedValue(true);
-    f.open.mockRejectedValue(new Error("ssh dropped"));
+    f.read.mockRejectedValue(new Error("ssh dropped"));
     const open=vi.fn();
     await reviewMove("ticket",open);
     expect(f.move).toHaveBeenCalledTimes(1);

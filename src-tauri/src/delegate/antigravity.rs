@@ -12,11 +12,8 @@ use serde_json::Value;
 /// their results), and a closing `result`
 /// (<https://antigravity.google/docs/cli/headless>).
 ///
-/// What it does not have yet, so Klide does not claim it: an on-disk
-/// transcript format the docs describe (no Mission Control history, no
-/// session import), and a per-run MCP config flag (no coordination tools —
-/// writing `.agents/mcp_config.json` into the user's project would change it
-/// for every Antigravity session there, not just Klide's).
+/// Mobility reads one verified native ID through session_db. General
+/// Mission Control scanning and per-run MCP injection remain unavailable.
 pub struct Antigravity;
 
 /// The CLI's own folder: `settings.json` (permissions, `modelProvider`) and

@@ -44,12 +44,45 @@ fn main() {
     // the ptyd daemon below. Every platform: an MCP child has no PTY.
     {
         let args: Vec<String> = std::env::args().skip(1).collect();
-        if args.first().map(String::as_str) == Some("request-move") {
+        if args.first().map(String::as_str) == Some("mobility") {
+            let enabled = match args.get(1).map(String::as_str) {
+                Some("status") => None,
+                Some("enable") => Some(true),
+                Some("disable") => Some(false),
+                _ => {
+                    eprintln!("usage: klide mobility status | enable | disable");
+                    std::process::exit(2);
+                }
+            };
+            match klide_lib::mobility_clients::clients(enabled) {
+                Ok(clients) => println!("{}", serde_json::json!(clients)),
+                Err(error) => { eprintln!("{error}"); std::process::exit(1); }
+            }
+            return;
+        }
+        if args.first().map(String::as_str) == Some("mobility-antigravity-hook") {
+            if let Err(e) = klide_lib::mcp_server::antigravity_hook() {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        if matches!(
+            args.first().map(String::as_str),
+            Some("request-move" | "request-opencode-move" | "request-omp-move")
+        ) {
             if args.len() != 2 {
                 eprintln!("usage: klide request-move <saved-machine-name>");
                 std::process::exit(2);
             }
-            match klide_lib::mcp_server::request_native_move(&args[1]) {
+            let request = match args[0].as_str() {
+                "request-opencode-move" => {
+                    klide_lib::mcp_server::request_plugin_move("opencode", &args[1])
+                }
+                "request-omp-move" => klide_lib::mcp_server::request_plugin_move("omp", &args[1]),
+                _ => klide_lib::mcp_server::request_native_move(&args[1]),
+            };
+            match request {
                 Ok(receipt) => println!("{receipt}"),
                 Err(error) => {
                     eprintln!("{error}");
@@ -60,7 +93,7 @@ fn main() {
         }
         if args.first().map(String::as_str) == Some("mcp") {
             match args.get(1).map(String::as_str) {
-                Some("mobility") => klide_lib::mcp_server::serve_mobility_main(),
+                Some("mobility") => klide_lib::mcp_server::serve_mobility_main(args.get(2).map(String::as_str)),
                 Some("coordination") => klide_lib::mcp_server::serve_main(),
                 Some(klide_lib::connector_relay::SUBCOMMAND) => klide_lib::mcp_server::serve_connectors_main(),
                 _ => {

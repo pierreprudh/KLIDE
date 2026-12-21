@@ -395,6 +395,9 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
                     .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
                     .map_or(0, |t| t.timestamp_millis());
             }
+            Some("session.context_changed") => {
+                if let Some(path)=data["cwd"].as_str(){cwd=Some(path.to_owned())}
+            }
             Some("user.message") => {
                 count += 1;
                 state = TranscriptState::Working;

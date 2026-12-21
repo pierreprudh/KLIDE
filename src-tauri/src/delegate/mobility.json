@@ -1,0 +1,10 @@
+{
+  "claude-code": {"store":"claude","client":"claude","identity":"environment"},
+  "codex": {"store":"codex","client":"codex","identity":"thread"},
+  "opencode": {"store":"opencode","client":"opencode","identity":"plugin"},
+  "vibe": {"store":"folder","client":"vibe","identity":"journal"},
+  "omp": {"store":"omp","client":"omp","identity":"plugin"},
+  "copilot": {"store":"copilot","client":"copilot","identity":"events"},
+  "hermes": {"store":"hermes","client":"hermes","identity":"messages"},
+  "antigravity": {"store":"antigravity","client":"antigravity","identity":"hook"}
+}

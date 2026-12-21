@@ -12,3 +12,15 @@ export function klideSkillInstalled(): Promise<boolean> {
 export function setKlideSkill(enabled: boolean): Promise<boolean> {
   return invoke<boolean>("klide_skill_set", { enabled });
 }
+
+export type MobilityClient = {
+  id: string;
+  label: string;
+  state: "on" | "off" | "update" | "blocked";
+  detail: string;
+};
+
+/** A null action only checks the installed clients. */
+export function mobilityClients(enabled: boolean | null = null): Promise<MobilityClient[]> {
+  return invoke("mobility_clients", { enabled });
+}

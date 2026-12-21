@@ -5,6 +5,15 @@ description: Continue this conversation in the Klide app. Use when the user asks
 
 <!-- Installed by Klide (Settings › General › From other apps). Turning that toggle off removes this file. -->
 
+# Move to a saved Klide machine
+
+When asked to move this conversation to another machine, use Klide’s
+`agent_request_move` tool once with the saved machine name. Ask for the
+name if unclear. Tell the user to review the request in Klide and end the
+turn. Only clicking **Move** starts the transfer. If the tool is unavailable
+or fails, report that and stop. Never use a local resume link or a brief
+for a machine move.
+
 # Continue in Klide
 
 Klide can pick this Antigravity conversation up in one of its AI panels, in
