@@ -15,6 +15,10 @@
 //! 3. **No secrets by name.** Any variable whose name contains `KEY`,
 //!    `SECRET` or `TOKEN` is left out, as Codex does by default: a model's
 //!    command has no business reading the credentials of the shell it runs in.
+//! 4. **No other agent's session.** Klide opened from a Codex or Claude Code
+//!    session inherits that session's id; a command that saw it would take
+//!    this Run for that conversation (`klide request-move` moves whatever
+//!    conversation the variable names).
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -157,6 +161,29 @@ fn is_secret(name: &OsStr) -> bool {
     ["KEY", "SECRET", "TOKEN"].iter().any(|word| name.contains(word))
 }
 
+/// How an agent CLI (or its Klide plugin) names its own conversation to the
+/// programs it starts.
+const SESSION_IDS: [&str; 5] = [
+    "CODEX_THREAD_ID",
+    "CODEX_SESSION_ID",
+    "CLAUDE_CODE_SESSION_ID",
+    "KLIDE_OMP_SESSION_ID",
+    "KLIDE_OPENCODE_SESSION_ID",
+];
+
+fn is_session_id(name: &OsStr) -> bool {
+    SESSION_IDS.iter().any(|id| name == *id)
+}
+
+/// Forget the agent session this process was started from, so nothing Klide
+/// runs is taken for it. Call before any thread starts: the environment is
+/// process-wide.
+pub fn forget_launching_session() {
+    for name in SESSION_IDS {
+        std::env::remove_var(name);
+    }
+}
+
 /// The `.venv` that owns `cwd`: the nearest one walking up, stopping at the
 /// repository root (a `.git` directory or a worktree's `.git` file).
 pub(crate) fn project_venv(cwd: &Path) -> Option<PathBuf> {
@@ -180,7 +207,7 @@ pub(crate) fn env_for(cwd: &Path) -> Vec<(OsString, OsString)> {
 fn compose(base: &BTreeMap<OsString, OsString>, venv: Option<&Path>) -> Vec<(OsString, OsString)> {
     let mut env: BTreeMap<OsString, OsString> = base
         .iter()
-        .filter(|(name, _)| !is_secret(name))
+        .filter(|(name, _)| !is_secret(name) && !is_session_id(name))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     if let Some(venv) = venv {
@@ -318,6 +345,24 @@ mod tests {
 
     fn get<'a>(env: &'a [(OsString, OsString)], name: &str) -> Option<&'a str> {
         env.iter().find(|(k, _)| k == name).and_then(|(_, v)| v.to_str())
+    }
+
+    #[test]
+    fn another_agents_session_is_left_out() {
+        let env = compose(
+            &base_with(&[
+                ("PATH", "/usr/bin"),
+                ("CODEX_THREAD_ID", "a"),
+                ("CODEX_SESSION_ID", "a"),
+                ("CLAUDE_CODE_SESSION_ID", "b"),
+                ("CODEX_CI", "1"),
+            ]),
+            None,
+        );
+        assert_eq!(get(&env, "CODEX_THREAD_ID"), None);
+        assert_eq!(get(&env, "CODEX_SESSION_ID"), None);
+        assert_eq!(get(&env, "CLAUDE_CODE_SESSION_ID"), None);
+        assert_eq!(get(&env, "CODEX_CI"), Some("1"), "only the ids go");
     }
 
     #[test]

@@ -37,6 +37,36 @@ pub(crate) fn destination(machine: &str) -> Result<String, String> {
     Ok(name.into())
 }
 
+/// Kit's own request. Kit can read the answer and try again, so what the card
+/// would only fail on later is refused here, with the names to choose from.
+pub(crate) fn request_from_kit(source: Source, provider: &str, machine: &str) -> Result<serde_json::Value, String> {
+    if !crate::machine_inference::remote_api_provider(provider) {
+        return Err(format!("This conversation runs on {provider}, which only works on this Mac. Nothing has moved. Tell the user to choose a hosted model first, and end this turn."));
+    }
+    let id = saved_machine(&crate::machines::saved()?, machine)?;
+    request(source, &id)
+}
+
+/// The saved machine `name` means, by id or by the name Klide shows for it.
+fn saved_machine(machines: &[crate::machines::Machine], name: &str) -> Result<String, String> {
+    fn shown(m: &crate::machines::Machine) -> &str {
+        m.label.as_deref().map(str::trim).filter(|l| !l.is_empty()).unwrap_or(&m.id)
+    }
+    let name = name.trim();
+    let named: Vec<_> = machines.iter().filter(|m| m.id == name || shown(m) == name).collect();
+    if let [only] = named[..] {
+        return Ok(only.id.clone());
+    }
+    if machines.is_empty() {
+        return Err("No machine is saved in Klide. Nothing has moved. Tell the user to add one in Settings → Machines, and end this turn.".into());
+    }
+    let names: Vec<_> = machines.iter().map(shown).collect();
+    Err(format!(
+        "No single saved machine is named \"{name}\". Saved machines: {}. If one is clearly what the user meant, call again with its exact name; otherwise ask them which.",
+        names.join(", ")
+    ))
+}
+
 pub(crate) fn request(source: Source, machine: &str) -> Result<serde_json::Value, String> {
     if !cfg!(target_os = "macos") {
         return Err("Request a move from Klide on the source Mac.".into());
@@ -163,6 +193,22 @@ mod tests {
         write();
         assert!(take(&dir, &id, 300012).is_err());
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn kit_names_a_saved_machine_or_learns_the_names() {
+        let machines: Vec<crate::machines::Machine> = serde_json::from_value(serde_json::json!([
+            {"id": "machine-1", "label": "klide-vps", "sshHost": "secret-host"},
+            {"id": "klide-box", "sshHost": "klide-box"},
+        ])).unwrap();
+        assert_eq!(saved_machine(&machines, "klide-vps").unwrap(), "machine-1");
+        assert_eq!(saved_machine(&machines, " klide-box ").unwrap(), "klide-box");
+        let error = saved_machine(&machines, "the vps").unwrap_err();
+        assert!(error.contains("klide-vps, klide-box"), "{error}");
+        assert!(!error.contains("secret-host"), "{error}");
+        assert!(saved_machine(&[], "klide-vps").unwrap_err().contains("Settings"));
+        let source = Source::Conversation { run: "r".into(), root: "/w".into() };
+        assert!(request_from_kit(source, "ollama", "klide-vps").unwrap_err().contains("only works on this Mac"));
     }
 
     #[test]

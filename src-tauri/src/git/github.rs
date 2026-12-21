@@ -127,7 +127,10 @@ pub(crate) fn gh_output(workspace_root: &str, args: &[&str]) -> Result<String, S
         command.current_dir(workspace_root);
     }
     let output = command.output().map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
+        // A missing working folder fails the spawn with the same error.
+        if !workspace_root.is_empty() && !std::path::Path::new(workspace_root).is_dir() {
+            format!("The folder {workspace_root} no longer exists.")
+        } else if e.kind() == std::io::ErrorKind::NotFound {
             "GitHub CLI (gh) is not installed. Install it with: brew install gh".to_string()
         } else {
             format!("Failed to run gh: {e}")

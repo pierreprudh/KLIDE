@@ -12,6 +12,7 @@ The four "Worth" candidates from the Dec 9 review, finished from agent worktrees
 (backups: `archive/arch-*-2026-12-09`).
 
 - [ ] Provider menu: Focus (`buildProviderOptions`), Watch CI and the schedule picker still build their own rows; move them onto `useProviderMenu` + `providerMenuOptions` / `providerScheduleOptions`.
+- [x] Provider menu: Foundations › Tidy up moved off the native select onto `useProviderMenu` + `providerMenuOptions` (2026-12-21) — same Local / Subscription / API rows, rows that can't run read quieted, ↗ to Settings › API keys for a keyless hosted provider. A `tidy` surface quiets signed-out CLIs (its menu offers no login).
 
 ## Delegate attachments — photos and documents for every CLI, 2026-12-13
 

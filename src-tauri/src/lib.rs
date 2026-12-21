@@ -1377,6 +1377,8 @@ fn app_context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
 
+pub use agent::command_env::forget_launching_session;
+
 pub fn run() {
     tauri::Builder::default()
         .manage(PtyState::default())

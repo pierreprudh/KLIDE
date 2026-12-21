@@ -1,9 +1,10 @@
+import "./library/library.css";
 import "./memoryPanel.css";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useModalFocus } from "../hooks/useModalFocus";
 import { MemoryPanel } from "./MemoryPanel";
 import { Z } from "../zLayers";
-import { LibraryIcon } from "../icons";
+import { CloseIcon, LibraryIcon } from "../icons";
 import { useMemoryReviewCount } from "../hooks/useMemoryReviewCount";
 import type { Skill } from "../skills";
 
@@ -31,6 +32,8 @@ type Props = {
   refreshKey?: number;
   /** The model Memory's Tidy up uses (the app's current default). */
   tidyModel?: { provider: string; model: string; label: string } | null;
+  /** Settings › API keys, offered on a hosted provider Tidy's menu shows keyless. */
+  onOpenKeySettings?: () => void;
   /** Open a newly proposed lesson directly in the existing review editor. */
   initialDraftId?: string | null;
   /** Open a memory entry's raw markdown as an editor tab. */
@@ -39,23 +42,6 @@ type Props = {
   onOpenTouchedFile?: (path: string) => void;
   onClose: () => void;
 };
-
-function CloseIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M6 6l12 12M18 6L6 18" />
-    </svg>
-  );
-}
 
 // The Library — what Kit brings into every run, behind one destination:
 // Foundations (Project Memory: what it knows) and Skills (how it works). A centered overlay so the
@@ -69,6 +55,7 @@ export function LibraryModal({
   skills,
   refreshKey = 0,
   tidyModel = null,
+  onOpenKeySettings,
   initialDraftId,
   onOpenInEditor,
   onOpenTouchedFile,
@@ -76,6 +63,8 @@ export function LibraryModal({
 }: Props) {
   const modalRoot = useRef<HTMLDivElement>(null);
   useModalFocus(modalRoot, open);
+  // The root again, as state: menus inside mount in it (`portalContainer`).
+  const [dialog, setDialog] = useState<HTMLDivElement | null>(null);
   const [section, setSectionState] = useState(initialSection);
   function setSection(next: LibrarySection) {
     setSectionState(next);
@@ -83,8 +72,8 @@ export function LibraryModal({
   }
   useEffect(() => { if (open) setSectionState(initialSection); }, [open, initialSection]);
   const reviewCount = useMemoryReviewCount(open ? workspaceRoot : null);
-  const sections: { id: LibrarySection; label: string; note?: string }[] = [
-    { id: "memory", label: "Foundations", note: reviewCount > 0 ? `${reviewCount} to review` : undefined },
+  const sections: { id: LibrarySection; label: string; waiting?: number }[] = [
+    { id: "memory", label: "Foundations", waiting: reviewCount },
     ...(skills ? [{ id: "skills" as const, label: "Skills" }] : []),
   ];
   function close() {
@@ -96,6 +85,8 @@ export function LibraryModal({
       // The Skills tab answers Escape itself: it first leaves an open edit,
       // and only then closes the Library through `close`.
       if (section === "skills") return;
+      // An open menu already took this Escape.
+      if (e.defaultPrevented) return;
       const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
       if (e.key === "Escape" && dialogs[dialogs.length - 1] === modalRoot.current) close();
     }
@@ -103,65 +94,31 @@ export function LibraryModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose, section]);
 
+  const attachRoot = useCallback((el: HTMLDivElement | null) => {
+    modalRoot.current = el;
+    setDialog(el);
+  }, []);
+
   if (!open) return null;
 
   return (
     <div
-      ref={modalRoot}
+      ref={attachRoot}
       tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label="Library"
       onClick={close}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: Z.modal,
-        display: "grid",
-        placeItems: "center",
-        background: "rgba(0,0,0,0.16)",
-        backdropFilter: "blur(2px)",
-        WebkitBackdropFilter: "blur(2px)",
-      }}
+      className="library-scrim"
+      style={{ zIndex: Z.modal }}
     >
       <div
-        className="floating-panel memory-window"
+        className="floating-panel library-window"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          width: "min(1080px, calc(100vw - 32px))",
-          height: "min(680px, calc(100vh - 32px))",
-          borderRadius: "var(--radius-lg)",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-        }}
       >
-        <header
-          style={{
-            height: 50,
-            flexShrink: 0,
-            padding: "0 12px 0 16px",
-            borderBottom: "1px solid var(--border)",
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-          }}
-        >
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 8,
-              color: "var(--fg-strong)",
-              fontSize: 13.5,
-              fontWeight: 600,
-              letterSpacing: "-0.005em",
-            }}
-          >
-            <span style={{ display: "grid", color: "var(--fg-subtle)" }}><LibraryIcon size={16} /></span>
-            Library
-          </span>
-          <div className="memory-sections" role="tablist" aria-label="Library sections" onKeyDown={event => {
+        <header className="library-header">
+          <span className="library-title"><LibraryIcon size={16} />Library</span>
+          <div className="klide-segmented library-tabs" style={{ "--seg-count": sections.length, "--seg-index": Math.max(0, sections.findIndex((s) => s.id === section)) } as CSSProperties} role="tablist" aria-label="Library sections" onKeyDown={event => {
             if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
             event.preventDefault();
             const at = sections.findIndex((s) => s.id === section);
@@ -171,39 +128,15 @@ export function LibraryModal({
             setSection(sections[index].id);
             event.currentTarget.querySelectorAll<HTMLButtonElement>("button")[index]?.focus();
           }}>
+            <span className="klide-segmented-thumb" aria-hidden="true" />
             {sections.map((s) => (
-              <button key={s.id} type="button" role="tab" aria-selected={section === s.id} tabIndex={section === s.id ? 0 : -1} onClick={() => setSection(s.id)}>
+              <button key={s.id} className="klide-segmented-seg" data-active={section === s.id || undefined} type="button" role="tab" aria-selected={section === s.id} tabIndex={section === s.id ? 0 : -1} onClick={() => setSection(s.id)}>
                 {s.label}
-                {s.note ? <span className="memory-section-note">{s.note}</span> : null}
+                {s.waiting ? <span className="klide-segmented-count" title={`${s.waiting} to review`} aria-label={`${s.waiting} to review`}>{s.waiting}</span> : null}
               </button>
             ))}
           </div>
-          <div style={{ flex: 1 }} />
-          <button
-            onClick={close}
-            aria-label="Close"
-            style={{
-              width: 30,
-              height: 30,
-              display: "grid",
-              placeItems: "center",
-              color: "var(--fg-subtle)",
-              background: "transparent",
-              border: "none",
-              borderRadius: "var(--radius-sm)",
-              cursor: "default",
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = "var(--bg-hover)";
-              e.currentTarget.style.color = "var(--fg-strong)";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = "transparent";
-              e.currentTarget.style.color = "var(--fg-subtle)";
-            }}
-          >
-            <CloseIcon />
-          </button>
+          <button type="button" className="library-close" onClick={close} aria-label="Close"><CloseIcon size={16} /></button>
         </header>
 
         <div
@@ -219,6 +152,8 @@ export function LibraryModal({
               workspaceRoot={workspaceRoot}
               refreshKey={refreshKey}
               tidyModel={tidyModel}
+              onOpenKeySettings={onOpenKeySettings}
+              portalContainer={dialog}
               initialDraftId={initialDraftId}
               onOpenInEditor={onOpenInEditor}
               onOpenTouchedFile={onOpenTouchedFile}

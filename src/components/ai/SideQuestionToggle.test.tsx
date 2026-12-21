@@ -9,7 +9,7 @@ const defaults = {
   hasHistory: false,
   working: false,
   panelId: "btw-pane-main-chat",
-  onToggle: () => {},
+  onOpen: () => {},
 };
 
 describe("side question toggle visibility", () => {
@@ -22,8 +22,12 @@ describe("side question toggle visibility", () => {
     expect(renderToStaticMarkup(<SideQuestionToggle {...defaults} invokedFor="previous-chat" />)).toBe("");
   });
 
-  it("allows closing and reopening after invoking /btw in this chat", () => {
-    expect(renderToStaticMarkup(<SideQuestionToggle {...defaults} invokedFor="main-chat" open />)).toContain('aria-expanded="true"');
+  it("leaves closing to the pane, and offers the way back once closed", () => {
+    expect(renderToStaticMarkup(<SideQuestionToggle {...defaults} invokedFor="main-chat" open />)).not.toContain("<button");
     expect(renderToStaticMarkup(<SideQuestionToggle {...defaults} invokedFor="main-chat" hasHistory />)).toContain("Reopen side question");
+  });
+
+  it("says when an answer is still being written behind the closed pane", () => {
+    expect(renderToStaticMarkup(<SideQuestionToggle {...defaults} invokedFor="main-chat" working />)).toContain("answering");
   });
 });

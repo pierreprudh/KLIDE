@@ -246,8 +246,8 @@
 }
 
 /* Light-theme content is white, with light-grey navigation chrome. */
-:root:not([data-theme]) :is(.klide-focus-main, .klide-focus-ai-surface),
-:root:is([data-theme="klide-light"], [data-theme="sage-garden"], [data-theme="github-light"], [data-theme="cerulean"]) :is(.klide-focus-main, .klide-focus-ai-surface) {
+:root:not([data-theme]) :is(.klide-focus-main, .klide-focus-ai-surface, .klide-btw-pane.on-canvas > .klide-btw-heading),
+:root:is([data-theme="klide-light"], [data-theme="sage-garden"], [data-theme="github-light"], [data-theme="cerulean"]) :is(.klide-focus-main, .klide-focus-ai-surface, .klide-btw-pane.on-canvas > .klide-btw-heading) {
   background: var(--bg-elevated);
 }
 :root:not([data-theme]) .klide-focus-rail,
@@ -2801,6 +2801,9 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 .klide-msg-meta-stats > span { flex-shrink: 0; }
 .klide-msg-meta-stats:focus-visible { outline: 1px solid var(--fg-subtle); outline-offset: 2px; }
+/* Beside a conversation there is no room for the whole line: show the stats
+   that fit whole and drop the rest, which the tooltip still lists. */
+.klide-btw-pane .klide-msg-meta-stats { flex-wrap: wrap; height: 1.5em; overflow: hidden; }
 
 /* A folded run of tool work opens by growing to whatever height its rows
    need. `grid-template-rows: 0fr → 1fr` is what makes that animatable: a
@@ -7443,10 +7446,8 @@ input.klide-rail-search:focus-visible {
 }
 
 /* Skills — the command menu's materials at window size: composer glass, 16px
-   corners, the same search header and Esc key, and the menu's one sliding
-   highlight in every list. The lists hand their selection to a page beside
-   them, so the highlight follows the pointer and settles back on the
-   selected row (useSlidingHighlight). */
+   corners, the same search header and Esc key. What the Library's two tabs
+   add on top lives in components/library/library.css. */
 .klide-skills-scrim {
   position: fixed;
   inset: 0;
@@ -8790,6 +8791,14 @@ input.klide-rail-search:focus-visible {
   .klide-status-destination { grid-column: 1 / -1; }
   .klide-status-destination:empty, .klide-status-context:empty { display: none; }
 }
+/* From 340px up the row stays on one line, in every panel: the branch shortens
+   first. A remote task carries more controls, so it keeps its second row. */
+@container conversation-status (min-width: 340px) and (max-width: 560px) {
+  .klide-status-context { grid-column: 1; flex-wrap: nowrap; }
+  .klide-status-context > * { flex-shrink: 0; }
+  .klide-status-context > :is(.klide-ai-local-branch, .klide-ai-worktree-label) { flex-shrink: 1; min-width: 0; }
+  .klide-status-destination:not(:has(.klide-remote-task)) { grid-column: 3; flex-wrap: nowrap; }
+}
 
 .ai-inbox-delivery {
   display: flex;
@@ -9251,6 +9260,17 @@ input.klide-rail-search:focus-visible {
   gap: 7px;
   padding: 6px 8px;
   border-top: 1px solid color-mix(in srgb, var(--panel-border) 82%, transparent);
+}
+
+/* A composer in a narrow pane (a side question, a Focus half) gives up words
+   before it lets two controls overlap: the provider keeps its mark, then the
+   effort bars step aside. Its name stays in the tooltip. */
+.klide-composer-foot { container: composer-foot / inline-size; }
+@container composer-foot (max-width: 400px) {
+  .klide-composer-provider-name { display: none; }
+}
+@container composer-foot (max-width: 300px) {
+  .klide-composer-effort { display: none; }
 }
 
 .klide-focus-provider-control {

@@ -47,13 +47,16 @@ export function providerRowResolve(
   }
 }
 
-/** InlineMenu options: one heading per group, then its rows. */
+/** InlineMenu options: one heading per group, then its rows. A row
+ *  that can't run and has no way out can't be picked, and says why on hover. */
 export function providerMenuOptions(groups: ProviderMenuGroup[], actions: ProviderRowActions): MenuOption[] {
   return groups.flatMap((group) => [
     { label: group.label, value: `__heading_${group.label}`, heading: true, dimmed: group.dimmed },
     ...group.rows.map((row): MenuOption => {
       const resolve = providerRowResolve(row, actions);
+      const stuck = row.dimmed && !resolve;
       return {
+        ...(stuck ? { disabled: true, title: providerRowBlockText(row) ?? undefined } : {}),
         label: row.name,
         value: row.id,
         icon: <ProviderLogo id={row.id} size={17} />,

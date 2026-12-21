@@ -103,6 +103,10 @@ fn main() {
             }
         }
     }
+    // From here on this process is a host (the app, ptyd, the scheduled
+    // service), not a tool some agent called: the session it was opened from
+    // is not its own. `request-move` and `mcp` above do need it.
+    klide_lib::forget_launching_session();
     // `klide ptyd --data-dir <dir>` runs the headless delegate session host
     // instead of the GUI (docs/delegate-session-replay.md, Slice 3). Same
     // binary, so there is nothing extra to bundle, sign, or version-skew.

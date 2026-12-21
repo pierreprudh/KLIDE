@@ -421,7 +421,8 @@ async fn poll_once(data: &Path, host: &std::sync::Arc<super::daemon::RunHost>) -
             fire(data, host, &watch, pr, key).await?;
         }
     }
-    for bot in state.bot_watches.iter().filter(|b| b.enabled) {
+    // A deleted worktree keeps its watch; there is nothing to read for it.
+    for bot in state.bot_watches.iter().filter(|b| b.enabled && Path::new(&b.workspace_root).is_dir()) {
         check_mentions(data, bot).await;
     }
     Ok(())

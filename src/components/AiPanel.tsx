@@ -897,6 +897,11 @@ export function AiPanel({
       open: true, question: question ? { text: question, nonce: Date.now() } : null,
     }));
   }
+  /** Close the pane and hand the keyboard back to the main composer. */
+  function closeSideQuestion() {
+    setBtw(value => value && { ...value, open: false });
+    requestAnimationFrame(() => taRef.current?.focus());
+  }
   const msgs = conversationSession.messages;
   const provider = conversationSession.provider;
   const [nativePermissions, setNativePermissions] = useSetting(SETTINGS.nativePermissions);
@@ -4321,7 +4326,7 @@ This user request requires workspace inspection. Before answering, you MUST call
         onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
         onMouseLeave={(e) => { if (!providerOpen) { e.currentTarget.style.color = "var(--fg-subtle)"; e.currentTarget.style.background = "transparent"; } }}>
         <ProviderLogo id={provider} size={14} />
-        <span style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{providerName(provider)}</span>
+        <span className={isAutoProvider(provider) ? undefined : "klide-composer-provider-name"} style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{providerName(provider)}</span>
         <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, color: "var(--fg-dim)" }}><path d="M6 9l6 6 6-6" /></svg>
       </button>
       {providerPresence.mounted && shownProviderMenuPos && createPortal(
@@ -4404,11 +4409,7 @@ This user request requires workspace inspection. Before answering, you MUST call
         if (files.length) void addFiles(files);
       }}>
       {!sideQuestionParent && <SideQuestionToggle conversationId={currentId} invokedFor={btw?.parentId} open={!!sidePanelOpen} hasHistory={sidePanelHasHistory} working={sidePanelWorking}
-        panelId={sidePanelId} onToggle={() => {
-          if (sidePanelOpen) setBtw(value => value && { ...value, open: false });
-          else openSideQuestion();
-        }} />}
-      {sideQuestionParent && !sideQuestion && <div className="klide-btw-label" aria-hidden="true" />}
+        panelId={sidePanelId} onOpen={() => openSideQuestion()} />}
       {fileDragOver && canAttachFiles && (
         <div aria-hidden="true" style={{ position: "absolute", inset: 0, zIndex: 45, pointerEvents: "none", display: "grid", placeItems: "center", background: "color-mix(in srgb, var(--accent-soft) 55%, transparent)", border: "2px dashed var(--accent)", borderRadius: "inherit" }}>
           <div style={{ fontSize: 13, fontWeight: 500, color: "var(--accent)", background: "var(--bg-elevated)", padding: "6px 12px", borderRadius: "var(--radius-md)", border: "1px solid var(--border)" }}>{photoGate.dropHint}</div>
@@ -4598,7 +4599,10 @@ This user request requires workspace inspection. Before answering, you MUST call
           />
         ) : (
           <>
-        {msgs.length === 0 && !serverStarting && (
+        {msgs.length === 0 && !serverStarting && sideQuestionParent && (
+          <p className="klide-btw-empty">Ask without interrupting</p>
+        )}
+        {msgs.length === 0 && !serverStarting && !sideQuestionParent && (
           <div style={{ width: "min(300px, 86%)", textAlign: "center", color: "var(--fg-subtle)", lineHeight: 1.55, transform: "translateY(-10px)" }}>
             <div style={{ width: 38, height: 38, margin: "0 auto 14px", display: "grid", placeItems: "center" }}>
               <KlideMark size={34} />
@@ -5591,13 +5595,13 @@ This user request requires workspace inspection. Before answering, you MUST call
             onPaste={onComposerPaste}
             onDrop={onComposerDrop}
             onDragOver={(e) => { if (canAttachFiles && Array.from(e.dataTransfer?.items ?? []).some((i) => i.kind === "file")) e.preventDefault(); }}
-            placeholder={serverStarting ? `Starting ${providerName(provider)}...` : terminalTurn === "running" ? "Working in the terminal — your turn when it finishes…" : pendingPermission ? "↵ runs the command, Esc denies it — or queue a message…" : backgroundWait ? `Queue a message — it sends when ${backgroundWait.on} finishes…` : streaming ? "Queue another message…" : canAttachFiles ? "Ask anything, @ to attach a file, drop a photo or document…" : "Ask anything, @ to attach a file…"}
+            placeholder={serverStarting ? `Starting ${providerName(provider)}...` : terminalTurn === "running" ? "Working in the terminal — your turn when it finishes…" : pendingPermission ? "↵ runs the command, Esc denies it — or queue a message…" : backgroundWait ? `Queue a message — it sends when ${backgroundWait.on} finishes…` : streaming ? "Queue another message…" : sideQuestionParent ? "Ask on the side…" : sidePanelOpen ? "Ask anything…" : canAttachFiles ? "Ask anything, @ to attach a file, drop a photo or document…" : "Ask anything, @ to attach a file…"}
             rows={1}
             data-ai-composer
             style={{ width: "100%", minHeight: 40, maxHeight: "max(168px, 40vh)", resize: "none", background: "transparent", border: "none", color: highlighted ? "transparent" : "var(--fg-strong)", caretColor: "var(--fg-strong)", position: "relative", font: "inherit", fontSize: 14, lineHeight: 1.58, padding: "12px 14px 8px", outline: "none", display: "block", textIndent: skillToken ? ledeIndent : undefined }}
           />
           </div>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: width < 360 ? 4 : 6, padding: "6px 8px", borderTop: "1px solid color-mix(in srgb, var(--border) 30%, transparent)", flexWrap: "nowrap" }}>
+          <div className="klide-composer-foot" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: width < 360 ? 4 : 6, padding: "6px 8px", borderTop: "1px solid color-mix(in srgb, var(--border) 30%, transparent)", flexWrap: "nowrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: variant === "focus" ? 1 : width < 360 ? 4 : 6, minWidth: 0, flex: "0 0 auto", flexWrap: "nowrap", overflow: "hidden" }}>
               {delegateSession ? (
                 // A live CLI session owns its own mode and context, so the
@@ -5699,7 +5703,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                 />
               )}
               {(!vibeThinking || modelReflectionLevels.length > 1) && (
-                <div style={{ position: "relative", flexShrink: 0 }}>
+                <div className="klide-composer-effort" style={{ position: "relative", flexShrink: 0 }}>
                   <button
                     ref={reflectionTriggerRef}
                     type="button"
@@ -6016,7 +6020,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M6 9v6" /><path d="M18 6a9 9 0 0 1-9 9" /><circle cx="18" cy="6" r="3" /></svg>
                 <span>worktree {worktreeName}</span>
               </div>
-            ) : displayedBranch ? (
+            ) : displayedBranch && !sideQuestionParent ? (
               <span
                 className="klide-ai-local-branch"
                 title={`Conversation branch: ${displayedBranch}`}
@@ -6120,8 +6124,20 @@ This user request requires workspace inspection. Before answering, you MUST call
       )}
     </aside>
     {btw?.parentId === currentId && <SideQuestionResize panelId={sidePanelId} open={btw.open} />}
-    {btw?.parentId === currentId && <section id={sidePanelId} className="klide-btw-pane" aria-label="Side question" inert={!btw.open} aria-hidden={!btw.open}>
-      <header className="klide-btw-heading"><button type="button" aria-label="Close side question" onClick={() => setBtw(value => value && { ...value, open: false })}><CloseIcon size={14} /></button></header>
+    {btw?.parentId === currentId && <section id={sidePanelId} className={`klide-btw-pane${variant === "focus" ? " on-canvas" : ""}`} aria-label="Side question" inert={!btw.open} aria-hidden={!btw.open}
+      onKeyDown={(e) => {
+        // Esc leaves the side question once nothing inside it wants the key: a
+        // live answer, a slash or @ menu (both prevent the default), or an open
+        // popover, whose own listener sits on document and has yet to run.
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        if (!e.currentTarget.contains(e.target as Node) || e.currentTarget.querySelector('[aria-haspopup][aria-expanded="true"]')) return;
+        e.preventDefault(); e.stopPropagation();
+        closeSideQuestion();
+      }}>
+      <header className="klide-btw-heading">
+        <span>Side question</span>
+        <button type="button" aria-label="Close side question" title="Close (Esc)" onClick={closeSideQuestion}><CloseIcon size={14} /></button>
+      </header>
       <AiPanel key={`btw-${currentId}`} panelId={`btw-${currentId}`} fill visible={btw.open} width={360}
         workspaceRoot={workspaceRoot} workspaceBranch={workspaceBranch}
         sideQuestion={{ parentId: currentId, getContext: () => msgsRef.current, onActivityChange: setBtwActivity }}
