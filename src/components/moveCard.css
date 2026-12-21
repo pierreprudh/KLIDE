@@ -45,3 +45,7 @@
 @keyframes klide-move-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 @media (prefers-reduced-motion: reduce) { .klide-move-reveal { transition: none; } .klide-move-scrim, .klide-move-card, .klide-move-morph-in, .klide-move-error, .klide-move-steps .klide-move-actions, .klide-move-steps li, .klide-move-track::after { animation: none; } .klide-move-track > span, .klide-move-morph { transition: none; } }
 .klide-move-actions > :only-child { grid-column: 1 / -1; }
+/* Keyboard focus in the card: a fine neutral ring instead of the app's
+   accent, so Tab stays visible without colour around the card. */
+.klide-move-card button:focus-visible { outline: 1.5px solid var(--border-strong) !important; outline-offset: 2px; }
+.klide-move-card .klide-move-more:focus-visible { outline-offset: 0; border-radius: 8px; }
