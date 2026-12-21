@@ -35,7 +35,7 @@ async function resolveSource(source: MoveSource) {
       if (run.status === "done") return {
         id: `external-${source.provider}-${source.session}`, title: run.title, root: run.cwd,
         provider: source.provider, model: run.model ?? "default", session: source.session,
-        stats: { messages: run.exchanges, context: run.contextTokens },
+        stats: { messages: run.exchanges ?? run.messageCount, context: run.contextTokens },
       };
     } else if (!isActiveRunStatus(await getAgentRunStatus(source.run))) {
       const convo = loadConversations<Conversation>().find(c => c.id === source.run);
@@ -45,8 +45,10 @@ async function resolveSource(source: MoveSource) {
       }
       // Prompts and replies, and the size the latest reply worked with.
       const spoken = convo.msgs.filter(m => m.role === "user" || m.role === "assistant");
-      const last = [...convo.msgs].reverse().find(m => "meta" in m && m.meta?.promptTokens);
-      const context = last && "meta" in last && last.meta ? (last.meta.promptTokens ?? 0) + (last.meta.tokens ?? 0) : undefined;
+      const meta = [...convo.msgs].reverse()
+        .map(m => ("meta" in m ? m.meta : undefined))
+        .find(m => m?.promptTokens != null);
+      const context = meta ? (meta.promptTokens ?? 0) + (meta.tokens ?? 0) : undefined;
       return { id: convo.id, title: convo.title, root: source.root,
         provider: convo.provider, model: convo.model ?? "default", session: null,
         stats: { messages: spoken.length, context } };

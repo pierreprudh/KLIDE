@@ -569,7 +569,8 @@ fn parse_run(path: &std::path::Path, index: &HashMap<String, String>) -> Option<
         created_ms: updated_ms, // fallback to mtime
         updated_ms,
         message_count: count,
-        exchanges: Some(prompts + replies),
+        // Nothing told apart (an older log format): say unknown, not zero.
+        exchanges: (prompts + replies > 0).then_some(prompts + replies),
         context_tokens,
         input_tokens,
         output_tokens,

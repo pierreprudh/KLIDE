@@ -862,7 +862,8 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
         created_ms,
         updated_ms,
         message_count: count,
-        exchanges: Some(prompts + replies),
+        // Nothing told apart (an older log format): say unknown, not zero.
+        exchanges: (prompts + replies > 0).then_some(prompts + replies),
         context_tokens,
         input_tokens,
         output_tokens,

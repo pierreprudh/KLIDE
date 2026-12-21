@@ -29,9 +29,10 @@ pub struct AgentRun {
     /// adapter doesn't tell them apart.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exchanges: Option<u32>,
-    /// How big the conversation is now: the tokens its latest request carried
-    /// (cache reads included) plus that reply. `None` when the source doesn't
-    /// record per-request usage.
+    /// How big the conversation is now: the latest request's whole input
+    /// (cached part included; each request re-sends everything before it)
+    /// plus that request's own output. `None` when the source doesn't record
+    /// per-request usage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_tokens: Option<i64>,
     // Real token usage summed from the session log (0 when the source doesn't
