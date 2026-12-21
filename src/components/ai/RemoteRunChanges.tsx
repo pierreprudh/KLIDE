@@ -59,7 +59,7 @@ export function RemoteRunChanges({ runId, machineId, connectionError, showMachin
   const label = machine?.label?.trim() || machine?.sshHost || "Remote machine";
   const patch = useMemo(() => parseRemotePatch(changes?.diff ?? ""), [changes]);
   const totals = useMemo(() => [...patch.counts.values()].reduce((sum, f) => ({ additions: sum.additions + f.additions, deletions: sum.deletions + f.deletions }), { additions: 0, deletions: 0 }), [patch]);
-  return <div className="klide-remote-controls" aria-label="Remote task">
+  return <div className="klide-remote-controls klide-remote-task" aria-label="Remote task">
     {showMachine ? <span className="klide-remote-controls-machine" title={connectionError || (machine?.sshHost ? `Runs on ${machine.sshHost}. Keeps going when this Mac sleeps.` : "Runs on a remote machine.")}>
       <MachineIcon size={13} /><span>{label}</span>
       {connectionError && <span role="status" className="klide-remote-reconnecting">Reconnecting…</span>}

@@ -2801,6 +2801,9 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 .klide-msg-meta-stats > span { flex-shrink: 0; }
 .klide-msg-meta-stats:focus-visible { outline: 1px solid var(--fg-subtle); outline-offset: 2px; }
+/* Beside a conversation there is no room for the whole line: show the stats
+   that fit whole and drop the rest, which the tooltip still lists. */
+.klide-btw-pane .klide-msg-meta-stats { flex-wrap: wrap; height: 1.5em; overflow: hidden; }
 
 /* A folded run of tool work opens by growing to whatever height its rows
    need. `grid-template-rows: 0fr → 1fr` is what makes that animatable: a
@@ -8789,6 +8792,14 @@ input.klide-rail-search:focus-visible {
   .klide-ai-conversation-status > .ai-agent-activity { grid-column: 2; }
   .klide-status-destination { grid-column: 1 / -1; }
   .klide-status-destination:empty, .klide-status-context:empty { display: none; }
+}
+/* From 340px up the row stays on one line, in every panel: the branch shortens
+   first. A remote task carries more controls, so it keeps its second row. */
+@container conversation-status (min-width: 340px) and (max-width: 560px) {
+  .klide-status-context { grid-column: 1; flex-wrap: nowrap; }
+  .klide-status-context > * { flex-shrink: 0; }
+  .klide-status-context > :is(.klide-ai-local-branch, .klide-ai-worktree-label) { flex-shrink: 1; min-width: 0; }
+  .klide-status-destination:not(:has(.klide-remote-task)) { grid-column: 3; flex-wrap: nowrap; }
 }
 
 .ai-inbox-delivery {
