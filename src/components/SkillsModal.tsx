@@ -514,7 +514,7 @@ function SkillDetail({
 
       {/* Quote */}
       {skill.description && (
-        <blockquote className="klide-quote" style={{ marginTop: 20, fontSize: 13 }}>
+        <blockquote className="library-lede">
           {skill.description}
         </blockquote>
       )}
@@ -643,7 +643,7 @@ export function SkillLedeSection({ skill }: { skill: Skill }) {
                   border: 0, borderRadius: 8, cursor: "default",
                   font: "inherit", fontSize: 15, lineHeight: 1,
                   background: current.mark === null ? "var(--bg-hover)" : "transparent",
-                  color: current.mark === null ? "var(--accent)" : "var(--fg-subtle)",
+                  color: current.mark === null ? "var(--fg-strong)" : "var(--fg-subtle)",
                   transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
                 }}
                 onMouseEnter={(e) => { if (current.mark !== null) e.currentTarget.style.color = "var(--fg-strong)"; }}
@@ -662,7 +662,7 @@ export function SkillLedeSection({ skill }: { skill: Skill }) {
                     width: 30, height: 30, display: "grid", placeItems: "center",
                     border: 0, borderRadius: 8, cursor: "default",
                     background: mark === current.mark ? "var(--bg-hover)" : "transparent",
-                    color: mark === current.mark ? "var(--accent)" : "var(--fg-subtle)",
+                    color: mark === current.mark ? "var(--fg-strong)" : "var(--fg-subtle)",
                     transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
                   }}
                   onMouseEnter={(e) => { if (mark !== current.mark) e.currentTarget.style.color = "var(--fg-strong)"; }}

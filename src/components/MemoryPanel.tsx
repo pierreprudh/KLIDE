@@ -140,6 +140,9 @@ export function MemoryPanel({
   tidyModel = null,
 }: Props) {
   const [view, setView] = useState<View>(initialDraftId ? "review" : "saved");
+  // Opens ready to search, as Skills does, rather than with a tab ringed.
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { searchRef.current?.focus({ preventScroll: true }); }, []);
   const [entries, setEntries] = useState<MemoryEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -421,7 +424,8 @@ export function MemoryPanel({
             <div className="library-search">
               <SearchIcon />
             <input
-              className="klide-cmd-input"
+              ref={searchRef}
+                className="klide-cmd-input"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -659,7 +663,7 @@ function MemoryDetail({
       <RuleSection key={entry.id} entry={entry} onPromote={onPromote} onOpenFile={onOpenTouchedFile} />
 
       {showGoal && (
-        <blockquote className="klide-quote" style={{ marginTop: 20, fontSize: 13 }}>
+        <blockquote className="library-lede">
           {goal}
         </blockquote>
       )}
@@ -668,11 +672,11 @@ function MemoryDetail({
       {entry.filesTouched.length > 0 && (
         <section style={{ marginTop: 28 }}>
           <SectionLabel>Files touched</SectionLabel>
-          <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", rowGap: 8, columnGap: 22, fontSize: 12, fontFamily: "var(--font-mono)", color: "var(--fg)" }}>
+          <div className="library-group">
             {entry.filesTouched.map((path) => onOpenTouchedFile ? (
               <button key={path} title={`Open ${path}`} onClick={() => onOpenTouchedFile(path)} className="memory-file-link">{path}</button>
             ) : (
-              <span key={path} style={{ whiteSpace: "nowrap" }}>{path}</span>
+              <span key={path}>{path}</span>
             ))}
           </div>
         </section>
@@ -858,7 +862,7 @@ function DraftReview({
         {draft.evidence.startsWith("From the conversation:") && <span>after a finished run</span>}
       </div>
       {draft.why?.trim() && (
-        <blockquote className="klide-quote" style={{ marginTop: 18, fontSize: 13, WebkitLineClamp: 3 }}>
+        <blockquote className="library-lede">
           {draft.why.trim()}
         </blockquote>
       )}
@@ -888,8 +892,8 @@ function DraftReview({
       {draft.filesTouched.length > 0 && (
         <section style={{ marginBottom: 22 }}>
           <SectionLabel>Files touched</SectionLabel>
-          <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", rowGap: 8, columnGap: 22, fontSize: 12, fontFamily: "var(--font-mono)", color: "var(--fg)" }}>
-            {draft.filesTouched.map((path) => <span key={path} style={{ whiteSpace: "nowrap" }}>{path}</span>)}
+          <div className="library-group">
+            {draft.filesTouched.map((path) => <span key={path}>{path}</span>)}
           </div>
         </section>
       )}
@@ -980,7 +984,7 @@ function TidyReview({
         {copy.note}
       </p>
       {suggestion.why.trim() && (
-        <blockquote className="klide-quote" style={{ marginTop: 18, fontSize: 13, WebkitLineClamp: 3 }}>
+        <blockquote className="library-lede">
           {suggestion.why.trim()}
         </blockquote>
       )}

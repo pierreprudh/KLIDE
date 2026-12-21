@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **The Library follows the design guidelines.** Grey rail and list beside a white page, search at the top of the list it filters, 20px groups and 12px controls, selection as a plain grey fill, and secondary text you can read. Foundations and Skills share one stylesheet.
+- **A calmer Library.** One grey ground with the page as a white sheet on it, a centred Foundations / Skills switch, search on the list it filters, grouped rows, and no accent colour on focus, selection or switches. Foundations and Skills share one stylesheet.
 
 ## 0.9.0 (2026-12-20) — Kit in the terminal, agents that move, memory that tidies itself
 

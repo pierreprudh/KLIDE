@@ -1,6 +1,6 @@
 import "./library/library.css";
 import "./memoryPanel.css";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useModalFocus } from "../hooks/useModalFocus";
 import { MemoryPanel } from "./MemoryPanel";
 import { Z } from "../zLayers";
@@ -67,8 +67,8 @@ export function LibraryModal({
   }
   useEffect(() => { if (open) setSectionState(initialSection); }, [open, initialSection]);
   const reviewCount = useMemoryReviewCount(open ? workspaceRoot : null);
-  const sections: { id: LibrarySection; label: string; note?: string }[] = [
-    { id: "memory", label: "Foundations", note: reviewCount > 0 ? `${reviewCount} to review` : undefined },
+  const sections: { id: LibrarySection; label: string; waiting?: number }[] = [
+    { id: "memory", label: "Foundations", waiting: reviewCount },
     ...(skills ? [{ id: "skills" as const, label: "Skills" }] : []),
   ];
   function close() {
@@ -97,14 +97,8 @@ export function LibraryModal({
       aria-modal="true"
       aria-label="Library"
       onClick={close}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: Z.modal,
-        display: "grid",
-        placeItems: "center",
-        background: "var(--modal-scrim)",
-      }}
+      className="library-scrim"
+      style={{ zIndex: Z.modal }}
     >
       <div
         className="floating-panel library-window"
@@ -112,7 +106,7 @@ export function LibraryModal({
       >
         <header className="library-header">
           <span className="library-title"><LibraryIcon size={16} />Library</span>
-          <div className="library-tabs" role="tablist" aria-label="Library sections" onKeyDown={event => {
+          <div className="klide-segmented library-tabs" style={{ "--seg-count": sections.length, "--seg-index": Math.max(0, sections.findIndex((s) => s.id === section)) } as CSSProperties} role="tablist" aria-label="Library sections" onKeyDown={event => {
             if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
             event.preventDefault();
             const at = sections.findIndex((s) => s.id === section);
@@ -122,10 +116,11 @@ export function LibraryModal({
             setSection(sections[index].id);
             event.currentTarget.querySelectorAll<HTMLButtonElement>("button")[index]?.focus();
           }}>
+            <span className="klide-segmented-thumb" aria-hidden="true" />
             {sections.map((s) => (
-              <button key={s.id} type="button" role="tab" aria-selected={section === s.id} tabIndex={section === s.id ? 0 : -1} onClick={() => setSection(s.id)}>
+              <button key={s.id} className="klide-segmented-seg" data-active={section === s.id || undefined} type="button" role="tab" aria-selected={section === s.id} tabIndex={section === s.id ? 0 : -1} onClick={() => setSection(s.id)}>
                 {s.label}
-                {s.note ? <span className="library-tab-note">{s.note}</span> : null}
+                {s.waiting ? <span className="klide-segmented-count" title={`${s.waiting} to review`} aria-label={`${s.waiting} to review`}>{s.waiting}</span> : null}
               </button>
             ))}
           </div>
