@@ -316,7 +316,7 @@ impl ToolCapability {
 /// new prompting Tool is excluded without anyone listing it here.
 pub fn unattended_read_only_disabled_tool_names() -> Vec<String> {
     let mut names: Vec<String> = registry()
-        .into_iter()
+        .iter()
         .filter(|e| {
             !matches!(
                 e.kind.capability(),
@@ -338,7 +338,7 @@ pub fn unattended_read_only_disabled_tool_names() -> Vec<String> {
 
 pub fn interactive_tool_names() -> Vec<String> {
     registry()
-        .into_iter()
+        .iter()
         .filter(|e| e.kind.capability() == ToolCapability::PauseForUser)
         .filter_map(|e| {
             e.schema["function"]["name"]
@@ -821,7 +821,16 @@ fn function_schema(tool: &serde_json::Value) -> serde_json::Value {
     }})
 }
 
-fn registry() -> Vec<ToolEntry> {
+/// Built once, then shared: the dispatch loop consults the registry several
+/// times per tool call, and rebuilding 40+ JSON schemas each time was pure
+/// hot-path churn. Entries are read-only after construction.
+fn registry() -> &'static [ToolEntry] {
+    static REGISTRY: std::sync::LazyLock<Vec<ToolEntry>> =
+        std::sync::LazyLock::new(build_registry);
+    &REGISTRY
+}
+
+fn build_registry() -> Vec<ToolEntry> {
     vec![
         ToolEntry {
             kind: ToolKind::Completion,
@@ -1469,12 +1478,12 @@ pub fn list_tools_for_workspace(
     workspace_root: Option<&str>,
 ) -> Vec<serde_json::Value> {
     let mut tools: Vec<serde_json::Value> = registry()
-        .into_iter()
+        .iter()
         .filter(|e| {
             let name = e.schema["function"]["name"].as_str().unwrap_or("");
             subject.permits(name, Some(e.kind)).is_ok()
         })
-        .map(|e| e.schema)
+        .map(|e| e.schema.clone())
         .collect();
     // Dynamic tools are shell-backed command tools. They are Goal-only and go
     // through the same permission gate as run_command; Plan stays read-only.
@@ -1519,7 +1528,7 @@ pub struct ToolCatalogEntry {
 pub fn tool_catalog(mode: &AgentMode) -> Vec<ToolCatalogEntry> {
     let subject = GateSubject::for_mode(mode.clone());
     registry()
-        .into_iter()
+        .iter()
         .filter_map(|e| {
             let function = &e.schema["function"];
             let name = function["name"].as_str()?;
@@ -1535,7 +1544,7 @@ pub fn tool_catalog(mode: &AgentMode) -> Vec<ToolCatalogEntry> {
 
 fn find_builtin_tool_kind(name: &str) -> Option<ToolKind> {
     registry()
-        .into_iter()
+        .iter()
         .find(|e| schema_has_name(&e.schema, name))
         .map(|e| e.kind)
 }
@@ -1555,7 +1564,7 @@ pub fn find_tool_kind_for_workspace(name: &str, workspace_root: Option<&str>) ->
 /// per-tool arg keys.
 pub fn tool_summary(call: &NormalizedToolCall) -> String {
     registry()
-        .into_iter()
+        .iter()
         .find(|e| schema_has_name(&e.schema, &call.name))
         .map(|e| (e.summary)(call))
         .unwrap_or_else(|| call.name.clone())
@@ -1628,7 +1637,7 @@ fn execute_non_mutating_tool(
         Err(e) => return err(e),
     };
     let entry = registry()
-        .into_iter()
+        .iter()
         .find(|e| schema_has_name(&e.schema, &call.name));
     let result = match entry.and_then(|e| e.run_read) {
         Some(f) => f(&ws, &call.input, run_id, runs_dir),
@@ -1663,7 +1672,7 @@ pub fn execute_write_tool_preview(
     #[cfg(debug_assertions)]
     super::design_pilot::check_write(run_id, root, call.input["path"].as_str().unwrap_or("")).map_err(err)?;
     let entry = registry()
-        .into_iter()
+        .iter()
         .find(|e| schema_has_name(&e.schema, &call.name));
     match entry.and_then(|e| e.run_write_preview) {
         // Key the proposal to the tool call's id (unique per call), not the
@@ -5585,7 +5594,7 @@ mod tests {
         // the registry has to appear here automatically or it stays silently
         // callable in a run with nothing attached to answer it.
         let mut expected: Vec<String> = registry()
-            .into_iter()
+            .iter()
             .filter(|e| e.kind == ToolKind::Pause)
             .map(|e| e.schema["function"]["name"].as_str().unwrap().to_string())
             .collect();

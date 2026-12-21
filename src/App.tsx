@@ -151,7 +151,7 @@ import { registerSettingsOpener } from "./settingsNavigation";
 import { openDesignMode } from "./designNavigation";
 import { registerAttachmentOpener } from "./attachmentNavigation";
 import { attachmentsRoot } from "./ipc/pdf";
-import { registerConversationOpener, registerSessionReattacher } from "./conversationNavigation";
+import { openConversation, registerConversationOpener, registerSessionReattacher } from "./conversationNavigation";
 import { registerScheduleOpener } from "./scheduleNavigation";
 import { registerCiFixOpener } from "./ciFixNavigation";
 import { registerKlideBotOpener } from "./klideBotNavigation";
@@ -816,7 +816,7 @@ function App() {
   const deepLinkRef = useRef<(action: LinkAction) => void>(() => {});
   deepLinkRef.current = (action) => {
     if (action.kind === "move") {
-      void import("./requestedMove").then(({ reviewMove }) => reviewMove(action.ticket, openConversationInAiPanel))
+      void import("./requestedMove").then(({ reviewMove }) => reviewMove(action.ticket, (convo) => openConversation(convo.id)))
         .catch(error => notify(errMessage(error), { tone: "error" }));
       return;
     }

@@ -464,6 +464,8 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
         created_ms,
         updated_ms,
         message_count: count,
+        exchanges: None,
+        context_tokens: None,
         input_tokens,
         output_tokens,
         files_touched: files.len() as u32,

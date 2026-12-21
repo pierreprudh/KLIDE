@@ -172,8 +172,9 @@ fn spawn_inner(
     }
     // Exit is published from the leader's wait, never gated on the pipes, so
     // a descendant holding them cannot keep the shell "still running".
+    let started = awaiting_checks(command);
     let process = process::spawn(SpawnSpec {
-        command,
+        command: started.as_deref().unwrap_or(command),
         cwd: std::path::Path::new(cwd),
         capture: Capture::Merged { cap: MAX_BUFFER },
         sandbox,
@@ -207,6 +208,39 @@ fn spawn_inner(
         );
     }
     Ok(snapshot)
+}
+
+/// How long a PR watch waits for GitHub to register checks: 20 × 15 s.
+const AWAIT_CHECKS_TRIES: u32 = 20;
+const AWAIT_CHECKS_SECS: u32 = 15;
+
+/// `gh pr checks --watch` started right after a push exits at once with "no
+/// checks reported": GitHub has not registered the workflows yet. Background,
+/// the watcher then wakes the conversation with nothing watched. So a plain
+/// PR watch (one gh call, no pipes or substitutions) first waits, up to five
+/// minutes, until the same `gh pr checks` without `--watch` reports checks,
+/// then runs unchanged. Anything else runs as written (`None`).
+fn awaiting_checks(command: &str) -> Option<String> {
+    if command.chars().any(|c| "|;&<>$`(){}\n\\".contains(c)) { return None; }
+    let args = shell_words::split(command).ok()?;
+    if args.first()?.rsplit('/').next()? != "gh" || args.get(1)? != "pr" || args.get(2)? != "checks" { return None; }
+    let mut probe = Vec::new();
+    let mut watching = false;
+    let mut rest = args[3..].iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--watch" => watching = true,
+            "--fail-fast" => {}
+            "-i" | "--interval" => { rest.next(); }
+            a if a.starts_with("--interval=") => {}
+            a => probe.push(a),
+        }
+    }
+    if !watching { return None; }
+    let probe = shell_words::join(std::iter::once(args[0].as_str()).chain(["pr", "checks"]).chain(probe));
+    Some(format!(
+        "n=0; while [ $n -lt {AWAIT_CHECKS_TRIES} ] && {probe} 2>&1 | grep -q 'no checks reported'; do n=$((n+1)); sleep {AWAIT_CHECKS_SECS}; done; {command}"
+    ))
 }
 
 fn snapshot_of(shell: &Shell) -> ShellSnapshot {
@@ -403,6 +437,49 @@ fn rand_suffix() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pr_watch_waits_for_github_to_register_checks() {
+        let wrapped = awaiting_checks("gh pr checks 893 --watch --interval 30 --repo o/r").unwrap();
+        assert!(wrapped.contains("gh pr checks 893 --repo o/r 2>&1 | grep -q 'no checks reported'"), "{wrapped}");
+        assert!(wrapped.ends_with("; gh pr checks 893 --watch --interval 30 --repo o/r"), "{wrapped}");
+        assert!(awaiting_checks("gh pr checks --watch --fail-fast --interval=10").unwrap().contains("; do n=$((n+1)); sleep 15; done; gh pr checks --watch"));
+    }
+
+    #[test]
+    fn other_commands_run_as_written() {
+        for command in [
+            "gh pr checks 893",
+            "gh run watch 123",
+            "gh pr checks 893 --watch && gh pr merge 893",
+            "gh pr checks $(gh pr view -q .number) --watch",
+            "npm test",
+        ] {
+            assert_eq!(awaiting_checks(command), None, "{command}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_wait_ends_when_checks_exist_and_the_watch_runs() {
+        // A stub gh: "checks" reports none twice, then passes.
+        let dir = std::env::temp_dir().join(format!("klide-await-checks-{}", rand_suffix()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let gh = dir.join("gh");
+        std::fs::write(&gh, "#!/bin/sh\nc=$(cat \"$0.n\" 2>/dev/null || echo 0); echo $((c+1)) > \"$0.n\"\n\
+            case \"$*\" in *--watch*) echo watched; exit 0;; esac\n\
+            [ $c -lt 2 ] && { echo 'no checks reported on the branch'; exit 1; }\necho 'CI pass'\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let command = format!("{} pr checks 1 --watch", gh.display());
+        let wrapped = awaiting_checks(&command).unwrap().replace("sleep 15", "sleep 0");
+        let out = std::process::Command::new("sh").arg("-c").arg(&wrapped).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "watched");
+        // Two empty probes, one that found checks, then the watch itself.
+        assert_eq!(std::fs::read_to_string(dir.join("gh.n")).unwrap().trim(), "4");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Poll until `f` is satisfied or the budget runs out. Reading a process's
     /// output is inherently racy — the assertion is on what eventually
