@@ -32,8 +32,8 @@
 .klide-btw-resize::after {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 48px;
+  bottom: 48px;
   left: 50%;
   width: 1px;
   background: var(--border);
@@ -130,22 +130,7 @@
 }
 .klide-btw-heading button:hover { background: var(--bg-hover); color: var(--fg-strong); }
 
-.klide-btw-empty { align-self: safe center; width: min(280px, 100%); color: var(--fg-subtle); font: 12.5px/1.55 var(--font-ui); }
-.klide-btw-empty h2 { margin: 0 0 4px; color: var(--fg-strong); font-size: 14px; font-weight: 500; }
-.klide-btw-empty p { margin: 0; text-wrap: pretty; }
-.klide-btw-empty ul { margin: 16px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
-.klide-btw-empty li { border-bottom: 1px solid var(--border); }
-.klide-btw-empty li button {
-  display: block;
-  width: 100%;
-  padding: 9px 0;
-  color: var(--fg);
-  font: inherit;
-  text-align: left;
-  transition: color var(--motion-fast);
-}
-.klide-btw-empty li button:hover { color: var(--fg-strong); }
-.klide-btw-empty li button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+.klide-btw-empty { margin: 0; color: var(--fg-subtle); font: 13px/1.55 var(--font-ui); text-align: center; }
 .klide-btw-pane > .klide-btw-layout > .klide-btw-columns > aside { flex: 1; height: 0 !important; }
 
 @container btw (max-width: 700px) {
@@ -157,10 +142,8 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, var(--btw-main-track, 60fr)) minmax(0, var(--btw-side-track, 40fr));
   }
-  /* Stacked, the pane is short: the sentence stays, the suggestions go. */
-  .klide-btw-empty ul { display: none; }
   .klide-btw-resize { top: var(--btw-edge, 60%); left: 50%; width: 100%; height: 18px; cursor: row-resize; }
-  .klide-btw-resize::after { top: 50%; bottom: auto; left: 0; right: 0; width: auto; height: 1px; }
+  .klide-btw-resize::after { top: 50%; bottom: auto; left: 48px; right: 48px; width: auto; height: 1px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .klide-btw-layout.has-side > .klide-btw-columns,

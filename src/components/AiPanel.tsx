@@ -9,7 +9,6 @@ import { isOnScreen, showConversation } from "../runAttention";
 import { SubagentTray } from "./ai/SubagentTray";
 import { turnSubagents } from "./ai/turnSubagents";
 import { SideQuestionText } from "./ai/SideQuestionText";
-import { SideQuestionEmpty } from "./ai/SideQuestionEmpty";
 import { SideQuestionResize } from "./ai/SideQuestionResize";
 import "./ai/sideQuestions.css";
 import { sideQuestionDirective, sideQuestionModel, sideQuestionContext } from "./ai/sideQuestions";
@@ -4601,7 +4600,7 @@ This user request requires workspace inspection. Before answering, you MUST call
         ) : (
           <>
         {msgs.length === 0 && !serverStarting && sideQuestionParent && (
-          <SideQuestionEmpty hasConversation={!!sideQuestion?.getContext().length} onAsk={(text) => { void send({ text }); }} />
+          <p className="klide-btw-empty">Ask without interrupting</p>
         )}
         {msgs.length === 0 && !serverStarting && !sideQuestionParent && (
           <div style={{ width: "min(300px, 86%)", textAlign: "center", color: "var(--fg-subtle)", lineHeight: 1.55, transform: "translateY(-10px)" }}>
