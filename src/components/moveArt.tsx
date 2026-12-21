@@ -301,6 +301,8 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
     kick.current = () => {
       const m = modeRef.current;
       if (m === "rest") { tl = 0; motion = 0; }
+      // Try again flies the whole trip again, from This Mac.
+      if (m === "flying" && fail > 0) { tl = 0; lastReach = 0; }
       // A stop draws on from wherever the line was (nothing, before Move).
       if (m === "stopped" && fail === 0) cut = lastReach;
       if (m !== "stopped") fail = 0;

@@ -1,4 +1,4 @@
-.klide-move-scrim { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--modal-scrim); animation: klide-move-fade 160ms ease-out; }
+.klide-move-scrim { position: fixed; inset: 0; display: grid; place-items: center; background: var(--modal-scrim); animation: klide-move-fade 160ms ease-out; }
 /* One group: an inset stage for the art, the conversation, then the choice
    or the steps. The stage's radius sits inside the card's (20 − 8 = 12). */
 .klide-move-card { display: grid; width: min(420px, calc(100vw - 40px)); box-sizing: border-box; padding: 8px; color: var(--fg); background: var(--bg-panel); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--panel-shadow); font-size: 13px; line-height: 1.5; animation: klide-move-in 180ms ease-out; }

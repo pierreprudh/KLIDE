@@ -8,6 +8,7 @@ import type { ProviderId } from "../agent/types";
 import { providerName } from "../agent/providers";
 import { TripGlobe } from "./moveArt";
 import { ChevronIcon } from "../icons";
+import { Z } from "../zLayers";
 import "./moveCard.css";
 
 export type MoveStep = "files" | "history" | "start";
@@ -49,7 +50,7 @@ export type MoveCardProps = {
 };
 
 const STEPS: { id: MoveStep; label: string }[] = [
-  { id: "files", label: "Project files" },
+  { id: "files", label: "Files" },
   { id: "history", label: "Conversation" },
   { id: "start", label: "Starting" },
 ];
@@ -105,7 +106,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
   const card = (
     <section ref={section} className="klide-move-card" role="dialog" aria-modal={!inline} aria-labelledby="klide-move-title" data-state={kind}>
       <div className="klide-move-stage">
-        <TripGlobe width={404} height={236} from="This Mac" to={machine}
+        <TripGlobe width={402} height={236} from="This Mac" to={machine}
           mode={kind === "moving" ? "flying" : kind === "done" ? "landed" : kind === "failed" ? "stopped" : "rest"} />
       </div>
 
@@ -166,7 +167,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
   );
   if (inline) return card;
   return createPortal(
-    <div className="klide-move-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && kind !== "moving") onCancel(); }}>{card}</div>,
+    <div className="klide-move-scrim" style={{ zIndex: Z.modal }} onMouseDown={(e) => { if (e.target === e.currentTarget && kind !== "moving") onCancel(); }}>{card}</div>,
     document.body,
   );
 }
