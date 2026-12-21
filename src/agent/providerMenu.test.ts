@@ -27,10 +27,12 @@ describe("provider menu", () => {
     expect(subscription.rows[subscription.rows.length - 1]).toMatchObject({ id: "claude-code", dimmed: true, block: { kind: "notInstalled", installable: true } });
   });
 
-  it("a signed-out CLI stays pickable where someone can log in, dimmed where no one watches", () => {
+  it("a signed-out CLI stays bright where the menu offers its login, dimmed where it does not", () => {
     const signedOut = facts({ signedOutClis: new Set(["codex"]) });
     expect(row(providerMenu("panel", signedOut), "codex")).toMatchObject({ dimmed: false, block: { kind: "signedOut" } });
     expect(row(providerMenu("schedule", signedOut), "codex")).toMatchObject({ dimmed: true });
+    // Tidy up is watched but offers no login from its menu, so the row quiets.
+    expect(row(providerMenu("tidy", signedOut), "codex")).toMatchObject({ dimmed: true });
   });
 
   it("a hosted provider without a key reads as needing one; self-hosted endpoints never do", () => {
