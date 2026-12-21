@@ -21,9 +21,14 @@ import {
   type TidySuggestion,
 } from "../memory";
 import { SparkleIcon } from "../icons";
-import { modelLabel } from "./ai/ModelPicker";
-import { ModelPairControl } from "./ai/ModelPairControl";
-import { defaultModelForProvider } from "../agent/providers";
+import { ModelPicker, modelLabel } from "./ai/ModelPicker";
+import { InlineMenu } from "./InlineMenu";
+import { ProviderLogo } from "./ai/icons";
+import { providerMenuOptions, type ProviderRowActions } from "./providerMenuViews";
+import { useProviderMenu } from "../hooks/useProviderMenu";
+import type { ProviderMenuGroupKey } from "../agent/providerMenu";
+import { listProviderModels } from "../ipc/aiProviders";
+import { defaultModelForProvider, providerName } from "../agent/providers";
 import type { ProviderId } from "../agent/types";
 import {
   matchesMemoryQuery,
@@ -61,6 +66,8 @@ type Props = {
   initialDraftId?: string | null;
   /** The model Tidy up sends the notes to (the app's current default). */
   tidyModel?: { provider: string; model: string; label: string } | null;
+  /** Settings › API keys, offered on a hosted provider the menu shows keyless. */
+  onOpenKeySettings?: () => void;
 };
 
 type View = "saved" | "review" | "tidy";
@@ -140,6 +147,7 @@ export function MemoryPanel({
   refreshKey = 0,
   initialDraftId = null,
   tidyModel = null,
+  onOpenKeySettings,
 }: Props) {
   const [view, setView] = useState<View>(initialDraftId ? "review" : "saved");
   const [entries, setEntries] = useState<MemoryEntry[]>([]);
@@ -582,7 +590,7 @@ export function MemoryPanel({
                 onPromote={workspaceRoot ? (rule) => makeRule(selected, rule) : undefined}
               />
             ) : view === "tidy" && workspaceRoot ? (
-              <TidySetup choice={tidyChoice} onChoose={chooseTidy} running={tidyRunning} disabled={applyingTidy} ran={tidyRan} onStart={() => void runTidy()} />
+              <TidySetup choice={tidyChoice} onChoose={chooseTidy} running={tidyRunning} disabled={applyingTidy} ran={tidyRan} onStart={() => void runTidy()} onOpenKeySettings={onOpenKeySettings} />
             ) : (
               <EmptyDetail view={view} />
             )}
@@ -1051,14 +1059,42 @@ function readTidyChoice(): TidyChoice | null {
   } catch { return null; }
 }
 
+/** The catalog groups Tidy offers — the rows the old pair control listed:
+ *  no Automatic (Tidy is one plain call, not a routed run), no Custom CLIs
+ *  or Self-hosted endpoints. */
+const TIDY_GROUP_KEYS: readonly ProviderMenuGroupKey[] = ["local", "subscription", "hosted"];
+
 /** Tidy's setup: which model reads the notes, and the button that starts it.
- *  Laid out like the suggestion pages it leads to. Auto is left out: Tidy is
- *  one plain call, not a routed run. */
-function TidySetup({ choice, onChoose, running, disabled, ran, onStart }: {
+ *  Laid out like the suggestion pages it leads to. The provider picker is the
+ *  one shared provider menu (`useProviderMenu` + `providerMenuOptions`), so a
+ *  row that can't run yet reads as quieted here too, and a hosted provider
+ *  with no key leads out to Settings › API keys. */
+function TidySetup({ choice, onChoose, running, disabled, ran, onStart, onOpenKeySettings }: {
   choice: TidyChoice | null; onChoose: (next: TidyChoice) => void;
   running: boolean; disabled: boolean; ran: boolean; onStart: () => void;
+  onOpenKeySettings?: () => void;
 }) {
   const ready = !!choice?.provider && choice.model.trim().length > 0;
+  const provider = choice?.provider ?? "";
+  // Facts are probed while this setup is mounted and re-probed each time the
+  // menu opens, so a key added in Settings stops reading as missing.
+  const providerMenuState = useProviderMenu("tidy");
+  const groups = providerMenuState.groups.filter((g) => TIDY_GROUP_KEYS.includes(g.key));
+  const actions: ProviderRowActions = onOpenKeySettings ? { openKeySettings: onOpenKeySettings } : {};
+  // Real model list for the chosen provider (installed Ollama/MLX models, or
+  // a hosted catalog), fetched the same way the AI panel does.
+  const [models, setModels] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    if (!provider) {
+      setModels([]);
+      return;
+    }
+    listProviderModels(provider)
+      .then((list) => alive && setModels(list))
+      .catch(() => alive && setModels([]));
+    return () => { alive = false; };
+  }, [provider]);
   return (
     <div style={{ padding: "32px 36px", maxWidth: 720 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -1075,15 +1111,34 @@ function TidySetup({ choice, onChoose, running, disabled, ran, onStart }: {
       <section style={{ marginTop: 24 }}>
         <SectionLabel>Model</SectionLabel>
         <div style={{ marginTop: 10, pointerEvents: running || disabled ? "none" : undefined, opacity: running || disabled ? 0.6 : undefined }}>
-          <ModelPairControl
-            label="Tidy"
-            align="start"
-            provider={choice?.provider ?? ""}
-            model={choice?.model ?? ""}
-            groups={["Local", "API", "Subscription"]}
-            defaultModelForProvider={(provider) => defaultModelForProvider(provider as ProviderId)}
-            onChange={(provider, model) => onChoose({ provider, model })}
-          />
+          <div className="klide-settings-model-pair" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <InlineMenu
+              label="Tidy provider"
+              display={provider ? providerName(provider as ProviderId) : "Choose a provider"}
+              leading={provider ? <ProviderLogo id={provider as ProviderId} size={14} /> : undefined}
+              options={providerMenuOptions(groups, actions)}
+              selected={provider}
+              onSelect={(value) => {
+                const next = String(value ?? "");
+                if (next) onChoose({ provider: next, model: defaultModelForProvider(next as ProviderId) });
+              }}
+              onOpen={providerMenuState.refresh}
+              width={280}
+            />
+            {provider && (
+              <div className="klide-settings-model-choice">
+                <span aria-hidden="true"><ProviderLogo id={provider as ProviderId} size={16} /></span>
+                <ModelPicker
+                  provider={provider as ProviderId}
+                  model={choice?.model ?? ""}
+                  availableModels={models}
+                  direction="down"
+                  fluid
+                  onChange={(m) => onChoose({ provider, model: m })}
+                />
+              </div>
+            )}
+          </div>
         </div>
         <p style={{ margin: "10px 0 0", fontSize: 11.5, color: "var(--fg-dim)", lineHeight: 1.5 }}>
           Your notes are sent to this model. A local one keeps them on this Mac.

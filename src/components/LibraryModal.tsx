@@ -31,6 +31,8 @@ type Props = {
   refreshKey?: number;
   /** The model Memory's Tidy up uses (the app's current default). */
   tidyModel?: { provider: string; model: string; label: string } | null;
+  /** Settings › API keys, offered on a hosted provider Tidy's menu shows keyless. */
+  onOpenKeySettings?: () => void;
   /** Open a newly proposed lesson directly in the existing review editor. */
   initialDraftId?: string | null;
   /** Open a memory entry's raw markdown as an editor tab. */
@@ -69,6 +71,7 @@ export function LibraryModal({
   skills,
   refreshKey = 0,
   tidyModel = null,
+  onOpenKeySettings,
   initialDraftId,
   onOpenInEditor,
   onOpenTouchedFile,
@@ -219,6 +222,7 @@ export function LibraryModal({
               workspaceRoot={workspaceRoot}
               refreshKey={refreshKey}
               tidyModel={tidyModel}
+              onOpenKeySettings={onOpenKeySettings}
               initialDraftId={initialDraftId}
               onOpenInEditor={onOpenInEditor}
               onOpenTouchedFile={onOpenTouchedFile}
