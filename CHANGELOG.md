@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Agents can look at each other's work without interrupting.** With `agent_peek`, Kit or a connected CLI (Claude Code, Codex, OpenCode, Copilot, Hermes) reads the recent part of another conversation in the project: its latest messages, the reply being written, its current steps and what it waits for, never tool output. The conversation that was read shows a quiet line saying who looked.
+- **A calmer Library.** One grey ground with the page as a white sheet on it, a centred Foundations / Skills switch, search on the list it filters, grouped rows, and no accent colour on focus, selection or switches. Foundations and Skills share one stylesheet.
 
 ## 0.9.0 (2026-12-20) — Kit in the terminal, agents that move, memory that tidies itself
 
