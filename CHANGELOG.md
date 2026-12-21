@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Agents can look at each other's work without interrupting.** With `agent_peek`, Kit or a connected CLI (Claude Code, Codex, OpenCode, Copilot, Hermes) reads the recent part of another conversation in the project: its latest messages, the reply being written, its current steps and what it waits for, never tool output. The conversation that was read shows a quiet line saying who looked.
+
 ## 0.9.0 (2026-12-20) — Kit in the terminal, agents that move, memory that tidies itself
 
 - **Kit in the terminal.** `klide run` with no task opens Kit as a conversation in your shell, on the same agent loop as the app: it reflows on resize, has shell-style editing keys, shows tool output on ctrl-o, folds reads, renders Markdown tables, and asks before commands and edits like the composer does (⇧⇥ switches mode, ctrl-p sets permissions).

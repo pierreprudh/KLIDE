@@ -40,6 +40,9 @@ pub enum FeedFact {
     Edited { run_id: String, agent: String, path: String },
     /// The operator saved a file in the editor.
     Saved { path: String },
+    /// A conversation (`run_id`) read another one (`target`) with
+    /// `agent_peek`. For the operator of the one that was read, never news.
+    Peeked { run_id: String, target: String },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -85,6 +88,7 @@ fn try_record(workspace_root: &str, fact: FeedFact, ts: i64) -> Result<(), Strin
             FeedFact::Edited { run_id, agent, path: relative(workspace_root, &path) }
         }
         FeedFact::Saved { path } => FeedFact::Saved { path: relative(workspace_root, &path) },
+        peeked @ FeedFact::Peeked { .. } => peeked,
     };
     let dir = coordination_dir(workspace_root, true)?
         .ok_or_else(|| "no coordination directory".to_string())?;
@@ -211,11 +215,60 @@ fn read_tail(dir: &Path) -> Vec<FeedEntry> {
 #[serde(rename_all = "camelCase")]
 struct Cursor {
     seen_until_ms: i64,
+    /// Peeks at this conversation its operator was already told about. Apart
+    /// from `seen_until_ms`: telling one must not skip the other's news.
+    #[serde(default)]
+    peeks_until_ms: i64,
 }
 
-fn load_cursor(dir: &Path, run_id: &str) -> Option<i64> {
+fn load_cursor(dir: &Path, run_id: &str) -> Option<Cursor> {
     let bytes = std::fs::read(cursor_path(dir, run_id)).ok()?;
-    serde_json::from_slice::<Cursor>(&bytes).ok().map(|c| c.seen_until_ms)
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Change this Run's stored cursor. Best-effort, like the feed itself.
+fn move_cursor(workspace_root: &str, run_id: &str, change: impl FnOnce(&mut Cursor)) {
+    let result = (|| -> Result<(), String> {
+        let dir = coordination_dir(workspace_root, true)?
+            .ok_or_else(|| "no coordination directory".to_string())?;
+        let path = cursor_path(&dir, run_id);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut cursor = load_cursor(&dir, run_id).unwrap_or_default();
+        change(&mut cursor);
+        let bytes = serde_json::to_vec(&cursor).map_err(|e| e.to_string())?;
+        crate::durable::write_atomic(&path, &bytes)
+    })();
+    if let Err(error) = result {
+        eprintln!("klide: workspace feed cursor for {run_id} not saved: {error}");
+    }
+}
+
+/// One line per conversation that looked at `run_id` with `agent_peek` since
+/// this was last asked, ready to be a `SteeringInjected.reason`. For the
+/// operator only: the model is never told, so a peek costs the conversation
+/// that was read nothing.
+pub fn take_peeks(workspace_root: &str, run_id: &str, now_ms: i64) -> Vec<String> {
+    let Ok(Some(dir)) = coordination_dir(workspace_root, false) else {
+        return Vec::new();
+    };
+    let since = load_cursor(&dir, run_id).map(|c| c.peeks_until_ms).unwrap_or(0).max(now_ms - MAX_AGE_MS);
+    let mut readers = BTreeSet::new();
+    let mut latest = since;
+    for entry in read_tail(&dir) {
+        if let FeedFact::Peeked { run_id: reader, target } = entry.fact {
+            if target == run_id && entry.ts > since && entry.ts <= now_ms {
+                latest = latest.max(entry.ts);
+                readers.insert(reader);
+            }
+        }
+    }
+    if readers.is_empty() {
+        return Vec::new();
+    }
+    move_cursor(workspace_root, run_id, |cursor| cursor.peeks_until_ms = latest);
+    readers.into_iter().map(|reader| format!("{HEADS_UP_PREFIX}@{reader} looked at this conversation")).collect()
 }
 
 /// What one turn boundary shows a Run, and the cursor to store once the
@@ -241,7 +294,8 @@ pub fn for_turn(
     now_ms: i64,
 ) -> Option<TurnDigest> {
     let dir = coordination_dir(workspace_root, false).ok()??;
-    let since = load_cursor(&dir, run_id);
+    // 0 is a cursor only peeks have moved: no digest was handed over yet.
+    let since = load_cursor(&dir, run_id).map(|c| c.seen_until_ms).filter(|ts| *ts > 0);
     let entries = read_tail(&dir);
     let (text, headline) = render(run_id, since, &entries, snapshot, now_ms)?;
     Some(TurnDigest { text, headline, seen_until_ms: now_ms })
@@ -249,19 +303,7 @@ pub fn for_turn(
 
 /// The model was handed the digest: never show these entries again.
 pub fn mark_seen(workspace_root: &str, run_id: &str, seen_until_ms: i64) {
-    let result = (|| -> Result<(), String> {
-        let dir = coordination_dir(workspace_root, true)?
-            .ok_or_else(|| "no coordination directory".to_string())?;
-        let path = cursor_path(&dir, run_id);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        let bytes = serde_json::to_vec(&Cursor { seen_until_ms }).map_err(|e| e.to_string())?;
-        crate::durable::write_atomic(&path, &bytes)
-    })();
-    if let Err(error) = result {
-        eprintln!("klide: workspace feed cursor for {run_id} not saved: {error}");
-    }
+    move_cursor(workspace_root, run_id, |cursor| cursor.seen_until_ms = seen_until_ms);
 }
 
 /// How the feed names a conversation: who does the work, and its title.

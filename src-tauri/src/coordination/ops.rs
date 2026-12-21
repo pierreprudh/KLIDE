@@ -41,8 +41,9 @@ pub const AGENT_WAIT: &str = "agent_wait";
 pub const AGENT_CANCEL: &str = "agent_cancel";
 pub const AGENT_READ_RESULT: &str = "agent_read_result";
 pub const AGENT_FEED: &str = "agent_feed";
+pub const AGENT_PEEK: &str = "agent_peek";
 /// The operations, in the order every door lists them.
-pub const TOOL_NAMES: [&str; 6] = [AGENT_LIST, AGENT_SEND, AGENT_WAIT, AGENT_CANCEL, AGENT_READ_RESULT, AGENT_FEED];
+pub const TOOL_NAMES: [&str; 7] = [AGENT_LIST, AGENT_SEND, AGENT_WAIT, AGENT_CANCEL, AGENT_READ_RESULT, AGENT_FEED, AGENT_PEEK];
 
 /// Hard ceiling on one blocking wait; the Tool schemas say the same number.
 pub const MAX_WAIT_SECONDS: u64 = 120;
@@ -116,6 +117,9 @@ pub trait CoordinationHost: Sync {
     /// durable request is always recorded first; this is the local echo.
     /// `false` when nothing local is attached.
     fn signal_cancel(&self, run_id: &str) -> bool;
+    /// What a Run's conversation recorded so far ([`super::peek::transcript`]
+    /// over the host's transcript folder). The core decides who may ask.
+    fn transcript(&self, run_id: &str) -> Result<Vec<crate::agent::types::AgentEvent>, String>;
 }
 
 /// Why a park returned. A door decides what a pause looks like; the core
@@ -301,6 +305,10 @@ pub enum Operation {
     Feed {
         minutes: Option<u64>,
     },
+    /// The recent part of another conversation (`coordination::peek`).
+    Peek {
+        run_id: String,
+    },
 }
 
 impl Operation {
@@ -320,6 +328,9 @@ impl Operation {
             },
             AGENT_FEED => Self::Feed {
                 minutes: args.get("minutes").and_then(Value::as_u64),
+            },
+            AGENT_PEEK => Self::Peek {
+                run_id: str_arg(args, "runId").unwrap_or_default(),
             },
             _ => return None,
         })
@@ -679,6 +690,35 @@ pub fn read_result(
     visible_result_for(&snapshot, actor.run_id, target)
 }
 
+/// The recent part of another visible Run's conversation, fenced like mail:
+/// it is another conversation's words. The read is recorded in the workspace
+/// feed, so the conversation that was read shows its operator who looked.
+pub fn peek(host: &dyn CoordinationHost, actor: Actor<'_>, run_id: &str) -> Result<OpReply, String> {
+    let target = run_id.trim();
+    if target.is_empty() {
+        return Err("agent_peek requires runId.".into());
+    }
+    if target == actor.run_id {
+        return Err("That Run is you. Pass another Run id from agent_list.".into());
+    }
+    let snapshot = host.snapshot(actor.workspace_root)?;
+    let run = visible_runs_for(&snapshot, actor.run_id)?
+        .into_iter()
+        .find(|run| run.registration.run_id == target)
+        .ok_or_else(|| format!("Coordination Run `{target}` is not registered."))?;
+    let now = crate::agent::transcripts::now_ms();
+    let body = super::peek::render(&host.transcript(target)?, now);
+    let live = host.is_live(target);
+    super::feed::record(
+        actor.workspace_root,
+        super::feed::FeedFact::Peeked { run_id: actor.run_id.to_string(), target: target.to_string() },
+    );
+    Ok(OpReply {
+        text: crate::agent::delivery::render_peek(target, &body)?,
+        value: json!({ "runId": target, "state": run.state, "live": live }),
+    })
+}
+
 /// Run one operation as the actor and render its reply. `Err` is a readable
 /// line for the caller (a Tool error, an MCP tool error) — never a crash.
 pub async fn perform<P: Park>(
@@ -714,6 +754,7 @@ pub async fn perform<P: Park>(
             );
             OpReply { value: json!({ "text": text }), text }
         }
+        Operation::Peek { run_id } => peek(host, actor, run_id)?,
     }))
 }
 
@@ -862,6 +903,16 @@ pub fn tools() -> Vec<Value> {
                 "additionalProperties": false
             }
         }),
+        json!({
+            "name": AGENT_PEEK,
+            "description": "See what another agent is doing and why, without interrupting it: its latest messages, the reply it is writing, its recent steps (without their output), and whether it waits for the operator. Its operator sees that you looked. To ask it something, use agent_send.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "runId": { "type": "string", "description": "Target Run id from agent_list." } },
+                "required": ["runId"],
+                "additionalProperties": false
+            }
+        }),
     ];
     debug_assert_eq!(
         tools.iter().map(|tool| tool["name"].as_str().unwrap_or("")).collect::<Vec<_>>(),
@@ -905,6 +956,11 @@ mod tests {
         }
         fn signal_cancel(&self, run_id: &str) -> bool {
             self.live.contains(&run_id)
+        }
+        fn transcript(&self, run_id: &str) -> Result<Vec<crate::agent::types::AgentEvent>, String> {
+            Ok(serde_json::from_value(json!([
+                { "type": "user_message", "runId": run_id, "messageId": "u", "text": "Fix the login page", "attachments": [], "ts": 1 }
+            ])).unwrap())
         }
     }
 
@@ -978,6 +1034,31 @@ mod tests {
             .find(|e| e.envelope.id == id)
             .unwrap()
             .delivery_state
+    }
+
+    /// A peek reaches only another Run of this journal, comes back fenced,
+    /// and is told once to the conversation that was read.
+    #[test]
+    fn a_peek_is_fenced_refused_for_strangers_and_told_once() {
+        let (dir, root) = sandbox("peek");
+        let host = StoreHost { store: CoordinationStoreState::default(), live: vec!["b"] };
+        register(&host, &root, "me");
+        register(&host, &root, "b");
+        let actor = Actor { run_id: "me", workspace_root: &root };
+        let reply = peek(&host, actor, " b ").unwrap();
+        assert!(reply.text.contains("user: Fix the login page"), "{}", reply.text);
+        assert!(reply.text.contains("<<klide-delivery-"), "{}", reply.text);
+        assert_eq!(reply.value["live"], true);
+        assert!(peek(&host, actor, "me").unwrap_err().contains("is you"));
+        assert!(peek(&host, actor, "stranger").unwrap_err().contains("not registered"));
+
+        use crate::coordination::feed;
+        let now = crate::agent::transcripts::now_ms();
+        peek(&host, actor, "b").unwrap();
+        assert_eq!(feed::take_peeks(&root, "b", now + 1_000), ["Heads-up: @me looked at this conversation"]);
+        assert!(feed::take_peeks(&root, "b", now + 1_000).is_empty(), "told once");
+        assert!(feed::take_peeks(&root, "me", now + 1_000).is_empty(), "the reader is not told");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// The delivered rule: a wait marks only what it hands back.

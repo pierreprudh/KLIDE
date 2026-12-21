@@ -110,6 +110,7 @@ pub enum CoordinationFlavor {
     Cancel,
     ReadResult,
     Feed,
+    Peek,
 }
 
 pub fn coordination_flavor(name: &str) -> Option<CoordinationFlavor> {
@@ -123,6 +124,7 @@ pub fn coordination_flavor(name: &str) -> Option<CoordinationFlavor> {
         ops::AGENT_CANCEL => Some(CoordinationFlavor::Cancel),
         ops::AGENT_READ_RESULT => Some(CoordinationFlavor::ReadResult),
         ops::AGENT_FEED => Some(CoordinationFlavor::Feed),
+        ops::AGENT_PEEK => Some(CoordinationFlavor::Peek),
         _ => None,
     }
 }
@@ -1296,6 +1298,15 @@ fn build_registry() -> Vec<ToolEntry> {
             run_read: None,
             run_write_preview: None,
             summary: |_| "read the workspace feed".to_string(),
+        },
+        ToolEntry {
+            kind: ToolKind::Coordination,
+            schema: function_schema(&crate::coordination::ops::tool(crate::coordination::ops::AGENT_PEEK)),
+            run_read: None,
+            run_write_preview: None,
+            summary: |call| call.input.get("runId").and_then(|v| v.as_str())
+                .map(|id| format!("look at @{id}"))
+                .unwrap_or_else(|| "look at another conversation".to_string()),
         },
         ToolEntry {
             kind: ToolKind::Write,
@@ -5514,7 +5525,7 @@ mod tests {
                 (_, None) => {}
             }
         }
-        assert_eq!(seen.len(), 8, "expected eight native coordination Tools: six peer operations, orchestrate, plan");
+        assert_eq!(seen.len(), 9, "expected nine native coordination Tools: seven peer operations, orchestrate, plan");
         assert!(tool_allowed_in_mode(
             &AgentMode::Plan,
             ToolKind::Coordination

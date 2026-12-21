@@ -166,8 +166,8 @@ keeps the conversation's own Mode.
 
 ## Two doors, one core per operation
 
-The five operations a Run performs on the journal — `agent_list`,
-`agent_send`, `agent_wait`, `agent_cancel`, `agent_read_result` — are each one
+The operations a Run performs here — `agent_list`, `agent_send`, `agent_wait`,
+`agent_cancel`, `agent_read_result`, `agent_feed`, `agent_peek` — are each one
 function in `coordination/ops.rs`, taking an actor the door has already
 authenticated (Run id + Workspace root) and returning a structured result:
 
@@ -179,6 +179,23 @@ authenticated (Run id + Workspace root) and returning a structured result:
 | `agent_cancel` | `ops::cancel` | `CancelOutcome` — recorded, and whether a live Run was signalled |
 | `agent_read_result` | `ops::read_result` | `Option<CoordinationResult>` |
 | `agent_feed` | `feed::read` | the workspace feed as text ([WORKSPACE_FEED.md](WORKSPACE_FEED.md)) |
+| `agent_peek` | `ops::peek` | the recent part of another conversation, fenced like mail |
+
+### Looking without interrupting
+
+`agent_peek` answers "what is it doing, and why?" from the other
+conversation's transcript, so the other agent is never asked and never waits.
+`coordination/peek.rs` renders the last messages, the reply being written, the
+steps of the current turn and what it waits for, inside fixed limits. Tool
+output is left out; a step is its one-line summary.
+
+- **Who:** any Run `agent_list` shows, so the same Workspace only. It needs no
+  approval; it reads, and the text comes back in the delivery fence.
+- **Told to the operator:** the read is a `Peeked` fact in the feed. The
+  conversation that was read shows "… looked at this conversation" at its next
+  Kit turn boundary, or at a CLI's next observed step. Its model is not told.
+- **Not covered:** a CLI in a terminal tab and a Run on another machine write
+  no transcript here. The tool says so and points to `agent_send`.
 
 `ops::perform` runs one `Operation` (parsed from a tool call by
 `Operation::from_tool_call`, or mapped from the bridge wire) and renders it
