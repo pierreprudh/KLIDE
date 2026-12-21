@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex};
 
 pub mod feed;
 pub mod ops;
+pub mod peek;
 
 pub const COORDINATION_SCHEMA_VERSION: u8 = 1;
 const MAX_BODY_BYTES: usize = 32 * 1024;

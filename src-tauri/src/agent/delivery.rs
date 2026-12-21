@@ -42,6 +42,8 @@ pub(crate) enum DeliveredItem {
     /// The operator moved this conversation to another machine
     /// (`remote_machine::move_to_machine`): where the next turns run.
     Moved { text: String },
+    /// The recent part of another conversation, read with `agent_peek`.
+    Peeked { run_id: String, text: String },
 }
 
 impl DeliveredItem {
@@ -59,6 +61,7 @@ impl DeliveredItem {
             DeliveredItem::WorkerReport { run_id, .. } => format!("worker {run_id} reported"),
             DeliveredItem::WorkspaceFeed { .. } => "workspace feed".to_string(),
             DeliveredItem::Moved { .. } => "conversation moved".to_string(),
+            DeliveredItem::Peeked { run_id, .. } => format!("conversation of @{run_id}"),
         }
     }
 
@@ -69,6 +72,7 @@ impl DeliveredItem {
             DeliveredItem::WorkerReport { text, .. } => text,
             DeliveredItem::WorkspaceFeed { text } => text,
             DeliveredItem::Moved { text } => text,
+            DeliveredItem::Peeked { text, .. } => text,
         }
     }
 }
@@ -132,7 +136,8 @@ impl Delivery {
                 DeliveredItem::ObserverCompletion { .. }
                 | DeliveredItem::WorkerReport { .. }
                 | DeliveredItem::WorkspaceFeed { .. }
-                | DeliveredItem::Moved { .. } => None,
+                | DeliveredItem::Moved { .. }
+                | DeliveredItem::Peeked { .. } => None,
             })
             .collect::<Vec<_>>();
         if parts.is_empty() {
@@ -156,6 +161,13 @@ impl Delivery {
 pub(crate) fn render_mail(inbox: &[CoordinationEnvelopeSnapshot]) -> Result<String, String> {
     let items = inbox.iter().cloned().map(DeliveredItem::PeerMail).collect();
     Ok(Delivery::new(items)?.render())
+}
+
+/// Another conversation, handed back by `agent_peek` in the same fence. Its
+/// `user:` lines were typed to that agent, so they are not a request here.
+pub(crate) fn render_peek(run_id: &str, text: &str) -> Result<String, String> {
+    let item = DeliveredItem::Peeked { run_id: run_id.to_string(), text: text.to_string() };
+    Ok(Delivery::new(vec![item])?.render())
 }
 
 pub(crate) fn kind_label(kind: CoordinationEnvelopeKind) -> &'static str {

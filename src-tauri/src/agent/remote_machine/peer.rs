@@ -455,7 +455,7 @@ mod tests {
         let store = CoordinationStoreState::default();
         let mut park = ops::NeverCancelled::new(&store, actor.workspace_root);
         let done =
-            ops::block_on(ops::send(&SupervisorHost(host), actor, &request, &mut park)).unwrap();
+            ops::block_on(ops::send(&SupervisorHost(host, Path::new("")), actor, &request, &mut park)).unwrap();
         assert!(matches!(done, Settled::Done(_)));
     }
 
@@ -472,7 +472,7 @@ mod tests {
             ..Default::default()
         };
         let result =
-            ops::block_on(ops::wait(&SupervisorHost(host), actor, &req, &mut park)).unwrap();
+            ops::block_on(ops::wait(&SupervisorHost(host, Path::new("")), actor, &req, &mut park)).unwrap();
         let Settled::Done(ops::WaitOutcome::Delivered(rows)) = result else {
             panic!("no delivery")
         };

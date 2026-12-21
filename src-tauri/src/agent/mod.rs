@@ -53,7 +53,7 @@ mod attention;
 mod command_allowlist;
 mod compaction;
 mod connector_tools;
-mod conversation_search;
+pub(crate) mod conversation_search;
 mod memory_recall;
 pub(crate) mod delivery;
 mod glob_match;
@@ -2055,10 +2055,10 @@ fn register_coordination_run(
 }
 
 /// The Harness as a coordination host: the supervisor's journal access, its
-/// live-handle map, and its cancellation tokens, behind the seam
+/// live-handle map, its cancellation tokens and its transcripts, behind the seam
 /// `coordination::ops` performs every operation through. The turn boundary
 /// and the native `agent_*` Tools both go through this one adapter.
-struct SupervisorHost<'a>(&'a dyn RunSupervisor);
+struct SupervisorHost<'a>(&'a dyn RunSupervisor, &'a Path);
 
 impl ops::CoordinationHost for SupervisorHost<'_> {
     fn apply(
@@ -2084,6 +2084,10 @@ impl ops::CoordinationHost for SupervisorHost<'_> {
             // A worker still queued for a slot has no Run handle yet.
             || worker_slots::api_slots().cancel_queued(run_id);
         dispatch || running
+    }
+
+    fn transcript(&self, run_id: &str) -> Result<Vec<AgentEvent>, String> {
+        off_the_worker(|| crate::coordination::peek::transcript(self.1, run_id))
     }
 }
 
@@ -3107,6 +3111,17 @@ async fn loop_body(
                                 },
                             );
                         }
+                        // A CLI turn is one long provider call, so its steps
+                        // are where a peek at it can be shown while it works.
+                        for reason in off_the_worker(|| crate::coordination::feed::take_peeks(root, &stream_run_id, now_ms())) {
+                            if let Err(error) = stream_channel.send(AgentEvent::SteeringInjected {
+                                run_id: stream_run_id.clone(),
+                                reason,
+                                ts: now_ms(),
+                            }) {
+                                eprintln!("klide: peek notice for {stream_run_id} not shown: {error}");
+                            }
+                        }
                     }
                     // Counts as first output: a delegate that reads three files
                     // before speaking started working immediately, and timing
@@ -3218,7 +3233,7 @@ async fn loop_body(
         let mut coordination_inbox = match coordination_workspace_for(&request) {
             Some(root) if report.is_some() => {
                 let actor = ops::Actor { run_id: &id, workspace_root: root };
-                let inbox = ops::take_matching_inbox(&SupervisorHost(sup), actor, report)?;
+                let inbox = ops::take_matching_inbox(&SupervisorHost(sup, &runs_dir), actor, report)?;
                 if inbox.is_empty() {
                     finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
                     return Ok(());
@@ -3246,7 +3261,7 @@ async fn loop_body(
                 // The boundary projects every accepted envelope into this
                 // turn, so every one of them is marked delivered here.
                 ops::take_inbox(
-                    &SupervisorHost(sup),
+                    &SupervisorHost(sup, &runs_dir),
                     ops::Actor { run_id: &id, workspace_root: root },
                 )
                 .unwrap_or_else(|error| {
@@ -3260,9 +3275,16 @@ async fn loop_body(
         // boundary: other conversations' edits, the operator's saves, Runs
         // that started or reported. Silent when nothing did.
         let feed_digest = coordination_workspace_for(&request).filter(|_| report.is_none()).and_then(|root| {
-            let snapshot = ops::CoordinationHost::snapshot(&SupervisorHost(sup), root).ok()?;
+            let snapshot = ops::CoordinationHost::snapshot(&SupervisorHost(sup, &runs_dir), root).ok()?;
             off_the_worker(|| crate::coordination::feed::for_turn(root, &id, &snapshot, now_ms()))
         });
+        // Who looked at this conversation with `agent_peek`: a line for the
+        // operator, nothing for the model.
+        if let Some(root) = coordination_workspace_for(&request) {
+            for reason in off_the_worker(|| crate::coordination::feed::take_peeks(root, &id, now_ms())) {
+                emit(AgentEvent::SteeringInjected { run_id: id.clone(), reason, ts: now_ms() })?;
+            }
+        }
         // Observer completions are consumed once, at the first boundary, never
         // mid-response. A user send that wins against the scheduler can deliver
         // them, exactly once — unless the turn is on full auto: a completion is
@@ -3547,7 +3569,7 @@ async fn loop_body(
                 // the next boundary offers them again. Duplicated delivery is
                 // the safe side of this error; a dead Run is not.
                 if let Err(error) = ops::acknowledge(
-                    &SupervisorHost(sup),
+                    &SupervisorHost(sup, &runs_dir),
                     ops::Actor { run_id: &id, workspace_root: root },
                     &coordination_inbox,
                 ) {
@@ -6993,7 +7015,14 @@ mod run_supervisor_tests {
             ("agent_cancel", serde_json::json!({ "runId": ME, "reason": "done" })),
             ("agent_send", serde_json::json!({ "toRunId": "", "body": "x" })),
             ("agent_read_result", serde_json::json!({ "runId": "nobody" })),
+            ("agent_peek", serde_json::json!({ "runId": PEER })),
+            ("agent_peek", serde_json::json!({ "runId": "nobody" })),
         ];
+
+        // The peer's conversation, for the peek: its folder is each door's root.
+        let peer_step = AgentEvent::UserMessage {
+            run_id: PEER.into(), message_id: "u1".into(), text: "Rewriting the tokenizer".into(), attachments: vec![], ts: 1,
+        };
 
         // ── Door 1: the Harness ────────────────────────────────────────
         let sup = FakeSupervisor::with_run(ME);
@@ -7005,6 +7034,7 @@ mod run_supervisor_tests {
         };
         let snapshot = || sup.coordination_snapshot(&root_text).unwrap();
         register(&apply, PEER, "Fix the parser");
+        append_event(&root, PEER, 1, &peer_step).unwrap();
         register(&apply, OTHER, "Write the changelog");
         register(&apply, ME, "refactor the pty host");
         accepted_mail(&apply, &snapshot, PEER, "Don't touch pty.rs, I'm in it.");
@@ -7042,6 +7072,7 @@ mod run_supervisor_tests {
         };
         let snapshot = || crate::coordination::read_snapshot(&store, &root_text).unwrap();
         register(&apply, PEER, "Fix the parser");
+        append_event(&root, PEER, 1, &peer_step).unwrap();
         register(&apply, OTHER, "Write the changelog");
         register(&apply, ME, "refactor the pty host");
         accepted_mail(&apply, &snapshot, PEER, "Don't touch pty.rs, I'm in it.");
@@ -7064,6 +7095,7 @@ mod run_supervisor_tests {
             // The Harness fake holds a handle for `ME` and nothing else.
             is_live: Box::new(|id| id == ME),
             cancel: Some(Box::new(|id| id == ME)),
+            runs_dir: Some(Box::new(|session| Ok(session.workspace_root.clone().into()))),
             ..BridgeHooks::silent()
         };
         let mut bridge_texts = Vec::new();
@@ -7100,6 +7132,8 @@ mod run_supervisor_tests {
         assert!(harness_texts[6].1.contains("live cancellation was signalled"));
         assert!(!harness_texts[7].0 && harness_texts[7].1.contains("requires non-empty toRunId"));
         assert!(!harness_texts[8].0 && harness_texts[8].1.contains("not registered"));
+        assert!(harness_texts[9].0 && harness_texts[9].1.contains("Rewriting the tokenizer"), "{}", harness_texts[9].1);
+        assert!(!harness_texts[10].0 && harness_texts[10].1.contains("not registered"));
         assert!(
             harness_effects.iter().any(|e| e.contains("Changelog is drafted") && e.ends_with("Accepted")),
             "mail the wait did not match stays accepted: {harness_effects:?}"
@@ -8030,7 +8064,7 @@ mod run_loop_tests {
         let first = ScriptedProviderCaller::new(script);
         let mut request = test_request(&root, &[]);
         request.initial_text = "Read the four files.".into();
-        request.num_ctx = Some(21_000);
+        request.num_ctx = Some(21_150);
         // Offered on macOS only: without it the schemas weigh the same everywhere.
         request.disabled_tools = vec![tools::REQUEST_MOVE_TOOL.into()];
         let sup = Arc::new(FakeSupervisor::with_run("thread"));
@@ -9253,6 +9287,64 @@ mod run_loop_tests {
         )));
         let snapshot = sup.coordination_snapshot(&root).unwrap();
         assert!(crate::coordination::feed::for_turn(&root, id, &snapshot, now_ms()).is_none());
+    }
+
+    /// The operator of a conversation read with `agent_peek` is told, at a
+    /// Kit turn's boundary; the model is not.
+    #[tokio::test]
+    async fn a_peek_is_shown_to_the_operator_and_never_to_the_model() {
+        use crate::coordination::feed::{record, FeedFact};
+        let (runs_dir, root) = sandbox("peek-notice");
+        let id = "peeked-run";
+        record(&root, FeedFact::Peeked { run_id: "curious".into(), target: id.into() });
+        let sup = Arc::new(FakeSupervisor::with_run(id));
+        let caller = ScriptedProviderCaller::new(vec![scripted_turn("Hi.", vec![])]);
+        drive_loop(sup, &runs_dir, id, test_request(&root, &[]), caller.clone()).await;
+        let shown = read_events(&runs_dir, id).unwrap().iter().filter(|e| matches!(
+            e, AgentEvent::SteeringInjected { reason, .. } if reason == "Heads-up: @curious looked at this conversation"
+        )).count();
+        assert_eq!(shown, 1);
+        assert!(!serde_json::to_string(&*caller.seen_messages.lock().unwrap()).unwrap().contains("curious"));
+    }
+
+    /// Looks at the conversation while its one long provider call is running.
+    #[derive(Clone)]
+    struct PeekedMidTurnCaller(ObservedEditCaller);
+
+    impl AgentProviderCaller for PeekedMidTurnCaller {
+        fn call<'a>(
+            &'a self,
+            request: ProviderTurnRequest,
+        ) -> Pin<Box<dyn Future<Output = Result<AiChatResponse, String>> + Send + 'a>> {
+            use crate::coordination::feed::{record, FeedFact};
+            let root = request.workspace_root.clone().unwrap();
+            record(&root, FeedFact::Peeked { run_id: "curious".into(), target: "peeked-cli".into() });
+            self.0.call(request)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_peek_at_a_busy_cli_is_shown_at_its_next_step() {
+        let (runs_dir, root) = sandbox("peek-notice-cli");
+        let id = "peeked-cli";
+        let sup = Arc::new(FakeSupervisor::with_run(id));
+        let caller = PeekedMidTurnCaller(ObservedEditCaller(ScriptedProviderCaller::new(vec![scripted_turn("Fixed.", vec![])])));
+        let mut request = test_request(&root, &[]);
+        request.provider = "claude-code".into();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        let channel = Channel::new(move |body: tauri::ipc::InvokeResponseBody| {
+            sink.lock().unwrap().push(body.deserialize::<AgentEvent>()?);
+            Ok(())
+        });
+        run_agent_loop(sup, runs_dir, id.to_string(), request, channel, CancellationToken::new(), caller)
+            .await
+            .expect("run loop settles");
+        let seen = seen.lock().unwrap();
+        let at = |found: &dyn Fn(&AgentEvent) -> bool| seen.iter().position(found).expect("event shown");
+        let notice = at(&|e| matches!(e, AgentEvent::SteeringInjected { reason, .. } if reason.contains("@curious looked at")));
+        let answer = at(&|e| matches!(e, AgentEvent::AssistantMessage { .. }));
+        assert!(notice < answer, "shown while the CLI still works");
     }
 
     /// A Delegate that reports one `Edit` of its own before answering.

@@ -178,6 +178,9 @@ pub enum BridgeRequest {
         #[serde(default)]
         minutes: Option<u64>,
     },
+    Peek {
+        run_id: String,
+    },
     PublishResult {
         status: String,
         summary: String,
@@ -247,9 +250,11 @@ pub type PermissionHook = Box<
         + Sync,
 >;
 
-pub type HistoryHook = Box<dyn Fn(&BridgeSession, &str, serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync>;
+/// Where this host keeps the transcripts, for the bound session.
+pub type RunsDirHook = Box<dyn Fn(&BridgeSession) -> Result<std::path::PathBuf, String> + Send + Sync>;
+const NO_TRANSCRIPTS: &str = "Conversation history is unavailable in this host.";
 
-pub(crate) fn execute_history(runs: &std::path::Path, session: &BridgeSession, tool: &str, input: serde_json::Value) -> Result<serde_json::Value, String> {
+fn execute_history(runs: &std::path::Path, session: &BridgeSession, tool: &str, input: serde_json::Value) -> Result<serde_json::Value, String> {
     let result = crate::agent::tools::execute_read_only_tool_with_runs_dir(&session.workspace_root,
         &crate::agent::tools::NormalizedToolCall { id: "delegate-history".into(), name: tool.into(), input }, &session.run_id, runs);
     if !result.ok { return Err(result.content); }
@@ -257,7 +262,7 @@ pub(crate) fn execute_history(runs: &std::path::Path, session: &BridgeSession, t
 }
 
 pub struct BridgeHooks {
-    pub history: Option<HistoryHook>,
+    pub runs_dir: Option<RunsDirHook>,
     pub orchestrate: Option<OrchestrationHook>,
     pub permission: Option<PermissionHook>,
     pub on_change: Box<dyn Fn(&str, &CoordinationCommandOutcome) + Send + Sync>,
@@ -277,7 +282,7 @@ pub struct BridgeHooks {
 impl BridgeHooks {
     pub fn silent() -> Self {
         Self {
-            history: None,
+            runs_dir: None,
             orchestrate: None,
             permission: None,
             on_change: Box::new(|_, _| {}),
@@ -294,6 +299,7 @@ impl BridgeHooks {
 struct BridgeHost<'a> {
     store: &'a CoordinationStoreState,
     hooks: &'a BridgeHooks,
+    session: &'a BridgeSession,
 }
 
 impl CoordinationHost for BridgeHost<'_> {
@@ -315,6 +321,11 @@ impl CoordinationHost for BridgeHost<'_> {
 
     fn signal_cancel(&self, run_id: &str) -> bool {
         self.hooks.cancel.as_ref().is_some_and(|cancel| cancel(run_id))
+    }
+
+    fn transcript(&self, run_id: &str) -> Result<Vec<crate::agent::types::AgentEvent>, String> {
+        let runs = self.hooks.runs_dir.as_ref().ok_or(NO_TRANSCRIPTS)?(self.session)?;
+        coordination::peek::transcript(&runs, run_id)
     }
 }
 
@@ -379,7 +390,8 @@ fn execute_inner(
             }, &machine);
         }
         BridgeRequest::SearchConversations { input } | BridgeRequest::ReadConversation { input } => {
-            return hooks.history.as_ref().ok_or("Conversation history is unavailable in this host.")?(session, history_tool, input);
+            let runs = hooks.runs_dir.as_ref().ok_or(NO_TRANSCRIPTS)?(session)?;
+            return execute_history(&runs, session, history_tool, input);
         }
         BridgeRequest::MemorySearch { input } | BridgeRequest::MemoryRead { input } | BridgeRequest::MemoryPropose { input } => {
             // Identity and workspace come from the authenticated session. Reuse
@@ -443,6 +455,7 @@ fn execute_inner(
         BridgeRequest::Cancel { run_id, reason } => ops::Operation::Cancel { run_id, reason },
         BridgeRequest::ReadResult { run_id } => ops::Operation::ReadResult { run_id },
         BridgeRequest::Feed { minutes } => ops::Operation::Feed { minutes },
+        BridgeRequest::Peek { run_id } => ops::Operation::Peek { run_id },
         BridgeRequest::Wait {
             from_run_id,
             reply_to,
@@ -472,7 +485,7 @@ fn execute_inner(
             timeout_seconds,
         }),
     };
-    let host = BridgeHost { store, hooks };
+    let host = BridgeHost { store, hooks, session };
     let actor = ops::Actor {
         run_id: me,
         workspace_root: root,
@@ -1277,7 +1290,7 @@ mod tests {
         let (dir, root) = sandbox("list");
         let (store, _bridge, session) = bound(&root);
         let hooks = BridgeHooks {
-            history: None,
+            runs_dir: None,
             orchestrate: None,
             permission: None,
             on_change: Box::new(|_, _| {}),
@@ -1303,7 +1316,7 @@ mod tests {
         let changes = Arc::new(Mutex::new(0usize));
         let counter = changes.clone();
         let hooks = BridgeHooks {
-            history: None,
+            runs_dir: None,
             orchestrate: None,
             permission: None,
             on_change: Box::new(move |_, _| *counter.lock().unwrap() += 1),
@@ -1578,7 +1591,7 @@ mod tests {
             // Deterministic: the recipient acts immediately after the send is
             // journaled, before the bridge starts waiting. No model or sleeps.
             let hooks = BridgeHooks {
-                history: None,
+                runs_dir: None,
             orchestrate: None,
                 permission: None,
                 on_change: Box::new(move |root, outcome| {
@@ -1866,7 +1879,7 @@ mod tests {
         let asked = Arc::new(Mutex::new(0usize));
         let counted = asked.clone();
         let hooks = BridgeHooks {
-            history: None,
+            runs_dir: None,
             orchestrate: None,
             permission: None,
             on_change: Box::new(|_, _| {}),
@@ -2059,7 +2072,7 @@ mod tests {
         harness_peer(&store, &root, "convo-1");
         let hooks_root = root.clone();
         let hooks = BridgeHooks {
-            history: None,
+            runs_dir: None,
             orchestrate: None,
             permission: None,
             on_change: Box::new(|_, _| {}),
@@ -2110,7 +2123,7 @@ mod tests {
         .unwrap();
         let hooks_root = root.clone();
         let hooks = BridgeHooks {
-            history: None,
+            runs_dir: None,
             orchestrate: None,
             permission: None,
             on_change: Box::new(|_, _| {}),

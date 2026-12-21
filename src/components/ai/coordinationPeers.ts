@@ -27,7 +27,7 @@ import { createListenerScope } from "../../tauriEvents";
 import type { Conversation, Msg } from "./types";
 import { CONVERSATIONS_CHANGED_EVENT, loadConversations } from "./storedConversations";
 
-/** The five native coordination Tools a Harness transcript can carry. Mirrors
+/** The native coordination Tools a Harness transcript can carry. Mirrors
  *  `TOOL_NAMES` in src-tauri/src/coordination/ops.rs, the one schema source
  *  for both doors; `agent_publish_result` is MCP-only and never appears in a
  *  Harness transcript. */
@@ -38,6 +38,7 @@ export const COORDINATION_TOOL_NAMES = new Set([
   "agent_cancel",
   "agent_read_result",
   "agent_feed",
+  "agent_peek",
 ]);
 
 export type DeliveredEnvelopeRef = {
