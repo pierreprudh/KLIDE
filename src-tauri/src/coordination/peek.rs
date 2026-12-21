@@ -45,6 +45,9 @@ pub fn render(events: &[AgentEvent], now_ms: i64) -> String {
     let mut waiting: Vec<(&str, String)> = Vec::new();
     // Text streamed since the last finished message.
     let mut draft = String::new();
+    // How the turn stands. An interrupted app leaves no end, hence "last
+    // activity" beside it.
+    let mut turn = "in progress".to_string();
     for event in events {
         match event {
             // A new turn: anything an interrupted one left open is over.
@@ -52,8 +55,13 @@ pub fn render(events: &[AgentEvent], now_ms: i64) -> String {
                 steps.clear();
                 waiting.clear();
                 draft.clear();
+                turn = "in progress".into();
             }
             AgentEvent::RunResult { .. } | AgentEvent::RunError { .. } => {
+                turn = match event {
+                    AgentEvent::RunError { error, .. } => format!("failed: {}", clip(&error.message, MAX_STEP_CHARS)),
+                    _ => "ended".into(),
+                };
                 waiting.clear();
                 steps.iter_mut().for_each(|step| step.done = true);
             }
@@ -87,7 +95,7 @@ pub fn render(events: &[AgentEvent], now_ms: i64) -> String {
 
     let mut parts = Vec::new();
     if let Some(last) = events.last() {
-        parts.push(format!("Last activity: {}.", ago(now_ms - last.ts())));
+        parts.push(format!("Turn: {turn}\nLast activity: {}", ago(now_ms - last.ts())));
     }
     for (_, what) in &waiting {
         parts.push(format!("Waiting for {what}."));
@@ -206,6 +214,16 @@ mod tests {
         let answer = json!({ "type": "user_question_resolved", "runId": "a", "requestId": "q", "answer": "1420", "ts": 2 });
         assert!(render(&events(json!([started(0), ask])), 3).contains("Waiting for the operator's answer to: Which port?"));
         assert!(!render(&events(json!([started(0), ask, answer])), 3).contains("Waiting"));
+    }
+
+    #[test]
+    fn a_turn_says_whether_it_runs_ended_or_failed() {
+        let failed = json!({ "type": "run_error", "runId": "a", "error": { "code": "provider_unavailable", "message": "Usage limit hit", "detail": null, "retryable": true }, "ts": 1 });
+        let ended = json!({ "type": "run_result", "runId": "a", "result": {}, "ts": 1 });
+        assert!(render(&events(json!([started(0)])), 3).contains("Turn: in progress"));
+        assert!(render(&events(json!([started(0), ended])), 3).contains("Turn: ended"));
+        assert!(render(&events(json!([started(0), failed])), 3).contains("Turn: failed: Usage limit hit"));
+        assert!(render(&events(json!([started(0), failed, started(2)])), 3).contains("Turn: in progress"));
     }
 
     #[test]
