@@ -83,6 +83,23 @@ fn put(conn: &Connection, record: &ConversationRecord) -> Result<(), String> {
     Ok(())
 }
 
+/// Every conversation's title as the sidebar shows it, for a reader outside
+/// the app (the phone session). Read-only: the app stays the one writer, and
+/// a machine without this database simply has no titles here.
+pub(crate) fn titles(dir: &Path) -> std::collections::HashMap<String, String> {
+    let read = || -> rusqlite::Result<std::collections::HashMap<String, String>> {
+        let conn = Connection::open_with_flags(dir.join("conversations.sqlite3"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_millis(500))?;
+        let mut statement = conn.prepare(
+            "SELECT id, trim(json_extract(metadata, '$.title')) FROM conversations
+             WHERE trim(coalesce(json_extract(metadata, '$.title'), '')) != ''",
+        )?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect()
+    };
+    read().unwrap_or_default()
+}
+
 fn open(dir: &Path) -> Result<(Connection, usize), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Unable to create {}: {e}", dir.display()))?;
     let mut conn =

@@ -452,8 +452,8 @@ function render(event) {
       }
       return;
     case "title":
-      title.textContent = event.text;
-      document.title = event.text;
+      // The list carries the Mac's own title; this one is for a new conversation.
+      if (!list.some(item => item.id === current)) showTitle(event.text);
       return;
     case "tool": {
       const current = currentTurn();
@@ -980,7 +980,14 @@ function showMark(slot, agent, size) {
   slot.replaceChildren(...(agent.id ? [agentMark(agent, size)] : []));
 }
 
+function showTitle(text) {
+  title.textContent = text;
+  document.title = text;
+}
+
 function showAgent() {
+  const listed = !draft && list.find(item => item.id === current);
+  if (listed) showTitle(listed.title);
   showMark($("#conversation-mark"), agent(), 20);
   updateComposer();
 }

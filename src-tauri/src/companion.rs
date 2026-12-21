@@ -1297,7 +1297,7 @@ impl Transcripts {
             }
         }
         let events = crate::agent::transcripts::read_events(runs, id)?;
-        let summary = summarize(id, &events);
+        let summary = summarize(&events);
         let turn_start = events.iter().rposition(|event| matches!(event, AgentEvent::RunStarted { .. })).map(|at| at as u64);
         let read = Arc::new(Conversation { stamp, summary, turn_start, events: events.into_iter().map(public_event).collect() });
         let mut kept = self.0.lock().map_err(|_| "Transcripts are unavailable")?;
@@ -1311,10 +1311,10 @@ impl Transcripts {
 
 /// One read of the transcript: what the phone's list says about it.
 fn conversation_summary(runs: &Path, id: &str) -> Summary {
-    summarize(id, &crate::agent::transcripts::read_events(runs, id).unwrap_or_default())
+    summarize(&crate::agent::transcripts::read_events(runs, id).unwrap_or_default())
 }
 
-fn summarize(id: &str, events: &[AgentEvent]) -> Summary {
+fn summarize(events: &[AgentEvent]) -> Summary {
     let mut title = None;
     let mut agent = None;
     let mut open = std::collections::HashSet::new();
@@ -1322,10 +1322,10 @@ fn summarize(id: &str, events: &[AgentEvent]) -> Summary {
         match event {
             AgentEvent::RunStarted { provider, .. } => agent = Some(provider.clone()),
             AgentEvent::ConversationTitled { title: named, .. } if !named.trim().is_empty() => title = Some(named.clone()),
-            // Older native imports have no title event. Use the same short
-            // first line as the CLI's parser until a real title is available.
+            // Most transcripts have no title event: the first message's first
+            // line stands in, as the CLIs' own lists do.
             AgentEvent::UserMessage { text, .. }
-                if title.is_none() && id.starts_with("external-") && !text.trim().is_empty() => {
+                if title.is_none() && !text.trim().is_empty() => {
                     title = Some(crate::delegate::clean_title(text.trim()));
                 }
             AgentEvent::PermissionRequested { request, auto_answered: false, .. }
@@ -1360,6 +1360,8 @@ fn conversation_list(data: &Path, runs: &Path, transcripts: &Transcripts) -> Res
     for dir in desktop_hosts(data) {
         statuses.extend(host_conversations(&dir));
     }
+    // The sidebar's title first: it is the one a person sees and renames.
+    let titles = crate::conversation_store::titles(&data.join("conversations"));
     let mut list: Vec<(u128, Value)> = statuses
         .into_iter()
         .filter(|(id, _)| validate_run_id(id).is_ok())
@@ -1367,6 +1369,7 @@ fn conversation_list(data: &Path, runs: &Path, transcripts: &Transcripts) -> Res
             let read = transcripts.read(runs, &id).ok()?;
             let Summary { title, open, agent } = &read.summary;
             let (agent, open) = (agent.as_ref()?, *open);
+            let title = titles.get(&id).unwrap_or(title);
             let updated = std::fs::metadata(runs.join(format!("{id}.jsonl")))
                 .and_then(|meta| meta.modified())
                 .ok()
@@ -2460,6 +2463,22 @@ mod tests {
         append_event(&fixture.root, id, 1, &title).unwrap();
         append_event(&fixture.root, id, 2, &message).unwrap();
         assert_eq!(conversation_title(&fixture.root, id), "Test handoff");
+        // A conversation started in Klide has no title event either.
+        append_event(&fixture.root, "native", 0, &message).unwrap();
+        assert_eq!(conversation_title(&fixture.root, "native"), "Check mobility");
+    }
+
+    #[test]
+    fn the_sidebar_title_is_read_without_writing_the_database() {
+        let fixture = Fixture::new();
+        assert!(crate::conversation_store::titles(&fixture.root).is_empty());
+        assert!(!fixture.root.join("conversations.sqlite3").exists(), "reading creates nothing");
+        let db = rusqlite::Connection::open(fixture.root.join("conversations.sqlite3")).unwrap();
+        db.execute_batch(r#"CREATE TABLE conversations (id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, metadata TEXT NOT NULL);
+            INSERT INTO conversations VALUES ('a', 1, '{"title":" Renamed "}'), ('b', 1, '{"title":""}'), ('c', 1, '{}');"#).unwrap();
+        let titles = crate::conversation_store::titles(&fixture.root);
+        assert_eq!(titles.len(), 1);
+        assert_eq!(titles["a"], "Renamed");
     }
 
     #[test]
