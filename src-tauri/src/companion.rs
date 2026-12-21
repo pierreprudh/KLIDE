@@ -1442,6 +1442,8 @@ fn conversation_list(data: &Path, runs: &Path, transcripts: &Transcripts) -> Res
     let mut list: Vec<(u128, Value)> = ids
         .into_iter()
         .filter_map(|id| {
+            // `read` validates the id before it opens anything, so a malformed
+            // sidebar row drops out here.
             let read = transcripts.read(runs, id).ok()?;
             let provider = read.summary.agent.as_deref()?;
             let agent = agent_id(provider);
@@ -2604,10 +2606,11 @@ mod tests {
             append_event(&fixture.root, id, 1, &ask).unwrap();
         }
         append_event(&fixture.root, "subagent", 0, &start("openrouter")).unwrap();
-        sidebar(&fixture, r#"('live', 2, '{"title":" My title ","cwd":"/w/KIDE"}'), ('dead', 1, '{}'), ('no-transcript', 3, '{}')"#);
+        sidebar(&fixture, r#"('live', 2, '{"title":" My title ","cwd":"/w/KIDE"}'), ('dead', 1, '{}'), ('no-transcript', 3, '{}'), ('run-locks/../dead', 4, '{}')"#);
         let lease = crate::process_lock::exclusive(&fixture.root.join("run-locks/live.lock")).unwrap();
         let list = conversation_list(&fixture.root, &fixture.root, &fixture.session.transcripts).unwrap();
-        assert_eq!(list.len(), 2);
+        assert!(fixture.root.join("run-locks/../dead.jsonl").exists(), "the malformed row names a real file");
+        assert_eq!(list.len(), 2, "a row whose id is a path is refused, as is one with no transcript");
         let find = |id: &str| list.iter().find(|item| item["id"] == id).unwrap();
         let live = find("live");
         assert_eq!((&live["title"], &live["project"], &live["agent"]["name"]), (&json!("My title"), &json!("KIDE"), &json!("Kit")));
