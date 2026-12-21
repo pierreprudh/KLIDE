@@ -402,6 +402,8 @@ fn parse_run(path: &std::path::Path, index: &HashMap<String, String>) -> Option<
     let mut meta = CodexSessionMeta::default();
     let mut model = None;
     let mut count: u32 = 0;
+    let (mut prompts, mut replies, mut awaiting_reply): (u32, u32, bool) = (0, 0, false);
+    let mut context_tokens: Option<i64> = None;
     let (mut input_tokens, mut output_tokens): (i64, i64) = (0, 0);
     let mut files: HashSet<String> = HashSet::new();
     let mut last_event: Option<String> = None;
@@ -483,8 +485,17 @@ fn parse_run(path: &std::path::Path, index: &HashMap<String, String>) -> Option<
             }
             Some("event_msg") => {
                 match payload.and_then(|p| p.get("type")).and_then(|t| t.as_str()) {
-                    Some("task_started") | Some("user_message") => {
+                    Some("task_started") => {
                         transcript_state = TranscriptState::Working;
+                    }
+                    Some("user_message") => {
+                        transcript_state = TranscriptState::Working;
+                        prompts += 1;
+                        awaiting_reply = true;
+                    }
+                    Some("agent_message") if awaiting_reply => {
+                        replies += 1;
+                        awaiting_reply = false;
                     }
                     Some("task_complete") | Some("turn_aborted") => {
                         transcript_state = TranscriptState::TurnComplete;
@@ -502,6 +513,19 @@ fn parse_run(path: &std::path::Path, index: &HashMap<String, String>) -> Option<
                     let n = |key: &str| total.get(key).and_then(|x| x.as_i64()).unwrap_or(0);
                     input_tokens = (n("input_tokens") - n("cached_input_tokens")).max(0);
                     output_tokens = n("output_tokens");
+                }
+                // The latest request alone is the conversation's size now
+                // (Codex's input already includes what was cached).
+                if let Some(last) = payload
+                    .filter(|p| p.get("type").and_then(|t| t.as_str()) == Some("token_count"))
+                    .and_then(|p| p.get("info"))
+                    .and_then(|i| i.get("last_token_usage"))
+                {
+                    let n = |key: &str| last.get(key).and_then(|x| x.as_i64()).unwrap_or(0);
+                    let size = n("input_tokens") + n("output_tokens");
+                    if size > 0 {
+                        context_tokens = Some(size);
+                    }
                 }
             }
             _ => {}
@@ -545,6 +569,9 @@ fn parse_run(path: &std::path::Path, index: &HashMap<String, String>) -> Option<
         created_ms: updated_ms, // fallback to mtime
         updated_ms,
         message_count: count,
+        // Nothing told apart (an older log format): say unknown, not zero.
+        exchanges: (prompts + replies > 0).then_some(prompts + replies),
+        context_tokens,
         input_tokens,
         output_tokens,
         files_touched: files.len() as u32,
@@ -882,6 +909,24 @@ mod tests {
         ] {
             assert!(Codex.parse_stream_line(line).is_empty(), "{line}");
         }
+    }
+
+    #[test]
+    fn exchanges_count_prompts_and_replies_and_context_is_the_latest_request() {
+        let home = temp_home("exchanges");
+        let p = home.join("rollout-x.jsonl");
+        let lines = [
+            r#"{"type":"session_meta","payload":{"id":"s","cwd":"/x"}}"#,
+            r#"{"type":"event_msg","payload":{"type":"user_message","message":"hi"}}"#,
+            r#"{"type":"event_msg","payload":{"type":"agent_message","message":"checking"}}"#,
+            r#"{"type":"event_msg","payload":{"type":"agent_message","message":"done"}}"#,
+            r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":5000,"output_tokens":90},"last_token_usage":{"input_tokens":3000,"cached_input_tokens":2500,"output_tokens":40}}}}"#,
+            r#"{"type":"event_msg","payload":{"type":"user_message","message":"again"}}"#,
+        ];
+        std::fs::write(&p, lines.join("\n") + "\n").unwrap();
+        let run = parse_run(&p, &std::collections::HashMap::new()).unwrap();
+        assert_eq!(run.exchanges, Some(3), "two prompts, one reply");
+        assert_eq!(run.context_tokens, Some(3040));
     }
 
     fn temp_home(name: &str) -> std::path::PathBuf {

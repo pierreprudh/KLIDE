@@ -23,6 +23,18 @@ pub struct AgentRun {
     pub created_ms: i64, // 0 if unknown (external tools may not store creation time)
     pub updated_ms: i64,
     pub message_count: u32,
+    /// Messages a person would count: their prompts plus the agent's replies
+    /// (one per prompt it answered), leaving out tool calls, tool results
+    /// and the separate log lines one reply is split into. `None` when the
+    /// adapter doesn't tell them apart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exchanges: Option<u32>,
+    /// How big the conversation is now: the latest request's whole input
+    /// (cached part included; each request re-sends everything before it)
+    /// plus that request's own output. `None` when the source doesn't record
+    /// per-request usage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_tokens: Option<i64>,
     // Real token usage summed from the session log (0 when the source doesn't
     // record usage). Input excludes cache reads — they'd dwarf everything else.
     pub input_tokens: i64,

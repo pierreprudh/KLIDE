@@ -562,6 +562,8 @@ pub(super) fn parse_run(conn: &rusqlite::Connection, id: &str) -> Option<AgentRu
         updated_ms: updated,
         status,
         message_count: count,
+        exchanges: None,
+        context_tokens: None,
         input_tokens: row.get(6).ok()?,
         output_tokens: row.get(7).ok()?,
         cost_usd: row.get(8).ok()?,
