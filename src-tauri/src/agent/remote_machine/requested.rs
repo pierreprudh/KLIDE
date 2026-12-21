@@ -33,26 +33,37 @@ impl ReviewedMove {
         Ok(())
     }
 
+    /// The native session to carry, read and checked now. None for a Kit
+    /// conversation: its history is the Transcript, which every move sends.
     pub(super) fn prepare(
         &self,
         id: &str,
         root: &str,
         events: &mut Vec<AgentEvent>,
-    ) -> Result<Snapshot, String> {
+    ) -> Result<Option<Snapshot>, String> {
         let provider = &self.provider;
         let Some(session) = self.session.as_deref() else {
-            let (current, session) = carried_session(id, events)
-                .ok_or("This conversation has no transferable native session.")?;
-            let cwd = events
+            let (ran_on, cwd) = events
                 .iter()
                 .rev()
                 .find_map(|e| match e {
-                    AgentEvent::RunStarted { run_id, cwd, .. } if run_id == id => {
-                        Some(cwd.as_deref())
+                    AgentEvent::RunStarted { run_id, cwd, provider, .. } if run_id == id => {
+                        Some((provider.as_str(), cwd.as_deref()))
                     }
                     _ => None,
                 })
-                .flatten();
+                .unzip();
+            let cwd = cwd.flatten();
+            if !crate::machines::is_remote_agent(provider) {
+                // The hosted model may have changed since the first turn; a
+                // CLI's turn since then would have a session of its own.
+                if cwd != Some(root) || ran_on.is_none_or(crate::machines::is_remote_agent) {
+                    return Err("Conversation changed. Request the move again.".into());
+                }
+                return Ok(None);
+            }
+            let (current, session) = carried_session(id, events)
+                .ok_or("This conversation has no transferable native session.")?;
             if current != *provider || cwd != Some(root) {
                 return Err("Conversation changed. Request the move again.".into());
             }
@@ -60,11 +71,11 @@ impl ReviewedMove {
             if lines.is_empty() {
                 return Err("The native session is empty.".into());
             }
-            return Ok(Snapshot {
+            return Ok(Some(Snapshot {
                 provider: current,
                 session,
                 lines,
-            });
+            }));
         };
         if !crate::machines::is_remote_agent(provider)
             || !crate::delegate::run_sessions::plain_id(session)
@@ -79,10 +90,10 @@ impl ReviewedMove {
         if database_session(provider) {
             return self.snapshot(id, root, events, session, session, || {
                 transfer_lines(provider, session)
-            });
+            }).map(Some);
         }
         let dir = cli_sessions_dir(provider).ok_or("Session folder unavailable")?;
-        self.read_native(id, root, events, session, &dir)
+        self.read_native(id, root, events, session, &dir).map(Some)
     }
 
     fn read_native(
