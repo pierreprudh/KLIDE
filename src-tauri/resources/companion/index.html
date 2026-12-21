@@ -46,11 +46,11 @@
         <img src="/klide-light.svg" alt="" width="40" height="40">
       </picture>
       <h2 id="chats-empty-title">Nothing to open yet</h2>
-      <p id="empty-hint">Start a Claude Code conversation in Klide on your Mac. It shows up here.</p>
+      <p id="empty-hint">Start a conversation with Claude Code, Codex or another agent in Klide on your Mac. It shows up here.</p>
     </section>
     <div class="dock">
       <button id="running" class="running glass" type="button" hidden>
-        <img src="/claude-code.png" alt="" width="18" height="18">
+        <span id="running-mark" class="mark"></span>
         <span class="running-text"><strong id="running-title"></strong><span id="running-where"></span></span>
         <span id="running-state" class="running-state">Working</span>
       </button>
@@ -79,15 +79,13 @@
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>
       </button>
       <div class="heading glass">
-        <h1 id="conversation-title" tabindex="-1">Claude Code</h1>
+        <h1 id="conversation-title" tabindex="-1">Conversation</h1>
         <p id="status" role="status">Connecting to your Mac…</p>
         <!-- A new conversation's project: iOS's own picker, over the pill. -->
         <select id="project" class="project" aria-label="Project" hidden></select>
       </div>
       <!-- The model's mark sits bare: no container around a model logo. -->
-      <span class="bare-mark" aria-hidden="true">
-        <img src="/claude-code.png" alt="" width="20" height="20">
-      </span>
+      <span id="conversation-mark" class="bare-mark" aria-hidden="true"></span>
     </header>
     <section id="transcript" class="transcript" aria-label="Conversation">
       <!-- Kept last in the transcript: what the project holds uncommitted. -->
@@ -100,7 +98,7 @@
     <form id="composer" class="composer" autocomplete="off">
       <p id="composer-note" class="composer-note" role="status" hidden></p>
       <div class="capsule glass">
-        <textarea id="message" rows="1" maxlength="4000" enterkeyhint="send" placeholder="Reply to Claude Code" aria-label="Message"></textarea>
+        <textarea id="message" rows="1" maxlength="4000" enterkeyhint="send" placeholder="Message" aria-label="Message"></textarea>
         <button id="send" class="send" type="submit" aria-label="Send" disabled>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>
         </button>

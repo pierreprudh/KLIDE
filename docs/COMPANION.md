@@ -49,7 +49,10 @@ share-sheet intake and notifications follow this milestone.
 
 ## Try pairing from the companion branch
 
-The Mac-side preview opens this Mac's Claude Code conversations in Safari.
+The Mac-side preview opens this Mac's agent conversations in Safari: Claude
+Code, Codex, OpenCode, Vibe and every other CLI the background host runs. A
+conversation whose latest turn ran on an API or a local model stays on the Mac:
+the app runs those itself (slice 1).
 Put the Mac and iPhone on Tailscale under the same account. The tailnet needs
 MagicDNS, HTTPS certificates, and Tailscale Serve enabled. Open
 **Settings › Phone** and click **Show code**, or run this from the companion
@@ -68,13 +71,13 @@ phone access on registers a launchd agent (`com.klide.phone.<id>`, running
 `klide companion serve --service`), so the phone keeps reaching the Mac after
 Klide quits, if the server ends, and after a restart; Turn off removes it. A
 Linux Remote machine uses the `klide-phone.service` systemd unit the same way;
-a Linux desktop still runs a detached session. The menu lists every conversation Claude Code ran in Klide's background
+a Linux desktop still runs a detached session. The menu lists every conversation an agent CLI ran in Klide's background
 host, newest first; Safari remembers the one it had open. The composer sends
 the next message as a new turn on the settings of the turn the Mac last started
 there (the host keeps them in `companion-turns/`, the 32 newest). The compose
 button starts a new conversation in a project the phone already lists: it takes
 the project, model and mode of that project's newest conversation, and none of
-its history or Claude Code session (`/api/new`, `CompanionNew`). The host
+its history or CLI session (`/api/new`, `CompanionNew`). The host
 leaves a note in `companion-started/`, and the Mac app files the conversation in
 its sidebar from the Transcript at launch, on focus and every 20 s
 (`phoneConversations.ts`). A conversation started on a Remote machine's phone
@@ -85,7 +88,10 @@ Changes, the project's diff against HEAD with new files, read-only
 followed). Safari catches
 up from its last received event when it reconnects and follows the conversation
 across turns: each turn shows its steps as one
-"Worked for …" line, and a card stays in place as the record of its answer. For Claude Code turns in Plan or
+"Worked for …" line, and a card stays in place as the record of its answer. While a
+turn runs, the send button stops it (`/api/stop`). The session keeps each
+transcript it read until its file changes, and sends a long one in pages of up
+to 4,000 events with streamed text joined. For turns in Plan or
 Work that raise a card, Safari shows the question or the action and its sandbox
 status. You can answer a question or deny an action from Safari. Approve on
 the Mac when the sandbox cannot be verified or the action requests execution

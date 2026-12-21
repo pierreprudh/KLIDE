@@ -82,7 +82,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 [hidden] { display: none !important; }
-h1, h2, p, pre, ul { margin: 0; }
+h1, h2, p, pre, ul, ol { margin: 0; }
 button, textarea { font: inherit; color: inherit; }
 /* The arrow everywhere, as in the app: things look pressable, not hand-pointed. */
 button { cursor: default; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
@@ -191,7 +191,7 @@ button.round:active { transform: scale(.95); }
 .lists[data-animate] > * { animation: rise var(--motion-slow) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 30ms); }
 /* Down is immediate, up settles: the row lifts a hair, its text never shrinks. */
 .chat:active { background: var(--bg-hover); transform: scale(.995); transition-duration: var(--motion-fast); }
-.chat > img { flex: none; display: block; width: 22px; height: 22px; object-fit: contain; }
+.chat img { flex: none; display: block; width: 22px; height: 22px; object-fit: contain; }
 .chat-text { flex: 1; min-width: 0; }
 .chat-top { display: flex; align-items: baseline; gap: 10px; }
 .chat-top strong { flex: 1; min-width: 0; font-size: 1rem; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -233,7 +233,8 @@ button.round:active { transform: scale(.95); }
 .running { view-transition-name: running; }
 .running[data-enter] { animation: rise var(--motion-slow) var(--ease-out) both; }
 .running:active { transform: scale(.985); transition-duration: var(--motion-fast); }
-.running img { flex: none; display: block; }
+.running .mark { flex: none; }
+.running img { display: block; }
 .running-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .running-text strong { font-weight: 400; }
 .running-text span { color: var(--fg-subtle); }
@@ -328,7 +329,16 @@ button.round:active { transform: scale(.95); }
 }
 
 .prose { margin-top: 18px; font-size: 1rem; line-height: 1.55; letter-spacing: -.006em; overflow-wrap: anywhere; animation: fade var(--motion-med) var(--ease-out) both; }
-.prose p + p, .prose p + pre, .prose pre + p, .prose pre + pre { margin-top: .8em; }
+.prose p { white-space: pre-wrap; }
+.prose > * + * { margin-top: .8em; }
+.prose h2 { font-size: 1.0625rem; font-weight: 600; line-height: 1.35; letter-spacing: -.01em; }
+.prose > * + h2 { margin-top: 1.3em; }
+.prose h2 + * { margin-top: .4em; }
+.prose ul, .prose ol { padding-left: 1.4em; }
+.prose li + li { margin-top: .3em; }
+.prose li::marker { color: var(--fg-dim); }
+.prose hr { height: 1px; border: 0; background: var(--border); }
+.prose a { color: inherit; text-decoration-color: var(--fg-dim); text-underline-offset: 3px; cursor: default; }
 .prose code { font: .875em var(--font-mono); }
 .prose pre {
   padding: 10px 12px;
