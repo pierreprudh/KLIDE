@@ -396,15 +396,12 @@ impl RunHost {
             &endpoint,
             self.store.clone(),
             BridgeHooks {
-                history: Some(Box::new(move |session, tool, input| {
+                runs_dir: Some(Box::new(move |session| {
                     let host = history.upgrade().ok_or("Background host stopped")?;
-                    let runs = {
-                        let handles = host.runs.lock().map_err(|_| "Run state unavailable")?;
-                        let handle = handles.get(&session.run_id).ok_or("No active conversation")?;
-                        let port = handle.out_of_band.lock().map_err(|_| "Conversation port unavailable")?;
-                        port.as_ref().ok_or("Conversation history port unavailable")?.runs_dir.clone()
-                    };
-                    crate::coordination_bridge::execute_history(&runs, session, tool, input)
+                    let handles = host.runs.lock().map_err(|_| "Run state unavailable")?;
+                    let handle = handles.get(&session.run_id).ok_or("No active conversation")?;
+                    let port = handle.out_of_band.lock().map_err(|_| "Conversation port unavailable")?;
+                    Ok(port.as_ref().ok_or("Conversation history port unavailable")?.runs_dir.clone())
                 })),
                 orchestrate: Some(Box::new(move |session, request| {
                     let host = operations.upgrade().ok_or("Background host stopped")?;

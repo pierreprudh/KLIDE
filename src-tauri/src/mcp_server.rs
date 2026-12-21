@@ -238,6 +238,9 @@ pub fn bridge_request_for(name: &str, args: &Value) -> Result<BridgeRequest, Str
         "agent_feed" => Ok(BridgeRequest::Feed {
             minutes: args.get("minutes").and_then(Value::as_u64),
         }),
+        "agent_peek" => Ok(BridgeRequest::Peek {
+            run_id: str_arg(args, "runId").unwrap_or_default(),
+        }),
         "agent_publish_result" => Ok(BridgeRequest::PublishResult {
             status: str_arg(args, "status").ok_or("agent_publish_result requires status.")?,
             summary: str_arg(args, "summary").ok_or("agent_publish_result requires summary.")?,
@@ -647,7 +650,7 @@ mod tests {
         if cfg!(target_os = "macos") { assert_eq!(names.pop(), Some("agent_request_move")); }
         assert_eq!(
             names,
-            ["mission_orchestrate", "search_conversations", "read_conversation", "memory_propose", "memory_search", "memory_read", "read_skill", "permission", "agent_list", "agent_send", "agent_wait", "agent_cancel", "agent_read_result", "agent_feed", "agent_publish_result"]
+            ["mission_orchestrate", "search_conversations", "read_conversation", "memory_propose", "memory_search", "memory_read", "read_skill", "permission", "agent_list", "agent_send", "agent_wait", "agent_cancel", "agent_read_result", "agent_feed", "agent_peek", "agent_publish_result"]
         );
     }
 
@@ -1336,7 +1339,7 @@ mod chain {
                 &first.endpoint,
                 restarted_workspace.store.clone(),
                 BridgeHooks {
-                    history: None,
+                    runs_dir: None,
                     orchestrate: None,
                     permission: None,
                     on_change: Box::new(|_, _| {}),

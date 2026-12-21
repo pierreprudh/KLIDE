@@ -530,6 +530,8 @@ function AgentCoordinationCallRow({ name, args, count = 1 }: { name: string; arg
           ? "Reading result from"
           : name === "agent_feed"
             ? "Caught up on the project"
+            : name === "agent_peek"
+              ? "Looked at"
             : "Checked agent network";
   return <CoordinationLine verb={action} peerId={targetId} peer={target} peerAgent={titles.get(targetId)?.provider} body={body} count={count} />;
 }

@@ -118,6 +118,7 @@ Waking an idle Delegate when news arrives is a separate slice (see
 |---|---|---|
 | `agent_list` | built (slice 2) | adds `recentFiles` (≤ 5, last 2 h, newest first); the existing `label` is already the opening request |
 | `agent_feed` | built (slice 1) | the last `minutes` (default 120, max 1440) of activity elsewhere, collisions first; reading moves no cursor |
+| `agent_peek` | built | the recent part of one conversation ([AGENT_COORDINATION.md](AGENT_COORDINATION.md)); recorded here so its operator is told |
 | `agent_post` | new | one announcement, ≤ 280 chars, optional `files: []` for relevance |
 
 Kit gets them natively, Delegates over `klide mcp coordination`, same objects,

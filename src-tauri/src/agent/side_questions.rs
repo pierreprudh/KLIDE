@@ -123,6 +123,12 @@ mod tests {
         assert_eq!(request.parent_id.as_deref(), Some("parent"));
         let gate = GateSubject::from_request(&request);
         assert!(gate.permits("read_file", Some(ToolKind::ReadOnly)).is_ok());
+        for name in ["agent_list", "agent_peek"] {
+            assert!(gate.permits(name, Some(ToolKind::Coordination)).is_ok(), "{name}");
+        }
+        for name in ["agent_send", "agent_wait", "agent_cancel", "mission_orchestrate"] {
+            assert!(gate.permits(name, Some(ToolKind::Coordination)).is_err(), "{name}");
+        }
         for kind in [
             ToolKind::Write,
             ToolKind::Command,

@@ -330,6 +330,12 @@ fn same_workspace(recorded: &str, workspace_root: &Path) -> bool {
         })
 }
 
+/// A transcript's user and assistant prose (and compaction summaries), as
+/// `(role, text)` in order — what `agent_peek` shows of a conversation.
+pub(crate) fn prose(events: &[AgentEvent]) -> Vec<(&'static str, String)> {
+    searchable_segments(events).into_iter().map(|s| (s.role, s.text)).collect()
+}
+
 fn searchable_segments(events: &[AgentEvent]) -> Vec<SearchSegment> {
     let mut segments = Vec::new();
     for event in events {
@@ -554,9 +560,7 @@ mod tests {
         store_history(&runs, &workspace, "imported", imported()).unwrap();
         let hook_runs = runs.clone();
         let hooks = BridgeHooks {
-            history: Some(Box::new(move |session, name, input| {
-                crate::coordination_bridge::execute_history(&hook_runs, session, name, input)
-            })),
+            runs_dir: Some(Box::new(move |_| Ok(hook_runs.clone()))),
             ..BridgeHooks::silent()
         };
         let session = BridgeSession {

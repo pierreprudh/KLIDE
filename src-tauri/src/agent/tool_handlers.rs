@@ -1432,7 +1432,7 @@ where
         run_id: ctx.id,
         workspace_root,
     };
-    let host = SupervisorHost(ctx.sup);
+    let host = SupervisorHost(ctx.sup, ctx.runs_dir);
     let mut park = HarnessPark {
         question_budget: match ctx.request.reply_policy {
             types::ReplyPolicy::FollowUntilReserve => ctx.request.execution_budget,
