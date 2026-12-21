@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activeSpace, loadSpaces, rememberSpaceProject, saveSpace, spaceAuthor, withProject, type Space } from "./spaces";
-import { activateSpace, spaceLoginsMatch } from "./activateSpace";
+import { activateSpace, findSpaceProject, spaceLoginsMatch } from "./activateSpace";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -21,6 +21,24 @@ describe("spaces", () => {
     });
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it("opens the next project that still exists when the last one is gone", async () => {
+    const space = { ...personal, lastRoot: "/code/gone", folders: ["/code/gone", "/code/old", "/code/home"] };
+    const missing = "Invalid workspace root: No such file or directory (os error 2)";
+    invoke.mockImplementation(async (_name, args) => {
+      if (args.workspaceRoot !== "/code/home") throw missing;
+      return [];
+    });
+    expect(await findSpaceProject(space)).toEqual({ root: "/code/home", gone: "/code/gone" });
+    invoke.mockRejectedValue(missing);
+    expect(await findSpaceProject(space)).toEqual({ root: undefined, gone: "/code/gone" });
+    expect(await findSpaceProject({ ...personal, folders: [] })).toEqual({ root: undefined, gone: undefined });
+  });
+
+  it("keeps a project it can't read, so the reason is shown", async () => {
+    invoke.mockRejectedValue("Permission denied (os error 13)");
+    expect(await findSpaceProject(personal)).toEqual({ root: "/code/home", gone: undefined });
+  });
 
   it("only updates the chosen space's project and author", () => {
     saveSpace(personal);

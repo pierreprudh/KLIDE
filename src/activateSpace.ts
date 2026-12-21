@@ -5,6 +5,30 @@ import { setGitHubUserInfo } from "./hooks/useUserInfo";
 import { activateAccount, listAccounts } from "./ipc/accounts";
 import { saveSpace, withProject, type Space } from "./spaces";
 
+/** Listing a project's own root failed because the folder isn't there (moved,
+ *  deleted, on a drive that isn't mounted), not because it can't be read. */
+export function folderIsGone(error: unknown): boolean {
+  return /\(os error [23]\)/.test(String(error));
+}
+
+/** The project a space opens on: the last one, else the next it remembers that
+ *  still exists. `gone` is the one it would have opened first. The space keeps
+ *  every folder: a missing one may only be on an unplugged drive. */
+export async function findSpaceProject(space: Space): Promise<{ root?: string; gone?: string }> {
+  let gone: string | undefined;
+  for (const root of new Set([space.lastRoot, ...space.folders])) {
+    if (!root) continue;
+    try {
+      await listWorkspaceDir(root, ".");
+    } catch (error) {
+      if (folderIsGone(error)) { gone ??= root; continue; }
+      // Any other failure is worth showing: activateSpace reports it.
+    }
+    return { root, gone };
+  }
+  return { gone };
+}
+
 // Resolve the project and snapshot before touching either login. Never let a
 // missing snapshot fall through to whichever CLI account happens to be live.
 export async function activateSpace(space: Space, root: string, existing?: Space[]) {

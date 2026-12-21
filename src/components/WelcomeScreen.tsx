@@ -7,8 +7,11 @@ import { SETTINGS, useSetting } from "../settingsStore";
 import { useUserInfo } from "../hooks/useUserInfo";
 import { SettingsIcon } from "../icons";
 import { loadSpaces, type Space } from "../spaces";
-import { activateSpace } from "../activateSpace";
+import { activateSpace, findSpaceProject, folderIsGone } from "../activateSpace";
+import { notify } from "../toast";
 import { errMessage } from "../errors";
+
+const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 const SpaceSetup = lazy(() => import("./SpaceSetup"));
 
@@ -34,14 +37,24 @@ export function WelcomeScreen({ recentFolders, onOpenFolder, onOpenRecent, onOpe
   async function enter(space: Space, selected?: string) {
     setError("");
     setBusy(true);
+    let root: string | null | undefined = selected;
     try {
-      const root = selected || space.lastRoot || space.folders[0] ||
-        await openDialog({ directory: true, title: "Open a project in " + space.name });
-      if (typeof root !== "string") return;
+      // A deleted project must not lock its space: open the next one that
+      // still exists, or ask for a folder.
+      const { root: found, gone } = selected ? { root: selected } : await findSpaceProject(space);
+      root = found ?? await openDialog({
+        directory: true,
+        title: gone ? `${folderName(gone)} no longer exists. Choose a project for ${space.name}` : "Open a project in " + space.name,
+      });
+      if (typeof root !== "string") {
+        if (gone) setError(`${folderName(gone)} no longer exists. Click ${space.name} to choose another folder.`);
+        return;
+      }
       const next = await activateSpace(space, root, fresh ? [] : spaces);
       onOpenRecent(root, next);
+      if (found && gone) notify(`${folderName(gone)} no longer exists, so ${folderName(root)} opened instead.`);
     } catch (e) {
-      setError(errMessage(e));
+      setError(root && folderIsGone(e) ? `${folderName(root)} no longer exists. Choose another folder.` : errMessage(e));
     } finally { setBusy(false); }
   }
 
