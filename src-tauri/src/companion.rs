@@ -548,6 +548,9 @@ impl Session {
         };
         let request = DaemonRequest::ChatControl { run_id: stop.id, control: crate::pty_wire::ChatControl::Stop };
         match crate::pty_client::request(&daemon_dir, &request) {
+            // `answered` is about cards: an accepted Stop always reports `false`
+            // (`run_host::answer`), so it says nothing here. A turn the host no
+            // longer holds is an `Err` (`daemon::control`).
             Ok(DaemonResponse::ChatControlled { .. }) => json_response(StatusCode::OK, json!({"accepted":true})),
             Ok(DaemonResponse::Err { .. }) => error(StatusCode::CONFLICT, "That turn has already ended."),
             _ => unavailable(),
