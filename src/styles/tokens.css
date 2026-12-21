@@ -2801,6 +2801,9 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 .klide-msg-meta-stats > span { flex-shrink: 0; }
 .klide-msg-meta-stats:focus-visible { outline: 1px solid var(--fg-subtle); outline-offset: 2px; }
+/* Beside a conversation there is no room for the whole line: show the stats
+   that fit whole and drop the rest, which the tooltip still lists. */
+.klide-btw-pane .klide-msg-meta-stats { flex-wrap: wrap; height: 1.5em; overflow: hidden; }
 
 /* A folded run of tool work opens by growing to whatever height its rows
    need. `grid-template-rows: 0fr → 1fr` is what makes that animatable: a
