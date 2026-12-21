@@ -70,6 +70,7 @@ export function InlineMenu({
   menuClassName,
   displayClassName,
   align = "start",
+  portalContainer,
 }: {
   label: string;
   display: string;
@@ -109,6 +110,9 @@ export function InlineMenu({
   /** Where the menu sits along its trigger: flush with its left edge, or
    *  centred under it (a trigger centred in a card). */
   align?: "start" | "center";
+  /** Where the menu mounts: <body>, or the full-screen dialog it is opened
+   *  from, so it paints above that dialog and stays in its focus trap. */
+  portalContainer?: HTMLElement | null;
 }) {
   const menuId = useId();
   const [open, setOpen] = useState(false);
@@ -155,13 +159,17 @@ export function InlineMenu({
       setOpen(false);
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key !== "Escape") return;
+      // Claimed here, on document, before a dialog's window listener sees it:
+      // Escape closes the menu first and the dialog only on the next press.
+      e.preventDefault();
+      setOpen(false);
     }
     window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey);
     };
   }, [open]);
 
@@ -308,7 +316,7 @@ export function InlineMenu({
         <div ref={menuRef} style={{ position: "fixed", bottom: menuPos.bottom, top: menuPos.top, left: menuPos.left, zIndex: Z.popover }}>
           <StackSideMenu stacks={stacks} leaving={presence.leaving} origin={menuPos.top !== undefined ? "top left" : "bottom left"} />
         </div>,
-        document.body
+        portalContainer ?? document.body
       )}
       {presence.mounted && menuPos && !stacked && createPortal(
         <div
@@ -485,7 +493,7 @@ export function InlineMenu({
             })}
           </div>
         </div>,
-        document.body
+        portalContainer ?? document.body
       )}
     </div>
   );

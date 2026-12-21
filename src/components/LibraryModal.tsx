@@ -1,5 +1,5 @@
 import "./memoryPanel.css";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useModalFocus } from "../hooks/useModalFocus";
 import { MemoryPanel } from "./MemoryPanel";
 import { Z } from "../zLayers";
@@ -79,6 +79,8 @@ export function LibraryModal({
 }: Props) {
   const modalRoot = useRef<HTMLDivElement>(null);
   useModalFocus(modalRoot, open);
+  // The root again, as state: menus inside mount in it (`portalContainer`).
+  const [dialog, setDialog] = useState<HTMLDivElement | null>(null);
   const [section, setSectionState] = useState(initialSection);
   function setSection(next: LibrarySection) {
     setSectionState(next);
@@ -99,6 +101,8 @@ export function LibraryModal({
       // The Skills tab answers Escape itself: it first leaves an open edit,
       // and only then closes the Library through `close`.
       if (section === "skills") return;
+      // An open menu already took this Escape.
+      if (e.defaultPrevented) return;
       const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
       if (e.key === "Escape" && dialogs[dialogs.length - 1] === modalRoot.current) close();
     }
@@ -106,11 +110,17 @@ export function LibraryModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose, section]);
 
+  const attachRoot = useCallback((el: HTMLDivElement | null) => {
+    modalRoot.current = el;
+    setDialog(el);
+  }, []);
+
   if (!open) return null;
 
   return (
     <div
-      ref={modalRoot}
+      ref={attachRoot}
+      className="library-overlay"
       tabIndex={-1}
       role="dialog"
       aria-modal="true"
@@ -223,6 +233,7 @@ export function LibraryModal({
               refreshKey={refreshKey}
               tidyModel={tidyModel}
               onOpenKeySettings={onOpenKeySettings}
+              portalContainer={dialog}
               initialDraftId={initialDraftId}
               onOpenInEditor={onOpenInEditor}
               onOpenTouchedFile={onOpenTouchedFile}

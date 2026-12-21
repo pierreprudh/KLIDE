@@ -68,6 +68,8 @@ type Props = {
   tidyModel?: { provider: string; model: string; label: string } | null;
   /** Settings › API keys, offered on a hosted provider the menu shows keyless. */
   onOpenKeySettings?: () => void;
+  /** The dialog this panel sits in; Tidy's menus mount there. */
+  portalContainer?: HTMLElement | null;
 };
 
 type View = "saved" | "review" | "tidy";
@@ -148,6 +150,7 @@ export function MemoryPanel({
   initialDraftId = null,
   tidyModel = null,
   onOpenKeySettings,
+  portalContainer,
 }: Props) {
   const [view, setView] = useState<View>(initialDraftId ? "review" : "saved");
   const [entries, setEntries] = useState<MemoryEntry[]>([]);
@@ -590,7 +593,7 @@ export function MemoryPanel({
                 onPromote={workspaceRoot ? (rule) => makeRule(selected, rule) : undefined}
               />
             ) : view === "tidy" && workspaceRoot ? (
-              <TidySetup choice={tidyChoice} onChoose={chooseTidy} running={tidyRunning} disabled={applyingTidy} ran={tidyRan} onStart={() => void runTidy()} onOpenKeySettings={onOpenKeySettings} />
+              <TidySetup choice={tidyChoice} onChoose={chooseTidy} running={tidyRunning} disabled={applyingTidy} ran={tidyRan} onStart={() => void runTidy()} onOpenKeySettings={onOpenKeySettings} portalContainer={portalContainer} />
             ) : (
               <EmptyDetail view={view} />
             )}
@@ -1069,10 +1072,11 @@ const TIDY_GROUP_KEYS: readonly ProviderMenuGroupKey[] = ["local", "subscription
  *  one shared provider menu (`useProviderMenu` + `providerMenuOptions`), so a
  *  row that can't run yet reads as quieted here too, and a hosted provider
  *  with no key leads out to Settings › API keys. */
-function TidySetup({ choice, onChoose, running, disabled, ran, onStart, onOpenKeySettings }: {
+function TidySetup({ choice, onChoose, running, disabled, ran, onStart, onOpenKeySettings, portalContainer }: {
   choice: TidyChoice | null; onChoose: (next: TidyChoice) => void;
   running: boolean; disabled: boolean; ran: boolean; onStart: () => void;
   onOpenKeySettings?: () => void;
+  portalContainer?: HTMLElement | null;
 }) {
   const ready = !!choice?.provider && choice.model.trim().length > 0;
   const provider = choice?.provider ?? "";
@@ -1115,7 +1119,6 @@ function TidySetup({ choice, onChoose, running, disabled, ran, onStart, onOpenKe
             <InlineMenu
               label="Tidy provider"
               display={provider ? providerName(provider as ProviderId) : "Choose a provider"}
-              leading={provider ? <ProviderLogo id={provider as ProviderId} size={14} /> : undefined}
               options={providerMenuOptions(groups, actions)}
               selected={provider}
               onSelect={(value) => {
@@ -1124,6 +1127,7 @@ function TidySetup({ choice, onChoose, running, disabled, ran, onStart, onOpenKe
               }}
               onOpen={providerMenuState.refresh}
               width={280}
+              portalContainer={portalContainer}
             />
             {provider && (
               <div className="klide-settings-model-choice">
@@ -1134,6 +1138,7 @@ function TidySetup({ choice, onChoose, running, disabled, ran, onStart, onOpenKe
                   availableModels={models}
                   direction="down"
                   fluid
+                  portalContainer={portalContainer}
                   onChange={(m) => onChoose({ provider, model: m })}
                 />
               </div>

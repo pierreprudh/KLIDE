@@ -2,6 +2,9 @@
    Skills body (`.klide-skills` and the command menu's rows in tokens.css), so
    nothing here restyles a list, a row or a field. */
 .memory-window { border-radius: 12px !important; background: var(--bg) !important; }
+/* A menu mounted in the Library sits right on its text, which showed
+   through the glass: give it a solid surface. */
+.library-overlay .menu-glass { background: var(--bg-elevated); }
 .memory-window > header { height: 48px !important; padding: 0 22px !important; background: var(--bg); }
 .memory-window > header > span { font-size: 13px !important; letter-spacing: -.025em !important; }
 
