@@ -93,7 +93,7 @@ export async function reviewMove(ticket: string, open: (c: Conversation) => void
       // From here the conversation is on the machine: nothing below may
       // offer to move it again. Opening it is a bonus.
       const landed = await openLanded(machine, source, card).catch((error) => {
-        notify(`Moved to ${machineLabel(machine)}, but ${errMessage(error)}`, { tone: "error" });
+        notify(`Moved to ${machineLabel(machine)}. ${errMessage(error)}`, { tone: "error" });
         return null;
       });
       if (await card.done(!!landed) && landed) open(landed);
@@ -152,12 +152,12 @@ async function sendApproved(name: string, machine: Machine, source: Source, card
 /** After the send: the conversation to open here, once it's confirmed there. */
 async function openLanded(machine: Machine, source: Source, card: MoveCardControl): Promise<Conversation | null> {
   const { id, title, root, provider, model, session } = source;
-  if (conversationMachine(id) !== machine.id) throw new Error("couldn’t verify where it runs. Open Remote conversations.");
+  if (conversationMachine(id) !== machine.id) throw new Error("Couldn’t confirm it runs there yet: check Remote conversations.");
   card.step("start");
   if (!session) return loadConversations<Conversation>().find(c => c.id === id) ?? null;
   const events = await openMachineConversation(machine.id, root, id);
   const snapshot = eventsToConversation(events, id, title);
   const saved = persistConversation({ ...snapshot, provider, model, cwd: root }).find(c => c.id === id);
-  if (!saved) throw new Error("open it from the remote machine.");
+  if (!saved) throw new Error("Couldn’t open it here: open it from the machine.");
   return saved;
 }
