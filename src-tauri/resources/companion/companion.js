@@ -96,35 +96,94 @@ function duration(ms) {
   return seconds % 60 ? `${minutes}m ${seconds % 60}s` : `${minutes}m`;
 }
 
-/* A small, safe Markdown subset: fenced code, inline code, bold, paragraphs.
-   Everything goes through textContent, never innerHTML. */
+/* A small, safe Markdown subset: what agents write in a reply. Everything
+   goes through textContent, never innerHTML, and only https links open. */
+function inline(element, text) {
+  for (const piece of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https:\/\/[^\s)]+\))/)) {
+    if (!piece) continue;
+    const link = piece.match(/^\[([^\]]+)\]\((https:\/\/[^\s)]+)\)$/);
+    if (link) {
+      const anchor = make("a", "", link[1]);
+      anchor.href = link[2];
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+      element.append(anchor);
+    } else if (piece.startsWith("`") && piece.endsWith("`") && piece.length > 2) {
+      element.append(make("code", "", piece.slice(1, -1)));
+    } else if (piece.startsWith("**") && piece.endsWith("**") && piece.length > 4) {
+      element.append(make("strong", "", piece.slice(2, -2)));
+    } else {
+      element.append(piece);
+    }
+  }
+}
+
 function prose(element, text) {
-  element.replaceChildren();
-  const parts = text.split(/^```[^\n]*\n?/m);
-  parts.forEach((part, index) => {
+  const out = [];
+  text.split(/^```[^\n]*\n?/m).forEach((part, index) => {
     if (index % 2) {
       const pre = make("pre");
       pre.append(make("code", "", part.replace(/\n$/, "")));
-      element.append(pre);
+      out.push(pre);
       return;
     }
-    for (const block of part.split(/\n{2,}/)) {
-      if (!block.trim()) continue;
-      const paragraph = make("p");
-      paragraph.style.whiteSpace = "pre-wrap";
-      for (const piece of block.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
-        if (!piece) continue;
-        if (piece.startsWith("`") && piece.endsWith("`") && piece.length > 2) {
-          paragraph.append(make("code", "", piece.slice(1, -1)));
-        } else if (piece.startsWith("**") && piece.endsWith("**") && piece.length > 4) {
-          paragraph.append(make("strong", "", piece.slice(2, -2)));
-        } else {
-          paragraph.append(piece);
+    let block = null; // { kind, element, lines }: what the next line may join
+    const close = () => {
+      if (block?.lines) inline(block.element, block.lines.join("\n"));
+      block = null;
+    };
+    const open = (kind, tag) => {
+      close();
+      block = { kind, element: make(tag), lines: [] };
+      out.push(block.element);
+    };
+    for (const line of part.split("\n")) {
+      const heading = line.match(/^#{1,6}\s+(.+?)\s*#*$/);
+      const item = line.match(/^(\s*)([-*+]|(\d+)[.)])\s+(.*)$/);
+      if (!line.trim()) {
+        // A blank line inside a list keeps the list; the next line decides.
+        if (block?.kind !== "item") close();
+      } else if (heading) {
+        open("heading", "h2");
+        block.lines.push(heading[1]);
+        close();
+      } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+        close();
+        out.push(make("hr"));
+      } else if (item) {
+        const tag = item[3] ? "OL" : "UL";
+        close();
+        let parent = out.at(-1);
+        if (parent?.tagName !== tag) {
+          parent = make(tag.toLowerCase());
+          if (item[3]) parent.start = Number(item[3]);
+          out.push(parent);
         }
+        const entry = make("li");
+        entry.style.marginLeft = `${Math.min(Math.floor(item[1].length / 2), 4)}em`;
+        parent.append(entry);
+        block = { kind: "item", element: entry, lines: [item[4]] };
+      } else if (/^\s*\|/.test(line)) {
+        // A table keeps its columns and scrolls sideways.
+        if (block?.kind !== "table") open("table", "pre");
+        block.lines.push(line.trim());
+      } else if (block?.kind === "item" && /^\s/.test(line)) {
+        block.lines.push(line.trim());
+      } else {
+        if (block?.kind !== "text") open("text", "p");
+        block.lines.push(line);
       }
-      element.append(paragraph);
     }
+    close();
   });
+  element.replaceChildren(...out);
+}
+
+/* Replies are drawn once per page, however many pieces of them it carried. */
+const dirty = new Set();
+function drawReplies() {
+  for (const message of dirty) prose(message.element, message.text);
+  dirty.clear();
 }
 
 /* ── turns ───────────────────────────────────────────────────────────── */
@@ -183,13 +242,17 @@ function copyAction(owner) {
 
 function endTurn(current, event) {
   current.ended = true;
+  if (stopping) {
+    stopping = false;
+    noteComposer("");
+  }
   delete current.worked.dataset.live;
   copyAction(current);
   const steps = current.tools.size;
   const failed = event.text !== "Finished";
   if (!steps && !failed && !current.started) return;
   const spent = current.started && event.ts ? `Worked for ${duration(event.ts - current.started)}` : "Worked";
-  const parts = [failed ? "Ended with an error" : spent];
+  const parts = [failed ? event.text : spent];
   if (steps) parts.push(`${steps} ${steps === 1 ? "step" : "steps"}`);
   current.label.textContent = parts.join(" · ");
   current.worked.hidden = false;
@@ -430,7 +493,7 @@ function render(event) {
         if (event.id) messages.set(event.id, message);
       }
       message.text = event.type === "delta" ? message.text + event.text : event.text || message.text;
-      prose(message.element, message.text);
+      dirty.add(message);
       return;
     }
   }
@@ -439,6 +502,16 @@ function render(event) {
 /* ── the composer ────────────────────────────────────────────────────── */
 
 let sending = false;
+let stopping = false;
+const unsent = new Map(); // conversation id ("" for a new one) → text not sent yet
+
+/* Leaving a conversation keeps what was being written there. */
+function keepUnsent() {
+  if (!conversation.hidden || message.value) unsent.set(current ?? "", message.value);
+}
+function restoreUnsent() {
+  message.value = unsent.get(current ?? "") ?? "";
+}
 
 function working() {
   return Boolean(turn && !turn.ended);
@@ -460,7 +533,13 @@ function noteComposer(text, tone) {
 
 function updateComposer() {
   message.placeholder = draft ? `Ask ${agent().name}` : working() ? `${agent().name} is working…` : `Reply to ${agent().name}`;
-  sendButton.disabled = sending || working() || !message.value.trim();
+  const stop = working() && !draft;
+  if (stop !== sendButton.hasAttribute("data-stop")) {
+    sendButton.toggleAttribute("data-stop", stop);
+    sendButton.setAttribute("aria-label", stop ? "Stop" : "Send");
+    sendButton.querySelector("path").setAttribute("d", stop ? "M4.5 4.5h7v7h-7z" : "M8 13V3M3.5 7.5 8 3l4.5 4.5");
+  }
+  sendButton.disabled = stop ? stopping || !connected : sending || !message.value.trim();
 }
 
 message.addEventListener("input", () => {
@@ -476,11 +555,53 @@ message.addEventListener("keydown", event => {
   }
 });
 
+async function stopTurn() {
+  if (stopping || !current) return;
+  const id = current;
+  const stopped = turn;
+  stopping = true;
+  updateComposer();
+  noteComposer("Stopping…");
+  try {
+    const response = await fetch("/api/stop", {
+      method: "POST",
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (response.status === 401 || response.status === 403) {
+      forget(result.error);
+      return;
+    }
+    if (id !== current) return;
+    // Accepted: the transcript says when it stopped. 409: nothing is running
+    // any more (Klide ended mid-turn), so the turn must not hold the composer.
+    if (response.status === 409) {
+      if (!stopped.ended) endTurn(stopped, { text: "Stopped" });
+    } else if (!response.ok) {
+      stopping = false;
+      noteComposer(result.error || `${cap(place())} could not stop it.`, "error");
+    }
+  } catch {
+    if (id !== current) return;
+    stopping = false;
+    noteComposer(`Couldn't reach ${place()}. Try again.`, "error");
+  } finally {
+    updateComposer();
+    void read();
+  }
+}
+
 composer.addEventListener("submit", async event => {
   event.preventDefault();
+  // Only the button stops a turn, never Return.
+  if (working() && !draft) return event.submitter === sendButton ? stopTurn() : undefined;
   const text = message.value.trim();
   if (!text || sending || working() || !(current || draft)) return;
   if (draft) return startConversation(text);
+  const id = current;
   sending = true;
   updateComposer();
   noteComposer(`Sending to ${place()}…`);
@@ -489,7 +610,7 @@ composer.addEventListener("submit", async event => {
       method: "POST",
       credentials: "omit",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ id: current, text }),
+      body: JSON.stringify({ id, text }),
       signal: AbortSignal.timeout(8000),
     });
     const result = await response.json().catch(() => ({}));
@@ -501,6 +622,8 @@ composer.addEventListener("submit", async event => {
       noteComposer(result.error || `${cap(place())} could not take that message.`, "error");
       return;
     }
+    unsent.delete(id);
+    if (id !== current) return; // another conversation is on screen by now
     message.value = "";
     noteComposer("");
     message.blur();
@@ -547,6 +670,7 @@ async function startConversation(text) {
     localStorage.setItem(OPEN, current);
     history.replaceState({ id: current }, "");
     message.value = "";
+    unsent.delete("");
     noteComposer("");
     message.blur();
   } catch {
@@ -667,9 +791,11 @@ function openDraft(push = true) {
   if (!choices.length) return showChats();
   if (push) history.pushState({ draft: true }, "");
   const update = fallback => {
+    keepUnsent();
     current = null;
     localStorage.removeItem(OPEN);
     reset();
+    restoreUnsent();
     // Back to a draft keeps the project picked before.
     draft = choices.find(choice => choice.from === draftFrom) ?? choices[0];
     draftFrom = draft.from;
@@ -800,6 +926,8 @@ function reset() {
   changes = null;
   changesAt = -1;
   messages.clear();
+  dirty.clear();
+  stopping = false;
   cards.clear();
   turn = null;
   cursor = 0;
@@ -812,6 +940,8 @@ function forget(message) {
   localStorage.removeItem(STORE);
   token = null;
   list = [];
+  loadList.seen = null;
+  unsent.clear();
   reset();
   showPairing(message, false);
 }
@@ -947,8 +1077,14 @@ async function loadList() {
       return false;
     }
     if (!response.ok) return false;
-    list = result.conversations;
-    drawChats();
+    // The rows say the same until something changes or a minute passes: a
+    // redraw under a finger would lose the tap.
+    const seen = `${Math.floor(Date.now() / 60000)}${JSON.stringify(result.conversations)}`;
+    if (seen !== loadList.seen) {
+      loadList.seen = seen;
+      list = result.conversations;
+      drawChats();
+    }
     if (!conversation.hidden) showAgent();
     return true;
   } catch {
@@ -981,9 +1117,11 @@ function openConversation(id, push = true, animate = true) {
   projectPicker.hidden = true;
   const update = fallback => {
     if (id !== current || !cursor) {
+      keepUnsent();
       current = id;
       localStorage.setItem(OPEN, id);
       reset();
+      restoreUnsent();
       const item = list.find(entry => entry.id === id);
       title.textContent = item?.title || "Conversation";
     }
@@ -1119,6 +1257,7 @@ async function read() {
       for (const event of page.events) {
         try { render(event); } catch (error) { console.error("companion event", event.type, error); }
       }
+      drawReplies();
       cursor = page.next;
       more = page.more;
       transcript.append(changesRow);

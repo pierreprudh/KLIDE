@@ -88,7 +88,10 @@ Changes, the project's diff against HEAD with new files, read-only
 followed). Safari catches
 up from its last received event when it reconnects and follows the conversation
 across turns: each turn shows its steps as one
-"Worked for …" line, and a card stays in place as the record of its answer. For turns in Plan or
+"Worked for …" line, and a card stays in place as the record of its answer. While a
+turn runs, the send button stops it (`/api/stop`). The session keeps each
+transcript it read until its file changes, and sends a long one in pages of up
+to 4,000 events with streamed text joined. For turns in Plan or
 Work that raise a card, Safari shows the question or the action and its sandbox
 status. You can answer a question or deny an action from Safari. Approve on
 the Mac when the sandbox cannot be verified or the action requests execution
