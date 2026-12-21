@@ -434,3 +434,55 @@ test("offline, stopped and older helpers explain why a scan cannot be saved", as
     await expect(dialog.getByRole("button", { name: "Schedule scan" })).toBeDisabled();
   }
 });
+
+test("failed history is not empty and Retry only reads the missing Linux source", async ({ page }) => {
+  await page.goto("/preview/night-shift.html?mini&readError=timeout&report");
+  const history = page.getByRole("navigation", { name: "Project scans" });
+  await history.getByRole("button", { name: "History incomplete" }).click();
+  await expect(history).toContainText("Remote scans require Linux");
+  await expect(history).toContainText("Can’t connect");
+  await expect(history).not.toContainText(/offline|No scans yet|Update the helper/i);
+  const commands = () => page.evaluate(() => (window as unknown as {
+    scanCalls: { cmd: string; args: { machineId?: string } }[];
+  }).scanCalls.map(c => [c.cmd, c.args.machineId]));
+  const before = await commands();
+  await page.evaluate(() => { document.documentElement.dataset.readError = ""; });
+  await history.getByRole("button", { name: "Retry" }).click();
+  await expect(history.getByRole("button", { name: /Architecture scan/ })).toBeVisible();
+  await expect(history).not.toContainText("History incomplete");
+  await expect(history.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  expect((await commands()).slice(before.length)).toEqual([["agent_schedule_list_machine", "linux"]]);
+});
+
+test("a dropped connection keeps the selected report readable and recovers on reconnect", async ({ page }) => {
+  await page.goto("/preview/night-shift.html?report");
+  await page.getByRole("button", { name: /Architecture scan/ }).click();
+  await expect(page.getByRole("main")).toContainText("One shared hook");
+  await page.evaluate(() => {
+    document.documentElement.dataset.readError = "timeout";
+    window.dispatchEvent(new Event("online"));
+  });
+  await expect(page.getByRole("main")).toContainText("Showing the last report loaded");
+  await expect(page.getByRole("main")).toContainText("One shared hook");
+  await expect(page.getByRole("button", { name: "Run now" })).toBeDisabled();
+  await page.evaluate(() => {
+    document.documentElement.dataset.readError = "";
+    window.dispatchEvent(new Event("online"));
+  });
+  await expect(page.getByRole("main")).not.toContainText("Showing the last report loaded");
+  await expect(page.getByRole("main")).toContainText("One shared hook");
+  await expect(page.getByRole("button", { name: "Run now" })).toBeEnabled();
+});
+
+test("narrow history distinguishes a helper issue, a failed read and an empty Linux machine", async ({ page }) => {
+  await page.setViewportSize({ width: 470, height: 630 });
+  for (const [problem, message] of [["helper", "Update the helper"], ["reply", "Couldn’t read scan history"]]) {
+    await page.goto("/preview/night-shift.html?mini&readError=" + problem);
+    await page.getByRole("button", { name: "History incomplete" }).click();
+    await expect(page.getByText(message, { exact: false }).first()).toBeVisible();
+    await expect(page.getByText("No scans yet.")).toHaveCount(0);
+  }
+  await page.goto("/preview/night-shift.html?mini");
+  await expect(page.getByRole("button", { name: "Skipped machines" })).toBeVisible();
+  await expect(page.getByText("No scans yet.")).toBeVisible();
+});

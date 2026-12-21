@@ -43,6 +43,7 @@ const list = {
 };
 const root = params.has("global") ? "/Users/pierre/token-usage-island" : "/Users/pierre/KLIDE";
 const machine = { id: "linux", label: "Build server", sshHost: "fixture.invalid" };
+const mini = { id: "mac-mini", label: "Dev mini", sshHost: "mini.invalid" };
 const remote: Schedule = {
   ...scanDraft(["architecture"], ""), id: "night", provider: params.has("kit") ? "openai" : "codex", model: params.has("kit") ? "gpt-4.1" : "gpt-5.4", mode: "plan",
   target: { kind: "remote", machine_id: machine.id }, sourceRoot: params.has("unmapped") ? undefined : params.has("global") ? "/Users/pierre/KIDE" : root, workspaceRoot: "/home/build/KLIDE",
@@ -60,9 +61,10 @@ Object.assign(window, {
   transformCallback: (cb: unknown) => cb, unregisterCallback() {},
   invoke: async (cmd: string, args: Record<string, unknown>) => {
     if (cmd.startsWith("agent_schedule")) calls.push({ cmd, args });
-    if (cmd === "machines_list") return [machine];
+    if (cmd === "machines_list") return params.has("mini") ? [machine, mini] : [machine];
     if (cmd === "plugin:dialog|open") return params.has("cancel") ? null : "/Users/pierre/checkout";
     if (cmd === "machine_check") {
+      if (args.id === mini.id) return { ...mini, target: { os: "macos", arch: "aarch64" }, setup: { connection: "connected" } };
       checks++;
       if (params.has("offline")) throw Error("The machine is offline.");
       return { ...machine, ready: true, checkout: remote.workspaceRoot, target: { os: "linux", arch: "x86_64" },
@@ -74,7 +76,13 @@ Object.assign(window, {
             { id: "opencode", version: "2", signedIn: false },
           ] } };
     }
-    if (cmd === "agent_schedule_list_machine") return saved?.target.kind === "remote" ? [saved] : params.has("report") ? [remote] : [];
+    if (cmd === "agent_schedule_list_machine") {
+      const problem = document.documentElement.dataset.readError ?? params.get("readError");
+      if (args.machineId === mini.id || problem === "helper") throw Error("Update the helper on " + args.machineId + " to schedule runs there (Settings › Machines)");
+      if (problem === "timeout") throw Error("Couldn't reach Build server: ssh: connect to host fixture.invalid port 22: Operation timed out");
+      if (problem === "reply") throw Error("Build server did not answer about its schedules");
+      return saved?.target.kind === "remote" ? [saved] : params.has("report") ? [remote] : [];
+    }
     if (cmd === "agent_schedule_list") return saved?.target.kind === "local" ? [saved] : [];
     if (cmd === "agent_schedule_create") {
       const request = args.request as ReturnType<typeof toStartRunRequest>;

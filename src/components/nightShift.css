@@ -105,11 +105,24 @@
 }
 
 /* Scan setup and the report share the recap reader's width and scroll area. */
-.night-recap-tools, .night-offline, .scan-setup footer {
+.night-recap-tools, .scan-setup footer {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: 8px; color: var(--fg-subtle); font-size: 12px;
 }
-.night-recap-tools, .night-offline { padding: 0 20px 10px; }
+.night-recap-tools { padding: 0 20px 10px; }
+.scan-sources {
+  flex: none; margin: 0 10px; padding-block: 5px; border-top: 1px solid var(--border);
+  color: var(--fg-subtle); font-size: var(--fs-xs); line-height: 1.45;
+}
+.scan-sources-bar, .scan-sources-bar > button { display: flex; align-items: center; gap: 5px; }
+.scan-sources-bar { justify-content: space-between; flex-wrap: wrap; }
+.scan-sources-bar > button { padding: 6px 3px; }
+.scan-sources-bar > button[aria-expanded]:hover { color: var(--fg-strong); }
+.scan-sources-bar > button[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.scan-sources-bar > button:disabled { color: var(--fg-subtle); text-decoration: none; }
+.scan-sources ul { list-style: none; margin: 0; padding: 0 4px; max-height: min(25vh, 180px); overflow: auto; }
+.scan-sources li { padding: 5px 0 8px; overflow-wrap: anywhere; }
+.scan-sources strong { display: block; font-weight: 500; color: var(--fg-strong); }
 .night-shift-body .scheduled-list-row.scan-new { display: flex; align-items: center; gap: 8px; }
 .night-shift-body .scheduled-detail-scroll > .scan-setup { max-width: 660px; padding-block: clamp(0px, 2cqi, 24px); }
 .scan-setup h2 { font-size: var(--fs-xxl); color: var(--fg-strong); font-weight: 600; letter-spacing: -.025em; }

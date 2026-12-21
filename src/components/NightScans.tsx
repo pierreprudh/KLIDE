@@ -10,6 +10,7 @@ import { openSchedule } from "../scheduleNavigation";
 import { formatDayStamp, formatSpan } from "../time";
 import { renderMarkdown } from "./markdown";
 import { scanRunnerLabel, ScanRunnerMark } from "./ScanRunner";
+import { ScanSources, useScanSources } from "./ScanSources";
 import { ScheduleEditor, type ScheduleDefaults } from "./Scheduled";
 import { ScheduleSelect } from "./ScheduleSelect";
 import type { NightShiftProps } from "./NightShift";
@@ -18,7 +19,9 @@ const icons = { architecture: DiagramIcon, security: ShieldCheckIcon, performanc
 const states = { pending: "Scheduled", dispatching: "Starting", running: "Scanning", completed: "Completed", failed: "Failed", paused: "Paused", cancelled: "Cancelled" };
 
 export function NightScans(props: NightShiftProps) {
-  const { rows, setRows, applyAction, machines, unavailable, refresh, reads, error, checking, loading } = useScheduleRows();
+  const { rows, setRows, applyAction, machines, refresh, reads, error, checking, loading } = useScheduleRows();
+  const sources = useScanSources({ machines, reads, rows }, props.workspaceRoot);
+  const incomplete = error || sources.some(s => !s.skipped);
   const [filter, setFilter] = useState("");
   const allScans = rows.filter(isScan);
   const projects = scanProjects(allScans, props.workspaceRoot);
@@ -59,10 +62,6 @@ export function NightScans(props: NightShiftProps) {
 
   return <>
     {error && <p className="scheduled-error" role="alert">{error}</p>}
-    {unavailable.map(m => <div key={m.id} className="night-offline" role="status">
-      <span>{machineLabel(m)} is offline. Its scans may be out of date.</span>
-      <button className="night-shift-action" disabled={reads[m.id].checking} onClick={() => void refresh(m.id)}>Retry</button>
-    </div>)}
     <div className="scheduled-body night-shift-body">
       <nav className="scheduled-pane scheduled-list" aria-label="Project scans">
         <div className="scan-filters">
@@ -81,7 +80,7 @@ export function NightScans(props: NightShiftProps) {
           </div>
         </div>
         {!scans.length && <div className="scan-empty" role="status">
-          {loading || checking ? "Checking for scans…" : scope ? "No scans for this project." : "No scans yet."}
+          {loading || checking ? "Checking for scans…" : incomplete ? "Some scans may be missing." : scope ? "No scans for this project." : "No scans yet."}
           {scope && <button className="scan-text-action" type="button" onClick={() => setFilter("")}>Show all projects</button>}
         </div>}
         <div className="scheduled-list-scroll klide-scroll-slim">
@@ -92,6 +91,7 @@ export function NightScans(props: NightShiftProps) {
           {!!previous.length && <h3 className="scan-previous">Previous runs</h3>}
           {previous.map(scanRow)}
         </div>
+        {!!sources.length && <ScanSources sources={sources} retry={refresh} />}
       </nav>
       <main className="scheduled-pane scheduled-detail">
         {current ? <ScanResult key={JSON.stringify([id, owner, current.runId, current.activeRunId])} row={current} host={host(current)} project={label(current)}
@@ -211,6 +211,7 @@ function ScanResult({ row, host, project, offline, onStart, onOpenRun, onDiscuss
       <span className="scan-identity"><ScanRunnerMark provider={row.provider} />{scanRunnerLabel(row.provider, row.model)}</span>
       {row.status === "pending" && <time>Next run {formatDayStamp(row.dueAt)}</time>}
     </div>
+    {offline && <p className="night-shift-note" role="status">{answer ? "Showing the last report loaded from " : "Couldn’t refresh this scan from "}{host}.</p>}
     {actionError && <p role="alert" className="scheduled-error">{actionError}</p>}
     {row.error && <p className="scheduled-error" role="status">{row.error}</p>}
     {!immediate && row.status === "pending" && <p className="night-shift-note">Your report will appear here. You can close Klide while the scan runs.{!machine && " Keep this Mac awake and logged in."}</p>}
@@ -227,7 +228,7 @@ function ScanResult({ row, host, project, offline, onStart, onOpenRun, onDiscuss
           : <button type="button" className="night-shift-action" data-primary onClick={() => onOpenRun(selected, localRoot ?? undefined)}>{answer ? "Discuss findings" : "Open run"}</button>}
       </div>
       {(error || historyError) && <p className="scheduled-error" role="alert">{error || "Couldn’t load older reports. " + historyError} <button type="button" className="night-shift-action" disabled={offline} onClick={() => setRetry(n => n + 1)}>Retry</button></p>}
-      {selected !== activeRunId && !offline && !error && <div className="scan-report-text">
+      {selected !== activeRunId && (!offline || answer !== undefined) && !error && <div className="scan-report-text">
         {answer === undefined ? "Reading report…" : answer ? renderMarkdown(answer, { visuals: true }) : "No final report was recorded."}
       </div>}
     </section>}
