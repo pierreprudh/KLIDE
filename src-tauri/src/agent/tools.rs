@@ -1302,11 +1302,16 @@ fn build_registry() -> Vec<ToolEntry> {
             run_write_preview: None,
             summary: |_| "read the workspace feed".to_string(),
         },
-        // The same object the MCP doors list, so Kit and a CLI agent read one
-        // text. It only files a request: the move starts from the card.
+        // It only files a request: the move starts from the card. Kit gets its
+        // own text, not the MCP doors': Klide resolves the user's words here,
+        // and a model asked for an "exact name" it can't look up never calls.
         ToolEntry {
             kind: ToolKind::Coordination,
-            schema: function_schema(&crate::mcp_server::move_tool()),
+            schema: schema(REQUEST_MOVE_TOOL, "Move this conversation and its project to another machine saved in Klide, such as a VPS, a headless Linux server or another computer. Call this as soon as the user asks to move, only when they ask. Klide finds the machine from their words and answers with the saved names if it can't, so never ask for the exact name first. It is safe to call: it only opens a card where the user checks the machine and approves or cancels. The destination needs no display and no Klide desktop app, and Klide checks that it is ready. End the turn after a request is accepted.",
+                serde_json::json!({
+                    "machine": { "type": "string", "minLength": 1, "maxLength": 160, "description": "The machine in the user's own words, e.g. \"vps\"." }
+                }),
+                &["machine"]),
             run_read: None,
             run_write_preview: None,
             summary: |call| call.input.get("machine").and_then(|v| v.as_str())

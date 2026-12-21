@@ -47,14 +47,23 @@ pub(crate) fn request_from_kit(source: Source, provider: &str, machine: &str) ->
     request(source, &id)
 }
 
-/// The saved machine `name` means, by id or by the name Klide shows for it.
+/// The saved machine `name` means: its id or the name Klide shows for it, else
+/// the only one sharing a word with it ("my VPS" is klide-vps). A loose match
+/// is safe because the card names the machine before anything moves.
 fn saved_machine(machines: &[crate::machines::Machine], name: &str) -> Result<String, String> {
     fn shown(m: &crate::machines::Machine) -> &str {
         m.label.as_deref().map(str::trim).filter(|l| !l.is_empty()).unwrap_or(&m.id)
     }
     let name = name.trim();
-    let named: Vec<_> = machines.iter().filter(|m| m.id == name || shown(m) == name).collect();
-    if let [only] = named[..] {
+    fn words(s: &str) -> Vec<String> {
+        s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
+    }
+    let asked = words(name);
+    let exact: Vec<_> = machines.iter().filter(|m| m.id == name || shown(m) == name).collect();
+    let same: Vec<_> = machines.iter().filter(|m| !asked.is_empty() && (words(&m.id) == asked || words(shown(m)) == asked)).collect();
+    let alike: Vec<_> = machines.iter().filter(|m| words(shown(m)).iter().any(|w| asked.contains(w))).collect();
+    // Several matches at one step are a question for the user, never a guess.
+    if let Some([only]) = [&exact, &same, &alike].into_iter().find(|found| !found.is_empty()).map(|found| &found[..]) {
         return Ok(only.id.clone());
     }
     if machines.is_empty() {
@@ -203,7 +212,12 @@ mod tests {
         ])).unwrap();
         assert_eq!(saved_machine(&machines, "klide-vps").unwrap(), "machine-1");
         assert_eq!(saved_machine(&machines, " klide-box ").unwrap(), "klide-box");
-        let error = saved_machine(&machines, "the vps").unwrap_err();
+        for name in ["Klide-vps", "klide vps", "vps", "my VPS"] {
+            assert_eq!(saved_machine(&machines, name).unwrap(), "machine-1", "{name}");
+        }
+        assert!(saved_machine(&machines, "klide").is_err(), "two machines share that word");
+        assert!(saved_machine(&machines, "").is_err());
+        let error = saved_machine(&machines, "the gaming pc").unwrap_err();
         assert!(error.contains("klide-vps, klide-box"), "{error}");
         assert!(!error.contains("secret-host"), "{error}");
         assert!(saved_machine(&[], "klide-vps").unwrap_err().contains("Settings"));
