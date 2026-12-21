@@ -20,7 +20,7 @@ import {
   type MemoryProposal,
   type TidySuggestion,
 } from "../memory";
-import { SparkleIcon } from "../icons";
+import { ChevronIcon, SparkleIcon } from "../icons";
 import { modelLabel } from "./ai/ModelPicker";
 import { ModelPairControl } from "./ai/ModelPairControl";
 import { defaultModelForProvider } from "../agent/providers";
@@ -30,10 +30,9 @@ import {
   memoryMatchNote,
   parseMemoryQuery,
 } from "../memorySearch";
-import { useSlidingHighlight } from "../hooks/useSlidingHighlight";
+import { useActiveRowInView } from "../hooks/useActiveRowInView";
 import {
   DetailAction,
-  Highlight,
   NavRail,
   PencilIcon,
   SearchIcon,
@@ -45,9 +44,8 @@ import {
   type NavItem,
 } from "./library/parts";
 
-// Project Memory as the Library's Memory tab — the same body as Skills: the
-// command menu's field on top, the sections on the left, the list beside
-// them, and the page. Saved notes group by kind; proposals wait under
+// Project Memory as the Library's Foundations tab — the same body as Skills:
+// the sections on the left, the searchable list beside them, and the page. Saved notes group by kind; proposals wait under
 // "To review" and are kept or dismissed from their page.
 
 type Props = {
@@ -409,38 +407,35 @@ export function MemoryPanel({
   const titleOf = (id: string) => entries.find((e) => e.id === id)?.title ?? id;
 
   const activeKey = view === "saved" ? selectedId : view === "tidy" ? selectedTidyKey : selectedDraftId;
-  const hl = useSlidingHighlight(activeKey, `${view}|${orderedIds.join("|")}`);
+  const rowRef = useActiveRowInView(activeKey);
 
   return (
-    <div className="klide-skills" data-embedded role="region" aria-label="Foundations">
-      <div className="klide-cmd-header">
-        <SearchIcon />
-        <input
-          className="klide-cmd-input"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
-            else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
-          }}
-          placeholder={view === "saved" ? "Search Foundations…" : "Search proposals…"}
-          title={view === "saved" ? "Narrow with file:, run: or decision:" : undefined}
-          spellCheck={false}
-          autoComplete="off"
-          aria-label={view === "saved" ? "Search Foundations" : "Search proposals"}
-        />
-        {query.trim() && view === "saved" && <span className="klide-cmd-hint">file: · run: · decision:</span>}
-      </div>
-
+    <div className="klide-skills klide-library" data-embedded role="region" aria-label="Foundations">
       <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        <nav aria-label="Sections" className="klide-skills-column" style={{ width: 196 }}>
+        <nav aria-label="Sections" className="klide-skills-column library-rail">
           <NavRail navItems={navItems} tab={view} onTabChange={setView} action={tidyAction} />
         </nav>
 
         <main style={{ flex: 1, minWidth: 0, display: "flex" }} className="skills-tab-in" key={view}>
-          <aside aria-label={view === "saved" ? "Saved memories" : "Proposed memories"} className="klide-skills-column" style={{ width: 300 }}>
-            <div className="klide-skills-list" role="listbox" aria-label={view === "saved" ? "Memories" : "Proposals"} {...hl.list}>
-              <Highlight at={hl.indicator} />
+          <aside aria-label={view === "saved" ? "Saved memories" : "Proposed memories"} className="klide-skills-column library-list">
+            <div className="library-search">
+              <SearchIcon />
+            <input
+              className="klide-cmd-input"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
+                else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
+              }}
+              placeholder={view === "saved" ? "Search Foundations…" : "Search proposals…"}
+              title={view === "saved" ? "Narrow with file:, run: or decision:" : undefined}
+              spellCheck={false}
+              autoComplete="off"
+              aria-label={view === "saved" ? "Search Foundations" : "Search proposals"}
+            />
+            </div>
+            <div className="klide-skills-list" role="listbox" aria-label={view === "saved" ? "Memories" : "Proposals"}>
               {!workspaceRoot ? (
                 <ListNote>Open a folder to start a project memory.</ListNote>
               ) : view === "tidy" ? (
@@ -466,7 +461,7 @@ export function MemoryPanel({
                       return (
                         <div
                           key={t.key}
-                          {...hl.row(t.key)}
+                          ref={rowRef(t.key)}
                           onClick={() => select(t.key)}
                           className="klide-cmd-option klide-skill-option"
                           role="option"
@@ -501,7 +496,7 @@ export function MemoryPanel({
                       return (
                         <div
                           key={e.id}
-                          {...hl.row(e.id)}
+                          ref={rowRef(e.id)}
                           onClick={() => select(e.id)}
                           className="klide-cmd-option klide-skill-option"
                           role="option"
@@ -533,7 +528,7 @@ export function MemoryPanel({
                     return (
                       <div
                         key={d.draftId}
-                        {...hl.row(d.draftId)}
+                        ref={rowRef(d.draftId)}
                         onClick={() => select(d.draftId)}
                         className="klide-cmd-option klide-skill-option"
                         role="option"
@@ -553,7 +548,7 @@ export function MemoryPanel({
             </div>
           </aside>
 
-          <div style={{ flex: 1, minWidth: 0, overflow: "auto" }} className="skills-tab-in" key={selected?.id ?? selectedDraft?.draftId ?? selectedTidy?.key ?? "empty"}>
+          <div className="library-page skills-tab-in" key={selected?.id ?? selectedDraft?.draftId ?? selectedTidy?.key ?? "empty"}>
             {selectedTidy ? (
               <TidyReview
                 suggestion={selectedTidy.suggestion}
@@ -595,7 +590,7 @@ export function MemoryPanel({
 
 function ListNote({ children, tone }: { children: string; tone?: "error" }) {
   return (
-    <div style={{ padding: "18px 12px", fontSize: 12, lineHeight: 1.55, color: tone === "error" ? "var(--danger)" : "var(--fg-dim)" }}>
+    <div style={{ padding: "18px 12px", fontSize: 12, lineHeight: 1.55, color: tone === "error" ? "var(--danger)" : "var(--fg-subtle)" }}>
       {children}
     </div>
   );
@@ -632,10 +627,10 @@ function MemoryDetail({
   const raw = rawContent?.trim() ?? "";
   const lineCount = raw ? raw.split("\n").length : 0;
   return (
-    <div style={{ padding: "32px 36px", maxWidth: 780 }}>
+    <div className="library-page-body">
       {/* Title row */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <h1 style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 22, fontWeight: 600, color: "var(--fg-strong)", letterSpacing: "-0.018em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={entry.title}>
+      <div className="library-page-head">
+        <h1>
           {entry.title}
         </h1>
         {onOpenInEditor && (
@@ -644,8 +639,8 @@ function MemoryDetail({
       </div>
 
       {/* Meta strip */}
-      <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", rowGap: 6, columnGap: 22, alignItems: "center", fontSize: 12, color: "var(--fg-subtle)" }}>
-        <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-dim)" }}>{KIND_ONE[entry.kind] ?? entry.kind}</span>
+      <div className="library-meta">
+        <span>{KIND_ONE[entry.kind] ?? entry.kind}</span>
         <span>Written {relativeMemoryTime(entry.createdAtMs)}</span>
         {(entry.provider || entry.model) && (
           <span>{[entry.provider, entry.model].filter(Boolean).join(" · ")}</span>
@@ -673,7 +668,7 @@ function MemoryDetail({
       {entry.filesTouched.length > 0 && (
         <section style={{ marginTop: 28 }}>
           <SectionLabel>Files touched</SectionLabel>
-          <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", rowGap: 8, columnGap: 22, fontSize: 11.5, fontFamily: "var(--font-mono)", color: "var(--fg)" }}>
+          <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", rowGap: 8, columnGap: 22, fontSize: 12, fontFamily: "var(--font-mono)", color: "var(--fg)" }}>
             {entry.filesTouched.map((path) => onOpenTouchedFile ? (
               <button key={path} title={`Open ${path}`} onClick={() => onOpenTouchedFile(path)} className="memory-file-link">{path}</button>
             ) : (
@@ -695,8 +690,8 @@ function MemoryDetail({
             <span style={{ color: "var(--fg-subtle)", fontFamily: "var(--font-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={entry.relPath}>{entry.relPath}</span>
             <span style={{ flex: 1 }} />
             {raw && <>
-              <span style={{ color: "var(--fg-dim)", flexShrink: 0 }}>{lineCount} {lineCount === 1 ? "line" : "lines"}</span>
-              <span style={{ color: "var(--fg-dim)", marginLeft: 10, flexShrink: 0 }}>{raw.length} chars</span>
+              <span style={{ flexShrink: 0 }}>{lineCount} {lineCount === 1 ? "line" : "lines"}</span>
+              <span style={{ marginLeft: 10, flexShrink: 0 }}>{raw.length} chars</span>
             </>}
           </div>
           <div style={{ padding: "18px 26px" }}>
@@ -752,7 +747,7 @@ function RuleSection({ entry, onPromote, onOpenFile }: {
       <div style={line}>
         <span>A rule in {file}. Every agent follows it, so it is no longer recalled from here.</span>
         {onOpenFile && (
-          <button onClick={() => onOpenFile(file)} className="klide-button klide-button-ghost" style={{ minHeight: 28, padding: "0 10px" }}>Open {file}</button>
+          <button onClick={() => onOpenFile(file)} className="klide-button klide-button-ghost">Open {file}</button>
         )}
       </div>
     );
@@ -763,7 +758,7 @@ function RuleSection({ entry, onPromote, onOpenFile }: {
       <div style={line}>
         {entry.rule && <span>Its rule was removed from {file}; it is recalled again when relevant.</span>}
         <button onClick={() => { setText(entry.rule ?? ruleDraft(entry)); setFailure(null); setEditing(true); }}
-          className="klide-button klide-button-ghost" style={{ minHeight: 28, padding: "0 10px" }}>
+          className="klide-button klide-button-ghost">
           Make it a rule
         </button>
       </div>
@@ -791,8 +786,8 @@ function RuleSection({ entry, onPromote, onOpenFile }: {
         {failure ?? "One short line per rule, up to five. Klide adds them near the top of AGENTS.md (or CLAUDE.md if that is your file). Nothing is committed."}
       </div>
       <div style={{ marginTop: 12, display: "flex", justifyContent: "flex-end", gap: 8 }}>
-        <button onClick={() => setEditing(false)} disabled={busy} className="klide-button klide-button-ghost" style={{ minHeight: 30, padding: "0 12px", color: "var(--fg-subtle)" }}>Cancel</button>
-        <button onClick={() => void add()} disabled={busy || !text.trim()} className={text.trim() ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"} style={{ minHeight: 30, padding: "0 14px" }}>
+        <button onClick={() => setEditing(false)} disabled={busy} className="klide-button klide-button-ghost">Cancel</button>
+        <button onClick={() => void add()} disabled={busy || !text.trim()} className={text.trim() ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"}>
           {busy ? "Adding…" : "Add rule"}
         </button>
       </div>
@@ -841,27 +836,24 @@ function DraftReview({
 
   const id = (name: string) => `mr-${name}-${draft.draftId}`;
   return (
-    <div style={{ padding: "32px 36px", maxWidth: 720 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <h2 style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 19, fontWeight: 600, color: "var(--fg-strong)", letterSpacing: "-0.014em" }}>
+    <div className="library-page-body">
+      <div className="library-page-head">
+        <h2>
           Keep this lesson?
         </h2>
-        <button onClick={onSkip} disabled={saving} className="klide-button klide-button-ghost" style={{ minHeight: 30, padding: "0 12px", color: "var(--fg-subtle)" }}
-          onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; }}
-          onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-subtle)"; }}>
+        <button onClick={onSkip} disabled={saving} className="klide-button klide-button-ghost" >
           Dismiss
         </button>
         <button
           onClick={accept}
           disabled={saving || !canKeep}
           className={canKeep ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"}
-          style={{ minHeight: 30, padding: "0 14px" }}
         >
           {saving ? "Keeping…" : "Keep"}
         </button>
       </div>
-      <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", rowGap: 6, columnGap: 22, alignItems: "center", fontSize: 12, color: "var(--fg-subtle)" }}>
-        <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-dim)" }}>{KIND_ONE[draft.kind] ?? draft.kind}</span>
+      <div className="library-meta">
+        <span>{KIND_ONE[draft.kind] ?? draft.kind}</span>
         <span>Proposed {relativeMemoryTime(draft.createdAtMs)}</span>
         {draft.evidence.startsWith("From the conversation:") && <span>after a finished run</span>}
       </div>
@@ -881,7 +873,7 @@ function DraftReview({
           style={{ ...fieldStyle, minHeight: 110, resize: "vertical", lineHeight: 1.65 }} />
       </div>
       <details className="memory-more" open={!echoesTitle}>
-        <summary>Goal and decisions</summary>
+        <summary>Goal and decisions <ChevronIcon size={12} /></summary>
         <div style={{ marginTop: 14, marginBottom: 18 }}>
           <label style={labelStyle} htmlFor={id("goal")}>Goal</label>
           <input id={id("goal")} value={goal} onChange={(e) => setGoal(e.target.value)} style={fieldStyle} />
@@ -896,7 +888,7 @@ function DraftReview({
       {draft.filesTouched.length > 0 && (
         <section style={{ marginBottom: 22 }}>
           <SectionLabel>Files touched</SectionLabel>
-          <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", rowGap: 8, columnGap: 22, fontSize: 11.5, fontFamily: "var(--font-mono)", color: "var(--fg)" }}>
+          <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", rowGap: 8, columnGap: 22, fontSize: 12, fontFamily: "var(--font-mono)", color: "var(--fg)" }}>
             {draft.filesTouched.map((path) => <span key={path} style={{ whiteSpace: "nowrap" }}>{path}</span>)}
           </div>
         </section>
@@ -972,15 +964,15 @@ function TidyReview({
   }
 
   return (
-    <div style={{ padding: "32px 36px", maxWidth: 720 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <h2 style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 19, fontWeight: 600, color: "var(--fg-strong)", letterSpacing: "-0.014em" }}>
+    <div className="library-page-body">
+      <div className="library-page-head">
+        <h2>
           {copy.heading}
         </h2>
-        <button onClick={onSkip} disabled={busy} className="klide-button klide-button-ghost" style={{ minHeight: 30, padding: "0 12px", color: "var(--fg-subtle)" }}>
+        <button onClick={onSkip} disabled={busy} className="klide-button klide-button-ghost">
           Skip
         </button>
-        <button onClick={apply} disabled={busy || !canApply} className={canApply ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"} style={{ minHeight: 30, padding: "0 14px" }}>
+        <button onClick={apply} disabled={busy || !canApply} className={canApply ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"}>
           {busy ? "Applying…" : copy.action}
         </button>
       </div>
@@ -1002,7 +994,7 @@ function TidyReview({
               {entry && summaryOf(entry) && (
                 <div style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)" }}>{summaryOf(entry)}</div>
               )}
-              {entry && <div style={{ marginTop: 6, fontSize: 11, color: "var(--fg-dim)" }}>{KIND_ONE[entry.kind] ?? entry.kind} · {relativeMemoryTime(entry.createdAtMs)}{entry.ruleActive ? ` · a rule in ${entry.promotedTo ?? "the rules file"}` : ""}</div>}
+              {entry && <div style={{ marginTop: 6, fontSize: 12, color: "var(--fg-subtle)" }}>{KIND_ONE[entry.kind] ?? entry.kind} · {relativeMemoryTime(entry.createdAtMs)}{entry.ruleActive ? ` · a rule in ${entry.promotedTo ?? "the rules file"}` : ""}</div>}
             </div>
           ))}
         </div>
@@ -1060,12 +1052,12 @@ function TidySetup({ choice, onChoose, running, disabled, ran, onStart }: {
 }) {
   const ready = !!choice?.provider && choice.model.trim().length > 0;
   return (
-    <div style={{ padding: "32px 36px", maxWidth: 720 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <h2 style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 19, fontWeight: 600, color: "var(--fg-strong)", letterSpacing: "-0.014em" }}>
+    <div className="library-page-body">
+      <div className="library-page-head">
+        <h2>
           Tidy up
         </h2>
-        <button onClick={onStart} disabled={!ready || running || disabled} className={ready ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"} style={{ minHeight: 30, padding: "0 14px" }}>
+        <button onClick={onStart} disabled={!ready || running || disabled} className={ready ? "klide-button klide-button-primary" : "klide-button klide-button-secondary"}>
           {running ? "Tidying…" : ran ? "Run again" : "Start"}
         </button>
       </div>
@@ -1085,7 +1077,7 @@ function TidySetup({ choice, onChoose, running, disabled, ran, onStart }: {
             onChange={(provider, model) => onChoose({ provider, model })}
           />
         </div>
-        <p style={{ margin: "10px 0 0", fontSize: 11.5, color: "var(--fg-dim)", lineHeight: 1.5 }}>
+        <p style={{ margin: "10px 0 0", fontSize: 12, color: "var(--fg-subtle)", lineHeight: 1.5 }}>
           Your notes are sent to this model. A local one keeps them on this Mac.
         </p>
       </section>
@@ -1095,21 +1087,17 @@ function TidySetup({ choice, onChoose, running, disabled, ran, onStart }: {
 
 function EmptyDetail({ view }: { view: View }) {
   return (
-    <div style={{ height: "100%", display: "grid", placeItems: "center", color: "var(--fg-subtle)", textAlign: "center", padding: 40 }}>
-      <div style={{ maxWidth: 320 }}>
-        <div style={{ width: 44, height: 44, borderRadius: "var(--radius-md)", background: "var(--bg-elevated)", border: "1px solid var(--border)", display: "grid", placeItems: "center", margin: "0 auto 14px", color: "var(--fg-subtle)" }}>
-          {view === "saved" ? <NavSavedIcon /> : view === "tidy" ? <SparkleIcon size={15} /> : <NavReviewIcon />}
-        </div>
-        <div style={{ color: "var(--fg-strong)", marginBottom: 6, fontSize: 14, fontWeight: 600 }}>
-          {view === "saved" ? "No memory selected" : view === "tidy" ? "Tidy up" : "Nothing to review"}
-        </div>
-        <div style={{ fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)" }}>
+    <div className="library-empty">
+      <div>
+        {view === "saved" ? <NavSavedIcon /> : view === "tidy" ? <SparkleIcon size={15} /> : <NavReviewIcon />}
+        <strong>{view === "saved" ? "No memory selected" : view === "tidy" ? "Tidy up" : "Nothing to review"}</strong>
+        <p>
           {view === "saved"
             ? "Pick a note from the list to read what Kit remembers about this project."
             : view === "tidy"
               ? "Suggests merging notes that say the same thing and retiring ones that are out of date. Nothing changes until you apply a suggestion."
               : "When Kit finds a lasting lesson in a run, it waits here for you to keep or dismiss."}
-        </div>
+        </p>
       </div>
     </div>
   );

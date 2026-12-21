@@ -1,0 +1,155 @@
+/* The Library's body, shared by Foundations and Skills. Chrome (header, rail,
+   list) is light grey and the page is white; groups are 20px, controls 12px,
+   rows 8px (Design.md). Scoped to `.klide-library`, because the row classes
+   underneath are the command menu's. */
+
+/* ---- the window ---- */
+.library-window {
+  width: min(1080px, calc(100vw - 32px));
+  height: min(700px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--bg);
+}
+.library-header {
+  flex-shrink: 0;
+  height: 56px;
+  padding: 0 14px 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  border-bottom: 1px solid var(--border);
+}
+.library-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg-strong);
+  font-size: 14px;
+  font-weight: 600;
+}
+.library-title > svg { color: var(--fg-subtle); }
+.library-tabs { flex: 1; display: flex; gap: 4px; }
+.library-tabs button,
+.library-close {
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg-subtle);
+  cursor: default;
+  transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+.library-tabs button { padding: 0 12px; font: 13px var(--font-ui); }
+.library-close { width: 32px; display: grid; place-items: center; }
+.library-tabs button:hover,
+.library-close:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); color: var(--fg-strong); }
+.library-tabs button[aria-selected="true"] { background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg-strong); }
+.library-tab-note { margin-left: 8px; color: var(--fg-subtle); font-size: 12px; }
+
+/* ---- rail and list, on chrome ---- */
+.klide-library { background: var(--bg); }
+.klide-library:not([data-embedded]) { border-radius: 20px; }
+.klide-library .klide-skills-column { border-right-color: var(--border); }
+.klide-library .library-rail { width: 196px; }
+.klide-library .library-list { width: 300px; }
+.klide-library .klide-skills-list { padding: 12px; }
+.klide-library .library-search + .klide-skills-list { padding-top: 4px; }
+
+.library-search {
+  flex-shrink: 0;
+  height: 36px;
+  margin: 12px 12px 8px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  color: var(--fg-subtle);
+  transition: border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
+}
+.library-search:focus-within { border-color: var(--border-strong); box-shadow: 0 0 0 3px var(--accent-soft); }
+.library-search > svg { flex-shrink: 0; }
+.library-search .klide-cmd-input { font-size: 13px; }
+
+/* Selection is a grey lift: 10% picked, 5% hovered, no outline. */
+.klide-library .klide-cmd-option {
+  border-radius: 8px;
+  transition: background var(--motion-fast) var(--ease-out);
+}
+.klide-library .klide-cmd-option + .klide-cmd-option { margin-top: 2px; }
+.klide-library .klide-cmd-option:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+.klide-library .klide-cmd-option[data-active="true"] { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.klide-library .klide-skill-option { min-height: 52px; padding: 8px 10px; }
+.klide-library .klide-cmd-heading { padding: 12px 10px 6px; }
+.klide-library .klide-skills-list > .klide-cmd-heading:first-child { padding-top: 6px; }
+
+/* Text that carries information reads at --fg-subtle and 12px or more. */
+.klide-library :is(.klide-cmd-heading, .klide-cmd-hint, .klide-cmd-empty, .klide-skill-text > small) {
+  color: var(--fg-subtle);
+  font-size: 12px;
+}
+.klide-library .klide-skills-option > svg { color: var(--fg-subtle); }
+.klide-library .klide-skills-option[data-active="true"] > svg { color: var(--fg-strong); }
+
+/* ---- the page, on white ---- */
+.library-page {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  background: var(--bg-elevated);
+}
+.library-page-body { max-width: 760px; padding: 32px 36px 40px; }
+.library-page :is(h1, h2) {
+  margin: 0;
+  color: var(--fg-strong);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.018em;
+}
+.library-page-head { display: flex; align-items: center; gap: 8px; }
+.library-page-head > :is(h1, h2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.library-meta {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  color: var(--fg-subtle);
+  font-size: 12px;
+}
+
+.klide-library .klide-button { min-height: 34px; border-radius: 12px; }
+.klide-library .klide-button-primary { box-shadow: none; }
+.klide-library .klide-paper { border-radius: 20px; background: var(--bg-elevated); box-shadow: none; }
+.klide-library .klide-paper-header {
+  height: 40px;
+  padding: 0 20px;
+  background: var(--bg);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.klide-library .klide-tool-card { border-radius: 12px; }
+.klide-library .klide-tool-card[data-checked="true"] { background: var(--bg-hover); border-color: var(--border-strong); }
+.klide-library .klide-tool-card :is(.klide-tool-name, .klide-tool-desc) { font-size: 12px; }
+.klide-library .klide-install-pane { background: var(--bg-elevated); padding: 32px 36px 40px; }
+.klide-library .klide-install-form h1 { font-size: 24px; }
+.klide-library .klide-install-field .klide-cmd-input { border-color: var(--border); border-radius: 12px; }
+
+.library-empty { height: 100%; display: grid; place-items: center; padding: 40px; text-align: center; }
+.library-empty > div { max-width: 320px; }
+.library-empty svg { color: var(--fg-subtle); }
+.library-empty strong { display: block; margin: 12px 0 6px; color: var(--fg-strong); font-size: 14px; font-weight: 600; }
+.library-empty p { margin: 0; color: var(--fg-subtle); font-size: 13px; line-height: 1.55; }
+.library-empty .klide-button { margin-top: 16px; }
+.library-empty .klide-button svg { color: inherit; }
+@media (max-width: 860px) {
+  .klide-library .library-rail { width: 160px; }
+  .klide-library .library-list { width: 240px; }
+  .library-page-body, .klide-library .klide-install-pane { padding-inline: 24px; }
+}

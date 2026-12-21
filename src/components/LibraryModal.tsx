@@ -1,9 +1,10 @@
+import "./library/library.css";
 import "./memoryPanel.css";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useModalFocus } from "../hooks/useModalFocus";
 import { MemoryPanel } from "./MemoryPanel";
 import { Z } from "../zLayers";
-import { LibraryIcon } from "../icons";
+import { CloseIcon, LibraryIcon } from "../icons";
 import { useMemoryReviewCount } from "../hooks/useMemoryReviewCount";
 import type { Skill } from "../skills";
 
@@ -39,23 +40,6 @@ type Props = {
   onOpenTouchedFile?: (path: string) => void;
   onClose: () => void;
 };
-
-function CloseIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M6 6l12 12M18 6L6 18" />
-    </svg>
-  );
-}
 
 // The Library — what Kit brings into every run, behind one destination:
 // Foundations (Project Memory: what it knows) and Skills (how it works). A centered overlay so the
@@ -119,49 +103,16 @@ export function LibraryModal({
         zIndex: Z.modal,
         display: "grid",
         placeItems: "center",
-        background: "rgba(0,0,0,0.16)",
-        backdropFilter: "blur(2px)",
-        WebkitBackdropFilter: "blur(2px)",
+        background: "var(--modal-scrim)",
       }}
     >
       <div
-        className="floating-panel memory-window"
+        className="floating-panel library-window"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          width: "min(1080px, calc(100vw - 32px))",
-          height: "min(680px, calc(100vh - 32px))",
-          borderRadius: "var(--radius-lg)",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-        }}
       >
-        <header
-          style={{
-            height: 50,
-            flexShrink: 0,
-            padding: "0 12px 0 16px",
-            borderBottom: "1px solid var(--border)",
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-          }}
-        >
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 8,
-              color: "var(--fg-strong)",
-              fontSize: 13.5,
-              fontWeight: 600,
-              letterSpacing: "-0.005em",
-            }}
-          >
-            <span style={{ display: "grid", color: "var(--fg-subtle)" }}><LibraryIcon size={16} /></span>
-            Library
-          </span>
-          <div className="memory-sections" role="tablist" aria-label="Library sections" onKeyDown={event => {
+        <header className="library-header">
+          <span className="library-title"><LibraryIcon size={16} />Library</span>
+          <div className="library-tabs" role="tablist" aria-label="Library sections" onKeyDown={event => {
             if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
             event.preventDefault();
             const at = sections.findIndex((s) => s.id === section);
@@ -174,36 +125,11 @@ export function LibraryModal({
             {sections.map((s) => (
               <button key={s.id} type="button" role="tab" aria-selected={section === s.id} tabIndex={section === s.id ? 0 : -1} onClick={() => setSection(s.id)}>
                 {s.label}
-                {s.note ? <span className="memory-section-note">{s.note}</span> : null}
+                {s.note ? <span className="library-tab-note">{s.note}</span> : null}
               </button>
             ))}
           </div>
-          <div style={{ flex: 1 }} />
-          <button
-            onClick={close}
-            aria-label="Close"
-            style={{
-              width: 30,
-              height: 30,
-              display: "grid",
-              placeItems: "center",
-              color: "var(--fg-subtle)",
-              background: "transparent",
-              border: "none",
-              borderRadius: "var(--radius-sm)",
-              cursor: "default",
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = "var(--bg-hover)";
-              e.currentTarget.style.color = "var(--fg-strong)";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = "transparent";
-              e.currentTarget.style.color = "var(--fg-subtle)";
-            }}
-          >
-            <CloseIcon />
-          </button>
+          <button type="button" className="library-close" onClick={close} aria-label="Close"><CloseIcon size={16} /></button>
         </header>
 
         <div
