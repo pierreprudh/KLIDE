@@ -711,10 +711,7 @@ pub fn peek(host: &dyn CoordinationHost, actor: Actor<'_>, run_id: &str) -> Resu
     let live = host.is_live(target);
     // A child looking at its own parent (a /btw pane, a sub-agent) is no news
     // to the operator, who opened it from there.
-    let own_parent = visible_runs_for(&snapshot, actor.run_id)?.into_iter().any(|run| {
-        run.registration.run_id == actor.run_id && run.registration.parent_run_id.as_deref() == Some(target)
-    });
-    if !own_parent {
+    if super::relation_label(&snapshot, actor.run_id, target) != "parent" {
         super::feed::record(
             actor.workspace_root,
             super::feed::FeedFact::Peeked { run_id: actor.run_id.to_string(), target: target.to_string() },
@@ -983,13 +980,17 @@ mod tests {
     }
 
     fn register(host: &StoreHost, root: &str, run_id: &str) {
+        register_child(host, root, run_id, None);
+    }
+
+    fn register_child(host: &StoreHost, root: &str, run_id: &str, parent: Option<&str>) {
         host.apply(
             root,
             CoordinationCommand::RegisterRun {
                 registration: CoordinationRunRegistration {
                     run_id: run_id.into(),
                     worker_kind: CoordinationWorkerKind::Harness,
-                    parent_run_id: None,
+                    parent_run_id: parent.map(Into::into),
                     mission_id: None,
                     mission_task_id: None,
                     label: None,
@@ -1065,6 +1066,22 @@ mod tests {
         assert_eq!(feed::take_peeks(&root, "b", now + 1_000), ["Heads-up: @me looked at this conversation"]);
         assert!(feed::take_peeks(&root, "b", now + 1_000).is_empty(), "told once");
         assert!(feed::take_peeks(&root, "me", now + 1_000).is_empty(), "the reader is not told");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A /btw pane reads the conversation it was opened from: no notice there.
+    #[test]
+    fn a_child_looking_at_its_parent_leaves_no_notice() {
+        let (dir, root) = sandbox("peek-parent");
+        let host = StoreHost { store: CoordinationStoreState::default(), live: vec![] };
+        register(&host, &root, "parent");
+        register_child(&host, &root, "pane", Some("parent"));
+        peek(&host, Actor { run_id: "pane", workspace_root: &root }, "parent").unwrap();
+        let later = crate::agent::transcripts::now_ms() + 1_000;
+        assert!(crate::coordination::feed::take_peeks(&root, "parent", later).is_empty());
+        // The other way round is news to the pane's operator.
+        peek(&host, Actor { run_id: "parent", workspace_root: &root }, "pane").unwrap();
+        assert_eq!(crate::coordination::feed::take_peeks(&root, "pane", later + 1_000).len(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

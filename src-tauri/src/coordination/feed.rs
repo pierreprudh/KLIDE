@@ -233,7 +233,16 @@ static CURSOR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Change this Run's stored cursor. Best-effort, like the feed itself.
 fn move_cursor(workspace_root: &str, run_id: &str, change: impl FnOnce(&mut Cursor)) {
-    let _guard = CURSOR_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = lock_cursors();
+    move_cursor_locked(workspace_root, run_id, change);
+}
+
+fn lock_cursors() -> std::sync::MutexGuard<'static, ()> {
+    CURSOR_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// [`move_cursor`] for a caller already holding [`lock_cursors`].
+fn move_cursor_locked(workspace_root: &str, run_id: &str, change: impl FnOnce(&mut Cursor)) {
     let result = (|| -> Result<(), String> {
         let dir = coordination_dir(workspace_root, true)?
             .ok_or_else(|| "no coordination directory".to_string())?;
@@ -259,6 +268,8 @@ pub fn take_peeks(workspace_root: &str, run_id: &str, now_ms: i64) -> Vec<String
     let Ok(Some(dir)) = coordination_dir(workspace_root, false) else {
         return Vec::new();
     };
+    // Held from the read to the write, so two boundaries never tell one twice.
+    let _guard = lock_cursors();
     let since = load_cursor(&dir, run_id).map(|c| c.peeks_until_ms).unwrap_or(0).max(now_ms - MAX_AGE_MS);
     let mut readers = BTreeSet::new();
     let mut latest = since;
@@ -273,7 +284,7 @@ pub fn take_peeks(workspace_root: &str, run_id: &str, now_ms: i64) -> Vec<String
     if readers.is_empty() {
         return Vec::new();
     }
-    move_cursor(workspace_root, run_id, |cursor| cursor.peeks_until_ms = latest);
+    move_cursor_locked(workspace_root, run_id, |cursor| cursor.peeks_until_ms = latest);
     readers.into_iter().map(|reader| format!("{HEADS_UP_PREFIX}@{reader} looked at this conversation")).collect()
 }
 

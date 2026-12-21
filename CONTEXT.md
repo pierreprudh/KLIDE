@@ -264,7 +264,8 @@ own Run, transcript, model selection and Stop, plus a bounded snapshot of the
 parent's public conversation text refreshed at dispatch. It shares the parent's
 Workspace for reads; Rust pins the child to read-only native Harness tools,
 including after history resume. It cannot edit, run commands, dispatch Workers,
-or message the main agent. Closing the panel hides it without stopping either
+or message the main agent; it may list the other agents and look at them
+(`agent_list`, `agent_peek`). Closing the panel hides it without stopping either
 Run. A Side question is independent of a Subagent report or advisor consultation.
 _Avoid_: second writer, advisor, Worker
 

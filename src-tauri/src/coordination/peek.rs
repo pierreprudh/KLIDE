@@ -98,7 +98,9 @@ pub fn render(events: &[AgentEvent], now_ms: i64) -> String {
 
     let mut parts = Vec::new();
     if let Some(last) = events.last() {
-        parts.push(format!("Agent: {agent}\nTurn: {turn}\nLast activity: {}", ago(now_ms - last.ts())));
+        // An imported transcript may never say who ran it.
+        let who = if agent.is_empty() { String::new() } else { format!("Agent: {agent}\n") };
+        parts.push(format!("{who}Turn: {turn}\nLast activity: {}", ago(now_ms - last.ts())));
     }
     for (_, what) in &waiting {
         parts.push(format!("Waiting for {what}."));
@@ -218,6 +220,12 @@ mod tests {
         let answer = json!({ "type": "user_question_resolved", "runId": "a", "requestId": "q", "answer": "1420", "ts": 2 });
         assert!(render(&events(json!([started(0), ask])), 3).contains("Waiting for the operator's answer to: Which port?"));
         assert!(!render(&events(json!([started(0), ask, answer])), 3).contains("Waiting"));
+    }
+
+    #[test]
+    fn a_transcript_without_a_start_names_no_agent() {
+        let text = render(&events(json!([user("hello", 1)])), 3);
+        assert!(!text.contains("Agent:") && text.contains("user: hello"), "{text}");
     }
 
     #[test]
