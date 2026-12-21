@@ -7,7 +7,7 @@ const DEFAULT_SIZE = 40;
 export function sideQuestionSizeBounds(width: number, height: number) {
   const stacked = width <= 700;
   const extent = Math.max(1, stacked ? height : width);
-  const minimum = Math.min(40, Math.max(25, (stacked ? 160 : 240) / extent * 100));
+  const minimum = Math.min(40, Math.max(25, (stacked ? 160 : 280) / extent * 100));
   const maximum = Math.max(60, Math.min(65, 100 - (stacked ? 160 : 280) / extent * 100));
   return { stacked, minimum, maximum };
 }

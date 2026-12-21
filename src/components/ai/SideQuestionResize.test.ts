@@ -5,7 +5,7 @@ describe("side question resize limits", () => {
   it("keeps room for both chats near the desktop breakpoint", () => {
     const bounds = sideQuestionSizeBounds(720, 800);
     expect(bounds.stacked).toBe(false);
-    expect(bounds.minimum / 100 * 720).toBeCloseTo(240);
+    expect(bounds.minimum / 100 * 720).toBeCloseTo(280);
     expect((100 - bounds.maximum) / 100 * 720).toBeCloseTo(280);
   });
   it("uses the height when chats stack in a narrow window", () => {
