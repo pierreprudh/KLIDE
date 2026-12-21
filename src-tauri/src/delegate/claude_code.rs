@@ -671,6 +671,8 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
     let mut klide_hosted = is_subagent_log && parent_session_log(path).is_some_and(|p| opens_with_klide_preamble(&p));
     let (mut title, mut model, mut cwd, mut branch) = (None, None, None, None);
     let mut count: u32 = 0;
+    let (mut prompts, mut replies, mut awaiting_reply): (u32, u32, bool) = (0, 0, false);
+    let mut context_tokens: Option<i64> = None;
     let mut created_ms: i64 = 0;
     let (mut input_tokens, mut output_tokens): (i64, i64) = (0, 0);
     let mut files: HashSet<String> = HashSet::new();
@@ -725,6 +727,12 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
         match v.get("type").and_then(|t| t.as_str()) {
             Some("user") if counts_as_main => {
                 count += 1;
+                // A typed prompt, not a tool result or a wrapper Claude adds.
+                let meta = v.get("isMeta").and_then(|b| b.as_bool()).unwrap_or(false);
+                if !meta && v.get("message").and_then(extract_user_text).is_some() {
+                    prompts += 1;
+                    awaiting_reply = true;
+                }
                 // A prompt or a tool result hands work back to Claude.
                 transcript_state = TranscriptState::Working;
                 if title.is_none() {
@@ -737,6 +745,28 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
             Some("assistant") => {
                 if counts_as_main {
                     count += 1;
+                    // The first words after a prompt make that prompt's reply;
+                    // the rest of the turn is the same reply, split across lines.
+                    let says_something = v
+                        .get("message")
+                        .and_then(|m| m.get("content"))
+                        .and_then(|c| c.as_array())
+                        .is_some_and(|parts| parts.iter().any(|part| {
+                            part.get("type").and_then(|t| t.as_str()) == Some("text")
+                                && part.get("text").and_then(|t| t.as_str()).is_some_and(|t| !t.trim().is_empty())
+                        }));
+                    if says_something && awaiting_reply {
+                        replies += 1;
+                        awaiting_reply = false;
+                    }
+                    if let Some(u) = v.get("message").and_then(|m| m.get("usage")) {
+                        let n = |key: &str| u.get(key).and_then(|x| x.as_i64()).unwrap_or(0);
+                        let size = n("input_tokens") + n("cache_read_input_tokens")
+                            + n("cache_creation_input_tokens") + n("output_tokens");
+                        if size > 0 {
+                            context_tokens = Some(size);
+                        }
+                    }
                     // An assistant response that requests a tool is still in
                     // flight. A response without one is a completed turn,
                     // waiting at Claude's composer for the next user prompt.
@@ -832,6 +862,8 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
         created_ms,
         updated_ms,
         message_count: count,
+        exchanges: Some(prompts + replies),
+        context_tokens,
         input_tokens,
         output_tokens,
         files_touched: files.len() as u32,
@@ -1446,6 +1478,28 @@ mod tests {
             Some(&serde_json::Value::String("/ws/huge.log".into()))
         );
         assert_eq!(msgs[0].tools[0].result, None);
+    }
+
+    #[test]
+    fn exchanges_count_prompts_and_replies_and_context_is_the_latest_request() {
+        let home = temp_home("exchanges");
+        let p = home.join("s.jsonl");
+        let lines = [
+            // Prompt, then one reply split into thinking / text+tool / tool result / text.
+            r#"{"type":"user","message":{"content":"fix the bug"}}"#,
+            r#"{"type":"assistant","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":1000,"output_tokens":5},"content":[{"type":"thinking","thinking":"hm"}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Looking."},{"type":"tool_use","name":"Read","input":{}}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"file"}]}}"#,
+            r#"{"type":"assistant","message":{"usage":{"input_tokens":20,"cache_read_input_tokens":2000,"cache_creation_input_tokens":30,"output_tokens":40},"content":[{"type":"text","text":"Fixed."}]}}"#,
+            // A wrapper Claude adds, then a second prompt not yet answered.
+            r#"{"type":"user","isMeta":true,"message":{"content":"Caveat: local command"}}"#,
+            r#"{"type":"user","message":{"content":"thanks, now tests"}}"#,
+        ];
+        std::fs::write(&p, lines.join("\n") + "\n").unwrap();
+        let run = parse_run(&p).unwrap();
+        assert_eq!(run.exchanges, Some(3), "two prompts, one reply");
+        assert_eq!(run.context_tokens, Some(20 + 2000 + 30 + 40));
+        assert!(run.message_count > 3, "the raw line count is unchanged");
     }
 
     fn temp_home(name: &str) -> std::path::PathBuf {

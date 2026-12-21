@@ -89,6 +89,10 @@ export type Run = {
     mode: "chat" | "worktree";
   } | null;
   messageCount: number;
+  /** Prompts plus the agent's replies, without tool traffic; absent when the source doesn't tell them apart. */
+  exchanges?: number;
+  /** Tokens the latest request carried plus its reply: the conversation's size now. */
+  contextTokens?: number;
   /** Real token usage summed from the session log; absent when the source doesn't record it. */
   inputTokens?: number;
   outputTokens?: number;
@@ -158,6 +162,8 @@ type AgentRunDto = {
   createdMs?: number;
   updatedMs: number;
   messageCount: number;
+  exchanges?: number;
+  contextTokens?: number;
   inputTokens?: number;
   outputTokens?: number;
   filesTouched?: number;
@@ -479,6 +485,8 @@ function fromDto(a: AgentRunDto): Run {
     branch: a.gitBranch ?? null,
     worktree: a.worktree ?? null,
     messageCount: a.messageCount ?? 0,
+    exchanges: a.exchanges,
+    contextTokens: a.contextTokens,
     inputTokens: a.inputTokens ?? 0,
     outputTokens: a.outputTokens ?? 0,
     // `filesTouched` is 0 when the source doesn't record it; `costUsd` is

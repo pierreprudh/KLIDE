@@ -21,9 +21,6 @@ export function resolveDestination(machines: Machine[], name: string) {
   return matches[0];
 }
 
-const tokens = (input?: number, output?: number) =>
-  input == null && output == null ? undefined : (input ?? 0) + (output ?? 0);
-
 // The MCP response has to reach the original agent before its turn can settle.
 // Never wait for the operator inside the tool call.
 async function resolveSource(source: MoveSource) {
@@ -38,7 +35,7 @@ async function resolveSource(source: MoveSource) {
       if (run.status === "done") return {
         id: `external-${source.provider}-${source.session}`, title: run.title, root: run.cwd,
         provider: source.provider, model: run.model ?? "default", session: source.session,
-        stats: { messages: run.messageCount, tokens: tokens(run.inputTokens, run.outputTokens) },
+        stats: { messages: run.exchanges, context: run.contextTokens },
       };
     } else if (!isActiveRunStatus(await getAgentRunStatus(source.run))) {
       const convo = loadConversations<Conversation>().find(c => c.id === source.run);
@@ -46,10 +43,13 @@ async function resolveSource(source: MoveSource) {
           || convo.cwd !== source.root || !convo.msgs.length) {
         throw new Error("Open this local coding conversation in Klide before requesting a move.");
       }
-      const used = convo.msgs.reduce((sum, m) => sum + ("meta" in m && m.meta ? (m.meta.promptTokens ?? 0) + (m.meta.tokens ?? 0) : 0), 0);
+      // Prompts and replies, and the size the latest reply worked with.
+      const spoken = convo.msgs.filter(m => m.role === "user" || m.role === "assistant");
+      const last = [...convo.msgs].reverse().find(m => "meta" in m && m.meta?.promptTokens);
+      const context = last && "meta" in last && last.meta ? (last.meta.promptTokens ?? 0) + (last.meta.tokens ?? 0) : undefined;
       return { id: convo.id, title: convo.title, root: source.root,
         provider: convo.provider, model: convo.model ?? "default", session: null,
-        stats: { messages: convo.msgs.length, tokens: used || undefined } };
+        stats: { messages: spoken.length, context } };
     }
     if (!waiting) notify("Waiting for the current turn to finish before reviewing the move.");
     waiting = true;

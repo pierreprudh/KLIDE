@@ -845,6 +845,8 @@ fn parse_run(dir: &Path) -> Option<AgentRun> {
         created_ms,
         updated_ms,
         message_count,
+        exchanges: None,
+        context_tokens: None,
         input_tokens,
         output_tokens,
         status: transcript_status(updated_ms, state),

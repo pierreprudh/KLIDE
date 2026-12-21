@@ -18,7 +18,7 @@ export type MoveCardState =
   | { kind: "done" }
   | { kind: "failed"; error: string };
 
-export type MoveStats = { messages?: number; tokens?: number; bytes?: number };
+export type MoveStats = { messages?: number; context?: number; bytes?: number };
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 function size(bytes: number) {
@@ -130,7 +130,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
             style={{ height: details ? statsRef.current?.scrollHeight : 0 }}>
             <dl ref={statsRef} id="klide-move-stats" className="klide-move-stats">
               {stats.messages != null && <div><dt>Messages</dt><dd>{compact.format(stats.messages)}</dd></div>}
-              {stats.tokens != null && <div><dt>Tokens</dt><dd>{compact.format(stats.tokens)}</dd></div>}
+              {stats.context != null && <div><dt>Context</dt><dd>{compact.format(stats.context)}</dd></div>}
               {stats.bytes != null && <div><dt>Files</dt><dd>{size(stats.bytes)}</dd></div>}
             </dl>
           </div>
