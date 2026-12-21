@@ -22,6 +22,8 @@ export type MenuOption = {
   dimmed?: boolean;
   /** A flat row waiting for a check. Keep the menu open until it settles. */
   disabled?: boolean;
+  /** The row's tooltip, when `resolve` has none to give. */
+  title?: string;
   /** Turns the row into a way out instead of a choice: it grows a trailing ↗
    *  and clicking anywhere on it runs this rather than selecting the value.
    *  Focus uses it to send keyless providers to Settings → API keys. */
@@ -160,9 +162,10 @@ export function InlineMenu({
     }
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
-      // Claimed here, on document, before a dialog's window listener sees it:
-      // Escape closes the menu first and the dialog only on the next press.
+      // Claimed here, on document, before any window listener: Escape closes
+      // the menu first, and the dialog around it only on the next press.
       e.preventDefault();
+      e.stopPropagation();
       setOpen(false);
     }
     window.addEventListener("mousedown", onDown);
@@ -190,7 +193,7 @@ export function InlineMenu({
         dimmed: o.dimmed,
         disabled: o.disabled,
         leadout: !!o.resolve && o.resolve.showArrow !== false,
-        title: o.resolve?.title,
+        title: o.resolve?.title ?? o.title,
         onPick: () => {
           setOpen(false);
           if (o.resolve) o.resolve.run();
@@ -402,7 +405,7 @@ export function InlineMenu({
                   disabled={o.disabled}
                   aria-label={o.caption ? o.label : undefined}
                   aria-describedby={o.caption ? `${menuId}-${idx}` : undefined}
-                  title={o.resolve?.title ?? o.caption}
+                  title={o.resolve?.title ?? o.title ?? o.caption}
                   onClick={() => {
                     setOpen(false);
                     if (o.resolve) {

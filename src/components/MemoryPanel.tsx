@@ -1086,10 +1086,9 @@ function TidySetup({ choice, onChoose, running, disabled, ran, onStart, onOpenKe
   const [models, setModels] = useState<string[]>([]);
   useEffect(() => {
     let alive = true;
-    if (!provider) {
-      setModels([]);
-      return;
-    }
+    // Never offer the last provider's models under this one.
+    setModels([]);
+    if (!provider) return;
     listProviderModels(provider)
       .then((list) => alive && setModels(list))
       .catch(() => alive && setModels([]));
