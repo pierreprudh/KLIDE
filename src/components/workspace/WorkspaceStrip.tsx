@@ -631,6 +631,14 @@ export function WorkspaceStrip({
                             : undefined
                       }
                       style={{ "--i": i } as CSSProperties}
+                      onPointerLeave={(e) => e.currentTarget.removeAttribute("data-opened-here")}
+                      onAuxClick={(e) => {
+                        // A middle click closes, as in a browser.
+                        if (e.button === 1) {
+                          e.preventDefault();
+                          close();
+                        }
+                      }}
                       onDragOver={(e) => {
                         // Only a tab of this same project reorders here; any
                         // other drag passes through untouched.
@@ -680,6 +688,11 @@ export function WorkspaceStrip({
                         // snapshot morph, which would hold input for its whole
                         // run. The tab you are on is already open.
                         if (current && !e.metaKey) return;
+                        // Opened from its logo, the × waits for the pointer to
+                        // leave: it would land under it, and a double click close.
+                        const tab = e.currentTarget.parentElement;
+                        if (e.currentTarget.hasAttribute("data-logo") && tab?.matches(":hover"))
+                          tab.setAttribute("data-opened-here", "");
                         if (!e.metaKey) {
                           // Which side the new tab sits on, so the chat slides in from it.
                           const runs = Array.from(stripRef.current?.querySelectorAll(".klide-ws-run") ?? []);
@@ -697,13 +710,6 @@ export function WorkspaceStrip({
                         }
                         // Delete or Backspace closes the focused tab, as in the editor strip.
                         if (e.key === "Delete" || e.key === "Backspace") {
-                          e.preventDefault();
-                          close();
-                        }
-                      }}
-                      onAuxClick={(e) => {
-                        // A middle click closes, as in a browser.
-                        if (e.button === 1) {
                           e.preventDefault();
                           close();
                         }
@@ -731,7 +737,8 @@ export function WorkspaceStrip({
                         </span>
                       )}
                     </button>
-                    {/* Over the logo, Safari-style: the tab never changes width. */}
+                    {/* Over the logo, Safari-style: the tab never changes width. Not on
+                        a tab that is only its logo: there, a click opens it. */}
                     <button
                       type="button"
                       className="klide-ws-tab-close"
