@@ -199,17 +199,10 @@
   --titlebar-h:        28px;
   /* The sidebar's fold. Global because what stands beside the rail (the tabs,
      the canvas's gutter) moves with it. */
-  --rail-fold: 500ms;
-  --rail-fold-ease: var(--ease-spring);
-  /* --ease-spring without its overshoot, sample for sample. The rail's width is
-     clamped at both ends, so this is how it really moves: a margin following
-     it on the full spring would drift past and come back. */
-  --rail-follow-ease: linear(
-    0, 0.0067, 0.0259, 0.0563, 0.0968, 0.1462, 0.2032, 0.2667,
-    0.3355, 0.4084, 0.4843, 0.5621, 0.6406, 0.7189, 0.7958, 0.8705,
-    0.942, 1, 1, 1, 1, 1, 1, 1,
-    1, 0.9989, 0.9942, 0.9963, 0.9985, 1
-  );
+  --rail-fold: 420ms;
+  /* Slows into place. A spring's overshoot has nowhere to go here: the rail's
+     width stops dead at both ends. */
+  --rail-fold-ease: var(--ease-soft);
 
   /* Shape + motion */
   --radius-xs: 2px;
@@ -5142,10 +5135,9 @@ button:focus-visible .menu-leadout {
   /* No z-index here: the rail sets `Z.rail` inline (WorkspaceRail.tsx). It has
      to sit above the free layout's climbing floating-panel band, and that scale
      lives in zLayers.ts where the panels' own numbers do. */
-  /* Codex's app shell animates a 0 → 1 panel progress with a 500ms spring and
-     low bounce. KIDE's sampled spring is the same shape: width and opacity use
-     one progress curve, so the panel, its content and the content column all
-     travel as one object instead of cross-fading on separate timings. */
+  /* Width, content and everything beside the rail share one curve
+     (--rail-fold), so they travel as one object instead of cross-fading on
+     separate timings. */
   /* A nav row's chevron arriving under the pointer. Slow on the way in — it is
      an offer, not a response, so it should surface rather than snap — and
      quicker on the way out, where a lingering fade follows the pointer around
@@ -5307,7 +5299,7 @@ button:focus-visible .menu-leadout {
    for the traffic lights and the buttons above, moving with the fold. */
 .klide-ws-strip,
 .klide-anchored-side[data-open="false"] ~ * .klide-etabs-strip {
-  transition: margin-left var(--rail-fold) var(--rail-follow-ease);
+  transition: margin-left var(--rail-fold) var(--rail-fold-ease);
 }
 
 .klide-focus-rail[data-collapsed] ~ .klide-shell-col {
@@ -5323,7 +5315,7 @@ button:focus-visible .menu-leadout {
    gutter it has on its other sides; the tabs above measure from inside it. */
 .klide-focus-shell[data-style="workspace"],
 .klide-anchored-splitter[data-open="false"] + * {
-  transition: padding-left var(--rail-fold) var(--rail-follow-ease);
+  transition: padding-left var(--rail-fold) var(--rail-fold-ease);
 }
 
 .klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-focus-shell[data-style="workspace"],
@@ -5333,7 +5325,7 @@ button:focus-visible .menu-leadout {
 
 /* One glyph, two sidebar states. The frame is the stable silhouette; the pane
    withdraws toward the window edge while the divider follows it and contracts
-   into a short handle. These transforms share the rail spring, so the icon's
+   into a short handle. These transforms share the rail's curve, so the icon's
    state reaches its destination with the panel rather than announcing it a
    half-beat early. */
 .klide-sidebar-icon {
@@ -12874,7 +12866,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
     opacity 220ms var(--ease-out),
     transform 220ms var(--ease-out),
     background var(--motion-fast) var(--ease-out),
-    max-width 520ms var(--ease-soft);
+    max-width var(--rail-fold) var(--rail-fold-ease);
 }
 .klide-ws-drawer[data-open] > .klide-ws-drawer-inner > * {
   opacity: 1;
@@ -12883,7 +12875,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
     opacity 360ms var(--ease-out) calc(120ms + var(--i, 0) * 55ms),
     transform 500ms var(--ease-soft) calc(90ms + var(--i, 0) * 55ms),
     background var(--motion-fast) var(--ease-out),
-    max-width 520ms var(--ease-soft);
+    max-width var(--rail-fold) var(--rail-fold-ease);
 }
 @media (prefers-reduced-motion: reduce) {
   .klide-ws-drawer,
@@ -12969,7 +12961,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-tab > .klide-ws-run {
   transition:
     background var(--motion-fast) var(--ease-out),
-    max-width 520ms var(--ease-soft);
+    max-width var(--rail-fold) var(--rail-fold-ease);
 }
 .klide-ws-tab-close {
   appearance: none;

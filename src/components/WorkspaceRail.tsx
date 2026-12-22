@@ -2074,8 +2074,6 @@ export function WorkspaceRail({
       style={{
         zIndex: Z.rail,
         width: dragWidth ?? (collapsed ? 0 : railWidth),
-        // The sampled spring briefly crosses its target; maxWidth clamps it so
-        // opening settles at the stored width instead of bulging past it.
         maxWidth: dragWidth === null ? railWidth : RAIL_MAX_WIDTH,
       }}
     >
