@@ -15,6 +15,7 @@ import {
   type ConversationStatus,
 } from "../../conversationView";
 import { morph } from "../../morph";
+import { SETTINGS, useSetting } from "../../settingsStore";
 import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
 import { setConversationDrag } from "../../conversationDrag";
 import { CloseIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
@@ -156,66 +157,82 @@ const RUN_SNAP = 76;
  * Fit the strip to the window by lowering one shared cap on conversation
  * width (`--ws-run-max`): the largest cap at which nothing overflows, found by
  * bisection. Project names never shrink; at worst every conversation is its
- * logo and the strip scrolls. Re-fits on every render (content changed) and
- * whenever the strip is resized.
+ * logo and the strip scrolls.
+ *
+ * `layoutKey` names everything that changes the strip's natural width — the
+ * groups, their folds, the tabs shown and their titles. The fit forces several
+ * layouts, so it runs when that changes, when the sidebar folds and on resize,
+ * not on every render: a tab switch that moves nothing used to pay for a full
+ * re-fit.
  */
-/** `layoutKey` names everything that changes the strip's natural width — the
- *  groups, their folds, the tabs shown and their titles. The fit forces several
- *  layouts, so it runs when that changes (and on resize), not on every render:
- *  a tab switch that moves nothing used to pay for a full re-fit. */
 function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string) {
-  const fit = (following = false) => {
+  const [railCollapsed] = useSetting(SETTINGS.railCollapsed);
+
+  /** The cap that fits the strip as it is laid out right now. */
+  const measure = (el: HTMLElement, precision = 2): number => {
+    const set = (v: number) => el.style.setProperty("--ws-run-max", `${v}px`);
+    set(RUN_MAX);
+    if (el.scrollWidth <= el.clientWidth) return RUN_MAX;
+    let lo = RUN_MIN, hi = RUN_MAX;
+    while (hi - lo > precision) {
+      const mid = precision < 1 ? (lo + hi) / 2 : Math.floor((lo + hi) / 2);
+      set(mid);
+      if (el.scrollWidth <= el.clientWidth) lo = mid;
+      else hi = mid;
+    }
+    // A title cut to a letter or two ("V…") is noise: below this, the
+    // conversations are their logo alone.
+    return lo < RUN_SNAP ? RUN_MIN : lo;
+  };
+
+  /** Fit once and ease there. Measured with the width transition off —
+   *  mid-transition widths would lie to the bisection — and, while the sidebar
+   *  folds, at the width the strip is on its way to, so the tabs make one move
+   *  alongside it. */
+  const fit = () => {
     const el = ref.current;
     if (!el) return;
-    const set = (v: number) => el.style.setProperty("--ws-run-max", `${v}px`);
     const before = el.style.getPropertyValue("--ws-run-max") || `${RUN_MAX}px`;
-    // Measure with the width transition off — mid-transition widths would
-    // lie to the bisection — then hand the result back to it so the tabs
-    // ease to their new width instead of jumping.
     el.dataset.fitting = "";
-    set(RUN_MAX);
-    let next = RUN_MAX;
-    if (el.scrollWidth > el.clientWidth) {
-      let lo = RUN_MIN, hi = RUN_MAX;
-      // Finer while following: whole pixels, times every tab, would shiver.
-      while (hi - lo > (following ? 0.25 : 2)) {
-        const mid = following ? (lo + hi) / 2 : Math.floor((lo + hi) / 2);
-        set(mid);
-        if (el.scrollWidth <= el.clientWidth) lo = mid;
-        else hi = mid;
-      }
-      // A title cut to a letter or two ("V…") is noise: below this, the
-      // conversations are their logo alone.
-      next = lo < RUN_SNAP ? RUN_MIN : lo;
-    }
-    const logos = `${RUN_MIN}px`;
-    if (following) {
-      // Logos stay logos until the strip has stopped: titles would otherwise
-      // open and shut again on the way.
-      if (before === logos) next = RUN_MIN;
-      if (next !== RUN_MIN) set(next);
-      else if (before !== logos) following = false;
-      else set(RUN_MIN);
-    }
-    if (!following) el.style.setProperty("--ws-run-max", before);
+    const next = atFoldEnd(el, () => {
+      const cap = measure(el);
+      el.style.setProperty("--ws-run-max", before);
+      return cap;
+    });
     void el.offsetWidth;
     delete el.dataset.fitting;
-    if (!following) set(next);
+    el.style.setProperty("--ws-run-max", `${next}px`);
   };
+
+  /** The window's edge, or the sidebar's, is being dragged: keep up with it
+   *  directly. Logos stay logos until it stops, or titles would open and shut
+   *  on the way. */
+  const follow = () => {
+    const el = ref.current;
+    if (!el) return;
+    const before = parseFloat(el.style.getPropertyValue("--ws-run-max")) || RUN_MAX;
+    if (before === RUN_MIN) return;
+    el.dataset.fitting = "";
+    const next = measure(el, 0.25);
+    // An eased fit rounds down by up to 2px; closing that gap would be a nudge.
+    const fits = before <= next && next - before <= 2;
+    el.style.setProperty("--ws-run-max", `${fits ? before : next}px`);
+    void el.offsetWidth;
+    delete el.dataset.fitting;
+  };
+
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => fit(), [layoutKey]);
+  useLayoutEffect(fit, [layoutKey, railCollapsed]);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    // The sidebar folding, or the window's edge being dragged, resizes the
-    // strip every frame. The tabs follow it directly: easing to a target that
-    // moves each frame made them jump to it and start over. Once it stops, one
-    // eased fit settles what following left alone.
     let settle = 0;
     const ro = new ResizeObserver(() => {
-      fit(true);
       window.clearTimeout(settle);
-      settle = window.setTimeout(() => fit(), 120);
+      settle = window.setTimeout(fit, 120);
+      // A fold was fitted when it began; measuring it again every frame is
+      // what used to make it stutter.
+      if (foldAnimations(el).length === 0) follow();
     });
     ro.observe(el);
     // A folder's drawer eases open over ~600 ms, and the fit can only measure
@@ -235,6 +252,27 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+}
+
+/** The transitions that carry the strip through a sidebar fold: the sidebar's
+ *  width, the canvas's gutter and the strip's own margin. */
+function foldAnimations(strip: HTMLElement): Animation[] {
+  return [document.querySelector(".klide-focus-rail"), strip.parentElement, strip].flatMap(
+    (el) => el?.getAnimations?.().filter((a) => a instanceof CSSTransition) ?? [],
+  );
+}
+
+/** Run `read` with the fold, if one is under way, laid out as it will end.
+ *  Nothing is painted in between: the transitions go back to where they were. */
+function atFoldEnd<T>(strip: HTMLElement, read: () => T): T {
+  const moving = foldAnimations(strip).map((a) => ({ a, at: a.currentTime }));
+  // One tick short, so none of them counts as finished.
+  for (const { a } of moving) a.currentTime = Number(a.effect?.getComputedTiming().endTime ?? 0) - 1;
+  try {
+    return read();
+  } finally {
+    for (const { a, at } of moving) a.currentTime = at;
+  }
 }
 
 function Mark({ convo, size = 15 }: { convo: Conversation; size?: number }) {
