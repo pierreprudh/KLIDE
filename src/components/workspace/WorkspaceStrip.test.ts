@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Conversation } from "../ai/types";
-import { closeLanding, groupConversations, moveTo, reorderOpen, moveKey, runStatus, stepIndex, waitingPhrase } from "./WorkspaceStrip";
+import { capFor, closeLanding, groupConversations, moveTo, reorderOpen, moveKey, runStatus, stepIndex, waitingPhrase } from "./WorkspaceStrip";
 
 const convo = (id: string, updatedAt: number) => ({ id, updatedAt }) as Conversation;
 
@@ -81,5 +81,37 @@ describe("closeLanding", () => {
     expect(closeLanding(tabs, "c")?.id).toBe("b");
     expect(closeLanding([{ id: "a" }], "a")).toBeNull();
     expect(closeLanding(tabs, "missing")).toBeNull();
+  });
+});
+
+describe("capFor", () => {
+  const runs = (...widths: number[]) => widths.map((width) => ({ width, extra: 0 }));
+
+  it("leaves titles alone while they fit", () => {
+    expect(capFor({ fixed: 100, runs: runs(150, 120) }, 400)).toBe(180);
+  });
+
+  it("shares what is left, without touching a title already shorter", () => {
+    // 400 - 100 = 300 for 80 + two long ones: 110 each.
+    expect(capFor({ fixed: 100, runs: runs(80, 180, 180) }, 400)).toBeCloseTo(110, 0);
+  });
+
+  it("counts the open conversation's extra width", () => {
+    const cap = capFor({ fixed: 0, runs: [{ width: 180, extra: 40 }, { width: 180, extra: 0 }] }, 240);
+    expect(cap).toBeCloseTo(100, 0);
+  });
+
+  it("falls back to logos rather than a letter or two", () => {
+    expect(capFor({ fixed: 0, runs: runs(180, 180, 180) }, 200)).toBe(34);
+    expect(capFor({ fixed: 500, runs: runs(180) }, 100)).toBe(34);
+  });
+
+  it("never overflows the room it was given", () => {
+    for (let room = 240; room < 800; room += 7) {
+      const cap = capFor({ fixed: 20, runs: runs(180, 180, 95) }, room);
+      if (cap === 34) continue;
+      const total = 20 + [180, 180, 95].reduce((sum, w) => sum + Math.min(w, cap), 0);
+      expect(total).toBeLessThanOrEqual(room);
+    }
   });
 });

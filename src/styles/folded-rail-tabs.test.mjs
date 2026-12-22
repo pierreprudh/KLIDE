@@ -17,6 +17,12 @@ describe("tabs beside a folded sidebar", () => {
     expect(Number(rule?.[1]) + 8).toBeGreaterThanOrEqual(98 + 3 * 28 + 2 * 2);
   });
 
+  it("size themselves over the time the sidebar takes", () => {
+    const css = read("./tokens.css").match(/--rail-fold: (\d+)ms;/)?.[1];
+    const js = read("../components/workspace/WorkspaceStrip.tsx").match(/const FOLD_MS = (\d+);/)?.[1];
+    expect(js).toBe(css);
+  });
+
   it.each([
     ["../App.tsx", 'className="klide-shell-col"'],
     ["../components/WorkspaceRail.tsx", 'className="klide-focus-rail"'],

@@ -153,70 +153,98 @@ const RUN_MIN = 34;
 /** Below this cap a title would show a letter or two, so snap to the logo. */
 const RUN_SNAP = 76;
 
+/** What the strip holds, measured once: everything that keeps its width, and
+ *  each conversation's natural width (`extra`: what the open one gets on top of
+ *  the shared cap — see `.klide-ws-current`). */
+export type StripContent = { fixed: number; runs: readonly { width: number; extra: number }[] };
+
+const CURRENT_EXTRA = 40;
+
+/** The largest shared cap at which the content fits in `room`. */
+export function capFor({ fixed, runs }: StripContent, room: number): number {
+  const total = (cap: number) =>
+    runs.reduce((sum, r) => sum + Math.max(RUN_MIN, Math.min(r.width, cap + r.extra)), fixed);
+  if (total(RUN_MAX) <= room) return RUN_MAX;
+  let lo = RUN_MIN, hi = RUN_MAX;
+  while (hi - lo > 0.05) {
+    const mid = (lo + hi) / 2;
+    if (total(mid) <= room) lo = mid;
+    else hi = mid;
+  }
+  // A title cut to a letter or two ("V…") is noise: below this, the
+  // conversations are their logo alone.
+  return lo < RUN_SNAP ? RUN_MIN : Math.floor(lo * 10) / 10;
+}
+
+function readContent(strip: HTMLElement): StripContent {
+  const box = strip.getBoundingClientRect();
+  const last = strip.lastElementChild?.getBoundingClientRect();
+  const pad = parseFloat(getComputedStyle(strip).paddingRight) || 0;
+  const runs = [...strip.querySelectorAll<HTMLElement>(".klide-ws-drawer[data-open] .klide-ws-tab > .klide-ws-run")].map(
+    (el) => ({
+      width: el.getBoundingClientRect().width,
+      extra: el.classList.contains("klide-ws-current") ? CURRENT_EXTRA : 0,
+    }),
+  );
+  const all = last ? last.right - box.left + strip.scrollLeft + pad : 0;
+  return { fixed: all - runs.reduce((sum, r) => sum + r.width, 0), runs };
+}
+
 /**
  * Fit the strip to the window by lowering one shared cap on conversation
- * width (`--ws-run-max`): the largest cap at which nothing overflows, found by
- * bisection. Project names never shrink; at worst every conversation is its
- * logo and the strip scrolls.
+ * width (`--ws-run-max`) until nothing overflows. Project names never shrink;
+ * at worst every conversation is its logo and the strip scrolls.
  *
  * `layoutKey` names everything that changes the strip's natural width — the
- * groups, their folds, the tabs shown and their titles. The fit forces several
- * layouts, so it runs when that changes, when the sidebar folds and on resize,
- * not on every render: a tab switch that moves nothing used to pay for a full
- * re-fit.
+ * groups, their folds, the tabs shown and their titles. The content is read
+ * when that changes or the sidebar folds, at the widths things are moving to,
+ * so the tabs make one move alongside whatever set them off.
  */
 function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string) {
   const [railCollapsed] = useSetting(SETTINGS.railCollapsed);
+  const content = useRef<StripContent | null>(null);
+  /** Until when a change of cap is easing, and must not be cut short. */
+  const easing = useRef(0);
 
-  /** The cap that fits the strip as it is laid out right now. */
-  const measure = (el: HTMLElement, precision = 2): number => {
-    const set = (v: number) => el.style.setProperty("--ws-run-max", `${v}px`);
-    set(RUN_MAX);
-    if (el.scrollWidth <= el.clientWidth) return RUN_MAX;
-    let lo = RUN_MIN, hi = RUN_MAX;
-    while (hi - lo > precision) {
-      const mid = precision < 1 ? (lo + hi) / 2 : Math.floor((lo + hi) / 2);
-      set(mid);
-      if (el.scrollWidth <= el.clientWidth) lo = mid;
-      else hi = mid;
-    }
-    // A title cut to a letter or two ("V…") is noise: below this, the
-    // conversations are their logo alone.
-    return lo < RUN_SNAP ? RUN_MIN : lo;
+  const capOf = (el: HTMLElement) => parseFloat(el.style.getPropertyValue("--ws-run-max")) || RUN_MAX;
+  const ease = (el: HTMLElement, cap: number) => {
+    if (cap === capOf(el)) return;
+    el.style.setProperty("--ws-run-max", `${cap}px`);
+    easing.current = performance.now() + FOLD_MS;
   };
 
-  /** Fit once and ease there. Measured with the width transition off —
-   *  mid-transition widths would lie to the bisection — and, while the sidebar
-   *  folds, at the width the strip is on its way to, so the tabs make one move
-   *  alongside it. */
   const fit = () => {
     const el = ref.current;
     if (!el) return;
-    const before = el.style.getPropertyValue("--ws-run-max") || `${RUN_MAX}px`;
+    const before = capOf(el);
+    // Natural widths, with the width transition off so none is caught midway.
     el.dataset.fitting = "";
-    const next = atFoldEnd(el, () => {
-      const cap = measure(el);
-      el.style.setProperty("--ws-run-max", before);
+    const next = atMotionEnd(el, () => {
+      el.style.setProperty("--ws-run-max", `${RUN_MAX}px`);
+      content.current = readContent(el);
+      const cap = capFor(content.current, el.clientWidth);
+      el.style.setProperty("--ws-run-max", `${before}px`);
       return cap;
     });
     void el.offsetWidth;
     delete el.dataset.fitting;
-    el.style.setProperty("--ws-run-max", `${next}px`);
+    ease(el, next);
   };
 
   /** The window's edge, or the sidebar's, is being dragged: keep up with it
-   *  directly. Logos stay logos until it stops, or titles would open and shut
-   *  on the way. */
+   *  directly. Only the change between titles and logos eases. */
   const follow = () => {
     const el = ref.current;
-    if (!el) return;
-    const before = parseFloat(el.style.getPropertyValue("--ws-run-max")) || RUN_MAX;
-    if (before === RUN_MIN) return;
+    if (!el || !content.current || performance.now() < easing.current) return;
+    const before = capOf(el);
+    const next = capFor(content.current, el.clientWidth);
+    if (next === before) return;
+    if (before === RUN_MIN || next === RUN_MIN) {
+      ease(el, next);
+      return;
+    }
     el.dataset.fitting = "";
-    const next = measure(el, 0.25);
-    // An eased fit rounds down by up to 2px; closing that gap would be a nudge.
-    const fits = before <= next && next - before <= 2;
-    el.style.setProperty("--ws-run-max", `${fits ? before : next}px`);
+    el.style.setProperty("--ws-run-max", `${next}px`);
     void el.offsetWidth;
     delete el.dataset.fitting;
   };
@@ -230,49 +258,62 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     const ro = new ResizeObserver(() => {
       window.clearTimeout(settle);
       settle = window.setTimeout(fit, 120);
-      // A fold was fitted when it began; measuring it again every frame is
-      // what used to make it stutter.
-      if (foldAnimations(el).length === 0) follow();
+      // A sidebar fold was fitted when it began.
+      if (motionOf(el).length === 0) follow();
     });
     ro.observe(el);
-    // A folder's drawer eases open over ~600 ms, and the fit can only measure
-    // it at its final width once it gets there: re-fit when any drawer's
-    // slide ends. (Folds the strip opens on its own — switching to another
-    // project's conversation — have no click to hang this on.)
-    const onSlideEnd = (e: TransitionEvent) => {
-      if (e.propertyName !== "grid-template-columns") return;
-      if (!(e.target as Element).classList?.contains("klide-ws-drawer")) return;
-      fit();
-    };
-    el.addEventListener("transitionend", onSlideEnd);
     return () => {
       ro.disconnect();
       window.clearTimeout(settle);
-      el.removeEventListener("transitionend", onSlideEnd);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 }
 
-/** The transitions that carry the strip through a sidebar fold: the sidebar's
- *  width, the canvas's gutter and the strip's own margin. */
-function foldAnimations(strip: HTMLElement): Animation[] {
-  return [document.querySelector(".klide-focus-rail"), strip.parentElement, strip].flatMap(
-    (el) => el?.getAnimations?.().filter((a) => a instanceof CSSTransition) ?? [],
-  );
+/** `--rail-fold` (tokens.css), which the tabs' widths share. */
+const FOLD_MS = 420;
+
+/** The transitions that decide the strip's layout: the sidebar's width, the
+ *  canvas's gutter, the strip's own margin and its projects' drawers. */
+function motionOf(strip: HTMLElement): Animation[] {
+  return [
+    document.querySelector(".klide-focus-rail"),
+    strip.parentElement,
+    strip,
+    ...strip.querySelectorAll(".klide-ws-drawer"),
+  ].flatMap((el) => el?.getAnimations?.().filter((a) => a instanceof CSSTransition) ?? []);
 }
 
-/** Run `read` with the fold, if one is under way, laid out as it will end.
- *  Nothing is painted in between: the transitions go back to where they were. */
-function atFoldEnd<T>(strip: HTMLElement, read: () => T): T {
-  const moving = foldAnimations(strip).map((a) => ({ a, at: a.currentTime }));
-  // One tick short, so none of them counts as finished.
-  for (const { a } of moving) a.currentTime = Number(a.effect?.getComputedTiming().endTime ?? 0) - 1;
+/** Run `read` with whatever is moving laid out as it will end. Nothing is
+ *  painted in between: the transitions go back to where they were. */
+function atMotionEnd<T>(strip: HTMLElement, read: () => T): T {
+  const moving = motionOf(strip).map((a) => ({ a, at: a.currentTime }));
+  // Just short of the end, so none of them counts as finished.
+  for (const { a } of moving) a.currentTime = Number(a.effect?.getComputedTiming().endTime ?? 0) - 0.01;
   try {
     return read();
   } finally {
     for (const { a, at } of moving) a.currentTime = at;
   }
+}
+
+/** Which projects' drawers are on their way open or shut. Set before the first
+ *  frame, whatever moved them: a click on the folder, or a conversation opening
+ *  in another project. */
+function useSliding(folds: readonly { root: string; folded: boolean }[]) {
+  const [sliding, setSliding] = useState<Record<string, boolean>>({});
+  const last = useRef<Map<string, boolean> | null>(null);
+  const key = folds.map((f) => `${f.root}|${f.folded}`).join("\n");
+  useLayoutEffect(() => {
+    const prev = last.current;
+    last.current = new Map(folds.map((f) => [f.root, f.folded]));
+    if (!prev || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const moved = folds.filter((f) => prev.has(f.root) && prev.get(f.root) !== f.folded);
+    if (moved.length) setSliding((s) => ({ ...s, ...Object.fromEntries(moved.map((f) => [f.root, true])) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const settled = (root: string) => setSliding((s) => ({ ...s, [root]: false }));
+  return [sliding, settled] as const;
 }
 
 function Mark({ convo, size = 15 }: { convo: Conversation; size?: number }) {
@@ -408,9 +449,6 @@ export function WorkspaceStrip({
   const statusOf = useConversationStatusOf();
   const stripRef = useRef<HTMLElement>(null);
   const [pinnedFold, setPinnedFold] = useState<Record<string, boolean>>({});
-  /** Groups mid-fold: their drawer clips while it slides, then lets the
-   *  current tab's flares out again once it has settled. */
-  const [sliding, setSliding] = useState<Record<string, boolean>>({});
   const [open, setOpen] = useState<readonly string[]>(loadOpen);
   /** The tab being dragged — `dragover` can't read the payload, only we can. */
   const dragging = useRef<{ id: string; root: string } | null>(null);
@@ -454,6 +492,7 @@ export function WorkspaceStrip({
     return { rawRoot, root, list, folded, waiting, visible };
   });
   const homeId = homeOpen && !primaryId && active ? `home:${active}` : null;
+  const [sliding, settled] = useSliding(groups);
   useFitStrip(
     stripRef,
     // The open tab may be wider than the rest, so having one changes the fit.
@@ -507,7 +546,6 @@ export function WorkspaceStrip({
                 // Not a view transition: the drawer below slides open in the
                 // live layout, so the neighbours glide with it frame by frame
                 // instead of cross-fading two snapshots.
-                setSliding((s) => ({ ...s, [root]: true }));
                 setPinnedFold((p) => ({ ...p, [root]: !folded }));
               }}
             >
@@ -538,7 +576,7 @@ export function WorkspaceStrip({
               inert={folded}
               onTransitionEnd={(e) => {
                 if (e.target === e.currentTarget && e.propertyName === "grid-template-columns")
-                  setSliding((s) => ({ ...s, [root]: false }));
+                  settled(root);
               }}
             >
               <div className="klide-ws-drawer-inner">
