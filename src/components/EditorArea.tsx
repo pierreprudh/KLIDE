@@ -107,6 +107,24 @@ export function EditorArea({
       selection: range && text.trim()
         ? { startLine: range.startLineNumber, endLine, text }
         : null,
+      place: () => {
+        const box = editor.getDomNode()?.getBoundingClientRect();
+        const layout = editor.getLayoutInfo();
+        if (!range || !box?.width) return null;
+        const line = editor.getOption(monaco.editor.EditorOption.lineHeight);
+        const top = Math.max(0, editor.getTopForLineNumber(range.startLineNumber) - editor.getScrollTop());
+        const bottom = Math.min(box.height, editor.getTopForLineNumber(endLine) - editor.getScrollTop() + line);
+        if (bottom <= top) return null;
+        const words = range.startLineNumber === range.endLineNumber
+          ? editor.getScrolledVisiblePosition(range.getStartPosition())?.left : undefined;
+        const left = words ?? layout.contentLeft;
+        const size = editor.getOption(monaco.editor.EditorOption.fontSize);
+        const widest = Math.max(...text.split("\n").map((l) => l.length)) * size * 0.62 + 16;
+        return {
+          left: box.left + left, top: box.top + top, height: bottom - top, fontSize: size,
+          width: Math.max(60, Math.min(widest, layout.contentLeft + layout.contentWidth - left)),
+        };
+      },
       read: () => ({
         text: model.isDisposed() ? "" : model.getValue(),
         errors: monaco.editor.getModelMarkers({ resource: model.uri })
@@ -237,14 +255,39 @@ export function EditorArea({
           editorRef.current = editor;
           onEditorMount?.(editor);
           publish();
-          editor.onDidChangeCursorSelection(publish);
+          // The chat hears of a selection once it is made: on release for the
+          // mouse, after a pause for the keyboard. Losing it shows at once.
+          let pressed = false;
+          let pause = 0;
+          const release = () => {
+            window.removeEventListener("mouseup", release);
+            pressed = false;
+            // Monaco settles the selection on the same event.
+            pause = window.setTimeout(publish);
+          };
+          editor.onMouseDown(() => {
+            pressed = true;
+            window.addEventListener("mouseup", release);
+          });
+          editor.onDidChangeCursorSelection(({ selection }) => {
+            window.clearTimeout(pause);
+            if (selection.isEmpty()) publish();
+            else if (!pressed) pause = window.setTimeout(publish, 250);
+          });
+          editor.onDidDispose(() => {
+            window.clearTimeout(pause);
+            window.removeEventListener("mouseup", release);
+          });
           editor.addAction({
             id: "klide.addToChat",
             label: "Add to Chat",
             keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL],
             contextMenuGroupId: "navigation",
             contextMenuOrder: 0,
-            run: addSelectionToChat,
+            run: () => {
+              publish();
+              addSelectionToChat();
+            },
           });
         }}
         value={code}

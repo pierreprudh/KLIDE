@@ -18,6 +18,8 @@ export type EditorContext = {
   /** Settings › Editor. Off, only ⌘L reaches the chat. */
   shared: boolean;
   selection: EditorSelection | null;
+  /** Where the selection is on screen, for its flight into the chat. */
+  place?: () => { left: number; top: number; width: number; height: number; fontSize: number } | null;
   /** Read when a message leaves, never on each keystroke. */
   read: () => { text: string; errors: { line: number; message: string }[] };
 };

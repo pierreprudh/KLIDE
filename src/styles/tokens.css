@@ -9644,6 +9644,18 @@ input.klide-rail-search:focus-visible {
   background: color-mix(in srgb, var(--fg-strong) 2.5%, transparent);
   overflow: hidden;
 }
+/* The card on its way from the editor (`selectionFlight.ts`). */
+.klide-code-card-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  max-width: none;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: var(--bg-elevated);
+  box-shadow: 0 10px 30px rgba(28, 28, 28, 0.12);
+  will-change: transform, width, height;
+}
 .klide-code-card-body {
   display: block;
   width: 100%;

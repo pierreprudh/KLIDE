@@ -1,13 +1,14 @@
 // What the chat sees of the editor, above the message box: the open file as one
 // quiet line, selected lines as a card of code. A sent message shows the same,
 // and there each leads back to its place in the editor.
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentAttachment } from "../../agent/types";
 import { coversContext, editorPlace, excerpt, leaveOutEditorContext, linesLabel, selectedText, spendSelection, useEditorContext } from "../../editorContext";
 import { openWrittenPath } from "../../revealPath";
 import { ensureWorkspaceIndex } from "../../workspaceIndex";
 import { CloseIcon } from "../../icons";
 import { FileTypeIcon } from "../fileMarks";
+import { flyIntoCard } from "./selectionFlight";
 
 const nameOf = (path: string) => path.split("/").pop() || path;
 
@@ -57,27 +58,53 @@ export function SelectionCard({ attachment, onRemove, opens }: { attachment: Age
   );
 }
 
+/** The live line or card. The box grows and shrinks around it. */
 export function EditorContextRow({ root, staged }: { root: string | null; staged: readonly AgentAttachment[] }) {
   const context = useEditorContext(root);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const inner = innerRef.current;
+    if (!inner) return;
+    const measure = () => setHeight(inner.getBoundingClientRect().height);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, []);
   // ⌘L already put these lines in the tray above.
-  if (!context || staged.some((a) => coversContext(a, context))) return null;
-  if (context.selection) {
-    return (
-      <div className="klide-code-card-row">
-        <CodeCard path={context.path} startLine={context.selection.startLine} endLine={context.selection.endLine}
-          code={context.selection.text} onRemove={spendSelection} />
-      </div>
-    );
-  }
-  const name = nameOf(context.path);
+  const shown = context && !staged.some((a) => coversContext(a, context)) ? context : null;
+  const selection = shown?.selection;
+  const key = shown && selection ? `${shown.path}:${selection.startLine}-${selection.endLine}:${selection.text}` : null;
+  // Each new selection flies in from where it was made.
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  useLayoutEffect(() => {
+    const card = innerRef.current?.querySelector<HTMLElement>(".klide-code-card");
+    const from = key ? shownRef.current?.place?.() : null;
+    if (!card || !from || card.getBoundingClientRect().width === 0) return;
+    return flyIntoCard(from, card, from.fontSize);
+  }, [key]);
+  const name = shown ? nameOf(shown.path) : "";
   return (
-    <div className="klide-editor-context" title={`Sent with your message: ${context.path}`}>
-      <FileTypeIcon name={name} size={13} />
-      <span className="klide-editor-context-name">{name}</span>
-      <span className="klide-editor-context-lines">open file</span>
-      <button type="button" aria-label={`Leave out ${name}`} title="Leave out" onClick={leaveOutEditorContext}>
-        <CloseIcon size={11} />
-      </button>
+    <div className="composer-attachment-tray" style={{ height }}>
+      <div ref={innerRef} style={{ display: "flow-root" }}>
+        {shown && selection ? (
+          <div className="klide-code-card-row">
+            <CodeCard path={shown.path} startLine={selection.startLine} endLine={selection.endLine}
+              code={selection.text} onRemove={spendSelection} />
+          </div>
+        ) : shown ? (
+          <div className="klide-editor-context" title={`Sent with your message: ${shown.path}`}>
+            <FileTypeIcon name={name} size={13} />
+            <span className="klide-editor-context-name">{name}</span>
+            <span className="klide-editor-context-lines">open file</span>
+            <button type="button" aria-label={`Leave out ${name}`} title="Leave out" onClick={leaveOutEditorContext}>
+              <CloseIcon size={11} />
+            </button>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
