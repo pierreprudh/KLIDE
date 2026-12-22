@@ -354,6 +354,8 @@ pub struct MachineStatus {
 #[serde(rename_all = "camelCase")]
 pub struct SetupFacts {
     pub connection: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tailscale_issue: Option<crate::machine_discovery::tailscale::Issue>,
     pub host: String,
     /// The helper runs but was built from older host source than this app:
     /// the app updates it when a conversation goes there.
@@ -607,7 +609,12 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         Ok(reached) => reached,
         Err((target, err)) => {
             status.target = target;
-            return unreachable(status, machine, &err);
+            let mut failed = unreachable(status, machine, &err);
+            if failed.setup.connection == "offline" {
+                failed.setup.tailscale_issue =
+                    crate::machine_discovery::tailscale::diagnose(&machine.ssh_host, &err);
+            }
+            return failed;
         }
     };
     let mut seen = Seen {
@@ -640,7 +647,7 @@ fn base_status(machine: &Machine, checkout: Option<String>) -> MachineStatus {
         project_only: false,
         facts: Vec::new(),
         target: None,
-        setup: SetupFacts { connection: "offline".into(), host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), clock: "unknown".into(), schedule_reports: false, agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
+        setup: SetupFacts { connection: "offline".into(), tailscale_issue: None, host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), clock: "unknown".into(), schedule_reports: false, agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
         checkout,
     }
 }

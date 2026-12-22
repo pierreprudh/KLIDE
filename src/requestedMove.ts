@@ -11,6 +11,7 @@ import { conversationPlacements } from "./ipc/placement";
 import { workspaceTrustStatus } from "./ipc/workspaceTrust";
 import { machineChoice } from "./machineChoice";
 import { checkAtDispatch } from "./machineStatus";
+import { moveNetworkError } from "./moveNetwork";
 import { fetchCliSessionRun } from "./runs";
 import { notify } from "./toast";
 
@@ -35,7 +36,11 @@ async function resolveSource(source: MoveSource) {
       if (run.status === "done") return {
         id: `external-${source.provider}-${source.session}`, title: run.title, root: run.cwd,
         provider: source.provider, model: run.model ?? "default", session: source.session,
-        stats: { messages: run.exchanges ?? run.messageCount, context: run.contextTokens },
+        // Codex's raw record count includes tool traffic and internal events.
+        stats: {
+          messages: run.exchanges ?? (run.source === "codex" ? undefined : run.messageCount),
+          context: run.contextTokens,
+        },
       };
     } else if (!isActiveRunStatus(await getAgentRunStatus(source.run))) {
       const convo = loadConversations<Conversation>().find(c => c.id === source.run);
@@ -151,6 +156,9 @@ async function sendApproved(name: string, machine: Machine, source: Source, card
       current.checkouts?.[root] !== machine.checkouts?.[root]) throw new Error(changed);
   const check = await checkAtDispatch(machine.id, root);
   if (check?.state !== "done") throw new Error(check?.state === "failed" ? check.error : "Connection not verified.");
+  if (check.status.setup.connection === "offline") {
+    throw new Error(moveNetworkError(check.status) ?? check.status.caption);
+  }
   const choice = machineChoice(check.status, root, provider, model);
   // No checkout yet is fine: runConversationMove puts the project there first.
   if (choice.host !== machine.sshHost) throw new Error(changed);

@@ -248,12 +248,7 @@ fn prepare_server_script(os: crate::remote_platform::HostOs, identity: &LocalIde
 /// and only to a Tailscale address — never the public one it is about to shut.
 fn root_over_tailnet(ssh_host: &str) -> Result<String, String> {
     let address = ssh_host.rsplit_once('@').map_or(ssh_host, |(_, address)| address);
-    let tailnet = match address.trim_matches(['[', ']']).parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(ip)) => ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]),
-        Ok(std::net::IpAddr::V6(ip)) => ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
-        Err(_) => false,
-    };
-    if !tailnet {
+    if !crate::machine_discovery::tailscale::is_tailnet_ip(address) {
         return Err("Reconnect over Tailscale before closing public SSH".into());
     }
     Ok(format!("root@{address}"))
