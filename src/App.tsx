@@ -151,6 +151,8 @@ import { registerSettingsOpener } from "./settingsNavigation";
 import { openDesignMode } from "./designNavigation";
 import { registerAttachmentOpener } from "./attachmentNavigation";
 import { attachmentsRoot } from "./ipc/pdf";
+import { useNavHistory } from "./hooks/useNavHistory";
+import type { NavPlace } from "./navHistory";
 import { openConversation, registerConversationOpener, registerSessionReattacher } from "./conversationNavigation";
 import { registerScheduleOpener } from "./scheduleNavigation";
 import { registerCiFixOpener } from "./ciFixNavigation";
@@ -3564,6 +3566,89 @@ function App() {
     return () => window.removeEventListener("command-palette-close" as any, onPaletteClose);
   }, []);
 
+  // ── Back and forward ─────────────────────────────────────────────────
+  // Null is a stop with nothing to return to: Welcome, Settings (which has its
+  // own Back), a race watch, or a chat that has not sent its first message.
+  const canvasConversationId = focusBase
+    ? focusChatActive
+      ? openConversations.find((c) => c.panelId === primaryPanelId)?.convoId ?? null
+      : null
+    : railActiveConversationId;
+  const navUnnamed =
+    overlay === null &&
+    focusBase &&
+    (focusConvoError !== null ||
+      raceWatchTabs.length > 0 ||
+      (focusChatActive && !canvasConversationId));
+  const navPlace: NavPlace | null =
+    !workspaceRoot || overlay === "settings" || navUnnamed
+      ? null
+      : { root: workspaceRoot, overlay, base: surfaceCore.base, conversationId: canvasConversationId };
+
+  function navPlaceExists(place: NavPlace): boolean {
+    if (place.overlay) return true;
+    const { base, conversationId } = place;
+    if (base.kind === "grid" && !gridLayouts.some((g) => g.id === base.gridId)) return false;
+    return (
+      conversationId === null ||
+      loadConversations<Conversation>().some((c) => c.id === conversationId)
+    );
+  }
+
+  function goToNavPlace(place: NavPlace) {
+    if (place.overlay) {
+      changeRoot(place.root);
+      openOverlay(place.overlay);
+      return;
+    }
+    const convo = place.conversationId
+      ? loadConversations<Conversation>().find((c) => c.id === place.conversationId)
+      : undefined;
+    // Only an overlay was in the way: uncover the conversation, don't reload it.
+    const alreadyUp =
+      place.root === workspaceRoot &&
+      place.conversationId === canvasConversationId &&
+      raceWatchTabs.length === 0;
+    if (place.base.kind === "focus") {
+      clearFocusConvoNavigation();
+      if (convo) {
+        enterFocus();
+        if (alreadyUp && focusBase) return;
+        setFocusSelectedConvoId(convo.id);
+        openFocusConversation(convo, "primary");
+        return;
+      }
+      endFocusRaceWatch();
+      changeRoot(place.root);
+      enterFocusHome();
+      return;
+    }
+    if (place.base.kind === "grid") applyGrid(place.base.gridId);
+    else enterWorkbench(panelLayout.anchored !== false ? "anchored" : "free");
+    if (convo && !alreadyUp) openConversationInAiPanel(convo);
+    else changeRoot(place.root);
+  }
+
+  const navHistory = useNavHistory({
+    place: navPlace,
+    exists: navPlaceExists,
+    restore: goToNavPlace,
+  });
+  const { back: navBack, forward: navForward } = navHistory;
+  useEffect(() => {
+    // ⌃⌘← / ⌃⌘→, as in Xcode. Not ⌘[ and ⌘]: those need ⌥ on a French
+    // keyboard, and Monaco uses them to indent.
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey || !e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      if (e.key === "ArrowLeft") navBack();
+      else navForward();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navBack, navForward]);
+
   /** Workspace is a presentation of Focus, not a surface of its own. */
   const workspaceStyle = focusBase && focusStyle === "workspace";
 
@@ -3597,6 +3682,8 @@ function App() {
       action: () => { setPaletteOpen(false); switchViewMode(m.id); },
     })),
     { id: "toggle-sidebar", label: "View: Toggle Sidebar", shortcut: "⌘B", action: () => { setSetting(SETTINGS.railCollapsed, !getSetting(SETTINGS.railCollapsed)); setPaletteOpen(false); } },
+    { id: "nav-back", label: "Go: Back", shortcut: "⌃⌘←", action: () => { setPaletteOpen(false); navBack(); } },
+    { id: "nav-forward", label: "Go: Forward", shortcut: "⌃⌘→", action: () => { setPaletteOpen(false); navForward(); } },
     { id: "find", label: "Edit: Find in Files", shortcut: "⌘⇧F", action: () => { setSearchVisible((v) => !v); setPaletteOpen(false); } },
     { id: "terminal-toggle", label: "Terminal: Toggle", shortcut: "⌘`", action: () => { setTerminalVisible((v) => !v); setPaletteOpen(false); } },
     // The rail no longer carries an AI row, so this is the way to put the panel
@@ -3840,6 +3927,7 @@ function App() {
                leaves the column where it stands. */
             <WorkspaceRail
               variant={workspaceStyle ? "workspace" : "classic"}
+              history={navHistory}
               workspaceRoot={workspaceRoot}
               projects={recentFolders}
               openProjects={workspaceStyle ? workspaceProjects : undefined}

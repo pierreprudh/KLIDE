@@ -21,6 +21,8 @@ export type ShortcutId =
   | "back-to-editor"
   | "focus-split"
   | "focus-split-close"
+  | "nav-back"
+  | "nav-forward"
   | "next-tab"
   | "prev-tab"
   | "save-file"
@@ -57,6 +59,8 @@ export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
   // ⌘W closes what is in front of you: an editor tab in the workbench, the
   // second conversation in Focus.
   "focus-split-close": { keys: ["⌘", "W"], label: "Close the second conversation (Focus)" },
+  "nav-back": { keys: ["⌃", "⌘", "←"], label: "Back to where you were" },
+  "nav-forward": { keys: ["⌃", "⌘", "→"], label: "Forward again" },
   "next-tab": { keys: ["⌘", "Tab"], label: "Next tab" },
   "prev-tab": { keys: ["⌘", "⇧", "Tab"], label: "Previous tab" },
   "save-file": { keys: ["⌘", "S"], label: "Save file" },
@@ -86,6 +90,8 @@ export const SHORTCUT_GROUPS: { title: string; ids: ShortcutId[] }[] = [
   {
     title: "Move around",
     ids: [
+      "nav-back",
+      "nav-forward",
       "region-next",
       "region-prev",
       "go-to-file",
