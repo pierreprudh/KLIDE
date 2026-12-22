@@ -12605,7 +12605,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-run {
   /* Every conversation shares one cap, `--ws-run-max`, which WorkspaceStrip
      lowers just enough for the strip to fit the window — titles truncate
-     evenly, and at worst each conversation is its logo (34px). */
+     evenly, and at worst each conversation is its logo (34px and up). */
   flex: none;
   min-width: 34px;
   display: flex;
@@ -12914,6 +12914,30 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   text-overflow: clip;
 }
 
+/* No room for titles: every conversation is its logo, centred in an even share
+   of the strip, so the tabs still reach its end. */
+.klide-ws-strip {
+  --ws-logo-inset: 9.5px;
+}
+.klide-ws-strip[data-logos] {
+  --ws-logo-inset: max(9.5px, calc((var(--ws-run-max, 34px) - 15px) / 2));
+}
+.klide-ws-tab:not([data-current]) > .klide-ws-run {
+  padding-inline: var(--ws-logo-inset);
+}
+.klide-ws-tab:not([data-current]) > .klide-ws-tab-close {
+  left: calc(var(--ws-logo-inset) - 2.5px);
+}
+.klide-ws-strip[data-logos] .klide-ws-tab:not([data-current]) > .klide-ws-run {
+  min-width: max(34px, var(--ws-run-max, 34px));
+}
+.klide-ws-tab > .klide-ws-run > .klide-ws-run-title {
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+.klide-ws-strip[data-logos] .klide-ws-tab:not([data-current]) .klide-ws-run-title {
+  opacity: 0;
+}
+
 /* While WorkspaceStrip measures the fit, widths change without easing. */
 .klide-ws-strip[data-fitting] .klide-ws-run {
   transition: none !important;
@@ -12967,7 +12991,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-tab > .klide-ws-run {
   transition:
     background var(--motion-fast) var(--ease-out),
-    max-width var(--rail-fold) var(--rail-fold-ease);
+    min-width var(--rail-fold) var(--rail-fold-ease),
+    max-width var(--rail-fold) var(--rail-fold-ease),
+    padding var(--rail-fold) var(--rail-fold-ease);
 }
 /* A project's drawer makes one move, its own: its tabs are already their final
    width as it opens, and keep the one they had until it has shut. Resizing
@@ -12978,7 +13004,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-strip .klide-ws-drawer:not([data-open]) .klide-ws-tab > .klide-ws-run {
   transition:
     background var(--motion-fast) var(--ease-out),
-    max-width 0s linear var(--rail-fold);
+    min-width 0s linear var(--rail-fold),
+    max-width 0s linear var(--rail-fold),
+    padding 0s linear var(--rail-fold);
 }
 .klide-ws-tab-close {
   appearance: none;
