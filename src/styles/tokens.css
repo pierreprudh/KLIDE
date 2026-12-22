@@ -12468,7 +12468,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   grid-template-columns: minmax(0, 0fr);
   flex: none;
   align-self: stretch;
-  transition: grid-template-columns 620ms var(--ease-soft);
+  transition: grid-template-columns var(--rail-fold) var(--rail-fold-ease);
 }
 .klide-ws-drawer[data-open] {
   grid-template-columns: minmax(0, 1fr);
@@ -12479,11 +12479,13 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   align-items: center;
   gap: 2px;
 }
-/* Clip only while folded or sliding: once open and settled, the current
-   conversation's tab has to reach down into the card past the drawer. */
-.klide-ws-drawer:not([data-open]) > .klide-ws-drawer-inner,
-.klide-ws-drawer[data-sliding] > .klide-ws-drawer-inner {
+/* Folded, the drawer clips everything. Sliding open it clips its sides only:
+   the current conversation's tab reaches down past it into the card. */
+.klide-ws-drawer:not([data-open]) > .klide-ws-drawer-inner {
   overflow: hidden;
+}
+.klide-ws-drawer[data-open][data-sliding] > .klide-ws-drawer-inner {
+  clip-path: inset(-12px 0);
 }
 .klide-ws-drawer-inner > * {
   opacity: 0;
@@ -12498,8 +12500,8 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   opacity: 1;
   transform: none;
   transition:
-    opacity 360ms var(--ease-out) calc(120ms + var(--i, 0) * 55ms),
-    transform 500ms var(--ease-soft) calc(90ms + var(--i, 0) * 55ms),
+    opacity 220ms var(--ease-out) calc(40ms + min(var(--i, 0), 6) * 16ms),
+    transform 280ms var(--ease-soft) calc(40ms + min(var(--i, 0), 6) * 16ms),
     background var(--motion-fast) var(--ease-out),
     max-width var(--rail-fold) var(--rail-fold-ease);
 }
@@ -12527,6 +12529,10 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 /* The conversation on screen keeps a little more of its title. */
 .klide-ws-run.klide-ws-current {
   max-width: max(34px, min(180px, calc(var(--ws-run-max, 180px) + 40px)));
+}
+/* "New task" is a place, not a title: whole, like a project's name. */
+.klide-ws-run.klide-ws-newtab {
+  max-width: none;
 }
 /* A project's name is always shown whole; only conversations give way. */
 .klide-ws-folder-name {
@@ -12588,6 +12594,17 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   transition:
     background var(--motion-fast) var(--ease-out),
     max-width var(--rail-fold) var(--rail-fold-ease);
+}
+/* A project's drawer makes one move, its own: its tabs are already their final
+   width as it opens, and keep the one they had until it has shut. Resizing
+   inside it as well bent the slide, and the projects beside it wavered. */
+.klide-ws-strip .klide-ws-drawer[data-open][data-sliding] .klide-ws-tab > .klide-ws-run {
+  transition: background var(--motion-fast) var(--ease-out);
+}
+.klide-ws-strip .klide-ws-drawer:not([data-open]) .klide-ws-tab > .klide-ws-run {
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    max-width 0s linear var(--rail-fold);
 }
 .klide-ws-tab-close {
   appearance: none;
