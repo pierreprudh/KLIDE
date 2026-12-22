@@ -308,8 +308,8 @@ export function EditorArea({
           fontFamily:
             "Monaspace Neon, Monaspace Argon, Monaspace, SF Mono, JetBrains Mono, ui-monospace, monospace",
           fontLigatures: true,
-          // VS Code's density (a value under 8 multiplies the font size).
-          lineHeight: 1.5,
+          // Air between the lines (a value under 8 multiplies the font size).
+          lineHeight: 1.7,
           // The current line shows by its darker number, not by a block.
           renderLineHighlight: "none",
           cursorWidth: 2,
@@ -320,7 +320,7 @@ export function EditorArea({
           overviewRulerBorder: false,
           scrollbar: { verticalScrollbarSize: minimap ? 20 : 10, verticalSliderSize: 8, horizontalScrollbarSize: 10, useShadows: false },
           scrollBeyondLastLine: false,
-          padding: { top: 8 },
+          padding: { top: 12 },
           lineNumbers: lineNumbers ? "on" : "off",
           lineNumbersMinChars: lineNumbers ? 3 : 0,
           wordWrap: wordWrap ? "on" : "off",

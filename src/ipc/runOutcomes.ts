@@ -15,7 +15,7 @@ export type RunOutcome = {
 
 type OutcomeQuery = { id: string; cwd: string; branch: string; createdMs: number; prUrls?: string[] };
 
-/** Each Run's PRs, newest first. */
+/** Each Run's PRs, last touched first. */
 export function readRunOutcomes(runs: OutcomeQuery[]): Promise<Record<string, RunOutcome[]>> {
   return invoke("run_outcomes", { runs });
 }
@@ -51,9 +51,9 @@ export function useRunOutcomes(
   const recorded = run.prUrls?.join("\n") ?? "";
   useEffect(() => {
     setOutcomes([]);
-    if (!cwd || (!branch && !recorded)) return;
+    if (!recorded && (!cwd || !branch)) return;
     let live = true;
-    readRunOutcomes([{ id, cwd, branch: branch ?? "", createdMs, prUrls: recorded ? recorded.split("\n") : [] }])
+    readRunOutcomes([{ id, cwd: cwd ?? "", branch: branch ?? "", createdMs, prUrls: recorded ? recorded.split("\n") : [] }])
       .then(found => { if (live) setOutcomes(found[id] ?? []); })
       .catch(() => {});
     return () => { live = false; };

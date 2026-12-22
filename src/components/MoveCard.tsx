@@ -24,6 +24,7 @@ export type MoveCardState =
   | { kind: "installing"; install: MoveInstall; onDone: (success: boolean) => void }
   | { kind: "moving"; step: MoveStep }
   | { kind: "done" }
+  | { kind: "already" }
   | { kind: "failed"; error: string };
 
 export type MoveStats = { messages?: number; context?: number; bytes?: number };
@@ -138,7 +139,7 @@ export function MoveCard({ provider, title, project, general, onToggleGeneral, m
     <section ref={section} className="klide-move-card" role="dialog" aria-modal={!inline} aria-labelledby="klide-move-title" data-state={kind}>
       <div className="klide-move-stage">
         <TripGlobe width={402} height={236} from="This Mac" to={machine}
-          mode={preparing ? "preparing" : kind === "moving" ? "flying" : kind === "done" ? "landed" : kind === "failed" ? "stopped" : "rest"} />
+          mode={preparing ? "preparing" : kind === "moving" ? "flying" : kind === "done" || kind === "already" ? "landed" : kind === "failed" ? "stopped" : "rest"} />
       </div>
 
       <div className="klide-move-body">
@@ -170,6 +171,7 @@ export function MoveCard({ provider, title, project, general, onToggleGeneral, m
           <button type="button" className="klide-move-scope" role="switch" aria-checked={!general}
             onClick={onToggleGeneral}><span className="klide-move-scope-label" title={project}>Include files from {folder}</span><span aria-hidden="true" /></button>
         ) : general && <p className="klide-move-history">Conversation only · No project files</p>)}
+        {kind === "already" && <p className="klide-move-history" role="status">Already on {machine}</p>}
         {kind === "offer" && <p className="klide-move-history" role="status">{state.label} isn’t installed on {machine}.</p>}
         {kind === "failed" && <p key={state.error} className="klide-move-error" role="alert" title={state.error}>{firstSentence(state.error)}</p>}
       </div>
@@ -202,6 +204,11 @@ export function MoveCard({ provider, title, project, general, onToggleGeneral, m
                 {canOpen && <button ref={primary} type="button" className="klide-button klide-button-primary" onClick={onOpen}>Open in Klide</button>}
               </div>
             )}
+          </footer>
+        ) : kind === "already" ? (
+          <footer className="klide-move-actions">
+            <button type="button" className="klide-button klide-button-ghost" onClick={onCancel}>Close</button>
+            <button ref={primary} type="button" className="klide-button klide-button-primary" onClick={onOpen}>Open in Klide</button>
           </footer>
         ) : (
           <footer className="klide-move-actions">

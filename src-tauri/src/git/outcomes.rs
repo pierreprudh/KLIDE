@@ -143,9 +143,19 @@ fn lookup_queries(urls: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// PRs older than the recent list, or in another repository.
-fn fetch_prs(cwd: &str, urls: &[String]) -> Vec<Pr> {
-    lookup_queries(urls)
+/// Recorded PRs a checkout's recent list doesn't hold: older ones, those of
+/// another repository, those of a Run whose folder is gone. Kept by URL, apart
+/// from the per-checkout lists branch names are matched against. A PR GitHub
+/// has no answer for is remembered as such, so it isn't asked for every time.
+fn prs_by_url(cwd: &str, urls: &[String]) -> Vec<Pr> {
+    static CACHE: std::sync::OnceLock<Mutex<HashMap<String, (Instant, Option<Pr>)>>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let stale: Vec<String> = {
+        let mut cache = cache.lock().unwrap();
+        cache.retain(|_, (at, _)| at.elapsed() < CACHE_FOR);
+        urls.iter().filter(|url| !cache.contains_key(*url)).cloned().collect()
+    };
+    let fetched: Vec<Pr> = lookup_queries(&stale)
         .into_iter()
         .filter_map(|query| {
             let json = super::github::gh_output(cwd, &["api", "graphql", "-f", &format!("query={query}")]).ok()?;
@@ -154,25 +164,25 @@ fn fetch_prs(cwd: &str, urls: &[String]) -> Vec<Pr> {
             parse_prs(&serde_json::Value::from(rows).to_string()).ok()
         })
         .flatten()
-        .collect()
+        .collect();
+    let mut cache = cache.lock().unwrap();
+    for url in stale {
+        let pr = fetched.iter().find(|pr| pr.url == url).cloned();
+        cache.insert(url, (Instant::now(), pr));
+    }
+    urls.iter().filter_map(|url| cache.get(url)?.1.clone()).collect()
 }
 
-/// The folder a finished Run's questions are asked from: its own, or the
-/// nearest one left once its worktree is gone (one inside the checkout still
-/// answers for the same repository).
-fn standing_dir(cwd: &str) -> Option<String> {
-    let dir = std::path::Path::new(cwd).ancestors().find(|dir| dir.is_dir())?;
-    Some(dir.to_str()?.to_string())
-}
-
-/// The PRs of one Run, newest first: the ones its session recorded, or, when
-/// it recorded none, the one its branch name points to.
-fn run_prs<'a>(prs: &'a [Pr], query: &OutcomeQuery) -> Vec<&'a Pr> {
+/// The PRs of one Run: the ones its session recorded, last touched first, or,
+/// when it recorded none, the one its branch name points to in its own
+/// checkout's list. `recorded` never takes part in the branch match: it may
+/// hold another repository's PRs.
+fn run_prs<'a>(list: &'a [Pr], recorded: &'a [Pr], query: &OutcomeQuery) -> Vec<&'a Pr> {
     if query.pr_urls.is_empty() {
         let trunk = query.branch.is_empty() || TRUNKS.contains(&query.branch.as_str());
-        return if trunk { Vec::new() } else { match_pr(prs, &query.branch, query.created_ms).into_iter().collect() };
+        return if trunk { Vec::new() } else { match_pr(list, &query.branch, query.created_ms).into_iter().collect() };
     }
-    query.pr_urls.iter().rev().filter_map(|url| prs.iter().find(|pr| &pr.url == url)).collect()
+    query.pr_urls.iter().rev().filter_map(|url| list.iter().chain(recorded).find(|pr| &pr.url == url)).collect()
 }
 
 fn outcomes(queries: Vec<OutcomeQuery>) -> HashMap<String, Vec<RunOutcome>> {
@@ -181,11 +191,11 @@ fn outcomes(queries: Vec<OutcomeQuery>) -> HashMap<String, Vec<RunOutcome>> {
         if query.pr_urls.is_empty() && (query.branch.is_empty() || TRUNKS.contains(&query.branch.as_str())) {
             continue;
         }
-        let cwd = standing_dir(&query.cwd).unwrap_or_default();
-        let key = if cwd.is_empty() { None } else { repo_key(&cwd) };
-        // A recorded link names its repository, so it needs no checkout.
+        // A folder that is gone answers for no repository; a recorded link
+        // names its own, so it needs none.
+        let key = if std::path::Path::new(&query.cwd).is_dir() { repo_key(&query.cwd) } else { None };
         let (key, cwd) = match key {
-            Some(key) => (key, cwd),
+            Some(key) => (key, query.cwd.clone()),
             None if !query.pr_urls.is_empty() => Default::default(),
             None => continue,
         };
@@ -195,22 +205,16 @@ fn outcomes(queries: Vec<OutcomeQuery>) -> HashMap<String, Vec<RunOutcome>> {
     for (key, (cwd, queries)) in by_repo {
         // No gh, no network, not a GitHub repo: these Runs simply have no
         // outcome yet. One repository failing never hides another's.
-        let mut prs = if key.is_empty() { Vec::new() } else { repo_prs(&key, &cwd).unwrap_or_default() };
+        let list = if key.is_empty() { Vec::new() } else { repo_prs(&key, &cwd).unwrap_or_default() };
         let missing: Vec<String> = queries
             .iter()
             .flat_map(|query| &query.pr_urls)
-            .filter(|url| !prs.iter().any(|pr| &pr.url == *url))
+            .filter(|url| !list.iter().any(|pr| &pr.url == *url))
             .cloned()
             .collect();
-        if !missing.is_empty() {
-            let older = fetch_prs(&cwd, &missing);
-            if let Some((_, cached)) = cache().lock().unwrap().get_mut(&key) {
-                cached.extend(older.iter().cloned());
-            }
-            prs.extend(older);
-        }
+        let recorded = if missing.is_empty() { Vec::new() } else { prs_by_url(&cwd, &missing) };
         for query in queries {
-            let outcomes: Vec<RunOutcome> = run_prs(&prs, &query)
+            let outcomes: Vec<RunOutcome> = run_prs(&list, &recorded, &query)
                 .into_iter()
                 .map(|pr| RunOutcome {
                     pr_number: pr.number,
@@ -227,7 +231,7 @@ fn outcomes(queries: Vec<OutcomeQuery>) -> HashMap<String, Vec<RunOutcome>> {
     found
 }
 
-/// Every PR of the given Runs, newest first, keyed by Run id. Runs with no PR
+/// Every PR of the given Runs, last touched first, keyed by Run id. Runs with no PR
 /// are absent.
 #[tauri::command]
 pub(crate) async fn run_outcomes(runs: Vec<OutcomeQuery>) -> Result<HashMap<String, Vec<RunOutcome>>, String> {
@@ -280,7 +284,7 @@ mod tests {
             id: "r".into(), cwd: "/".into(), branch: branch.into(), created_ms: 10,
             pr_urls: urls.iter().map(|u| u.to_string()).collect(),
         };
-        let numbers = |query| run_prs(&prs, &query).iter().map(|pr| pr.number).collect::<Vec<_>>();
+        let numbers = |query| run_prs(&prs, &[], &query).iter().map(|pr| pr.number).collect::<Vec<_>>();
         // Started on main, then opened two PRs from branches of its own.
         assert_eq!(numbers(query("main", &["u2", "u3"])), [3, 2]);
         assert_eq!(numbers(query("feat/x", &["u3"])), [3]);
@@ -299,11 +303,24 @@ mod tests {
         assert!(queries[1].contains("p7:") && queries[1].contains("p8:") && queries[1].matches("p7:").count() == 1);
     }
 
+    /// A session here also worked on another repository's PR: it is listed for
+    /// that session, and never for a Run whose branch has the same name.
     #[test]
-    fn a_removed_worktree_answers_from_the_checkout_around_it() {
-        let here = std::env::temp_dir();
-        let gone = here.join("klide-gone-worktree/deeper");
-        assert_eq!(standing_dir(gone.to_str().unwrap()).map(std::path::PathBuf::from), Some(here));
+    fn another_repository_s_pr_is_never_matched_by_branch() {
+        let foreign = [pr(5, "feat/x", 100, None)];
+        let query = |urls: &[&str]| OutcomeQuery {
+            id: "r".into(), cwd: "/".into(), branch: "feat/x".into(), created_ms: 10,
+            pr_urls: urls.iter().map(|u| u.to_string()).collect(),
+        };
+        assert_eq!(run_prs(&[], &foreign, &query(&["u5"])).len(), 1);
+        assert!(run_prs(&[], &foreign, &query(&[])).is_empty());
+    }
+
+    #[test]
+    fn a_vanished_folder_is_not_answered_for_by_the_repository_around_it() {
+        let gone = format!("{}/klide-gone-worktree", env!("CARGO_MANIFEST_DIR"));
+        let query = OutcomeQuery { id: "r".into(), cwd: gone, branch: "feat/x".into(), created_ms: 0, pr_urls: vec![] };
+        assert!(outcomes(vec![query]).is_empty());
     }
 
     #[test]

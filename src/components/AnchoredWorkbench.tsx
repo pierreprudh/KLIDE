@@ -197,8 +197,10 @@ export function AnchoredWorkbench(props: Props) {
     );
   };
 
-  // Editor column = a flat tab strip in the title band over the editor pane
-  // (SearchPanel + Monaco). The open file's tab has the editor's own colour.
+  // Editor column = the Workspace-style tab strip on the chrome, in the title
+  // band, over the editor pane (SearchPanel + Monaco). The open file's tab is
+  // the top of the pane grown into the strip, as a conversation's is in
+  // Focus's Workspace style.
   const renderTabs = () => (
     <TabBar
       tabs={tabs.map((t) => ({ path: t.path, dirty: t.dirty, externalChanged: t.externalChanged }))}
@@ -266,7 +268,6 @@ export function AnchoredWorkbench(props: Props) {
       width: aiPanelWidth,
       duplicatable: true,
       closable: aiPanels.length > 1,
-      headerDragsWindow: true,
     });
   };
 
@@ -282,10 +283,14 @@ export function AnchoredWorkbench(props: Props) {
         padding: 0,
         position: "relative",
         display: "flex",
-        // The panes fill the window edge to edge. The top reaches into the
-        // title band, where the tab strip sits level with the traffic lights.
+        // Chrome around the panes. Right and bottom match Focus's canvas
+        // inset; the left edge is the rail or the Explorer, both chrome. The
+        // top reaches into the title band, where the tab strip sits level
+        // with the traffic lights as Workspace's does.
         background: "var(--bg)",
         marginTop: "calc(var(--titlebar-h) * -1)",
+        paddingRight: GUTTER,
+        paddingBottom: GUTTER,
       }}
     >
       {/* side | main. The Explorer runs the full height, a sidebar like the
@@ -356,7 +361,7 @@ export function AnchoredWorkbench(props: Props) {
                   min={300}
                   max={620}
                 />
-                <div className="klide-anchored-editor-col">
+                <div className="klide-anchored-editor-col" style={{ paddingTop: ETAB_STRIP_H }} data-tauri-drag-region>
                   <ColumnSurface>{renderAi()}</ColumnSurface>
                 </div>
               </>
@@ -420,14 +425,22 @@ export function AnchoredWorkbench(props: Props) {
   );
 }
 
-/** The line between two panes. Its grab zone reaches a few pixels into both. */
-const GUTTER = 1;
-/** Centres the Explorer's 36px header on the 40px tab row (`.klide-etabs-strip`). */
-const SIDE_TOP = 2;
+/** Chrome between two panes — wide enough to read as a gap and to grab. */
+const GUTTER = 8;
+/** Where the editor pane's top edge sits: the tab strip's 44px less the 1px
+ *  it overlaps the pane by (.klide-etabs-strip). The AI pane starts on the
+ *  same line, so every pane shares one top edge and the AI header lines up
+ *  with the editor's first row rather than floating above it. */
+const ETAB_STRIP_H = 43;
+/** The Explorer and the AI pane run to the window's top, like the rail: the
+ *  AI pane one gutter below it, the Explorer's header centred on the tab row
+ *  (`.klide-etabs-strip`: 44px, its 34px group 4px off the bottom → centre at
+ *  23px; the 36px header from 5px). */
+const SIDE_TOP = 5;
 
 function ColumnSurface({ children }: { children: ReactNode }) {
-  // One pane of the workbench: flush with its neighbours, a hairline between
-  // (`.klide-workbench-pane`).
+  // One pane of the workbench: white content on the chrome, rounded, with a
+  // fine border and the shallow pane shadow (`.klide-workbench-pane`).
   return <div className="klide-workbench-pane">{children}</div>;
 }
 
@@ -520,8 +533,8 @@ function SideSplitter({
           position: "absolute",
           top: 0,
           bottom: 0,
-          left: -4,
-          right: -4,
+          left: -3,
+          right: -3,
           cursor: "col-resize",
           zIndex: 5,
         }}
@@ -584,7 +597,6 @@ function TerminalSplitter({
       style={{ cursor: "row-resize", position: "relative" }}
     >
       <GutterLine orientation="horizontal" />
-      <div style={{ position: "absolute", left: 0, right: 0, top: -4, bottom: -4, cursor: "row-resize", zIndex: 5 }} />
     </div>
   );
 }
