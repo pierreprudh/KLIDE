@@ -193,7 +193,7 @@ import { parseConfigUsage } from "./ai/cliConfig";
 import { SlashMenu } from "./ai/SlashMenu";
 import { MentionMenu } from "./ai/MentionMenu";
 import { EditorContextRow, SentEditorContext } from "./ai/EditorContextRow";
-import { editorAttachments, isEditorAttachment, takePinnedSelection, terminalReference, usePinnedSelection } from "../editorContext";
+import { editorAttachments, isEditorAttachment, spendSelection, takePinnedSelection, terminalReference, usePinnedSelection } from "../editorContext";
 import { mentionKeyAction, mentionQueryAt, type MentionQuery } from "./ai/mentions";
 import { SkillTokenLede } from "./ai/SkillTokenLede";
 import { draftSpans, joinSkillToken, skillTokenCaret, skillTokenOf, splitSkillToken } from "./ai/skillToken";
@@ -4035,6 +4035,7 @@ This user request requires workspace inspection. Before answering, you MUST call
       sent: msgsRef.current.flatMap((m) => (m.role === "user" ? m.attachments ?? [] : [])),
       canReadFiles: supportsToolsForTurn || providerDelegatesWork,
     });
+    if (fromEditor.length) spendSelection();
     const attachments = [...stagedFiles, ...collected, ...fromEditor];
     const activeProjectContext = lensItemsForPrompt(projectContext, effectiveText, contextMode);
     controller.send({ clientId: genId(), text: effectiveText, mode, provider, model: subagentModel ?? model, modelSupportsTools: supportsToolsForTurn, modelSupportsReflection: supportsReflectionForTurn, reflectionLevel: subagentModel ? undefined : reflectionLevelWithin(panelReflectionLevel, modelInspection.reflectionLevels), attachments, subagent: directive?.subagent.id, goal: goal && !directive ? { objective: goal.objective } : undefined, projectContext: activeProjectContext.length > 0 ? { mode: contextMode, items: activeProjectContext } : undefined });

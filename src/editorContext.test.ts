@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  addSelectionToChat, editorAttachments, editorPlace, leaveOutEditorContext, setEditorContext, takePinnedSelection, terminalReference, type EditorContext,
+  addSelectionToChat, excerpt, selectedText, spendSelection, editorAttachments, editorPlace, leaveOutEditorContext, setEditorContext, takePinnedSelection, terminalReference, type EditorContext,
 } from "./editorContext";
 
 const open = (over: Partial<EditorContext> = {}): EditorContext => ({
@@ -77,6 +77,25 @@ describe("what a message carries from the editor", () => {
     expect(terminalReference("src/a.ts:2-4", "claude-code")).toBe("@src/a.ts#L2-4 ");
     expect(terminalReference("src/a.ts:7", "claude-code")).toBe("@src/a.ts#L7 ");
     expect(terminalReference("src/a.ts:2-4", "codex")).toBe("src/a.ts:2-4 ");
+  });
+
+  it("sends a selection once: the same lines count again when selected again", () => {
+    setEditorContext(open({ selection }));
+    spendSelection();
+    expect(editorAttachments("/p", none)[0].path).toBe("src/a.ts");
+    setEditorContext(open({ selection, dirty: true }));
+    expect(editorAttachments("/p", none)[0].path).toBe("src/a.ts");
+    setEditorContext(open());
+    setEditorContext(open({ selection }));
+    expect(editorAttachments("/p", none)[0].path).toBe("src/a.ts:2-4");
+  });
+
+  it("gives the selected text back for its card", () => {
+    setEditorContext(open({ selection: { ...selection, text: "    if (a) {\n\n      b();\n    }\n  }" } }));
+    const [a] = editorAttachments("/p", none);
+    expect(a.content).toContain("line 3:");
+    expect(excerpt(selectedText(a))).toBe("if (a) {\n  b();\n}");
+    expect(selectedText({ ...a, content: "" })).toBe("");
   });
 
   it("reads a place back", () => {

@@ -14,7 +14,8 @@ import type { AgentAttachment as Attachment } from "../../agent/types";
 import { FileTypeIcon } from "../fileMarks";
 import { conversationMark } from "../../modelIdentity";
 import type { ProviderId } from "../../agent/types";
-import { editorPlace, isEditorAttachment, linesLabel } from "../../editorContext";
+import { isEditorAttachment } from "../../editorContext";
+import { SelectionCard } from "./EditorContextRow";
 import { attachmentSize, isPhotoAttachment, markupPreviewUri } from "./attachments";
 import { DocumentAppMark, documentApp } from "../../documentAppLogo";
 import { eyesName, type Eyes } from "./sight";
@@ -65,7 +66,9 @@ export function AttachmentTray({
   return (
     <div className="composer-attachment-tray" style={{ height }}>
     <div ref={contentRef} style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: attachments.length ? padding : 0, alignItems: "center" }}>
-      {attachments.map((a, i) => (
+      {attachments.map((a, i) => isEditorAttachment(a) ? (
+        <SelectionCard key={`${a.path}-${i}`} attachment={a} onRemove={() => onRemove(i)} />
+      ) : (
         <AttachmentTile
           key={`${a.path}-${i}`}
           attachment={a}
@@ -115,15 +118,10 @@ function AttachmentTile({
     : stored && canOpenStoredAttachment()
       ? () => void openStoredAttachment(stored)
       : undefined;
-  // Lines handed over from the editor say which, where a file says its size.
-  const place = isEditorAttachment(attachment) ? editorPlace(attachment.path) : null;
-  const path = place?.path ?? attachment.path;
-  const name = path.split("/").pop() || path;
+  const name = attachment.path.split("/").pop() || attachment.path;
   const sent = !onRemove;
   // History may hold a document without its text; no size beats "0 B".
-  const size = place?.startLine !== undefined
-    ? linesLabel({ startLine: place.startLine, endLine: place.endLine ?? place.startLine })
-    : attachment.dataUri || attachment.content ? attachmentSize(attachment) : null;
+  const size = attachment.dataUri || attachment.content ? attachmentSize(attachment) : null;
   return (
     <div
       className={sent ? undefined : "composer-attachment-tile"}

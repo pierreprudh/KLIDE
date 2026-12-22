@@ -31,18 +31,33 @@ const MAX_ERRORS = 10;
 const SECRET_FILE = /(^|\/)(\.env[^/]*|\.npmrc|\.netrc|id_[a-z0-9]+|[^/]*\.(pem|key|p12|pfx|keystore)|[^/]*(credentials|secrets?)[^/]*\.(json|ya?ml|toml))$/i;
 
 let current: EditorContext | null = null;
+/** What a chat may use of it: null when not shared or left out, and without a
+ *  selection that was already sent, attached or dismissed. */
+let shown: EditorContext | null = null;
 /** The file the person left out, until another one opens or they select. */
 let leftOut: string | null = null;
+let spent: string | null = null;
 let pinned: { root: string | null; attachment: AgentAttachment | null } | null = null;
 const listeners = new Set<() => void>();
-const changed = () => listeners.forEach((listener) => listener());
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 };
 
+const selectionKey = (context: EditorContext | null) =>
+  context?.selection ? `${placeOf(context.path, context.selection)}\n${context.selection.text}` : null;
+
+function changed() {
+  shown = !current?.shared || leftOut === current.path
+    ? null
+    : current.selection && spent === selectionKey(current) ? { ...current, selection: null } : current;
+  listeners.forEach((listener) => listener());
+}
+
 export function setEditorContext(next: EditorContext | null) {
-  if (next?.path !== current?.path || next?.root !== current?.root || (next?.selection && next.selection.text !== current?.selection?.text)) leftOut = null;
+  const key = selectionKey(next);
+  if (next?.path !== current?.path || next?.root !== current?.root || (key && key !== selectionKey(current))) leftOut = null;
+  if (key !== spent) spent = null;
   current = next;
   changed();
 }
@@ -57,7 +72,14 @@ export function leaveOutEditorContext() {
   changed();
 }
 
-const shownIn = (root: string | null) => (current?.shared && current.root === root && leftOut !== current.path ? current : null);
+/** The selection has gone where it was going. The same lines count again once
+ *  they are selected again. */
+export function spendSelection() {
+  spent = selectionKey(current);
+  changed();
+}
+
+const shownIn = (root: string | null) => (shown && shown.root === root ? shown : null);
 
 /** The editor's context for a chat working in `root`, or null. */
 export function useEditorContext(root: string | null): EditorContext | null {
@@ -94,7 +116,7 @@ function errorLines(errors: { line: number; message: string }[]): string[] {
   if (errors.length === 0) return [];
   const more = errors.length - MAX_ERRORS;
   return [
-    "(Errors the editor shows here:",
+    ERRORS_HEAD,
     ...errors.slice(0, MAX_ERRORS).map(({ line, message }) => `line ${line}: ${message.split("\n")[0]}`),
     more > 0 ? `and ${more} more)` : ")",
   ];
@@ -142,6 +164,23 @@ export function coversContext(a: AgentAttachment, context: EditorContext): boole
   return context.selection ? a.path === placeOf(context.path, context.selection) : editorPlace(a.path).path === context.path;
 }
 
+const ERRORS_HEAD = "(Errors the editor shows here:";
+
+/** The first lines of a selection, for its card: outdented, blanks dropped. */
+export function excerpt(text: string, max = 3): string {
+  const lines = text.split("\n").filter((line) => line.trim()).slice(0, max);
+  const indent = Math.min(...lines.map((line) => line.length - line.trimStart().length));
+  return lines.map((line) => line.slice(indent)).join("\n");
+}
+
+/** The selected text back out of its attachment. Empty when history kept the
+ *  attachment without its content. */
+export function selectedText(a: AgentAttachment): string {
+  const body = a.content.slice(a.content.indexOf("\n") + 1 || a.content.length);
+  const errors = body.lastIndexOf(`\n${ERRORS_HEAD}`);
+  return errors < 0 ? body : body.slice(0, errors);
+}
+
 /** What the next message carries from the editor. Nothing when it would repeat
  *  what is staged, or the note an earlier message already sent. */
 export function editorAttachments(
@@ -162,7 +201,7 @@ export function addSelectionToChat() {
   if (!current) return;
   leftOut = null;
   pinned = { root: current.root, attachment: current.selection && selectionAttachment(current, current.selection, true) };
-  changed();
+  spendSelection();
 }
 
 export function usePinnedSelection() {

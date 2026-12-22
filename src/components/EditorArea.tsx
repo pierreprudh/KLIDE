@@ -94,12 +94,18 @@ export function EditorArea({
       return;
     }
     const range = editor.getSelection();
-    const text = range ? model.getValueInRange(range) : "";
+    // A drag that ends at the start of a line did not take that line.
+    const endLine = !range ? 0
+      : range.endColumn === 1 && range.endLineNumber > range.startLineNumber ? range.endLineNumber - 1 : range.endLineNumber;
+    // Several lines go whole, however the drag began and ended; within one
+    // line the exact words are the point.
+    const text = !range || range.isEmpty() ? ""
+      : range.startLineNumber === range.endLineNumber ? model.getValueInRange(range)
+      : model.getValueInRange(new monaco.Range(range.startLineNumber, 1, endLine, model.getLineMaxColumn(endLine)));
     published.current = {
       root, path: workspaceRelative(path, root) ?? path, dirty, shared,
       selection: range && text.trim()
-        // A drag that ends at the start of a line did not take that line.
-        ? { startLine: range.startLineNumber, endLine: range.endColumn === 1 && range.endLineNumber > range.startLineNumber ? range.endLineNumber - 1 : range.endLineNumber, text }
+        ? { startLine: range.startLineNumber, endLine, text }
         : null,
       read: () => ({
         text: model.isDisposed() ? "" : model.getValue(),
