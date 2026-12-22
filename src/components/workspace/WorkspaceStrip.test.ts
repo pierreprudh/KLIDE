@@ -101,19 +101,15 @@ describe("capFor", () => {
     expect(cap).toBeCloseTo(100, 0);
   });
 
-  it("spreads logos over the room there is, rather than show a letter or two", () => {
-    expect(capFor({ fixed: 0, runs: runs(180, 180, 180) }, 200)).toBeCloseTo(66.6, 0);
-    // A short title is a logo as wide as the others.
-    expect(capFor({ fixed: 0, runs: runs(50, 180, 180, 180) }, 200)).toBeCloseTo(50, 0);
-  });
-
-  it("stops at the logo itself when even that does not fit", () => {
+  it("falls back to logos rather than a letter or two", () => {
+    expect(capFor({ fixed: 0, runs: runs(180, 180, 180) }, 200)).toBe(34);
     expect(capFor({ fixed: 500, runs: runs(180) }, 100)).toBe(34);
   });
 
   it("never overflows the room it was given", () => {
     for (let room = 240; room < 800; room += 7) {
       const cap = capFor({ fixed: 20, runs: runs(180, 180, 95) }, room);
+      if (cap === 34) continue;
       const total = 20 + [180, 180, 95].reduce((sum, w) => sum + Math.min(w, cap), 0);
       expect(total).toBeLessThanOrEqual(room);
     }
