@@ -3,7 +3,7 @@
    or the steps. The stage's radius sits inside the card's (20 − 8 = 12). */
 .klide-move-card { display: grid; width: min(420px, calc(100vw - 40px)); box-sizing: border-box; padding: 8px; color: var(--fg); background: var(--bg-panel); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--panel-shadow); font-size: 13px; line-height: 1.5; animation: klide-move-in 180ms ease-out; }
 .klide-move-stage { position: relative; height: 236px; overflow: hidden; border-radius: 12px; background: var(--bg); }
-.klide-move-stage > canvas { position: absolute; inset: 0; }
+.klide-move-stage > canvas { position: absolute; top: 0; left: 50%; transform: translateX(-50%); }
 .klide-move-body { display: grid; gap: 4px; padding: 18px 16px 0; }
 .klide-move-eyebrow { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--fg-subtle); font-size: 12px; }
 .klide-move-project { margin-left: auto; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
@@ -19,7 +19,7 @@
 .klide-move-stats > div { display: grid; gap: 1px; justify-items: center; text-align: center; }
 .klide-move-stats dt { color: var(--fg-muted); font-size: 11px; }
 .klide-move-stats dd { margin: 0; color: var(--fg-strong); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.klide-move-error { margin: 8px 0 0; color: var(--danger); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: klide-move-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.klide-move-error { margin: 8px 0 0; color: var(--danger); overflow-wrap: anywhere; animation: klide-move-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .klide-move-actions { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; padding: 20px 8px 8px; }
 .klide-move-card .klide-button { min-height: 40px; padding: 0 16px; border-radius: 12px; font-size: 13px; }
 /* The steps: three names over one hairline; the current name breathes. */

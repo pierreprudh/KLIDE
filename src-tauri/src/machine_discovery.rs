@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::process::{Command, Stdio};
 
+pub(crate) mod tailscale;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ConnectionMethod {
@@ -155,6 +157,10 @@ fn tailscale_peers(value: &serde_json::Value, saved: &[Machine]) -> Result<Vec<C
 }
 
 fn tailscale_status(binary: &str) -> Result<serde_json::Value, String> {
+    read_status(binary, std::time::Duration::from_secs(8))
+}
+
+fn read_status(binary: &str, timeout: std::time::Duration) -> Result<serde_json::Value, String> {
     let mut child = Command::new(binary)
         .args(["status", "--json"])
         // macOS's bundled executable must run as CLI, never open its GUI.
@@ -174,7 +180,7 @@ fn tailscale_status(binary: &str) -> Result<serde_json::Value, String> {
             .read_to_end(&mut bytes)
             .map(|_| bytes)
     });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    let deadline = std::time::Instant::now() + timeout;
     let status = loop {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             break status;
@@ -227,9 +233,19 @@ pub async fn machine_discover(method: ConnectionMethod) -> Result<Discovery, Str
                 Err(message) => Discovery { machines: vec![], message },
             });
         }
-        let config = crate::cli::home_dir_path().and_then(|home| std::fs::File::open(home.join(".ssh/config")).ok()).map(|file| { let mut text = String::new(); let _ = file.take(1024 * 1024).read_to_string(&mut text); text }).unwrap_or_default();
+        let config = ssh_config();
         Ok(Discovery { machines: known_hosts(saved, &config), message: if matches!(method, ConnectionMethod::Vpn) { "Connect WireGuard, ZeroTier, OpenVPN or your VPN first. Choose a saved SSH address or add a private address manually." } else { "Choose a saved machine or a host from your SSH configuration. You can also add any SSH address manually." }.into() })
     }).await
+}
+
+fn ssh_config() -> String {
+    let mut text = String::new();
+    if let Some(file) = crate::cli::home_dir_path()
+        .and_then(|home| std::fs::File::open(home.join(".ssh/config")).ok())
+    {
+        let _ = file.take(1024 * 1024).read_to_string(&mut text);
+    }
+    text
 }
 
 #[cfg(test)]

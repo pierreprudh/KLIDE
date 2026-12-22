@@ -62,6 +62,7 @@ export type MachineStatus = {
   checkout: string | null;
   setup: {
     connection: "connected" | "offline" | "needsTrust" | "needsAuthentication" | "unsupported";
+    tailscaleIssue?: "disconnected" | "notVisible" | "peerOffline" | "unverified";
     host: "ready" | "outdated" | "missing" | "unknown";
     /** Runs, but built from older host source than this app (Rust `machines::HelperVerdict::Behind`). */
     hostBehind?: boolean;

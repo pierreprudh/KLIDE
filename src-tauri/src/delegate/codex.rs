@@ -387,22 +387,78 @@ struct CodexSessionMeta {
     guardian_review: bool,
 }
 
+// A rollout can contain several representations of the same messages.
+// Select one per turn so older turns still count after a Codex upgrade.
+#[derive(Default)]
+struct TurnMessages {
+    completed: u32,
+    ids: HashSet<String>,
+    legacy: PromptReplies,
+    responses: PromptReplies,
+}
+
+impl TurnMessages {
+    fn completed_item(&mut self, item: &Value) {
+        match item["type"].as_str() {
+            Some("UserMessage") => {}
+            Some("AgentMessage") if item["phase"] == "final_answer" => {}
+            _ => return,
+        }
+        if let Some(id) = item["id"].as_str() {
+            if !self.ids.insert(id.to_owned()) {
+                return;
+            }
+        }
+        self.completed += 1;
+    }
+
+    fn count(&self) -> u32 {
+        if self.completed > 0 {
+            self.completed
+        } else if self.legacy.count > 0 {
+            self.legacy.count
+        } else {
+            self.responses.count
+        }
+    }
+}
+
+// Older Codex versions can split a reply into several assistant records.
+#[derive(Default)]
+struct PromptReplies {
+    count: u32,
+    awaiting_reply: bool,
+}
+
+impl PromptReplies {
+    fn prompt(&mut self) {
+        self.count += 1;
+        self.awaiting_reply = true;
+    }
+
+    fn reply(&mut self, message: &Value) {
+        if self.awaiting_reply && message["phase"] != "commentary" {
+            self.count += 1;
+            self.awaiting_reply = false;
+        }
+    }
+}
+
 fn parse_run(path: &std::path::Path, index: &HashMap<String, String>) -> Option<AgentRun> {
     use std::io::BufRead;
     // Codex rollout files can be hundreds of MB — tool outputs are written
     // inline, one giant JSON object per line. Building a serde_json::Value tree
     // for every line is what made the Stats panel freeze the machine on large
-    // histories. Stream the file and skip JSON-parsing oversized lines: those
-    // are always tool-output `response_item` records, which we only need to
-    // count, never inspect. The metadata and token-usage lines we do read are
-    // always small.
+    // histories. Stream the file and skip oversized tool output while
+    // retaining session metadata, long prompts and final answers.
     const MAX_PARSE_LINE: usize = 32 * 1024;
     let file = std::fs::File::open(path).ok()?;
     let reader = std::io::BufReader::new(file);
     let mut meta = CodexSessionMeta::default();
     let mut model = None;
     let mut count: u32 = 0;
-    let (mut prompts, mut replies, mut awaiting_reply): (u32, u32, bool) = (0, 0, false);
+    let mut exchanges = 0;
+    let mut turn = TurnMessages::default();
     let mut context_tokens: Option<i64> = None;
     let (mut input_tokens, mut output_tokens): (i64, i64) = (0, 0);
     let mut files: HashSet<String> = HashSet::new();
@@ -413,7 +469,7 @@ fn parse_run(path: &std::path::Path, index: &HashMap<String, String>) -> Option<
             Ok(l) => l,
             Err(_) => break,
         };
-        if line.len() > MAX_PARSE_LINE {
+        if line.len() > MAX_PARSE_LINE && !is_message_line(&line) {
             // Codex Desktop can put a full base-instructions blob on the
             // opening session_meta line. That line still carries cwd/id/branch,
             // so parse it; keep skipping oversized response_item tool output.
@@ -471,8 +527,15 @@ fn parse_run(path: &std::path::Path, index: &HashMap<String, String>) -> Option<
                     }
                     if item_type == Some("message") {
                         match p.get("role").and_then(|r| r.as_str()) {
-                            Some("user") => transcript_state = TranscriptState::Working,
+                            Some("user") => {
+                                transcript_state = TranscriptState::Working;
+                                // Match the context wrappers excluded by read_run.
+                                if message_text(p).is_some_and(|t| !t.starts_with('<')) {
+                                    turn.responses.prompt();
+                                }
+                            }
                             Some("assistant") => {
+                                turn.responses.reply(p);
                                 transcript_state = TranscriptState::TurnComplete;
                                 if let Some(t) = message_text(p) {
                                     last_event = Some(clean_title(&t));
@@ -486,17 +549,16 @@ fn parse_run(path: &std::path::Path, index: &HashMap<String, String>) -> Option<
             Some("event_msg") => {
                 match payload.and_then(|p| p.get("type")).and_then(|t| t.as_str()) {
                     Some("task_started") => {
+                        exchanges += turn.count();
+                        turn = TurnMessages::default();
                         transcript_state = TranscriptState::Working;
                     }
+                    Some("item_completed") => turn.completed_item(&v["payload"]["item"]),
                     Some("user_message") => {
                         transcript_state = TranscriptState::Working;
-                        prompts += 1;
-                        awaiting_reply = true;
+                        turn.legacy.prompt();
                     }
-                    Some("agent_message") if awaiting_reply => {
-                        replies += 1;
-                        awaiting_reply = false;
-                    }
+                    Some("agent_message") => turn.legacy.reply(&v["payload"]),
                     Some("task_complete") | Some("turn_aborted") => {
                         transcript_state = TranscriptState::TurnComplete;
                     }
@@ -531,6 +593,7 @@ fn parse_run(path: &std::path::Path, index: &HashMap<String, String>) -> Option<
             _ => {}
         }
     }
+    exchanges += turn.count();
     let CodexSessionMeta {
         id,
         cwd,
@@ -569,8 +632,7 @@ fn parse_run(path: &std::path::Path, index: &HashMap<String, String>) -> Option<
         created_ms: updated_ms, // fallback to mtime
         updated_ms,
         message_count: count,
-        // Nothing told apart (an older log format): say unknown, not zero.
-        exchanges: (prompts + replies > 0).then_some(prompts + replies),
+        exchanges: (exchanges > 0).then_some(exchanges),
         context_tokens,
         input_tokens,
         output_tokens,
@@ -581,6 +643,20 @@ fn parse_run(path: &std::path::Path, index: &HashMap<String, String>) -> Option<
         parent_id,
         klide_hosted: false,
     })
+}
+
+fn is_message_line(line: &str) -> bool {
+    let head = String::from_utf8_lossy(&line.as_bytes()[..line.len().min(512)]);
+    let compact = head.replace(' ', "");
+    [
+        r#""type":"UserMessage""#,
+        r#""type":"AgentMessage""#,
+        r#""type":"user_message""#,
+        r#""type":"agent_message""#,
+        r#""type":"message""#,
+    ]
+    .iter()
+    .any(|kind| compact.contains(kind))
 }
 
 fn is_session_meta_line(line: &str) -> bool {
@@ -927,6 +1003,49 @@ mod tests {
         let run = parse_run(&p, &std::collections::HashMap::new()).unwrap();
         assert_eq!(run.exchanges, Some(3), "two prompts, one reply");
         assert_eq!(run.context_tokens, Some(3040));
+    }
+
+    #[test]
+    fn desktop_counts_prompts_and_final_answers_once_across_formats() {
+        let home = temp_home("desktop-count");
+        let path = home.join("rollout-test.jsonl");
+        let log = r#"{"type":"session_meta","payload":{"id":"s","cwd":"/x"}}
+{"type":"event_msg","payload":{"type":"task_started"}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":"first"}}
+{"type":"event_msg","payload":{"type":"user_message","message":"first"}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u"}}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"a","phase":"commentary"}}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution"}}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"Reasoning"}}}
+{"type":"response_item","payload":{"type":"custom_tool_call_output","output":"ok"}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"f","phase":"final_answer"}}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"f","phase":"final_answer"}}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"final_answer","content":"done"}}
+{"type":"event_msg","payload":{"type":"task_started"}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u2","content":"LONG"}}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","phase":"commentary"}}}"#;
+        std::fs::write(&path, log.replace("LONG", &"x".repeat(40 * 1024))).unwrap();
+        let run = parse_run(&path, &HashMap::new()).unwrap();
+        assert_eq!(run.exchanges, Some(3));
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn raw_and_legacy_turns_exclude_wrappers_and_unfinished_replies() {
+        let home = temp_home("mixed-count");
+        let path = home.join("rollout-test.jsonl");
+        let log = r#"{"type":"session_meta","payload":{"id":"s","cwd":"/x"}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":"<environment_context>"}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":"hello"}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":"hi"}}
+{"type":"event_msg","payload":{"type":"task_started"}}
+{"type":"event_msg","payload":{"type":"user_message","message":"second"}}
+{"type":"event_msg","payload":{"type":"agent_message","phase":"commentary","message":"checking"}}
+{"type":"event_msg","payload":{"type":"turn_aborted"}}"#;
+        std::fs::write(&path, log).unwrap();
+        let run = parse_run(&path, &HashMap::new()).unwrap();
+        assert_eq!(run.exchanges, Some(3));
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     fn temp_home(name: &str) -> std::path::PathBuf {

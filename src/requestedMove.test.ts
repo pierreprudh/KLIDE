@@ -5,9 +5,14 @@ import { reviewMove, resolveDestination } from "./requestedMove";
 const f = vi.hoisted(() => ({
   take: vi.fn(), confirm: vi.fn(), failed: vi.fn(), done: vi.fn(), step: vi.fn(), machines: vi.fn(), check: vi.fn(), move: vi.fn(),
   notify: vi.fn(), placements: vi.fn(), trust: vi.fn(),
-  native: vi.fn(), placement: vi.fn(), read: vi.fn(), saved: vi.fn(),
+  card: vi.fn(), native: vi.fn(), placement: vi.fn(), read: vi.fn(), saved: vi.fn(),
 }));
-vi.mock("./components/moveCardHost", () => ({ showMoveCard: () => ({ approved: f.confirm, failed: f.failed, done: f.done, step: f.step, review: vi.fn(), close: vi.fn() }) }));
+vi.mock("./components/moveCardHost", () => ({
+  showMoveCard: (fields: unknown) => {
+    f.card(fields);
+    return { approved: f.confirm, failed: f.failed, done: f.done, step: f.step, review: vi.fn(), close: vi.fn() };
+  },
+}));
 vi.mock("./ipc/machines", () => ({ takeMoveRequest: f.take, machinesList: f.machines, machineLabel: (m: {label:string}) => m.label, isRemoteProvider: () => true }));
 vi.mock("./machineStatus", () => ({ checkAtDispatch: f.check }));
 vi.mock("./machineChoice", () => ({ machineChoice: () => ({ id: "box", host: "build", checkout: null }) }));
@@ -37,7 +42,7 @@ describe("agent-requested moves", () => {
     f.take.mockResolvedValue(request);
     f.machines.mockResolvedValue([box]);
     f.native.mockResolvedValue(run);
-    f.check.mockResolvedValue({ state: "done", status: {} });
+    f.check.mockResolvedValue({ state: "done", status: { setup: { connection: "connected" } } });
     f.confirm.mockResolvedValueOnce(true).mockResolvedValue(false);
     f.done.mockResolvedValue(true);
     f.move.mockResolvedValue(true);
@@ -51,6 +56,12 @@ describe("agent-requested moves", () => {
     expect(f.failed).toHaveBeenCalledWith(expect.stringContaining("exact"));
     expect(f.check).not.toHaveBeenCalled();
     expect(f.move).not.toHaveBeenCalled();
+  });
+  it.each([47, undefined])("shows the Codex exchange count (%s) without using raw records", async exchanges => {
+    f.native.mockResolvedValue({ ...run, messageCount: 2261, exchanges, contextTokens: 3000 });
+    f.confirm.mockReset().mockResolvedValue(false);
+    await reviewMove("ticket", vi.fn());
+    expect(f.card).toHaveBeenCalledWith(expect.objectContaining({ stats: { messages: exchanges, context: 3000 } }));
   });
   it("cancel performs no network check or transfer", async () => {
     f.confirm.mockReset().mockResolvedValue(false);
@@ -126,9 +137,28 @@ describe("agent-requested moves", () => {
     expect(f.move).toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
   });
+  it("explains an invisible Tailscale destination before starting the transfer", async () => {
+    f.check.mockResolvedValueOnce({ state: "done", status: {
+      label: box.label, caption: "Offline", setup: { connection: "offline", tailscaleIssue: "notVisible" },
+    } });
+    await reviewMove("ticket", vi.fn());
+    expect(f.failed).toHaveBeenCalledWith("Switch to the Tailscale network for klide-vps.");
+    expect(f.move).not.toHaveBeenCalled();
+  });
+  it("Try again rechecks Tailscale and sends once when the machine returns", async () => {
+    f.confirm.mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValue(false);
+    f.check.mockResolvedValueOnce({ state: "done", status: {
+      label: box.label, caption: "Offline", setup: { connection: "offline", tailscaleIssue: "disconnected" },
+    } });
+    f.placement.mockReset().mockReturnValueOnce(null).mockReturnValueOnce(null).mockReturnValue("box");
+    await reviewMove("ticket", vi.fn());
+    expect(f.failed).toHaveBeenCalledWith("Connect this Mac to Tailscale to reach klide-vps.");
+    expect(f.check).toHaveBeenCalledTimes(2);
+    expect(f.move).toHaveBeenCalledTimes(1);
+  });
   it("Try again reruns the move after a failure", async () => {
     f.confirm.mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValue(false);
-    f.check.mockResolvedValueOnce({ state: "failed", error: "offline" }).mockResolvedValue({ state: "done", status: {} });
+    f.check.mockResolvedValueOnce({ state: "failed", error: "offline" });
     // Still on this Mac when Try again re-checks; on the machine once moved.
     f.placement.mockReset().mockReturnValueOnce(null).mockReturnValueOnce(null).mockReturnValue("box");
     await reviewMove("ticket",vi.fn());

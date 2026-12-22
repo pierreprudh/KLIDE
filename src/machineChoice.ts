@@ -2,6 +2,7 @@ import { providerLabel } from "./agent/providerCatalog";
 import type { MachineStatus } from "./ipc/machines";
 import { remoteNeed, remoteRunBlocked } from "./machineReadiness";
 import { checkAtDispatch } from "./machineStatus";
+import { moveNetworkError } from "./moveNetwork";
 
 /** Snapshot what the user saw. Background checks must never replace a choice. */
 export function machineChoice(status: MachineStatus, root: string | null, provider: string, model?: string | null) {
@@ -34,7 +35,7 @@ export function machineSource(status: MachineStatus, provider: string, model?: s
 export function machineBlock(status: MachineStatus, provider: string, model?: string | null, move = false) {
   const { setup } = status;
   const blocker = remoteRunBlocked(setup, provider, model);
-  if (setup.connection === "offline") return status.caption;
+  if (setup.connection === "offline") return (move && moveNetworkError(status)) || status.caption;
   // A machine without any credentials can otherwise report a generic Claude
   // setup issue even when the requested agent is Codex.
   if (!status.ready && !(move && status.projectOnly)) {
