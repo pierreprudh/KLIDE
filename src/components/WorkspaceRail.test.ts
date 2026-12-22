@@ -310,6 +310,15 @@ describe("railProjectGroups", () => {
     expect(groups[2].conversations.map((x) => x.id)).toEqual(["a2", "a"]);
   });
 
+  it("groups isolated General chats without changing their individual folders", () => {
+    const general = "/Users/me/.klide/General";
+    const a = general + "/" + "a".repeat(64);
+    const b = general + "/" + "b".repeat(64);
+    const groups = railProjectGroups([c("a", a, 1), c("b", b, 2), c("work", "/app", 3)], folderOf, ["/app", a], a);
+    expect(groups.map(g => g.folder)).toEqual([general, "/app"]);
+    expect(groups[0].conversations.map(x => x.cwd)).toEqual([b, a]);
+  });
+
   it("drops conversations from folders the rail doesn't list", () => {
     const groups = railProjectGroups([c("x", "/elsewhere", 1)], folderOf, ["/a"], "/a");
     expect(groups).toEqual([{ folder: "/a", conversations: [] }]);

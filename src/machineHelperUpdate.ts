@@ -31,7 +31,7 @@ export function helperOutdated(status: MachineStatus | null | undefined): boolea
 export function updateMachineHelper(
   machine: Pick<Machine, "id" | "label">,
   workspaceRoot: string | null,
-  opts: { retry?: boolean; onOpenSettings?: () => void } = {},
+  opts: { retry?: boolean; expectedHost?: string; onOpenSettings?: () => void } = {},
 ): Promise<MachineStatus | null> {
   const existing = running.get(machine.id);
   if (existing) return existing;
@@ -39,7 +39,7 @@ export function updateMachineHelper(
   failed.delete(machine.id);
   const label = machineLabel(machine);
   const note = pushToast(`Updating Klide on ${label}…`, { tone: "info", duration: 0 });
-  const job = machineInstallHost(machine.id)
+  const job = machineInstallHost(machine.id, { expectedHost: opts.expectedHost })
     .then(async (installed) => {
       dismissToast(note);
       if (!installed) {

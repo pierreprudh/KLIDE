@@ -8,6 +8,26 @@ export function plainSetupOutput(output: string): string {
   return output.replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/\x1b[78]/g, "").replace(/\r/g, "");
 }
 
+// Use only known installer milestones in the card. Arbitrary terminal text,
+// including paths and credentials, belongs in the opt-in details view.
+const installStages: [RegExp, string][] = [
+  [/\b(?:cloning|fetching origin|checking out)\b/i, "Downloading files"],
+  [/\bdownloading python\b/i, "Downloading Python"],
+  [/\b(?:installing|resolving) (?:python )?dependencies\b/i, "Installing dependencies"],
+  [/\bbuilding the hermes command\b/i, "Building Hermes"],
+  [/\b(?:config prepared|app products and hermes command ready)\b/i, "Finishing setup"],
+  [/\boptimizing session store\b/i, "Preparing session storage"],
+];
+
+export function installStage(output: string): string | undefined {
+  // A PTY can redraw its current line with a carriage return alone.
+  const lines = plainSetupOutput(output.replace(/\r/g, "\n")).split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const stage = installStages.find(([pattern]) => pattern.test(lines[i]));
+    if (stage) return stage[1];
+  }
+}
+
 /** Interpret prompts only at the current input line, never old log messages. */
 export function setupPrompt(output: string): SetupPrompt | null {
   const text = plainSetupOutput(output);

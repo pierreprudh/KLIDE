@@ -11,6 +11,14 @@ pub(crate) struct ReviewedMove {
     checkout: Option<String>,
     provider: String,
     session: Option<String>,
+    pub(super) general: Option<General>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct General {
+    cwd: Option<String>,
+    pub(super) needs_checkout: bool,
 }
 
 #[derive(Debug)]
@@ -27,6 +35,14 @@ impl ReviewedMove {
         root: &str,
     ) -> Result<(), String> {
         let checkout = machine.remote_checkout(root);
+        if self.general.is_some() {
+            general::check(
+                &self.provider,
+                self.session.as_deref().ok_or("Missing native session.")?,
+                root,
+                &checkout,
+            )?;
+        }
         if self.host != machine.ssh_host || self.checkout.as_ref().is_some_and(|c| *c != checkout) {
             return Err("Destination changed. Request the move again.".into());
         }
@@ -47,9 +63,12 @@ impl ReviewedMove {
                 .iter()
                 .rev()
                 .find_map(|e| match e {
-                    AgentEvent::RunStarted { run_id, cwd, provider, .. } if run_id == id => {
-                        Some((provider.as_str(), cwd.as_deref()))
-                    }
+                    AgentEvent::RunStarted {
+                        run_id,
+                        cwd,
+                        provider,
+                        ..
+                    } if run_id == id => Some((provider.as_str(), cwd.as_deref())),
                     _ => None,
                 })
                 .unzip();
@@ -88,9 +107,11 @@ impl ReviewedMove {
             );
         }
         if database_session(provider) {
-            return self.snapshot(id, root, events, session, session, || {
-                transfer_lines(provider, session)
-            }).map(Some);
+            return self
+                .snapshot(id, root, events, session, session, || {
+                    transfer_lines(provider, session)
+                })
+                .map(Some);
         }
         let dir = cli_sessions_dir(provider).ok_or("Session folder unavailable")?;
         self.read_native(id, root, events, session, &dir).map(Some)
@@ -130,7 +151,7 @@ impl ReviewedMove {
         let provider = &self.provider;
         let env = crate::delegate::ProcessEnv;
         let adapter = crate::delegate::lookup(provider).ok_or("Unknown coding agent")?;
-        let lines = read()?;
+        let mut lines = read()?;
         let (run, messages) = if session_db::handles(provider) {
             let native = session_db::read(provider, session, &env, false)?;
             (native.row, native.messages)
@@ -143,8 +164,12 @@ impl ReviewedMove {
                 adapter.read_run(&env, path)?,
             )
         };
+        let original = match &self.general {
+            Some(scope) => scope.cwd.as_deref(),
+            None => Some(root),
+        };
         if run.id != session
-            || run.cwd.as_deref() != Some(root)
+            || run.cwd.as_deref() != original
             || run.source != *provider
             || run.klide_hosted
             || crate::delegate::run_sessions::hosted_run(provider, session)?.is_some()
@@ -159,6 +184,9 @@ impl ReviewedMove {
             return Err(
                 "The session is empty or changed during review. Request the move again.".into(),
             );
+        }
+        if self.general.is_some() {
+            general::rebase_session(provider, &mut lines, root)?;
         }
         events.push(AgentEvent::RunStarted {
             run_id: id.into(),
@@ -218,6 +246,39 @@ impl ReviewedMove {
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "Read-only verification of a settled local Hermes session specified by the operator"]
+    fn verify_local_hermes_review() {
+        let session = std::env::var("KLIDE_TEST_HERMES_SESSION").unwrap();
+        let run =
+            crate::delegate::find_run(&crate::delegate::ProcessEnv, "hermes", &session).unwrap();
+        assert_eq!(run.id, session);
+        assert_eq!(run.status, "done");
+        let id = format!("external-hermes-{session}");
+        let mut events = vec![];
+        let review = ReviewedMove {
+            host: "test".into(),
+            checkout: None,
+            provider: "hermes".into(),
+            session: Some(session),
+            general: Some(General {
+                cwd: run.cwd,
+                needs_checkout: true,
+            }),
+        };
+        let snap = review
+            .prepare(&id, "/isolated", &mut events)
+            .unwrap()
+            .unwrap();
+        assert!(!snap.lines.is_empty());
+        assert!(
+            matches!(events.first(),Some(AgentEvent::RunStarted{cwd:Some(path),..}) if path=="/isolated")
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::UserMessage { .. })));
+    }
+
+    #[test]
     fn external_vibe_preserves_the_native_folder_and_current_display_history() {
         let dir = std::env::temp_dir().join(transcripts::run_id());
         let session = dir.join("abc");
@@ -237,6 +298,7 @@ mod tests {
         .unwrap();
         std::fs::write(session.join("chunks/1b.json"), r#"[{"type":"message","role":"user","content":[{"type":"text","text":"hello"}],"createdAt":1}]"#).unwrap();
         let review = ReviewedMove {
+            general: None,
             provider: "vibe".into(),
             session: Some("abc".into()),
             host: "build".into(),
@@ -267,6 +329,7 @@ mod tests {
 {"type":"response_item","payload":{"type":"function_call","name":"read","arguments":"{}"}}"#;
         std::fs::write(&file, log).unwrap();
         let review = ReviewedMove {
+            general: None,
             provider: "codex".into(),
             session: Some("abc".into()),
             host: "build".into(),
@@ -293,6 +356,27 @@ mod tests {
             .read_native(id, "/app", &mut events, "abc", &dir)
             .unwrap();
         assert_eq!(snapshot.lines.join("\n"), done);
+        let mut general = ReviewedMove {
+            general: Some(General {
+                cwd: None,
+                needs_checkout: true,
+            }),
+            ..review
+        };
+        let mut isolated = vec![];
+        assert!(general
+            .read_native(id, "/isolated", &mut isolated, "abc", &dir)
+            .is_err());
+        assert!(isolated.is_empty());
+        general.general.as_mut().unwrap().cwd = Some("/app".into());
+        let moved = general
+            .read_native(id, "/isolated", &mut isolated, "abc", &dir)
+            .unwrap();
+        assert!(moved.lines[0].contains(r#""cwd":"/isolated""#));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), done);
+        assert!(
+            matches!(isolated.first(),Some(AgentEvent::RunStarted{cwd:Some(path),..}) if path=="/isolated")
+        );
         assert!(matches!(
             events.as_slice(),
             [
@@ -332,6 +416,7 @@ mod tests {
             assert!(save_native_log(&dir, &path, text.lines().next().unwrap()).is_err());
             assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
             let review = ReviewedMove {
+                general: None,
                 host: "box".into(),
                 checkout: None,
                 session: Some("abc".into()),

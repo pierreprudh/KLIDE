@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { moveBlockedReason, projectStageText } from "./MoveToMachine";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { moveBlockedReason, projectStageText, runConversationMove } from "./MoveToMachine";
+import * as machines from "../../ipc/machines";
+import * as choices from "../../machineChoice";
 import type { MachineStatus } from "../../ipc/machines";
 
 function status(setup: Partial<MachineStatus["setup"]>, ready = true): MachineStatus {
@@ -38,5 +40,25 @@ describe("projectStageText", () => {
     expect(projectStageText("folder", "klide-vps")).toBe("Setting up klide-vps…");
     expect(projectStageText("copy", "klide-vps")).toBe("Copying the project…");
     expect(projectStageText("checkout", "klide-vps")).toBe("Checking out the project…");
+  });
+});
+
+describe("General move dispatch", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("leaves an empty checkout to the verified Rust move, even on a fresh machine", async () => {
+    const root = "/isolated";
+    const choice = { id: "box", host: "vps", checkout: null, root, provider: "hermes", model: "default", account: undefined };
+    const prepare = vi.spyOn(machines, "prepareMachineProject").mockResolvedValue(undefined);
+    vi.spyOn(machines, "machinesList").mockResolvedValue([]);
+    vi.spyOn(choices, "verifyMachineChoice").mockResolvedValue({ ...status({}, false), projectOnly: true });
+    const send = vi.spyOn(machines, "moveConversationToMachine").mockResolvedValue(undefined);
+    await runConversationMove("external-hermes-one", choice, root, {
+      host: "vps", checkout: null, provider: "hermes", session: "one", general: { cwd: "/Users/me", needsCheckout: false },
+    }, { onStep: vi.fn() });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledWith("external-hermes-one", "box", root, expect.objectContaining({
+      general: { cwd: "/Users/me", needsCheckout: true },
+    }));
   });
 });

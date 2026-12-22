@@ -86,7 +86,9 @@ const SETTLED = 4.4;
  *  (radians of the sphere per second) until it fades at RING_REACH. */
 const RING_EVERY = 1.5, RING_SPEED = 0.2, RING_REACH = 0.36, RING_WIDTH = 0.045;
 
-export type TripMode = "rest" | "flying" | "landed" | "stopped";
+// Two sweeps of the Working label per breath of the sphere.
+const BREATH_SECONDS = 2.8;
+export type TripMode = "rest" | "preparing" | "flying" | "landed" | "stopped";
 /** Where a stopped trip breaks off, as a share of the route. */
 const CUT = 0.42;
 
@@ -108,10 +110,10 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
     el.height = height * dpr;
     ctx.scale(dpr, dpr);
     const style = getComputedStyle(el);
-    const ink = style.getPropertyValue("--fg-strong").trim() || "#1c1c1c";
-    const stage = style.getPropertyValue("--bg").trim() || "#f5f6f7";
+    let ink = style.getPropertyValue("--fg-strong").trim() || "#1c1c1c";
+    let stage = style.getPropertyValue("--bg").trim() || "#f5f6f7";
     const font = `500 11px ${style.fontFamily}`;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     const r = 116;
     const [cx, cy] = [width / 2, height - 44];
@@ -128,6 +130,8 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
 
     let frame = 0;
     let running = false;
+    let breathTime = 0;
+    let pulse = 0;
     let clock = 0; // drives turning and breathing, slowed by `motion`
     let motion = 0; // 0 still … 1 fully alive, eased toward the mode's target
     let tl = 0; // seconds since Move, for the choreography
@@ -146,16 +150,21 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
     const render = () => {
       ctx.clearRect(0, 0, width, height);
       const angle = clock * 0.16;
+      // Breathe as one shell. Only particles change size and brightness.
+      // Keep the route, endpoint rings and their labels anchored.
+      const radius = r * (1 + pulse * 0.035);
+      const dotSize = 1 + pulse * 0.24;
+      const brightness = 1 + pulse * 0.52;
       ctx.fillStyle = ink;
       for (const p of CLOUD) {
         const breathe = 1 + Math.sin(clock * 0.9 + p.phase) * 0.018 * motion;
         const q = spin(p, angle);
         const depth = (q.z + 1) / 2;
-        const sy = cy + q.y * breathe * r;
+        const sy = cy + q.y * breathe * radius;
         if (sy > height + 2) continue;
-        ctx.globalAlpha = 0.06 + depth * 0.4;
+        ctx.globalAlpha = (0.06 + depth * 0.4) * brightness;
         ctx.beginPath();
-        ctx.arc(cx + q.x * breathe * r, sy, p.size * (0.7 + depth * 0.45), 0, Math.PI * 2);
+        ctx.arc(cx + q.x * breathe * radius, sy, p.size * dotSize * (0.7 + depth * 0.45), 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -200,9 +209,9 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
           const near = 1 - p.reach / 0.36;
           const loosely = 0.06 + ((z + 1) / 2) * 0.4;
           const together = (0.22 + hop * 0.6) * near * (0.6 + z * 0.4);
-          ctx.globalAlpha = Math.min(1, loosely + (together - loosely) * g);
+          ctx.globalAlpha = Math.min(1, (loosely + (together - loosely) * g) * brightness);
           ctx.beginPath();
-          ctx.arc(cx + x * r, sy, p.size * (0.9 + hop * 0.35), 0, Math.PI * 2);
+          ctx.arc(cx + x * r, sy, p.size * dotSize * (0.9 + hop * 0.35), 0, Math.PI * 2);
           ctx.fill();
         }
       });
@@ -214,7 +223,7 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
       });
 
       // The trip: faint while it's only a plan, drawn solid on its turn.
-      const planned = modeRef.current === "rest";
+      const planned = modeRef.current === "rest" || modeRef.current === "preparing";
       const stopped = modeRef.current === "stopped";
       const reach = planned ? 1 : stopped ? cut : ease(span(tl, ...T.trip));
       if (!stopped) lastReach = planned ? 0 : reach;
@@ -285,6 +294,15 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const m = modeRef.current;
+      // Setup has its own clock. A long installation must never skip the flight.
+      const pulsing = m === "preparing" || m === "flying";
+      if (pulsing) {
+        breathTime += dt;
+        pulse = (1 - Math.cos(2 * Math.PI * breathTime / BREATH_SECONDS)) / 2;
+      } else {
+        pulse *= Math.exp(-dt * 9);
+        if (pulse < 0.005) pulse = breathTime = 0;
+      }
       // Landing lets the choreography finish before everything settles.
       const playing = m === "flying" || (m === "landed" && tl < SETTLED);
       motion += ((playing ? 1 : 0) - motion) * Math.min(1, dt * 2.2);
@@ -292,24 +310,30 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
       if (m === "stopped") {
         cut += (CUT - cut) * Math.min(1, dt * 3.2);
         fail = Math.min(1, fail + dt * 1.4);
-      } else if (m !== "rest") tl += dt;
+      } else if (playing) tl += dt;
       render();
       const settling = m === "stopped" && (fail < 1 || Math.abs(CUT - cut) > 0.002);
-      if (playing || settling || motion > 0.01) frame = requestAnimationFrame(tick);
+      if (pulsing || pulse > 0 || playing || settling || motion > 0.01) frame = requestAnimationFrame(tick);
       else running = false;
     };
     kick.current = () => {
       const m = modeRef.current;
-      if (m === "rest") { tl = 0; motion = 0; }
+      const planned = m === "rest" || m === "preparing";
+      if (planned) { tl = 0; motion = 0; }
       // Try again flies the whole trip again, from This Mac.
       if (m === "flying" && fail > 0) { tl = 0; lastReach = 0; }
       // A stop draws on from wherever the line was (nothing, before Move).
       if (m === "stopped" && fail === 0) cut = lastReach;
       if (m !== "stopped") fail = 0;
-      if (reduced && m === "stopped") { cut = CUT; fail = 1; }
-      if (reduced || (m === "landed" && !running && tl === 0)) {
+      if (reduced.matches) {
+        cancelAnimationFrame(frame);
+        running = false;
+        pulse = breathTime = motion = 0;
+        if (m === "stopped") { cut = CUT; fail = 1; }
+      }
+      if (reduced.matches || (m === "landed" && !running && tl === 0)) {
         // Shown landed without the flight (or with reduced motion): the end state.
-        if (m !== "rest") tl = SETTLED + 10;
+        if (!planned) tl = SETTLED + 10;
         render();
         return;
       }
@@ -321,7 +345,19 @@ export function TripGlobe({ width, height, from, to, mode }: { width: number; he
     };
     render();
     kick.current();
-    return () => cancelAnimationFrame(frame);
+    reduced.addEventListener("change", kick.current);
+    // Repaint the mounted globe on theme changes without restarting the trip.
+    const theme = new MutationObserver(() => {
+      ink = style.getPropertyValue("--fg-strong").trim() || ink;
+      stage = style.getPropertyValue("--bg").trim() || stage;
+      render();
+    });
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => {
+      reduced.removeEventListener("change", kick.current);
+      theme.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [width, height, from, to]);
 
   useEffect(() => { kick.current(); }, [mode]);

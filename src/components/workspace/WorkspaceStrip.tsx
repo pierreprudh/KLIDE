@@ -5,7 +5,7 @@ import {
   loadConversations,
 } from "../ai/storedConversations";
 import { KlideMark } from "../ai/icons";
-import { linkedProjectForPath, normalizeProjectPath } from "../../projectPaths";
+import { generalFolder, linkedProjectForPath, normalizeProjectPath } from "../../projectPaths";
 import { useNeedsYouIds } from "../../runAttention";
 import {
   conversationStatusWord,
@@ -67,6 +67,7 @@ export type WorkspaceStripProps = {
 };
 
 function basename(path: string): string {
+  if (generalFolder(path)) return "General";
   return path.split("/").filter(Boolean).pop() ?? path;
 }
 

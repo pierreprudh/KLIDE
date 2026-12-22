@@ -192,10 +192,11 @@ pub async fn machine_save(machine: Machine, creating: bool) -> Result<Vec<Machin
 /// under the lock, so a Settings edit made meanwhile is kept.
 /// Pin the helper just installed on a machine — that field only, under the
 /// store lock, so a Settings edit made meanwhile is kept.
-pub(crate) fn set_helper_sha256(id: &str, sha256: &str) -> Result<(), String> {
+pub(crate) fn set_helper_sha256(id: &str, host: &str, sha256: &str) -> Result<(), String> {
     let path = store_path().ok_or("Home directory unavailable")?;
     update_store(&path, |store| {
-        store.machines.iter_mut().find(|m| m.id == id).ok_or("Machine was removed")?.helper_sha256 = Some(sha256.to_string());
+        store.machines.iter_mut().find(|m| m.id == id && m.ssh_host == host)
+            .ok_or("Machine changed during the update")?.helper_sha256 = Some(sha256.to_string());
         Ok(())
     }).map(|_| ())
 }
