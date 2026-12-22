@@ -40,6 +40,8 @@ describe("protocol to Monaco", () => {
     const example = "```typescript\nadd(a: number): number\n```\nLike so:\n```ts\n// first\nimport add\n```";
     expect(shown(example)).toBe(example);
     expect(shown(example.replace("add(a", "(alias) add(a"))).toBe(example);
+    expect(shown("```typescript\nclass Sum\nimport Sum\n```")).toBe("```typescript\nclass Sum\n```");
+    expect(shown("Two forms:\n```ts\n(alias) add(): void\nimport add\n```")).toBe("Two forms:\n```ts\nadd(): void\n```");
   });
 
   it("replaces what the server says, else the word at the cursor", () => {

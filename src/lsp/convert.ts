@@ -57,9 +57,17 @@ export function fromDiagnostic(diagnostic: Diagnostic) {
 
 /** TypeScript describes an imported name as `(alias) …` and adds the `import`
  *  line you can already see at the top of the file. What it is, is enough.
- *  Only a block opening with `(alias)` is touched, never an example. */
+ *  A signature is the opening block, or any block marked `(alias)`; other
+ *  blocks are documentation examples and stay as written. */
 export function withoutImportNotes(text: string): string {
-  return text.replace(/(^|```[^\n`]*\n)\(alias\) ([\s\S]*?)(?:\nimport [^\n]+)?(?=\n```|$)/g, "$1$2");
+  const signature = (code: string) =>
+    code.startsWith("(alias) ")
+      ? code.slice("(alias) ".length).replace(/\nimport [^\n]+$/, "")
+      : code.replace(/(.)\nimport [\w$]+$/, "$1");
+  if (!text.includes("```")) return signature(text);
+  return text.replace(/(```[^\n`]*\n)([\s\S]*?)(?=\n```)/g, (block, fence: string, code: string, at: number) =>
+    at === 0 || code.startsWith("(alias) ") ? fence + signature(code) : block,
+  );
 }
 
 function fromMarked(content: MarkupContent | MarkedString): IMarkdownString {
