@@ -241,6 +241,23 @@ impl Env for CommandEnv<'_> {
     }
 }
 
+/// Every folder a Klide host on this machine may keep its control token in.
+/// A machine runs several: the conversation host in `~/.klide/run-host`, the
+/// scheduled clock given `~/.klide` and keeping its own in `scheduled-host`.
+/// Any one token opens a shell, so a CLI must see none, whichever host
+/// started it.
+fn host_dirs(data_dir: &Path) -> Vec<PathBuf> {
+    let base = match data_dir.file_name().and_then(|name| name.to_str()) {
+        Some("run-host" | "chat-host" | "scheduled-host") => data_dir.parent().unwrap_or(data_dir),
+        _ => data_dir,
+    };
+    let mut dirs: Vec<PathBuf> = [data_dir, base, &base.join("run-host")]
+        .into_iter().flat_map(crate::pty_client::chat_host_dirs).collect();
+    dirs.sort();
+    dirs.dedup();
+    dirs
+}
+
 /// The wall for `adapter` working in `root`, with the state it opens, or
 /// `None` when this CLI has not been checked under it yet. `command` is what
 /// the command sets itself.
@@ -257,8 +274,10 @@ fn policy(adapter: &dyn Delegate, root: &Path, env: &dyn Env, command: &dyn Env,
         sandbox.private_reads.push(login.file.clone());
     }
     sandbox.writable.extend(state.folders.iter().chain(&state.turn_folder).cloned());
-    sandbox.private_reads.push(crate::pty_daemon::token_path(data_dir));
-    sandbox.private_reads.push(data_dir.join("companion"));
+    for host in host_dirs(data_dir) {
+        sandbox.private_reads.push(crate::pty_daemon::token_path(&host));
+        sandbox.private_reads.push(host.join("companion"));
+    }
     if let Some(home) = home_dir(env) {
         sandbox.private_reads.push(home.join(".klide/github/tokens"));
     }
@@ -382,6 +401,23 @@ mod tests {
             home.join(".klide/github/tokens"),
         ] {
             assert!(policy.private_reads.contains(&closed), "{closed:?} closed");
+        }
+    }
+
+    /// The scheduled clock is given `~/.klide`, the conversation host
+    /// `~/.klide/run-host`: each hides its own token and the other's.
+    #[test]
+    fn no_host_leaves_another_host_s_token_readable() {
+        let home = PathBuf::from("/home/k");
+        let env = MapEnv::with_home(&home);
+        for data_dir in [".klide", ".klide/run-host", ".klide/scheduled-host"] {
+            let (policy, _) = policy(lookup("claude-code"), &home.join("repo"), &env, &none(), &home.join(data_dir), Path::new("/tmp")).unwrap();
+            for host in [".klide", ".klide/run-host", ".klide/scheduled-host", ".klide/chat-host", ".klide/run-host/chat-host"] {
+                for closed in ["ptyd.token", "companion"] {
+                    let closed = home.join(host).join(closed);
+                    assert!(policy.private_reads.contains(&closed), "{closed:?} closed from {data_dir}");
+                }
+            }
         }
     }
 
