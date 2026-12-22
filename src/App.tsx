@@ -3624,6 +3624,7 @@ function App() {
       overlay === null &&
       base.kind !== "focus" &&
       base.kind === surfaceCore.base.kind &&
+      (base.kind !== "grid" || base.gridId === activeGridId) &&
       place.root === workspaceRoot
     );
   }

@@ -164,7 +164,7 @@ const RUN_SNAP = 76;
  *  layouts, so it runs when that changes (and on resize), not on every render:
  *  a tab switch that moves nothing used to pay for a full re-fit. */
 function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string) {
-  const fit = () => {
+  const fit = (following = false) => {
     const el = ref.current;
     if (!el) return;
     const set = (v: number) => el.style.setProperty("--ws-run-max", `${v}px`);
@@ -177,8 +177,9 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     let next = RUN_MAX;
     if (el.scrollWidth > el.clientWidth) {
       let lo = RUN_MIN, hi = RUN_MAX;
-      while (hi - lo > 2) {
-        const mid = Math.floor((lo + hi) / 2);
+      // Finer while following: whole pixels, times every tab, would shiver.
+      while (hi - lo > (following ? 0.25 : 2)) {
+        const mid = following ? (lo + hi) / 2 : Math.floor((lo + hi) / 2);
         set(mid);
         if (el.scrollWidth <= el.clientWidth) lo = mid;
         else hi = mid;
@@ -187,17 +188,35 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
       // conversations are their logo alone.
       next = lo < RUN_SNAP ? RUN_MIN : lo;
     }
-    el.style.setProperty("--ws-run-max", before);
+    const logos = `${RUN_MIN}px`;
+    if (following) {
+      // Logos stay logos until the strip has stopped: titles would otherwise
+      // open and shut again on the way.
+      if (before === logos) next = RUN_MIN;
+      if (next !== RUN_MIN) set(next);
+      else if (before !== logos) following = false;
+      else set(RUN_MIN);
+    }
+    if (!following) el.style.setProperty("--ws-run-max", before);
     void el.offsetWidth;
     delete el.dataset.fitting;
-    set(next);
+    if (!following) set(next);
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(fit, [layoutKey]);
+  useLayoutEffect(() => fit(), [layoutKey]);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => fit());
+    // The sidebar folding, or the window's edge being dragged, resizes the
+    // strip every frame. The tabs follow it directly: easing to a target that
+    // moves each frame made them jump to it and start over. Once it stops, one
+    // eased fit settles what following left alone.
+    let settle = 0;
+    const ro = new ResizeObserver(() => {
+      fit(true);
+      window.clearTimeout(settle);
+      settle = window.setTimeout(() => fit(), 120);
+    });
     ro.observe(el);
     // A folder's drawer eases open over ~600 ms, and the fit can only measure
     // it at its final width once it gets there: re-fit when any drawer's
@@ -211,6 +230,7 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     el.addEventListener("transitionend", onSlideEnd);
     return () => {
       ro.disconnect();
+      window.clearTimeout(settle);
       el.removeEventListener("transitionend", onSlideEnd);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -398,7 +418,8 @@ export function WorkspaceStrip({
   const homeId = homeOpen && !primaryId && active ? `home:${active}` : null;
   useFitStrip(
     stripRef,
-    `${homeId ?? ""}\n` + groups
+    // The open tab may be wider than the rest, so having one changes the fit.
+    `${homeId ?? ""}|${primaryId ? 1 : 0}\n` + groups
       .map((g) => `${g.root}|${g.folded ? 1 : 0}|${g.waiting.length}|${g.visible.map((c) => `${c.id}:${c.title}`).join(",")}`)
       .join("\n"),
   );

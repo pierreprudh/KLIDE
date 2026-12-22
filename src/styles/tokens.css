@@ -197,6 +197,19 @@
      float over the app. This is the band every surface that reaches the top
      edge keeps clear for them. */
   --titlebar-h:        28px;
+  /* The sidebar's fold. Global because what stands beside the rail (the tabs,
+     the canvas's gutter) moves with it. */
+  --rail-fold: 500ms;
+  --rail-fold-ease: var(--ease-spring);
+  /* --ease-spring without its overshoot, sample for sample. The rail's width is
+     clamped at both ends, so this is how it really moves: a margin following
+     it on the full spring would drift past and come back. */
+  --rail-follow-ease: linear(
+    0, 0.0067, 0.0259, 0.0563, 0.0968, 0.1462, 0.2032, 0.2667,
+    0.3355, 0.4084, 0.4843, 0.5621, 0.6406, 0.7189, 0.7958, 0.8705,
+    0.942, 1, 1, 1, 1, 1, 1, 1,
+    1, 0.9989, 0.9942, 0.9963, 0.9985, 1
+  );
 
   /* Shape + motion */
   --radius-xs: 2px;
@@ -4759,8 +4772,6 @@ button:focus-visible .menu-leadout {
      low bounce. KIDE's sampled spring is the same shape: width and opacity use
      one progress curve, so the panel, its content and the content column all
      travel as one object instead of cross-fading on separate timings. */
-  --rail-fold: 500ms;
-  --rail-fold-ease: var(--ease-spring);
   /* A nav row's chevron arriving under the pointer. Slow on the way in — it is
      an offer, not a response, so it should surface rather than snap — and
      quicker on the way out, where a lingering fade follows the pointer around
@@ -4922,7 +4933,7 @@ button:focus-visible .menu-leadout {
    for the traffic lights and the buttons above, moving with the fold. */
 .klide-ws-strip,
 .klide-anchored-side[data-open="false"] ~ * .klide-etabs-strip {
-  transition: margin-left var(--rail-fold) var(--rail-fold-ease);
+  transition: margin-left var(--rail-fold) var(--rail-follow-ease);
 }
 
 .klide-focus-rail[data-collapsed] ~ .klide-shell-col {
@@ -4938,7 +4949,7 @@ button:focus-visible .menu-leadout {
    gutter it has on its other sides; the tabs above measure from inside it. */
 .klide-focus-shell[data-style="workspace"],
 .klide-anchored-splitter[data-open="false"] + * {
-  transition: padding-left var(--rail-fold) var(--rail-fold-ease);
+  transition: padding-left var(--rail-fold) var(--rail-follow-ease);
 }
 
 .klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-focus-shell[data-style="workspace"],
