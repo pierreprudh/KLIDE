@@ -381,11 +381,14 @@ export function LayoutBento({
           <div
             style={{
               marginTop: 10,
+              display: "flex",
+              gap: 8,
               fontSize: 10,
               color: "var(--fg-subtle)",
               fontFamily: "var(--font-ui)",
             }}
           >
+            <span>
             {gridLayouts.length === 0 ? (
               <>No grids yet — </>
             ) : null}
@@ -406,6 +409,7 @@ export function LayoutBento({
             >
               {gridLayouts.length === 0 ? "build one in Settings" : "Edit grids…"}
             </button>
+            </span>
             {onReset && (
               <button
                 type="button"
@@ -413,7 +417,7 @@ export function LayoutBento({
                   setOpen(false);
                   onReset();
                 }}
-                style={{ float: "right", fontSize: 10, color: "var(--fg-subtle)", cursor: "default", padding: 0 }}
+                className="klide-layout-reset"
               >
                 Reset panels
               </button>

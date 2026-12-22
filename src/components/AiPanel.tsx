@@ -473,6 +473,8 @@ type Props = {
    *  run. */
   onOpenSettingsSection?: (section: string) => void;
   onClose?: () => void;
+  /** The header sits in the window's title band: its empty run drags it. */
+  headerDragsWindow?: boolean;
   resumeConversation?: Conversation | null;
   onResumeConsumed?: () => void;
   /** When set on first mount, the panel starts pinned to this delegate
@@ -765,6 +767,7 @@ export function AiPanel({
   onProviderChange,
   onOpenSettingsSection,
   onClose,
+  headerDragsWindow,
   resumeConversation,
   onResumeConsumed,
   initialProvider,
@@ -4417,6 +4420,7 @@ This user request requires workspace inspection. Before answering, you MUST call
       )}
       {variant !== "focus" ? (
       <header
+        data-tauri-drag-region={headerDragsWindow || undefined}
         style={{ padding: "8px 10px", fontSize: 11, color: "var(--fg-subtle)", letterSpacing: "0.06em", textTransform: "uppercase", fontWeight: 500, borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, position: "relative", zIndex: 40 }}
       >
         {providerControl}

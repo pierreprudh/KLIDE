@@ -154,6 +154,7 @@ export function AnchoredWorkbench(props: Props) {
     const explorer = (
       <Sidebar
         fill
+        headerDragsWindow
         visible
         active={sideVisible}
         width={sidePanelWidth}
@@ -265,6 +266,7 @@ export function AnchoredWorkbench(props: Props) {
       width: aiPanelWidth,
       duplicatable: true,
       closable: aiPanels.length > 1,
+      headerDragsWindow: true,
     });
   };
 
@@ -418,7 +420,6 @@ export function AnchoredWorkbench(props: Props) {
   );
 }
 
-/** Chrome between two panes — wide enough to read as a gap and to grab. */
 /** The line between two panes. Its grab zone reaches a few pixels into both. */
 const GUTTER = 1;
 /** Centres the Explorer's 36px header on the 40px tab row (`.klide-etabs-strip`). */

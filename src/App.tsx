@@ -1972,6 +1972,7 @@ function App() {
         onForkConversationInWorktree={forkConversationInWorktree}
         onOpenInFocus={opts?.variant === "focus" ? undefined : (conversationId) => openPanelConversationInFocus(panelId, conversationId)}
         onClose={opts?.closable ? () => release(panelId) : undefined}
+        headerDragsWindow={opts?.headerDragsWindow}
         resumeConversation={resumeConversationFor(panelId, resumeTarget)}
         onResumeConsumed={() => consumeResume(panelId)}
         variant={opts?.variant}
