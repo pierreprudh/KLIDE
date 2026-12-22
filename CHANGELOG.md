@@ -4,7 +4,7 @@
 
 - **Back and forward.** Two arrows beside the sidebar button retrace your steps across conversations, projects and full-window views such as Git and Mission Control (⌘← and ⌘→, or ⌃⌘← and ⌃⌘→ while typing).
 - **Fixed:** Workspace style has the sidebar button too, and its tabs no longer slide under the traffic lights when the sidebar is folded.
-- **Fixed:** folding the sidebar, opening a project and resizing the window move the Workspace tabs smoothly; they used to jump and resize themselves on the way. “New task” is always shown whole. The canvas keeps an even margin once the sidebar is gone.
+- **Fixed:** folding the sidebar, opening a project and resizing the window move the Workspace tabs smoothly; they used to jump and resize themselves on the way. “New task” is always shown whole. When there is no room for titles, the logos spread over the full width. The canvas keeps an even margin once the sidebar is gone.
 - **The editor understands your project.** Type errors, hover, completion with auto-import, go to definition (F12 or ⌘-click), references (⇧F12) and formatting for TypeScript, JavaScript and Rust, from the project's own TypeScript and rust-analyzer. The status bar counts the open file's errors. Runs in trusted folders; turn it off in Settings › Editor › Code intelligence. Its popups follow each theme: quiet sheets, grey selection, fine underlines, and file names from the open folder. The editor itself has more air between lines, darker text in Klide Light, a smooth caret and soft marks instead of square blocks.
 - **Each tab keeps its own undo history**, scroll position and cursor.
 - **Fixed:** the setting that silences Monaco's false "Cannot find module" underlines works again; a Monaco update had moved it.
