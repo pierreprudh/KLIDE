@@ -58,7 +58,7 @@ export function fromDiagnostic(diagnostic: Diagnostic) {
 /** TypeScript describes an imported name as `(alias) …` and adds the `import`
  *  line you can already see at the top of the file. What it is, is enough. */
 export function withoutImportNotes(text: string): string {
-  return text.replace(/^\(alias\) /gm, "").replace(/^(?!```)(.+)\nimport [\w$]+(?=\n```)/gm, "$1");
+  return text.replace(/^\(alias\) /gm, "").replace(/^(?!```)(.+)\nimport [\w$]+$/, "$1").replace(/^(?!```)(.+)\nimport [\w$]+(?=\n```)/gm, "$1");
 }
 
 function fromMarked(content: MarkupContent | MarkedString): IMarkdownString {
@@ -87,14 +87,24 @@ export function fromTextEdit(edit: TextEdit): languages.TextEdit {
 }
 
 /** `word` is what the suggestion replaces when the server doesn't say. */
+/** A function's row says what it returns; its whole signature opens the
+ *  details, where there is room to read it. */
+function described(item: CompletionItem): Pick<languages.CompletionItem, "detail" | "documentation"> {
+  const detail = item.detail && withoutImportNotes(item.detail);
+  const about = documentation(item.documentation);
+  const returns = detail && !detail.includes("\n") && /^(?:function |\(method\) ).*\): (.+)$/.exec(detail)?.[1];
+  if (!returns) return { detail, documentation: about };
+  const text = typeof about === "string" ? about : (about?.value ?? "");
+  return { detail: returns, documentation: { value: `\`\`\`typescript\n${detail}\n\`\`\`\n${text}` } };
+}
+
 export function fromCompletion(item: CompletionItem, word: IRange): languages.CompletionItem {
   const edit = item.textEdit;
   return {
     label: item.labelDetails ? { label: item.label, ...item.labelDetails } : item.label,
     kind: COMPLETION_KIND[item.kind ?? 1] ?? 18,
     tags: item.tags as languages.CompletionItemTag[] | undefined,
-    detail: item.detail && withoutImportNotes(item.detail),
-    documentation: documentation(item.documentation),
+    ...described(item),
     preselect: item.preselect,
     sortText: item.sortText,
     filterText: item.filterText,

@@ -212,7 +212,14 @@ export function EditorArea({
           fontFamily:
             "Monaspace Neon, Monaspace Argon, Monaspace, SF Mono, JetBrains Mono, ui-monospace, monospace",
           fontLigatures: true,
-          renderLineHighlight: "gutter",
+          // Air between the lines (a value under 8 multiplies the font size).
+          lineHeight: 1.7,
+          // The current line shows by its darker number, not by a block.
+          renderLineHighlight: "none",
+          cursorWidth: 2,
+          cursorBlinking: "smooth",
+          cursorSmoothCaretAnimation: "on",
+          scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
           scrollBeyondLastLine: false,
           padding: { top: 12 },
           lineNumbers: lineNumbers ? "on" : "off",

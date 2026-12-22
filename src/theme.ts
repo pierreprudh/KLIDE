@@ -433,7 +433,7 @@ export function defineKlideMonacoThemes(monaco: MonacoLike) {
     { token: "number", foreground: "B56300" },
     { token: "type", foreground: "7C5CDA" },
     { token: "function", foreground: "0969DA" },
-    { token: "variable", foreground: "555552" },
+    { token: "variable", foreground: "2B2C2E" },
   ];
 
   const themes: Record<ThemeId, any> = {
@@ -443,9 +443,9 @@ export function defineKlideMonacoThemes(monaco: MonacoLike) {
       rules: sharedRules,
       colors: {
         "editor.background": "#FFFFFF",
-        "editor.foreground": "#555552",
+        "editor.foreground": "#2B2C2E",
         "editorLineNumber.foreground": "#A1A19B",
-        "editorLineNumber.activeForeground": "#555552",
+        "editorLineNumber.activeForeground": "#2B2C2E",
         "editorCursor.foreground": "#5A7B4C",
         "editor.selectionBackground": "#D4D9CA",
         "editor.inactiveSelectionBackground": "#E9ECEF",

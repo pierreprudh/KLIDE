@@ -2825,6 +2825,16 @@ textarea.klide-diff-comment-input:focus-visible {
   text-decoration: none;
 }
 
+/* --- Highlights in the code: soft marks, not square blocks. */
+:root .monaco-editor :is(.wordHighlight, .wordHighlightStrong, .wordHighlightText, .bracket-match) {
+  border: none;
+  border-radius: 4px;
+}
+
+:root .monaco-editor .scrollbar.vertical > .slider {
+  border-radius: 999px;
+}
+
 /* --- Underlines: one fine line, not a wave. */
 :root .monaco-editor .squiggly-error,
 :root .monaco-editor .squiggly-warning {

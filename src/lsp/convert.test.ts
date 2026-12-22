@@ -22,6 +22,14 @@ describe("protocol to Monaco", () => {
     expect(fromHover(null)).toBeNull();
   });
 
+  it("puts what a function returns on its row, and its signature in the details", () => {
+    const word = { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 3 };
+    const item = fromCompletion({ label: "add", detail: "(alias) function add(a: number): Promise<number>\nimport add" }, word);
+    expect(item.detail).toBe("Promise<number>");
+    expect(item.documentation).toMatchObject({ value: expect.stringContaining("function add(a: number): Promise<number>") });
+    expect(fromCompletion({ label: "n", detail: "const n: number" }, word).detail).toBe("const n: number");
+  });
+
   it("drops the note that a name was imported, never the only line", () => {
     const shown = (value: string) => fromHover({ contents: { kind: "markdown", value } })?.contents[0].value;
     expect(shown("```typescript\n(alias) add(a: number): number\nimport add\n```")).toBe("```typescript\nadd(a: number): number\n```");
