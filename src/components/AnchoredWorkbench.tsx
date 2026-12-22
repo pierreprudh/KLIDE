@@ -232,6 +232,10 @@ export function AnchoredWorkbench(props: Props) {
           <ImageView src={active.dataUri} name={active.path} />
         ) : (
           <EditorArea
+            path={active?.path ?? null}
+            tabs={tabs}
+            workspaceRoot={workspaceRoot}
+            onOpenFile={onOpenFile}
             code={active?.code ?? ""}
             onChange={onChangeCode}
             language={language ?? "plaintext"}

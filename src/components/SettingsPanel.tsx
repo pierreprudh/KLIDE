@@ -406,6 +406,7 @@ export function SettingsPanel({
   const [editorLineNumbers, onEditorLineNumbersChange] = useSetting(SETTINGS.editorLineNumbers);
   const [editorWordWrap, onEditorWordWrapChange] = useSetting(SETTINGS.editorWordWrap);
   const [editorMinimap, onEditorMinimapChange] = useSetting(SETTINGS.editorMinimap);
+  const [codeIntelligence, onCodeIntelligenceChange] = useSetting(SETTINGS.codeIntelligence);
   const [requireDiffReview, onRequireDiffReviewChange] = useSetting(SETTINGS.requireDiffReview);
   const [stopAfterRejection, onStopAfterRejectionChange] = useSetting(SETTINGS.stopAfterRejection);
   const [harnessSettings, onHarnessSettingsChange] = useSetting(SETTINGS.harnessSettings);
@@ -2260,6 +2261,17 @@ export function SettingsPanel({
                       checked={editorMinimap}
                       onChange={onEditorMinimapChange}
                       label="Minimap"
+                    />
+                  }
+                />
+                <Row
+                  title="Code intelligence"
+                  description="Errors, hover and go to definition for TypeScript and Rust, from your project's own tools. Runs in trusted folders; Rust can use a few GB of memory."
+                  control={
+                    <Toggle
+                      checked={codeIntelligence}
+                      onChange={onCodeIntelligenceChange}
+                      label="Code intelligence"
                     />
                   }
                 />

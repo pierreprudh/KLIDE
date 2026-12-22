@@ -10,6 +10,7 @@ import type { GridLayout } from "../gridLayouts";
 import type { GitStatus } from "../gitTypes";
 import { notify } from "../toast";
 import { errMessage } from "../errors";
+import { languageStatusLabel, useLanguageStatus } from "../lsp/status";
 
 type Props = {
   path: string | null;
@@ -101,6 +102,8 @@ export function StatusBar({
   // Cross-workspace runs waiting on the user, and this workspace's trust —
   // both are state that must stay visible, not just remembered.
   const needsYouCount = useNeedsYouIds().size;
+  const languageStatus = useLanguageStatus();
+  const intelligence = languageStatusLabel(languageStatus);
   const { restricted, gitPaused, trustFolder } = useWorkspaceTrust(workspaceRoot);
   return (
     <footer
@@ -139,7 +142,13 @@ export function StatusBar({
         </span>
       )}
       {language && (
-        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--fg-subtle)" }}>{language}</span>
+        <span
+          title={languageStatus?.state === "off" ? languageStatus.reason : undefined}
+          style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--fg-subtle)", whiteSpace: "nowrap" }}
+        >
+          {language}
+          {intelligence && ` · ${intelligence}`}
+        </span>
       )}
       {gitStatus && (
         <span
