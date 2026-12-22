@@ -1181,6 +1181,16 @@ Three fixes landed (`6c28a74`, `2e49d0a`, `adbcbf4`):
   `--append-system-prompt`: Claude Code snapshots its system prompt on a
   session's first request and ignores the flag on `--resume`.
 
+## Live connections to delegate CLIs (ACP) — parked 2026-12-22
+
+Today each message to Claude Code, Codex or Vibe starts a headless process that
+resumes the session, then exits. It works, so it stays. Reopen when that method
+breaks, or when blocky replies, denied approvals or queued messages get in the way.
+
+- [ ] Vibe first: `vibe-acp` over a generic version of `delegate/hermes_acp.rs`, This Mac only, setting off by default, current method kept as fallback. Check live text, approvals, Stop, old sessions, moves.
+- [ ] Then Codex, directly through `codex app-server` (as T3 Code, Paseo and Orca do); no npm adapter.
+- [ ] Claude Code last: it already streams and relays approvals; the gain is steering and no restart per message.
+
 ## Parking Lot
 
 - The earlier "Context Lens" idea (heuristic auto-injection of folder
