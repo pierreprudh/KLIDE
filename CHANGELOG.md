@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- **A flatter IDE.** The editor, Explorer, AI panel and terminal now fill the window with a single line between them, with rectangular tabs, tighter Explorer rows and a shorter status bar. The minimap is off by default (Settings › Editor). Theme switching stays in Settings and the command palette; Reset panels moved to the Layout menu.
 - **Fixed:** undoing an edit no longer erases what another conversation, or you, wrote in that file since. Klide says so and leaves the file alone; undoing a whole run changes nothing if one file has newer changes.
 - **The chat sees your editor.** The open file, the selected lines and the errors shown there go with your message, to Kit and to connected CLIs. The message box shows what will be sent, selected lines as a small card of code that glides over from the editor, and × leaves it out. ⌘L (or right-click › Add to Chat) attaches the selection and moves to the chat. When a CLI runs in its own terminal, ⌘L types the file and lines into its prompt. Unsaved edits are included; the text of files that hold secrets is not, unless you add it yourself. Turn it off in Settings › Editor › Share with chat.
 - **A calmer IDE.** The status bar is shorter and in one font, with the branch, file and language on one line. The minimap is off by default (Settings › Editor). Theme switching stays in Settings and the command palette; Reset panels moved to the Layout menu.
