@@ -12960,8 +12960,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 
 /* A conversation's tab: the run button plus its ×, which sits over the logo
-   (Safari-style) so revealing it never changes the tab's width — it works
-   even when the strip has squeezed every tab down to its logo. */
+   (Safari-style) so revealing it never changes the tab's width. */
 .klide-ws-tab {
   position: relative;
   flex: none;
@@ -13016,7 +13015,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   top: 50%;
   width: 20px;
   height: 20px;
-  transform: translateY(-50%);
+  /* Not `transform`: every pressed button sets its own, which would drop this
+     one out from under the pointer mid-click. */
+  translate: 0 -50%;
   display: grid;
   place-items: center;
   border-radius: 6px;
@@ -13039,6 +13040,13 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   opacity: 1;
   pointer-events: auto;
 }
+/* A tab that is only its logo opens wherever it is clicked: no × over it, nor
+   until the pointer has left the tab it just opened. Middle click and Delete
+   still close it. */
+.klide-ws-tab:is([data-opened-here], :has(> .klide-ws-run[data-logo])) > .klide-ws-tab-close:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
 .klide-ws-tab-close:hover {
   color: var(--fg-strong);
   background: var(--bg-hover);
@@ -13049,6 +13057,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-tab:hover .klide-ws-run-mark,
 .klide-ws-tab:has(> .klide-ws-tab-close:focus-visible) .klide-ws-run-mark {
   opacity: 0;
+}
+.klide-ws-tab:is([data-opened-here], :has(> .klide-ws-run[data-logo])):not(:has(> .klide-ws-tab-close:focus-visible)) .klide-ws-run-mark {
+  opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
   .klide-ws-tab-close,
