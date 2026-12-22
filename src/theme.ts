@@ -371,6 +371,11 @@ function codeColors(colors: Record<string, string>, signal: (typeof EDITOR_SIGNA
     "editorMarkerNavigationError.background": line,
     "editorMarkerNavigationWarning.background": line,
     "editorMarkerNavigationInfo.background": line,
+    // Brackets are punctuation; a colour per depth says little, loudly.
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((depth) => [`editorBracketHighlight.foreground${depth}`, ink])),
+    "editorBracketHighlight.unexpectedBracket.foreground": signal.danger,
+    "editorBracketMatch.background": selected,
+    "editorBracketMatch.border": "#00000000",
     "editor.wordHighlightBackground": selected,
     "editor.wordHighlightStrongBackground": selected,
     "editor.wordHighlightTextBackground": selected,
@@ -408,7 +413,7 @@ function codeColors(colors: Record<string, string>, signal: (typeof EDITOR_SIGNA
     "peekViewResult.background": paper,
     "peekViewResult.fileForeground": ink,
     "peekViewResult.lineForeground": ink,
-    "peekViewResult.matchHighlightBackground": selected,
+    "peekViewResult.matchHighlightBackground": "#00000000",
     "peekViewResult.selectionBackground": selected,
     "peekViewResult.selectionForeground": ink,
   };

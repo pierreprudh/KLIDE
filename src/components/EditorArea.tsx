@@ -230,6 +230,11 @@ export function EditorArea({
           // The suggest list and hovers can be wider than a narrow editor;
           // let them overflow it instead of being shifted left and clipped.
           fixedOverflowWidgets: true,
+          // Suggestions sit like a Klide menu: its row height, names without
+          // a symbol icon in front of each.
+          suggestLineHeight: 26,
+          suggestFontSize: 12.5,
+          suggest: { showIcons: false },
         }}
       />
     </div>

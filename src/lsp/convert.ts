@@ -55,11 +55,17 @@ export function fromDiagnostic(diagnostic: Diagnostic) {
   };
 }
 
+/** TypeScript describes an imported name as `(alias) …` and adds the `import`
+ *  line you can already see at the top of the file. What it is, is enough. */
+export function withoutImportNotes(text: string): string {
+  return text.replace(/^\(alias\) /gm, "").replace(/^(?!```)(.+)\nimport [\w$]+(?=\n```)/gm, "$1");
+}
+
 function fromMarked(content: MarkupContent | MarkedString): IMarkdownString {
   if (typeof content === "string") return { value: content };
   if ("language" in content) return { value: `\`\`\`${content.language}\n${content.value}\n\`\`\`` };
   // Plain text shown as Markdown would lose its line breaks and grow bullets.
-  return { value: content.kind === "markdown" ? content.value : `\`\`\`text\n${content.value}\n\`\`\`` };
+  return { value: content.kind === "markdown" ? withoutImportNotes(content.value) : `\`\`\`text\n${content.value}\n\`\`\`` };
 }
 
 export function fromHover(hover: Hover | null): languages.Hover | null {
@@ -87,7 +93,7 @@ export function fromCompletion(item: CompletionItem, word: IRange): languages.Co
     label: item.labelDetails ? { label: item.label, ...item.labelDetails } : item.label,
     kind: COMPLETION_KIND[item.kind ?? 1] ?? 18,
     tags: item.tags as languages.CompletionItemTag[] | undefined,
-    detail: item.detail,
+    detail: item.detail && withoutImportNotes(item.detail),
     documentation: documentation(item.documentation),
     preselect: item.preselect,
     sortText: item.sortText,

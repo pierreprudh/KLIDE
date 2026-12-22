@@ -22,6 +22,12 @@ describe("protocol to Monaco", () => {
     expect(fromHover(null)).toBeNull();
   });
 
+  it("drops the note that a name was imported, never the only line", () => {
+    const shown = (value: string) => fromHover({ contents: { kind: "markdown", value } })?.contents[0].value;
+    expect(shown("```typescript\n(alias) add(a: number): number\nimport add\n```")).toBe("```typescript\nadd(a: number): number\n```");
+    expect(shown("```typescript\nimport add\n```")).toBe("```typescript\nimport add\n```");
+  });
+
   it("replaces what the server says, else the word at the cursor", () => {
     expect(fromCompletion({ label: "a", kind: 3 }, word)).toMatchObject({ insertText: "a", range: word, kind: 1 });
     expect(fromCompletion({ label: "a", textEdit: { range, newText: "b" } }, word)).toMatchObject({ insertText: "b", range: shown });

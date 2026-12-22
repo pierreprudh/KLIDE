@@ -18,3 +18,8 @@ declare module "monaco-editor/languages/features/typescript/tsMode.js" {
   export function getTypeScriptWorker(): Promise<Worker>;
   export function getJavaScriptWorker(): Promise<Worker>;
 }
+
+// Monaco's services take overrides once, before anything else uses them.
+declare module "monaco-editor/editor/standalone/browser/standaloneServices.js" {
+  export const StandaloneServices: { initialize(overrides: Record<string, unknown>): unknown };
+}
