@@ -13178,10 +13178,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-tab[data-current] > .klide-ws-tab-close {
   top: calc(50% + 1.5px);
 }
-/* Only the open conversation has a ×: a click on any other opens it, wherever
-   it lands. It waits for the pointer to leave a tab it has just opened, or a
-   double click would close it. Middle click and Delete close any tab. */
-.klide-ws-tab[data-current]:not([data-opened-here]):hover > .klide-ws-tab-close,
+/* The × comes once the pointer has rested on a tab (CLOSE_AFTER_MS in
+   WorkspaceStrip), so a click on the way through opens the conversation. */
+.klide-ws-tab[data-close-ready] > .klide-ws-tab-close,
 .klide-ws-tab-close:focus-visible {
   opacity: 1;
   pointer-events: auto;
@@ -13193,7 +13192,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-run-mark {
   transition: opacity var(--motion-fast) var(--ease-out);
 }
-.klide-ws-tab[data-current]:not([data-opened-here]):hover .klide-ws-run-mark,
+.klide-ws-tab[data-close-ready] .klide-ws-run-mark,
 .klide-ws-tab:has(> .klide-ws-tab-close:focus-visible) .klide-ws-run-mark {
   opacity: 0;
 }
