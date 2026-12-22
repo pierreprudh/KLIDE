@@ -150,50 +150,62 @@ function useStoredConversations(): Conversation[] {
 /** The widest a conversation may be, and the narrowest (its logo). */
 const RUN_MAX = 180;
 const RUN_MIN = 34;
-/** Below this cap a title would show a letter or two, so snap to the logo. */
+/** The narrowest a title is worth showing: below this it is a letter or two. */
 const RUN_SNAP = 76;
-
-/** What the strip holds, measured once: everything that keeps its width, and
- *  each conversation's natural width (`extra`: what the open one gets on top of
- *  the shared cap — see `.klide-ws-current`). */
-export type StripContent = { fixed: number; runs: readonly { width: number; extra: number }[] };
-
+/** What the open conversation gets on top of the cap (see `.klide-ws-current`). */
 const CURRENT_EXTRA = 40;
 
-/** The largest shared cap at which the content fits in `room`. */
-export function capFor({ fixed, runs }: StripContent, room: number): number {
-  const total = (cap: number) =>
-    runs.reduce((sum, r) => sum + Math.max(RUN_MIN, Math.min(r.width, cap + r.extra)), fixed);
-  if (total(RUN_MAX) <= room) return RUN_MAX;
+/** What the strip holds, measured once: everything that keeps its width, and
+ *  each conversation's natural width, first in line for a title first. */
+export type StripContent = { fixed: number; runs: readonly { width: number; current?: boolean }[] };
+/** `cap`: the widest a conversation showing its title may be. `titled`: how many
+ *  show it besides the open one; the rest are logos. */
+export type StripFit = { cap: number; titled: number };
+
+/** Titles for as many conversations as there is room for, sharing it evenly. */
+export function fitRuns({ fixed, runs }: StripContent, room: number): StripFit {
+  const others = runs.filter((r) => !r.current);
+  const open = runs.filter((r) => r.current);
+  const total = (cap: number, titled: number) =>
+    fixed +
+    open.reduce((sum, r) => sum + Math.max(RUN_MIN, Math.min(r.width, RUN_MAX, cap + CURRENT_EXTRA)), 0) +
+    others.reduce((sum, r, i) => sum + (i < titled ? Math.max(RUN_MIN, Math.min(r.width, cap)) : RUN_MIN), 0);
+  let titled = others.length;
+  while (titled > 0 && total(RUN_SNAP, titled) > room) titled--;
+  if (total(RUN_MAX, titled) <= room) return { cap: RUN_MAX, titled };
   let lo = RUN_MIN, hi = RUN_MAX;
   while (hi - lo > 0.05) {
     const mid = (lo + hi) / 2;
-    if (total(mid) <= room) lo = mid;
+    if (total(mid, titled) <= room) lo = mid;
     else hi = mid;
   }
-  // A title cut to a letter or two ("V…") is noise: below this, the
-  // conversations are their logo alone.
-  return lo < RUN_SNAP ? RUN_MIN : Math.floor(lo * 10) / 10;
+  return { cap: Math.floor(lo * 10) / 10, titled };
 }
 
-function readContent(strip: HTMLElement): StripContent {
+type Measured = StripContent & { els: readonly HTMLElement[] };
+
+function readContent(strip: HTMLElement): Measured {
   const box = strip.getBoundingClientRect();
   const last = strip.lastElementChild?.getBoundingClientRect();
   const pad = parseFloat(getComputedStyle(strip).paddingRight) || 0;
-  const runs = [...strip.querySelectorAll<HTMLElement>(".klide-ws-drawer[data-open] .klide-ws-tab > .klide-ws-run")].map(
-    (el) => ({
-      width: el.getBoundingClientRect().width,
-      extra: el.classList.contains("klide-ws-current") ? CURRENT_EXTRA : 0,
-    }),
-  );
+  const inOpenProject = (el: Element) => (el.closest(".klide-ws-group")?.querySelector(".klide-ws-current") ? 0 : 1);
+  // The open project's conversations are first in line for a title.
+  const els = [...strip.querySelectorAll<HTMLElement>(".klide-ws-drawer[data-open] .klide-ws-tab > .klide-ws-run")]
+    .map((el) => ({ el, rank: inOpenProject(el) }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ el }) => el);
+  const runs = els.map((el) => ({
+    width: el.getBoundingClientRect().width,
+    current: el.classList.contains("klide-ws-current"),
+  }));
   const all = last ? last.right - box.left + strip.scrollLeft + pad : 0;
-  return { fixed: all - runs.reduce((sum, r) => sum + r.width, 0), runs };
+  return { fixed: all - runs.reduce((sum, r) => sum + r.width, 0), runs, els };
 }
 
 /**
- * Fit the strip to the window by lowering one shared cap on conversation
- * width (`--ws-run-max`) until nothing overflows. Project names never shrink;
- * at worst every conversation is its logo and the strip scrolls.
+ * Fit the strip to the window: titles share one cap (`--ws-run-max`), and when
+ * there is no room for all of them, the last in line are logos (`data-logo`).
+ * Project names never shrink; at worst the strip scrolls.
  *
  * `layoutKey` names everything that changes the strip's natural width — the
  * groups, their folds, the tabs shown and their titles. The content is read
@@ -202,49 +214,56 @@ function readContent(strip: HTMLElement): StripContent {
  */
 function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string) {
   const [railCollapsed] = useSetting(SETTINGS.railCollapsed);
-  const content = useRef<StripContent | null>(null);
-  /** Until when a change of cap is easing, and must not be cut short. */
+  const content = useRef<Measured | null>(null);
+  const shown = useRef<StripFit>({ cap: RUN_MAX, titled: 0 });
+  /** Until when a change of widths is easing, and must not be cut short. */
   const easing = useRef(0);
 
-  const capOf = (el: HTMLElement) => parseFloat(el.style.getPropertyValue("--ws-run-max")) || RUN_MAX;
-  const ease = (el: HTMLElement, cap: number) => {
-    if (cap === capOf(el)) return;
-    el.style.setProperty("--ws-run-max", `${cap}px`);
-    easing.current = performance.now() + FOLD_MS;
+  const apply = (el: HTMLElement, next: StripFit) => {
+    shown.current = next;
+    el.style.setProperty("--ws-run-max", `${next.cap}px`);
+    let i = 0;
+    for (const run of content.current?.els ?? []) {
+      run.toggleAttribute("data-logo", !run.classList.contains("klide-ws-current") && i++ >= next.titled);
+    }
   };
 
   const fit = () => {
     const el = ref.current;
     if (!el) return;
-    const before = capOf(el);
+    const before = shown.current;
     // Natural widths, with the width transition off so none is caught midway.
     el.dataset.fitting = "";
     const next = atMotionEnd(el, () => {
+      el.dataset.measuring = "";
       el.style.setProperty("--ws-run-max", `${RUN_MAX}px`);
       content.current = readContent(el);
-      const cap = capFor(content.current, el.clientWidth);
-      el.style.setProperty("--ws-run-max", `${before}px`);
-      return cap;
+      const room = el.clientWidth;
+      el.style.setProperty("--ws-run-max", `${before.cap}px`);
+      delete el.dataset.measuring;
+      return fitRuns(content.current, room);
     });
     void el.offsetWidth;
     delete el.dataset.fitting;
-    ease(el, next);
+    if (next.cap !== before.cap || next.titled !== before.titled) easing.current = performance.now() + FOLD_MS;
+    apply(el, next);
   };
 
   /** The window's edge, or the sidebar's, is being dragged: keep up with it
-   *  directly. Only the change between titles and logos eases. */
+   *  directly. Only a title giving way to its logo, or coming back, eases. */
   const follow = () => {
     const el = ref.current;
     if (!el || !content.current || performance.now() < easing.current) return;
-    const before = capOf(el);
-    const next = capFor(content.current, el.clientWidth);
-    if (next === before) return;
-    if (before === RUN_MIN || next === RUN_MIN) {
-      ease(el, next);
+    const before = shown.current;
+    const next = fitRuns(content.current, el.clientWidth);
+    if (next.cap === before.cap && next.titled === before.titled) return;
+    if (next.titled !== before.titled) {
+      easing.current = performance.now() + FOLD_MS;
+      apply(el, next);
       return;
     }
     el.dataset.fitting = "";
-    el.style.setProperty("--ws-run-max", `${next}px`);
+    apply(el, next);
     void el.offsetWidth;
     delete el.dataset.fitting;
   };
@@ -495,8 +514,8 @@ export function WorkspaceStrip({
   const [sliding, settled] = useSliding(groups);
   useFitStrip(
     stripRef,
-    // The open tab may be wider than the rest, so having one changes the fit.
-    `${homeId ?? ""}|${primaryId ? 1 : 0}\n` + groups
+    // The open tab is wider than the rest, and its project first in line for titles.
+    `${homeId ?? ""}|${primaryId ?? ""}\n` + groups
       .map((g) => `${g.root}|${g.folded ? 1 : 0}|${g.waiting.length}|${g.visible.map((c) => `${c.id}:${c.title}`).join(",")}`)
       .join("\n"),
   );
