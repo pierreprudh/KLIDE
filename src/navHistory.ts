@@ -7,8 +7,8 @@ import type { BaseSurface, OverlayView } from "./hooks/useSurface";
 /** Somewhere you can go back to. */
 export type NavPlace = {
   root: string;
-  /** A full-window view (Git, Mission Control…). It hides the canvas, so it is
-   *  the whole place: `base` and `conversationId` are only noted. */
+  /** A full-window view (Git, Mission Control…). It names the place by itself;
+   *  `base` and `conversationId` are what it covered. */
   overlay: OverlayView | null;
   base: BaseSurface;
   /** The conversation on the canvas; null is Focus's start stage. */

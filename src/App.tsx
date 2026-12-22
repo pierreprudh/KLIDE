@@ -2515,6 +2515,8 @@ function App() {
   const changeRoot = (root: string | null) => {
     if (root === null) return closeFolder();
     if (root === workspaceRoot) return;
+    // The last row picked belongs to the project you are leaving.
+    setWorkbenchPickedConvoId(null);
     // A folder nobody trusted opens restricted, with a notification — never a
     // blocking prompt for a folder you chose yourself.
     setWorkspaceRoot(root);
@@ -3569,11 +3571,22 @@ function App() {
   // ── Back and forward ─────────────────────────────────────────────────
   // Null is a stop with nothing to return to: Welcome, Settings (which has its
   // own Back), a race watch, or a chat that has not sent its first message.
-  const canvasConversationId = focusBase
-    ? focusChatActive
-      ? openConversations.find((c) => c.panelId === primaryPanelId)?.convoId ?? null
-      : null
-    : railActiveConversationId;
+  // The conversation just clicked counts at once, before its panel is bound:
+  // you may leave for Git while it is still loading. In a split it is the
+  // primary half, the one Back can reload.
+  const canvasConversationId =
+    focusBase && !focusChatActive
+      ? null
+      : railSelectedConversation({
+          focus: focusBase,
+          chatActive: focusChatActive,
+          convoError: false,
+          picked: focusBase ? focusSelectedConvoId : workbenchPickedConvoId,
+          boundActive: focusBase
+            ? openConversations.find((c) => c.panelId === primaryPanelId)?.convoId ?? null
+            : railActiveConversationId,
+          boundIds: openConversations.map((c) => c.convoId),
+        });
   const navUnnamed =
     overlay === null &&
     focusBase &&
@@ -3585,25 +3598,33 @@ function App() {
       ? null
       : { root: workspaceRoot, overlay, base: surfaceCore.base, conversationId: canvasConversationId };
 
+  const storedConversation = (id: string | null) =>
+    id ? loadConversations<Conversation>().find((c) => c.id === id) : undefined;
+
   function navPlaceExists(place: NavPlace): boolean {
     if (place.overlay) return true;
     const { base, conversationId } = place;
     if (base.kind === "grid" && !gridLayouts.some((g) => g.id === base.gridId)) return false;
-    return (
-      conversationId === null ||
-      loadConversations<Conversation>().some((c) => c.id === conversationId)
+    if (conversationId !== null) return storedConversation(conversationId) !== undefined;
+    // Panels keep the conversation they hold, so "the same panels, before any
+    // conversation" is not somewhere a step can take you.
+    return !(
+      overlay === null &&
+      base.kind !== "focus" &&
+      base.kind === surfaceCore.base.kind &&
+      place.root === workspaceRoot
     );
   }
 
+  /** Put the canvas back, then the full-window view that covered it: Git and
+   *  Mission Control are about the conversation underneath. */
   function goToNavPlace(place: NavPlace) {
-    if (place.overlay) {
-      changeRoot(place.root);
-      openOverlay(place.overlay);
-      return;
-    }
-    const convo = place.conversationId
-      ? loadConversations<Conversation>().find((c) => c.id === place.conversationId)
-      : undefined;
+    restoreCanvas(place);
+    if (place.overlay) openOverlay(place.overlay);
+  }
+
+  function restoreCanvas(place: NavPlace) {
+    const convo = storedConversation(place.conversationId);
     // Only an overlay was in the way: uncover the conversation, don't reload it.
     const alreadyUp =
       place.root === workspaceRoot &&
@@ -3613,9 +3634,8 @@ function App() {
       clearFocusConvoNavigation();
       if (convo) {
         enterFocus();
-        if (alreadyUp && focusBase) return;
         setFocusSelectedConvoId(convo.id);
-        openFocusConversation(convo, "primary");
+        if (!(alreadyUp && focusBase)) openFocusConversation(convo, "primary");
         return;
       }
       endFocusRaceWatch();
@@ -3625,7 +3645,12 @@ function App() {
     }
     if (place.base.kind === "grid") applyGrid(place.base.gridId);
     else enterWorkbench(panelLayout.anchored !== false ? "anchored" : "free");
-    if (convo && !alreadyUp) openConversationInAiPanel(convo);
+    // A panel can keep another project's conversation across a switch. Opening
+    // it would bring that project back; the project is what you asked for.
+    const owner = convo
+      ? linkedProjectForPath(convo.cwd, recentFolders) ?? canonicalWorkspaceRoot(convo.cwd)
+      : null;
+    if (convo && !alreadyUp && (!owner || owner === place.root)) openConversationInAiPanel(convo);
     else changeRoot(place.root);
   }
 
@@ -3641,12 +3666,17 @@ function App() {
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || !e.ctrlKey || e.shiftKey || e.altKey) return;
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      // Nothing moves behind an open dialog.
+      if (document.querySelector('[aria-modal="true"]')) return;
       e.preventDefault();
+      e.stopPropagation();
       if (e.key === "ArrowLeft") navBack();
       else navForward();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Capture: tab lists and the terminal read a bare arrow without checking
+    // modifiers, and would move as well.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [navBack, navForward]);
 
   /** Workspace is a presentation of Focus, not a surface of its own. */
