@@ -29,7 +29,7 @@ describe("the sub-agents of the turn in hand", () => {
       ["A", "Explore", "Map src-tauri/src/agent", "running"],
       ["B", "Explore", "Read CONTEXT.md", "completed"],
     ]);
-    expect(traySummary(rows)).toBe("1 running · 1 done");
+    expect(traySummary(rows)).toEqual(["1 running", "1 done"]);
   });
 
   it("lists a shell the CLI left running in the background, even behind a queued message", () => {
@@ -134,7 +134,8 @@ describe("the sub-agents of the turn in hand", () => {
   });
 });
 
-import { delegateGithubWatches } from "./DelegateGithubWatches";
+import type { GithubObserver } from "../../agent/githubObserver";
+import { delegateGithubWatches, githubWatchCards } from "./DelegateGithubWatches";
 describe("a Delegate CLI's GitHub watch card", () => {
   it("hangs under the last message of the response that started it, live only while its shell runs", () => {
     const msgs: Msg[] = [
@@ -146,5 +147,24 @@ describe("a Delegate CLI's GitHub watch card", () => {
     ];
     expect(delegateGithubWatches(msgs, "/w", true)).toEqual([{ callId: "G", target: { kind: "pr", id: 791, repo: null }, running: true, anchor: 3 }]);
     expect(delegateGithubWatches(msgs, "/w", false)[0].running).toBe(false);
+  });
+
+  const watch = (callId: string, kind: "pr" | "run", id: number, repo: string | null = null, running = false) => ({ callId, target: { kind, id, repo }, running, anchor: 0 });
+  const status = (repo: string, prNumber: number | null) => ({ repo, prNumber }) as GithubObserver;
+
+  it("draws one card for a PR watched twice, live while either watch runs", () => {
+    const cards = githubWatchCards([watch("A", "pr", 906, null, true), watch("B", "pr", 906, "o/r")], () => null);
+    expect(cards.map((c) => [c.key, c.watch.callId, c.running])).toEqual([["A", "B", true]]);
+  });
+
+  it("folds a run into its PR's card once the run's PR is known", () => {
+    const watches = [watch("A", "pr", 906), watch("B", "run", 12)];
+    expect(githubWatchCards(watches, () => null)).toHaveLength(2);
+    const cards = githubWatchCards(watches, () => status("o/r", 906));
+    expect(cards.map((c) => c.watch.callId)).toEqual(["A"]);
+  });
+
+  it("keeps the same number in two repos apart", () => {
+    expect(githubWatchCards([watch("A", "pr", 9, "o/r"), watch("B", "pr", 9, "o/other")], () => null)).toHaveLength(2);
   });
 });
