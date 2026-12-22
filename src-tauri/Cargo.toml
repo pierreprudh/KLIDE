@@ -71,7 +71,7 @@ tiny_http = "0.12"
 ironcalc = "=0.9.1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 pdf-extract = "0.12.1"
-rquickjs = "0.14.0"
+rquickjs = "0.15.0"
 tauri-plugin-notification = "2"
 
 # Process-group signals for commands a Run starts (`agent/process.rs`): a
