@@ -10704,10 +10704,10 @@ input.klide-rail-search:focus-visible {
 .klide-gutter-line {
   position: absolute;
   z-index: 6;
+  pointer-events: none; /* drawn over the grab zone, never in its way */
   border-radius: 9999px;
   background: var(--border-strong);
   opacity: 0;
-  pointer-events: none;
   transition: opacity var(--motion-fast) var(--ease-out);
 }
 .klide-gutter-line[data-orientation="vertical"] {

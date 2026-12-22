@@ -227,7 +227,6 @@ export function StatusBar({
           <span
             style={{
               whiteSpace: "nowrap",
-              padding: "0 8px",
               fontVariantNumeric: "tabular-nums",
             }}
           >
