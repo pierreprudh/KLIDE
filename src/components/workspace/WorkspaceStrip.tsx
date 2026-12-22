@@ -317,7 +317,7 @@ function atMotionEnd<T>(strip: HTMLElement, read: () => T): T {
 }
 
 /** How long the pointer rests on a tab before its × shows. */
-const CLOSE_AFTER_MS = 1000;
+const CLOSE_AFTER_MS = 800;
 
 /** The × of the tab under the pointer. An attribute rather than state: hovering
  *  along the strip should not render it. */
