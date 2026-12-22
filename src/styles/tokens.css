@@ -9653,7 +9653,7 @@ input.klide-rail-search:focus-visible {
   box-sizing: border-box;
   pointer-events: none;
   background: var(--bg-elevated);
-  box-shadow: 0 10px 30px rgba(28, 28, 28, 0.12);
+  box-shadow: var(--panel-shadow);
   will-change: transform, width, height;
 }
 .klide-code-card-body {

@@ -43,6 +43,9 @@ describe("what a message carries from the editor", () => {
     expect(editorAttachments("/p", { ...none, sent })).toEqual([]);
     setEditorContext(open({ selection }));
     const staged = editorAttachments("/p", none);
+    setEditorContext(open());
+    expect(editorAttachments("/p", { ...none, sent: [...sent, ...staged] })).toEqual([]);
+    setEditorContext(open({ selection }));
     expect(editorAttachments("/p", { ...none, staged })).toEqual([]);
   });
 

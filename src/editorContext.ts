@@ -193,7 +193,8 @@ export function editorAttachments(
   if (!context || staged.some((a) => coversContext(a, context))) return [];
   if (context.selection) return [selectionAttachment(context, context.selection, false)];
   const attachment = fileAttachment(context, canReadFiles);
-  const notes = sent.filter(isEditorAttachment);
+  // Selections sent in between do not make the note news again.
+  const notes = sent.filter((a) => isEditorAttachment(a) && editorPlace(a.path).startLine === undefined);
   const last = notes[notes.length - 1];
   return last?.path === attachment.path && last.content === attachment.content ? [] : [attachment];
 }
