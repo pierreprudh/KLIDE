@@ -27,7 +27,7 @@
 use super::tools::{execute_read_only_tool_with_runs_dir, NormalizedToolCall};
 use super::types::ToolResult;
 use crate::workspace::Workspace;
-use rquickjs::{Context, Ctx, Exception, Function, Promise, Runtime, Value};
+use rquickjs::{promise::PromiseState, Context, Ctx, Exception, Function, Promise, Runtime, Value};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -160,17 +160,24 @@ where
         let wrapped = format!("(async () => {{\n{code}\n}})()");
         let promise: Promise = ctx.eval(wrapped).map_err(|e| describe_error(&ctx, e))?;
         loop {
-            if let Some(result) = promise.result::<Value>() {
-                let value = result.map_err(|e| describe_error(&ctx, e))?;
-                return render(&ctx, value);
-            }
-            if Instant::now() > deadline {
-                return Err(timeout_message(limits));
-            }
-            if !ctx.execute_pending_job() {
+            // Runs queued jobs one at a time and stops once the script settles,
+            // so work it never awaited is dropped with it. The interrupt
+            // handler above ends a script that keeps queueing past the clock.
+            match promise.finish::<Value>() {
+                Ok(value) => return render(&ctx, value),
                 // Nothing left to run and the promise never settled: the
                 // script awaited something that cannot resolve.
-                return Err("The script awaited something that never finished.".into());
+                Err(rquickjs::Error::WouldBlock) => {
+                    return Err("The script awaited something that never finished.".into());
+                }
+                Err(e) => {
+                    let message = describe_error(&ctx, e);
+                    // A stray callback threw, not the script: carry on.
+                    if promise.state() == PromiseState::Pending && Instant::now() <= deadline {
+                        continue;
+                    }
+                    return Err(message);
+                }
             }
         }
     });
@@ -495,6 +502,36 @@ mod tests {
         assert!(!result.ok);
         assert!(result.content.contains("ran past"), "{}", result.content);
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn an_endless_chain_of_awaits_is_stopped_by_the_clock() {
+        for code in [
+            "while (true) { await 0; }",
+            "const tick = () => queueMicrotask(tick); tick(); await new Promise(() => {});",
+        ] {
+            let limits = Limits { wall_clock: Duration::from_millis(300), ..Limits::default() };
+            let started = Instant::now();
+            let result = execute(code, limits, fake_dispatch);
+            assert!(!result.ok, "{code}");
+            assert!(result.content.contains("ran past"), "{code}: {}", result.content);
+            assert!(started.elapsed() < Duration::from_secs(5), "{code}");
+        }
+    }
+
+    #[test]
+    fn a_stray_callback_that_throws_does_not_fail_the_script() {
+        let code = "queueMicrotask(() => { throw new Error('boom'); }); await 0; await 0; return 'done';";
+        let result = execute(code, Limits::default(), fake_dispatch);
+        assert!(result.ok, "{}", result.content);
+        assert_eq!(result.content, "done");
+    }
+
+    #[test]
+    fn awaiting_something_that_never_settles_says_so() {
+        let result = execute("await new Promise(() => {});", Limits::default(), fake_dispatch);
+        assert!(!result.ok);
+        assert!(result.content.contains("never finished"), "{}", result.content);
     }
 
     #[test]
