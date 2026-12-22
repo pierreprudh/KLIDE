@@ -408,7 +408,7 @@ export const SETTINGS = {
   } as SettingDef<boolean>,
   editorMinimap: {
     key: "klide-editor-minimap",
-    fallback: () => true,
+    fallback: () => false,
     search: {
       label: "Minimap",
       section: "editor",

@@ -3628,12 +3628,6 @@ function App() {
     { id: "reload", label: "Developer: Reload Window", action: () => { window.location.reload(); } },
     { id: "shortcuts", label: "Help: Keyboard Shortcuts", shortcut: "?", action: () => { setShortcutsOpen(true); setPaletteOpen(false); } },
   ];
-  const statusTheme =
-    autoTheme
-      ? systemTheme() === "dark"
-        ? darkTheme
-        : lightTheme
-      : theme;
 
   // Nothing open → a full-screen welcome page (no chrome at all). Settings stays
   // reachable so API keys can be set up before a folder is ever opened —
@@ -3750,9 +3744,6 @@ function App() {
       onExitGrid={exitGrid}
       onSetAnchored={setAnchoredLayout}
       onOpenGrid={openGridSettings}
-      theme={statusTheme}
-      autoTheme={autoTheme}
-      onToggleTheme={() => setTheme((t) => getNextThemeId(t))}
       onResetLayout={resetPanelLayout}
       onOpenRuns={() => openOverlay("runs")}
       showLayoutControls={overlay === null}

@@ -14,6 +14,8 @@ type Props = {
   onExitGrid: () => void;
   onSetAnchored: (anchored: boolean) => void;
   onOpenGrid: () => void;
+  /** Puts every panel back to its default place and size. */
+  onReset?: () => void;
 };
 
 function GridIcon() {
@@ -107,6 +109,7 @@ export function LayoutBento({
   onExitGrid,
   onSetAnchored,
   onOpenGrid,
+  onReset,
 }: Props) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -177,7 +180,7 @@ export function LayoutBento({
           display: "flex",
           alignItems: "center",
           gap: 5,
-          fontSize: 11,
+          fontSize: 12,
           color: open || activeGridId ? "var(--accent)" : "var(--fg-subtle)",
           background: open || activeGridId ? "var(--accent-soft)" : "transparent",
           transition:
@@ -403,6 +406,18 @@ export function LayoutBento({
             >
               {gridLayouts.length === 0 ? "build one in Settings" : "Edit grids…"}
             </button>
+            {onReset && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onReset();
+                }}
+                style={{ float: "right", fontSize: 10, color: "var(--fg-subtle)", cursor: "default", padding: 0 }}
+              >
+                Reset panels
+              </button>
+            )}
           </div>
         </div>,
         document.body
