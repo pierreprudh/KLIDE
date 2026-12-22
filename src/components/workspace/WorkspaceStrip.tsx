@@ -688,11 +688,10 @@ export function WorkspaceStrip({
                         // snapshot morph, which would hold input for its whole
                         // run. The tab you are on is already open.
                         if (current && !e.metaKey) return;
-                        // Opened from its logo, the × waits for the pointer to
-                        // leave: it would land under it, and a double click close.
+                        // The × waits for the pointer to leave: it would land
+                        // under it, and a double click close what it opened.
                         const tab = e.currentTarget.parentElement;
-                        if (e.currentTarget.hasAttribute("data-logo") && tab?.matches(":hover"))
-                          tab.setAttribute("data-opened-here", "");
+                        if (tab?.matches(":hover")) tab.setAttribute("data-opened-here", "");
                         if (!e.metaKey) {
                           // Which side the new tab sits on, so the chat slides in from it.
                           const runs = Array.from(stripRef.current?.querySelectorAll(".klide-ws-run") ?? []);
@@ -737,8 +736,8 @@ export function WorkspaceStrip({
                         </span>
                       )}
                     </button>
-                    {/* Over the logo, Safari-style: the tab never changes width. Not on
-                        a tab that is only its logo: there, a click opens it. */}
+                    {/* Over the logo, Safari-style: the tab never changes width. Shown
+                        on the open conversation only (tokens.css). */}
                     <button
                       type="button"
                       className="klide-ws-tab-close"
