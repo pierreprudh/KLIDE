@@ -83,21 +83,35 @@ fn put(conn: &Connection, record: &ConversationRecord) -> Result<(), String> {
     Ok(())
 }
 
-/// Every conversation's title as the sidebar shows it, for a reader outside
-/// the app (the phone session). Read-only: the app stays the one writer, and
-/// a machine without this database simply has no titles here.
-pub(crate) fn titles(dir: &Path) -> std::collections::HashMap<String, String> {
-    let read = || -> rusqlite::Result<std::collections::HashMap<String, String>> {
-        let conn = Connection::open_with_flags(dir.join("conversations.sqlite3"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+/// A conversation as the sidebar lists it.
+pub(crate) struct Listed {
+    pub id: String,
+    pub title: String,
+    pub cwd: Option<String>,
+}
+
+/// The sidebar's conversations, newest first, for a reader outside the app
+/// (the phone session). Read-only: the app stays the one writer, and a
+/// machine without this database simply lists nothing here. A database that
+/// can't be read now is an error, not an empty sidebar.
+pub(crate) fn listed(dir: &Path) -> Result<Vec<Listed>, String> {
+    let path = dir.join("conversations.sqlite3");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let read = || -> rusqlite::Result<Vec<Listed>> {
+        let conn = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         conn.busy_timeout(std::time::Duration::from_millis(500))?;
         let mut statement = conn.prepare(
-            "SELECT id, trim(json_extract(metadata, '$.title')) FROM conversations
-             WHERE trim(coalesce(json_extract(metadata, '$.title'), '')) != ''",
+            // One malformed row loses its title, not everyone's.
+            "SELECT id, trim(coalesce(CAST(json_extract(meta, '$.title') AS TEXT), '')), CAST(json_extract(meta, '$.cwd') AS TEXT)
+             FROM (SELECT id, updated_at, CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END AS meta FROM conversations)
+             ORDER BY updated_at DESC, id",
         )?;
-        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let rows = statement.query_map([], |row| Ok(Listed { id: row.get(0)?, title: row.get(1)?, cwd: row.get(2)? }))?;
         rows.collect()
     };
-    read().unwrap_or_default()
+    read().map_err(|error| format!("Unable to read {}: {error}", path.display()))
 }
 
 fn open(dir: &Path) -> Result<(Connection, usize), String> {

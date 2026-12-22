@@ -30,7 +30,7 @@ const projectPicker = $("#project");
 const STORE = "klide-device";
 const OPEN = "klide-conversation";
 let current = localStorage.getItem(OPEN); // the conversation on screen
-let list = [];                            // [{ id, title, updated, working, waiting, project, agent }]
+let list = [];                            // [{ id, title, updated, working, waiting, project, agent, reply }]
 let draft = null;                         // a new conversation: { from, project, agent }
 let draftFrom = null;                     // its last picked project, kept across back/forward
 let fresh = 0;                            // until when a just-started conversation may 404
@@ -289,7 +289,16 @@ function permissionCard(card, article, collapse, inner) {
   const { command, externalPaths, file_path: file, old_string: before, new_string: after, content } = card.details ?? {};
   const head = make("div", "card-head");
   const paper = make("div", "paper");
-  if (typeof file === "string" && (after !== undefined || content !== undefined)) {
+  const { patch, cut } = card.details ?? {};
+  if (typeof file === "string" && typeof patch === "string") {
+    head.append(make("strong", "", basename(file)));
+    paper.classList.add("code", "diff");
+    for (const line of patch.split("\n")) {
+      const kind = line.startsWith("@@") ? "hunk" : line.startsWith("+") ? "add" : line.startsWith("-") ? "remove" : "same";
+      paper.append(make("div", kind, line || " "));
+    }
+    if (cut) paper.append(make("div", "more", `${plural(cut, "more line")}`));
+  } else if (typeof file === "string" && (after !== undefined || content !== undefined)) {
     head.append(make("strong", "", basename(file)));
     const added = after ?? content;
     const meta = make("span");
@@ -315,6 +324,11 @@ function permissionCard(card, article, collapse, inner) {
   article.insertBefore(head, paper);
 
   const actions = make("div", "actions");
+  if (card.mac) {
+    actions.append(make("p", "note", `Answer on ${place()}.`));
+    inner.append(actions);
+    return {};
+  }
   const outside = card.sandbox === "outside_requested";
   const note = make("p", "note", outside ? "Wants to run outside the sandbox. Approve on your Mac." : "Approve on your Mac.");
   if (outside) note.dataset.outside = "";
@@ -328,6 +342,17 @@ function permissionCard(card, article, collapse, inner) {
 function questionCard(card, article, collapse, inner) {
   article.insertBefore(make("p", "card-question", card.text), collapse);
   const controls = [];
+  if (card.mac) {
+    if (card.options?.length) {
+      const options = make("ul", "paper choices");
+      options.append(...card.options.map(option => make("li", "", option)));
+      inner.append(options);
+    }
+    const actions = make("div", "actions");
+    actions.append(make("p", "note", `Answer on ${place()}.`));
+    inner.append(actions);
+    return { controls };
+  }
   if (card.options?.length) {
     const options = make("div", "paper options");
     for (const option of card.options) {
@@ -416,11 +441,11 @@ function addCard(card) {
 
   if (card.type === "permission") {
     const { deny } = permissionCard(card, article, collapse, inner);
-    deny.addEventListener("click", () => void send({ type: "deny" }));
+    deny?.addEventListener("click", () => void send({ type: "deny" }));
   } else {
     const { controls, form, input } = questionCard(card, article, collapse, inner);
     controls.forEach(choice => choice.addEventListener("click", () => void send({ type: "answer", text: choice.dataset.answer })));
-    form.addEventListener("submit", event => {
+    form?.addEventListener("submit", event => {
       event.preventDefault();
       const text = input.value.trim();
       if (text) void send({ type: "answer", text });
@@ -533,6 +558,12 @@ function noteComposer(text, tone) {
 
 function updateComposer() {
   message.placeholder = draft ? `Ask ${agent().name}` : working() ? `${agent().name} is working…` : `Reply to ${agent().name}`;
+  // A conversation the app runs itself is read here and continued on the Mac.
+  const item = !draft && list.find(entry => entry.id === current);
+  const reads = Boolean(item) && !item.reply;
+  message.disabled = reads;
+  sendButton.hidden = reads;
+  if (reads) message.placeholder = working() ? `${agent().name} is working…` : `Continue on ${place()}`;
   const stop = working() && !draft;
   if (stop !== sendButton.hasAttribute("data-stop")) {
     sendButton.toggleAttribute("data-stop", stop);
@@ -781,7 +812,7 @@ $("#changes-back").addEventListener("click", () => {
 function projects() {
   const seen = new Map();
   for (const item of list) {
-    if (item.project && !seen.has(item.project)) seen.set(item.project, { from: item.id, project: item.project, agent: item.agent });
+    if (item.project && item.reply && !seen.has(item.project)) seen.set(item.project, { from: item.id, project: item.project, agent: item.agent });
   }
   return [...seen.values()];
 }
@@ -1202,7 +1233,7 @@ function showWhere() {
   $("#chats-where").textContent = where.machine ? `On ${where.name} · keeps working while your Mac sleeps` : `On ${where.name}`;
   $("#empty-hint").textContent = where.machine
     ? `Move a conversation to ${where.name} in Klide, then pick Continue on phone.`
-    : "Start a conversation with Claude Code, Codex or another agent in Klide on your Mac. It shows up here.";
+    : "Start a conversation in Klide on your Mac. It shows up here.";
   if (!pairing.hidden) showPairing(code ? confirmLine() : "", Boolean(code));
   if (!conversation.hidden && current) showStatus();
   if (!chats.hidden) drawChats();
@@ -1267,6 +1298,8 @@ async function read() {
       drawReplies();
       cursor = page.next;
       more = page.more;
+      // Its process died mid-turn: nothing will write the end.
+      if (!more && page.live === false && turn && !turn.ended) endTurn(turn, { text: "Interrupted" });
       transcript.append(changesRow);
       showStatus();
       updateComposer();

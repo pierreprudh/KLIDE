@@ -44,7 +44,12 @@ const MAX_DEVICES: usize = 16;
 const PAGE_EVENTS: usize = 4000;
 const PAGE_BYTES: usize = 256 * 1024;
 /// Transcripts kept read between polls.
-const MAX_CACHED: usize = 64;
+const MAX_CACHED: usize = 128;
+/// The sidebar's conversations the phone lists, beside those the background
+/// host holds: the newest ones, not the whole archive.
+const MAX_LISTED: usize = 50;
+/// Lines of a waiting edit the phone shows.
+const MAX_CARD_LINES: usize = 200;
 const MAX_ANSWER_BODY: usize = 8192;
 const PAGE: &str = include_str!("../resources/companion/index.html");
 const SCRIPT: &str = include_str!("../resources/companion/companion.js");
@@ -65,6 +70,9 @@ fn agent_mark(provider: &str, dark: bool) -> (&'static str, Bytes) {
     let ink = if dark { "#F0EFE9" } else { "#171715" };
     let drawn = |body: &str| (SVG, Bytes::from(body.replace("INK", ink)));
     match (provider, dark) {
+        // Kit: the app's own mark, as on the desktop.
+        ("kit", false) => (SVG, mark!("klide-logo-light.svg")),
+        ("kit", true) => (SVG, mark!("klide-logo-dark.svg")),
         ("claude-code", _) => (PNG, mark!("claude-code-logo.png")),
         ("codex", _) => (PNG, mark!("codex-logo.png")),
         ("vibe", _) => (PNG, mark!("mistral-logo.png")),
@@ -83,8 +91,17 @@ fn agent_mark(provider: &str, dark: bool) -> (&'static str, Bytes) {
     }
 }
 
+/// Who answers in a conversation whose latest turn ran on `provider`: the
+/// CLI itself, or Kit for any API or local model.
+fn agent_id(provider: &str) -> &str {
+    if crate::providers::is_subscription_provider(provider) { provider } else { "kit" }
+}
+
 /// The name a person knows the agent by.
 fn agent_name(provider: &str) -> String {
+    if provider == "kit" {
+        return "Kit".into();
+    }
     crate::providers::lookup(provider)
         .map(|row| row.label.to_owned())
         .or_else(|| crate::custom_cli::get(provider).map(|cli| cli.label))
@@ -583,13 +600,14 @@ impl Session {
         let Some(id) = query.and_then(|query| query.split('&').find_map(|pair| pair.strip_prefix("id="))) else {
             return error(StatusCode::BAD_REQUEST, "Choose a conversation.");
         };
-        if let Err(response) = self.locate(id) {
+        if let Err(response) = self.readable(id) {
             return response;
         }
         let Some(root) = desktop_hosts(&self.data)
             .iter()
             .find_map(|dir| kept_request(dir, id))
             .and_then(|request| request.workspace_root)
+            .or_else(|| self.sidebar().ok()?.into_iter().find(|listed| listed.id == id)?.cwd)
         else {
             return error(StatusCode::NOT_FOUND, "This conversation has no project.");
         };
@@ -614,7 +632,7 @@ impl Session {
             Some(Ok(cursor)) => cursor,
             Some(Err(_)) => return error(StatusCode::BAD_REQUEST, "Invalid transcript position."),
         };
-        if let Err(response) = self.locate(id) {
+        if let Err(response) = self.readable(id) {
             return response;
         }
         match self.turn_page(id, from) {
@@ -626,15 +644,39 @@ impl Session {
         }
     }
 
-    /// The host that holds a conversation the phone may open, or why not.
-    fn locate(&self, id: &str) -> Result<PathBuf, HttpResponse> {
-        let gone = || error(StatusCode::NOT_FOUND, &format!("This conversation is no longer on {}.", self.place()));
-        validate_run_id(id).map_err(|_| gone())?;
-        let dir = (self.locate_host)(&self.data, id).ok_or_else(gone)?;
-        if !self.transcripts.read(&self.runs_dir, id).is_ok_and(|read| read.summary.agent.is_some()) {
-            return Err(gone());
+    fn gone(&self) -> HttpResponse {
+        error(StatusCode::NOT_FOUND, &format!("This conversation is no longer on {}.", self.place()))
+    }
+
+    fn sidebar(&self) -> Result<Vec<crate::conversation_store::Listed>, String> {
+        crate::conversation_store::listed(&self.data.join("conversations"))
+    }
+
+    /// The phone may read any conversation the sidebar lists or the
+    /// background host holds, and nothing else: a Mission's or a subagent's
+    /// Run has a transcript too, but no place in the list.
+    fn readable(&self, id: &str) -> Result<(), HttpResponse> {
+        validate_run_id(id).map_err(|_| self.gone())?;
+        if (self.locate_host)(&self.data, id).is_some() {
+            return Ok(());
         }
-        Ok(dir)
+        // An unreadable sidebar is asked again; "gone" would close the conversation.
+        if self.sidebar().map_err(|_| unavailable())?.iter().any(|listed| listed.id == id) {
+            return Ok(());
+        }
+        Err(self.gone())
+    }
+
+    /// The host that takes the phone's messages and answers for this
+    /// conversation, or why none does.
+    fn locate(&self, id: &str) -> Result<PathBuf, HttpResponse> {
+        self.readable(id)?;
+        let on_mac = || error(StatusCode::CONFLICT, "Continue this conversation on the Mac.");
+        let read = self.transcripts.read(&self.runs_dir, id).map_err(|_| self.gone())?;
+        if !read.summary.agent.as_deref().is_some_and(crate::providers::is_subscription_provider) || on_a_machine(&self.data, id) {
+            return Err(on_mac());
+        }
+        (self.locate_host)(&self.data, id).ok_or_else(on_mac)
     }
 
     /// Where the conversation's latest turn starts: the daemon answers a card
@@ -673,7 +715,9 @@ impl Session {
             bytes += event.to_string().len();
             visible.push(event.clone());
         }
-        Ok(json!({"events": visible, "next": next, "more": next < length}))
+        // A turn with no end whose lease nobody holds died with its process.
+        let live = !read.ended && run_is_live(&self.data, &self.runs_dir, id);
+        Ok(json!({"events": visible, "next": next, "more": next < length, "live": live}))
     }
 }
 
@@ -737,21 +781,42 @@ fn public_event(event: AgentEvent) -> Option<Value> {
             question,
             choices,
             ..
-        } if request_id.starts_with("delegate-question-") => Some(json!({
-            "type":"question", "id":request_id, "text":question,
+        } => Some(json!({
+            "type":"question", "mac": !request_id.starts_with("delegate-question-"), "id":request_id, "text":question,
             "options":choices.map(|choices| choices.options).unwrap_or_default(),
         })),
+        // Kit's own cards: shown so the phone says what it waits for, and
+        // answered on the Mac, where the app holds the Run.
+        AgentEvent::PermissionRequested { request, auto_answered: false, .. } => Some(json!({
+            "type":"permission", "mac":true, "id":request.id, "tool":request.tool_name,
+            "summary":request.summary, "details":request.input,
+        })),
+        AgentEvent::DiffProposed { proposal, auto_applied: false, .. } => {
+            // Klide's own diffs start at `@@`, with no `---`/`+++` file header: a
+            // line that looks like one is a changed line (a removed `-- comment`).
+            let mut lines = proposal.unified_diff.lines();
+            let patch: Vec<&str> = lines.by_ref().take(MAX_CARD_LINES).collect();
+            Some(json!({
+                "type":"permission", "mac":true, "id":proposal.id, "tool":"Edit",
+                "summary":proposal.reason.unwrap_or_default(),
+                "details":{"file_path":proposal.path, "patch":patch.join("\n"), "cut":lines.count()},
+            }))
+        }
+        AgentEvent::DiffResolved { proposal_id, decision, .. } => {
+            let allowed = decision.get("behavior").and_then(Value::as_str) == Some("apply");
+            Some(json!({"type":"resolved","id":proposal_id,"allowed":allowed}))
+        }
         AgentEvent::PermissionResolved {
             request_id,
             decision,
             ..
-        } if request_id.starts_with("delegate-permission-") => {
+        } => {
             let allowed = decision.get("behavior").and_then(Value::as_str) == Some("allow");
             Some(json!({"type":"resolved","id":request_id,"via":decision.get("via"),"allowed":allowed}))
         }
         AgentEvent::UserQuestionResolved {
             request_id, via, ..
-        } if request_id.starts_with("delegate-question-") => {
+        } => {
             Some(json!({"type":"resolved","id":request_id,"via":via}))
         }
         AgentEvent::ToolCallStarted {
@@ -979,8 +1044,8 @@ fn host_conversations(dir: &Path) -> std::collections::HashMap<String, String> {
 }
 
 fn list_runs(data: &Path) -> Result<(), String> {
-    for id in live_conversations(data)? {
-        println!("{id}");
+    for item in conversation_list(data, &crate::storage::runs_dir_for_data(data)?, &Transcripts::default())? {
+        println!("{}", item["id"].as_str().unwrap_or_default());
     }
     Ok(())
 }
@@ -1247,7 +1312,7 @@ pub struct CompanionState {
     devices: Vec<CompanionDevice>,
     /// A session is running: the phone can reach this Mac.
     serving: bool,
-    /// Live agent conversations the phone can follow.
+    /// The conversations the phone lists.
     conversations: Vec<CompanionConversation>,
 }
 
@@ -1257,6 +1322,7 @@ pub struct CompanionOffer {
     qr: Vec<String>,
 }
 
+#[cfg(test)]
 fn conversation_title(runs: &Path, id: &str) -> String {
     conversation_summary(runs, id).title
 }
@@ -1265,9 +1331,7 @@ struct Summary {
     title: String,
     /// A card the phone can see is asked and not yet answered.
     open: bool,
-    /// The provider of the latest turn, when an agent CLI ran it. `None`
-    /// keeps the conversation off the phone: turns on an API or a local
-    /// model run inside the app, which the phone cannot reach.
+    /// The provider of the latest turn.
     agent: Option<String>,
 }
 
@@ -1281,6 +1345,22 @@ struct Conversation {
     /// Where the latest turn starts: the daemon answers a card only for the
     /// turn it is running.
     turn_start: Option<u64>,
+    /// The latest turn wrote its end.
+    ended: bool,
+}
+
+/// The conversation continues on a Remote machine: a turn started here would
+/// fork it. An unreadable placement counts, as it does for the app.
+fn on_a_machine(data: &Path, id: &str) -> bool {
+    !matches!(crate::agent::remote_machine::binding(data, id), Ok(None))
+}
+
+/// Whether a process holds this Run's admission lease (`run_host::admit`):
+/// the app and the background host both keep it until the turn has settled.
+/// A conversation moved to a Remote machine runs there, out of this lease's
+/// sight, so its open turn is taken at its word.
+fn run_is_live(data: &Path, runs: &Path, id: &str) -> bool {
+    on_a_machine(data, id) || crate::process_lock::held(&runs.join("run-locks").join(format!("{id}.lock")))
 }
 
 /// Transcripts already read, so a poll that finds nothing new costs one
@@ -1302,7 +1382,10 @@ impl Transcripts {
         let events = crate::agent::transcripts::read_events(runs, id)?;
         let summary = summarize(&events);
         let turn_start = events.iter().rposition(|event| matches!(event, AgentEvent::RunStarted { .. })).map(|at| at as u64);
-        let read = Arc::new(Conversation { stamp, summary, turn_start, events: events.into_iter().map(public_event).collect() });
+        let ended = events.iter().rev()
+            .take_while(|event| !matches!(event, AgentEvent::RunStarted { .. }))
+            .any(|event| matches!(event, AgentEvent::RunResult { .. } | AgentEvent::RunError { .. }));
+        let read = Arc::new(Conversation { stamp, summary, turn_start, ended, events: events.into_iter().map(public_event).collect() });
         let mut kept = self.0.lock().map_err(|_| "Transcripts are unavailable")?;
         if kept.len() >= MAX_CACHED && !kept.contains_key(id) {
             kept.clear();
@@ -1312,11 +1395,12 @@ impl Transcripts {
     }
 }
 
-/// One read of the transcript: what the phone's list says about it.
+#[cfg(test)]
 fn conversation_summary(runs: &Path, id: &str) -> Summary {
     summarize(&crate::agent::transcripts::read_events(runs, id).unwrap_or_default())
 }
 
+/// One read of the transcript: what the phone's list says about it.
 fn summarize(events: &[AgentEvent]) -> Summary {
     let mut title = None;
     let mut agent = None;
@@ -1331,10 +1415,10 @@ fn summarize(events: &[AgentEvent]) -> Summary {
                 if title.is_none() && !text.trim().is_empty() => {
                     title = Some(crate::delegate::clean_title(text.trim()));
                 }
-            AgentEvent::PermissionRequested { request, auto_answered: false, .. }
-                if request.id.starts_with("delegate-permission-") => { open.insert(request.id.clone()); }
-            AgentEvent::UserQuestionRequested { request_id, .. }
-                if request_id.starts_with("delegate-question-") => { open.insert(request_id.clone()); }
+            AgentEvent::PermissionRequested { request, auto_answered: false, .. } => { open.insert(request.id.clone()); }
+            AgentEvent::DiffProposed { proposal, auto_applied: false, .. } => { open.insert(proposal.id.clone()); }
+            AgentEvent::DiffResolved { proposal_id, .. } => { open.remove(proposal_id); }
+            AgentEvent::UserQuestionRequested { request_id, .. } => { open.insert(request_id.clone()); }
             AgentEvent::PermissionResolved { request_id, .. } | AgentEvent::UserQuestionResolved { request_id, .. } => {
                 open.remove(request_id);
             }
@@ -1344,17 +1428,8 @@ fn summarize(events: &[AgentEvent]) -> Summary {
     Summary {
         title: title.unwrap_or_else(|| "Untitled conversation".into()),
         open: !open.is_empty(),
-        agent: agent.filter(|provider| crate::providers::is_subscription_provider(provider)),
+        agent,
     }
-}
-
-fn live_conversations(data: &Path) -> Result<Vec<String>, String> {
-    let runs = crate::storage::runs_dir_for_data(data)?;
-    let mut ids = std::collections::BTreeSet::new();
-    for dir in desktop_hosts(data) {
-        ids.extend(host_conversations(&dir).into_keys());
-    }
-    Ok(ids.into_iter().filter(|id| conversation_summary(&runs, id).agent.is_some()).collect())
 }
 
 /// The phone's drawer: each conversation it may open, newest first.
@@ -1364,30 +1439,37 @@ fn conversation_list(data: &Path, runs: &Path, transcripts: &Transcripts) -> Res
         statuses.extend(host_conversations(&dir));
     }
     // The sidebar's title first: it is the one a person sees and renames.
-    let titles = crate::conversation_store::titles(&data.join("conversations"));
-    let mut list: Vec<(u128, Value)> = statuses
+    let sidebar = crate::conversation_store::listed(&data.join("conversations"))?;
+    let mut ids: std::collections::BTreeSet<&str> = statuses.keys().map(String::as_str).collect();
+    ids.extend(sidebar.iter().take(MAX_LISTED).map(|listed| listed.id.as_str()));
+    let sidebar: std::collections::HashMap<&str, _> = sidebar.iter().map(|listed| (listed.id.as_str(), listed)).collect();
+    let mut list: Vec<(u128, Value)> = ids
         .into_iter()
-        .filter(|(id, _)| validate_run_id(id).is_ok())
-        .filter_map(|(id, status)| {
-            let read = transcripts.read(runs, &id).ok()?;
-            let Summary { title, open, agent } = &read.summary;
-            let (agent, open) = (agent.as_ref()?, *open);
-            let title = titles.get(&id).unwrap_or(title);
-            let updated = std::fs::metadata(runs.join(format!("{id}.jsonl")))
-                .and_then(|meta| meta.modified())
-                .ok()
-                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .filter_map(|id| {
+            // `read` validates the id before it opens anything, so a malformed
+            // sidebar row drops out here.
+            let read = transcripts.read(runs, id).ok()?;
+            let provider = read.summary.agent.as_deref()?;
+            let agent = agent_id(provider);
+            let listed = sidebar.get(id);
+            let title = listed.map(|listed| listed.title.as_str()).filter(|title| !title.is_empty()).unwrap_or(&read.summary.title);
+            let updated = read.stamp.1
+                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
                 .map_or(0, |since| since.as_millis());
-            let working = status != "idle";
+            let held = statuses.get(id);
+            let working = held.is_some_and(|status| status != "idle") || (!read.ended && run_is_live(data, runs, id));
             let project = desktop_hosts(data)
                 .iter()
-                .find_map(|dir| kept_request(dir, &id))
+                .find_map(|dir| kept_request(dir, id))
                 .and_then(|request| request.workspace_root)
+                .or_else(|| listed?.cwd.clone())
                 .and_then(|root| Path::new(&root).file_name().map(|name| name.to_string_lossy().into_owned()));
             // A turn that ended closed its cards on the phone; only a live one waits.
             Some((updated, json!({
-                "id": id, "title": title, "updated": updated as u64, "working": working, "waiting": working && open,
+                "id": id, "title": title, "updated": updated as u64, "working": working, "waiting": working && read.summary.open,
                 "project": project, "agent": {"id": agent, "name": agent_name(agent)},
+                // Who takes the phone's messages: the background host, for a CLI it ran.
+                "reply": held.is_some() && agent != "kit" && !on_a_machine(data, id),
             })))
         })
         .collect();
@@ -1405,9 +1487,11 @@ fn state() -> Result<CompanionState, String> {
         .filter(|device| device.expires_at > unix_time())
         .map(|device| CompanionDevice { id: device.id, expires_at: device.expires_at })
         .collect();
-    let conversations = live_conversations(&data)?
+    // Settings asks every few seconds: keep what was read between asks.
+    static READ: std::sync::OnceLock<Transcripts> = std::sync::OnceLock::new();
+    let conversations = conversation_list(&data, &runs, READ.get_or_init(Transcripts::default))?
         .into_iter()
-        .map(|id| CompanionConversation { title: conversation_title(&runs, &id), id })
+        .filter_map(|item| Some(CompanionConversation { id: item["id"].as_str()?.to_owned(), title: item["title"].as_str()?.to_owned() }))
         .collect();
     Ok(CompanionState {
         devices,
@@ -2471,35 +2555,84 @@ mod tests {
         assert_eq!(conversation_title(&fixture.root, "native"), "Check mobility");
     }
 
-    #[test]
-    fn the_sidebar_title_is_read_without_writing_the_database() {
-        let fixture = Fixture::new();
-        assert!(crate::conversation_store::titles(&fixture.root).is_empty());
-        assert!(!fixture.root.join("conversations.sqlite3").exists(), "reading creates nothing");
-        let db = rusqlite::Connection::open(fixture.root.join("conversations.sqlite3")).unwrap();
-        db.execute_batch(r#"CREATE TABLE conversations (id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, metadata TEXT NOT NULL);
-            INSERT INTO conversations VALUES ('a', 1, '{"title":" Renamed "}'), ('b', 1, '{"title":""}'), ('c', 1, '{}');"#).unwrap();
-        let titles = crate::conversation_store::titles(&fixture.root);
-        assert_eq!(titles.len(), 1);
-        assert_eq!(titles["a"], "Renamed");
+    /// The app's conversation database, holding `rows`.
+    fn sidebar(fixture: &Fixture, rows: &str) {
+        let dir = fixture.root.join("conversations");
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = rusqlite::Connection::open(dir.join("conversations.sqlite3")).unwrap();
+        db.execute_batch(&format!("CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, metadata TEXT NOT NULL);
+            INSERT INTO conversations VALUES {rows};")).unwrap();
     }
 
     #[test]
-    fn the_phone_opens_any_agent_cli_but_not_a_turn_the_app_ran() {
+    fn the_sidebar_is_read_without_writing_the_database() {
         let fixture = Fixture::new();
-        for (id, provider, opens) in [("a", "codex", true), ("b", "vibe", true), ("c", "opencode", true), ("d", "openai", false), ("e", "ollama", false)] {
+        assert!(fixture.session.sidebar().unwrap().is_empty());
+        assert!(!fixture.root.join("conversations").exists(), "reading creates nothing");
+        sidebar(&fixture, r#"('a', 1, '{"title":" Renamed "}'), ('b', 2, '{}')"#);
+        let rows: Vec<_> = fixture.session.sidebar().unwrap().into_iter().map(|row| (row.id, row.title)).collect();
+        assert_eq!(rows, [("b".to_owned(), String::new()), ("a".to_owned(), "Renamed".to_owned())]);
+    }
+
+    #[test]
+    fn the_phone_reads_kit_but_only_writes_to_a_cli_the_host_holds() {
+        let mut fixture = Fixture::new();
+        for (id, provider, writes) in [("a", "codex", true), ("b", "vibe", true), ("d", "openai", false), ("e", "ollama", false)] {
             append_event(&fixture.root, id, 0, &start(provider)).unwrap();
-            assert_eq!(fixture.session.locate(id).is_ok(), opens, "{provider}");
+            assert_eq!(fixture.session.locate(id).is_ok(), writes, "{provider}");
+            assert!(fixture.session.readable(id).is_ok());
         }
-        // The latest turn decides, both ways.
+        // The latest turn decides.
         append_event(&fixture.root, "a", 1, &start("openai")).unwrap();
-        assert!(fixture.session.locate("a").is_err());
-        append_event(&fixture.root, "a", 2, &start("claude-code")).unwrap();
-        assert_eq!(conversation_summary(&fixture.root, "a").agent.as_deref(), Some("claude-code"));
-        assert_eq!(agent_name("codex"), "Codex");
+        assert_eq!(fixture.session.locate("a").unwrap_err().status(), StatusCode::CONFLICT);
+        assert_eq!((agent_id("openai"), agent_name("kit").as_str(), agent_name("codex").as_str()), ("kit", "Kit", "Codex"));
+        // Moved to a machine: a reply here would fork it.
+        std::fs::create_dir_all(fixture.root.join("remote-runs")).unwrap();
+        std::fs::write(fixture.root.join("remote-runs/b.json"), "{}").unwrap();
+        assert_eq!(fixture.session.locate("b").unwrap_err().status(), StatusCode::CONFLICT);
+        std::fs::remove_file(fixture.root.join("remote-runs/b.json")).unwrap();
+        assert!(fixture.session.locate("b").is_ok());
+        // Nothing held by the host: the sidebar decides what is readable, and
+        // a transcript it doesn't list (a subagent's) stays on the Mac.
+        fixture.session.locate_host = |_, _| None;
+        sidebar(&fixture, r#"('b', 2, '{"title":"Listed"}')"#);
+        assert!(fixture.session.readable("b").is_ok());
+        assert_eq!(fixture.session.locate("b").unwrap_err().status(), StatusCode::CONFLICT);
+        assert_eq!(fixture.session.readable("d").unwrap_err().status(), StatusCode::NOT_FOUND);
+        // A malformed row costs only its title; an unreadable database is not "gone".
+        sidebar(&fixture, r#"('e', 5, 'not json'), ('f', 6, '{"title":3,"cwd":[]}')"#);
+        assert!(fixture.session.readable("b").is_ok() && fixture.session.readable("e").is_ok());
+        std::fs::write(fixture.root.join("conversations/conversations.sqlite3"), "not a database").unwrap();
+        assert_eq!(fixture.session.readable("b").unwrap_err().status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(conversation_list(&fixture.root, &fixture.root, &fixture.session.transcripts).is_err());
     }
 
-    /// A long streamed answer: thousands of small events, as a CLI writes them.
+    #[test]
+    fn the_list_takes_kit_from_the_sidebar_and_knows_a_live_run_from_a_dead_one() {
+        let fixture = Fixture::new();
+        let ask = AgentEvent::UserQuestionRequested { run_id: "live".into(), request_id: "q_1".into(), question: "Which one?".into(), choices: None, ts: 2 };
+        for id in ["live", "dead"] {
+            append_event(&fixture.root, id, 0, &start("openrouter")).unwrap();
+            append_event(&fixture.root, id, 1, &ask).unwrap();
+        }
+        append_event(&fixture.root, "subagent", 0, &start("openrouter")).unwrap();
+        sidebar(&fixture, r#"('live', 2, '{"title":" My title ","cwd":"/w/KIDE"}'), ('dead', 1, '{}'), ('no-transcript', 3, '{}'), ('run-locks/../dead', 4, '{}')"#);
+        let lease = crate::process_lock::exclusive(&fixture.root.join("run-locks/live.lock")).unwrap();
+        let list = conversation_list(&fixture.root, &fixture.root, &fixture.session.transcripts).unwrap();
+        assert!(fixture.root.join("run-locks/../dead.jsonl").exists(), "the malformed row names a real file");
+        assert_eq!(list.len(), 2, "a row whose id is a path is refused, as is one with no transcript");
+        let find = |id: &str| list.iter().find(|item| item["id"] == id).unwrap();
+        let live = find("live");
+        assert_eq!((&live["title"], &live["project"], &live["agent"]["name"]), (&json!("My title"), &json!("KIDE"), &json!("Kit")));
+        assert_eq!((&live["working"], &live["waiting"], &live["reply"]), (&json!(true), &json!(true), &json!(false)));
+        assert_eq!((&find("dead")["working"], &find("dead")["waiting"]), (&json!(false), &json!(false)));
+        let page = |id: &str| fixture.session.turn_page(id, 0).unwrap();
+        assert_eq!((&page("live")["live"], &page("dead")["live"]), (&json!(true), &json!(false)));
+        assert_eq!(page("live")["events"][1]["mac"], true, "Kit's card is answered on the Mac");
+        drop(lease);
+        assert_eq!(page("live")["live"], false);
+    }
+
     #[test]
     fn a_long_conversation_arrives_in_few_joined_pages_and_follows_appends() {
         let fixture = Fixture::new();
@@ -2792,6 +2925,21 @@ mod tests {
             .unwrap();
         assert_eq!(standing_approval.status(), StatusCode::BAD_REQUEST);
         server.abort();
+    }
+
+    #[test]
+    fn an_edit_card_keeps_changed_lines_that_look_like_file_headers() {
+        let patch = "@@ -1,2 +1,2 @@\n--- old comment\n+++i;\n same";
+        let event: AgentEvent = serde_json::from_value(json!({
+            "type":"diff_proposed", "runId":"conversation", "ts":1,
+            "proposal":{
+                "id":"diff-example", "runId":"conversation", "toolCallId":"tool-example",
+                "path":"query.sql", "oldContent":"", "newContent":"", "oldHash":"a", "newHash":"b",
+                "unifiedDiff":patch, "isCreate":false, "reason":null
+            }
+        })).unwrap();
+        let card = public_event(event).unwrap();
+        assert_eq!((&card["details"]["patch"], &card["details"]["cut"]), (&json!(patch), &json!(0)));
     }
 
     #[test]
