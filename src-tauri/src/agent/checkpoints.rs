@@ -85,7 +85,7 @@ pub(crate) fn list_checkpoints_at(
 }
 
 /// The file's bytes now, or `None` when it is gone.
-fn live_text(full: &Path) -> Result<Option<Vec<u8>>, String> {
+fn live_bytes(full: &Path) -> Result<Option<Vec<u8>>, String> {
     match std::fs::read(full) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -93,33 +93,60 @@ fn live_text(full: &Path) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-/// A revert writes the file as it was before this edit, so it may only run
-/// while the file still holds what this edit wrote: conversations share the
-/// checkout, and anything newer is somebody else's work (or a later edit of
-/// this Run, to be reverted first). A deleted file has nothing to lose.
-fn refuse_newer_text(entry: &CheckpointEntry, live: Option<&[u8]>) -> Result<(), String> {
+/// What this edit left in the file, and what a revert puts back (`None` when
+/// the edit created the file).
+fn before_and_after(entry: &CheckpointEntry) -> Result<(Option<Vec<u8>>, Vec<u8>), String> {
+    use base64::Engine;
+    let decode = |text: &String| {
+        base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| format!("Invalid checkpoint: {e}"))
+    };
+    match &entry.binary {
+        Some(binary) => Ok((binary.old_base64.as_ref().map(decode).transpose()?, decode(&binary.new_base64)?)),
+        None => Ok((
+            (!entry.is_create).then(|| entry.old_content.clone().into_bytes()),
+            entry.new_content.clone().into_bytes(),
+        )),
+    }
+}
+
+/// Decide a revert against the file as it is now, and return what the file
+/// holds afterwards. A revert may only run while the file still holds what
+/// this edit wrote: conversations share the checkout, and anything newer is
+/// somebody else's work (or a later edit of this Run, to be reverted first).
+/// A deleted text file has nothing to lose, so it comes back, and a created
+/// one is already undone. A deleted workbook is refused: its save needs the
+/// live file to compare with.
+fn plan_revert(entry: &CheckpointEntry, live: Option<&[u8]>) -> Result<Option<Vec<u8>>, String> {
+    let (before, after) = before_and_after(entry)?;
     match live {
-        Some(live) if live != entry.new_content.as_bytes() => Err(format!(
+        Some(live) if live != after => Err(format!(
             "{} changed after this edit. Reverting would erase the newer changes, so it was left as it is.",
             entry.path
         )),
-        _ => Ok(()),
+        None if entry.binary.is_some() && before.is_some() => {
+            Err(format!("{} was deleted after this edit, so there is nothing to revert.", entry.path))
+        }
+        _ => Ok(before),
     }
 }
 
 /// Walk a whole-run revert without writing, so one file with newer changes
 /// refuses it before any other file has moved. `entries` is newest first, the
-/// order they are reverted in. Workbooks keep their own check at write time.
-fn preflight_text_reverts(entries: &[CheckpointEntry]) -> Result<(), String> {
+/// order they are reverted in.
+fn preflight_reverts(entries: &[CheckpointEntry]) -> Result<(), String> {
     let mut files: std::collections::HashMap<PathBuf, Option<Vec<u8>>> = std::collections::HashMap::new();
-    for entry in entries.iter().filter(|entry| entry.binary.is_none()) {
-        let full = crate::workspace::Workspace::new(&entry.workspace_root)?.resolve_new(&entry.path)?;
+    for entry in entries {
+        let ws = crate::workspace::Workspace::new(&entry.workspace_root)?;
+        let full = ws.resolve_new(&entry.path)?;
+        if entry.binary.is_some() {
+            ws.guard(&full, crate::workspace::Access::Agent)?;
+        }
         let live = match files.remove(&full) {
             Some(after_newer_reverts) => after_newer_reverts,
-            None => live_text(&full)?,
+            None => live_bytes(&full)?,
         };
-        refuse_newer_text(entry, live.as_deref())?;
-        files.insert(full, (!entry.is_create).then(|| entry.old_content.clone().into_bytes()));
+        let reverted = plan_revert(entry, live.as_deref())?;
+        files.insert(full, reverted);
     }
     Ok(())
 }
@@ -142,24 +169,18 @@ pub(crate) fn revert_checkpoint_at(
     // containment guard as the write tools.
     let ws = crate::workspace::Workspace::new(&entry.workspace_root)?;
     let full = ws.resolve_new(&entry.path)?;
-    if entry.binary.is_none() {
-        refuse_newer_text(&entry, live_text(&full)?.as_deref())?;
-    }
-
-    if let Some(binary) = &entry.binary {
-        use base64::Engine;
+    if entry.binary.is_some() {
         ws.guard(&full, crate::workspace::Access::Agent)?;
-        let live = std::fs::read(&full).map_err(|e| e.to_string())?;
-        if base64::engine::general_purpose::STANDARD.encode(live) != binary.new_base64 {
-            return Err("Workbook changed since this checkpoint; refusing to overwrite newer changes".into());
+    }
+    let live = live_bytes(&full)?;
+    let before = plan_revert(&entry, live.as_deref())?;
+
+    if before.is_none() {
+        if live.is_some() {
+            std::fs::remove_file(&full).map_err(|e| format!("Cannot remove {}: {e}", entry.path))?;
         }
-        if let Some(old) = &binary.old_base64 {
-            crate::spreadsheet::save(&entry.workspace_root, &full.to_string_lossy(), old, Some(&binary.new_base64))?;
-        } else {
-            std::fs::remove_file(&full).map_err(|e| e.to_string())?;
-        }
-    } else if entry.is_create {
-        std::fs::remove_file(&full).map_err(|e| format!("Cannot remove {}: {e}", entry.path))?;
+    } else if let Some(types::BinaryWrite { old_base64: Some(old), new_base64 }) = &entry.binary {
+        crate::spreadsheet::save(&entry.workspace_root, &full.to_string_lossy(), old, Some(new_base64))?;
     } else {
         if let Some(parent) = full.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -190,7 +211,7 @@ pub(crate) fn revert_all_checkpoints_at(
     run_id: &str,
 ) -> Result<RevertCheckpointsResult, String> {
     let entries = list_checkpoints_at(runs_dir, run_id)?;
-    preflight_text_reverts(&entries)?;
+    preflight_reverts(&entries)?;
     let mut reverted = 0usize;
     for entry in entries {
         revert_checkpoint_at(runs_dir, run_id, &entry.tool_call_id)?;
@@ -374,6 +395,47 @@ mod tests {
         assert!(revert_all_checkpoints_at(&runs, "run").is_err());
         assert_eq!(std::fs::read_to_string(ws.join("a.txt")).unwrap(), "a2");
         assert_eq!(std::fs::read_to_string(ws.join("b.txt")).unwrap(), "someone else's");
+    }
+
+    #[test]
+    fn revert_all_moves_nothing_when_a_workbook_has_newer_changes() {
+        use base64::Engine;
+        let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+        let (runs, ws) = make_sandbox("revert-all-workbook");
+        std::fs::write(ws.join("a.txt"), "a2").unwrap();
+        for live in [Some("someone else's"), None] {
+            let book = ws.join("b.xlsx");
+            match live {
+                Some(bytes) => std::fs::write(&book, bytes).unwrap(),
+                None => std::fs::remove_file(&book).unwrap(),
+            }
+            write_checkpoint(&runs, "run", "a", &checkpoint_json("a", "a.txt", "a1", "a2", false, ws.to_str().unwrap(), 2));
+            let mut json: serde_json::Value =
+                serde_json::from_str(&checkpoint_json("b", "b.xlsx", "", "", false, ws.to_str().unwrap(), 1)).unwrap();
+            json["binary"] = serde_json::to_value(types::BinaryWrite {
+                old_base64: Some(encode(b"b1")),
+                new_base64: encode(b"b2"),
+            }).unwrap();
+            write_checkpoint(&runs, "run", "b", &json.to_string());
+            assert!(revert_all_checkpoints_at(&runs, "run").is_err());
+            assert_eq!(std::fs::read_to_string(ws.join("a.txt")).unwrap(), "a2");
+            assert_eq!(list_checkpoints_at(&runs, "run").unwrap().len(), 2);
+        }
+    }
+
+    /// The person deleted the file Kit had created: that edit is already
+    /// undone, and must not stop the rest of the run.
+    #[test]
+    fn a_created_file_already_deleted_counts_as_reverted() {
+        let (runs, ws) = make_sandbox("revert-deleted-create");
+        std::fs::write(ws.join("a.txt"), "a2").unwrap();
+        for (id, path, old, new, create, ts) in [("a", "a.txt", "a1", "a2", false, 2), ("b", "b.txt", "", "b", true, 1)] {
+            write_checkpoint(&runs, "run", id, &checkpoint_json(id, path, old, new, create, ws.to_str().unwrap(), ts));
+        }
+        assert_eq!(revert_all_checkpoints_at(&runs, "run").unwrap().reverted, 2);
+        assert_eq!(std::fs::read_to_string(ws.join("a.txt")).unwrap(), "a1");
+        assert!(!ws.join("b.txt").exists());
+        assert!(list_checkpoints_at(&runs, "run").unwrap().is_empty());
     }
 
     /// Two edits of one file chain back to the first state; a change slipped
