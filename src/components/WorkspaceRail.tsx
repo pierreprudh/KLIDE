@@ -85,7 +85,7 @@ import { setConversationDrag } from "../conversationDrag";
 import { needsYouSummary, useNeedsYouIds } from "../runAttention";
 import { conversationStatusWord, conversationViewMark, useConversationView } from "../conversationView";
 import { orderProviderHistory } from "../focusHistory";
-import { canonicalWorkspaceRoot, linkedProjectForPath } from "../projectPaths";
+import { canonicalWorkspaceRoot, generalFolder, linkedProjectForPath } from "../projectPaths";
 import { errMessage } from "../errors";
 import { useFadeWhileMoreBelow } from "./useFadeWhileMoreBelow";
 import { ProjectMark } from "./ProjectMark";
@@ -172,6 +172,7 @@ type Props = {
 };
 
 function basename(path: string): string {
+  if (generalFolder(path)) return "General";
   return path.split("/").filter(Boolean).pop() ?? path;
 }
 
@@ -942,15 +943,19 @@ export function railProjectGroups(
   folders: readonly string[],
   current: string | null,
 ): { folder: string; conversations: Conversation[] }[] {
-  const byFolder = new Map<string, Conversation[]>(folders.map((f) => [f, []]));
+  const groupOf = (path: string) => generalFolder(path) ?? path;
+  const byFolder = new Map<string, Conversation[]>(folders.map((f) => [groupOf(f), []]));
   for (const conversation of conversations) {
-    const folder = folderOf(conversation);
+    const general = generalFolder(conversation.cwd);
+    if (general && !byFolder.has(general)) byFolder.set(general, []);
+    const folder = general ?? folderOf(conversation);
     if (folder) byFolder.get(folder)?.push(conversation);
   }
   const groups = Array.from(byFolder, ([folder, list]) => ({
     folder,
     conversations: list.sort((a, b) => b.updatedAt - a.updatedAt),
   }));
+  current = generalFolder(current) ?? current;
   const latest = (g: { conversations: Conversation[] }) => g.conversations[0]?.updatedAt ?? 0;
   return groups.sort((a, b) => {
     if (a.folder === current) return -1;
@@ -1879,7 +1884,9 @@ export function WorkspaceRail({
             );
           }
           const key = `project:${group.folder}`;
-          const isCurrent = group.folder === activeProjectRoot;
+          const isGeneral = group.conversations.some(c => generalFolder(c.cwd) === group.folder)
+            || projectViewFolders.some(f => generalFolder(f) === group.folder);
+          const isCurrent = group.folder === (generalFolder(activeProjectRoot) ?? activeProjectRoot);
           const name = basename(group.folder);
           return (
             <ProjectGroup
@@ -1917,7 +1924,7 @@ export function WorkspaceRail({
               open={group.conversations.length > 0 && !folded.has(key)}
               onToggle={() => toggleFolded(key)}
               action={
-                isCurrent ? null : (
+                isCurrent || isGeneral ? null : (
                   <button
                     type="button"
                     className="klide-rail-section-new"

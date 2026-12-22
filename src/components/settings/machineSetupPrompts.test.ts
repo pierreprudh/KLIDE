@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { plainSetupOutput, setupPrompt, setupSignIn } from "./machineSetupPrompts";
+import { installStage, plainSetupOutput, setupPrompt, setupSignIn } from "./machineSetupPrompts";
+
+describe("Move installer progress", () => {
+  it("uses the last known milestone across ANSI redraws and partial output", () => {
+    const start = "Cloning https://example.test/agent into /home/person\r\x1b[KDownloading Python 3.14";
+    expect(installStage(start)).toBe("Downloading Python");
+    expect(installStage(start + "\rInstalling dependencies (hash-verified via uv.lock)\r\n 42%\r\nBuil")).toBe("Installing dependencies");
+    expect(installStage("Building the hermes command and apps\nOptimizing session store…")).toBe("Preparing session storage");
+  });
+  it("keeps raw output out of the activity label", () => {
+    expect(installStage("user@host's password: ")).toBeUndefined();
+    expect(installStage("Cloning https://example.test/private/path")).toBe("Downloading files");
+  });
+});
 
 describe("graphical machine setup prompts", () => {
   it("offers a complete Mistral sign-in link for Vibe setup only", () => {

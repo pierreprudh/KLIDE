@@ -139,7 +139,15 @@ export function bringConversationBack(runId: string, workspaceRoot: string): Pro
 
 /** Move a conversation that ran on this Mac to a machine, files and history,
  *  between turns (`remote_machine::agent_move_conversation`). */
-export type ReviewedMove = { host: string; checkout: string | null; provider: string; session: string | null };
+export type ReviewedMove = {
+  host: string; checkout: string | null; provider: string; session: string | null;
+  general?: { cwd: string | null; needsCheckout: boolean };
+};
+
+/** Classify the original working directory without creating or trusting a folder. */
+export function nativeMoveWorkspace(provider: MobileDelegate, session: string, cwd: string | null) {
+  return invoke<{ project: boolean; general: string }>("native_move_workspace", { provider, session, cwd });
+}
 export function moveConversationToMachine(runId: string, machineId: string, workspaceRoot: string, reviewed?: ReviewedMove): Promise<void> {
   return invoke("agent_move_conversation", { runId, machineId, workspaceRoot, reviewed });
 }
@@ -192,9 +200,14 @@ export async function machineRemove(id: string): Promise<Machine[]> {
   return machines;
 }
 
+export const agentInstallActions = {
+  "claude-code": "installClaude", codex: "installCodex", opencode: "installOpencode", vibe: "installVibe",
+  omp: "installOmp", copilot: "installCopilot", hermes: "installHermes", antigravity: "installAntigravity",
+} as const satisfies Record<MobileDelegate, string>;
+export type AgentInstallAction = (typeof agentInstallActions)[MobileDelegate];
+
 export type MachineSetupAction = "connect" | "authorize" | "prepare" | "prepareServer" | "prepareServerPrivate" | "closePublicSsh" | "signIn" | "gitHub" | "clone" | "protectKeys"
-  | "installVibe" | "signInVibe"
-  | "installCodex" | "signInCodex" | "installOpencode" | "signInOpencode";
+  | AgentInstallAction | "signInVibe" | "signInCodex" | "signInOpencode";
 
 export type RemoteDirectories = { path: string; parent: string | null; entries: { name: string; path: string }[]; truncated: boolean };
 export function machineRemoteDirectories(id: string, path: string): Promise<RemoteDirectories> {
@@ -214,8 +227,8 @@ export function machineGithubLogout(id: string, login: string): Promise<void> { 
 /** Explicit setup action; downloads this revision's public helper. With
  *  `chooseBinary`, Rust opens the native file dialog itself (the webview never
  *  names a path) and resolves `false` when the person cancels it. */
-export async function machineInstallHost(id: string, { chooseBinary = false }: { chooseBinary?: boolean } = {}): Promise<boolean> {
-  const installed = await invoke<boolean>("machine_install_host", { id, chooseBinary });
+export async function machineInstallHost(id: string, { chooseBinary = false, expectedHost }: { chooseBinary?: boolean; expectedHost?: string } = {}): Promise<boolean> {
+  const installed = await invoke<boolean>("machine_install_host", { id, chooseBinary, expectedHost });
   if (installed) for (const listener of listeners) listener();
   return installed;
 }

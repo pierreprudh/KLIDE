@@ -1,17 +1,14 @@
 import { useEffect, useId, useState, type PointerEvent } from "react";
 import { Key } from "@phosphor-icons/react";
-import { machineKeySync, REMOTE_AGENTS, type Machine, type MachineSetupAction, type MachineStatus } from "../../ipc/machines";
+import { agentInstallActions, machineKeySync, REMOTE_AGENTS, type Machine, type MachineSetupAction, type MachineStatus } from "../../ipc/machines";
 import { delegateLabel, type DelegateId } from "../../delegates";
 import { isBuiltinProviderId, providerLabel } from "../../agent/providerCatalog";
 import { errMessage } from "../../errors";
 import { GhostButton } from "./controls";
 import { ProviderLogo } from "../ai/icons";
 
-const AGENT_ACTIONS: Partial<Record<DelegateId, { install: MachineSetupAction | null; signIn: MachineSetupAction }>> = {
-  "claude-code": { install: "prepare", signIn: "signIn" },
-  codex: { install: "installCodex", signIn: "signInCodex" },
-  opencode: { install: "installOpencode", signIn: "signInOpencode" },
-  vibe: { install: "installVibe", signIn: "signInVibe" },
+const signInActions: Partial<Record<DelegateId, MachineSetupAction>> = {
+  "claude-code": "signIn", codex: "signInCodex", opencode: "signInOpencode", vibe: "signInVibe",
 };
 
 function magnifyKeyLogos(event: PointerEvent<HTMLUListElement>) {
@@ -55,11 +52,11 @@ export function MachineCredentials({ machine, status, disabled, onAction, onChec
         <span className="klide-machine-credential-status" data-tone={agent.state === "ready" ? "ok" : "quiet"}>
           {agent.state === "ready" ? (["omp", "hermes", "copilot"].includes(agent.id) ? "CLI-managed" : "Signed in") : agent.state === "missing" ? "Not installed" : agent.state === "needsLogin" ? "Not signed in" : "Not checked"}
         </span>
-        {agent.state === "missing" && (agent.id === "claude-code" || unix) && AGENT_ACTIONS[agent.id]?.install && <button type="button" className="klide-button klide-button-ghost" disabled={disabled}
-          aria-label={`Install ${delegateLabel(agent.id)}`} onClick={() => onAction(AGENT_ACTIONS[agent.id]!.install!)}>Install</button>}
-        {(agent.id === "claude-code" || unix) && AGENT_ACTIONS[agent.id] && agent.state !== "ready" && agent.state !== "missing" && <button type="button" className="klide-button klide-button-ghost" disabled={disabled}
+        {agent.state === "missing" && (agent.id === "claude-code" || unix) && <button type="button" className="klide-button klide-button-ghost" disabled={disabled}
+          aria-label={`Install ${delegateLabel(agent.id)}`} onClick={() => onAction(agentInstallActions[agent.id])}>Install</button>}
+        {(agent.id === "claude-code" || unix) && signInActions[agent.id] && agent.state !== "ready" && agent.state !== "missing" && <button type="button" className="klide-button klide-button-ghost" disabled={disabled}
           aria-label={`Sign in to ${delegateLabel(agent.id)}`}
-          onClick={() => onAction(AGENT_ACTIONS[agent.id]!.signIn)}>Sign in</button>}
+          onClick={() => onAction(signInActions[agent.id]!)}>Sign in</button>}
       </div>)}
     </section>
     {!disabled && <KeySync machine={machine} status={status} disabled={disabled} onProtect={() => onAction("protectKeys")} onCheck={onCheck} />}

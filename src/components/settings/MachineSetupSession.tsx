@@ -6,16 +6,19 @@ import { githubSignIn } from "../../ipc/git";
 import { openExternal } from "../../externalLink";
 import { errMessage } from "../../errors";
 import type { HostTarget, MachineSetupAction } from "../../ipc/machines";
-import { plainSetupOutput, setupPrompt, setupSignIn } from "./machineSetupPrompts";
+import { installStage, plainSetupOutput, setupPrompt, setupSignIn } from "./machineSetupPrompts";
 import { MachineSetupWaiting } from "./MachineSetupWaiting";
 import { GhostButton } from "./controls";
-import { CheckIcon } from "../../icons";
+import { CheckIcon, ChevronIcon } from "../../icons";
 
 const DetailsTerminal = lazy(() => import("./MachineSetupTerminal"));
-const progress: Record<MachineSetupAction, string> = { connect: "Connecting to your machine", authorize: "Enabling background access", prepare: "Installing requirements", prepareServer: "Preparing the server", prepareServerPrivate: "Preparing the server", closePublicSsh: "Closing public SSH", signIn: "Waiting for Claude sign-in", gitHub: "Waiting for GitHub sign-in", clone: "Cloning your project", protectKeys: "Protecting the API keys", installCodex: "Installing Codex", signInCodex: "Waiting for Codex sign-in", installOpencode: "Installing OpenCode", signInOpencode: "Waiting for OpenCode sign-in", installVibe: "Installing Vibe", signInVibe: "Waiting for Vibe sign-in" };
+const progress: Record<MachineSetupAction, string> = {
+  installClaude: "Installing Claude Code", installHermes: "Installing Hermes", installOmp: "Installing Oh My Pi",
+  installCopilot: "Installing GitHub Copilot", installAntigravity: "Installing Antigravity",
+  connect: "Connecting to your machine", authorize: "Enabling background access", prepare: "Installing requirements", prepareServer: "Preparing the server", prepareServerPrivate: "Preparing the server", closePublicSsh: "Closing public SSH", signIn: "Waiting for Claude sign-in", gitHub: "Waiting for GitHub sign-in", clone: "Cloning your project", protectKeys: "Protecting the API keys", installCodex: "Installing Codex", signInCodex: "Waiting for Codex sign-in", installOpencode: "Installing OpenCode", signInOpencode: "Waiting for OpenCode sign-in", installVibe: "Installing Vibe", signInVibe: "Waiting for Vibe sign-in" };
 
-export default function MachineSetupSession({ machineId, workspaceRoot, action, target, onDone, localGitHub }: {
-  localGitHub?: boolean; machineId: string; workspaceRoot: string | null; action: MachineSetupAction; target?: HostTarget;
+export default function MachineSetupSession({ compact = false, machineId, expectedHost, workspaceRoot, action, target, onDone, localGitHub }: {
+  compact?: boolean; localGitHub?: boolean; expectedHost?: string; machineId: string; workspaceRoot: string | null; action: MachineSetupAction; target?: HostTarget;
   onDone: (success: boolean, output: string) => void;
 }) {
   const [id] = useState(() => `machine-setup-${crypto.randomUUID()}`);
@@ -80,11 +83,11 @@ export default function MachineSetupSession({ machineId, workspaceRoot, action, 
       }
       if (disposed) return;
       if (localGitHub) await githubSignIn(id);
-      else await invoke("machine_setup_spawn", { id: machineId, terminalId: id, action, workspaceRoot, rows: 24, cols: 80, target: action === "authorize" ? target ?? null : null });
+      else await invoke("machine_setup_spawn", { id: machineId, expectedHost, terminalId: id, action, workspaceRoot, rows: 24, cols: 80, target: action === "authorize" ? target ?? null : null });
       if (disposed) await invoke("machine_setup_close", { id });
     })().catch((reason) => { if (!disposed) { setError(errMessage(reason)); setFinished(true); done.current(false, errMessage(reason)); } });
     return () => { disposed = true; clearTimeout(completionTimer); cleanup.forEach((fn) => fn()); emulator?.dispose(); void invoke("machine_setup_close", { id }).catch(() => {}); };
-  }, [id, machineId, workspaceRoot, action, target?.os, target?.arch, localGitHub]);
+  }, [id, machineId, expectedHost, workspaceRoot, action, target?.os, target?.arch, localGitHub]);
 
   async function send(data: string) {
     if (finished || submitting) return;
@@ -105,9 +108,19 @@ export default function MachineSetupSession({ machineId, workspaceRoot, action, 
     try { await navigator.clipboard.writeText(signIn.deviceCode); setCopiedCode(signIn.deviceCode); }
     catch { setError("Could not copy the code. You can select it and copy it manually."); }
   }
+  const toggleDetails = () => { setInteractive(false); setShowDetails(shown => !shown); };
+  const showToggle = showDetails || parsed?.kind !== "interactive";
   return <div className="klide-machine-session" data-details={showDetails} data-signin={action === "gitHub" || action === "signInCodex"}>
+    {compact && <div className="klide-move-activity">
+      <span role="status" className="ai-working-label">
+        {parsed || interactive ? "Waiting for input" : installStage(output) ?? progress[action]}…
+      </span>
+      {showToggle && <button type="button" aria-expanded={showDetails} onClick={toggleDetails}>
+        Details <ChevronIcon open={showDetails} size={12} />
+      </button>}
+    </div>}
     {showDetails && (interactive && terminal ? <Suspense fallback={<MachineSetupWaiting>Opening interactive prompt</MachineSetupWaiting>}><DetailsTerminal id={id} terminal={terminal} /></Suspense> : <pre ref={log} className="klide-machine-log" aria-label="Setup details">{plainSetupOutput(output) || "Waiting for setup output…"}</pre>)}
-    {(!showDetails || action === "gitHub") && !interactive && !finished && !signIn.deviceCode && <div className="klide-machine-session-card">
+    {(!compact || parsed) && (!showDetails || action === "gitHub") && !interactive && !finished && !signIn.deviceCode && <div className="klide-machine-session-card">
       {parsed?.kind === "trust" ? <><h4>Trust this machine?</h4><p>Check its SSH fingerprint before connecting.</p><code className="klide-machine-fingerprint">{parsed.fingerprint ?? "Open Details to review the fingerprint."}</code><div className="klide-machine-actions"><GhostButton disabled={submitting || !parsed.fingerprint} onClick={() => { void send("yes\r"); }}>Trust and connect</GhostButton><GhostButton disabled={submitting} onClick={() => { void send("no\r"); }}>Cancel</GhostButton></div></> :
       parsed && ["password", "passphrase", "code"].includes(parsed.kind) ? <form onSubmit={(event) => { event.preventDefault(); if (value) void send(`${value}\r`); }}>
         <label>{parsed.kind === "password" ? "Machine password" : parsed.kind === "passphrase" ? "SSH key passphrase" : "Authorization code"}<input key={parsed.kind} className="klide-field" type="password" value={value} onChange={(event) => setValue(event.target.value)} autoFocus autoComplete="off" disabled={submitting} /></label>
@@ -130,6 +143,6 @@ export default function MachineSetupSession({ machineId, workspaceRoot, action, 
       <div className="klide-machine-signin-verified" role="status" aria-hidden={!verified}><span className="klide-machine-signin-check" aria-hidden="true"><CheckIcon size={22} /></span><span><strong>GitHub verified</strong><span>You’re signed in on this machine.</span></span></div>
     </div>}
     {error && <p className="klide-add-machine-error" role="alert">{error}</p>}
-    {(showDetails || parsed?.kind !== "interactive") && <div className="klide-machine-session-tools"><GhostButton onClick={() => { setInteractive(false); setShowDetails((shown) => !shown); }}>{showDetails ? "Hide details" : "Show details"}</GhostButton></div>}
+    {!compact && showToggle && <div className="klide-machine-session-tools"><GhostButton onClick={toggleDetails}>{showDetails ? "Hide details" : "Show details"}</GhostButton></div>}
   </div>;
 }

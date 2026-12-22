@@ -63,6 +63,15 @@ fn current_branch(root: &Path) -> Option<String> {
 
 /// Create the project on `machine`, reporting each step through `stage`.
 pub(crate) fn prepare(conn: &dyn MachineConnection, machine: &Machine, workspace_root: &str, stage: &dyn Fn(&str)) -> Result<(), String> {
+    prepare_from(conn, machine, workspace_root, stage, None)
+}
+
+/// General moves seed only the pinned empty commit, never a branch, remote or files.
+pub(crate) fn prepare_empty(conn: &dyn MachineConnection, machine: &Machine, workspace_root: &str, empty: &str) -> Result<(), String> {
+    prepare_from(conn, machine, workspace_root, &|_| {}, Some(empty))
+}
+
+fn prepare_from(conn: &dyn MachineConnection, machine: &Machine, workspace_root: &str, stage: &dyn Fn(&str), empty: Option<&str>) -> Result<(), String> {
     let root = Path::new(workspace_root);
     let checkout = machine.remote_checkout(workspace_root);
     let label = machine.label();
@@ -84,8 +93,13 @@ pub(crate) fn prepare(conn: &dyn MachineConnection, machine: &Machine, workspace
 
     stage(STAGE_COPY);
     let remote = conn.git_remote(&machine.ssh_host, &checkout)?;
-    let refspec = format!("+HEAD:{SEED_REF}");
-    let mut push = crate::git::cmd::git_action(root, &["push", "--no-verify", "--quiet", &remote.url, &refspec])?;
+    let refspec = format!("+{}:{SEED_REF}", empty.unwrap_or("HEAD"));
+    let args = ["push", "--no-verify", "--quiet", &remote.url, &refspec];
+    let mut push = if empty.is_some() {
+        let mut cmd = crate::git::cmd::git_in(root)?;
+        cmd.args(args);
+        cmd
+    } else { crate::git::cmd::git_action(root, &args)? };
     remote.apply(&mut push);
     let pushed = push.output().map_err(|e| e.to_string())?;
     if !pushed.status.success() {
@@ -93,8 +107,8 @@ pub(crate) fn prepare(conn: &dyn MachineConnection, machine: &Machine, workspace
     }
 
     stage(STAGE_CHECKOUT);
-    let branch = current_branch(root);
-    let origin = crate::machines::origin_repo(workspace_root);
+    let (branch, origin) = if empty.is_some() { (None, None) }
+        else { (current_branch(root), crate::machines::origin_repo(workspace_root)) };
     conn.run(&machine.ssh_host, &checkout_script(&checkout, branch.as_deref(), origin.as_deref()))
         .map_err(|e| format!("Could not check the project out on {label}: {e}"))?;
     Ok(())

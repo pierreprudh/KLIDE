@@ -267,6 +267,7 @@ fn check_chosen_binary(bytes: &[u8], os: crate::remote_platform::HostOs, source:
 pub async fn machine_install_host(
     app: tauri::AppHandle,
     id: String,
+    expected_host: Option<String>,
     choose_binary: bool,
 ) -> Result<bool, String> {
     use tauri_plugin_dialog::DialogExt;
@@ -274,6 +275,9 @@ pub async fn machine_install_host(
     crate::blocking::run(move || {
         let machine = crate::machines::get(&id).ok_or("Machine is no longer configured")?;
         crate::machines::validate_machine(&machine)?;
+        if expected_host.as_deref().is_some_and(|host| host != machine.ssh_host) {
+            return Err("The destination changed. Request the move again.".into());
+        }
         let chosen = if choose_binary {
             let Some(file) = app.dialog().file().set_title("Choose the matching native Klide host binary").blocking_pick_file() else { return Ok(false) };
             Some(file.into_path().map_err(|e| e.to_string())?)
@@ -311,7 +315,7 @@ pub async fn machine_install_host(
             // `ptyd install` copies itself byte for byte, so these are the
             // bytes now at ~/.klide/bin/klide. Key sync sends keys only to a
             // helper that still matches this pin.
-            crate::machines::set_helper_sha256(&machine.id, &sha256_file(&binary)?)?;
+            crate::machines::set_helper_sha256(&machine.id, &machine.ssh_host, &sha256_file(&binary)?)?;
             Ok(true)
         })();
         if let Some(copy) = staged_copy { let _ = std::fs::remove_file(copy); }

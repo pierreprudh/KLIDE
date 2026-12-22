@@ -1,7 +1,7 @@
 // The Move card: approve moving a conversation to another machine, watch it
 // go, then open it there. Replaces the native confirm() the requested-move
-// flow used. The art holds still until Move; the steps run along the bottom.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+// flow used. The sphere pulses during setup, then the route draws on transfer.
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ProviderLogo } from "./ai/icons";
 import type { ProviderId } from "../agent/types";
@@ -9,11 +9,19 @@ import { providerName } from "../agent/providers";
 import { TripGlobe } from "./moveArt";
 import { ChevronIcon } from "../icons";
 import { Z } from "../zLayers";
+import type { AgentInstallAction } from "../ipc/machines";
 import "./moveCard.css";
 
+const MachineSetupSession = lazy(() => import("./settings/MachineSetupSession"));
+
+export type MoveInstall = { machineId: string; expectedHost: string; action: AgentInstallAction; label: string };
 export type MoveStep = "files" | "history" | "start";
+export type MoveSetupStep = "checking" | "updating" | "verifying";
 export type MoveCardState =
   | { kind: "review" }
+  | { kind: MoveSetupStep }
+  | { kind: "offer"; label: string }
+  | { kind: "installing"; install: MoveInstall; onDone: (success: boolean) => void }
   | { kind: "moving"; step: MoveStep }
   | { kind: "done" }
   | { kind: "failed"; error: string };
@@ -36,6 +44,8 @@ export type MoveCardProps = {
   provider?: ProviderId;
   title: string;
   project: string;
+  general?: boolean;
+  onToggleGeneral?: () => void;
   machine: string;
   state: MoveCardState;
   onMove: () => void;
@@ -54,6 +64,24 @@ const STEPS: { id: MoveStep; label: string }[] = [
   { id: "history", label: "Conversation" },
   { id: "start", label: "Starting" },
 ];
+
+function ProgressTrack({ labels, current }: { labels: string[]; current: number }) {
+  const complete = current === labels.length;
+  const fraction = complete ? 1 : (current + 0.5) / labels.length;
+  return <>
+    <ol>
+      {labels.map((label, i) => (
+        <li key={i} data-step={i < current ? "done" : i === current ? "now" : "next"}
+          aria-current={i === current ? "step" : undefined}>{label}</li>
+      ))}
+    </ol>
+    <div className="klide-move-track"><span style={{ transform: "scaleX(" + fraction + ")" }} /></div>
+  </>;
+}
+
+function SetupStatus({ children }: { children: ReactNode }) {
+  return <div role="status"><span className="ai-working-label">{children}</span></div>;
+}
 
 /** Grows or shrinks to its content smoothly, fading the new content in:
  *  the footer morphs from the choice, to the steps, to the way out. */
@@ -76,17 +104,20 @@ function Morph({ children, id }: { children: ReactNode; id: string }) {
   );
 }
 
-export function MoveCard({ provider, title, project, machine, state, onMove, onCancel, onOpen, canOpen = true, stats, inline }: MoveCardProps) {
+export function MoveCard({ provider, title, project, general, onToggleGeneral, machine, state, onMove, onCancel, onOpen, canOpen = true, stats, inline }: MoveCardProps) {
   const primary = useRef<HTMLButtonElement>(null);
   const section = useRef<HTMLElement>(null);
   const { kind } = state;
-  useEffect(() => { if (kind !== "moving") primary.current?.focus(); }, [kind]);
+  const setup = kind === "checking" || kind === "updating" || kind === "verifying";
+  const busy = kind === "moving" || setup;
+  const preparing = setup || kind === "installing";
+  useEffect(() => { if (!busy) primary.current?.focus(); }, [busy, kind]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && kind !== "moving") onCancel();
+      if (event.key === "Escape" && !busy) onCancel();
       // A modal keeps Tab inside itself.
       if (event.key === "Tab" && !inline && section.current) {
-        const stops = [...section.current.querySelectorAll<HTMLElement>("button:not([disabled])")];
+        const stops = [...section.current.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), textarea:not([disabled])")];
         if (!stops.length) { event.preventDefault(); return; }
         const [first, last] = [stops[0], stops[stops.length - 1]];
         const at = document.activeElement;
@@ -96,7 +127,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [kind, onCancel, inline]);
+  }, [busy, onCancel, inline]);
   const [details, setDetails] = useState(false);
   const hasStats = !!stats && Object.values(stats).some((v) => v != null);
   const statsRef = useRef<HTMLDListElement>(null);
@@ -107,14 +138,14 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
     <section ref={section} className="klide-move-card" role="dialog" aria-modal={!inline} aria-labelledby="klide-move-title" data-state={kind}>
       <div className="klide-move-stage">
         <TripGlobe width={402} height={236} from="This Mac" to={machine}
-          mode={kind === "moving" ? "flying" : kind === "done" ? "landed" : kind === "failed" ? "stopped" : "rest"} />
+          mode={preparing ? "preparing" : kind === "moving" ? "flying" : kind === "done" ? "landed" : kind === "failed" ? "stopped" : "rest"} />
       </div>
 
       <div className="klide-move-body">
         <p className="klide-move-eyebrow">
           {provider && <ProviderLogo id={provider} size={14} />}
           <span>{provider ? providerName(provider) : "Conversation"}</span>
-          {folder && <span className="klide-move-project" title={project}>{folder}</span>}
+          {folder && <span className="klide-move-project" title={general ? "Conversation only" : project}>{general ? "General" : folder}</span>}
         </p>
         <div className="klide-move-title">
           <h2 id="klide-move-title" title={title}>{title}</h2>
@@ -135,18 +166,36 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
             </dl>
           </div>
         )}
+        {(kind === "review" || kind === "failed") && (onToggleGeneral ? (
+          <button type="button" className="klide-move-scope" role="switch" aria-checked={!general}
+            onClick={onToggleGeneral}><span className="klide-move-scope-label" title={project}>Include files from {folder}</span><span aria-hidden="true" /></button>
+        ) : general && <p className="klide-move-history">Conversation only · No project files</p>)}
+        {kind === "offer" && <p className="klide-move-history" role="status">{state.label} isn’t installed on {machine}.</p>}
         {kind === "failed" && <p key={state.error} className="klide-move-error" role="alert" title={state.error}>{firstSentence(state.error)}</p>}
       </div>
 
-      <Morph id={kind === "done" ? "done" : kind === "moving" ? "moving" : "choose"}>
-        {kind === "moving" || kind === "done" ? (
+      <Morph id={preparing ? "setup" : kind}>
+        {preparing ? (
+          <footer className="klide-move-steps">
+            {kind === "installing" ? (
+              <Suspense fallback={<SetupStatus>Starting installer…</SetupStatus>}>
+                <MachineSetupSession compact machineId={state.install.machineId} expectedHost={state.install.expectedHost}
+                  workspaceRoot={null} action={state.install.action} onDone={state.onDone} />
+              </Suspense>
+            ) : (
+              <SetupStatus>{kind === "updating" ? "Updating the Run host…" : kind === "verifying"
+                ? "Verifying installation…" : "Checking the destination…"}</SetupStatus>
+            )}
+            <ProgressTrack labels={["Run host", "Agent", "Verify"]} current={kind === "verifying" ? 2 : kind === "installing" ? 1 : 0} />
+            {kind === "installing" && (
+              <div className="klide-move-actions">
+                <button type="button" className="klide-button klide-button-ghost" onClick={onCancel}>Cancel</button>
+              </div>
+            )}
+          </footer>
+        ) : kind === "moving" || kind === "done" ? (
           <footer className="klide-move-steps" aria-live="polite">
-            <ol>
-              {STEPS.map((step, i) => (
-                <li key={step.id} data-step={i < at ? "done" : i === at ? "now" : "next"}>{step.label}</li>
-              ))}
-            </ol>
-            <div className="klide-move-track"><span style={{ transform: `scaleX(${kind === "done" ? 1 : (at + 0.5) / STEPS.length})` }} /></div>
+            <ProgressTrack labels={STEPS.map(step => general && step.id === "files" ? "Folder" : step.label)} current={at} />
             {kind === "done" && (
               <div className="klide-move-actions">
                 <button ref={canOpen ? undefined : primary} type="button" className="klide-button klide-button-ghost" onClick={onCancel}>Close</button>
@@ -158,7 +207,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
           <footer className="klide-move-actions">
             <button type="button" className="klide-button klide-button-ghost" onClick={onCancel}>Cancel</button>
             <button ref={primary} type="button" className="klide-button klide-button-primary" onClick={onMove}>
-              {kind === "failed" ? "Try again" : `Move to ${machine}`}
+              {kind === "offer" ? "Install " + state.label : kind === "failed" ? "Try again" : `Move to ${machine}`}
             </button>
           </footer>
         )}
@@ -167,7 +216,7 @@ export function MoveCard({ provider, title, project, machine, state, onMove, onC
   );
   if (inline) return card;
   return createPortal(
-    <div className="klide-move-scrim" style={{ zIndex: Z.modal }} onMouseDown={(e) => { if (e.target === e.currentTarget && kind !== "moving") onCancel(); }}>{card}</div>,
+    <div className="klide-move-scrim" style={{ zIndex: Z.modal }} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}>{card}</div>,
     document.body,
   );
 }

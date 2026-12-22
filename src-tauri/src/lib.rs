@@ -1733,6 +1733,7 @@ pub fn run() {
             connectors::connectors_probe,
             deep_link::deep_link_take,
             mobility::take_move_request,
+            agent::remote_machine::general::native_move_workspace,
             services_menu::services_ask_kit_status,
             services_menu::services_ask_kit_set,
             mobility_clients::mobility_clients,

@@ -63,12 +63,26 @@ pub enum SetupAction {
     Clone,
     /// Allow the secret wall where AppArmor restricts user namespaces.
     ProtectKeys,
+    InstallClaude,
+    InstallHermes,
+    InstallOmp,
+    InstallCopilot,
+    InstallAntigravity,
     InstallCodex,
     SignInCodex,
     InstallOpencode,
     SignInOpencode,
     InstallVibe,
     SignInVibe,
+}
+
+// Fixed provider-specific commands only. Finish downloading before execution.
+fn cli_installer(url: &str, run: &str, binary: &str) -> String {
+    format!(r#"installer=$(mktemp)
+trap 'rm -f "$installer"' EXIT HUP INT TERM
+curl -fsSL --proto '=https' '{url}' -o "$installer"
+{run}
+{binary} --version"#)
 }
 
 const INSTALL_VIBE: &str = r#"installer=$(mktemp)
@@ -147,6 +161,19 @@ fn script(
         SetupAction::ClosePublicSsh => include_str!("../../scripts/remote-host/close-public-ssh.sh").into(),
         SetupAction::SignIn => "exec claude auth login".into(),
         SetupAction::ProtectKeys => include_str!("../../scripts/remote-host/protect-keys.sh").into(),
+        SetupAction::InstallClaude => cli_installer("https://claude.ai/install.sh", r#"bash "$installer""#, "claude"),
+        SetupAction::InstallOmp => cli_installer("https://raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/install.sh", r#"sh "$installer" --binary"#, "omp"),
+        SetupAction::InstallCopilot => cli_installer("https://gh.io/copilot-install", r#"PREFIX="$HOME/.local" bash "$installer""#, "copilot"),
+        SetupAction::InstallAntigravity => cli_installer("https://antigravity.google/cli/install.sh", r#"bash "$installer""#, "agy"),
+        SetupAction::InstallHermes => {
+            let install = cli_installer("https://hermes-agent.nousresearch.com/install.sh",
+                r#"bash "$installer" --non-interactive --skip-browser"#, "hermes");
+            // Listing sessions is read-only. Let Hermes create its own schema on first use.
+            format!(r#"{install}
+db="${{HERMES_HOME:-$HOME/.hermes}}/state.db"
+if ! test -e "$db"; then hermes sessions optimize; fi
+test -s "$db""#)
+        }
         SetupAction::InstallCodex => INSTALL_CODEX.into(),
         // Device code: a browser on this Mac, nothing listening on the machine.
         SetupAction::SignInCodex => "exec codex login --device-auth".into(),
@@ -186,8 +213,13 @@ fn windows_script(
         SetupAction::PrepareServer | SetupAction::PrepareServerPrivate | SetupAction::ClosePublicSsh => return Err("Server preparation supports Ubuntu and Debian".into()),
         SetupAction::SignIn => "& claude auth login; exit $LASTEXITCODE".into(),
         SetupAction::ProtectKeys => return Err("Key sync is available on Linux and macOS machines".into()),
+        SetupAction::InstallClaude => r#"$installer = Invoke-WebRequest -UseBasicParsing https://claude.ai/install.ps1
+& ([scriptblock]::Create($installer.Content))
+& claude --version
+exit $LASTEXITCODE"#.into(),
+        SetupAction::InstallOmp | SetupAction::InstallHermes | SetupAction::InstallAntigravity | SetupAction::InstallCopilot |
         SetupAction::InstallCodex | SetupAction::SignInCodex | SetupAction::InstallOpencode | SetupAction::SignInOpencode | SetupAction::InstallVibe | SetupAction::SignInVibe =>
-            return Err("Codex, OpenCode and Vibe run on Linux and macOS machines for now".into()),
+            return Err("Install this CLI on a Linux or macOS machine".into()),
         SetupAction::GitHub => return Err("Open a project and connect repository-only access in the GitHub step. Personal GitHub login is not stored on remote machines.".into()),
         SetupAction::Clone => {
             let root=root.ok_or("Open a local project before cloning it remotely")?;
@@ -285,6 +317,7 @@ fn safe_origin(repo: &str) -> Result<(), String> {
 pub async fn machine_setup_spawn(
     app: tauri::AppHandle,
     id: String,
+    expected_host: Option<String>,
     terminal_id: String,
     action: SetupAction,
     workspace_root: Option<String>,
@@ -297,6 +330,9 @@ pub async fn machine_setup_spawn(
         let state = app.state::<crate::pty::PtyState>();
         let machine = crate::machines::get(&id).ok_or("Machine is no longer configured")?;
         crate::machines::validate_machine(&machine)?;
+        if expected_host.as_deref().is_some_and(|host| host != machine.ssh_host) {
+            return Err("The destination changed. Request the move again.".into());
+        }
         let remote = if matches!(action, SetupAction::Connect) {
             // Trust/authentication must happen before any batch-mode probe.
             "echo SSH connected".to_string()
@@ -324,6 +360,28 @@ pub async fn machine_setup_spawn(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn move_installers_are_scoped_to_the_requested_cli() {
+        use crate::remote_platform::HostOs;
+        let machine = crate::machines::Machine { id: "mini".into(), label: None, ssh_host: "dev@machine".into(), checkouts: Default::default(), inference: None, sync_keys: false, github_bot: false, helper_sha256: None, synced_fingerprints: None };
+        for (name, binary) in [
+            ("installClaude", "claude"), ("installOmp", "omp"), ("installCopilot", "copilot"),
+            ("installHermes", "hermes"), ("installAntigravity", "agy"), ("installCodex", "codex"),
+            ("installOpencode", "opencode"), ("installVibe", "vibe"),
+        ] {
+            let action: SetupAction = serde_json::from_value(serde_json::json!(name)).unwrap();
+            let body = script(&action, &machine, None, HostOs::Linux).unwrap();
+            assert!(body.contains(binary) && !body.contains("sudo") && !body.contains("auth login"));
+            assert!(std::process::Command::new("sh").args(["-n", "-c", &body]).status().unwrap().success());
+            assert_eq!(script(&action, &machine, None, HostOs::Windows).is_ok(), binary == "claude");
+            if binary == "hermes" {
+                assert!(body.contains("--non-interactive --skip-browser"));
+                assert!(body.contains(r#"if ! test -e "$db"; then hermes sessions optimize; fi"#));
+            }
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn codex_installs_a_matching_tool_host_and_preserves_existing_cli_on_download_failure() {
