@@ -3,7 +3,7 @@ import mobility from "../src-tauri/src/delegate/mobility.json";
 import { reviewMove, resolveDestination } from "./requestedMove";
 
 const f = vi.hoisted(() => ({
-  setup: vi.fn(), install: vi.fn(), update: vi.fn(), review: vi.fn(),
+  already: vi.fn(), close: vi.fn(), setup: vi.fn(), install: vi.fn(), update: vi.fn(), review: vi.fn(),
   workspace: vi.fn(), take: vi.fn(), confirm: vi.fn(), failed: vi.fn(), done: vi.fn(), step: vi.fn(), machines: vi.fn(), check: vi.fn(), move: vi.fn(),
   notify: vi.fn(), placements: vi.fn(), trust: vi.fn(),
   card: vi.fn(), native: vi.fn(), placement: vi.fn(), read: vi.fn(), saved: vi.fn(),
@@ -11,7 +11,7 @@ const f = vi.hoisted(() => ({
 vi.mock("./components/moveCardHost", () => ({
   showMoveCard: (fields: unknown) => {
     f.card(fields);
-    return { approved: f.confirm, setup: f.setup, install: f.install, failed: f.failed, done: f.done, step: f.step, review: f.review, close: vi.fn() };
+    return { approved: f.confirm, setup: f.setup, install: f.install, failed: f.failed, done: f.done, step: f.step, review: f.review, already: f.already, close: f.close };
   },
 }));
 vi.mock("./machineHelperUpdate", async (actual) => ({
@@ -71,6 +71,56 @@ describe("agent-requested moves", () => {
     f.confirm.mockReset().mockResolvedValue(false);
     await reviewMove("ticket", vi.fn());
     expect(f.card).toHaveBeenCalledWith(expect.objectContaining({ stats: { messages: exchanges, context: 3000 } }));
+  });
+  describe("a conversation that already moved", () => {
+    const here = { id: "external-codex-s1", title: "Test", provider: "codex", cwd: "/app", msgs: [{}] };
+    beforeEach(() => {
+      f.placement.mockReset().mockReturnValue("box");
+      f.already.mockResolvedValue(true);
+      f.saved.mockReturnValue([here]);
+    });
+    it("says where it is and opens it, without waiting for its turn or moving it", async () => {
+      const open = vi.fn();
+      await reviewMove("ticket", open);
+      expect(f.already).toHaveBeenCalledWith(expect.objectContaining({ machine: "klide-vps", title: "Test", project: "/app" }));
+      expect(open).toHaveBeenCalledWith(here);
+      expect(f.native).not.toHaveBeenCalled();
+      expect(f.failed).not.toHaveBeenCalled();
+      expect(f.move).not.toHaveBeenCalled();
+    });
+    it("Close opens nothing", async () => {
+      f.already.mockResolvedValue(false);
+      const open = vi.fn();
+      await reviewMove("ticket", open);
+      expect(open).not.toHaveBeenCalled();
+    });
+    it("replays it from the machine when this Mac has no copy, and can try again", async () => {
+      f.saved.mockReturnValue([]);
+      f.read.mockRejectedValueOnce(new Error("SSH unavailable"));
+      const open = vi.fn();
+      await reviewMove("ticket", open);
+      expect(f.failed).toHaveBeenCalledWith("SSH unavailable");
+      expect(f.read).toHaveBeenCalledTimes(2);
+      expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: here.id, cwd: "/app" }));
+      expect(f.move).not.toHaveBeenCalled();
+    });
+    it("a failed attempt that did land offers to open instead of moving twice", async () => {
+      f.placement.mockReset().mockReturnValueOnce(null).mockReturnValue("box");
+      f.confirm.mockReset().mockResolvedValue(true);
+      f.move.mockRejectedValue(new Error("ssh dropped"));
+      const open = vi.fn();
+      await reviewMove("ticket", open);
+      expect(f.failed).toHaveBeenCalledWith("ssh dropped");
+      expect(f.move).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith(here);
+    });
+    it("still opens when its machine was removed from Settings", async () => {
+      f.machines.mockResolvedValue([]);
+      const open = vi.fn();
+      await reviewMove("ticket", open);
+      expect(f.already).toHaveBeenCalledWith(expect.objectContaining({ machine: "another machine" }));
+      expect(open).toHaveBeenCalledWith(here);
+    });
   });
   it("cancel performs no network check or transfer", async () => {
     f.confirm.mockReset().mockResolvedValue(false);

@@ -16,6 +16,8 @@ export type MoveCardControl = {
   /** Shows the landed state; resolves true on Open in Klide, false on Close.
    *  Without `canOpen` it offers only Close. */
   done: (canOpen?: boolean) => Promise<boolean>;
+  /** The conversation already lives on `machine`; resolves true on Open in Klide. */
+  already: (fields: Fixed) => Promise<boolean>;
   /** Back to review with fuller fields, after a failure before review. */
   review: (fields: Fixed) => void;
   close: () => void;
@@ -61,6 +63,7 @@ export function showMoveCard(initial: Fixed): MoveCardControl {
     },
     step: (step) => { state = { kind: "moving", step }; render(); },
     review: (fields) => { fixed = fields; state = { kind: "review" }; render(); },
+    already: (fields) => { fixed = fields; state = { kind: "already" }; return control.approved(); },
     failed: (error) => { state = { kind: "failed", error }; render(); },
     done: (open = true) => { canOpen = open; state = { kind: "done" }; const next = wait(); render(); return next.finally(() => control.close()); },
     close: () => {

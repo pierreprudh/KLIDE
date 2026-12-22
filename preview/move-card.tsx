@@ -1,5 +1,5 @@
 // The Move card, live: Move runs the steps on a timer, then offers Open in Klide.
-// ?state=review|checking|updating|offer|verifying|moving|done|failed|tailscale starts it there. &theme=… picks the theme.
+// ?state=review|checking|updating|offer|verifying|moving|done|already|failed|tailscale starts it there. &theme=… picks the theme.
 // &provider=… selects any CLI in the mobility registry.
 // ?fail=tailscale simulates a missing peer on the first attempt and recovery on retry.
 // &fail=1 makes Move stop halfway.
@@ -24,6 +24,7 @@ const start: Record<string, MoveCardState> = {
   verifying: { kind: "verifying" },
   offer: { kind: "offer", label: delegateLabel(provider) },
   done: { kind: "done" },
+  already: { kind: "already" },
   failed: { kind: "failed", error: "Can't reach klide-vps. ssh: connect to host 100.64.0.2 port 22: Operation timed out" },
   tailscale: { kind: "failed", error: network },
 };

@@ -15,6 +15,7 @@ import { remoteNeed } from "./machineReadiness";
 import { machineChoice } from "./machineChoice";
 import { checkAtDispatch } from "./machineStatus";
 import { moveNetworkError } from "./moveNetwork";
+import { generalFolder } from "./projectPaths";
 import { fetchCliSessionRun } from "./runs";
 import { notify } from "./toast";
 
@@ -78,10 +79,15 @@ export async function reviewMove(ticket: string, open: (c: Conversation) => void
   // Anything that stops the move shows on the card, with Try again, even
   // before the conversation is known well enough to review.
   let card: MoveCardControl | null = null;
-  let ready: Awaited<ReturnType<typeof prepare>>;
+  let ready: Ready;
   for (;;) {
     try {
-      ready = await prepare(request.machine, request.source);
+      const found = await prepare(request.machine, request.source);
+      if (found.placed !== null) {
+        card ??= showMoveCard(roughFields(request.machine, request.source));
+        return await offerOpen(found.placed, request.source, card, open);
+      }
+      ready = found;
       break;
     } catch (error) {
       card ??= showMoveCard(roughFields(request.machine, request.source));
@@ -113,6 +119,8 @@ export async function reviewMove(ticket: string, open: (c: Conversation) => void
       // Try again starts from the top: the machine, the session, trust.
       if (retry) {
         const fresh = await prepare(request.machine, request.source);
+        // The earlier attempt got there after all.
+        if (fresh.placed !== null) return await offerOpen(fresh.placed, request.source, card, open);
         if (fresh.source.root !== initial.root || fresh.source.nativeCwd !== initial.nativeCwd ||
             fresh.source.generalRoot !== initial.generalRoot || fresh.source.provider !== initial.provider) {
           throw new Error("The conversation changed. Request the move again.");
@@ -160,13 +168,47 @@ export async function reviewMove(ticket: string, open: (c: Conversation) => void
   }
 }
 
-/** Everything that must hold before the operator is asked. */
-async function prepare(name: string, request: MoveSource) {
-  const machine = resolveDestination(await machinesList(), name);
-  const source = await resolveSource(request);
+type Ready = { placed: null; machine: Machine; source: Source };
+
+const conversationId = (source: MoveSource) =>
+  source.kind === "native" ? `external-${source.provider}-${source.session}` : source.run;
+
+/** Everything that must hold before the operator is asked, or the machine the
+ *  conversation already lives on. That is asked first: it needs no idle turn. */
+async function prepare(name: string, request: MoveSource): Promise<Ready | { placed: string }> {
   await refreshConversationMachines();
-  if (conversationMachine(source.id)) throw new Error("This conversation is already on a remote machine.");
-  return { machine, source };
+  const placed = conversationMachine(conversationId(request));
+  if (placed) return { placed };
+  const machine = resolveDestination(await machinesList(), name);
+  return { placed: null, machine, source: await resolveSource(request) };
+}
+
+/** Asked to move a conversation that already moved: say where it is and open it. */
+async function offerOpen(machineId: string, request: MoveSource, card: MoveCardControl, open: (c: Conversation) => void) {
+  const id = conversationId(request);
+  const stored = () => loadConversations<Conversation>().find(c => c.id === id);
+  const machine = (await machinesList().catch(() => [])).find(m => m.id === machineId);
+  const known = stored();
+  let wanted = await card.already({
+    ...roughFields(machine ? machineLabel(machine) : "another machine", request),
+    ...(known && { provider: known.provider, title: known.title.replace(/\s+/g, " "), project: known.cwd ?? "", general: !!generalFolder(known.cwd) }),
+  });
+  while (wanted) {
+    try {
+      let saved = stored() ?? null;
+      if (!saved) {
+        if (!machine) throw new Error("That machine is no longer in Settings → Machines.");
+        saved = await openLanded(machine, await resolveSource(request));
+      }
+      if (!saved) throw new Error("Couldn’t open it here: open it from the machine.");
+      card.close();
+      open(saved);
+      return;
+    } catch (error) {
+      card.failed(errMessage(error));
+      wanted = await card.approved();
+    }
+  }
 }
 
 /** What the card can say before the conversation is resolved. */
