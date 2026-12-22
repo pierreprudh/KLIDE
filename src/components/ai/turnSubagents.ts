@@ -177,8 +177,9 @@ function statusOf(state: ObservedSubagentState | undefined, result: string | und
   return live ? "running" : "ended";
 }
 
-/** "2 running · 1 done" — the tray's header, in the order a reader cares. */
-export function traySummary(subagents: TraySubagent[]): string {
+/** "2 running", "1 done" — the tray's header, in the order a reader cares.
+ *  Set apart by space alone, no dots between them. */
+export function traySummary(subagents: TraySubagent[]): string[] {
   const count = (pick: (s: TraySubagent) => boolean) => subagents.filter(pick).length;
   const parts: string[] = [];
   const running = count((s) => s.status === "running");
@@ -189,5 +190,5 @@ export function traySummary(subagents: TraySubagent[]): string {
   if (done) parts.push(`${done} done`);
   if (failed) parts.push(`${failed} failed`);
   if (stopped) parts.push(`${stopped} ended`);
-  return parts.join(" · ");
+  return parts;
 }

@@ -47,7 +47,7 @@ export function SubagentTray({ subagents, onOpenRun }: { subagents: TraySubagent
       >
         {provider && <ProviderLogo id={provider as ProviderId} size={12} />}
         <span style={{ color: "var(--fg)" }}>{subagents.length === 1 ? "Sub-agent" : `${subagents.length} sub-agents`}</span>
-        <span className="klide-subagent-summary" data-visible={!open} aria-hidden={open}>{traySummary(subagents)}</span>
+        <span className="klide-subagent-summary" data-visible={!open} aria-hidden={open}>{traySummary(subagents).map((part) => <span key={part}>{part}</span>)}</span>
         <ChevronIcon open={open} size={12} style={{ marginLeft: "auto", flexShrink: 0, color: "var(--fg-dim)", transition: "transform var(--subagent-morph-duration) var(--subagent-morph-ease)" }} />
       </button>
       <div className="klide-subagent-rows" data-open={open} aria-hidden={!open} inert={!open}>

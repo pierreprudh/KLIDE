@@ -18,6 +18,9 @@
     filter 400ms var(--subagent-morph-ease),
     transform var(--subagent-morph-duration) var(--subagent-morph-ease);
 }
+.klide-subagent-summary > span + span {
+  margin-left: 12px;
+}
 .klide-subagent-summary[data-visible="true"] {
   opacity: 1;
   transform: translateY(0);
