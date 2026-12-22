@@ -316,6 +316,25 @@ function atMotionEnd<T>(strip: HTMLElement, read: () => T): T {
   }
 }
 
+/** How long the pointer rests on a tab before its × shows. */
+const CLOSE_AFTER_MS = 1000;
+
+/** The × of the tab under the pointer. An attribute rather than state: hovering
+ *  along the strip should not render it. */
+function useCloseButton() {
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const hide = (tab: Element) => {
+    window.clearTimeout(timer.current);
+    tab.removeAttribute("data-close-ready");
+  };
+  const wait = (tab: Element) => {
+    hide(tab);
+    timer.current = window.setTimeout(() => tab.setAttribute("data-close-ready", ""), CLOSE_AFTER_MS);
+  };
+  return { wait, hide };
+}
+
 /** Which projects' drawers are on their way open or shut. Set before the first
  *  frame, whatever moved them: a click on the folder, or a conversation opening
  *  in another project. */
@@ -512,6 +531,7 @@ export function WorkspaceStrip({
   });
   const homeId = homeOpen && !primaryId && active ? `home:${active}` : null;
   const [sliding, settled] = useSliding(groups);
+  const closeButton = useCloseButton();
   useFitStrip(
     stripRef,
     // The open tab is wider than the rest, and its project first in line for titles.
@@ -631,7 +651,8 @@ export function WorkspaceStrip({
                             : undefined
                       }
                       style={{ "--i": i } as CSSProperties}
-                      onPointerLeave={(e) => e.currentTarget.removeAttribute("data-opened-here")}
+                      onPointerEnter={(e) => closeButton.wait(e.currentTarget)}
+                      onPointerLeave={(e) => closeButton.hide(e.currentTarget)}
                       onAuxClick={(e) => {
                         // A middle click closes, as in a browser.
                         if (e.button === 1) {
@@ -675,6 +696,8 @@ export function WorkspaceStrip({
                         // One drag, two meanings: along the strip it reorders,
                         // onto the canvas it opens beside (App's drop halves).
                         setConversationDrag(e.dataTransfer, c.id);
+                        const tab = e.currentTarget.parentElement;
+                        if (tab) closeButton.hide(tab);
                         dragging.current = { id: c.id, root };
                       }}
                       onDragEnd={() => {
@@ -688,10 +711,10 @@ export function WorkspaceStrip({
                         // snapshot morph, which would hold input for its whole
                         // run. The tab you are on is already open.
                         if (current && !e.metaKey) return;
-                        // The × waits for the pointer to leave: it would land
-                        // under it, and a double click close what it opened.
+                        // Count again from here: a double click must not close
+                        // what it opened.
                         const tab = e.currentTarget.parentElement;
-                        if (tab?.matches(":hover")) tab.setAttribute("data-opened-here", "");
+                        if (tab?.matches(":hover")) closeButton.wait(tab);
                         if (!e.metaKey) {
                           // Which side the new tab sits on, so the chat slides in from it.
                           const runs = Array.from(stripRef.current?.querySelectorAll(".klide-ws-run") ?? []);
@@ -737,7 +760,7 @@ export function WorkspaceStrip({
                       )}
                     </button>
                     {/* Over the logo, Safari-style: the tab never changes width. Shown
-                        on the open conversation only (tokens.css). */}
+                        once the pointer has rested on the tab. */}
                     <button
                       type="button"
                       className="klide-ws-tab-close"
