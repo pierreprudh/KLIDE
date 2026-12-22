@@ -181,8 +181,8 @@ export function LayoutBento({
           alignItems: "center",
           gap: 5,
           fontSize: 12,
-          color: open || activeGridId ? "var(--accent)" : "var(--fg-subtle)",
-          background: open || activeGridId ? "var(--accent-soft)" : "transparent",
+          color: open || activeGridId ? "var(--fg-strong)" : "var(--fg-subtle)",
+          background: open || activeGridId ? "color-mix(in srgb, var(--fg) 10%, transparent)" : "transparent",
           transition:
             "background var(--motion-med) var(--ease-out), color var(--motion-med) var(--ease-out)",
         }}
@@ -210,11 +210,11 @@ export function LayoutBento({
             position: "fixed",
             bottom: pos.bottom,
             right: pos.right,
-            width: 224,
-            padding: 12,
+            width: 264,
+            padding: 8,
             borderRadius: "var(--radius-md)",
             background: "var(--bg-elevated)",
-            border: "1px solid var(--border-strong)",
+            border: "1px solid var(--border)",
             boxShadow: "var(--panel-shadow)",
             // Top tier: above floating panels, popovers, and modals — this
             // status-bar picker should never be occluded by app chrome.
@@ -225,14 +225,14 @@ export function LayoutBento({
           {/* The three main screens, one card each: Anchored (IDE), Free
               (floating panels), Focus (single chat column). Same card, same
               active treatment — the mode is the only variable. */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           {(
             [
               {
                 key: "anchored",
                 icon: <AnchoredIcon />,
                 title: "Anchored",
-                hint: "Side / editor / AI · calm, fullscreen",
+                hint: "Explorer, editor and AI side by side",
                 active: anchored && !activeGridId && !focused,
                 apply: () => {
                   onSetFocus(false);
@@ -243,7 +243,7 @@ export function LayoutBento({
                 key: "free",
                 icon: <FreeIcon />,
                 title: "Free layout",
-                hint: "Drag & resize panels",
+                hint: "Panels you drag and resize",
                 active: !anchored && !activeGridId && !focused,
                 apply: () => {
                   onSetFocus(false);
@@ -255,7 +255,7 @@ export function LayoutBento({
                 key: "focus",
                 icon: <FocusIcon />,
                 title: "Focus",
-                hint: "Conversations, fullscreen · chat-first",
+                hint: "Conversations, full window",
                 active: focused,
                 apply: () => {
                   onSetFocus(true);
@@ -277,12 +277,12 @@ export function LayoutBento({
                 display: "flex",
                 alignItems: "center",
                 gap: 8,
-                padding: "7px 8px",
+                padding: "7px 10px",
                 borderRadius: "var(--radius-sm)",
-                border: `1px solid ${mode.active ? "var(--accent)" : "var(--border)"}`,
-                background: mode.active ? "var(--accent-soft)" : "transparent",
-                color: mode.active ? "var(--accent)" : "var(--fg-strong)",
-                fontSize: 12,
+                border: 0,
+                background: mode.active ? "color-mix(in srgb, var(--fg) 10%, transparent)" : "transparent",
+                color: "var(--fg-strong)",
+                fontSize: 13,
                 cursor: "default",
                 textAlign: "left",
               }}
@@ -296,11 +296,10 @@ export function LayoutBento({
               {mode.icon}
               <span style={{ display: "flex", flexDirection: "column" }}>
                 <span>{mode.title}</span>
-                <span style={{ fontSize: 9, color: "var(--fg-subtle)", marginTop: 1 }}>
+                <span style={{ fontSize: 11, color: "var(--fg-subtle)", marginTop: 1 }}>
                   {mode.hint}
                 </span>
               </span>
-              {mode.active ? <span style={{ marginLeft: "auto", fontSize: 10 }}>active</span> : null}
             </button>
           ))}
           </div>
@@ -321,7 +320,7 @@ export function LayoutBento({
             </div>
           )}
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             {gridLayouts.map((grid) => {
               const isActive = grid.id === activeGridId;
               return (
@@ -341,8 +340,8 @@ export function LayoutBento({
                     gap: 8,
                     padding: "5px 6px",
                     borderRadius: "var(--radius-sm)",
-                    border: `1px solid ${isActive ? "var(--accent)" : "var(--border)"}`,
-                    background: isActive ? "var(--accent-soft)" : "transparent",
+                    border: 0,
+                    background: isActive ? "color-mix(in srgb, var(--fg) 10%, transparent)" : "transparent",
                     color: "var(--fg)",
                     cursor: "default",
                     textAlign: "left",
@@ -360,7 +359,7 @@ export function LayoutBento({
                       style={{
                         display: "block",
                         fontSize: 11,
-                        color: isActive ? "var(--accent)" : "var(--fg-strong)",
+                        color: "var(--fg-strong)",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
                         whiteSpace: "nowrap",
@@ -380,18 +379,17 @@ export function LayoutBento({
 
           <div
             style={{
-              marginTop: 10,
+              margin: "8px 0 0",
+              padding: "8px 10px 2px",
+              borderTop: "1px solid var(--border)",
               display: "flex",
               gap: 8,
-              fontSize: 10,
+              fontSize: 12,
               color: "var(--fg-subtle)",
               fontFamily: "var(--font-ui)",
             }}
           >
             <span>
-            {gridLayouts.length === 0 ? (
-              <>No grids yet — </>
-            ) : null}
             <button
               type="button"
               onClick={() => {
@@ -399,15 +397,15 @@ export function LayoutBento({
                 onOpenGrid();
               }}
               style={{
-                fontSize: 10,
-                color: "var(--accent)",
+                fontSize: 12,
+                color: "var(--fg-strong)",
                 background: "transparent",
                 border: "none",
                 cursor: "default",
                 padding: 0,
               }}
             >
-              {gridLayouts.length === 0 ? "build one in Settings" : "Edit grids…"}
+              {gridLayouts.length === 0 ? "Build a grid…" : "Edit grids…"}
             </button>
             </span>
             {onReset && (
@@ -452,7 +450,7 @@ function MiniGrid({ grid }: { grid: GridLayout }) {
           style={{
             gridColumn: `${area.x + 1} / span ${area.w}`,
             gridRow: `${area.y + 1} / span ${area.h}`,
-            background: area.panel ? "var(--accent)" : "var(--border-strong)",
+            background: area.panel ? "var(--fg-subtle)" : "var(--border-strong)",
             borderRadius: 1,
           }}
         />
