@@ -13166,17 +13166,13 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-tab[data-current] > .klide-ws-tab-close {
   top: calc(50% + 1.5px);
 }
-.klide-ws-tab:hover > .klide-ws-tab-close,
+/* Only the open conversation has a ×: a click on any other opens it, wherever
+   it lands. It waits for the pointer to leave a tab it has just opened, or a
+   double click would close it. Middle click and Delete close any tab. */
+.klide-ws-tab[data-current]:not([data-opened-here]):hover > .klide-ws-tab-close,
 .klide-ws-tab-close:focus-visible {
   opacity: 1;
   pointer-events: auto;
-}
-/* A tab that is only its logo opens wherever it is clicked: no × over it, nor
-   until the pointer has left the tab it just opened. Middle click and Delete
-   still close it. */
-.klide-ws-tab:is([data-opened-here], :has(> .klide-ws-run[data-logo])) > .klide-ws-tab-close:not(:focus-visible) {
-  opacity: 0;
-  pointer-events: none;
 }
 .klide-ws-tab-close:hover {
   color: var(--fg-strong);
@@ -13185,12 +13181,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-run-mark {
   transition: opacity var(--motion-fast) var(--ease-out);
 }
-.klide-ws-tab:hover .klide-ws-run-mark,
+.klide-ws-tab[data-current]:not([data-opened-here]):hover .klide-ws-run-mark,
 .klide-ws-tab:has(> .klide-ws-tab-close:focus-visible) .klide-ws-run-mark {
   opacity: 0;
-}
-.klide-ws-tab:is([data-opened-here], :has(> .klide-ws-run[data-logo])):not(:has(> .klide-ws-tab-close:focus-visible)) .klide-ws-run-mark {
-  opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
   .klide-ws-tab-close,
