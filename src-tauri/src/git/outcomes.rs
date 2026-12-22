@@ -1,13 +1,14 @@
 //! Run outcomes: what happened to a Run's work after it finished.
 //!
-//! Slice 1 reads one fact — the pull request opened from the Run's branch, and
-//! whether it is still open, merged or closed. A Run is matched to a PR by
-//! branch name plus time: the PR that was open when the Run happened, or the
-//! first one opened after it. Nothing is stored; GitHub is the record and each
+//! It reads one fact: the pull requests a Run worked on, and whether each is
+//! still open, merged or closed. Claude Code records them in its session file,
+//! and that record is used as is. A Run without one is matched by branch name
+//! plus time: the PR that was open when the Run happened, or the first one
+//! opened after it. Nothing is stored; GitHub is the record and each
 //! repository's PR list is cached for a minute.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -21,6 +22,8 @@ pub(crate) struct OutcomeQuery {
     cwd: String,
     branch: String,
     created_ms: i64,
+    #[serde(default)]
+    pr_urls: Vec<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -111,38 +114,123 @@ fn repo_prs(key: &str, cwd: &str) -> Result<Vec<Pr>, String> {
     Ok(prs)
 }
 
-fn outcomes(queries: Vec<OutcomeQuery>) -> HashMap<String, RunOutcome> {
+/// `owner/name` and number of a GitHub pull request URL. The URL comes from a
+/// session file and ends up in a query, so anything unusual is refused.
+fn pr_ref(url: &str) -> Option<(&str, &str, u64)> {
+    let mut parts = url.strip_prefix("https://github.com/")?.split('/');
+    let (owner, name, kind, number) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    let plain = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    (parts.next().is_none() && kind == "pull" && plain(owner) && plain(name))
+        .then(|| number.parse().ok().map(|n| (owner, name, n)))
+        .flatten()
+}
+
+/// One GraphQL query per repository for PRs its recent list left out.
+fn lookup_queries(urls: &[String]) -> Vec<String> {
+    let mut by_repo: BTreeMap<(&str, &str), BTreeSet<u64>> = BTreeMap::new();
+    for (owner, name, number) in urls.iter().filter_map(|url| pr_ref(url)) {
+        by_repo.entry((owner, name)).or_default().insert(number);
+    }
+    by_repo
+        .into_iter()
+        .map(|((owner, name), numbers)| {
+            let fields: String = numbers
+                .iter()
+                .map(|n| format!("p{n}:pullRequest(number:{n}){{number url state headRefName createdAt mergedAt closedAt}} "))
+                .collect();
+            format!("{{repository(owner:\"{owner}\",name:\"{name}\"){{{fields}}}}}")
+        })
+        .collect()
+}
+
+/// PRs older than the recent list, or in another repository.
+fn fetch_prs(cwd: &str, urls: &[String]) -> Vec<Pr> {
+    lookup_queries(urls)
+        .into_iter()
+        .filter_map(|query| {
+            let json = super::github::gh_output(cwd, &["api", "graphql", "-f", &format!("query={query}")]).ok()?;
+            let reply: serde_json::Value = serde_json::from_str(&json).ok()?;
+            let rows: Vec<_> = reply.pointer("/data/repository")?.as_object()?.values().cloned().collect();
+            parse_prs(&serde_json::Value::from(rows).to_string()).ok()
+        })
+        .flatten()
+        .collect()
+}
+
+/// The folder a finished Run's questions are asked from: its own, or the
+/// nearest one left once its worktree is gone (one inside the checkout still
+/// answers for the same repository).
+fn standing_dir(cwd: &str) -> Option<String> {
+    let dir = std::path::Path::new(cwd).ancestors().find(|dir| dir.is_dir())?;
+    Some(dir.to_str()?.to_string())
+}
+
+/// The PRs of one Run, newest first: the ones its session recorded, or, when
+/// it recorded none, the one its branch name points to.
+fn run_prs<'a>(prs: &'a [Pr], query: &OutcomeQuery) -> Vec<&'a Pr> {
+    if query.pr_urls.is_empty() {
+        let trunk = query.branch.is_empty() || TRUNKS.contains(&query.branch.as_str());
+        return if trunk { Vec::new() } else { match_pr(prs, &query.branch, query.created_ms).into_iter().collect() };
+    }
+    query.pr_urls.iter().rev().filter_map(|url| prs.iter().find(|pr| &pr.url == url)).collect()
+}
+
+fn outcomes(queries: Vec<OutcomeQuery>) -> HashMap<String, Vec<RunOutcome>> {
     let mut by_repo: HashMap<String, (String, Vec<OutcomeQuery>)> = HashMap::new();
     for query in queries {
-        if query.branch.is_empty() || TRUNKS.contains(&query.branch.as_str()) {
+        if query.pr_urls.is_empty() && (query.branch.is_empty() || TRUNKS.contains(&query.branch.as_str())) {
             continue;
         }
-        if let Some(key) = repo_key(&query.cwd) {
-            by_repo.entry(key).or_insert_with(|| (query.cwd.clone(), Vec::new())).1.push(query);
-        }
+        let cwd = standing_dir(&query.cwd).unwrap_or_default();
+        let key = if cwd.is_empty() { None } else { repo_key(&cwd) };
+        // A recorded link names its repository, so it needs no checkout.
+        let (key, cwd) = match key {
+            Some(key) => (key, cwd),
+            None if !query.pr_urls.is_empty() => Default::default(),
+            None => continue,
+        };
+        by_repo.entry(key).or_insert_with(|| (cwd, Vec::new())).1.push(query);
     }
     let mut found = HashMap::new();
     for (key, (cwd, queries)) in by_repo {
         // No gh, no network, not a GitHub repo: these Runs simply have no
         // outcome yet. One repository failing never hides another's.
-        let Ok(prs) = repo_prs(&key, &cwd) else { continue };
+        let mut prs = if key.is_empty() { Vec::new() } else { repo_prs(&key, &cwd).unwrap_or_default() };
+        let missing: Vec<String> = queries
+            .iter()
+            .flat_map(|query| &query.pr_urls)
+            .filter(|url| !prs.iter().any(|pr| &pr.url == *url))
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            let older = fetch_prs(&cwd, &missing);
+            if let Some((_, cached)) = cache().lock().unwrap().get_mut(&key) {
+                cached.extend(older.iter().cloned());
+            }
+            prs.extend(older);
+        }
         for query in queries {
-            if let Some(pr) = match_pr(&prs, &query.branch, query.created_ms) {
-                found.insert(query.id, RunOutcome {
+            let outcomes: Vec<RunOutcome> = run_prs(&prs, &query)
+                .into_iter()
+                .map(|pr| RunOutcome {
                     pr_number: pr.number,
                     pr_url: pr.url.clone(),
                     state: pr.state.clone(),
                     settled_ms: pr.settled_ms,
-                });
+                })
+                .collect();
+            if !outcomes.is_empty() {
+                found.insert(query.id, outcomes);
             }
         }
     }
     found
 }
 
-/// Outcomes for the given Runs, keyed by Run id. Runs with no PR are absent.
+/// Every PR of the given Runs, newest first, keyed by Run id. Runs with no PR
+/// are absent.
 #[tauri::command]
-pub(crate) async fn run_outcomes(runs: Vec<OutcomeQuery>) -> Result<HashMap<String, RunOutcome>, String> {
+pub(crate) async fn run_outcomes(runs: Vec<OutcomeQuery>) -> Result<HashMap<String, Vec<RunOutcome>>, String> {
     crate::blocking::run(move || Ok(outcomes(runs))).await
 }
 
@@ -186,8 +274,41 @@ mod tests {
     }
 
     #[test]
+    fn a_recorded_link_beats_the_branch_name() {
+        let prs = [pr(1, "feat/x", 100, None), pr(2, "feat/y", 300, None), pr(3, "feat/z", 400, None)];
+        let query = |branch: &str, urls: &[&str]| OutcomeQuery {
+            id: "r".into(), cwd: "/".into(), branch: branch.into(), created_ms: 10,
+            pr_urls: urls.iter().map(|u| u.to_string()).collect(),
+        };
+        let numbers = |query| run_prs(&prs, &query).iter().map(|pr| pr.number).collect::<Vec<_>>();
+        // Started on main, then opened two PRs from branches of its own.
+        assert_eq!(numbers(query("main", &["u2", "u3"])), [3, 2]);
+        assert_eq!(numbers(query("feat/x", &["u3"])), [3]);
+        assert_eq!(numbers(query("feat/x", &[])), [1]);
+        assert!(numbers(query("main", &[])).is_empty());
+    }
+
+    #[test]
+    fn older_prs_are_asked_for_once_per_repository_and_odd_urls_never() {
+        let urls = ["https://github.com/o/r/pull/7", "https://github.com/o/r/pull/7", "https://github.com/o/r/pull/8",
+            "https://github.com/a/b.c/pull/1", "https://github.com/o/r\"){x}/pull/1", "https://evil.test/o/r/pull/1",
+            "https://github.com/o/r/issues/1", "https://github.com/o/r/pull/x"].map(String::from);
+        let queries = lookup_queries(&urls);
+        assert_eq!(queries.len(), 2);
+        assert!(queries[0].starts_with(r#"{repository(owner:"a",name:"b.c"){p1:"#));
+        assert!(queries[1].contains("p7:") && queries[1].contains("p8:") && queries[1].matches("p7:").count() == 1);
+    }
+
+    #[test]
+    fn a_removed_worktree_answers_from_the_checkout_around_it() {
+        let here = std::env::temp_dir();
+        let gone = here.join("klide-gone-worktree/deeper");
+        assert_eq!(standing_dir(gone.to_str().unwrap()).map(std::path::PathBuf::from), Some(here));
+    }
+
+    #[test]
     fn trunk_branches_are_never_looked_up() {
-        let found = outcomes(vec![OutcomeQuery { id: "r".into(), cwd: "/nonexistent".into(), branch: "main".into(), created_ms: 0 }]);
+        let found = outcomes(vec![OutcomeQuery { id: "r".into(), cwd: "/nonexistent".into(), branch: "main".into(), created_ms: 0, pr_urls: vec![] }]);
         assert!(found.is_empty());
     }
 }

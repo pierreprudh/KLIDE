@@ -459,6 +459,7 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
         last_event,
         parent_id: None,
         id,
+        pr_urls: Vec::new(),
         klide_hosted: false,
     })
 }
