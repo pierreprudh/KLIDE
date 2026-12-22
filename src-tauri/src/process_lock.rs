@@ -74,7 +74,12 @@ mod tests {
         let file = std::fs::File::open(&path).unwrap();
         file.try_lock_shared().unwrap();
         let mut probe = Some(file);
-        let lease = try_exclusive_past_probes(&path, || drop(probe.take())).unwrap();
+        // A process another test starts at this instant holds a copy of the
+        // probe's file until it execs, so the lock can outlive the drop.
+        let lease = try_exclusive_past_probes(&path, || {
+            drop(probe.take());
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }).unwrap();
         assert!(lease.is_some(), "the probe ended while the claim waited");
         let mut waits = 0;
         assert!(try_exclusive_past_probes(&path, || waits += 1).unwrap().is_none());
