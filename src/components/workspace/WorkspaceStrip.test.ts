@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Conversation } from "../ai/types";
-import { closeLanding, groupConversations, moveTo, reorderOpen, moveKey, runStatus, stepIndex, waitingPhrase } from "./WorkspaceStrip";
+import { fitRuns, closeLanding, groupConversations, moveTo, reorderOpen, moveKey, runStatus, stepIndex, waitingPhrase } from "./WorkspaceStrip";
 
 const convo = (id: string, updatedAt: number) => ({ id, updatedAt }) as Conversation;
 
@@ -81,5 +81,46 @@ describe("closeLanding", () => {
     expect(closeLanding(tabs, "c")?.id).toBe("b");
     expect(closeLanding([{ id: "a" }], "a")).toBeNull();
     expect(closeLanding(tabs, "missing")).toBeNull();
+  });
+});
+
+describe("fitRuns", () => {
+  const runs = (...widths: number[]) => widths.map((width) => ({ width }));
+
+  it("leaves titles alone while they fit", () => {
+    expect(fitRuns({ fixed: 100, runs: runs(150, 120) }, 400)).toEqual({ cap: 180, titled: 2 });
+  });
+
+  it("shares what is left, without touching a title already shorter", () => {
+    // 400 - 100 = 300 for 80 + two long ones: 110 each.
+    const fit = fitRuns({ fixed: 100, runs: runs(80, 180, 180) }, 400);
+    expect(fit.titled).toBe(3);
+    expect(fit.cap).toBeCloseTo(110, 0);
+  });
+
+  it("gives the open conversation more of its title", () => {
+    const fit = fitRuns({ fixed: 0, runs: [{ width: 180, current: true }, { width: 180 }] }, 240);
+    expect(fit.titled).toBe(1);
+    expect(fit.cap).toBeCloseTo(100, 0);
+  });
+
+  it("keeps the titles there is room for when they do not all fit", () => {
+    // Three logos would leave 98px empty; two titles share it, one stays a logo.
+    const fit = fitRuns({ fixed: 0, runs: runs(180, 180, 180) }, 200);
+    expect(fit.titled).toBe(2);
+    expect(fit.cap).toBeCloseTo(83, 0);
+  });
+
+  it("shows only logos when there is no room for one title", () => {
+    expect(fitRuns({ fixed: 500, runs: runs(180, 180) }, 100).titled).toBe(0);
+  });
+
+  it("never overflows, nor leaves room a title could use", () => {
+    for (let room = 125; room < 800; room += 7) {
+      const { cap, titled } = fitRuns({ fixed: 20, runs: runs(180, 180, 180) }, room);
+      const total = 20 + titled * Math.min(180, cap) + (3 - titled) * 34;
+      expect(total).toBeLessThanOrEqual(room);
+      if (titled < 3) expect(room - total).toBeLessThan(76 - 34);
+    }
   });
 });

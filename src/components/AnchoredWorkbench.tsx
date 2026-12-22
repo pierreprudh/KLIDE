@@ -306,7 +306,7 @@ export function AnchoredWorkbench(props: Props) {
           overflow: "hidden",
         }}
       >
-        <div className="klide-anchored-side" data-open={sideVisible ? "true" : "false"} style={{ paddingTop: SIDE_TOP }} data-tauri-drag-region>
+        <div className="klide-anchored-side" data-open={sideVisible ? "true" : "false"} style={{ paddingTop: `var(--anchored-side-top, ${SIDE_TOP}px)` }} data-tauri-drag-region>
           {renderSide()}
         </div>
         <div className="klide-anchored-splitter" data-open={sideVisible ? "true" : "false"}>

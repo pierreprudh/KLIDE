@@ -197,6 +197,12 @@
      float over the app. This is the band every surface that reaches the top
      edge keeps clear for them. */
   --titlebar-h:        28px;
+  /* The sidebar's fold. Global because what stands beside the rail (the tabs,
+     the canvas's gutter) moves with it. */
+  --rail-fold: 420ms;
+  /* Slows into place. A spring's overshoot has nowhere to go here: the rail's
+     width stops dead at both ends. */
+  --rail-fold-ease: var(--ease-soft);
 
   /* Shape + motion */
   --radius-xs: 2px;
@@ -5141,12 +5147,9 @@ button:focus-visible .menu-leadout {
   /* No z-index here: the rail sets `Z.rail` inline (WorkspaceRail.tsx). It has
      to sit above the free layout's climbing floating-panel band, and that scale
      lives in zLayers.ts where the panels' own numbers do. */
-  /* Codex's app shell animates a 0 → 1 panel progress with a 500ms spring and
-     low bounce. KIDE's sampled spring is the same shape: width and opacity use
-     one progress curve, so the panel, its content and the content column all
-     travel as one object instead of cross-fading on separate timings. */
-  --rail-fold: 500ms;
-  --rail-fold-ease: var(--ease-spring);
+  /* Width, content and everything beside the rail share one curve
+     (--rail-fold), so they travel as one object instead of cross-fading on
+     separate timings. */
   /* A nav row's chevron arriving under the pointer. Slow on the way in — it is
      an offer, not a response, so it should surface rather than snap — and
      quicker on the way out, where a lingering fade follows the pointer around
@@ -5271,15 +5274,20 @@ button:focus-visible .menu-leadout {
    Every KIDE surface already reserves this 28px titlebar band, and the 98px
    inset clears modern macOS traffic lights. It therefore overlaps nothing and
    stays perfectly still while the rail springs beneath it — Codex's hand-off. */
-.klide-rail-reveal {
+.klide-rail-titlebar {
   position: fixed;
   /* Centred on the traffic lights' line, which tauri.conf.json's
      trafficLightPosition puts at 23.25pt (#757), not on the 28px band. */
   top: calc(23.25px - var(--titlebar-h) / 2);
   left: 98px;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+}
+
+.klide-rail-reveal {
   width: 28px;
   height: var(--titlebar-h);
-  z-index: 2;
   display: grid;
   place-items: center;
   color: var(--fg-dim);
@@ -5289,15 +5297,50 @@ button:focus-visible .menu-leadout {
     background var(--motion-fast) var(--ease-out);
 }
 
-.klide-rail-reveal:hover,
+.klide-rail-reveal:not(:disabled):hover,
 .klide-rail-reveal:focus-visible {
   color: var(--fg-strong);
   background: var(--bg-hover);
 }
 
+.klide-rail-reveal:disabled {
+  opacity: 0.4;
+}
+
+/* Folded, the tabs beside the rail reach the window's corner. They make room
+   for the traffic lights and the buttons above, moving with the fold. */
+.klide-ws-strip,
+.klide-anchored-side[data-open="false"] ~ * .klide-etabs-strip {
+  transition: margin-left var(--rail-fold) var(--rail-fold-ease);
+}
+
+.klide-focus-rail[data-collapsed] ~ .klide-shell-col {
+  --anchored-side-top: 44px;
+}
+
+.klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-ws-strip {
+  margin-left: 186px;
+}
+
+/* The rail was the canvas's left margin. Without it the card keeps the same 8px
+   gutter it has on its other sides; the tabs above measure from inside it. */
+.klide-focus-shell[data-style="workspace"] {
+  transition: padding-left var(--rail-fold) var(--rail-fold-ease);
+}
+
+.klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-focus-shell[data-style="workspace"] {
+  padding-left: 8px;
+}
+
+/* The anchored IDE is flush with the window: no gutter, so its tabs clear the
+   buttons by themselves. */
+.klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-anchored-side[data-open="false"] ~ * .klide-etabs-strip {
+  margin-left: 194px;
+}
+
 /* One glyph, two sidebar states. The frame is the stable silhouette; the pane
    withdraws toward the window edge while the divider follows it and contracts
-   into a short handle. These transforms share the rail spring, so the icon's
+   into a short handle. These transforms share the rail's curve, so the icon's
    state reaches its destination with the panel rather than announcing it a
    half-beat early. */
 .klide-sidebar-icon {
@@ -10044,6 +10087,9 @@ input.klide-rail-search:focus-visible {
   .klide-focus-rail::after,
   .klide-rail-inner,
   .klide-rail-reveal,
+  .klide-ws-strip,
+  .klide-anchored-side[data-open="false"] ~ * .klide-etabs-strip,
+  .klide-focus-shell[data-style="workspace"],
   .klide-sidebar-icon-pane,
   .klide-sidebar-icon-divider,
   .klide-focus-home-card,
@@ -12465,7 +12511,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   view-transition-name: klide-rail-body;
 }
 
-/* The rail, integrated: no band button, no hairline, the window's surface. */
+/* The rail, integrated: no hairline, the window's surface. */
 /* The rail paints the shell's own surface rather than going transparent:
    what shows through a transparent rail is the page behind it, which is not
    the same grey as the strip and the gutters around the card. */
@@ -12475,8 +12521,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-focus-rail[data-variant="workspace"] .klide-rail-inner {
   background: transparent;
 }
-.klide-focus-rail[data-variant="workspace"]::after,
-.klide-focus-rail[data-variant="workspace"] .klide-rail-reveal {
+.klide-focus-rail[data-variant="workspace"]::after {
   display: none;
 }
 
@@ -12818,7 +12863,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   grid-template-columns: minmax(0, 0fr);
   flex: none;
   align-self: stretch;
-  transition: grid-template-columns 620ms var(--ease-soft);
+  transition: grid-template-columns var(--rail-fold) var(--rail-fold-ease);
 }
 .klide-ws-drawer[data-open] {
   grid-template-columns: minmax(0, 1fr);
@@ -12829,11 +12874,13 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   align-items: center;
   gap: 2px;
 }
-/* Clip only while folded or sliding: once open and settled, the current
-   conversation's tab has to reach down into the card past the drawer. */
-.klide-ws-drawer:not([data-open]) > .klide-ws-drawer-inner,
-.klide-ws-drawer[data-sliding] > .klide-ws-drawer-inner {
+/* Folded, the drawer clips everything. Sliding open it clips its sides only:
+   the current conversation's tab reaches down past it into the card. */
+.klide-ws-drawer:not([data-open]) > .klide-ws-drawer-inner {
   overflow: hidden;
+}
+.klide-ws-drawer[data-open][data-sliding] > .klide-ws-drawer-inner {
+  clip-path: inset(-12px 0);
 }
 .klide-ws-drawer-inner > * {
   opacity: 0;
@@ -12842,16 +12889,16 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
     opacity 220ms var(--ease-out),
     transform 220ms var(--ease-out),
     background var(--motion-fast) var(--ease-out),
-    max-width 520ms var(--ease-soft);
+    max-width var(--rail-fold) var(--rail-fold-ease);
 }
 .klide-ws-drawer[data-open] > .klide-ws-drawer-inner > * {
   opacity: 1;
   transform: none;
   transition:
-    opacity 360ms var(--ease-out) calc(120ms + var(--i, 0) * 55ms),
-    transform 500ms var(--ease-soft) calc(90ms + var(--i, 0) * 55ms),
+    opacity 220ms var(--ease-out) calc(40ms + min(var(--i, 0), 6) * 16ms),
+    transform 280ms var(--ease-soft) calc(40ms + min(var(--i, 0), 6) * 16ms),
     background var(--motion-fast) var(--ease-out),
-    max-width 520ms var(--ease-soft);
+    max-width var(--rail-fold) var(--rail-fold-ease);
 }
 @media (prefers-reduced-motion: reduce) {
   .klide-ws-drawer,
@@ -12877,6 +12924,14 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 /* The conversation on screen keeps a little more of its title. */
 .klide-ws-run.klide-ws-current {
   max-width: max(34px, min(180px, calc(var(--ws-run-max, 180px) + 40px)));
+}
+/* No room for its title: a conversation is its logo. */
+.klide-ws-strip:not([data-measuring]) .klide-ws-tab > .klide-ws-run[data-logo]:not(.klide-ws-current) {
+  max-width: 34px;
+}
+/* "New task" is a place, not a title: whole, like a project's name. */
+.klide-ws-run.klide-ws-newtab {
+  max-width: none;
 }
 /* A project's name is always shown whole; only conversations give way. */
 .klide-ws-folder-name {
@@ -12937,7 +12992,18 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-tab > .klide-ws-run {
   transition:
     background var(--motion-fast) var(--ease-out),
-    max-width 520ms var(--ease-soft);
+    max-width var(--rail-fold) var(--rail-fold-ease);
+}
+/* A project's drawer makes one move, its own: its tabs are already their final
+   width as it opens, and keep the one they had until it has shut. Resizing
+   inside it as well bent the slide, and the projects beside it wavered. */
+.klide-ws-strip .klide-ws-drawer[data-open][data-sliding] .klide-ws-tab > .klide-ws-run {
+  transition: background var(--motion-fast) var(--ease-out);
+}
+.klide-ws-strip .klide-ws-drawer:not([data-open]) .klide-ws-tab > .klide-ws-run {
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    max-width 0s linear var(--rail-fold);
 }
 .klide-ws-tab-close {
   appearance: none;
