@@ -1,5 +1,7 @@
 // Points the loader at the bundled editor before <Editor> mounts (see file).
 import "../monaco-setup";
+// The one instance `monaco-setup` configures, as in `src/lsp/editor.ts`.
+import * as monaco from "monaco-editor";
 import { useEffect, useRef } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import {
@@ -12,6 +14,8 @@ import { Kbd } from "./Kbd";
 import { modelUri, retryUnavailable, setOpenTabs, type OpenTab } from "../lsp/editor";
 import { useWorkspaceTrust } from "../workspaceTrust";
 import { SETTINGS, useSetting } from "../settingsStore";
+import { workspaceRelative } from "../revealPath";
+import { addSelectionToChat, clearEditorContext, setEditorContext, type EditorContext } from "../editorContext";
 
 /** Actions the no-file launcher can fire; App maps them onto the same
  *  handlers its global shortcuts use, so click and chord stay one code path. */
@@ -74,8 +78,65 @@ export function EditorArea({
 
   // Only what the servers act on: which tabs, and which have unsaved edits.
   const tabKey = tabs.map((tab) => `${tab.dirty ? "*" : " "}${tab.path}`).join("\n");
-  const latest = useRef({ tabs, onOpenFile, code });
-  latest.current = { tabs, onOpenFile, code };
+  const [shared] = useSetting(SETTINGS.shareEditorContext);
+  const dirty = tabs.some((tab) => tab.path === path && tab.dirty);
+  const latest = useRef({ tabs, onOpenFile, code, path, workspaceRoot, dirty, shared });
+  latest.current = { tabs, onOpenFile, code, path, workspaceRoot, dirty, shared };
+
+  // What the chat knows of this editor (`src/editorContext.ts`).
+  const published = useRef<EditorContext | null>(null);
+  function publish() {
+    const { path, workspaceRoot: root, dirty, shared } = latest.current;
+    const editor = editorRef.current;
+    const model = editor?.getModel();
+    if (path === null || !editor || !model) {
+      clearEditorContext(published.current);
+      published.current = null;
+      return;
+    }
+    const range = editor.getSelection();
+    // A drag that ends at the start of a line did not take that line.
+    const endLine = !range ? 0
+      : range.endColumn === 1 && range.endLineNumber > range.startLineNumber ? range.endLineNumber - 1 : range.endLineNumber;
+    // Several lines go whole, however the drag began and ended; within one
+    // line the exact words are the point.
+    const text = !range || range.isEmpty() ? ""
+      : range.startLineNumber === range.endLineNumber ? model.getValueInRange(range)
+      : model.getValueInRange(new monaco.Range(range.startLineNumber, 1, endLine, model.getLineMaxColumn(endLine)));
+    published.current = {
+      root, path: workspaceRelative(path, root) ?? path, dirty, shared,
+      selection: range && text.trim()
+        ? { startLine: range.startLineNumber, endLine, text }
+        : null,
+      place: () => {
+        const box = editor.getDomNode()?.getBoundingClientRect();
+        const layout = editor.getLayoutInfo();
+        if (!range || !box?.width) return null;
+        const line = editor.getOption(monaco.editor.EditorOption.lineHeight);
+        const top = Math.max(0, editor.getTopForLineNumber(range.startLineNumber) - editor.getScrollTop());
+        const bottom = Math.min(box.height, editor.getTopForLineNumber(endLine) - editor.getScrollTop() + line);
+        if (bottom <= top) return null;
+        const words = range.startLineNumber === range.endLineNumber
+          ? editor.getScrolledVisiblePosition(range.getStartPosition())?.left : undefined;
+        const left = words ?? layout.contentLeft;
+        const size = editor.getOption(monaco.editor.EditorOption.fontSize);
+        const widest = Math.max(...text.split("\n").map((l) => l.length)) * size * 0.62 + 16;
+        return {
+          left: box.left + left, top: box.top + top, height: bottom - top, fontSize: size,
+          width: Math.max(60, Math.min(widest, layout.contentLeft + layout.contentWidth - left)),
+        };
+      },
+      read: () => ({
+        text: model.isDisposed() ? "" : model.getValue(),
+        errors: monaco.editor.getModelMarkers({ resource: model.uri })
+          .filter((marker) => marker.severity === monaco.MarkerSeverity.Error)
+          .map((marker) => ({ line: marker.startLineNumber, message: marker.message })),
+      }),
+    };
+    setEditorContext(published.current);
+  }
+  useEffect(publish, [path, workspaceRoot, dirty, shared]);
+  useEffect(() => () => clearEditorContext(published.current), []);
   useEffect(() => {
     // Each tab keeps its own model now, and one left in the background may
     // have been reloaded from disk since: the tab's text wins.
@@ -194,6 +255,41 @@ export function EditorArea({
         onMount={(editor) => {
           editorRef.current = editor;
           onEditorMount?.(editor);
+          publish();
+          // The chat hears of a selection once it is made: on release for the
+          // mouse, after a pause for the keyboard. Losing it shows at once.
+          let pressed = false;
+          let pause = 0;
+          const release = () => {
+            window.removeEventListener("mouseup", release);
+            pressed = false;
+            // Monaco settles the selection on the same event.
+            pause = window.setTimeout(publish);
+          };
+          editor.onMouseDown(() => {
+            pressed = true;
+            window.addEventListener("mouseup", release);
+          });
+          editor.onDidChangeCursorSelection(({ selection }) => {
+            window.clearTimeout(pause);
+            if (selection.isEmpty()) publish();
+            else if (!pressed) pause = window.setTimeout(publish, 250);
+          });
+          editor.onDidDispose(() => {
+            window.clearTimeout(pause);
+            window.removeEventListener("mouseup", release);
+          });
+          editor.addAction({
+            id: "klide.addToChat",
+            label: "Add to Chat",
+            keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL],
+            contextMenuGroupId: "navigation",
+            contextMenuOrder: 0,
+            run: () => {
+              publish();
+              addSelectionToChat();
+            },
+          });
         }}
         value={code}
         onChange={(v) => {
@@ -219,7 +315,10 @@ export function EditorArea({
           cursorWidth: 2,
           cursorBlinking: "smooth",
           cursorSmoothCaretAnimation: "on",
-          scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
+          // With the minimap on, a wider lane keeps it off the edge; the bar
+          // itself stays slim.
+          overviewRulerBorder: false,
+          scrollbar: { verticalScrollbarSize: minimap ? 20 : 10, verticalSliderSize: 8, horizontalScrollbarSize: 10, useShadows: false },
           scrollBeyondLastLine: false,
           padding: { top: 8 },
           lineNumbers: lineNumbers ? "on" : "off",

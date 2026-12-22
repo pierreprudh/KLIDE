@@ -9588,6 +9588,149 @@ input.klide-rail-search:focus-visible {
     box-shadow 340ms var(--ease-soft);
 }
 
+/* The minimap starts level with the first line, clear of the tabs. */
+:root .monaco-editor .minimap {
+  margin-top: 8px;
+}
+
+/* What the chat sees of the editor: one quiet line, never a chip. */
+.klide-editor-context {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px 0 14px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--fg-subtle);
+  user-select: none;
+}
+.klide-editor-context-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+.klide-editor-context-lines {
+  white-space: nowrap;
+}
+.klide-editor-context > button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--fg-subtle);
+  background: transparent;
+}
+.klide-editor-context > button:hover {
+  color: var(--fg-strong);
+  background: var(--bg-hover);
+}
+/* Selected lines: a card of code, where a document is a card with a tile. */
+.klide-code-card-row {
+  padding: 10px 12px 0;
+}
+.klide-code-card {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--fg-strong) 2.5%, transparent);
+  overflow: hidden;
+}
+/* The card on its way from the editor (`selectionFlight.ts`). */
+.klide-code-card-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  max-width: none;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: var(--bg-elevated);
+  box-shadow: var(--panel-shadow);
+  will-change: transform, width, height;
+}
+.klide-code-card-body {
+  display: block;
+  width: 100%;
+  padding: 7px 10px 8px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+}
+button.klide-code-card-body:hover {
+  background: var(--bg-hover);
+}
+.klide-code-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 20px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--fg-subtle);
+  user-select: none;
+}
+.klide-code-card code {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  white-space: pre;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--fg-muted);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent);
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent);
+}
+.klide-code-card-remove {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--fg-subtle);
+  background: transparent;
+}
+.klide-code-card-remove:hover {
+  color: var(--fg-strong);
+  background: var(--bg-hover);
+}
+.klide-editor-context-sent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 88%;
+  margin-top: 6px;
+  box-sizing: border-box;
+}
+.klide-editor-context-sent > .klide-code-card {
+  flex: none;
+}
+.klide-editor-context-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  font-size: 11.5px;
+  color: var(--fg-subtle);
+  background: transparent;
+}
+.klide-editor-context-file:hover {
+  color: var(--fg-strong);
+}
+
 /* The measured tray gives the composer real intermediate heights as files
    arrive or wrap onto another row. The textarea and footer move with it. */
 .composer-attachment-tray {

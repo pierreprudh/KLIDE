@@ -415,6 +415,15 @@ export const SETTINGS = {
       keywords: "editor minimap overview",
     },
   } as SettingDef<boolean>,
+  shareEditorContext: {
+    key: "klide-editor-share-context",
+    fallback: () => true,
+    search: {
+      label: "Share with chat",
+      section: "editor",
+      keywords: "editor chat context open file selection selected lines privacy",
+    },
+  } as SettingDef<boolean>,
   codeIntelligence: {
     key: "klide-editor-code-intelligence",
     fallback: () => true,

@@ -70,6 +70,7 @@ Klide/
 │   ├── projectPaths.ts          Path normalization + project/worktree ownership checks
 │   ├── recentFolders.ts         Recent-folder ordering (remember on open, promote on work)
 │   ├── focusHistory.ts          Rail order memory — agent groups hold their place while rows follow recency
+│   ├── editorContext.ts         What the chat sees of the editor: open file, selected lines, errors; ⌘L hands lines over
 │   ├── railSelection.ts         Which rail row is 'you are here' — the click wins until the panel binding knows it
 │   ├── pinnedConversations.ts   Rail pins — a persisted id list, pinned rows lead their provider group
 │   ├── conversationMachines.ts  Cache of where a conversation runs (Rust owns it: agent/placement.rs) plus legacy tmux entries; plus the start stage's choice
