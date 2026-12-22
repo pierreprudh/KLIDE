@@ -6,6 +6,26 @@ mode, provider, context, skills, rules, diffs, and history. Avoid always-visible
 dashboards, seeded demos, and telemetry panels unless the user explicitly opens
 them.
 
+## 1.0 scope, 2026-12-22
+
+Klide 1.0 is done when many features can run at once and one person can still
+decide what ships. New ideas go under "After 1.0" unless they block daily work.
+
+- [ ] Review queue: every finished feature in one place, with what changed, what
+  was checked, what deserves a look, and merge or send back.
+  - [x] Prototype on sample data: `preview/review-queue.html`.
+  - [ ] Real pull requests, conversations and changed files.
+  - [ ] A screenshot when the UI changed.
+- [ ] Safe parallel work: each feature isolated by default, a clear warning when
+  two overlap.
+- [ ] Scheduled runs on a machine: slices 3 and 4 below, one morning recap.
+- [ ] Kit reads the errors its edits cause and fixes them before it says done.
+- [ ] Easy install: Apple signing, notarization, auto-update. Last.
+
+After 1.0: Teams, plugins, an agent browser, a native iOS app, more language
+servers. Undecided: replying to Kit from the phone, a Mission across two
+servers, sandboxing the other CLIs on Linux.
+
 ## Code intelligence — language servers in the editor, 2026-12-22
 
 How it works: `docs/ARCHITECTURE.md` › Code intelligence.
