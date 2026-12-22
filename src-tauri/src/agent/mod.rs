@@ -2507,6 +2507,7 @@ async fn loop_body(
         last_event: None,
         worktree: None,
         validation: None,
+        pr_urls: Vec::new(),
         parent_id: request.parent_id.clone(),
     };
     write_summary(&runs_dir, &summary)?;
@@ -4940,6 +4941,7 @@ mod worktree_commit_tests {
             last_event: None,
             worktree: None,
             validation: None,
+            pr_urls: Vec::new(),
             parent_id: None,
         }
     }

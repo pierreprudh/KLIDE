@@ -153,6 +153,7 @@ pub fn write_summary(runs_dir: &Path, summary: &AgentRunSummary) -> Result<(), S
         // transcripts are bounded (≤16 turns), so the re-read is cheap.
         summary.last_event = last_assistant_summary(&events);
         summary.validation = Some(summarize_validation(&events));
+        summary.pr_urls = opened_pull_requests(&events);
     }
     let path = summary_path(runs_dir, &summary.id);
     let encoded = serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?;
@@ -397,6 +398,52 @@ pub(crate) fn summarize_validation(events: &[AgentEvent]) -> AgentValidationSumm
 /// collapse to `[tool: <name>]`; thinking is dropped. The newest assistant
 /// turn wins, capped to a single 120-char line. `None` when there's no
 /// assistant turn with renderable content yet.
+/// The pull requests a conversation opened, whichever agent ran it: a command
+/// holding `gh pr create` (Kit's or a Delegate's own), or a GitHub connector's
+/// create call, paired with its result. `gh` prints the new URL alone on its
+/// line, so a link merely mentioned in some output doesn't count.
+pub(crate) fn opened_pull_requests(events: &[AgentEvent]) -> Vec<String> {
+    use crate::git::outcomes::is_pr_url;
+    /// How the result of a pending call names the PR.
+    enum Opens {
+        Command,
+        Connector,
+    }
+    let mut pending: std::collections::HashMap<&str, Opens> = std::collections::HashMap::new();
+    let mut urls: Vec<String> = Vec::new();
+    for event in events {
+        let (id, content) = match event {
+            AgentEvent::ToolCallStarted { tool_call_id, name, input, .. }
+            | AgentEvent::ObservedToolCall { tool_call_id, name, input, .. } => {
+                if name.contains("create_pull_request") {
+                    pending.insert(tool_call_id, Opens::Connector);
+                } else if input.to_string().contains("gh pr create") {
+                    pending.insert(tool_call_id, Opens::Command);
+                }
+                continue;
+            }
+            AgentEvent::ToolCallFinished { tool_call_id, result, .. } => (tool_call_id, &result.content),
+            AgentEvent::ObservedToolResult { tool_call_id, content, .. } => (tool_call_id, content),
+            _ => continue,
+        };
+        let found: Vec<&str> = match pending.remove(id.as_str()) {
+            Some(Opens::Command) => content.lines().map(str::trim).filter(|line| is_pr_url(line)).collect(),
+            Some(Opens::Connector) => content
+                .split(|c: char| c.is_whitespace() || "\"'\\,<>()".contains(c))
+                .find(|word| is_pr_url(word))
+                .into_iter()
+                .collect(),
+            None => continue,
+        };
+        for url in found {
+            if !urls.iter().any(|known| known == url) {
+                urls.push(url.to_string());
+            }
+        }
+    }
+    urls
+}
+
 pub(crate) fn last_assistant_summary(events: &[AgentEvent]) -> Option<String> {
     let mut last: Option<String> = None;
     for event in events {
@@ -659,6 +706,43 @@ pub fn list_summaries(
 mod tests {
     use super::*;
     use crate::agent::types::{AgentUsage, PermissionRequest, ToolResult};
+
+    #[test]
+    fn a_conversation_knows_the_pull_requests_it_opened() {
+        let url = |n: u32| format!("https://github.com/o/r/pull/{n}");
+        let started = |id: &str, name: &str, input: serde_json::Value| AgentEvent::ToolCallStarted {
+            run_id: "r".into(), tool_call_id: id.into(), name: name.into(), input,
+            summary: String::new(), capability: None, ts: 1,
+        };
+        let finished = |id: &str, content: String| AgentEvent::ToolCallFinished {
+            run_id: "r".into(), tool_call_id: id.into(),
+            result: ToolResult { ok: true, content, metadata: None }, ts: 2,
+        };
+        let observed = |id: &str, command: &str, content: String| [
+            AgentEvent::ObservedToolCall {
+                run_id: "r".into(), tool_call_id: id.into(), provider: "codex".into(), name: "Bash".into(),
+                input: serde_json::json!({ "command": command }), summary: String::new(),
+                parent_tool_call_id: None, ts: 1,
+            },
+            AgentEvent::ObservedToolResult {
+                run_id: "r".into(), tool_call_id: id.into(), ok: true, content, parent_tool_call_id: None, ts: 2,
+            },
+        ];
+        let mut events = vec![
+            // Kit's own command, two PRs in one go.
+            started("a", "run_command", serde_json::json!({ "command": "git push && gh pr create --fill" })),
+            finished("a", format!("Creating pull request\n\n{}\n{}\n", url(1), url(2))),
+            // A GitHub connector.
+            started("b", "mcp__github__create_pull_request", serde_json::json!({ "title": "x" })),
+            finished("b", format!("{{\"id\":1,\"html_url\":\"{}\",\"diff_url\":\"{}.diff\"}}", url(3), url(3))),
+        ];
+        events.extend(observed("c", "gh pr create --title y", url(4)));
+        // Seen again, only read, or only mentioned: nothing new.
+        events.extend(observed("d", "gh pr create --title y", format!("already exists:\n{}", url(4))));
+        events.extend(observed("e", "gh pr view 9", url(9)));
+        events.extend(observed("f", "grep 'gh pr create' log", format!("\"prUrl\":\"{}\"", url(8))));
+        assert_eq!(opened_pull_requests(&events), [url(1), url(2), url(3), url(4)]);
+    }
 
     #[test]
     fn conversations_created_in_one_clock_tick_have_distinct_journals() {
@@ -997,6 +1081,7 @@ mod tests {
             last_event: None,
             worktree: None,
             validation: None,
+            pr_urls: Vec::new(),
             parent_id: None,
         };
         write_summary(&dir, &summary).unwrap();
@@ -1042,6 +1127,7 @@ mod tests {
             last_event: None,
             worktree: None,
             validation: None,
+            pr_urls: Vec::new(),
             parent_id: None,
         };
         write_summary(&dir, &summary).unwrap();
@@ -1268,6 +1354,7 @@ mod tests {
             last_event: None,
             worktree: None,
             validation: None,
+            pr_urls: Vec::new(),
             parent_id: None,
         }
     }

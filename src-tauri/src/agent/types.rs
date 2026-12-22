@@ -395,6 +395,10 @@ pub struct AgentRunSummary {
     pub worktree: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation: Option<AgentValidationSummary>,
+    /// GitHub URLs of the pull requests this conversation opened, first
+    /// opened first. Read from the transcript by `write_summary`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pr_urls: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
 }

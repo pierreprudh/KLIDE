@@ -2,7 +2,7 @@
 //!
 //! It reads one fact: the pull requests a Run worked on, and whether each is
 //! still open, merged or closed. Claude Code records them in its session file,
-//! and that record is used as is. A Run without one is matched by branch name
+//! a Klide conversation in its summary, and that record is used as is. A Run without one is matched by branch name
 //! plus time: the PR that was open when the Run happened, or the first one
 //! opened after it. Nothing is stored; GitHub is the record and each
 //! repository's PR list is cached for a minute.
@@ -123,6 +123,10 @@ fn pr_ref(url: &str) -> Option<(&str, &str, u64)> {
     (parts.next().is_none() && kind == "pull" && plain(owner) && plain(name))
         .then(|| number.parse().ok().map(|n| (owner, name, n)))
         .flatten()
+}
+
+pub(crate) fn is_pr_url(url: &str) -> bool {
+    pr_ref(url).is_some()
 }
 
 /// One GraphQL query per repository for PRs its recent list left out.
