@@ -1,0 +1,28 @@
+// Folded, the sidebar leaves the window's corner to the traffic lights and the
+// buttons beside them; tokens.css moves the tabs out of the way. That rule
+// reaches across several components by class name, so a rename in any of them
+// would silently slide the tabs back underneath.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+describe("tabs beside a folded sidebar", () => {
+  it("are moved clear of the traffic lights", () => {
+    const rule = read("./tokens.css").match(
+      /\.klide-focus-rail\[data-collapsed\] ~ \.klide-shell-col \.klide-ws-strip,[^{]*\.klide-etabs-strip \{\s*margin-left: (\d+)px;/,
+    );
+    // 98px of traffic lights, then three 28px buttons and their gaps.
+    expect(Number(rule?.[1])).toBeGreaterThanOrEqual(98 + 3 * 28 + 2 * 2);
+  });
+
+  it.each([
+    ["../App.tsx", 'className="klide-shell-col"'],
+    ["../components/WorkspaceRail.tsx", 'className="klide-focus-rail"'],
+    ["../components/workspace/WorkspaceStrip.tsx", 'className="klide-ws-strip"'],
+    ["../components/TabBar.tsx", "klide-etabs-strip"],
+    ["../components/AnchoredWorkbench.tsx", "--anchored-side-top"],
+  ])("%s still renders %s", (file, name) => {
+    expect(read(file)).toContain(name);
+  });
+});
