@@ -2,6 +2,7 @@
 //! stores placement, never an authoritative copy of the remote transcript.
 pub(crate) mod continuity;
 mod opencode;
+pub(crate) mod general;
 use crate::delegate::{session_db,mobility::{store,Store}};
 pub(crate) mod requested;
 pub(crate) mod peer;
@@ -1488,7 +1489,8 @@ fn move_to_machine(
             return Err("This conversation already runs on a machine".into());
         }
         let machine = machines(machine_id).ok_or("Remote machine is no longer configured")?;
-        let snapshot = if let Some(review) = reviewed {
+        let general = reviewed.as_ref().and_then(|r| r.general.as_ref());
+        let snapshot = if let Some(review) = &reviewed {
             review.check(&machine, &workspace_root)?;
             review.prepare(&run_id, &workspace_root, &mut events)?
         } else { None };
@@ -1506,10 +1508,23 @@ fn move_to_machine(
         settle_pending_release(conn, &base, &run_id, &machine.id)?;
 
         let root = PathBuf::from(&workspace_root);
-        let (start, head) = snapshot_commit(&root, &base.join("remote-runs").join(format!("{run_id}.index")))?;
+        let (start, head) = if let Some(scope) = general {
+            let empty = general::empty_head(&root)?;
+            if scope.needs_checkout {
+                crate::machine_project::prepare_empty(conn, &machine, &workspace_root, &empty)?;
+            }
+            (empty.clone(), empty)
+        } else {
+            snapshot_commit(&root, &base.join("remote-runs").join(format!("{run_id}.index")))?
+        };
         let remote = conn.git_remote(&binding.ssh_host, &binding.checkout)?;
         let refspec = format!("+{start}:refs/klide/moves/{run_id}");
-        let mut push = crate::git::cmd::git_action(&root, &["push", "--no-verify", "--quiet", &remote.url, &refspec])?;
+        let args = ["push", "--no-verify", "--quiet", &remote.url, &refspec];
+        let mut push = if general.is_some() {
+            let mut cmd = crate::git::cmd::git_in(&root)?;
+            cmd.args(args);
+            cmd
+        } else { crate::git::cmd::git_action(&root, &args)? };
         remote.apply(&mut push);
         let pushed = push.output().map_err(|e| e.to_string())?;
         git_text(pushed, &format!("Could not send this project's files to {}", machine.label()))?;
@@ -1548,7 +1563,9 @@ fn move_to_machine(
             }
         }
         // The next turn runs there: tell the agent, so it doesn't doubt the move.
-        events.push(moved_note(&run_id, &machine.label())?);
+        events.push(if general.is_some() {
+            placement_note(&run_id, format!("This conversation moved to {} in General. You have a new, empty working folder. No project files were transferred.", machine.label()))?
+        } else { moved_note(&run_id, &machine.label())? });
         let pages = import_pages(events)?;
         let count = pages.len();
         let mut from_seq = 0u64;

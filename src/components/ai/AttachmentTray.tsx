@@ -14,6 +14,8 @@ import type { AgentAttachment as Attachment } from "../../agent/types";
 import { FileTypeIcon } from "../fileMarks";
 import { conversationMark } from "../../modelIdentity";
 import type { ProviderId } from "../../agent/types";
+import { isEditorAttachment } from "../../editorContext";
+import { SelectionCard } from "./EditorContextRow";
 import { attachmentSize, isPhotoAttachment, markupPreviewUri } from "./attachments";
 import { DocumentAppMark, documentApp } from "../../documentAppLogo";
 import { eyesName, type Eyes } from "./sight";
@@ -64,7 +66,9 @@ export function AttachmentTray({
   return (
     <div className="composer-attachment-tray" style={{ height }}>
     <div ref={contentRef} style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: attachments.length ? padding : 0, alignItems: "center" }}>
-      {attachments.map((a, i) => (
+      {attachments.map((a, i) => isEditorAttachment(a) ? (
+        <SelectionCard key={`${a.path}-${i}`} attachment={a} onRemove={() => onRemove(i)} />
+      ) : (
         <AttachmentTile
           key={`${a.path}-${i}`}
           attachment={a}

@@ -192,6 +192,8 @@ import { parseCiWatchPrompt } from "../agent/ciWatchPrompt";
 import { parseConfigUsage } from "./ai/cliConfig";
 import { SlashMenu } from "./ai/SlashMenu";
 import { MentionMenu } from "./ai/MentionMenu";
+import { EditorContextRow, SentEditorContext } from "./ai/EditorContextRow";
+import { editorAttachments, isEditorAttachment, spendSelection, takePinnedSelection, terminalReference, usePinnedSelection } from "../editorContext";
 import { mentionKeyAction, mentionQueryAt, type MentionQuery } from "./ai/mentions";
 import { SkillTokenLede } from "./ai/SkillTokenLede";
 import { draftSpans, joinSkillToken, skillTokenCaret, skillTokenOf, splitSkillToken } from "./ai/skillToken";
@@ -473,8 +475,6 @@ type Props = {
    *  run. */
   onOpenSettingsSection?: (section: string) => void;
   onClose?: () => void;
-  /** The header sits in the window's title band: its empty run drags it. */
-  headerDragsWindow?: boolean;
   resumeConversation?: Conversation | null;
   onResumeConsumed?: () => void;
   /** When set on first mount, the panel starts pinned to this delegate
@@ -767,7 +767,6 @@ export function AiPanel({
   onProviderChange,
   onOpenSettingsSection,
   onClose,
-  headerDragsWindow,
   resumeConversation,
   onResumeConsumed,
   initialProvider,
@@ -2773,6 +2772,25 @@ This user request requires workspace inspection. Before answering, you MUST call
     taRef.current?.focus();
     onComposerInsertionConsumed?.();
   }, [composerInsertion, onComposerInsertionConsumed]);
+  // ⌘L in the editor: its lines join the message being written.
+  const pinnedSelection = usePinnedSelection();
+  useEffect(() => {
+    if (!pinnedSelection || !visible) return;
+    const taken = takePinnedSelection(workspaceRoot);
+    if (!taken) return;
+    const { attachment } = taken;
+    if (delegateSession) {
+      // The CLI's own terminal: typed into its prompt, never submitted.
+      if (attachment) {
+        writeDelegatePty(delegateSessionId(currentId, provider), terminalReference(attachment.path, provider))
+          .catch((error) => notify(`Couldn't add the selection: ${errMessage(error)}`, { tone: "error" }));
+      }
+      conversationRef.current?.querySelector<HTMLElement>(".xterm-helper-textarea")?.focus();
+      return;
+    }
+    if (attachment) setPendingAttachments((prev) => [...prev.filter((a) => a.path !== attachment.path), attachment]);
+    taRef.current?.focus();
+  }, [pinnedSelection, visible, delegateSession, workspaceRoot, setPendingAttachments, currentId, provider]);
   const historyRef = useRef<HTMLDivElement>(null);
 
   // Smart auto-scroll: only follow the latest token when the user is
@@ -4007,7 +4025,15 @@ This user request requires workspace inspection. Before answering, you MUST call
     setPendingAttachments([]);
     const collected = await collectAttachments(effectiveText);
     // Staged photos/documents ride ahead of @-mention file attachments.
-    const attachments = [...stagedFiles, ...collected];
+    // A CLI reads what follows its own slash command as arguments.
+    const cliCommand = providerDelegatesWork && effectiveText.trimStart().startsWith("/");
+    const fromEditor = cliCommand ? [] : editorAttachments(workspaceRoot, {
+      staged: stagedFiles,
+      sent: msgsRef.current.flatMap((m) => (m.role === "user" ? m.attachments ?? [] : [])),
+      canReadFiles: supportsToolsForTurn || providerDelegatesWork,
+    });
+    if (fromEditor.length) spendSelection();
+    const attachments = [...stagedFiles, ...collected, ...fromEditor];
     const activeProjectContext = lensItemsForPrompt(projectContext, effectiveText, contextMode);
     controller.send({ clientId: genId(), text: effectiveText, mode, provider, model: subagentModel ?? model, modelSupportsTools: supportsToolsForTurn, modelSupportsReflection: supportsReflectionForTurn, reflectionLevel: subagentModel ? undefined : reflectionLevelWithin(panelReflectionLevel, modelInspection.reflectionLevels), attachments, subagent: directive?.subagent.id, goal: goal && !directive ? { objective: goal.objective } : undefined, projectContext: activeProjectContext.length > 0 ? { mode: contextMode, items: activeProjectContext } : undefined });
     // A subagent named *inside* a larger message (not a leading directive) runs
@@ -4420,7 +4446,6 @@ This user request requires workspace inspection. Before answering, you MUST call
       )}
       {variant !== "focus" ? (
       <header
-        data-tauri-drag-region={headerDragsWindow || undefined}
         style={{ padding: "8px 10px", fontSize: 11, color: "var(--fg-subtle)", letterSpacing: "0.06em", textTransform: "uppercase", fontWeight: 500, borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, position: "relative", zIndex: 40 }}
       >
         {providerControl}
@@ -4731,8 +4756,9 @@ This user request requires workspace inspection. Before answering, you MUST call
             // Documents that rode along without being named in the text — a
             // dropped or pasted file. An `@mention` attachment already shows
             // in the message itself, so repeating it here would be noise.
+            const editorAtts = (m.attachments ?? []).filter(isEditorAttachment);
             const docAtts = (m.attachments ?? []).filter(
-              (a) => !a.dataUri && !a.mime?.startsWith("image/") && !m.content.includes(a.path),
+              (a) => !a.dataUri && !isEditorAttachment(a) && !a.mime?.startsWith("image/") && !m.content.includes(a.path),
             );
             // A photo whose bytes the local cache dropped, so that one
             // screenshot could not evict a month of history (see
@@ -4865,6 +4891,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                     )}
                   </>
                 )}
+                {!isEditing && <SentEditorContext attachments={editorAtts} paddingRight={askerGutter + 2} />}
                 {queued && backgroundWait && (
                   <div style={{ paddingRight: askerGutter, marginTop: 6, display: "flex", justifyContent: "flex-end", alignItems: "baseline", gap: 10, fontSize: 12, color: "var(--fg-subtle)" }}>
                     <span>Sends when {backgroundWait.on} finishes</span>
@@ -5516,6 +5543,7 @@ This user request requires workspace inspection. Before answering, you MUST call
             onOpenPhoto={(dataUri) => setLightboxImage(dataUri)}
             eyes={modelSupportsVision ? null : eyes}
           />
+          {!delegateSession && <EditorContextRow root={workspaceRoot} staged={pendingAttachments} />}
           <div style={{ position: "relative" }}>
           {skillToken && (
             <SkillTokenLede

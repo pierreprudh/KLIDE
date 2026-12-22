@@ -5,7 +5,7 @@ import {
   loadConversations,
 } from "../ai/storedConversations";
 import { KlideMark } from "../ai/icons";
-import { linkedProjectForPath, normalizeProjectPath } from "../../projectPaths";
+import { generalFolder, linkedProjectForPath, normalizeProjectPath } from "../../projectPaths";
 import { useNeedsYouIds } from "../../runAttention";
 import {
   conversationStatusWord,
@@ -67,6 +67,7 @@ export type WorkspaceStripProps = {
 };
 
 function basename(path: string): string {
+  if (generalFolder(path)) return "General";
   return path.split("/").filter(Boolean).pop() ?? path;
 }
 
@@ -317,7 +318,7 @@ function atMotionEnd<T>(strip: HTMLElement, read: () => T): T {
 }
 
 /** How long the pointer rests on a tab before its × shows. */
-const CLOSE_AFTER_MS = 800;
+const CLOSE_AFTER_MS = 700;
 
 /** The × of the tab under the pointer. An attribute rather than state: hovering
  *  along the strip should not render it. */

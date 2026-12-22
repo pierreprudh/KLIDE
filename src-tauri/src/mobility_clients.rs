@@ -225,6 +225,20 @@ fn toml(provider: &str, text: &str, enabled: Option<bool>) -> Result<(State, Str
     ))
 }
 
+// Hermes reformats inline JSON when it saves settings. Compare the command
+// and arguments, keeping duplicate fields and custom options off limits.
+fn owned_hermes_entry(line: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Entry {
+        command: String,
+        args: Vec<String>,
+    }
+    line.strip_prefix("  klide_mobility: ")
+        .and_then(|v| serde_json::from_str::<Entry>(v).ok())
+        .is_some_and(|entry| entry.command == BIN && entry.args == ["mcp", "mobility", "hermes"])
+}
+
 // Only handle a plain top-level YAML mapping. Never reserialize unrelated
 // user settings or guess at flow mappings, aliases, or duplicate keys.
 fn hermes(text: &str, enabled: Option<bool>) -> Result<(State, String), String> {
@@ -264,7 +278,7 @@ fn hermes(text: &str, enabled: Option<bool>) -> Result<(State, String), String> 
             at = Some(pos + raw.len());
         }
         if k == VIBE_NAME {
-            if v != line || owned.is_some() || !inside || empty_at.is_some() {
+            if !owned_hermes_entry(v) || owned.is_some() || !inside || empty_at.is_some() {
                 return Err(CUSTOM.into());
             }
             owned = Some(pos..pos + raw.len());
@@ -496,6 +510,31 @@ mod tests {
         }
         assert!(hermes("mcp_servers: &alias\n", Some(true)).is_err());
     }
+    #[test]
+    fn hermes_recognizes_reformatted_entries_without_touching_custom_settings() {
+        let saved = r#"mcp_servers:
+  klide_mobility: {"args": ["mcp", "mobility", "hermes"], "command": "/Applications/Klide.app/Contents/MacOS/klide"}
+  other: {}
+"#;
+        for enabled in [None, Some(true)] {
+            let (state, unchanged) = hermes(saved, enabled).unwrap();
+            assert_eq!(state, State::On);
+            assert_eq!(unchanged, saved);
+        }
+        assert_eq!(
+            hermes(saved, Some(false)).unwrap().1,
+            "mcp_servers:\n  other: {}\n"
+        );
+        for custom in [
+            saved.replace("hermes", "codex"),
+            saved.replace(BIN, "/other/klide"),
+            saved.replace("{\"args\"", "{\"env\":{},\"args\""),
+            saved.replace("{\"args\"", "{\"command\":\"/custom\",\"args\""),
+        ] {
+            assert!(hermes(&custom, Some(false)).is_err());
+        }
+    }
+
     #[test]
     fn new_clients_only_manage_their_own_configuration() {
         for (id, original) in [

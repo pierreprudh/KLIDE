@@ -93,6 +93,7 @@ import { FloatingPanel } from "./components/FloatingPanel";
 import { AnchoredWorkbench } from "./components/AnchoredWorkbench";
 import { isAgentFile } from "./components/fileMarks";
 import { SplitPane } from "./components/SplitPane";
+import { usePinnedSelection } from "./editorContext";
 import { defaultLayout as defaultPanelLayout, PANEL_CONSTRAINTS, withBottomEdgeFixed, withRightEdgeFixed, type PanelRect } from "./panelLayout";
 import { Z } from "./zLayers";
 import { detectLanguage } from "./editorLanguage";
@@ -1877,6 +1878,14 @@ function App() {
     }
   }
 
+  // ⌘L in the editor: the chat has to be on screen to take the selection.
+  const pinnedSelection = usePinnedSelection();
+  useEffect(() => {
+    if (pinnedSelection && !aiVisible && !focusBase) togglePanel("ai");
+    // Only a new pin opens it, never closing the panel afterwards.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pinnedSelection]);
+
   // ── AiPanel host ────────────────────────────────────────────────────
   // The one place the App↔AiPanel contract is turned into props. Every
   // surface that shows an AI panel — the anchored column, free-floating
@@ -1986,7 +1995,6 @@ function App() {
         onForkConversationInWorktree={forkConversationInWorktree}
         onOpenInFocus={opts?.variant === "focus" ? undefined : (conversationId) => openPanelConversationInFocus(panelId, conversationId)}
         onClose={opts?.closable ? () => release(panelId) : undefined}
-        headerDragsWindow={opts?.headerDragsWindow}
         resumeConversation={resumeConversationFor(panelId, resumeTarget)}
         onResumeConsumed={() => consumeResume(panelId)}
         variant={opts?.variant}

@@ -98,7 +98,7 @@ fn row(
             .unwrap_or_else(|| source.into()),
         model: None,
         project: super::runs::project_name(&cwd),
-        cwd: Some(cwd),
+        cwd: (!cwd.is_empty()).then_some(cwd),
         git_branch: None,
         created_ms: ts,
         updated_ms: ts,
@@ -213,8 +213,8 @@ fn hermes(dir: &Path, id: &str) -> Result<(AgentRun, Vec<RunMessage>, Record)> {
     let mut conn = ro(&dir.join("state.db"))?;
     let db = conn.transaction().map_err(err)?;
     let (cwd,model,started):(String,Option<String>,f64)=db.query_row(
-        "SELECT cwd,model,started_at FROM sessions WHERE id=?1 AND source IN ('cli','acp','oneshot') AND coalesce(parent_session_id,'')=''",
-        [id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(|_|"Hermes needs a root CLI session with a saved project.")?;
+        "SELECT coalesce(cwd,''),model,started_at FROM sessions WHERE id=?1 AND source IN ('local','cli','acp','oneshot') AND coalesce(parent_session_id,'')=''",
+        [id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(|_|"Hermes needs a root CLI session.")?;
     let leased:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM session_turn_leases WHERE conversation_id=?1 AND expires_at>unixepoch())",[id],|r|r.get(0)).map_err(err)?;
     let mut q=db.prepare("SELECT role,content,tool_call_id,tool_calls,tool_name,timestamp,finish_reason,api_content,reasoning,reasoning_content,reasoning_details FROM messages WHERE session_id=?1 AND active=1 AND compacted=0 ORDER BY id").map_err(err)?;
     let turns = q
@@ -346,7 +346,7 @@ fn fingerprint(transcript: &str, database: &str) -> String {
 fn agy(dir: &Path, id: &str, full: bool) -> Result<(AgentRun, Vec<RunMessage>, Record)> {
     let index = dir.join("conversation_summaries.db");
     let summary: Option<(String, bool, bool)> = if index.try_exists().map_err(err)? {
-        ro(&index)?.query_row("SELECT workspace_uris,status='CASCADE_RUN_STATUS_IDLE' AND NOT coalesce(not_fully_idle,0),
+        ro(&index)?.query_row("SELECT coalesce(workspace_uris,'[]'),status='CASCADE_RUN_STATUS_IDLE' AND NOT coalesce(not_fully_idle,0),
             coalesce(parent_conversation_id,'')='' AND coalesce(nesting_depth,0)=0
             FROM conversation_summaries WHERE conversation_id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(err)?
     } else {
@@ -371,13 +371,14 @@ fn agy(dir: &Path, id: &str, full: bool) -> Result<(AgentRun, Vec<RunMessage>, R
         Some((_, _, false)) => return Err("Only a root Antigravity conversation can move.".into()),
         Some((uris, idle, true)) => {
             let paths: Vec<String> = serde_json::from_str(&uris).map_err(err)?;
-            let [uri] = paths.as_slice() else {
-                return Err("Antigravity needs exactly one local project.".into());
+            let root = match paths.as_slice() {
+                [] => PathBuf::new(),
+                [uri] => tauri::Url::parse(uri)
+                    .ok()
+                    .and_then(|v| v.to_file_path().ok())
+                    .ok_or("No local Antigravity project.")?,
+                _ => return Err("Antigravity cannot move multiple workspaces.".into()),
             };
-            let root = tauri::Url::parse(uri)
-                .ok()
-                .and_then(|v| v.to_file_path().ok())
-                .ok_or("No local Antigravity project.")?;
             (root, idle)
         }
         None => {
@@ -582,6 +583,31 @@ mod tests {
         c
     }
     #[test]
+    fn hermes_local_sessions_keep_their_project_or_can_be_projectless() {
+        let home = dir();
+        let db = init_hermes(&home);
+        db.execute_batch(
+            "INSERT INTO sessions VALUES
+          ('work','local','/app','demo',1,NULL,2),
+          ('chat','local',NULL,'demo',1,NULL,2),
+          ('child','local','/app','demo',1,'work',2),
+          ('other','telegram','/app','demo',1,NULL,2);
+          INSERT INTO messages(session_id,role,content,timestamp) VALUES
+          ('chat','user','remember mint',1),('chat','assistant','mint',2);",
+        )
+        .unwrap();
+        let read = |id| snapshot("hermes", id, &home, true);
+        assert_eq!(read("work").unwrap().row.cwd.as_deref(), Some("/app"));
+        let chat = read("chat").unwrap();
+        assert_eq!(chat.row.cwd, None);
+        assert_eq!(chat.row.status, "done");
+        assert_eq!(chat.messages.len(), 2);
+        assert!(read("child").is_err());
+        assert!(read("other").is_err());
+        drop(db);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+    #[test]
     fn hermes_carries_one_conversation_and_never_replaces_an_existing_one() {
         let a = dir();
         let b = dir();
@@ -656,6 +682,25 @@ mod tests {
         std::fs::write(&log,"{\"type\":\"USER_INPUT\",\"content\":\"hello\"}\n{\"type\":\"PLANNER_RESPONSE\",\"content\":\"world\"}\n").unwrap();
         let s = snapshot("antigravity", "abc", &a, true).unwrap();
         assert_eq!(s.row.status, "done");
+        index
+            .execute_batch("UPDATE conversation_summaries SET workspace_uris='[]'")
+            .unwrap();
+        let general = snapshot("antigravity", "abc", &a, true).unwrap();
+        assert_eq!(general.row.cwd, None);
+        assert_eq!(general.lines, s.lines);
+        index
+            .execute(
+                "UPDATE conversation_summaries SET workspace_uris=?1",
+                [serde_json::json!([uri.as_str(), uri.as_str()]).to_string()],
+            )
+            .unwrap();
+        assert!(snapshot("antigravity", "abc", &a, true).is_err());
+        index
+            .execute(
+                "UPDATE conversation_summaries SET workspace_uris=?1",
+                [serde_json::json!([uri.as_str()]).to_string()],
+            )
+            .unwrap();
         assert_eq!(
             s.lines,
             snapshot("antigravity", "abc", &a, true).unwrap().lines

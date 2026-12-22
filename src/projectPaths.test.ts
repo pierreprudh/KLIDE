@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canonicalWorkspaceRoot,
+  generalFolder,
   legacyAutoRunWorkspace,
   linkedFolderLabel,
   parentDirectory,
@@ -12,6 +13,15 @@ import {
 const KIDE = "/Users/pierre/Documents/Private/KIDE";
 
 describe("project path ownership", () => {
+  it("keeps a General conversation in its own folder even if home is open", () => {
+    const group = "/Users/me/.klide/General";
+    const path = group + "/" + "a".repeat(64);
+    expect(generalFolder(path)).toBe(group);
+    expect(linkedProjectForPath(path, ["/Users/me", group])).toBe(path);
+    expect(generalFolder("/work/General/notes")).toBeNull();
+    expect(generalFolder(group + "/unrelated")).toBeNull();
+  });
+
   it("normalizes trailing separators and Windows separators", () => {
     expect(normalizeProjectPath(`${KIDE}///`)).toBe(KIDE);
     expect(normalizeProjectPath("C:\\code\\KIDE\\")).toBe("C:/code/KIDE");

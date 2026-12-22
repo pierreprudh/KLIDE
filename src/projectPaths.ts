@@ -69,11 +69,18 @@ export function pathBelongsToProject(
   return isSameOrDescendant(normalizedPath, worktreeContainer);
 }
 
+/** Only a display group. Each General chat still opens its own working directory. */
+export function generalFolder(path: string | null | undefined): string | null {
+  return normalizeProjectPath(path)?.match(/^(.*\/\.klide\/General)\/[a-f0-9]{64}$/u)?.[1] ?? null;
+}
+
 /** Find the most specific visible project that owns a working directory. */
 export function linkedProjectForPath(
   path: string | null | undefined,
   projectRoots: readonly string[],
 ): string | null {
+  // Never run a General chat in a shared ancestor such as the home folder.
+  if (generalFolder(path)) return normalizeProjectPath(path);
   let bestMatch: string | null = null;
   for (const candidate of projectRoots) {
     const projectRoot = normalizeProjectPath(candidate);

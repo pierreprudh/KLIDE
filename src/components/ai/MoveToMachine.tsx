@@ -233,7 +233,9 @@ export async function runConversationMove(id: string, choice: MachineChoice, wor
     // A machine that only lacks this project gets it first, step by step.
     // Asked fresh: a pick queued behind a turn can be minutes old.
     const fresh = await verifyMachineChoice(choice, true);
-    if (fresh.projectOnly) {
+    // General seeds its own empty checkout in Rust after validating the exact
+    // session. Never send the source directory through project preparation.
+    if (fresh.projectOnly && !reviewed?.general) {
       try {
         await prepareMachineProject(machineId, workspaceRoot, (stage) => setMoveStage(projectStageText(stage, label)));
       } finally {
@@ -243,7 +245,11 @@ export async function runConversationMove(id: string, choice: MachineChoice, wor
     }
     watch?.onStep("history");
     // Rust waits out a turn that is just settling before it refuses.
-    if (reviewed) await moveConversationToMachine(id, machineId, workspaceRoot, reviewed);
+    if (reviewed?.general) {
+      await moveConversationToMachine(id, machineId, workspaceRoot, {
+        ...reviewed, general: { ...reviewed.general, needsCheckout: !!fresh.projectOnly },
+      });
+    } else if (reviewed) await moveConversationToMachine(id, machineId, workspaceRoot, reviewed);
     else await moveConversationToMachine(id, machineId, workspaceRoot);
     if (!watch) pushToast(`Moved to ${label}. It keeps working when this Mac sleeps.`, { tone: "success" });
     return true;

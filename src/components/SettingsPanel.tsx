@@ -406,6 +406,7 @@ export function SettingsPanel({
   const [editorLineNumbers, onEditorLineNumbersChange] = useSetting(SETTINGS.editorLineNumbers);
   const [editorWordWrap, onEditorWordWrapChange] = useSetting(SETTINGS.editorWordWrap);
   const [editorMinimap, onEditorMinimapChange] = useSetting(SETTINGS.editorMinimap);
+  const [shareEditorContext, onShareEditorContextChange] = useSetting(SETTINGS.shareEditorContext);
   const [codeIntelligence, onCodeIntelligenceChange] = useSetting(SETTINGS.codeIntelligence);
   const [requireDiffReview, onRequireDiffReviewChange] = useSetting(SETTINGS.requireDiffReview);
   const [stopAfterRejection, onStopAfterRejectionChange] = useSetting(SETTINGS.stopAfterRejection);
@@ -2261,6 +2262,17 @@ export function SettingsPanel({
                       checked={editorMinimap}
                       onChange={onEditorMinimapChange}
                       label="Minimap"
+                    />
+                  }
+                />
+                <Row
+                  title="Share with chat"
+                  description="Tell the chat which file is open and which lines are selected. The line above the message box shows what will be sent."
+                  control={
+                    <Toggle
+                      checked={shareEditorContext}
+                      onChange={onShareEditorContextChange}
+                      label="Share with chat"
                     />
                   }
                 />

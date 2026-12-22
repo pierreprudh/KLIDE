@@ -5318,24 +5318,21 @@ button:focus-visible .menu-leadout {
   --anchored-side-top: 44px;
 }
 
-.klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-ws-strip {
+.klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-ws-strip,
+.klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-anchored-side[data-open="false"] ~ * .klide-etabs-strip {
   margin-left: 186px;
 }
 
 /* The rail was the canvas's left margin. Without it the card keeps the same 8px
    gutter it has on its other sides; the tabs above measure from inside it. */
-.klide-focus-shell[data-style="workspace"] {
+.klide-focus-shell[data-style="workspace"],
+.klide-anchored-splitter[data-open="false"] + * {
   transition: padding-left var(--rail-fold) var(--rail-fold-ease);
 }
 
-.klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-focus-shell[data-style="workspace"] {
+.klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-focus-shell[data-style="workspace"],
+.klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-anchored-splitter[data-open="false"] + * {
   padding-left: 8px;
-}
-
-/* The anchored IDE is flush with the window: no gutter, so its tabs clear the
-   buttons by themselves. */
-.klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-anchored-side[data-open="false"] ~ * .klide-etabs-strip {
-  margin-left: 194px;
 }
 
 /* One glyph, two sidebar states. The frame is the stable silhouette; the pane
@@ -9588,6 +9585,149 @@ input.klide-rail-search:focus-visible {
     box-shadow 340ms var(--ease-soft);
 }
 
+/* The minimap starts level with the first line, clear of the tabs. */
+:root .monaco-editor .minimap {
+  margin-top: 8px;
+}
+
+/* What the chat sees of the editor: one quiet line, never a chip. */
+.klide-editor-context {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px 0 14px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--fg-subtle);
+  user-select: none;
+}
+.klide-editor-context-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+.klide-editor-context-lines {
+  white-space: nowrap;
+}
+.klide-editor-context > button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--fg-subtle);
+  background: transparent;
+}
+.klide-editor-context > button:hover {
+  color: var(--fg-strong);
+  background: var(--bg-hover);
+}
+/* Selected lines: a card of code, where a document is a card with a tile. */
+.klide-code-card-row {
+  padding: 10px 12px 0;
+}
+.klide-code-card {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--fg-strong) 2.5%, transparent);
+  overflow: hidden;
+}
+/* The card on its way from the editor (`selectionFlight.ts`). */
+.klide-code-card-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  max-width: none;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: var(--bg-elevated);
+  box-shadow: var(--panel-shadow);
+  will-change: transform, width, height;
+}
+.klide-code-card-body {
+  display: block;
+  width: 100%;
+  padding: 7px 10px 8px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+}
+button.klide-code-card-body:hover {
+  background: var(--bg-hover);
+}
+.klide-code-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 20px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--fg-subtle);
+  user-select: none;
+}
+.klide-code-card code {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  white-space: pre;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--fg-muted);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent);
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent);
+}
+.klide-code-card-remove {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--fg-subtle);
+  background: transparent;
+}
+.klide-code-card-remove:hover {
+  color: var(--fg-strong);
+  background: var(--bg-hover);
+}
+.klide-editor-context-sent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 88%;
+  margin-top: 6px;
+  box-sizing: border-box;
+}
+.klide-editor-context-sent > .klide-code-card {
+  flex: none;
+}
+.klide-editor-context-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  font-size: 11.5px;
+  color: var(--fg-subtle);
+  background: transparent;
+}
+.klide-editor-context-file:hover {
+  color: var(--fg-strong);
+}
+
 /* The measured tray gives the composer real intermediate heights as files
    arrive or wrap onto another row. The textarea and footer move with it. */
 .composer-attachment-tray {
@@ -10090,6 +10230,7 @@ input.klide-rail-search:focus-visible {
   .klide-ws-strip,
   .klide-anchored-side[data-open="false"] ~ * .klide-etabs-strip,
   .klide-focus-shell[data-style="workspace"],
+  .klide-anchored-splitter[data-open="false"] + *,
   .klide-sidebar-icon-pane,
   .klide-sidebar-icon-divider,
   .klide-focus-home-card,
@@ -10518,8 +10659,9 @@ input.klide-rail-search:focus-visible {
 }
 
 /* ── Anchored workbench panes ──────────────────────────────────────────────
-   An IDE's frame: the panes fill the window edge to edge, one hairline
-   (`.klide-gutter`) between neighbours. No cards, gaps or shadows. */
+   Grey chrome, white content (Design.md): the editor, the AI column and the
+   terminal are each a white pane with rounded corners, a fine border and the
+   shallow pane shadow, set apart by chrome gutters. */
 .klide-workbench-pane {
   min-width: 0;
   min-height: 0;
@@ -10527,7 +10669,11 @@ input.klide-rail-search:focus-visible {
   flex-direction: column;
   overflow: hidden;
   flex: 1;
-  background: var(--editor-bg);
+  background: var(--bg-elevated);
+  /* Workspace's card: a hairline and a 1px contact shadow only. */
+  border-radius: 14px;
+  box-shadow: 0 0 0 0.5px var(--panel-border), 0 1px 2px rgba(28, 28, 28, 0.04);
+  /* Clip children (Monaco, xterm) to the rounded corners. */
   isolation: isolate;
 }
 
@@ -10540,11 +10686,6 @@ input.klide-rail-search:focus-visible {
 .klide-workbench-pane .floating-panel::after {
   display: none;
 }
-/* The AI pane's header ends on the tabs' line. */
-.klide-workbench-pane aside.floating-panel > header {
-  box-sizing: border-box;
-  height: 40px;
-}
 
 /* A column holding a pane under the strip (editor) or level with it (AI). */
 .klide-anchored-editor-col {
@@ -10554,21 +10695,22 @@ input.klide-rail-search:focus-visible {
   flex-direction: column;
 }
 
-/* ── Editor tabs ──────────────────────────────────────────────────────────
-   A flat strip across the editor: rectangular tabs split by hairlines, the
-   open file in the editor's own colour with the strip's bottom line cut away
-   under it, so tab and code are one surface. */
+/* ── Editor tabs, Workspace style ─────────────────────────────────────────
+   The same strip as Focus's Workspace (.klide-ws-*): in the title band on the
+   chrome, the tabs in one soft grey group, the open file white and grown into
+   the editor pane under it with two inverted corners. */
 .klide-etabs-strip {
   flex: none;
   position: relative;
   z-index: 2;
-  height: 40px;
+  height: 44px;
   display: flex;
+  align-items: flex-end;
+  padding: 0 4px 0 10px;
+  margin-bottom: -1px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  background: var(--bg);
-  box-shadow: inset 0 -1px 0 var(--border);
 }
 .klide-etabs-strip::-webkit-scrollbar {
   display: none;
@@ -10587,30 +10729,39 @@ input.klide-rail-search:focus-visible {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(var(--etab-min, 120px), max-content);
+  align-items: center;
+  column-gap: 2px;
+  height: 34px;
+  margin-bottom: 4px;
+  padding: 0 3px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--fg-subtle) 5%, transparent);
+}
+.klide-etabs-group:empty {
+  display: none;
 }
 .klide-etabs-tab {
   min-width: 0;
-  max-width: 200px;
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 0 8px 0 12px;
-  border-right: 1px solid var(--border);
-  font-size: 13px;
-  color: var(--fg-subtle);
+  height: 28px;
+  max-width: 200px;
+  padding: 0 6px 0 9.5px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: var(--fg);
   white-space: nowrap;
   cursor: default;
   user-select: none;
-  transition: color var(--motion-fast) var(--ease-out);
+  transition: var(--rail-fill-motion, background var(--motion-fast) var(--ease-out));
 }
-.klide-etabs-tab:hover {
-  color: var(--fg-strong);
-}
+.klide-etabs-tab:hover,
 .klide-etabs-tab:focus-visible {
-  outline-offset: -2px;
+  background: var(--bg-hover);
 }
 .klide-etabs-title {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -10627,9 +10778,9 @@ input.klide-rail-search:focus-visible {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-xs);
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
   color: var(--fg-subtle);
   background: transparent;
   transition: background var(--motion-fast) var(--ease-out), opacity var(--motion-fast) var(--ease-out);
@@ -10639,40 +10790,36 @@ input.klide-rail-search:focus-visible {
   background: var(--bg-hover);
 }
 .klide-etabs-tab.klide-etabs-current {
+  position: relative;
+  z-index: 3;
+  align-self: stretch;
+  height: auto;
+  margin: 3px 0 -4px;
+  padding-bottom: 4px;
+  border-radius: 10px 10px 0 0;
+  font-weight: 500;
   color: var(--fg-strong);
   background: var(--editor-bg);
 }
-
-/* The anchored Explorer: one line under its title, level with the tabs', and
-   rows at VS Code's density. */
-.klide-anchored-side .klide-explorer-header {
-  height: 38px;
-  padding: 0 8px 2px 16px;
+.klide-etabs-tab.klide-etabs-current:hover {
+  background: var(--editor-bg);
 }
-.klide-anchored-side .klide-explorer-header::after {
-  display: none;
+.klide-etabs-tab.klide-etabs-current::before,
+.klide-etabs-tab.klide-etabs-current::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  pointer-events: none;
 }
-.klide-anchored-side .klide-explorer-header-workspace-name {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--fg-subtle);
+.klide-etabs-tab.klide-etabs-current::before {
+  left: -11px;
+  background: radial-gradient(circle at 0 0, transparent 10.5px, var(--editor-bg) 11px);
 }
-.klide-anchored-side .klide-explorer-tree {
-  padding: 2px 6px 8px;
-}
-.klide-anchored-side .klide-explorer-row {
-  height: 22px;
-  font-size: 13px;
-  border-radius: var(--radius-xs);
-}
-/* A folder's colour already says something inside it changed. */
-.klide-anchored-side .klide-explorer-row[data-dir="true"] .klide-file-row-mark {
-  display: none;
-}
-.klide-anchored-side .klide-file-row-mark {
-  font-family: var(--font-ui);
-  font-size: 11px;
-  font-weight: 500;
+.klide-etabs-tab.klide-etabs-current::after {
+  right: -11px;
+  background: radial-gradient(circle at 100% 0, transparent 10.5px, var(--editor-bg) 11px);
 }
 
 /* On the chrome the header's inset highlight reads as a stray line above it. */
@@ -10695,19 +10842,17 @@ input.klide-rail-search:focus-visible {
   display: none;
 }
 
-/* The hairline between two panes is also their resize handle: a short, thicker
-   line marks it while hovered, focused or dragged. */
+/* A gutter between two panes is also its resize handle: empty chrome at rest,
+   a short rounded line while hovered, focused or dragged. */
 .klide-gutter {
   outline: none;
-  background: var(--border);
 }
 .klide-gutter-line {
   position: absolute;
-  z-index: 6;
-  pointer-events: none; /* drawn over the grab zone, never in its way */
   border-radius: 9999px;
   background: var(--border-strong);
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--motion-fast) var(--ease-out);
 }
 .klide-gutter-line[data-orientation="vertical"] {
@@ -10727,7 +10872,7 @@ input.klide-rail-search:focus-visible {
 .klide-gutter:hover .klide-gutter-line,
 .klide-gutter:focus-visible .klide-gutter-line,
 .klide-gutter[data-dragging] .klide-gutter-line {
-  opacity: 1;
+  opacity: 0.6;
 }
 
 @media (prefers-reduced-motion: reduce) {

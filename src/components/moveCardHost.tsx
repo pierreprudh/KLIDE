@@ -2,18 +2,22 @@
 // hands back a small controller: wait for Move, report steps, show an error,
 // finish. One card at a time; it lives in its own root under <body>.
 import { createRoot, type Root } from "react-dom/client";
-import { MoveCard, type MoveCardProps, type MoveCardState, type MoveStep } from "./MoveCard";
+import { MoveCard, type MoveCardProps, type MoveCardState, type MoveInstall, type MoveSetupStep, type MoveStep } from "./MoveCard";
 
 type Fixed = Omit<MoveCardProps, "state" | "onMove" | "onCancel" | "onOpen" | "inline">;
 
 export type MoveCardControl = {
   /** Resolves true on Move (or Try again), false on Cancel, Escape or the scrim. */
   approved: () => Promise<boolean>;
+  setup: (kind: MoveSetupStep) => void;
+  install: (install: MoveInstall) => Promise<boolean>;
   step: (step: MoveStep) => void;
   failed: (error: string) => void;
   /** Shows the landed state; resolves true on Open in Klide, false on Close.
    *  Without `canOpen` it offers only Close. */
   done: (canOpen?: boolean) => Promise<boolean>;
+  /** The conversation already lives on `machine`; resolves true on Open in Klide. */
+  already: (fields: Fixed) => Promise<boolean>;
   /** Back to review with fuller fields, after a failure before review. */
   review: (fields: Fixed) => void;
   close: () => void;
@@ -45,8 +49,21 @@ export function showMoveCard(initial: Fixed): MoveCardControl {
   });
   const control: MoveCardControl = {
     approved: () => { const next = wait(); render(); return next; },
+    setup: (kind) => { state = { kind }; render(); },
+    install: async (install) => {
+      state = { kind: "offer", label: install.label };
+      if (!await control.approved() || closed) return false;
+      const next = wait();
+      state = { kind: "installing", install, onDone: reply };
+      render();
+      const success = await next;
+      if (closed) return false;
+      if (!success) throw new Error("Couldn’t install " + install.label + " on " + fixed.machine + ".");
+      return true;
+    },
     step: (step) => { state = { kind: "moving", step }; render(); },
     review: (fields) => { fixed = fields; state = { kind: "review" }; render(); },
+    already: (fields) => { fixed = fields; state = { kind: "already" }; return control.approved(); },
     failed: (error) => { state = { kind: "failed", error }; render(); },
     done: (open = true) => { canOpen = open; state = { kind: "done" }; const next = wait(); render(); return next.finally(() => control.close()); },
     close: () => {

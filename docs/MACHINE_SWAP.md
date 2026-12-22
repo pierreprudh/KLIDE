@@ -33,6 +33,23 @@ Ask “Move this conversation to klide-vps.” Substitute the exact machine
 name saved in Klide. The agent calls `agent_request_move` once. The tool
 only requests a review. The CLI may ask for permission to call it.
 
+### General conversations
+
+The Move card defaults to **General** when an external CLI starts without a
+working directory, in your home folder or outside a Git project root.
+If you started a casual chat inside a repository, switch off **Include files
+from …** to move it to General. Leave it on to send the project as usual.
+
+General carries the native session and conversation history, including any
+tool results already recorded in the chat. It creates an empty workspace per
+conversation. No project files, original Git history or repository remote
+are copied. The Projects view groups these conversations under **General**.
+Each chat reopens in its own folder under `~/.klide/General/`. Choosing
+General does not grant trust to the source directory. Unknown sessions and
+child sessions that cannot move independently still fail review.
+
+### How each CLI identifies the conversation
+
 - Codex supplies its thread ID with each MCP call. Claude Code supplies the
   session ID when it starts the MCP server.
 - Vibe needs MCP and session logging enabled. Klide matches a unique receipt
@@ -41,15 +58,24 @@ only requests a review. The CLI may ask for permission to call it.
   ID directly from OpenCode.
 - Oh My Pi uses a local extension and requires a saved session.
 - Copilot and Hermes use MCP. Klide matches the receipt to the native
-  tool call and destination in the event log or message database.
+  tool call and destination in the event log or message database. Hermes
+  desktop CLI sessions can be recorded as `local`, `cli`, `acp` or `oneshot`.
 - Antigravity uses MCP and a PostToolUse hook. It requires a CLI that
-  includes the tool result in the hook and a single local workspace.
+  includes the tool result in the hook and at most one local workspace.
   Native resume across machines still needs live verification.
 
-Install and initialize the same CLI on the destination. Both machines need
-a Klide build that supports the agent. Update the Run host if it still
-reports only the original four. Copilot, Hermes and Oh My Pi manage their
-own credentials. Verify their model access on the destination separately.
+After Move, the card updates an outdated Run host through the shared
+verified installer and checks the same machine again. A machine without a
+Run host still needs initial setup in Settings → Machines. For a missing CLI
+the card offers a separate Install action for all eight agents on Linux and
+macOS, and for Claude Code on Windows. The installer checks the executable
+and initializes a new Hermes database only when absent. After installation
+the card verifies the inventory and returns to review. Click Move again to
+send the conversation. Cancel stops setup without sending anything.
+
+Copilot, Hermes and Oh My Pi manage their own credentials. Verify model
+access on the destination separately. Installing a CLI does not sign in or
+copy credentials.
 
 The optional Klide skill also supports the shell command `request-move` for
 external Codex or Claude Code when MCP is unavailable. It requires exactly
