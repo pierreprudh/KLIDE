@@ -2691,7 +2691,7 @@ textarea.klide-diff-comment-input:focus-visible {
 
 :root .monaco-editor .monaco-resizable-hover,
 :root .monaco-editor .parameter-hints-widget,
-:root .monaco-editor .suggest-details-container .suggest-details,
+:root .monaco-editor .suggest-details::before,
 :root .monaco-editor .suggest-widget::before {
   background: var(--bg-panel);
   border: 1px solid var(--border);
@@ -2753,10 +2753,73 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 
 :root .monaco-editor .suggest-widget .scrollbar.vertical > .slider,
+:root .monaco-editor .suggest-details .scrollbar.vertical > .slider,
 :root .monaco-editor .reference-zone-widget .ref-tree .scrollbar.vertical > .slider {
   left: 4px !important;
   width: 4px !important;
   border-radius: 999px;
+}
+
+/* The details of the chosen row: its own sheet, level with the list and a
+   little apart from it. */
+:root .monaco-editor .suggest-details {
+  background: none;
+  border-color: transparent;
+}
+
+:root .monaco-editor .suggest-details::before {
+  content: "";
+  position: absolute;
+  inset: -5px 10px;
+  z-index: -1;
+}
+
+/* Monaco measures these two to size the sheet, so the room is theirs. The
+   doubled class outranks its longest selectors. */
+:root .monaco-editor .suggest-details.suggest-details > .monaco-scrollable-element > .body > .header > .type,
+:root .monaco-editor .suggest-details.suggest-details > .monaco-scrollable-element > .body > .docs {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 40px 8px 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  opacity: 1;
+}
+
+:root .monaco-editor .suggest-details.suggest-details .docs > div,
+:root .monaco-editor .suggest-details.suggest-details .docs p {
+  margin: 0;
+  padding: 0;
+}
+
+:root .monaco-editor .suggest-details.suggest-details .docs :is(.code, .monaco-tokenized-source) {
+  font-size: 12.5px !important;
+  line-height: 1.6 !important;
+  white-space: pre-wrap !important;
+}
+
+:root .monaco-editor .suggest-details .scrollbar.horizontal {
+  display: none;
+}
+
+:root .monaco-editor .suggest-details .scrollbar.vertical {
+  right: 12px !important;
+}
+
+:root .monaco-editor .suggest-details.suggest-details .docs :is(p, div) + p {
+  margin-top: 6px;
+}
+
+/* The signature already says what it returns. */
+:root .monaco-editor .suggest-details:has(.docs .monaco-tokenized-source) .header > .type {
+  display: none;
+}
+
+:root .monaco-editor .suggest-details > .monaco-scrollable-element > .body > .header > .codicon-close {
+  top: 4px;
+  right: 18px;
 }
 
 /* --- Hover and signature: the code first, then what it means. */

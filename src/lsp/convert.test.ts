@@ -27,6 +27,9 @@ describe("protocol to Monaco", () => {
     const item = fromCompletion({ label: "add", detail: "(alias) function add(a: number): Promise<number>\nimport add" }, word);
     expect(item.detail).toBe("Promise<number>");
     expect(item.documentation).toMatchObject({ value: expect.stringContaining("function add(a: number): Promise<number>") });
+    // TypeScript 5 leaves the word "function" out.
+    expect(fromCompletion({ label: "add", detail: "add(a: number): string" }, word).detail).toBe("string");
+    expect(fromCompletion({ label: "f", detail: "const f: (a: number) => (b: number): string" }, word).detail).toContain("const f");
     expect(fromCompletion({ label: "n", detail: "const n: number" }, word).detail).toBe("const n: number");
   });
 

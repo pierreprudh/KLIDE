@@ -92,7 +92,7 @@ export function fromTextEdit(edit: TextEdit): languages.TextEdit {
 function described(item: CompletionItem): Pick<languages.CompletionItem, "detail" | "documentation"> {
   const detail = item.detail && withoutImportNotes(item.detail);
   const about = documentation(item.documentation);
-  const returns = detail && !detail.includes("\n") && /^(?:function |\(method\) ).*\): (.+)$/.exec(detail)?.[1];
+  const returns = detail && !detail.includes("\n") && /^(?:function |\(method\) )?[\w$.<>, ]+\(.*\): (.+)$/.exec(detail)?.[1];
   if (!returns) return { detail, documentation: about };
   const text = typeof about === "string" ? about : (about?.value ?? "");
   return { detail: returns, documentation: { value: `\`\`\`typescript\n${detail}\n\`\`\`\n${text}` } };
