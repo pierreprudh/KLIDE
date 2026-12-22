@@ -6111,6 +6111,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                 current={canBringBack ? nativeRemoteMachine : null}
                 pending={pendingMove?.id === currentId ? pendingMove.machineId : null}
                 moving={moving}
+                connectionError={remoteConnectionError}
                 onOpenMachineSettings={() => { openSettingsSection("machines"); }}
                 onMove={(machineId, choice) => {
                   setPendingMove(machineId ? { id: currentId, machineId, choice } : null);

@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Z } from "../zLayers";
 import { StackSideMenu, type Stack } from "./ai/StackSideMenu";
+import { LetterMorph } from "./LetterMorph";
 import { usePresence } from "../hooks/usePresence";
 
 export type MenuOption = {
@@ -71,6 +72,8 @@ export function InlineMenu({
   ringRatio = 0,
   menuClassName,
   displayClassName,
+  morphDisplay = false,
+  title,
   align = "start",
   portalContainer,
 }: {
@@ -109,6 +112,11 @@ export function InlineMenu({
   menuClassName?: string;
   /** A class on the trigger's text, e.g. the working shimmer while it acts. */
   displayClassName?: string;
+  /** The trigger's text changes letter by letter (LetterMorph): for a label
+   *  that reports a state, not one that echoes a pick. */
+  morphDisplay?: boolean;
+  /** The trigger's tooltip, when it has more to say than `label`. */
+  title?: string;
   /** Where the menu sits along its trigger: flush with its left edge, or
    *  centred under it (a trigger centred in a card). */
   align?: "start" | "center";
@@ -262,7 +270,7 @@ export function InlineMenu({
         aria-label={label}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={label}
+        title={title ?? label}
         style={{
           display: "flex",
           alignItems: "center",
@@ -284,7 +292,7 @@ export function InlineMenu({
       >
         {leading && <span style={{ display: "flex", flexShrink: 0 }}>{leading}</span>}
         <span
-          className={displayClassName}
+          className={morphDisplay ? undefined : displayClassName}
           style={{
             overflow: "hidden",
             textOverflow: "ellipsis",
@@ -292,7 +300,7 @@ export function InlineMenu({
             maxWidth: 170,
           }}
         >
-          {display}
+          {morphDisplay ? <LetterMorph text={display} className={displayClassName} /> : display}
         </span>
         <svg
           width="9"
