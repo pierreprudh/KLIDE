@@ -5,21 +5,14 @@ import { machineRunChanges, machinesList, subscribeMachines, type Machine, type 
 import { ChevronIcon, CloseIcon, MachineIcon, ReplayIcon } from "../../icons";
 import { Z } from "../../zLayers";
 import { usePresence } from "../../hooks/usePresence";
+import { LetterMorph } from "../LetterMorph";
 import { DiffView, DiffStat } from "../diffView";
 import { parseRemotePatch } from "./remoteChanges";
 import "./remoteRunControls.css";
 
-/** The connection note: the Working row's sweep through the text while Klide
- * retries, easing in and out so the row's other controls slide, not jump. */
-function Reconnecting({ error }: { error?: string | null }) {
-  const { mounted, leaving } = usePresence(!!error, 260);
-  if (!mounted) return null;
-  return <span role="status" className="klide-remote-reconnecting" data-leaving={leaving || undefined} title={error || undefined}><span className="ai-working-label">Reconnecting…</span></span>;
-}
-
 /** `showMachine={false}` when the status row already names the machine — the
- * move menu reads "On klide-vps ⌄" — so it is not said twice. The
- * reconnecting note still shows: it is news, not the name. */
+ * move menu reads "On klide-vps ⌄" — so it is not said twice. That
+ * menu shows the lost connection too, in the name's place, as this does. */
 export function RemoteRunChanges({ runId, machineId, connectionError, showMachine = true }: { runId?: string; machineId: string; connectionError?: string | null; showMachine?: boolean }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -69,9 +62,8 @@ export function RemoteRunChanges({ runId, machineId, connectionError, showMachin
   const totals = useMemo(() => [...patch.counts.values()].reduce((sum, f) => ({ additions: sum.additions + f.additions, deletions: sum.deletions + f.deletions }), { additions: 0, deletions: 0 }), [patch]);
   return <div className="klide-remote-controls klide-remote-task" aria-label="Remote task">
     {showMachine ? <span className="klide-remote-controls-machine" title={connectionError || (machine?.sshHost ? `Runs on ${machine.sshHost}. Keeps going when this Mac sleeps.` : "Runs on a remote machine.")}>
-      <MachineIcon size={13} /><span>{label}</span>
-      <Reconnecting error={connectionError} />
-    </span> : <Reconnecting error={connectionError} />}
+      <MachineIcon size={13} /><span role="status"><LetterMorph key={label} text={connectionError ? "Reconnecting…" : label} className={connectionError ? "ai-working-label klide-reconnecting-label" : undefined} /></span>
+    </span> : null}
     {runId && <button ref={trigger} type="button" className="klide-remote-changes-trigger" aria-expanded={open} aria-controls={open ? panelId : undefined} aria-haspopup="dialog" onClick={() => {
       if (open) { setOpen(false); return; }
       const rect = trigger.current!.getBoundingClientRect();

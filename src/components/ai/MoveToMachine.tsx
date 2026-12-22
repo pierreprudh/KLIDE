@@ -60,6 +60,7 @@ export function MoveToMachine({
   current,
   pending,
   moving,
+  connectionError,
   onMove,
   onOpenMachineSettings,
 }: {
@@ -74,6 +75,8 @@ export function MoveToMachine({
    *  `THIS_MAC` to bring it back. */
   pending: string | null;
   moving: boolean;
+  /** Why the machine can't be reached right now, while Klide retries. */
+  connectionError?: string | null;
   onMove: (machineId: string | null, choice?: MachineChoice) => void;
   onOpenMachineSettings?: () => void;
 }) {
@@ -103,18 +106,25 @@ export function MoveToMachine({
     const returning = pending === THIS_MAC;
     // The phone opens Claude Code conversations only (companion.rs).
     const phoneable = provider === "claude-code" && !returning;
-    const display = moving && returning ? "Bringing back to this Mac…"
+    // The machine's name gives way to the news, in its own place, and comes
+    // back with the connection. A move under way speaks for itself.
+    const reconnecting = !!connectionError && !moving;
+    const display = reconnecting ? "Reconnecting…"
+      : moving && returning ? "Bringing back to this Mac…"
       : returning ? "Comes back after this turn"
       : `On ${machineLabel(away)}`;
     return (
       <div className="klide-remote-controls" aria-label="Where it runs">
         <InlineMenu
+          key={conversationId}
           label="Where it runs"
+          title={reconnecting ? `${machineLabel(away)}: ${connectionError}` : undefined}
+          morphDisplay
           width={240}
           menuClassName="klide-where-menu"
           display={display}
-          displayClassName={moving ? "ai-working-label" : undefined}
-          leading={returning ? <ThisMacIcon size={13} /> : <MachineIcon size={13} />}
+          displayClassName={moving ? "ai-working-label" : reconnecting ? "ai-working-label klide-reconnecting-label" : undefined}
+          leading={returning && !reconnecting ? <ThisMacIcon size={13} /> : <MachineIcon size={13} />}
           selected={returning ? THIS_MAC : current}
           options={[
             { label: machineLabel(away), value: current, icon: <MachineIcon size={14} /> },
@@ -127,6 +137,7 @@ export function MoveToMachine({
             onMove(value === THIS_MAC ? THIS_MAC : null);
           }}
         />
+        <span role="status" className="visual-sr-only">{reconnecting ? `Reconnecting to ${machineLabel(away)}…` : ""}</span>
         {phone && <PhoneHandoff runId={conversationId} machineId={current} machineName={machineLabel(away)} onClose={() => setPhone(false)} />}
       </div>
     );
