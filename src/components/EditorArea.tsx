@@ -1,5 +1,6 @@
 // Points the loader at the bundled editor before <Editor> mounts (see file).
 import "../monaco-setup";
+import * as monaco from "monaco-editor";
 import { useEffect, useRef } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import {
@@ -12,6 +13,8 @@ import { Kbd } from "./Kbd";
 import { modelUri, retryUnavailable, setOpenTabs, type OpenTab } from "../lsp/editor";
 import { useWorkspaceTrust } from "../workspaceTrust";
 import { SETTINGS, useSetting } from "../settingsStore";
+import { workspaceRelative } from "../revealPath";
+import { addSelectionToChat, clearEditorContext, setEditorContext, type EditorContext } from "../editorContext";
 
 /** Actions the no-file launcher can fire; App maps them onto the same
  *  handlers its global shortcuts use, so click and chord stay one code path. */
@@ -74,8 +77,41 @@ export function EditorArea({
 
   // Only what the servers act on: which tabs, and which have unsaved edits.
   const tabKey = tabs.map((tab) => `${tab.dirty ? "*" : " "}${tab.path}`).join("\n");
-  const latest = useRef({ tabs, onOpenFile, code });
-  latest.current = { tabs, onOpenFile, code };
+  const [shared] = useSetting(SETTINGS.shareEditorContext);
+  const dirty = tabs.some((tab) => tab.path === path && tab.dirty);
+  const latest = useRef({ tabs, onOpenFile, code, path, workspaceRoot, dirty, shared });
+  latest.current = { tabs, onOpenFile, code, path, workspaceRoot, dirty, shared };
+
+  // What the chat knows of this editor (`src/editorContext.ts`).
+  const published = useRef<EditorContext | null>(null);
+  function publish() {
+    const { path, workspaceRoot: root, dirty, shared } = latest.current;
+    const editor = editorRef.current;
+    const model = editor?.getModel();
+    if (path === null || !editor || !model) {
+      clearEditorContext(published.current);
+      published.current = null;
+      return;
+    }
+    const range = editor.getSelection();
+    const text = range ? model.getValueInRange(range) : "";
+    published.current = {
+      root, path: workspaceRelative(path, root) ?? path, dirty, shared,
+      selection: range && text.trim()
+        // A drag that ends at the start of a line did not take that line.
+        ? { startLine: range.startLineNumber, endLine: range.endColumn === 1 && range.endLineNumber > range.startLineNumber ? range.endLineNumber - 1 : range.endLineNumber, text }
+        : null,
+      read: () => ({
+        text: model.isDisposed() ? "" : model.getValue(),
+        errors: monaco.editor.getModelMarkers({ resource: model.uri })
+          .filter((marker) => marker.severity === monaco.MarkerSeverity.Error)
+          .map((marker) => ({ line: marker.startLineNumber, message: marker.message })),
+      }),
+    };
+    setEditorContext(published.current);
+  }
+  useEffect(publish, [path, workspaceRoot, dirty, shared]);
+  useEffect(() => () => clearEditorContext(published.current), []);
   useEffect(() => {
     // Each tab keeps its own model now, and one left in the background may
     // have been reloaded from disk since: the tab's text wins.
@@ -194,6 +230,16 @@ export function EditorArea({
         onMount={(editor) => {
           editorRef.current = editor;
           onEditorMount?.(editor);
+          publish();
+          editor.onDidChangeCursorSelection(publish);
+          editor.addAction({
+            id: "klide.addToChat",
+            label: "Add to Chat",
+            keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL],
+            contextMenuGroupId: "navigation",
+            contextMenuOrder: 0,
+            run: addSelectionToChat,
+          });
         }}
         value={code}
         onChange={(v) => {
@@ -219,7 +265,10 @@ export function EditorArea({
           cursorWidth: 2,
           cursorBlinking: "smooth",
           cursorSmoothCaretAnimation: "on",
-          scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
+          // With the minimap on, a wider lane keeps it off the edge; the bar
+          // itself stays slim.
+          overviewRulerBorder: false,
+          scrollbar: { verticalScrollbarSize: minimap ? 20 : 10, verticalSliderSize: 8, horizontalScrollbarSize: 10, useShadows: false },
           scrollBeyondLastLine: false,
           padding: { top: 8 },
           lineNumbers: lineNumbers ? "on" : "off",

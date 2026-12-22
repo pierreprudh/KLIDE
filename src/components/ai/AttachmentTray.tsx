@@ -14,6 +14,7 @@ import type { AgentAttachment as Attachment } from "../../agent/types";
 import { FileTypeIcon } from "../fileMarks";
 import { conversationMark } from "../../modelIdentity";
 import type { ProviderId } from "../../agent/types";
+import { editorPlace, isEditorAttachment, linesLabel } from "../../editorContext";
 import { attachmentSize, isPhotoAttachment, markupPreviewUri } from "./attachments";
 import { DocumentAppMark, documentApp } from "../../documentAppLogo";
 import { eyesName, type Eyes } from "./sight";
@@ -114,10 +115,15 @@ function AttachmentTile({
     : stored && canOpenStoredAttachment()
       ? () => void openStoredAttachment(stored)
       : undefined;
-  const name = attachment.path.split("/").pop() || attachment.path;
+  // Lines handed over from the editor say which, where a file says its size.
+  const place = isEditorAttachment(attachment) ? editorPlace(attachment.path) : null;
+  const path = place?.path ?? attachment.path;
+  const name = path.split("/").pop() || path;
   const sent = !onRemove;
   // History may hold a document without its text; no size beats "0 B".
-  const size = attachment.dataUri || attachment.content ? attachmentSize(attachment) : null;
+  const size = place?.startLine !== undefined
+    ? linesLabel({ startLine: place.startLine, endLine: place.endLine ?? place.startLine })
+    : attachment.dataUri || attachment.content ? attachmentSize(attachment) : null;
   return (
     <div
       className={sent ? undefined : "composer-attachment-tile"}

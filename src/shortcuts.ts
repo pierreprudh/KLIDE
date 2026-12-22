@@ -34,6 +34,7 @@ export type ShortcutId =
   | "settings"
   | "profile"
   | "cheatsheet"
+  | "add-to-chat"
   | "ai-send"
   | "ai-newline"
   | "ai-toggle-mode"
@@ -72,6 +73,7 @@ export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
   settings: { keys: ["⌘", ","], label: "Settings" },
   profile: { keys: ["⌘", "."], label: "Profile" },
   cheatsheet: { keys: ["⌘", "/"], label: "Keyboard shortcuts" },
+  "add-to-chat": { keys: ["⌘", "L"], label: "Add the selected code to the chat (editor)" },
   "ai-send": { keys: ["↵"], label: "Send message" },
   "ai-newline": { keys: ["⇧", "↵"], label: "New line" },
   "ai-toggle-mode": { keys: ["Tab"], label: "Toggle mode (Chat / Plan / Goal)" },
@@ -115,6 +117,6 @@ export const SHORTCUT_GROUPS: { title: string; ids: ShortcutId[] }[] = [
   },
   {
     title: "AI panel",
-    ids: ["ai-send", "ai-newline", "ai-find", "ai-history-prev", "ai-history-next", "ai-toggle-mode", "ai-stop"],
+    ids: ["add-to-chat", "ai-send", "ai-newline", "ai-find", "ai-history-prev", "ai-history-next", "ai-toggle-mode", "ai-stop"],
   },
 ];
