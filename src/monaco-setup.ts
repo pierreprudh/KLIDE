@@ -18,12 +18,14 @@
 // screen's first paint. ES module order guarantees this file has run before
 // any of their `<Editor>` mounts.
 import * as monaco from "monaco-editor";
+import { StandaloneServices } from "monaco-editor/editor/standalone/browser/standaloneServices.js";
 import { loader } from "@monaco-editor/react";
 import editorWorker from "monaco-editor/editor/editor.worker.js?worker";
 import jsonWorker from "monaco-editor/language/json/json.worker.js?worker";
 import cssWorker from "monaco-editor/language/css/css.worker.js?worker";
 import htmlWorker from "monaco-editor/language/html/html.worker.js?worker";
 import tsWorker from "monaco-editor/language/typescript/ts.worker.js?worker";
+import { labelService } from "./lsp/labels";
 
 (self as unknown as { MonacoEnvironment: monaco.Environment }).MonacoEnvironment = {
   getWorker(_workerId, label) {
@@ -46,6 +48,8 @@ import tsWorker from "monaco-editor/language/typescript/ts.worker.js?worker";
     }
   },
 };
+
+StandaloneServices.initialize({ labelService });
 
 // Use the bundled instance — no network fetch, no CDN.
 loader.config({ monaco });

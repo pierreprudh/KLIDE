@@ -294,6 +294,7 @@ principles:
   - "Opacity grays over hex grays. Every gray is the same charcoal at a different transparency. Tonal coherence is automatic."
   - "Soft borders and subtle shadows contain rounded groups. Keep dividers fine and spacing generous."
   - "Selection is a grey lift, not a colour. Picked rows in lists and menus (Explorer, Git Review files, Where it runs) fill with the text colour at ~10% and hover at ~5%, on 8px corners — never the accent."
+  - "Code intelligence reads as Klide, not Monaco. Suggestions, hovers and signatures are solid paper sheets with 12px corners, a fine border and one soft shadow; rows are inset, with no symbol icons; a match stands out by weight; brackets take the ink of the text; files are named from the open folder; an error is one fine line, not a wave. Errors and warnings use --danger and --warning (EDITOR_SIGNALS in src/theme.ts mirrors the tokens)."
   - "San Francisco for the macOS interface; Inter for the wordmark. Keep the current light and dark themes."
   - "Monaspace over JetBrains. Code gets a different typeface. Same warmth, but mechanical."
   - "Restrained emphasis. Preserve existing component hierarchy and use stronger weights only where useful."

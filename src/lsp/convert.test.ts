@@ -22,6 +22,23 @@ describe("protocol to Monaco", () => {
     expect(fromHover(null)).toBeNull();
   });
 
+  it("puts what a function returns on its row, and its signature in the details", () => {
+    const word = { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 3 };
+    const item = fromCompletion({ label: "add", detail: "(alias) function add(a: number): Promise<number>\nimport add" }, word);
+    expect(item.detail).toBe("Promise<number>");
+    expect(item.documentation).toMatchObject({ value: expect.stringContaining("function add(a: number): Promise<number>") });
+    // TypeScript 5 leaves the word "function" out.
+    expect(fromCompletion({ label: "add", detail: "add(a: number): string" }, word).detail).toBe("string");
+    expect(fromCompletion({ label: "f", detail: "const f: (a: number) => (b: number): string" }, word).detail).toContain("const f");
+    expect(fromCompletion({ label: "n", detail: "const n: number" }, word).detail).toBe("const n: number");
+  });
+
+  it("drops the note that a name was imported, never the only line", () => {
+    const shown = (value: string) => fromHover({ contents: { kind: "markdown", value } })?.contents[0].value;
+    expect(shown("```typescript\n(alias) add(a: number): number\nimport add\n```")).toBe("```typescript\nadd(a: number): number\n```");
+    expect(shown("```typescript\nimport add\n```")).toBe("```typescript\nimport add\n```");
+  });
+
   it("replaces what the server says, else the word at the cursor", () => {
     expect(fromCompletion({ label: "a", kind: 3 }, word)).toMatchObject({ insertText: "a", range: word, kind: 1 });
     expect(fromCompletion({ label: "a", textEdit: { range, newText: "b" } }, word)).toMatchObject({ insertText: "b", range: shown });

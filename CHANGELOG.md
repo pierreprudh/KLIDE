@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **The editor understands your project.** Type errors, hover, completion with auto-import, go to definition (F12 or ⌘-click), references (⇧F12) and formatting for TypeScript, JavaScript and Rust, from the project's own TypeScript and rust-analyzer. The status bar counts the open file's errors. Runs in trusted folders; turn it off in Settings › Editor › Code intelligence.
+- **The editor understands your project.** Type errors, hover, completion with auto-import, go to definition (F12 or ⌘-click), references (⇧F12) and formatting for TypeScript, JavaScript and Rust, from the project's own TypeScript and rust-analyzer. The status bar counts the open file's errors. Runs in trusted folders; turn it off in Settings › Editor › Code intelligence. Its popups follow each theme: quiet sheets, grey selection, fine underlines, and file names from the open folder. The editor itself has more air between lines, darker text in Klide Light, a smooth caret and soft marks instead of square blocks.
 - **Each tab keeps its own undo history**, scroll position and cursor.
 - **Fixed:** the setting that silences Monaco's false "Cannot find module" underlines works again; a Monaco update had moved it.
 - **Agents can look at each other's work without interrupting.** With `agent_peek`, Kit or a connected CLI (Claude Code, Codex, OpenCode, Copilot, Hermes) reads the recent part of another conversation in the project: its latest messages, the reply being written, its current steps and what it waits for, never tool output. The conversation that was read shows a quiet line saying who looked.

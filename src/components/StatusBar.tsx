@@ -142,13 +142,20 @@ export function StatusBar({
         </span>
       )}
       {language && (
-        <span
-          title={languageStatus?.state === "off" ? languageStatus.reason : undefined}
-          style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--fg-subtle)", whiteSpace: "nowrap" }}
-        >
-          {language}
-          {intelligence && ` · ${intelligence}`}
-        </span>
+        <Tooltip label={languageStatus?.state === "off" ? languageStatus.reason : null}>
+          <span
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: 10.5,
+              color: "var(--fg-subtle)",
+              whiteSpace: "nowrap",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {language}
+            {intelligence && ` · ${intelligence}`}
+          </span>
+        </Tooltip>
       )}
       {gitStatus && (
         <span
