@@ -4028,7 +4028,9 @@ This user request requires workspace inspection. Before answering, you MUST call
     setPendingAttachments([]);
     const collected = await collectAttachments(effectiveText);
     // Staged photos/documents ride ahead of @-mention file attachments.
-    const fromEditor = editorAttachments(workspaceRoot, {
+    // A CLI reads what follows its own slash command as arguments.
+    const cliCommand = providerDelegatesWork && effectiveText.trimStart().startsWith("/");
+    const fromEditor = cliCommand ? [] : editorAttachments(workspaceRoot, {
       staged: stagedFiles,
       sent: msgsRef.current.flatMap((m) => (m.role === "user" ? m.attachments ?? [] : [])),
       canReadFiles: supportsToolsForTurn || providerDelegatesWork,
