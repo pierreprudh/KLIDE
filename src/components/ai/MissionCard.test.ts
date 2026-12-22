@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePlanMissionReceipt, missionRouteHasSameBrand, editChain } from "./MissionCard";
+import { parsePlanMissionReceipt, missionRouteHasSameBrand, editChain, holdsNewerText } from "./MissionCard";
 
 describe("parsePlanMissionReceipt", () => {
   it("reads a plan receipt and its route", () => {
@@ -51,5 +51,19 @@ describe("editChain", () => {
   });
   it("an edit not in the list moves nothing", () => {
     expect(editChain(edits, e("ghost"), none, "revert")).toEqual([]);
+  });
+});
+
+describe("holdsNewerText", () => {
+  const edit = { oldContent: "a", newContent: "b", isCreate: false };
+  it("lets an untouched file flip either way", () => {
+    expect(holdsNewerText(edit, "old", "b")).toBe(false);
+    expect(holdsNewerText(edit, "new", "a")).toBe(false);
+    expect(holdsNewerText({ ...edit, isCreate: true }, "new", null)).toBe(false);
+  });
+  it("keeps a file somebody changed since", () => {
+    expect(holdsNewerText(edit, "old", "b and more")).toBe(true);
+    expect(holdsNewerText(edit, "new", "a and more")).toBe(true);
+    expect(holdsNewerText({ ...edit, isCreate: true }, "new", "theirs")).toBe(true);
   });
 });
