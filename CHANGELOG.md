@@ -2,11 +2,13 @@
 
 ## Unreleased
 
+- **A flatter IDE.** The editor, Explorer, AI panel and terminal now fill the window with a single line between them, with rectangular tabs, tighter Explorer rows and a shorter status bar. The minimap is off by default (Settings › Editor). Theme switching stays in Settings and the command palette; Reset panels moved to the Layout menu.
 - **Back and forward.** Two arrows beside the sidebar button retrace your steps across conversations, projects and full-window views such as Git and Mission Control (⌘← and ⌘→, or ⌃⌘← and ⌃⌘→ while typing).
 - **Fixed:** Workspace style has the sidebar button too, and its tabs no longer slide under the traffic lights when the sidebar is folded.
 - **Fixed:** folding the sidebar, opening a project and resizing the window move the Workspace tabs smoothly; they used to jump and resize themselves on the way. “New task” is always shown whole. When titles do not all fit, as many as there is room for stay, instead of every tab becoming a logo. The canvas keeps an even margin once the sidebar is gone.
 - **Fixed:** clicking a Workspace tab always opens it. Only the conversation you have open shows a ×, which used to appear under the pointer on every tab; middle click still closes any of them.
 - **The editor understands your project.** Type errors, hover, completion with auto-import, go to definition (F12 or ⌘-click), references (⇧F12) and formatting for TypeScript, JavaScript and Rust, from the project's own TypeScript and rust-analyzer. The status bar counts the open file's errors. Runs in trusted folders; turn it off in Settings › Editor › Code intelligence. Its popups follow each theme: quiet sheets, grey selection, fine underlines, and file names from the open folder. The editor itself has more air between lines, darker text in Klide Light, a smooth caret and soft marks instead of square blocks.
+- **Fixed:** the Explorer, AI panel and terminal can be resized by dragging their edges again in the anchored layout.
 - **Each tab keeps its own undo history**, scroll position and cursor.
 - **Fixed:** the setting that silences Monaco's false "Cannot find module" underlines works again; a Monaco update had moved it.
 - **Agents can look at each other's work without interrupting.** With `agent_peek`, Kit or a connected CLI (Claude Code, Codex, OpenCode, Copilot, Hermes) reads the recent part of another conversation in the project: its latest messages, the reply being written, its current steps and what it waits for, never tool output. The conversation that was read shows a quiet line saying who looked.

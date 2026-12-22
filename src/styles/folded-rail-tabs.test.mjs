@@ -8,13 +8,18 @@ import { describe, expect, it } from "vitest";
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 describe("tabs beside a folded sidebar", () => {
-  it("are moved clear of the traffic lights", () => {
-    const rule = read("./tokens.css").match(
-      /\.klide-focus-rail\[data-collapsed\] ~ \.klide-shell-col \.klide-ws-strip,[^{]*\.klide-etabs-strip \{\s*margin-left: (\d+)px;/,
-    );
-    // 98px of traffic lights, then three 28px buttons and their gaps, less the
-    // 8px gutter the tabs already sit inside.
-    expect(Number(rule?.[1]) + 8).toBeGreaterThanOrEqual(98 + 3 * 28 + 2 * 2);
+  // The Workspace strip already sits inside the canvas's 8px gutter; the
+  // anchored IDE is flush with the window.
+  it.each([
+    [".klide-ws-strip", 8],
+    ['.klide-anchored-side[data-open="false"] ~ * .klide-etabs-strip', 0],
+  ])("%s is moved clear of the traffic lights", (strip, gutter) => {
+    const css = read("./tokens.css");
+    const start = css.indexOf(`.klide-focus-rail[data-collapsed] ~ .klide-shell-col ${strip} {`);
+    expect(start).toBeGreaterThan(-1);
+    const margin = css.slice(start, css.indexOf("}", start)).match(/margin-left: (\d+)px;/)?.[1];
+    // 98px of traffic lights, then three 28px buttons and their gaps.
+    expect(Number(margin) + gutter).toBeGreaterThanOrEqual(98 + 3 * 28 + 2 * 2);
   });
 
   it("size themselves over the time the sidebar takes", () => {

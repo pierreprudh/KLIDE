@@ -217,6 +217,8 @@ export type AiPanelRenderOptions = {
   respectWorktree?: boolean;
   /** Show the close action (surfaces with more than one panel). */
   closable?: boolean;
+  /** The panel reaches the window's top, so its header drags the window. */
+  headerDragsWindow?: boolean;
   /** Offer the "duplicate panel" affordance. */
   duplicatable?: boolean;
 };

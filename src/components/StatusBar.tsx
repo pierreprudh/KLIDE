@@ -1,5 +1,4 @@
 import { GitIcon } from "../icons";
-import { getThemeMeta, type ThemeId } from "../theme";
 import { keysFor } from "../shortcuts";
 import { LayoutBento } from "./LayoutBento";
 import { Tooltip } from "./Tooltip";
@@ -29,11 +28,8 @@ type Props = {
   onExitGrid: () => void;
   onSetAnchored: (anchored: boolean) => void;
   onOpenGrid: () => void;
-  theme: ThemeId;
-  autoTheme: boolean;
-  onToggleTheme: () => void;
   onResetLayout: () => void;
-  /** Terminal / layout / reset controls only make sense on the workbench —
+  /** Terminal and layout controls only make sense on the workbench —
    *  full-screen surfaces (Git Review, Mission Control) hide them. */
   showLayoutControls?: boolean;
   /** Free layout only: the docked editor is folded away with documents still
@@ -88,17 +84,12 @@ export function StatusBar({
   onExitGrid,
   onSetAnchored,
   onOpenGrid,
-  theme,
-  autoTheme,
-  onToggleTheme,
   onResetLayout,
   showLayoutControls = true,
   foldedEditor = null,
   onOpenRuns,
 }: Props) {
   const display = relativePath(path, workspaceRoot);
-  const filename = path?.split("/").pop() ?? null;
-  const themeMeta = getThemeMeta(theme);
   // Cross-workspace runs waiting on the user, and this workspace's trust —
   // both are state that must stay visible, not just remembered.
   const needsYouCount = useNeedsYouIds().size;
@@ -112,51 +103,17 @@ export function StatusBar({
         // It's the last child of the shell column now, so it has to opt out of
         // the flex shrink the views above it absorb.
         flexShrink: 0,
-        background: "color-mix(in srgb, var(--bg-elevated) 88%, transparent)",
+        background: "var(--bg)",
         borderTop: "1px solid var(--border)",
         display: "flex",
         alignItems: "center",
-        padding: "0 10px",
-        gap: 10,
-        fontSize: 11,
+        padding: "0 6px 0 12px",
+        gap: 12,
+        fontSize: 12,
         color: "var(--fg-subtle)",
         fontFamily: "var(--font-ui)",
-        backdropFilter: "blur(12px)",
-        WebkitBackdropFilter: "blur(12px)",
       }}
     >
-      {display && (
-        <span
-          title={display}
-          style={{
-            color: filename ? "var(--fg)" : "var(--fg-subtle)",
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            maxWidth: "42vw",
-            fontWeight: filename ? 500 : 400,
-            letterSpacing: "-0.005em",
-          }}
-        >
-          {display}
-        </span>
-      )}
-      {language && (
-        <Tooltip label={languageStatus?.state === "off" ? languageStatus.reason : null}>
-          <span
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: 10.5,
-              color: "var(--fg-subtle)",
-              whiteSpace: "nowrap",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            {language}
-            {intelligence && ` · ${intelligence}`}
-          </span>
-        </Tooltip>
-      )}
       {gitStatus && (
         <span
           title={`${gitStatus.branch} · ${gitStatus.files.length} ${
@@ -166,11 +123,8 @@ export function StatusBar({
             display: "flex",
             alignItems: "center",
             gap: 5,
-            color: gitStatus.files.length > 0 ? "var(--accent)" : "var(--fg-subtle)",
             minWidth: 0,
             whiteSpace: "nowrap",
-            fontFamily: "var(--font-mono)",
-            fontSize: 10.5,
           }}
         >
           <GitIcon size={13} />
@@ -183,8 +137,22 @@ export function StatusBar({
           >
             {gitStatus.branch}
           </span>
-          <span style={{ color: "var(--fg-dim)" }}>·</span>
-          <span style={{ fontVariantNumeric: "tabular-nums" }}>{gitStatus.files.length}</span>
+          {gitStatus.files.length > 0 && (
+            <span style={{ fontVariantNumeric: "tabular-nums" }}>{gitStatus.files.length}</span>
+          )}
+        </span>
+      )}
+      {display && (
+        <span
+          title={display}
+          style={{
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            maxWidth: "42vw",
+          }}
+        >
+          {display}
         </span>
       )}
       {fileNotice && (
@@ -254,27 +222,20 @@ export function StatusBar({
           </button>
         </Tooltip>
       )}
-      <Tooltip label={autoTheme ? "Cycle theme preference (auto theme is on)" : "Cycle theme"}>
-      <button
-        onClick={onToggleTheme}
-        aria-label="Toggle theme"
-        aria-pressed={themeMeta.isDark}
-        className="klide-status-chip-btn"
-      >
-        <span
-          aria-hidden
-          style={{
-            width: 7,
-            height: 7,
-            borderRadius: "50%",
-            background: themeMeta.swatches[2],
-            border: "1px solid var(--border)",
-          }}
-        />
-        {autoTheme ? "Auto" : "Theme"} · {themeMeta.name}
-      </button>
-      </Tooltip>
-      {/* Terminal / layout / reset are workbench-only — hidden on full-screen
+      {language && (
+        <Tooltip label={languageStatus?.state === "off" ? languageStatus.reason : null}>
+          <span
+            style={{
+              whiteSpace: "nowrap",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {language}
+            {intelligence && ` · ${intelligence}`}
+          </span>
+        </Tooltip>
+      )}
+      {/* Terminal and layout are workbench-only — hidden on full-screen
           surfaces like Git Review. Focus mode also hides the terminal toggle
           (no terminal surface there). */}
       {showLayoutControls && !focusMode && (
@@ -302,24 +263,8 @@ export function StatusBar({
           onExitGrid={onExitGrid}
           onSetAnchored={onSetAnchored}
           onOpenGrid={onOpenGrid}
+          onReset={focusMode ? undefined : onResetLayout}
         />
-      )}
-      {showLayoutControls && !focusMode && (
-        <Tooltip label="Reset panel layout to default">
-        <button
-          onClick={onResetLayout}
-          aria-label="Reset panel layout"
-          className="klide-status-chip-btn"
-        >
-          Reset
-        </button>
-        </Tooltip>
-      )}
-      {!focusMode && (
-        <>
-          <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--fg-subtle)" }}>UTF-8</span>
-          <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--fg-subtle)" }}>LF</span>
-        </>
       )}
     </footer>
   );
