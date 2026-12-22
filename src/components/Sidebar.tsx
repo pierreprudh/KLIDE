@@ -933,12 +933,12 @@ export function Sidebar({
           bottom edge is a gradient hairline + a 1px inset highlight for
           depth (no flat 1px line). No path is rendered; native title
           reveals it. */}
-      <header className="klide-explorer-header" data-tauri-drag-region={headerDragsWindow ? "deep" : undefined}>
+      <header className="klide-explorer-header" data-tauri-drag-region={headerDragsWindow || undefined}>
         {root ? (
           <div className="klide-explorer-header-workspace" title={root}>
             {/* The folder's name is already on the rail's folder card right
                 beside this column; saying it twice reads as two places. */}
-            <span className="klide-explorer-header-workspace-name">Explorer</span>
+            <span className="klide-explorer-header-workspace-name" data-tauri-drag-region={headerDragsWindow || undefined}>Explorer</span>
           </div>
         ) : (
           <div className="klide-explorer-header-workspace" data-empty="true" />

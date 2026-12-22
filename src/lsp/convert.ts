@@ -65,8 +65,8 @@ export function withoutImportNotes(text: string): string {
       ? code.slice("(alias) ".length).replace(/\nimport [^\n]+$/, "")
       : code.replace(/(.)\nimport [\w$]+$/, "$1");
   if (!text.includes("```")) return signature(text);
-  return text.replace(/(```[^\n`]*\n)([\s\S]*?)(?=\n```)/g, (block, fence: string, code: string, at: number) =>
-    at === 0 || code.startsWith("(alias) ") ? fence + signature(code) : block,
+  return text.replace(/(```[^\n`]*\n)([\s\S]*?)\n```/g, (block, fence: string, code: string, at: number) =>
+    at === 0 || code.startsWith("(alias) ") ? `${fence}${signature(code)}\n\`\`\`` : block,
   );
 }
 

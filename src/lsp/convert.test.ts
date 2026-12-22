@@ -41,6 +41,8 @@ describe("protocol to Monaco", () => {
     expect(shown(example)).toBe(example);
     expect(shown(example.replace("add(a", "(alias) add(a"))).toBe(example);
     expect(shown("```typescript\nclass Sum\nimport Sum\n```")).toBe("```typescript\nclass Sum\n```");
+    const two = "```ts\n(alias) add(): void\nimport add\n```";
+    expect(shown(`${two}\nor\n${two}`)).toBe("```ts\nadd(): void\n```\nor\n```ts\nadd(): void\n```");
     expect(shown("Two forms:\n```ts\n(alias) add(): void\nimport add\n```")).toBe("Two forms:\n```ts\nadd(): void\n```");
   });
 
