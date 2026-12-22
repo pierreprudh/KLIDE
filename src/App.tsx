@@ -2394,6 +2394,10 @@ function App() {
               <ImageView src={active.dataUri} name={active.path} />
             ) : (
               <EditorArea
+                path={active?.path ?? null}
+                tabs={tabs}
+                workspaceRoot={workspaceRoot}
+                onOpenFile={openFile}
                 code={active?.code ?? ""}
                 onChange={updateActiveCode}
                 language={language ?? "plaintext"}
@@ -4593,6 +4597,10 @@ function App() {
                       <ImageView src={active.dataUri} name={active.path} />
                     ) : (
                       <EditorArea
+                        path={active?.path ?? null}
+                        tabs={tabs}
+                        workspaceRoot={workspaceRoot}
+                        onOpenFile={openFile}
                         code={active?.code ?? ""}
                         onChange={updateActiveCode}
                         language={language ?? "plaintext"}

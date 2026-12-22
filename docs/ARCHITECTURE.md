@@ -62,6 +62,7 @@ Klide/
 │   ├── fileSearch.ts            The one fuzzy file-path ranking (⌘P + @file picker)
 │   ├── dragSession.ts           One reusable mouse-drag session for resize handles
 │   ├── editorLanguage.ts        Extension → Monaco language id, single table
+│   ├── lsp/                     Code intelligence — client.ts (JSON-RPC, no Monaco), convert.ts (protocol ↔ Monaco shapes), editor.ts (sessions, documents, Monaco providers), status.ts (status-bar words)
 │   ├── terminalTheme.ts         One xterm theme/font/ANSI palette for every terminal surface
 │   ├── terminals.ts             Terminal tab store that survives panel remounts
 │   ├── tauriEvents.ts           Listener scope owning async Tauri event registrations
@@ -298,6 +299,7 @@ Klide/
     │   ├── connector_pool.rs     Live connector sessions shared by every Run — lazy connect, reconnect on break, killed at exit
     │   ├── connector_oauth.rs    MCP OAuth for a remote connector — discovery, dynamic registration, PKCE on a loopback redirect, Keychain tokens + refresh; `${KLIDE_OAUTH}` resolves per request
     │   ├── connector_relay.rs    `klide mcp connectors` — the enabled connectors served to a Delegate CLI as a sibling MCP server (never under `klide`, so no allow rule covers it); answered by the app's pool over the bridge, no token leaves the app
+    │   ├── lsp.rs                Language server processes — find, start, frame messages, stop; trusted folders only
     │   ├── search.rs             Find-in-files over a Workspace with ignore policy
     │   ├── workspace.rs          Workspace module — owns the Workspace-rooted invariant
     │   ├── workspace_trust.rs    Trusted folders (~/.klide/trusted-folders.json) — an untrusted folder opens restricted; read by git/cmd.rs
@@ -818,6 +820,36 @@ ToolEntry { kind, schema, run_read, run_write_preview }
 - `schemas_for_mode(mode)` filters the registry by kind
 - `execute_read_only_tool()` and `execute_write_tool_preview()` dispatch through registry lookup
 - Frontend fetches schemas via `invoke("ai_list_tools", { mode })` — no duplicate TS schemas
+
+### Code intelligence (one protocol, the project's own tools)
+
+Errors, hover, completion, go to definition, references, outline and formatting
+in the editor come from language servers speaking
+[LSP](https://microsoft.github.io/language-server-protocol/):
+
+| Files | Server | Found where |
+| --- | --- | --- |
+| TypeScript / JavaScript, TypeScript 7+ | `tsc --lsp`, the project's own | nearest `node_modules/typescript`, run on the login shell's `node` |
+| TypeScript / JavaScript, up to 6 | typescript-language-server, embedded and unpacked to `~/.klide/language-servers/`, driving the project's `tsserver` | same |
+| Rust | `rust-analyzer` | login shell's PATH; started at the outermost `Cargo.toml` |
+
+`lsp.rs` owns only the process and the framing. `src/lsp/client.ts` holds the
+protocol, `src/lsp/editor.ts` the Monaco side. Three rules:
+
+- **Trusted folders only.** Both servers run the project's code (its
+  TypeScript, its build scripts), so `lsp_start` answers `untrusted` elsewhere.
+- **A tab's Monaco model is named by its file** (`modelUri`). That name is the
+  document's identity for the server, and it gives each tab its own undo
+  history. Models without a tab are disposed.
+- **One send in flight.** Async commands may overtake each other on the
+  blocking pool; edits must arrive in the order typed.
+
+A server starts with the first tab that needs it, stops five minutes after the
+last one closes, and is restarted up to three times if it dies. Without one,
+TypeScript falls back to Monaco's single-file worker and the status bar says
+`basic`, with the reason on hover. rust-analyzer checks into its own folder
+under `target/`, so it never blocks a running `cargo` or `tauri dev`. Rename and
+quick fixes are not offered yet: they edit files that have no open tab.
 
 ### IPC patterns
 

@@ -1,5 +1,6 @@
 // Points the loader at the bundled editor before <Editor> mounts (see file).
 import "../monaco-setup";
+import { useEffect, useRef } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import {
   getMonacoThemeId,
@@ -8,6 +9,9 @@ import {
 } from "../theme";
 import { keysFor } from "../shortcuts";
 import { Kbd } from "./Kbd";
+import { modelUri, retryUnavailable, setOpenTabs, type OpenTab } from "../lsp/editor";
+import { useWorkspaceTrust } from "../workspaceTrust";
+import { SETTINGS, useSetting } from "../settingsStore";
 
 /** Actions the no-file launcher can fire; App maps them onto the same
  *  handlers its global shortcuts use, so click and chord stay one code path. */
@@ -19,6 +23,13 @@ export type EditorEmptyAction =
 
 type Props = {
   code: string;
+  /** The file on screen, every open tab, and the open folder: what the
+   *  language servers need to know (`src/lsp/editor.ts`). */
+  path: string | null;
+  tabs: readonly OpenTab[];
+  workspaceRoot: string | null;
+  /** Opens a file in a tab, for a definition that lives elsewhere. */
+  onOpenFile: (path: string, content: string, position?: { line: number; column: number }) => void;
   onChange: (v: string) => void;
   language?: string;
   hasFile: boolean;
@@ -39,6 +50,10 @@ const PROSE_LANGUAGES = new Set(["markdown", "plaintext"]);
 
 export function EditorArea({
   code,
+  path,
+  tabs,
+  workspaceRoot,
+  onOpenFile,
   onChange,
   language = "plaintext",
   hasFile,
@@ -51,6 +66,38 @@ export function EditorArea({
   onEmptyAction,
 }: Props) {
   const editorTheme = getMonacoThemeId(theme);
+  const [codeIntelligence] = useSetting(SETTINGS.codeIntelligence);
+  const { restricted } = useWorkspaceTrust(workspaceRoot);
+  const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
+  const settling = useRef(false);
+  const uri = path === null ? undefined : modelUri(workspaceRoot, path);
+
+  // Only what the servers act on: which tabs, and which have unsaved edits.
+  const tabKey = tabs.map((tab) => `${tab.dirty ? "*" : " "}${tab.path}`).join("\n");
+  const latest = useRef({ tabs, onOpenFile, code });
+  latest.current = { tabs, onOpenFile, code };
+  useEffect(() => {
+    // Each tab keeps its own model now, and one left in the background may
+    // have been reloaded from disk since: the tab's text wins.
+    const model = editorRef.current?.getModel();
+    if (model && model.uri.toString() === uri && model.getValue() !== latest.current.code) {
+      settling.current = true;
+      model.setValue(latest.current.code);
+      settling.current = false;
+    }
+  }, [uri]);
+  useEffect(() => {
+    setOpenTabs({
+      root: workspaceRoot,
+      tabs: latest.current.tabs.map(({ path, dirty }) => ({ path, dirty })),
+      activePath: path,
+      enabled: codeIntelligence,
+      onOpenFile: (...args) => latest.current.onOpenFile(...args),
+    });
+  }, [workspaceRoot, tabKey, path, codeIntelligence]);
+  useEffect(() => {
+    if (!restricted) retryUnavailable();
+  }, [restricted]);
 
   // A folder is always open by the time we render here (App shows the
   // full-screen welcome otherwise). The "no file yet" state is a launcher,
@@ -140,12 +187,18 @@ export function EditorArea({
     <div className="editor-host" style={{ flex: 1, minHeight: 0 }}>
       <Editor
         height="100%"
+        path={uri}
         language={language}
         theme={editorTheme}
         beforeMount={prepareMonaco}
-        onMount={(editor) => onEditorMount?.(editor)}
+        onMount={(editor) => {
+          editorRef.current = editor;
+          onEditorMount?.(editor);
+        }}
         value={code}
-        onChange={(v) => onChange(v ?? "")}
+        onChange={(v) => {
+          if (!settling.current) onChange(v ?? "");
+        }}
         options={{
           automaticLayout: true,
           minimap: {

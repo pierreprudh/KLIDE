@@ -6,6 +6,17 @@ mode, provider, context, skills, rules, diffs, and history. Avoid always-visible
 dashboards, seeded demos, and telemetry panels unless the user explicitly opens
 them.
 
+## Code intelligence — language servers in the editor, 2026-12-22
+
+How it works: `docs/ARCHITECTURE.md` › Code intelligence.
+
+- [x] TypeScript (5 to 7), JavaScript and Rust: errors, hover, completion, definition, references, outline, formatting.
+- [ ] Dogfood in the installed app: a Finder launch, a worktree, a restricted folder.
+- [ ] Kit reads the errors its edits cause, without running a full check.
+- [ ] Rename and quick fixes, once an edit can reach files with no open tab.
+- [ ] Definitions outside the project (Rust's standard library) open read-only; today they are not found.
+- [ ] Python and Go servers.
+
 ## Dec 9 architecture leftovers — merged 2026-12-14
 
 The four "Worth" candidates from the Dec 9 review, finished from agent worktrees

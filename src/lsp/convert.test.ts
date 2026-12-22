@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { fromCompletion, fromDiagnostic, fromHover, fromSignatureHelp, fromSymbol, toLocations, toRange } from "./convert";
+
+const range = { start: { line: 0, character: 4 }, end: { line: 1, character: 0 } };
+const shown = { startLineNumber: 1, startColumn: 5, endLineNumber: 2, endColumn: 1 };
+const word = { startLineNumber: 9, startColumn: 9, endLineNumber: 9, endColumn: 9 };
+
+describe("protocol to Monaco", () => {
+  it("counts lines and columns from one, and back", () => {
+    expect(fromDiagnostic({ range, message: "m", severity: 2, code: 2322 })).toMatchObject({ ...shown, severity: 4, code: "2322" });
+    expect(toRange(shown)).toEqual(range);
+  });
+
+  it("treats a missing severity as an error", () => {
+    expect(fromDiagnostic({ range, message: "m" }).severity).toBe(8);
+  });
+
+  it("reads every shape of hover and drops an empty one", () => {
+    expect(fromHover({ contents: "**a**" })?.contents).toEqual([{ value: "**a**" }]);
+    expect(fromHover({ contents: [{ language: "ts", value: "x" }] })?.contents).toEqual([{ value: "```ts\nx\n```" }]);
+    expect(fromHover({ contents: { kind: "markdown", value: " " } })).toBeNull();
+    expect(fromHover(null)).toBeNull();
+  });
+
+  it("replaces what the server says, else the word at the cursor", () => {
+    expect(fromCompletion({ label: "a", kind: 3 }, word)).toMatchObject({ insertText: "a", range: word, kind: 1 });
+    expect(fromCompletion({ label: "a", textEdit: { range, newText: "b" } }, word)).toMatchObject({ insertText: "b", range: shown });
+    expect(
+      fromCompletion({ label: "a", textEdit: { newText: "b", insert: range, replace: range }, insertTextFormat: 2 }, word),
+    ).toMatchObject({ insertTextRules: 4, range: { insert: shown, replace: shown } });
+  });
+
+  it("finds places in locations, links and nothing", () => {
+    expect(toLocations(null)).toEqual([]);
+    expect(toLocations({ uri: "u", range })).toEqual([{ uri: "u", range }]);
+    expect(toLocations([{ targetUri: "u", targetSelectionRange: range }])).toEqual([{ uri: "u", range }]);
+  });
+
+  it("keeps nested symbols and drops empty signature help", () => {
+    const symbol = { name: "a", kind: 5, range, selectionRange: range };
+    expect(fromSymbol({ ...symbol, children: [symbol] })).toMatchObject({ kind: 4, children: [{ name: "a" }] });
+    expect(fromSignatureHelp({ signatures: [] })).toBeNull();
+  });
+});

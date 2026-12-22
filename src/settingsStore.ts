@@ -415,6 +415,15 @@ export const SETTINGS = {
       keywords: "editor minimap overview",
     },
   } as SettingDef<boolean>,
+  codeIntelligence: {
+    key: "klide-editor-code-intelligence",
+    fallback: () => true,
+    search: {
+      label: "Code intelligence",
+      section: "editor",
+      keywords: "editor language server lsp typescript rust rust-analyzer errors hover definition references autocomplete",
+    },
+  } as SettingDef<boolean>,
   /** The sidebar's width, in px. Direct manipulation only — you set it by
    *  dragging the rail's inner edge, so it carries no Settings row and no
    *  search entry. The bounds are the same ones the drag clamps to. */

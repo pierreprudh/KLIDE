@@ -91,6 +91,7 @@ pub mod pty_daemon;
 mod pty_host;
 mod pty_spawn;
 mod terminal_resume;
+mod lsp;
 mod search;
 mod secrets;
 mod klide_skill;
@@ -1597,6 +1598,9 @@ pub fn run() {
             storage::app_storage_set_runs_dir,
             storage::app_storage_reset_runs_dir,
             git::git_status,
+            lsp::lsp_start,
+            lsp::lsp_send,
+            lsp::lsp_stop,
             workspace_trust::workspace_trust_status,
             workspace_trust::workspace_trust_grant,
             workspace_trust::workspace_trust_migrate,
@@ -1855,6 +1859,7 @@ pub fn run() {
                 model_source_bridge::shutdown();
                 claude_nous_bridge::shutdown();
                 design_canvas::stop_dev();
+                lsp::shutdown();
             }
         });
 }
@@ -2007,6 +2012,7 @@ mod blocking_door_tests {
 
     const COMMAND_SOURCES: &[(&str, &str)] = &[
         ("lib.rs", include_str!("lib.rs")),
+        ("lsp.rs", include_str!("lsp.rs")),
         ("visual_export.rs", include_str!("visual_export.rs")),
         ("skills.rs", include_str!("skills.rs")),
         ("memory.rs", include_str!("memory.rs")),

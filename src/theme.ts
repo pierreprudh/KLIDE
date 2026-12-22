@@ -306,21 +306,20 @@ type MonacoLike = {
   editor: {
     defineTheme: (themeName: string, themeData: any) => void;
   };
-  languages?: {
-    typescript?: {
-      typescriptDefaults?: DiagnosticsDefaultsLike;
-      javascriptDefaults?: DiagnosticsDefaultsLike;
-    };
+  // Top level since Monaco 0.55; `languages.typescript` is an empty stub now.
+  typescript?: {
+    typescriptDefaults?: DiagnosticsDefaultsLike;
+    javascriptDefaults?: DiagnosticsDefaultsLike;
   };
 };
 
 /** Standalone Monaco runs its TS worker with no project context — it can't
  *  see node_modules or tsconfig.json, so semantic validation flags every
- *  import with "Cannot find module" (the red underlines). Real resolution
- *  needs a tsserver, which the webview doesn't run; until Klide has an LSP
- *  story we keep syntax errors and drop semantic validation. */
+ *  import with "Cannot find module" (the red underlines). The project's own
+ *  language server reports those (`src/lsp/`); the worker keeps to syntax,
+ *  and `src/lsp/editor.ts` silences that too while a server runs. */
 export function configureMonacoDiagnostics(monaco: MonacoLike) {
-  const ts = monaco.languages?.typescript;
+  const ts = monaco.typescript;
   for (const defaults of [ts?.typescriptDefaults, ts?.javascriptDefaults]) {
     defaults?.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: false });
   }
@@ -334,6 +333,45 @@ export function prepareMonaco(monaco: MonacoLike) {
 }
 
 let monacoThemesDefined = false;
+
+/** Suggestions, hovers and the references view, in the theme's own paper, ink
+ *  and dividers: Monaco's defaults are a saturated blue with yellow marks. */
+export function popupColors(colors: Record<string, string>): Record<string, string> {
+  const paper = colors["editor.background"];
+  const ink = colors["editor.foreground"];
+  const line = colors["editorIndentGuide.background1"];
+  const quiet = colors["editor.lineHighlightBackground"];
+  const chosen = colors["editor.selectionBackground"];
+  return {
+    "editorWidget.background": paper,
+    "editorWidget.border": line,
+    "editorHoverWidget.background": paper,
+    "editorHoverWidget.border": line,
+    "editorHoverWidget.statusBarBackground": quiet,
+    "editorSuggestWidget.background": paper,
+    "editorSuggestWidget.border": line,
+    "editorSuggestWidget.foreground": ink,
+    "editorSuggestWidget.selectedBackground": chosen,
+    "editorSuggestWidget.selectedForeground": ink,
+    "editorSuggestWidget.selectedIconForeground": ink,
+    "editorSuggestWidget.highlightForeground": ink,
+    "editorSuggestWidget.focusHighlightForeground": ink,
+    "list.hoverBackground": quiet,
+    "peekView.border": line,
+    "peekViewTitle.background": quiet,
+    "peekViewTitleLabel.foreground": ink,
+    "peekViewTitleDescription.foreground": colors["editorLineNumber.foreground"],
+    "peekViewEditor.background": paper,
+    "peekViewEditorGutter.background": paper,
+    "peekViewEditor.matchHighlightBackground": chosen,
+    "peekViewResult.background": quiet,
+    "peekViewResult.fileForeground": ink,
+    "peekViewResult.lineForeground": ink,
+    "peekViewResult.matchHighlightBackground": chosen,
+    "peekViewResult.selectionBackground": chosen,
+    "peekViewResult.selectionForeground": ink,
+  };
+}
 
 export function getMonacoThemeId(id: ThemeId): string {
   return MONACO_THEME_IDS[id];
@@ -556,7 +594,9 @@ export function defineKlideMonacoThemes(monaco: MonacoLike) {
   };
 
   for (const theme of THEMES) {
-    monaco.editor.defineTheme(MONACO_THEME_IDS[theme.id], themes[theme.id]);
+    const definition = themes[theme.id];
+    definition.colors = { ...popupColors(definition.colors), ...definition.colors };
+    monaco.editor.defineTheme(MONACO_THEME_IDS[theme.id], definition);
   }
   monacoThemesDefined = true;
 }
