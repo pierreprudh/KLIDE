@@ -4931,7 +4931,19 @@ button:focus-visible .menu-leadout {
 
 .klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-ws-strip,
 .klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-anchored-side[data-open="false"] ~ * .klide-etabs-strip {
-  margin-left: 194px;
+  margin-left: 186px;
+}
+
+/* The rail was the canvas's left margin. Without it the card keeps the same 8px
+   gutter it has on its other sides; the tabs above measure from inside it. */
+.klide-focus-shell[data-style="workspace"],
+.klide-anchored-splitter[data-open="false"] + * {
+  transition: padding-left var(--rail-fold) var(--rail-fold-ease);
+}
+
+.klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-focus-shell[data-style="workspace"],
+.klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-anchored-splitter[data-open="false"] + * {
+  padding-left: 8px;
 }
 
 /* One glyph, two sidebar states. The frame is the stable silhouette; the pane
@@ -9685,6 +9697,8 @@ input.klide-rail-search:focus-visible {
   .klide-rail-reveal,
   .klide-ws-strip,
   .klide-anchored-side[data-open="false"] ~ * .klide-etabs-strip,
+  .klide-focus-shell[data-style="workspace"],
+  .klide-anchored-splitter[data-open="false"] + *,
   .klide-sidebar-icon-pane,
   .klide-sidebar-icon-divider,
   .klide-focus-home-card,

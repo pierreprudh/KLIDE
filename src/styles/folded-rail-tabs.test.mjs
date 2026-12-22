@@ -12,8 +12,9 @@ describe("tabs beside a folded sidebar", () => {
     const rule = read("./tokens.css").match(
       /\.klide-focus-rail\[data-collapsed\] ~ \.klide-shell-col \.klide-ws-strip,[^{]*\.klide-etabs-strip \{\s*margin-left: (\d+)px;/,
     );
-    // 98px of traffic lights, then three 28px buttons and their gaps.
-    expect(Number(rule?.[1])).toBeGreaterThanOrEqual(98 + 3 * 28 + 2 * 2);
+    // 98px of traffic lights, then three 28px buttons and their gaps, less the
+    // 8px gutter the tabs already sit inside.
+    expect(Number(rule?.[1]) + 8).toBeGreaterThanOrEqual(98 + 3 * 28 + 2 * 2);
   });
 
   it.each([
