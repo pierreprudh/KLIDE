@@ -59,8 +59,8 @@ export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
   // ⌘W closes what is in front of you: an editor tab in the workbench, the
   // second conversation in Focus.
   "focus-split-close": { keys: ["⌘", "W"], label: "Close the second conversation (Focus)" },
-  "nav-back": { keys: ["⌃", "⌘", "←"], label: "Back to where you were" },
-  "nav-forward": { keys: ["⌃", "⌘", "→"], label: "Forward again" },
+  "nav-back": { keys: ["⌘", "←"], label: "Back to where you were · ⌃⌘← while typing" },
+  "nav-forward": { keys: ["⌘", "→"], label: "Forward again · ⌃⌘→ while typing" },
   "next-tab": { keys: ["⌘", "Tab"], label: "Next tab" },
   "prev-tab": { keys: ["⌘", "⇧", "Tab"], label: "Previous tab" },
   "save-file": { keys: ["⌘", "S"], label: "Save file" },

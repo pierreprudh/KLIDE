@@ -214,6 +214,18 @@ const VIEW_MODES: readonly ViewModeOption[] = [
   { id: "free", label: "Free layout", icon: <FreeLayoutIcon size={14} /> },
 ];
 
+/** Whether ⌘← and ⌘→ have a line to move along here. An empty field has none —
+ *  so they still navigate from the composer you land in — but the editor and
+ *  the terminal type through a hidden field that always looks empty. */
+function movesCaret(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.closest(".monaco-editor, .xterm") || target.isContentEditable) return true;
+  return (
+    (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) &&
+    target.value !== ""
+  );
+}
+
 function App() {
   const [workspaceRoot, setWorkspaceRoot] = useState<string | null>(null);
   // The Surface — which screen the app is on. One owner for what used to be
@@ -3661,11 +3673,13 @@ function App() {
   });
   const { back: navBack, forward: navForward } = navHistory;
   useEffect(() => {
-    // ⌃⌘← / ⌃⌘→, as in Xcode. Not ⌘[ and ⌘]: those need ⌥ on a French
-    // keyboard, and Monaco uses them to indent.
+    // ⌘← / ⌘→, as in a browser, except where they move the caret; ⌃⌘← / ⌃⌘→,
+    // as in Xcode, anywhere. Not ⌘[ and ⌘]: those need ⌥ on a French keyboard,
+    // and Monaco uses them to indent.
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || !e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!e.metaKey || e.shiftKey || e.altKey) return;
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      if (!e.ctrlKey && movesCaret(e.target)) return;
       // Nothing moves behind an open dialog.
       if (document.querySelector('[aria-modal="true"]')) return;
       e.preventDefault();
@@ -3712,8 +3726,8 @@ function App() {
       action: () => { setPaletteOpen(false); switchViewMode(m.id); },
     })),
     { id: "toggle-sidebar", label: "View: Toggle Sidebar", shortcut: "⌘B", action: () => { setSetting(SETTINGS.railCollapsed, !getSetting(SETTINGS.railCollapsed)); setPaletteOpen(false); } },
-    { id: "nav-back", label: "Go: Back", shortcut: "⌃⌘←", action: () => { setPaletteOpen(false); navBack(); } },
-    { id: "nav-forward", label: "Go: Forward", shortcut: "⌃⌘→", action: () => { setPaletteOpen(false); navForward(); } },
+    { id: "nav-back", label: "Go: Back", shortcut: "⌘←", action: () => { setPaletteOpen(false); navBack(); } },
+    { id: "nav-forward", label: "Go: Forward", shortcut: "⌘→", action: () => { setPaletteOpen(false); navForward(); } },
     { id: "find", label: "Edit: Find in Files", shortcut: "⌘⇧F", action: () => { setSearchVisible((v) => !v); setPaletteOpen(false); } },
     { id: "terminal-toggle", label: "Terminal: Toggle", shortcut: "⌘`", action: () => { setTerminalVisible((v) => !v); setPaletteOpen(false); } },
     // The rail no longer carries an AI row, so this is the way to put the panel

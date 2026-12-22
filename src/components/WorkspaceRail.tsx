@@ -338,7 +338,7 @@ function RailEdge({
               type="button"
               className="klide-rail-reveal"
               aria-label="Back"
-              title="Back (⌃⌘←)"
+              title="Back (⌘←)"
               disabled={!history.canBack}
               onClick={history.back}
             >
@@ -348,7 +348,7 @@ function RailEdge({
               type="button"
               className="klide-rail-reveal"
               aria-label="Forward"
-              title="Forward (⌃⌘→)"
+              title="Forward (⌘→)"
               disabled={!history.canForward}
               onClick={history.forward}
             >
