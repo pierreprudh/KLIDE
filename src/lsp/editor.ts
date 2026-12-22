@@ -37,6 +37,7 @@ import type {
   SignatureHelp,
   TextEdit,
 } from "./protocol";
+import { setLabelRoot } from "./labels";
 import { setLanguageStatus } from "./status";
 
 const MARKERS = "klide-lsp";
@@ -250,6 +251,7 @@ export function setOpenTabs(next: {
   if (enabled && !next.enabled) for (const session of [...sessions.values()]) dropSession(session);
   enabled = next.enabled;
   root = next.root;
+  setLabelRoot(root);
   tabs = next.tabs;
   tabPaths = new Map(tabs.map((tab) => [modelUri(root, tab.path), tab.path]));
   active = next.activePath === null ? null : modelUri(root, next.activePath);
@@ -286,6 +288,7 @@ export function resetForTests(next?: LspTransport) {
   tabs = [];
   tabPaths.clear();
   root = active = null;
+  setLabelRoot(null);
   transport = next;
 }
 

@@ -334,41 +334,87 @@ export function prepareMonaco(monaco: MonacoLike) {
 
 let monacoThemesDefined = false;
 
-/** Suggestions, hovers and the references view, in the theme's own paper, ink
- *  and dividers: Monaco's defaults are a saturated blue with yellow marks. */
-export function popupColors(colors: Record<string, string>): Record<string, string> {
+/** The tokens Monaco draws itself and so cannot read from CSS: `--danger`,
+ *  `--warning` and `--accent` of each theme. `theme.test.ts` holds them to
+ *  `tokens.css`. */
+export const EDITOR_SIGNALS: Record<ThemeId, { danger: string; warning: string; accent: string }> = {
+  "klide-light": { danger: "#A8514A", warning: "#916925", accent: "#5A7B4C" },
+  "sage-garden": { danger: "#A85B52", warning: "#8A6C27", accent: "#7C9082" },
+  "sage-garden-dark": { danger: "#D98C84", warning: "#D0A85C", accent: "#8FAA97" },
+  "cursor-dark": { danger: "#CA6159", warning: "#B5832E", accent: "#8EA2FF" },
+  "vscode-dark": { danger: "#DE746C", warning: "#B5832E", accent: "#007ACC" },
+  "github-light": { danger: "#A8514A", warning: "#916925", accent: "#0969DA" },
+  cerulean: { danger: "#B5524B", warning: "#946920", accent: "#2596BE" },
+  "solarized-dark": { danger: "#F4756B", warning: "#C79033", accent: "#B58900" },
+};
+
+/** Underlines, lists and the references view in the theme's own colours.
+ *  Design.md: selection is a grey lift, the text colour at 10% (hover 5%),
+ *  never the accent. The sheets themselves are styled in `tokens.css`. */
+function codeColors(colors: Record<string, string>, signal: (typeof EDITOR_SIGNALS)[ThemeId]): Record<string, string> {
   const paper = colors["editor.background"];
   const ink = colors["editor.foreground"];
   const line = colors["editorIndentGuide.background1"];
-  const quiet = colors["editor.lineHighlightBackground"];
-  const chosen = colors["editor.selectionBackground"];
+  const quiet = colors["editorLineNumber.foreground"];
+  const selected = `${ink}1A`;
+  const hovered = `${ink}0D`;
   return {
+    focusBorder: "#00000000",
+    "editorError.foreground": signal.danger,
+    "editorWarning.foreground": signal.warning,
+    "editorInfo.foreground": quiet,
+    "editorHint.foreground": quiet,
+    "editorOverviewRuler.errorForeground": signal.danger,
+    "editorOverviewRuler.warningForeground": signal.warning,
+    "editorOverviewRuler.infoForeground": line,
+    "editorMarkerNavigation.background": paper,
+    "editorMarkerNavigationError.background": line,
+    "editorMarkerNavigationWarning.background": line,
+    "editorMarkerNavigationInfo.background": line,
+    // Brackets are punctuation; a colour per depth says little, loudly.
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((depth) => [`editorBracketHighlight.foreground${depth}`, ink])),
+    "editorBracketHighlight.unexpectedBracket.foreground": signal.danger,
+    "editorBracketMatch.background": selected,
+    "editorBracketMatch.border": "#00000000",
+    "editor.wordHighlightBackground": selected,
+    "editor.wordHighlightStrongBackground": selected,
+    "editor.wordHighlightTextBackground": selected,
+    "editorLink.activeForeground": signal.accent,
+    "textLink.foreground": signal.accent,
+    "progressBar.background": quiet,
     "editorWidget.background": paper,
     "editorWidget.border": line,
     "editorHoverWidget.background": paper,
     "editorHoverWidget.border": line,
-    "editorHoverWidget.statusBarBackground": quiet,
+    "editorHoverWidget.highlightForeground": ink,
     "editorSuggestWidget.background": paper,
     "editorSuggestWidget.border": line,
     "editorSuggestWidget.foreground": ink,
-    "editorSuggestWidget.selectedBackground": chosen,
+    "editorSuggestWidget.selectedBackground": selected,
     "editorSuggestWidget.selectedForeground": ink,
     "editorSuggestWidget.selectedIconForeground": ink,
     "editorSuggestWidget.highlightForeground": ink,
     "editorSuggestWidget.focusHighlightForeground": ink,
-    "list.hoverBackground": quiet,
+    "list.hoverBackground": hovered,
+    "list.focusBackground": selected,
+    "list.focusForeground": ink,
+    "list.activeSelectionBackground": selected,
+    "list.activeSelectionForeground": ink,
+    "list.inactiveSelectionBackground": selected,
+    "badge.background": "#00000000",
+    "badge.foreground": quiet,
     "peekView.border": line,
-    "peekViewTitle.background": quiet,
+    "peekViewTitle.background": paper,
     "peekViewTitleLabel.foreground": ink,
-    "peekViewTitleDescription.foreground": colors["editorLineNumber.foreground"],
+    "peekViewTitleDescription.foreground": quiet,
     "peekViewEditor.background": paper,
     "peekViewEditorGutter.background": paper,
-    "peekViewEditor.matchHighlightBackground": chosen,
-    "peekViewResult.background": quiet,
+    "peekViewEditor.matchHighlightBackground": selected,
+    "peekViewResult.background": paper,
     "peekViewResult.fileForeground": ink,
     "peekViewResult.lineForeground": ink,
-    "peekViewResult.matchHighlightBackground": chosen,
-    "peekViewResult.selectionBackground": chosen,
+    "peekViewResult.matchHighlightBackground": "#00000000",
+    "peekViewResult.selectionBackground": selected,
     "peekViewResult.selectionForeground": ink,
   };
 }
@@ -387,7 +433,7 @@ export function defineKlideMonacoThemes(monaco: MonacoLike) {
     { token: "number", foreground: "B56300" },
     { token: "type", foreground: "7C5CDA" },
     { token: "function", foreground: "0969DA" },
-    { token: "variable", foreground: "555552" },
+    { token: "variable", foreground: "2B2C2E" },
   ];
 
   const themes: Record<ThemeId, any> = {
@@ -397,9 +443,9 @@ export function defineKlideMonacoThemes(monaco: MonacoLike) {
       rules: sharedRules,
       colors: {
         "editor.background": "#FFFFFF",
-        "editor.foreground": "#555552",
+        "editor.foreground": "#2B2C2E",
         "editorLineNumber.foreground": "#A1A19B",
-        "editorLineNumber.activeForeground": "#555552",
+        "editorLineNumber.activeForeground": "#2B2C2E",
         "editorCursor.foreground": "#5A7B4C",
         "editor.selectionBackground": "#D4D9CA",
         "editor.inactiveSelectionBackground": "#E9ECEF",
@@ -595,7 +641,7 @@ export function defineKlideMonacoThemes(monaco: MonacoLike) {
 
   for (const theme of THEMES) {
     const definition = themes[theme.id];
-    definition.colors = { ...popupColors(definition.colors), ...definition.colors };
+    definition.colors = { ...codeColors(definition.colors, EDITOR_SIGNALS[theme.id]), ...definition.colors };
     monaco.editor.defineTheme(MONACO_THEME_IDS[theme.id], definition);
   }
   monacoThemesDefined = true;

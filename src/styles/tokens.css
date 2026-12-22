@@ -2691,6 +2691,380 @@ textarea.klide-diff-comment-input:focus-visible {
   transition: background-color var(--motion-slow) var(--ease-out);
 }
 
+/* Code intelligence: the sheets Monaco opens over the code, rebuilt as Klide
+   menus. Solid paper, not glass: they sit on text that must not show through.
+   Colours Monaco paints itself come from `codeColors` in theme.ts. `:root`
+   outranks Monaco's own rules, which load later. */
+:root .monaco-editor,
+:root .monaco-component {
+  --code-sheet-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 28px -8px rgba(0, 0, 0, 0.16);
+  --vscode-cornerRadius-large: var(--radius-xl);
+  --vscode-shadow-lg: none;
+}
+
+:root .monaco-editor .monaco-resizable-hover,
+:root .monaco-editor .parameter-hints-widget,
+:root .monaco-editor .suggest-details::before,
+:root .monaco-editor .suggest-widget::before {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--code-sheet-shadow);
+}
+
+:root .monaco-editor .suggest-widget,
+:root .monaco-editor .monaco-resizable-hover,
+:root .monaco-editor .parameter-hints-widget {
+  animation: code-sheet-in var(--motion-fast) var(--ease-out);
+}
+
+@keyframes code-sheet-in {
+  from { opacity: 0; }
+}
+
+/* --- Suggestions. Monaco sizes the list to whole rows and leaves no room for
+   a margin, so the sheet is drawn 5px around it instead. */
+:root .monaco-editor .suggest-widget {
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
+:root .monaco-editor .suggest-widget::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  z-index: -1;
+}
+
+:root .monaco-editor .suggest-widget .tree,
+:root .monaco-editor .suggest-widget .monaco-list {
+  background: none;
+}
+
+:root .monaco-editor .suggest-widget .monaco-list .monaco-list-row {
+  border-radius: 7px;
+  padding: 0 10px;
+}
+
+:root .monaco-editor .suggest-widget .monaco-list .monaco-list-row .monaco-highlighted-label .highlight {
+  color: var(--fg-strong);
+  font-weight: 600;
+}
+
+:root .monaco-editor .suggest-widget .monaco-list .monaco-list-row > .contents > .main > .right > .details-label,
+:root .monaco-editor .suggest-widget .qualifier-label,
+:root .monaco-editor .suggest-widget .signature-label {
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  color: var(--fg-subtle);
+  opacity: 1;
+}
+
+:root .monaco-editor .suggest-widget .codicon {
+  color: var(--fg-subtle) !important;
+}
+
+:root .monaco-editor .suggest-widget .scrollbar.vertical > .slider,
+:root .monaco-editor .suggest-details .scrollbar.vertical > .slider,
+:root .monaco-editor .reference-zone-widget .ref-tree .scrollbar.vertical > .slider {
+  left: 4px !important;
+  width: 4px !important;
+  border-radius: 999px;
+}
+
+/* The details of the chosen row: its own sheet, level with the list and a
+   little apart from it. */
+:root .monaco-editor .suggest-details {
+  background: none;
+  border-color: transparent;
+}
+
+:root .monaco-editor .suggest-details::before {
+  content: "";
+  position: absolute;
+  inset: -5px 10px;
+  z-index: -1;
+}
+
+/* Monaco measures these two to size the sheet, so the room is theirs. The
+   doubled class outranks its longest selectors. */
+:root .monaco-editor .suggest-details.suggest-details > .monaco-scrollable-element > .body > .header > .type,
+:root .monaco-editor .suggest-details.suggest-details > .monaco-scrollable-element > .body > .docs {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 40px 8px 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  opacity: 1;
+}
+
+:root .monaco-editor .suggest-details.suggest-details .docs > div,
+:root .monaco-editor .suggest-details.suggest-details .docs p {
+  margin: 0;
+  padding: 0;
+}
+
+:root .monaco-editor .suggest-details.suggest-details .docs :is(.code, .monaco-tokenized-source) {
+  font-size: 12.5px !important;
+  line-height: 1.6 !important;
+  white-space: pre-wrap !important;
+}
+
+:root .monaco-editor .suggest-details .scrollbar.horizontal {
+  display: none;
+}
+
+:root .monaco-editor .suggest-details .scrollbar.vertical {
+  right: 12px !important;
+}
+
+:root .monaco-editor .suggest-details.suggest-details .docs :is(p, div) + p {
+  margin-top: 6px;
+}
+
+/* The signature already says what it returns. */
+:root .monaco-editor .suggest-details:has(.docs .monaco-tokenized-source) .header > .type {
+  display: none;
+}
+
+:root .monaco-editor .suggest-details > .monaco-scrollable-element > .body > .header > .codicon-close {
+  top: 4px;
+  right: 18px;
+}
+
+/* --- Hover and signature: the code first, then what it means. */
+:root .monaco-editor .monaco-resizable-hover > .monaco-hover {
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
+:root .monaco-editor .monaco-hover,
+:root .monaco-editor .suggest-details,
+:root .monaco-editor .parameter-hints-widget .docs {
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--fg);
+}
+
+:root .monaco-editor .monaco-hover .hover-contents,
+:root .monaco-editor .monaco-hover .markdown-hover > .hover-contents:not(.code-hover-contents) {
+  padding: 10px 14px;
+}
+
+:root .monaco-editor .monaco-hover hr {
+  height: 6px;
+  margin: 0;
+  border: none;
+}
+
+:root .monaco-editor .monaco-hover p,
+:root .monaco-editor .parameter-hints-widget .docs p {
+  margin: 0;
+}
+
+:root .monaco-editor .monaco-hover :is(p, div) + p,
+:root .monaco-editor .parameter-hints-widget .docs p + p {
+  margin-top: 6px;
+}
+
+:root .monaco-editor .parameter-hints-widget {
+  max-width: 560px;
+}
+
+:root .monaco-editor .parameter-hints-widget .phwrapper {
+  max-width: none;
+}
+
+:root .monaco-editor .parameter-hints-widget .body .docs {
+  padding: 8px 14px 10px;
+}
+
+:root .monaco-editor .monaco-hover .monaco-tokenized-source {
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+:root .monaco-editor .parameter-hints-widget .signature {
+  padding: 8px 14px;
+  font-size: 12.5px;
+  color: var(--fg-subtle);
+}
+
+:root .monaco-editor .parameter-hints-widget .parameter.active {
+  color: var(--fg-strong);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* --- Highlights in the code: soft marks, not square blocks. */
+:root .monaco-editor :is(.wordHighlight, .wordHighlightStrong, .wordHighlightText, .bracket-match) {
+  border: none;
+  border-radius: 4px;
+}
+
+:root .monaco-editor .scrollbar.vertical > .slider {
+  border-radius: 999px;
+}
+
+/* --- Underlines: one fine line, not a wave. */
+:root .monaco-editor .squiggly-error,
+:root .monaco-editor .squiggly-warning {
+  --underline: var(--danger);
+  background: linear-gradient(var(--underline), var(--underline)) 0 100% / 100% 1.5px no-repeat !important;
+  border: none !important;
+  opacity: 0.8;
+}
+
+:root .monaco-editor .squiggly-warning {
+  --underline: var(--warning);
+}
+
+/* --- References: a card set into the code. */
+:root .monaco-editor .zone-widget .zone-widget-container.reference-zone-widget {
+  box-sizing: border-box;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius-xl);
+  box-shadow: none;
+  background: var(--bg-panel);
+  overflow: hidden;
+}
+
+:root .monaco-editor [class*="arrow-decoration"] {
+  display: none !important;
+}
+
+:root .monaco-editor .reference-zone-widget .head {
+  background: none !important;
+  font-family: var(--font-ui);
+}
+
+:root .monaco-editor .peekview-widget .head .peekview-title {
+  margin-left: 16px;
+  font-size: 12.5px;
+}
+
+:root .monaco-editor .peekview-widget .head .peekview-title .filename {
+  font-weight: 600;
+}
+
+:root .monaco-editor .peekview-widget .head .peekview-title .dirname:not(:empty),
+:root .monaco-editor .peekview-widget .head .peekview-title .meta {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--fg-subtle);
+}
+
+:root .monaco-editor .peekview-widget .head .peekview-title .meta:not(:empty)::before {
+  content: none;
+}
+
+:root .monaco-editor .peekview-widget .head .peekview-actions {
+  padding-right: 8px;
+}
+
+:root .monaco-editor .peekview-widget > .body {
+  border-top-color: var(--border) !important;
+}
+
+/* A preview of one place needs no map of the whole file's errors. */
+:root .monaco-editor .reference-zone-widget .preview .decorationsOverviewRuler {
+  display: none !important;
+}
+
+:root .monaco-editor .reference-zone-widget .preview .reference-decoration {
+  border: none;
+  border-radius: var(--radius-sm);
+}
+
+:root .monaco-editor .reference-zone-widget .ref-tree {
+  box-sizing: border-box;
+  padding: 0 6px;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+}
+
+:root .monaco-editor .reference-zone-widget .ref-tree .monaco-list-row {
+  border-radius: 7px;
+}
+
+:root .monaco-editor .reference-zone-widget .ref-tree .monaco-tl-contents {
+  padding-left: 5px;
+}
+
+:root .monaco-editor .reference-zone-widget .ref-tree .monaco-tl-indent > .indent-guide {
+  border: none;
+}
+
+:root .monaco-editor .reference-zone-widget .codicon,
+:root .monaco-editor .peekview-widget .head .codicon {
+  color: var(--fg-subtle);
+}
+
+:root .monaco-editor .reference-zone-widget .ref-tree .referenceMatch {
+  color: var(--fg-subtle);
+}
+
+:root .monaco-editor .reference-zone-widget .ref-tree .referenceMatch .highlight {
+  background: none !important;
+  color: var(--fg-strong) !important;
+  font-weight: 600;
+}
+
+:root .monaco-editor .reference-zone-widget .ref-tree .monaco-icon-label-container {
+  display: flex;
+}
+
+:root .monaco-editor .reference-zone-widget .ref-tree .monaco-icon-name-container {
+  flex: none;
+  font-weight: 500;
+}
+
+/* A path too long to fit loses its start, not the folder that tells two files
+   apart. The mark keeps the slashes in reading order. */
+:root .monaco-editor .reference-zone-widget .ref-tree .monaco-icon-description-container {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
+:root .monaco-editor .reference-zone-widget .ref-tree .label-description::before {
+  content: "\200E";
+}
+
+/* A count is a number, not a chip. */
+:root .monaco-editor .reference-zone-widget .ref-tree .monaco-count-badge {
+  background: none !important;
+  border: none !important;
+  color: var(--fg-subtle) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The arrow everywhere, never the hand. */
+:root .monaco-editor .suggest-widget *,
+:root .monaco-editor .monaco-hover .codicon,
+:root .monaco-editor .monaco-hover a,
+:root .monaco-editor .parameter-hints-widget .button,
+:root .monaco-editor .peekview-widget .head *,
+:root .monaco-editor .reference-zone-widget .ref-tree *,
+:root .monaco-editor .goto-definition-link {
+  cursor: default !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root .monaco-editor .suggest-widget,
+  :root .monaco-editor .monaco-resizable-hover,
+  :root .monaco-editor .parameter-hints-widget {
+    animation: none;
+  }
+}
+
 @keyframes editor-surface-in {
   from {
     opacity: 0;
