@@ -46,6 +46,18 @@ describe("machine choice at dispatch", () => {
     expect(probe).toHaveBeenCalledTimes(2);
   });
 
+  it("only gives Tailscale advice for a diagnosed offline move", async () => {
+    const offline = { ...ready, ready: false, caption: "Offline", setup: { ...ready.setup, connection: "offline" as const } };
+    const peer = { ...offline, setup: { ...offline.setup, tailscaleIssue: "peerOffline" as const } };
+    expect(machineBlock(offline, "codex", model, true)).toBe("Offline");
+    expect(machineBlock(peer, "codex", model)).toBe("Offline");
+    expect(machineBlock(peer, "codex", model, true)).toContain("Build is offline on Tailscale");
+    const auth = { ...peer, caption: "SSH sign-in needed", setup: { ...peer.setup, connection: "needsAuthentication" as const } };
+    expect(machineBlock(auth, "codex", model, true)).toBe("SSH sign-in needed");
+    probe.mockResolvedValueOnce(peer);
+    await expect(verifyMachineChoice(choice, true)).rejects.toThrow("Build is offline on Tailscale.");
+  });
+
   it("labels an unknown catalog and blocks an unknown login or account", () => {
     const old = { ...ready, setup: { ...ready.setup, agents: [{ ...agent, accountHint: undefined }] } };
     expect(machineBlock(old, "codex", model)).toContain("account unverified");

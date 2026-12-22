@@ -1,18 +1,23 @@
 // The Move card, live: Move runs the steps on a timer, then offers Open in Klide.
-// ?state=review|moving|done|failed starts it there; &theme=… picks the theme;
+// ?state=review|moving|done|failed|tailscale starts it there. &theme=… picks the theme.
+// ?fail=tailscale simulates a missing peer on the first attempt and recovery on retry.
 // &fail=1 makes Move stop halfway.
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/styles/tokens.css";
 import { MoveCard, type MoveCardState, type MoveStep } from "../src/components/MoveCard";
+import { tailscaleError } from "../src/moveNetwork";
 
 const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = params.get("theme") ?? "klide-light";
+const machine = "klide-vps";
+const network = tailscaleError(machine, "notVisible");
 const start: Record<string, MoveCardState> = {
   review: { kind: "review" },
   moving: { kind: "moving", step: "history" },
   done: { kind: "done" },
   failed: { kind: "failed", error: "Can't reach klide-vps. ssh: connect to host 100.64.0.2 port 22: Operation timed out" },
+  tailscale: { kind: "failed", error: network },
 };
 
 function Demo() {
@@ -22,6 +27,11 @@ function Demo() {
   const run = () => {
     timers.current.forEach(clearTimeout);
     timers.current = [];
+    if (params.get("fail") === "tailscale" && state.kind === "review") {
+      setState({ kind: "moving", step: "files" });
+      later(() => setState(start.tailscale), 1000);
+      return;
+    }
     const steps: MoveStep[] = ["files", "history", "start"];
     // &fail=1 stops the move halfway, to watch the error arrive.
     const fail = params.get("fail") === "1";
@@ -30,8 +40,8 @@ function Demo() {
   };
   return (
     <div style={{ background: "var(--bg)", minHeight: "100vh", display: "grid", placeItems: "center" }}>
-      <MoveCard inline provider="claude-code" title="Yo remember the word watermelon" project="/Users/you/Code/klide"
-        machine="klide-vps" stats={{ messages: 18, context: 64_300, bytes: 14_200_000 }} state={state} onMove={run} onCancel={() => setState({ kind: "review" })} onOpen={() => setState({ kind: "review" })} />
+      <MoveCard inline provider="codex" title="Continue the deployment on the VPS" project="/Users/you/Code/klide"
+        machine={machine} stats={{ messages: 47, context: 64_300, bytes: 14_200_000 }} state={state} onMove={run} onCancel={() => setState({ kind: "review" })} onOpen={() => setState({ kind: "review" })} />
     </div>
   );
 }
