@@ -150,7 +150,8 @@ function useStoredConversations(): Conversation[] {
 /** The widest a conversation may be, and the narrowest (its logo). */
 const RUN_MAX = 180;
 const RUN_MIN = 34;
-/** Below this cap a title would show a letter or two, so snap to the logo. */
+/** Below this cap a title would show a letter or two, so a conversation is its
+ *  logo alone — with as much air around it as the strip has to give. */
 const RUN_SNAP = 76;
 
 /** What the strip holds, measured once: everything that keeps its width, and
@@ -162,19 +163,26 @@ const CURRENT_EXTRA = 40;
 
 /** The largest shared cap at which the content fits in `room`. */
 export function capFor({ fixed, runs }: StripContent, room: number): number {
-  const total = (cap: number) =>
-    runs.reduce((sum, r) => sum + Math.max(RUN_MIN, Math.min(r.width, cap + r.extra)), fixed);
-  if (total(RUN_MAX) <= room) return RUN_MAX;
-  let lo = RUN_MIN, hi = RUN_MAX;
-  while (hi - lo > 0.05) {
-    const mid = (lo + hi) / 2;
-    if (total(mid) <= room) lo = mid;
-    else hi = mid;
-  }
-  // A title cut to a letter or two ("V…") is noise: below this, the
-  // conversations are their logo alone.
-  return lo < RUN_SNAP ? RUN_MIN : Math.floor(lo * 10) / 10;
+  const capped = (r: StripContent["runs"][number], cap: number) => Math.max(RUN_MIN, Math.min(r.width, cap + r.extra));
+  const titles = (cap: number) => runs.reduce((sum, r) => sum + capped(r, cap), fixed);
+  // Logos are all as wide as each other, however short the title they stand
+  // for; only the open conversation still shows one.
+  const logos = (cap: number) => runs.reduce((sum, r) => sum + (r.extra ? capped(r, cap) : cap), fixed);
+  const widest = (total: (cap: number) => number, max: number) => {
+    if (total(max) <= room) return max;
+    let lo = RUN_MIN, hi = max;
+    while (hi - lo > 0.05) {
+      const mid = (lo + hi) / 2;
+      if (total(mid) <= room) lo = mid;
+      else hi = mid;
+    }
+    return Math.floor(lo * 10) / 10;
+  };
+  const cap = widest(titles, RUN_MAX);
+  return cap < RUN_SNAP ? widest(logos, RUN_SNAP - 0.1) : cap;
 }
+
+const isLogos = (cap: number) => cap < RUN_SNAP;
 
 function readContent(strip: HTMLElement): StripContent {
   const box = strip.getBoundingClientRect();
@@ -193,7 +201,8 @@ function readContent(strip: HTMLElement): StripContent {
 /**
  * Fit the strip to the window by lowering one shared cap on conversation
  * width (`--ws-run-max`) until nothing overflows. Project names never shrink;
- * at worst every conversation is its logo and the strip scrolls.
+ * short of room for titles, conversations are logos sharing the width evenly
+ * (`data-logos`), and at worst the strip scrolls.
  *
  * `layoutKey` names everything that changes the strip's natural width — the
  * groups, their folds, the tabs shown and their titles. The content is read
@@ -207,9 +216,13 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
   const easing = useRef(0);
 
   const capOf = (el: HTMLElement) => parseFloat(el.style.getPropertyValue("--ws-run-max")) || RUN_MAX;
+  const setCap = (el: HTMLElement, cap: number) => {
+    el.style.setProperty("--ws-run-max", `${cap}px`);
+    el.toggleAttribute("data-logos", isLogos(cap));
+  };
   const ease = (el: HTMLElement, cap: number) => {
     if (cap === capOf(el)) return;
-    el.style.setProperty("--ws-run-max", `${cap}px`);
+    setCap(el, cap);
     easing.current = performance.now() + FOLD_MS;
   };
 
@@ -220,10 +233,10 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     // Natural widths, with the width transition off so none is caught midway.
     el.dataset.fitting = "";
     const next = atMotionEnd(el, () => {
-      el.style.setProperty("--ws-run-max", `${RUN_MAX}px`);
+      setCap(el, RUN_MAX);
       content.current = readContent(el);
       const cap = capFor(content.current, el.clientWidth);
-      el.style.setProperty("--ws-run-max", `${before}px`);
+      setCap(el, before);
       return cap;
     });
     void el.offsetWidth;
@@ -239,12 +252,12 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     const before = capOf(el);
     const next = capFor(content.current, el.clientWidth);
     if (next === before) return;
-    if (before === RUN_MIN || next === RUN_MIN) {
+    if (isLogos(before) !== isLogos(next)) {
       ease(el, next);
       return;
     }
     el.dataset.fitting = "";
-    el.style.setProperty("--ws-run-max", `${next}px`);
+    setCap(el, next);
     void el.offsetWidth;
     delete el.dataset.fitting;
   };
