@@ -40,7 +40,10 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import type { NavHistory } from "../hooks/useNavHistory";
 import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
   ChevronIcon,
   CloseIcon,
   CloudIcon,
@@ -164,6 +167,8 @@ type Props = {
    *  shares the window's background, so rail and strip read as one surface.
    *  The rest — actions, conversations, foot — is the same rail. */
   variant?: "classic" | "workspace";
+  /** Back and forward, beside the sidebar button. Absent, no arrows. */
+  history?: NavHistory;
 };
 
 function basename(path: string): string {
@@ -255,12 +260,14 @@ function RailEdge({
   onEdgeMoved,
   onEdgeReleased,
   onToggle,
+  history,
 }: {
   collapsed: boolean;
   width: number;
   onEdgeMoved: (edgeX: number, startedCollapsed: boolean) => void;
   onEdgeReleased: (edgeX: number, startedCollapsed: boolean) => void;
   onToggle: () => void;
+  history?: NavHistory;
 }) {
   return (
     <>
@@ -314,16 +321,42 @@ function RailEdge({
           the rail moves underneath while the control never moves and can never
           cover a tab, panel header, or overlay title. The 98px leading inset is
           the macOS traffic-light safe area. */}
-      <button
-        type="button"
-        className="klide-rail-reveal"
-        data-collapsed={collapsed || undefined}
-        aria-label={collapsed ? "Show the sidebar" : "Hide the sidebar"}
-        title={`${collapsed ? "Show" : "Hide"} the sidebar (⌘B)`}
-        onClick={onToggle}
-      >
-        <SidebarIcon size={15} collapsed={collapsed} />
-      </button>
+      <div className="klide-rail-titlebar">
+        <button
+          type="button"
+          className="klide-rail-reveal"
+          data-collapsed={collapsed || undefined}
+          aria-label={collapsed ? "Show the sidebar" : "Hide the sidebar"}
+          title={`${collapsed ? "Show" : "Hide"} the sidebar (⌘B)`}
+          onClick={onToggle}
+        >
+          <SidebarIcon size={15} collapsed={collapsed} />
+        </button>
+        {history ? (
+          <>
+            <button
+              type="button"
+              className="klide-rail-reveal"
+              aria-label="Back"
+              title="Back (⌘←)"
+              disabled={!history.canBack}
+              onClick={history.back}
+            >
+              <ArrowLeftIcon size={15} />
+            </button>
+            <button
+              type="button"
+              className="klide-rail-reveal"
+              aria-label="Forward"
+              title="Forward (⌘→)"
+              disabled={!history.canForward}
+              onClick={history.forward}
+            >
+              <ArrowRightIcon size={15} />
+            </button>
+          </>
+        ) : null}
+      </div>
     </>
   );
 }
@@ -1482,6 +1515,7 @@ export function WorkspaceRail({
   onOpenConversationInMissionControl,
   onNewConversation,
   onNavigateAway,
+  history,
   onOpenSettings,
   onOpenProfile,
   footActions,
@@ -2040,8 +2074,6 @@ export function WorkspaceRail({
       style={{
         zIndex: Z.rail,
         width: dragWidth ?? (collapsed ? 0 : railWidth),
-        // The sampled spring briefly crosses its target; maxWidth clamps it so
-        // opening settles at the stored width instead of bulging past it.
         maxWidth: dragWidth === null ? railWidth : RAIL_MAX_WIDTH,
       }}
     >
@@ -2066,6 +2098,7 @@ export function WorkspaceRail({
           setDragWidth(null);
         }}
         onToggle={() => setCollapsed(!collapsed)}
+        history={history}
       />
 
       {/* Two wrappers, and each earns its keep. The clip is what the fold
