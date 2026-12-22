@@ -12530,6 +12530,10 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-run.klide-ws-current {
   max-width: max(34px, min(180px, calc(var(--ws-run-max, 180px) + 40px)));
 }
+/* No room for its title: a conversation is its logo. */
+.klide-ws-strip:not([data-measuring]) .klide-ws-tab > .klide-ws-run[data-logo]:not(.klide-ws-current) {
+  max-width: 34px;
+}
 /* "New task" is a place, not a title: whole, like a project's name. */
 .klide-ws-run.klide-ws-newtab {
   max-width: none;
