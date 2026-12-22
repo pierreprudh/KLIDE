@@ -41,7 +41,7 @@ import { useMissionGates, type MissionGate } from "./missionGates";
 import { InlineCommandReview, type CommandInterpreter } from "../InlineCommandReview";
 import { InlineDiffReview } from "../InlineDiffReview";
 import { listCheckpoints, revertCheckpoint } from "../../agent/client";
-import { deleteWorkspaceEntry, writeWorkspaceTextFile } from "../../workspaceFs";
+import { deleteWorkspaceEntry, readWorkspaceTextFile, workspacePathExists, writeWorkspaceTextFile } from "../../workspaceFs";
 import { openGitChange } from "../../gitNavigation";
 import type { CheckpointEntry } from "../../agent/types";
 import { KlideMark, ProviderLogo } from "./icons";
@@ -281,6 +281,16 @@ function useAppliedEdits(runIds: string[], refreshKey: number) {
   return { edits };
 }
 
+/** Would undoing (`"old"`) or reapplying (`"new"`) this edit erase something
+ *  written since? `live` is the file now, null when it is gone. */
+export function holdsNewerText(
+  edit: { oldContent: string; newContent: string; isCreate: boolean }, content: "old" | "new", live: string | null,
+): boolean {
+  if (live === null) return false;
+  if (content === "new" && edit.isCreate) return true;
+  return live !== (content === "old" ? edit.newContent : edit.oldContent);
+}
+
 /** The edits a Revert or an Apply of `target` has to move with it so the file
  *  stays a prefix of its history: reverting an edit first reverts every later
  *  applied edit to the same file (newest first); applying one first applies
@@ -325,6 +335,8 @@ export function MissionGateReviews({ workspaceRoot, missionId }: { workspaceRoot
   const warn = (error: unknown) => notify(`Couldn't answer — ${errMessage(error)}`, { tone: "warn" });
   const write = async (edit: AppliedEdit, content: "old" | "new") => {
     const root = edit.workspaceRoot;
+    const live = await workspacePathExists(root, edit.path) ? await readWorkspaceTextFile(root, edit.path) : null;
+    if (holdsNewerText(edit, content, live)) throw new Error("it has newer changes, so it was left as it is");
     if (content === "old" && edit.isCreate) await deleteWorkspaceEntry(root, edit.path);
     else await writeWorkspaceTextFile(root, edit.path, content === "old" ? edit.oldContent : edit.newContent);
   };

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **A flatter IDE.** The editor, Explorer, AI panel and terminal now fill the window with a single line between them, with rectangular tabs, tighter Explorer rows and a shorter status bar. The minimap is off by default (Settings › Editor). Theme switching stays in Settings and the command palette; Reset panels moved to the Layout menu.
+- **Fixed:** undoing an edit no longer erases what another conversation, or you, wrote in that file since. Klide says so and leaves the file alone; undoing a whole run changes nothing if one file has newer changes.
 - **Back and forward.** Two arrows beside the sidebar button retrace your steps across conversations, projects and full-window views such as Git and Mission Control (⌘← and ⌘→, or ⌃⌘← and ⌃⌘→ while typing).
 - **Fixed:** Workspace style has the sidebar button too, and its tabs no longer slide under the traffic lights when the sidebar is folded.
 - **Fixed:** folding the sidebar, opening a project and resizing the window move the Workspace tabs smoothly; they used to jump and resize themselves on the way. “New task” is always shown whole. When titles do not all fit, as many as there is room for stay, instead of every tab becoming a logo. The canvas keeps an even margin once the sidebar is gone.

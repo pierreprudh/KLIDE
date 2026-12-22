@@ -84,6 +84,46 @@ pub(crate) fn list_checkpoints_at(
     Ok(entries)
 }
 
+/// The file's bytes now, or `None` when it is gone.
+fn live_text(full: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(full) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("Cannot read {}: {e}", full.display())),
+    }
+}
+
+/// A revert writes the file as it was before this edit, so it may only run
+/// while the file still holds what this edit wrote: conversations share the
+/// checkout, and anything newer is somebody else's work (or a later edit of
+/// this Run, to be reverted first). A deleted file has nothing to lose.
+fn refuse_newer_text(entry: &CheckpointEntry, live: Option<&[u8]>) -> Result<(), String> {
+    match live {
+        Some(live) if live != entry.new_content.as_bytes() => Err(format!(
+            "{} changed after this edit. Reverting would erase the newer changes, so it was left as it is.",
+            entry.path
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Walk a whole-run revert without writing, so one file with newer changes
+/// refuses it before any other file has moved. `entries` is newest first, the
+/// order they are reverted in. Workbooks keep their own check at write time.
+fn preflight_text_reverts(entries: &[CheckpointEntry]) -> Result<(), String> {
+    let mut files: std::collections::HashMap<PathBuf, Option<Vec<u8>>> = std::collections::HashMap::new();
+    for entry in entries.iter().filter(|entry| entry.binary.is_none()) {
+        let full = crate::workspace::Workspace::new(&entry.workspace_root)?.resolve_new(&entry.path)?;
+        let live = match files.remove(&full) {
+            Some(after_newer_reverts) => after_newer_reverts,
+            None => live_text(&full)?,
+        };
+        refuse_newer_text(entry, live.as_deref())?;
+        files.insert(full, (!entry.is_create).then(|| entry.old_content.clone().into_bytes()));
+    }
+    Ok(())
+}
+
 /// Revert one checkpoint: restore `old_content` for an edit, or remove the
 /// file for a create. Consumes the checkpoint file so it cannot be reverted
 /// twice. Pure function — the Tauri command is a thin wrapper.
@@ -102,6 +142,9 @@ pub(crate) fn revert_checkpoint_at(
     // containment guard as the write tools.
     let ws = crate::workspace::Workspace::new(&entry.workspace_root)?;
     let full = ws.resolve_new(&entry.path)?;
+    if entry.binary.is_none() {
+        refuse_newer_text(&entry, live_text(&full)?.as_deref())?;
+    }
 
     if let Some(binary) = &entry.binary {
         use base64::Engine;
@@ -147,6 +190,7 @@ pub(crate) fn revert_all_checkpoints_at(
     run_id: &str,
 ) -> Result<RevertCheckpointsResult, String> {
     let entries = list_checkpoints_at(runs_dir, run_id)?;
+    preflight_text_reverts(&entries)?;
     let mut reverted = 0usize;
     for entry in entries {
         revert_checkpoint_at(runs_dir, run_id, &entry.tool_call_id)?;
@@ -302,6 +346,50 @@ mod tests {
         let entries = list_checkpoints_at(&runs, run).expect("list");
         let ids: Vec<&str> = entries.iter().map(|e| e.tool_call_id.as_str()).collect();
         assert_eq!(ids, ["call_b", "call_c", "call_a"]);
+    }
+
+    #[test]
+    fn revert_refuses_to_erase_a_newer_change() {
+        for is_create in [false, true] {
+            let (runs, ws) = make_sandbox("revert-newer");
+            let file = ws.join("a.txt");
+            std::fs::write(&file, "mine, then another conversation's").unwrap();
+            let json = checkpoint_json("e1", "a.txt", "before", "mine", is_create, ws.to_str().unwrap(), 1);
+            let cp = write_checkpoint(&runs, "run", "e1", &json);
+            let err = revert_checkpoint_at(&runs, "run", "e1").unwrap_err();
+            assert!(err.contains("a.txt changed after this edit"), "{err}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine, then another conversation's");
+            assert!(cp.exists(), "a refused revert can be tried again");
+        }
+    }
+
+    #[test]
+    fn revert_all_moves_nothing_when_one_file_has_newer_changes() {
+        let (runs, ws) = make_sandbox("revert-all-newer");
+        std::fs::write(ws.join("a.txt"), "a2").unwrap();
+        std::fs::write(ws.join("b.txt"), "someone else's").unwrap();
+        for (id, path, old, new, ts) in [("a", "a.txt", "a1", "a2", 2), ("b", "b.txt", "b1", "b2", 1)] {
+            write_checkpoint(&runs, "run", id, &checkpoint_json(id, path, old, new, false, ws.to_str().unwrap(), ts));
+        }
+        assert!(revert_all_checkpoints_at(&runs, "run").is_err());
+        assert_eq!(std::fs::read_to_string(ws.join("a.txt")).unwrap(), "a2");
+        assert_eq!(std::fs::read_to_string(ws.join("b.txt")).unwrap(), "someone else's");
+    }
+
+    /// Two edits of one file chain back to the first state; a change slipped
+    /// in between them breaks the chain, and is kept.
+    #[test]
+    fn revert_all_follows_a_chain_of_edits() {
+        for (between, ok) in [("v2", true), ("v2 plus theirs", false)] {
+            let (runs, ws) = make_sandbox("revert-chain");
+            let file = ws.join("a.txt");
+            std::fs::write(&file, "v3").unwrap();
+            for (id, old, new, ts) in [("one", "v1", "v2", 1), ("two", between, "v3", 2)] {
+                write_checkpoint(&runs, "run", id, &checkpoint_json(id, "a.txt", old, new, false, ws.to_str().unwrap(), ts));
+            }
+            assert_eq!(revert_all_checkpoints_at(&runs, "run").is_ok(), ok);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), if ok { "v1" } else { "v3" });
+        }
     }
 
     #[test]
