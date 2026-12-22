@@ -93,7 +93,7 @@ import { FloatingPanel } from "./components/FloatingPanel";
 import { AnchoredWorkbench } from "./components/AnchoredWorkbench";
 import { isAgentFile } from "./components/fileMarks";
 import { SplitPane } from "./components/SplitPane";
-import { defaultLayout as defaultPanelLayout, PANEL_CONSTRAINTS, type PanelRect } from "./panelLayout";
+import { defaultLayout as defaultPanelLayout, PANEL_CONSTRAINTS, withBottomEdgeFixed, withRightEdgeFixed, type PanelRect } from "./panelLayout";
 import { Z } from "./zLayers";
 import { detectLanguage } from "./editorLanguage";
 import { beginDragSession } from "./dragSession";
@@ -3793,12 +3793,12 @@ function App() {
                 if (panel === "explorer" && panelLayout.explorer) {
                   updatePanelRect("explorer", { ...panelLayout.explorer, w });
                 } else if (panel === "ai" && aiPanels[0]) {
-                  updateAiRect(aiPanels[0].id, { ...aiPanels[0].rect, w });
+                  updateAiRect(aiPanels[0].id, withRightEdgeFixed(aiPanels[0].rect, w));
                 }
               }}
               onPanelHeightChange={(panel, h) => {
                 if (panel === "terminal" && panelLayout.terminal) {
-                  updatePanelRect("terminal", { ...panelLayout.terminal, h });
+                  updatePanelRect("terminal", withBottomEdgeFixed(panelLayout.terminal, h));
                 }
               }}
               explorerVisible={explorerVisible}
@@ -4258,12 +4258,12 @@ function App() {
                   if (panel === "explorer" && panelLayout.explorer) {
                     updatePanelRect("explorer", { ...panelLayout.explorer, w });
                   } else if (panel === "ai" && aiPanels[0]) {
-                    updateAiRect(aiPanels[0].id, { ...aiPanels[0].rect, w });
+                    updateAiRect(aiPanels[0].id, withRightEdgeFixed(aiPanels[0].rect, w));
                   }
                 }}
                 onPanelHeightChange={(panel, h) => {
                   if (panel === "terminal" && panelLayout.terminal) {
-                    updatePanelRect("terminal", { ...panelLayout.terminal, h });
+                    updatePanelRect("terminal", withBottomEdgeFixed(panelLayout.terminal, h));
                   }
                 }}
                 previewPath={previewPath}

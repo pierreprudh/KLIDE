@@ -242,3 +242,14 @@ export function clampRect(
   const h = Math.min(maxH, Math.max(minH, rect.h));
   return { x, y, w, h };
 }
+
+// The AI column and the terminal grow away from the window's edge. Resizing
+// moves their near side with them: with the origin left where it was, the
+// bigger rect would overhang the workbench and `clampRect` would undo it.
+export function withRightEdgeFixed(rect: PanelRect, w: number): PanelRect {
+  return { ...rect, x: Math.max(0, rect.x + rect.w - w), w };
+}
+
+export function withBottomEdgeFixed(rect: PanelRect, h: number): PanelRect {
+  return { ...rect, y: Math.max(0, rect.y + rect.h - h), h };
+}

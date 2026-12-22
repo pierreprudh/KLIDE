@@ -10446,6 +10446,7 @@ input.klide-rail-search:focus-visible {
    closed it takes no pointer, so its ±5px grab zone cannot catch a click at
    the rail's edge. */
 .klide-anchored-splitter {
+  display: grid; /* the handle inside takes the full height */
   min-width: 0;
   opacity: 0;
   pointer-events: none;
