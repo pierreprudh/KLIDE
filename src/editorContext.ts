@@ -30,7 +30,7 @@ export const EDITOR_MIME = "text/x-klide-editor";
 const TEXT_LIMIT = 12_000;
 const MAX_ERRORS = 10;
 /** Named to the chat, but their text leaves only by an explicit ⌘L. */
-const SECRET_FILE = /(^|\/)(\.env[^/]*|\.npmrc|\.netrc|id_[a-z0-9]+|[^/]*\.(pem|key|p12|pfx|keystore)|[^/]*(credentials|secrets?)[^/]*\.(json|ya?ml|toml))$/i;
+const SECRET_FILE = /(^|\/)(\.env[^/]*|\.npmrc|\.netrc|id_[a-z0-9]+|[^/]*\.(pem|key|p8|p12|pfx|jks|keystore)|[^/]*(credentials|secrets?|service[-_]account)[^/]*\.(json|ya?ml|toml))$/i;
 
 let current: EditorContext | null = null;
 /** What a chat may use of it: null when not shared or left out, and without a

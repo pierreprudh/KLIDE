@@ -1,5 +1,6 @@
 // Points the loader at the bundled editor before <Editor> mounts (see file).
 import "../monaco-setup";
+// The one instance `monaco-setup` configures, as in `src/lsp/editor.ts`.
 import * as monaco from "monaco-editor";
 import { useEffect, useRef } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";

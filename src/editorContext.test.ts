@@ -66,6 +66,11 @@ describe("what a message carries from the editor", () => {
     expect(takePinnedSelection("/p")).toBeNull();
   });
 
+  it.each([".envrc", "certs/apple.p8", "gcp/service-account-prod.json", "config/secrets.yml"])("holds back the text of %s", (path) => {
+    setEditorContext(open({ path, dirty: true }));
+    expect(editorAttachments("/p", none)[0].content).not.toContain("const a");
+  });
+
   it("sends only what ⌘L adds when sharing is off", () => {
     setEditorContext(open({ shared: false, selection }));
     expect(editorAttachments("/p", none)).toEqual([]);
