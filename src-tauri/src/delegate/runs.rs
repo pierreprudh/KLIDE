@@ -70,6 +70,10 @@ pub struct AgentRun {
     pub worktree: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>, // explicit transcript lineage or Klide spawn mapping
+    /// GitHub URLs of the pull requests this session worked on, in the order
+    /// it first touched them, when the CLI records them. Empty otherwise.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pr_urls: Vec<String>,
     /// The CLI saved this session because Klide drove it headless for a
     /// conversation of its own (`delegate::chat`). That conversation is
     /// already a row, so the board leaves this copy out; following or

@@ -1,5 +1,5 @@
 import { RunActivityTabs, type RunActivityView } from "./missionControl/RunActivityTabs";
-import { runOutcomeLabel, useRunOutcome, type RunOutcome } from "../ipc/runOutcomes";
+import { runOutcomesDetail, runOutcomesLabel, useRunOutcomes, type RunOutcome } from "../ipc/runOutcomes";
 import { RunTimeline } from "./missionControl/RunTimeline";
 import { MissionViewTabs, type MissionNavigation } from "./missionControl/MissionViewTabs";
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -1012,7 +1012,7 @@ function EvidenceMeta({ label, value, title }: { label: string; value: string; t
   );
 }
 
-function RunEvidenceStrip({ run, hasMemory, outcome }: { run: Run; hasMemory?: boolean; outcome?: RunOutcome | null }) {
+function RunEvidenceStrip({ run, hasMemory, outcomes = [] }: { run: Run; hasMemory?: boolean; outcomes?: RunOutcome[] }) {
   const reason = runBoardReason(run);
   const files = formatFilesTouched(run.filesTouched);
   const cost = formatCost(run.costUsd);
@@ -1021,13 +1021,13 @@ function RunEvidenceStrip({ run, hasMemory, outcome }: { run: Run; hasMemory?: b
   // The state word lives in the header; "Board" here repeated it.
   const meta: React.ReactNode[] = [];
   if (run.branch) meta.push(<EvidenceMeta key="branch" label="Branch" value={run.branch} />);
-  if (outcome)
+  if (outcomes.length > 0)
     meta.push(
       <EvidenceMeta
         key="outcome"
         label="Outcome"
-        value={runOutcomeLabel(outcome)}
-        title={outcome.settledMs ? `${outcome.state === "merged" ? "Merged" : "Closed"} ${new Date(outcome.settledMs).toLocaleString()}\n${outcome.prUrl}` : outcome.prUrl}
+        value={runOutcomesLabel(outcomes)}
+        title={runOutcomesDetail(outcomes)}
       />,
     );
   if (run.forkedFrom)
@@ -2760,8 +2760,8 @@ function RunDetail({
   // runs hand off to one of these with compact task state as the prompt.
   const cliSources: DelegateId[] = handoffTargetsFor(run);
   const [handoffsExpanded, setHandoffsExpanded] = useState(false);
-  // What became of the run's work: the PR from its branch, if any.
-  const outcome = useRunOutcome(run);
+  // What became of the run's work: the PRs it opened, if any.
+  const outcomes = useRunOutcomes(run);
   const shownHandoffs = handoffsExpanded ? cliSources : cliSources.slice(0, HANDOFF_PREVIEW);
   const hiddenHandoffs = cliSources.length - HANDOFF_PREVIEW;
   const [activityTab, setActivityTab] = useState<RunActivityView>("conversation");
@@ -2885,7 +2885,7 @@ function RunDetail({
         <RoutineBadge run={run} />
       </div>
 
-      <RunEvidenceStrip run={run} hasMemory={hasMemory} outcome={outcome} />
+      <RunEvidenceStrip run={run} hasMemory={hasMemory} outcomes={outcomes} />
 
       {(forkParent || forkChildren.length > 0) && (
         <div

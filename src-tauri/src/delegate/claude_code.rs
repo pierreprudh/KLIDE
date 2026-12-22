@@ -679,6 +679,7 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
     let mut subagent_count: u32 = 0;
     let mut last_event: Option<String> = None;
     let mut transcript_state = TranscriptState::Unknown;
+    let mut pr_urls: Vec<String> = Vec::new();
     for line in std::io::BufRead::lines(reader) {
         let line = match line {
             Ok(l) => l,
@@ -836,6 +837,15 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
             Some("result") if counts_as_main => {
                 transcript_state = TranscriptState::TurnComplete;
             }
+            // Claude Code's own record of a pull request the session created
+            // or worked on, written again each time it comes up.
+            Some("pr-link") => {
+                if let Some(url) = v.get("prUrl").and_then(|u| u.as_str()) {
+                    if !pr_urls.iter().any(|known| known == url) {
+                        pr_urls.push(url.to_string());
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -872,6 +882,7 @@ fn parse_run(path: &std::path::Path) -> Option<AgentRun> {
         subagent_count,
         last_event,
         parent_id,
+        pr_urls,
         klide_hosted,
     })
 }
@@ -1786,6 +1797,17 @@ mod tests {
         // Claude Sonnet 4.6 at 100+50=150 input + 20 output = 0.00045 + 0.0003.
         let c = run.cost_usd.expect("sonnet has a known price");
         assert!((c - 0.00075).abs() < 1e-6, "got {c}");
+    }
+
+    #[test]
+    fn a_session_lists_each_pull_request_it_worked_on_once() {
+        let home = temp_home("pr-links");
+        let p = home.join("session.jsonl");
+        let link = |n: u32| format!("{{\"type\":\"pr-link\",\"prNumber\":{n},\"prUrl\":\"https://github.com/o/r/pull/{n}\"}}\n");
+        std::fs::write(&p, format!("{FIXTURE}\n{}{}{}", link(9), link(7), link(9))).unwrap();
+        let run = parse_run(&p).unwrap();
+        assert_eq!(run.pr_urls, ["https://github.com/o/r/pull/9", "https://github.com/o/r/pull/7"]);
+        assert_eq!(run.message_count, 2, "a link is not a message");
     }
 
     #[test]

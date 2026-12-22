@@ -114,6 +114,7 @@ fn row(
         last_event: None,
         worktree: None,
         parent_id: None,
+        pr_urls: Vec::new(),
         klide_hosted: false,
     }
 }

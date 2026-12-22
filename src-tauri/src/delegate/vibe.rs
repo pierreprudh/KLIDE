@@ -856,6 +856,7 @@ fn parse_run(dir: &Path) -> Option<AgentRun> {
         last_event,
         worktree: None, // filled centrally in list_agent_runs from cwd
         parent_id,
+        pr_urls: Vec::new(),
         klide_hosted,
     })
 }

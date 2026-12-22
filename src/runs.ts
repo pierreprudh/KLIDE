@@ -123,6 +123,8 @@ export type Run = {
   lastEvent?: string;
   /** Transcript-derived evidence snapshot: review and command validation, not proof of correctness. */
   validation?: RunValidationSummary | null;
+  /** Pull requests the session recorded working on, first touched first. */
+  prUrls?: string[];
   /** When this run was spawned by another run (e.g. @explore sub-agent). */
   parentId?: string;
 };
@@ -173,6 +175,7 @@ type AgentRunDto = {
   lastEvent?: string;
   /** Raw `AgentValidationSummary` wire value; `fromDto` parses it. */
   validation?: unknown;
+  prUrls?: string[];
   parentId?: string;
 };
 
@@ -500,6 +503,7 @@ function fromDto(a: AgentRunDto): Run {
     subagentCount: a.subagentCount,
     lastEvent: a.lastEvent,
     validation: a.validation == null ? null : parseValidationSummary(a.validation),
+    prUrls: a.prUrls,
     parentId: a.parentId,
   };
 }
