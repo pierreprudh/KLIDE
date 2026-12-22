@@ -37,6 +37,9 @@ describe("protocol to Monaco", () => {
     const shown = (value: string) => fromHover({ contents: { kind: "markdown", value } })?.contents[0].value;
     expect(shown("```typescript\n(alias) add(a: number): number\nimport add\n```")).toBe("```typescript\nadd(a: number): number\n```");
     expect(shown("```typescript\nimport add\n```")).toBe("```typescript\nimport add\n```");
+    const example = "```typescript\nadd(a: number): number\n```\nLike so:\n```ts\n// first\nimport add\n```";
+    expect(shown(example)).toBe(example);
+    expect(shown(example.replace("add(a", "(alias) add(a"))).toBe(example);
   });
 
   it("replaces what the server says, else the word at the cursor", () => {

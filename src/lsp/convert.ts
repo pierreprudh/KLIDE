@@ -56,14 +56,15 @@ export function fromDiagnostic(diagnostic: Diagnostic) {
 }
 
 /** TypeScript describes an imported name as `(alias) …` and adds the `import`
- *  line you can already see at the top of the file. What it is, is enough. */
+ *  line you can already see at the top of the file. What it is, is enough.
+ *  Only that opening signature is touched, never an example further down. */
 export function withoutImportNotes(text: string): string {
-  return text.replace(/^\(alias\) /gm, "").replace(/^(?!```)(.+)\nimport [\w$]+$/, "$1").replace(/^(?!```)(.+)\nimport [\w$]+(?=\n```)/gm, "$1");
+  return text.replace(/^(```\w*\n)?\(alias\) ([\s\S]*?)(?:\nimport [^\n]+)?(?=\n```|$)/, "$1$2");
 }
 
 function fromMarked(content: MarkupContent | MarkedString): IMarkdownString {
   if (typeof content === "string") return { value: content };
-  if ("language" in content) return { value: `\`\`\`${content.language}\n${content.value}\n\`\`\`` };
+  if ("language" in content) return { value: `\`\`\`${content.language}\n${withoutImportNotes(content.value)}\n\`\`\`` };
   // Plain text shown as Markdown would lose its line breaks and grow bullets.
   return { value: content.kind === "markdown" ? withoutImportNotes(content.value) : `\`\`\`text\n${content.value}\n\`\`\`` };
 }
@@ -86,7 +87,6 @@ export function fromTextEdit(edit: TextEdit): languages.TextEdit {
   return { range: fromRange(edit.range), text: edit.newText };
 }
 
-/** `word` is what the suggestion replaces when the server doesn't say. */
 /** A function's row says what it returns; its whole signature opens the
  *  details, where there is room to read it. */
 function described(item: CompletionItem): Pick<languages.CompletionItem, "detail" | "documentation"> {
@@ -98,6 +98,7 @@ function described(item: CompletionItem): Pick<languages.CompletionItem, "detail
   return { detail: returns, documentation: { value: `\`\`\`typescript\n${detail}\n\`\`\`\n${text}` } };
 }
 
+/** `word` is what the suggestion replaces when the server doesn't say. */
 export function fromCompletion(item: CompletionItem, word: IRange): languages.CompletionItem {
   const edit = item.textEdit;
   return {
