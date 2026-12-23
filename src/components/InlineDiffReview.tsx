@@ -55,14 +55,16 @@ function TextAction({ label, title, onClick, disabled, tone }: { label: string; 
 
 /** File edit / creation review in Klide's own shape: one rounded group on the
  *  content surface — the file and its count on one line, Reject / Apply on
- *  the right, a subtle chevron that opens the hunks under a hairline. */
+ *  the right, the hunks under a hairline. A chevron folds and opens them. */
 export function InlineDiffReview({ edit, onApply, onApplyAll, onReject, onRevert, onReapply, onOpenInGit, onRequestChanges, onOpenChanges }: Props) {
   // The Git panel's renderer: dual gutters, word highlights, quiet hunk bands.
   const { blocks, added, removed } = useMemo(
     () => diffFromContents(edit.oldContent, edit.newContent),
     [edit.oldContent, edit.newContent]
   );
-  const [expanded, setExpanded] = useState(false);
+  // An edit waiting for an answer shows what it changes; one already on disk
+  // stays folded.
+  const [expanded, setExpanded] = useState(!!onApply);
   const [note, setNote] = useState("");
 
   const requestChanges = () => {
@@ -118,15 +120,15 @@ export function InlineDiffReview({ edit, onApply, onApplyAll, onReject, onRevert
       </div>
 
       {expanded && (
-        <div style={{ borderTop: "1px solid var(--border)", display: "grid", gap: 10, padding: "10px 14px 12px" }}>
+        <div style={{ borderTop: "1px solid var(--border)", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, padding: "10px 14px 12px" }}>
           {edit.reason && (
             <div style={{ fontSize: 12, lineHeight: 1.45, color: "var(--fg-subtle)" }}>{edit.reason}</div>
           )}
           <div className="klide-scroll-slim" style={{ maxHeight: 260, overflow: "auto" }}>
-            <DiffView blocks={blocks} limit={Infinity} inset={false} flush />
+            <DiffView blocks={blocks} limit={Infinity} inset={false} flush compact />
           </div>
           {(onRequestChanges || onOpenChanges) && (
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px" }}>
               {onRequestChanges && (
                 <input
                   value={note}
