@@ -393,11 +393,6 @@ pub(crate) fn summarize_validation(events: &[AgentEvent]) -> AgentValidationSumm
     }
 }
 
-/// One-line summary of the run's most recent assistant turn — "what it last
-/// did" — for the Mission Control row. Text blocks concatenate; tool calls
-/// collapse to `[tool: <name>]`; thinking is dropped. The newest assistant
-/// turn wins, capped to a single 120-char line. `None` when there's no
-/// assistant turn with renderable content yet.
 /// The pull requests a conversation opened, whichever agent ran it: a command
 /// holding `gh pr create` (Kit's or a Delegate's own), or a GitHub connector's
 /// create call, paired with its result. `gh` prints the new URL alone on its
@@ -444,6 +439,11 @@ pub(crate) fn opened_pull_requests(events: &[AgentEvent]) -> Vec<String> {
     urls
 }
 
+/// One-line summary of the run's most recent assistant turn — "what it last
+/// did" — for the Mission Control row. Text blocks concatenate; tool calls
+/// collapse to `[tool: <name>]`; thinking is dropped. The newest assistant
+/// turn wins, capped to a single 120-char line. `None` when there's no
+/// assistant turn with renderable content yet.
 pub(crate) fn last_assistant_summary(events: &[AgentEvent]) -> Option<String> {
     let mut last: Option<String> = None;
     for event in events {
@@ -742,6 +742,32 @@ mod tests {
         events.extend(observed("e", "gh pr view 9", url(9)));
         events.extend(observed("f", "grep 'gh pr create' log", format!("\"prUrl\":\"{}\"", url(8))));
         assert_eq!(opened_pull_requests(&events), [url(1), url(2), url(3), url(4)]);
+    }
+
+    /// A headless CLI turn runs inside Klide's own loop: what the CLI did is
+    /// appended to this transcript, so its PRs reach the saved summary too.
+    #[test]
+    fn a_cli_agent_s_pull_request_reaches_the_saved_summary() {
+        let runs = std::env::temp_dir().join(format!("klide-pr-summary-{}", run_id()));
+        let mut summary = summary_for("run_cli");
+        summary.provider = "codex".into();
+        std::fs::create_dir_all(&runs).unwrap();
+        for (seq, event) in [
+            AgentEvent::ObservedToolCall {
+                run_id: "run_cli".into(), tool_call_id: "t".into(), provider: "codex".into(), name: "shell".into(),
+                input: serde_json::json!({ "command": "gh pr create --fill" }), summary: String::new(),
+                parent_tool_call_id: None, ts: 1,
+            },
+            AgentEvent::ObservedToolResult {
+                run_id: "run_cli".into(), tool_call_id: "t".into(), ok: true,
+                content: "https://github.com/o/r/pull/7\n".into(), parent_tool_call_id: None, ts: 2,
+            },
+        ].into_iter().enumerate() {
+            append_event(&runs, "run_cli", seq as u64, &event).unwrap();
+        }
+        write_summary(&runs, &summary).unwrap();
+        assert_eq!(read_summary(&runs, "run_cli").unwrap().pr_urls, ["https://github.com/o/r/pull/7"]);
+        std::fs::remove_dir_all(runs).unwrap();
     }
 
     #[test]
