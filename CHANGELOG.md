@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fixed:** `get_git_diff` no longer shows Kit the changes in files it may not read, such as `secrets.yaml` or `auth.json`, including when it asks for a folder. The file tools, the diff, the command check and the editor's shared context now read one list of credential files, which also covers `.envrc`, `.p8` keys, SSH keys and service account files.
 - **Kit reads the errors its edits cause.** Before it says it is done, Klide checks the TypeScript and JavaScript files it changed, and the files that import them. Errors that were not there before go back to Kit to fix, twice at most; the conversation then says what is left. Trusted folders only; it follows Settings › Editor › Code intelligence.
 - **Fixed:** Kit can search and read large files. Its search skipped any file over 220 KB and answered "none", as if the text did not exist; it now searches them, says when something was not searched, and reads a large file by line range.
 - **Fixed:** editing a message no longer shows it twice, and Retry or Edit leaves the draft and files waiting in the message box alone. A message sent again keeps its own files, its `@subagent` and the mode its command chose.

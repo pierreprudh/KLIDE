@@ -15,6 +15,7 @@
 //! parent directory instead and never follow the entry itself, so deleting a
 //! symlink removes the link, not what it points to.
 
+use crate::sensitive_paths::is_sensitive_path;
 use std::path::{Component, Path, PathBuf};
 
 /// Who is asking for the operation. The sensitive-path refusal is an *agent*
@@ -35,61 +36,6 @@ pub const AGENT_MAX_READ_BYTES: u64 = 220_000;
 pub const AGENT_MAX_WRITE_BYTES: u64 = 220_000;
 pub const USER_MAX_READ_BYTES: u64 = 20_000_000;
 pub const USER_MAX_WRITE_BYTES: u64 = 20_000_000;
-
-/// Paths whose *shape* says "credentials": dotted secret dirs (`.ssh`, `.aws`…),
-/// env files, key/cert extensions, well-known credential filenames. Checked
-/// against the workspace-relative form so a nested `configs/.env.local` is
-/// caught the same as a top-level one.
-pub fn is_sensitive_path(root: &Path, path: &Path) -> bool {
-    let relative = path.strip_prefix(root).unwrap_or(path);
-    let components: Vec<String> = relative
-        .components()
-        .filter_map(|component| component.as_os_str().to_str())
-        .map(|component| component.to_ascii_lowercase())
-        .collect();
-    if components.iter().any(|component| {
-        matches!(
-            component.as_str(),
-            ".ssh" | ".aws" | ".gnupg" | ".azure" | ".kube"
-        )
-    }) {
-        return true;
-    }
-    if components
-        .windows(2)
-        .any(|pair| pair[0] == ".config" && matches!(pair[1].as_str(), "gcloud" | "gh"))
-    {
-        return true;
-    }
-    let Some(name) = components.last() else {
-        return false;
-    };
-    name == ".env"
-        || name.starts_with(".env.")
-        || matches!(
-            name.as_str(),
-            ".npmrc"
-                | ".pypirc"
-                | ".netrc"
-                | ".git-credentials"
-                | "credentials"
-                | "credentials.json"
-                | ".credentials.json"
-                | "auth.json"
-                | "auth-profiles.json"
-                // Vibe's non-secret login-identity cache — names the signed-in
-                // account even though it holds no token.
-                | "whoami_cache.json"
-                // Antigravity's OAuth tokens for remote MCP servers.
-                | "mcp_oauth_tokens.json"
-                | "secrets.json"
-                | "secrets.yaml"
-                | "secrets.yml"
-        )
-        || [".pem", ".key", ".p12", ".pfx", ".jks"]
-            .iter()
-            .any(|suffix| name.ends_with(suffix))
-}
 
 /// Klide's inbox of unreviewed Memory proposals. Pending lessons must not
 /// reach a run until a person keeps them, so a run can't read the store

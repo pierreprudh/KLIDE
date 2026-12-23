@@ -172,7 +172,7 @@ pub fn propose(ws: &Workspace, run_id: &str, request: Request) -> Result<Proposa
         return Err("Propose a reusable decision or fact, not a run handoff.".into());
     }
     let path = ws.resolve_existing(&request.evidence.path)?;
-    if crate::workspace::is_sensitive_path(ws.root(), &path) {
+    if crate::sensitive_paths::is_sensitive_path(ws.root(), &path) {
         return Err("Secret files cannot be memory proposal evidence.".into());
     }
     // Klide's own state (memory notes, the proposal inbox, missions, the
