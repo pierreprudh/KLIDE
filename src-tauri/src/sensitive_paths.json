@@ -1,0 +1,17 @@
+{
+  "dirs": [".ssh", ".aws", ".gnupg", ".azure", ".kube", ".config/gcloud", ".config/gh"],
+  "files": [
+    ".env", ".env.*", ".env-*", ".env_*", ".envrc",
+    ".npmrc", ".pypirc", ".netrc", ".git-credentials",
+    "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
+    "*.pem", "*.key", "*.p8", "*.p12", "*.pfx", "*.jks", "*.keystore",
+    "credentials", "credentials.json", "credentials.yaml", "credentials.yml", "credentials.toml", ".credentials.json",
+    "secrets.json", "secrets.yaml", "secrets.yml", "secrets.toml",
+    "*service-account*.json", "*service_account*.json",
+    "auth.json", "auth-profiles.json", "whoami_cache.json", "mcp_oauth_tokens.json"
+  ],
+  "unaskedFiles": [
+    "*credentials*.json", "*credentials*.yaml", "*credentials*.yml", "*credentials*.toml",
+    "*secret*.json", "*secret*.yaml", "*secret*.yml", "*secret*.toml"
+  ]
+}

@@ -94,6 +94,7 @@ mod terminal_resume;
 mod lsp;
 mod search;
 mod secrets;
+mod sensitive_paths;
 mod klide_skill;
 mod services_menu;
 mod skills;

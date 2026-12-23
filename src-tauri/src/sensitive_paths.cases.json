@@ -1,0 +1,13 @@
+{
+  "sensitive": [
+    ".env", "configs/.env.local", ".env-prod", ".envrc", ".npmrc", "home/.netrc", ".pypirc", ".git-credentials",
+    ".ssh/config", "keys/id_rsa", "keys/id_ed25519", "certs/server.pem", "certs/Server.PEM", "apple/AuthKey.p8", "app/release.keystore",
+    ".aws/config", ".config/gcloud/settings", ".config/gh/hosts.yml", "home/.config/gh/hosts.yml",
+    "credentials", "credentials.json", "config/secrets.yaml", "secrets.toml", "auth.json", "gcp/my-service-account-prod.json"
+  ],
+  "unasked": ["k8s/prod-secrets.yaml", "helm/secret.yml", "aws-credentials.toml"],
+  "ordinary": [
+    "src/env.rs", "docs/environment.md", "src/secrets.rs", "src/credentials.ts", "keys/id_rsa.pub", "src/id_generator.ts",
+    "auth.ts", "monkey.ts", "gh/hosts.yml", ".config/other/hosts.yml", "package.json"
+  ]
+}
