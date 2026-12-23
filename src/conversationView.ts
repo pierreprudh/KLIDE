@@ -21,11 +21,12 @@ import {
 } from "./runningConversations";
 import { getLiveWorkerParentIds, subscribeWorkerStatus, useHasLiveWorker } from "./workerStatus";
 import {
-  getFinishedUnseenIds,
+  getUnseenEnds,
   subscribeRunAttention,
-  useFinishedUnseen,
+  useUnseenEnd,
   useNeedsYou,
   useNeedsYouIds,
+  type UnseenEnd,
 } from "./runAttention";
 
 export { UNTITLED_CONVERSATION };
@@ -48,7 +49,7 @@ export function conversationViewMark(
 }
 
 /** What a conversation is doing, from the one you act on down. */
-export type ConversationStatus = "needs-you" | "running" | "finished-unseen" | "idle";
+export type ConversationStatus = "needs-you" | "running" | "finished-unseen" | "failed-unseen" | "idle";
 
 /** The title every surface shows: the stored one, or the one fallback. */
 export function conversationTitle(convo: Pick<Conversation, "title"> | null | undefined): string {
@@ -59,17 +60,17 @@ export function conversationTitle(convo: Pick<Conversation, "title"> | null | un
 /**
  * The one precedence: waiting on you outranks working (it is the state you
  * act on), working — its own run or a background worker it dispatched —
- * outranks a finish you have not seen yet, and only then is it idle.
+ * outranks an end you have not seen yet, and only then is it idle.
  */
 export function conversationStatus(facts: {
   needsYou: boolean;
   running: boolean;
   liveWorker: boolean;
-  finishedUnseen: boolean;
+  unseenEnd: UnseenEnd | undefined;
 }): ConversationStatus {
   if (facts.needsYou) return "needs-you";
   if (facts.running || facts.liveWorker) return "running";
-  if (facts.finishedUnseen) return "finished-unseen";
+  if (facts.unseenEnd) return facts.unseenEnd === "failed" ? "failed-unseen" : "finished-unseen";
   return "idle";
 }
 
@@ -82,6 +83,8 @@ export function conversationStatusWord(status: ConversationStatus): string | nul
       return "running";
     case "finished-unseen":
       return "finished";
+    case "failed-unseen":
+      return "failed";
     case "idle":
       return null;
   }
@@ -103,12 +106,12 @@ export function useConversationView(
   const needsYou = useNeedsYou(convo.id);
   const running = useIsConversationRunning(convo.id);
   const liveWorker = useHasLiveWorker(convo.id);
-  const finishedUnseen = useFinishedUnseen(convo.id);
+  const unseenEnd = useUnseenEnd(convo.id);
   const machineId = useConversationMachine(convo.id);
   return {
     title: conversationTitle(convo),
     machineId,
-    status: conversationStatus({ needsYou, running, liveWorker, finishedUnseen }),
+    status: conversationStatus({ needsYou, running, liveWorker, unseenEnd }),
     age: relativeTime(convo.updatedAt),
   };
 }
@@ -119,12 +122,12 @@ export function useConversationStatusOf(): (conversationId: string) => Conversat
   const needsYou = useNeedsYouIds();
   const running = useSyncExternalStore(subscribeRunningConversations, getRunningConversationIds);
   const workers = useSyncExternalStore(subscribeWorkerStatus, getLiveWorkerParentIds, getLiveWorkerParentIds);
-  const finished = useSyncExternalStore(subscribeRunAttention, getFinishedUnseenIds, getFinishedUnseenIds);
+  const ends = useSyncExternalStore(subscribeRunAttention, getUnseenEnds, getUnseenEnds);
   return (id) =>
     conversationStatus({
       needsYou: needsYou.has(id),
       running: running.has(id),
       liveWorker: workers.has(id),
-      finishedUnseen: finished.has(id),
+      unseenEnd: ends.get(id),
     });
 }

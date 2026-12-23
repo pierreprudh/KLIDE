@@ -43,8 +43,10 @@ const toastFor = new Map<string, number>();
 /** run id → the request a macOS notification already went out for. One per
  *  asking edge: a replayed or repeated event for the same request is quiet. */
 const notifiedFor = new Map<string, string>();
+/** How a run ended while nobody was looking. */
+export type UnseenEnd = "finished" | "failed";
 /** Conversations whose run ended while nobody was looking — until opened. */
-let finishedUnseen: ReadonlySet<string> = new Set();
+let unseenEnds: ReadonlyMap<string, UnseenEnd> = new Map();
 
 function publish() {
   needsYou = new Set(waiting.keys());
@@ -98,20 +100,20 @@ export function needsYouSummary(conversationId: string): string | undefined {
   return askedFor.get(conversationId);
 }
 
-/** Did this conversation finish while you were elsewhere? Cleared when it is
- *  shown. For the rail, which lifts the row's ink a step. */
-export function useFinishedUnseen(conversationId: string): boolean {
+/** How this conversation ended while you were elsewhere, if it did. Cleared
+ *  when it is shown. */
+export function useUnseenEnd(conversationId: string): UnseenEnd | undefined {
   return useSyncExternalStore(
     (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
-    () => finishedUnseen.has(conversationId),
-    () => false,
+    () => unseenEnds.get(conversationId),
+    () => undefined,
   );
 }
 
-/** Every conversation that finished while you were elsewhere, as one set. A
- *  new set on every change, so it can serve `useSyncExternalStore`. */
-export function getFinishedUnseenIds(): ReadonlySet<string> {
-  return finishedUnseen;
+/** Every conversation that ended while you were elsewhere, as one map. A new
+ *  map on every change, so it can serve `useSyncExternalStore`. */
+export function getUnseenEnds(): ReadonlyMap<string, UnseenEnd> {
+  return unseenEnds;
 }
 
 export function subscribeRunAttention(fn: () => void): () => void {
@@ -119,22 +121,22 @@ export function subscribeRunAttention(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-export function finishedUnseenNow(conversationId: string): boolean {
-  return finishedUnseen.has(conversationId);
+export function unseenEndNow(conversationId: string): UnseenEnd | undefined {
+  return unseenEnds.get(conversationId);
 }
 
-function setFinishedUnseen(conversationId: string, on: boolean): void {
-  if (finishedUnseen.has(conversationId) === on) return;
-  const next = new Set(finishedUnseen);
-  if (on) next.add(conversationId);
+function setUnseenEnd(conversationId: string, end: UnseenEnd | undefined): void {
+  if (unseenEnds.get(conversationId) === end) return;
+  const next = new Map(unseenEnds);
+  if (end) next.set(conversationId, end);
   else next.delete(conversationId);
-  finishedUnseen = next;
+  unseenEnds = next;
   for (const fn of listeners) fn();
 }
 
 /** A panel showing this conversation, visibly. Returns the release. */
 export function showConversation(conversationId: string): () => void {
-  setFinishedUnseen(conversationId, false);
+  setUnseenEnd(conversationId, undefined);
   onScreen.set(conversationId, (onScreen.get(conversationId) ?? 0) + 1);
   return () => {
     const n = (onScreen.get(conversationId) ?? 1) - 1;
@@ -293,7 +295,11 @@ async function recoverRunAttention(runId: string): Promise<void> {
 export function watchRunAttention(): () => void {
   let unlisten: (() => void) | null = null;
   let stopped = false;
+  // An outcome arrives just before its run leaves the live set.
+  const failed = new Set<string>();
   const stopOutcomes = subscribeRunOutcomes((id, outcome) => {
+    if (outcome === "failure") failed.add(id);
+    else failed.delete(id);
     if (!isOnScreen(id)) playSound(outcome);
   });
   void listen<RunAttention>("run:attention", (e) => applyRunAttention(e.payload)).then((fn) => {
@@ -310,8 +316,12 @@ export function watchRunAttention(): () => void {
     // panel counts as seen even while the window is behind another app —
     // the conversation is right there when you come back, and a dot on the
     // row you are reading would ask you to leave it and return to clear it.
-    for (const id of checked) if (!live.has(id) && !onScreen.has(id)) setFinishedUnseen(id, true);
-    for (const id of checked) if (!live.has(id)) checked.delete(id);
+    for (const id of checked) {
+      if (live.has(id)) continue;
+      checked.delete(id);
+      const end = failed.delete(id) ? "failed" : "finished";
+      if (!onScreen.has(id)) setUnseenEnd(id, end);
+    }
     for (const id of live) {
       if (checked.has(id)) continue;
       checked.add(id);
@@ -322,7 +332,7 @@ export function watchRunAttention(): () => void {
   sweep();
   // Coming back to the window settles what is on screen: anything marked
   // finished that a panel is showing has now been seen.
-  const seen = () => { for (const id of onScreen.keys()) setFinishedUnseen(id, false); };
+  const seen = () => { for (const id of onScreen.keys()) setUnseenEnd(id, undefined); };
   const onVisibility = () => { if (document.visibilityState === "visible") seen(); };
   if (typeof window !== "undefined") window.addEventListener("focus", seen);
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
@@ -342,6 +352,6 @@ export function resetRunAttention(): void {
   onScreen.clear();
   toastFor.clear();
   notifiedFor.clear();
-  finishedUnseen = new Set();
+  unseenEnds = new Map();
   publish();
 }

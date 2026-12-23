@@ -6792,6 +6792,14 @@ input.klide-rail-search:focus-visible {
   .klide-focus-convo-done-dot { animation: none; }
 }
 
+.klide-focus-convo-failed {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--danger);
+}
+
 .klide-focus-convo-pinned {
   display: grid;
   place-items: center;
@@ -12757,7 +12765,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 .klide-ws-waiting {
   display: inline-flex;
+  align-items: center;
   gap: 4px;
+  color: var(--warning);
 }
 .klide-ws-waiting-mark {
   display: inline-flex;
@@ -13112,6 +13122,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 .klide-ws-run-mark[data-status="finished-unseen"] {
   color: var(--success);
+}
+.klide-ws-run-mark[data-status="failed-unseen"] {
+  color: var(--danger);
 }
 
 /* A conversation's tab: the run button plus its ×, which sits over the logo

@@ -65,6 +65,7 @@ describe("what a screen reader hears", () => {
     expect(runStatus({ current: true, split: false, status: "needs-you" })).toEqual(["open", "needs you"]);
     expect(runStatus({ current: false, split: true, status: "running" })).toEqual(["open beside", "running"]);
     expect(runStatus({ current: false, split: false, status: "finished-unseen" })).toEqual(["finished"]);
+    expect(runStatus({ current: false, split: false, status: "failed-unseen" })).toEqual(["failed"]);
     expect(runStatus({ current: false, split: false, status: "idle" })).toEqual([]);
   });
 
