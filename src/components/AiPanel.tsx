@@ -1,5 +1,4 @@
 import { MissionGateReviews, MissionWorkerTray, parsePlanMissionReceipt } from "./ai/MissionCard";
-import { positiveCap } from "../agent/scheduledRunInput";
 import { playTabSwitch } from "./workspace/tabSwitchMotion";
 import { composerDraftKey, readComposerDraft, useComposerDraft } from "./ai/composerDraft";
 import { playSound } from "../sound";
@@ -11,7 +10,7 @@ import { turnSubagents } from "./ai/turnSubagents";
 import { SideQuestionText } from "./ai/SideQuestionText";
 import { SideQuestionResize } from "./ai/SideQuestionResize";
 import "./ai/sideQuestions.css";
-import { sideQuestionDirective, sideQuestionModel, sideQuestionContext } from "./ai/sideQuestions";
+import { PARENT_SNAPSHOT, sideQuestionDirective, sideQuestionModel, sideQuestionContext } from "./ai/sideQuestions";
 import { useProviderMenu } from "../hooks/useProviderMenu";
 import { providerMenuStacks } from "./providerMenuViews";
 import { useRemoteRunConnection } from "./ai/useRemoteRunConnection";
@@ -31,7 +30,7 @@ import { wakeTurnMode } from "./ai/wake";
 import { ArtifactOutputRows, ArtifactOutputSelection } from "./ai/ArtifactOutputPicker";
 import { NativePermissionSelector } from "./ai/NativePermissionSelector";
 import { launchPermissions, nativePermissionMode } from "../agent/nativePermissions";
-import { artifactPrompt, type ArtifactOutput } from "./ai/artifactOutput";
+import { type ArtifactOutput } from "./ai/artifactOutput";
 import {
   Fragment,
   memo,
@@ -87,7 +86,7 @@ import {
 } from "../contextTray";
 import { acceptRunCheckpoints, listCheckpoints, readAgentRunEvents, startAgentRun, stopAgentRun, resolveDiff, resolveUserQuestion, resolvePermission, revertRunCheckpoints, setRunCommandPolicy, setRunEditPolicy, getAgentRunState, reattachAgentRun } from "../agent/client";
 import { createRunController, settleUnsentTurn, type GateDecision, type RunClient, type RunControllerDeps, type CliSessionRef } from "./ai/runController";
-import { parseSubagentDirective, resolveSubagent, buildSubagentSystemPrompt, matchSubagents, extractInlineSubagentCalls, type Subagent } from "../agent/subagents";
+import { resolveSubagent, matchSubagents, type Subagent } from "../agent/subagents";
 import { resolveAdvisor } from "../agent/advisor";
 import { serviceAdvisorConsult } from "../agent/advisorConsult";
 import { disabledToolsFor, toolsForMode } from "../agent/tools";
@@ -127,7 +126,6 @@ import {
 import { DELEGATE_IDS, isDelegateId } from "../delegates";
 import { tailCliSession } from "../runs";
 import { runMessagesToMsgs } from "./ai/replayConversation";
-import { providerCaps } from "../agent/providerCatalog";
 import { isCustomProvider } from "../customProviders";
 import type {
   AgentAttachment as Attachment,
@@ -174,12 +172,13 @@ import { ModelPicker } from "./ai/ModelPicker";
 import { inboxPresentation, remoteQuestionBlock, remoteQuestionHint, parseDeliveryReason, peerName, useCoordinationInbox } from "./ai/coordinationPeers";
 import { AgentActivity } from "./ai/AgentActivity";
 import { approveMachineQuestion, reviewEnvelope } from "../agent/coordination";
-import { allFavModels, favModelsFor } from "../favModels";
+import { favModelsFor } from "../favModels";
 import { forgetModelForProvider, isForeignModelFor, rememberedModelForProvider, storedModelForProvider, switchModelForProvider } from "./ai/rememberedModel";
 import { agentPickForConversation, routedModelString } from "../agent/harnessSource";
 import { readHarnessSourceSupport } from "../ipc/hermes";
 import { conversationMark } from "../modelIdentity";
-import { MINIMAL_CHAT_SYSTEM_PROMPT, buildSystemPrompt } from "./ai/system-prompt";
+import { runSettings, systemPromptFor, type PromptContext } from "./ai/runRequest";
+import { admitMessage, assembleTurn, readSource, type TurnSource } from "./ai/turnAssembly";
 import { ATTACH_ACCEPT, pastedTextAttachment, stageFiles, stagedImageBytes } from "./ai/attachments";
 import { extractPdfText } from "../ipc/pdf";
 import { AttachmentCard, AttachmentTray } from "./ai/AttachmentTray";
@@ -200,7 +199,7 @@ import { draftSpans, joinSkillToken, skillTokenCaret, skillTokenOf, splitSkillTo
 import { ComposerHighlight } from "./ai/ComposerHighlight";
 import { skillLedes, useSkillAppearances } from "../skillAppearance";
 import { EXPLAIN_PREFIX, GOAL_PREFIX, MISSION_PREFIX, SLASH_PROMPTS, replaceSlashWord, slashKeyAction, slashQueryAt, stepSlashIndex, type SlashQuery } from "./ai/slashCommands";
-import { admitDraft, asksForWorkspaceInspection, builtinSlashCommands, composeSlashMenu, loadAgentMode, modePeekText, saveAgentMode, turnModeFor, workModeFor } from "./ai/composerCommands";
+import { builtinSlashCommands, composeSlashMenu, loadAgentMode, modePeekText, saveAgentMode, workModeFor } from "./ai/composerCommands";
 import { navigatePromptHistory, promptHistoryEntries } from "./ai/promptHistory";
 import { summarizeAndHandoff, generateMemoryLessons, detectAndGenerateSkill } from "./ai/summarize";
 import { proposeFromConversation, subscribeMemoryChanged, writeMemory } from "../memory";
@@ -247,7 +246,6 @@ import {
 } from "./ai/contextBudget";
 import { TweenedNumber } from "./ai/TweenedNumber";
 import {
-  contextCeiling,
   contextSizeLabel,
   providerHasContextWindowSetting,
   resolveGaugeWindow,
@@ -261,11 +259,6 @@ import { THIS_MAC, isRemoteProvider } from "../ipc/machines";
 import { openSettingsSection } from "../settingsNavigation";
 import { initialsOf, useUserInfo } from "../hooks/useUserInfo";
 import { SETTINGS, useSetting } from "../settingsStore";
-
-/** The tool-turn cap a `/goal` turn runs under when Settings asks for less.
- *  Claude Code and Codex give a goal no practical cap; 200 is a long leash
- *  that still ends a run stuck in a loop. */
-const GOAL_MIN_TURNS = 200;
 
 function LocalServerStartingRow({ providerLabel, centered = false }: { providerLabel: string; centered?: boolean }) {
   const hairline = (
@@ -1943,13 +1936,13 @@ export function AiPanel({
       void ensureFileList();
       requestAnimationFrame(() => taRef.current?.focus());
     },
-    init: () => void send({ ...SLASH_PROMPTS.init }),
+    init: () => void send({ origin: "command", ...SLASH_PROMPTS.init }),
     interview: () => {
       // /interview starts a structured code interview in Plan mode (read-only)
       // so the agent can't edit while it reads. The mode rides on the prompt,
       // not on the picker — see SLASH_PROMPTS.
       if (!modelSupportsTools && !providerDelegatesWork) selectMode("plan");
-      void send({ ...SLASH_PROMPTS.interview });
+      void send({ origin: "command", ...SLASH_PROMPTS.interview });
     },
   });
   // Skills follow the built-ins; a Claude Code conversation also offers the
@@ -2306,43 +2299,14 @@ export function AiPanel({
   }
   const toolsAvailableForDraft =
     !providerDelegatesWork && modelSupportsTools;
-  const systemPromptForDraft = useMemo(() => {
-    let prompt: string;
-    if (effectiveMode === "chat" && providerCaps(provider).minimalChatContext && !(workspaceRoot && toolsAvailableForDraft)) {
-      prompt = MINIMAL_CHAT_SYSTEM_PROMPT;
-    } else {
-      prompt = buildSystemPrompt(
-        workspaceRoot,
-        stopAfterRejection,
-        skills,
-        effectiveMode,
-        toolsAvailableForDraft,
-        projectRules,
-        harnessSettings,
-        model,
-        provider,
-        projectRulesFile
-      );
-    }
-    if (effectiveMode !== "chat" && toolsAvailableForDraft && asksForWorkspaceInspection(input)) {
-      prompt += `
-
-This user request requires workspace inspection. Before answering, you MUST call list_dir with path "." (or the requested relative directory) and wait for its tool result. Do not answer from memory, do not infer from prior conversation, and do not say you used list_dir unless an actual list_dir tool result appears in this turn. For folder questions, answer only from the tool result's Folders section.`;
-    }
-    return prompt;
-  }, [
-    effectiveMode,
-    harnessSettings,
-    input,
-    model,
-    projectRules,
-    projectRulesFile,
-    provider,
-    skills,
-    stopAfterRejection,
-    toolsAvailableForDraft,
-    workspaceRoot,
-  ]);
+  const promptContext = useMemo<PromptContext>(
+    () => ({ workspaceRoot, stopAfterRejection, skills, projectRules, projectRulesFile, settings: harnessSettings }),
+    [workspaceRoot, stopAfterRejection, skills, projectRules, projectRulesFile, harnessSettings],
+  );
+  const systemPromptForDraft = useMemo(
+    () => systemPromptFor(promptContext, { mode: effectiveMode, provider, model, toolsAvailable: toolsAvailableForDraft, text: input }),
+    [promptContext, effectiveMode, provider, model, toolsAvailableForDraft, input],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -2958,11 +2922,12 @@ This user request requires workspace inspection. Before answering, you MUST call
     if (hostMachine) {
       if (!isRemoteProvider(session.provider)) {
         notify("This agent cannot run on the chosen machine.", { tone: "warn" });
+        returnToDraft(turn);
         return;
       }
       requestConversationMachine(session.conversationId, hostMachine);
     }
-    void send({ text: turn.text, attachments: turn.attachments, mode: turn.mode });
+    void sendOrReturn({ origin: "first-message", ...turn });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingHeroSend]);
 
@@ -2977,7 +2942,7 @@ This user request requires workspace inspection. Before answering, you MUST call
     const text = followUpMessage.text.trim();
     onFollowUpConsumed?.();
     if (!text) return;
-    void send({ text });
+    void sendOrReturn({ origin: "follow-up", text });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [followUpMessage]);
 
@@ -3710,41 +3675,15 @@ This user request requires workspace inspection. Before answering, you MUST call
     const carriedTurn = carry != null
       ? withCarriedHistory(historyBefore(msgsRef.current, turn.text), turn.text, carry, turn.attachments)
       : { text: turn.text, attachments: turn.attachments, conversationHistory: undefined };
-    const toolsAvailable = turn.modelSupportsTools;
-    const disabledTools = disabledToolsFor(turn.mode, harnessSettings?.toolOverrides);
-    // Use the same provider capability and prompt as the draft estimate.
-    let systemPrompt = turn.mode === "chat" && providerCaps(turn.provider).minimalChatContext && !(workspaceRoot && toolsAvailable)
-      ? MINIMAL_CHAT_SYSTEM_PROMPT
-      : buildSystemPrompt(workspaceRoot, stopAfterRejection, skills, turn.mode, toolsAvailable, projectRules, harnessSettings, turn.model, turn.provider, projectRulesFile);
-    // Subagent turn: append the role specialisation to the base prompt.
-    const subagentDef = turn.subagent ? resolveSubagent(turn.subagent) : undefined;
-    if (subagentDef) systemPrompt = buildSubagentSystemPrompt(subagentDef, systemPrompt);
-    if (turn.mode !== "chat" && toolsAvailable && asksForWorkspaceInspection(turn.text)) {
-      systemPrompt += `
-
-This user request requires workspace inspection. Before answering, you MUST call list_dir with path "." (or the requested relative directory) and wait for its tool result. Do not answer from memory, do not infer from prior conversation, and do not say you used list_dir unless an actual list_dir tool result appears in this turn. For folder questions, answer only from the tool result's Folders section.`;
-    }
-    // Context window: num_ctx only matters for Ollama (other adapters
-    // ignore it). This is the *ceiling* — the user's cap, else the model's
-    // trained window — and Rust sizes the working window under it.
-    const ctxCeiling = providerHasContextWindowSetting(turn.provider)
-      ? contextCeiling(contextLimit ?? 0, harnessSettings?.contextWindows?.[turn.model])
-      : 0;
-    const numCtx = ctxCeiling > 0 ? ctxCeiling : undefined;
-    const effortBudget = harnessSettings?.effortBudgets?.[turn.model];
-    const numPredict =
-      turn.provider === "ollama" && effortBudget && effortBudget > 0 ? effortBudget : undefined;
+    // The same prompt as the draft estimate, plus the turn's own role.
+    const systemPrompt = systemPromptFor(promptContext, {
+      mode: turn.mode, provider: turn.provider, model: turn.model,
+      toolsAvailable: turn.modelSupportsTools, text: turn.text,
+      subagent: turn.subagent ? resolveSubagent(turn.subagent) : undefined,
+    });
     const reflectionLevel = turn.modelSupportsReflection ? turn.reflectionLevel : undefined;
-    const maxParallelTools = harnessSettings?.maxParallelTools;
-    // A goal is worked to its finish line, not to a step: the runaway guard
-    // moves out to GOAL_MIN_TURNS unless Settings already allows more.
-    const maxTurns = turn.goal
-      ? Math.max(harnessSettings?.maxTurns ?? 0, GOAL_MIN_TURNS)
-      : harnessSettings?.maxTurns;
-    const commandTimeoutSecs = harnessSettings?.commandTimeoutSecs;
-    const testAfterEditCommand = harnessSettings?.testAfterEditCommand?.trim();
     const parentContext = sideQuestion?.getContext() ?? (sideQuestionParent ? loadConversations<Conversation>().find(conversation => conversation.id === sideQuestionParent)?.msgs : undefined);
-    const attachments = parentContext ? [...carriedTurn.attachments, { path: "Parent conversation snapshot", content: sideQuestionContext(parentContext, sideQuestionParent) }] : carriedTurn.attachments;
+    const attachments = parentContext ? [...carriedTurn.attachments, { path: PARENT_SNAPSHOT, content: sideQuestionContext(parentContext, sideQuestionParent) }] : carriedTurn.attachments;
     return {
       sideQuestionOf: sideQuestionParent,
       workspaceRoot, mode: sideQuestionParent ? "plan" : turn.mode, provider: turn.provider, model: turn.model,
@@ -3754,29 +3693,19 @@ This user request requires workspace inspection. Before answering, you MUST call
       context: { workspaceRoot, attachments, lensItems: turn.projectContext?.items ?? [], estimatedTokens: 0, omitted: [] },
       systemPrompt,
       skills: enabledRunSkills(skills),
-      disabledTools: disabledTools.length > 0 ? disabledTools : undefined,
-      numCtx,
-      numPredict,
+      ...runSettings(harnessSettings, {
+        mode: turn.mode, provider: turn.provider, model: turn.model,
+        detectedWindow: contextLimit ?? 0, isGoal: !!turn.goal,
+      }),
       reflectionLevel,
-      maxParallelTools: maxParallelTools && maxParallelTools > 1 ? maxParallelTools : undefined,
-      maxTurns: maxTurns && maxTurns > 0 ? maxTurns : undefined,
-      commandTimeoutSecs: commandTimeoutSecs && commandTimeoutSecs > 0 ? commandTimeoutSecs : undefined,
-      runCostCapUsd: positiveCap(harnessSettings?.runCostCapUsd),
       requireDiffReview,
       autoApproveCommands: launch.autoApproveCommands || undefined,
       nativePermissionMode: launch.nativePermissionMode,
-      testAfterEditCommand: testAfterEditCommand || undefined,
       goal: turn.goal,
-      // Stars are the router's strongest preference and live only in this
-      // renderer's storage, so an `auto` turn carries them along.
-      preferredModels: isAutoProvider(turn.provider) ? allFavModels() : undefined,
       // A thread carried in from a CLI's own session continues *that* session
       // on its first headless turn; the Rust side ignores it once the CLI has
       // reported a newer id of its own.
       delegateSession: conversationSession.delegateSession ?? undefined,
-      // The Settings pair for describing photos this model can't see; absent,
-      // Rust picks automatically (`agent::sight`).
-      eyes: eyesSettingOf(harnessSettings),
       // A name for a new thread, asked beside its first turn
       // (`conversationNaming.ts` says when; Rust `agent::naming` says who).
       naming: namingRequestFor({
@@ -3834,28 +3763,29 @@ This user request requires workspace inspection. Before answering, you MUST call
 
   // Per-message actions (Retry / Edit / Branch / Delete). All assume the
   // harness is idle — the chip row renders them disabled while `streaming`.
-  // Retrying or editing drops everything *after* the target and reuses the
-  // composer's `send` path so attachments/context-mode re-evaluation run
-  // again. Attachments from the original send are not re-attached (v1).
+  // Retry and Edit replace a message and everything after it, once the new
+  // turn is ready to go: a server that does not start leaves the thread as it
+  // was. The composer's own draft and files are not part of it.
+  const resending = useRef<string | null>(null);
+  async function resend(message: Msg & { role: "user" }, text: string): Promise<boolean> {
+    // ⌘↩ also blurs the edit box, which commits the same words twice. Other
+    // words, sent while the server is still starting, are handed back.
+    if (resending.current !== null) return resending.current === text;
+    resending.current = text;
+    try {
+      return await send({ origin: "resend", text, message });
+    } finally {
+      resending.current = null;
+    }
+  }
+
   function retryFromMessage(i: number) {
     if (streaming) return;
-    const m = msgs[i];
-    if (!m) return;
-    let userText: string | null = null;
-    let truncateAt: number;
-    if (m.role === "user") {
-      userText = m.content;
-      truncateAt = i;
-    } else {
-      let j = i - 1;
-      while (j >= 0 && msgs[j].role !== "user") j -= 1;
-      if (j < 0) return;
-      userText = (msgs[j] as Msg & { role: "user" }).content;
-      truncateAt = j;
-    }
-    if (!userText || !userText.trim()) return;
-    setMsgs(msgs.slice(0, truncateAt));
-    void send({ text: userText });
+    let at = i;
+    while (at >= 0 && msgs[at]?.role !== "user") at -= 1;
+    const message = msgs[at];
+    if (message?.role !== "user" || (!message.content.trim() && !message.attachments?.length)) return;
+    void resend(message, message.content);
   }
 
   function editMessage(i: number) {
@@ -3873,15 +3803,14 @@ This user request requires workspace inspection. Before answering, you MUST call
     setEditingIdx(null);
     setEditingDraft("");
     if (!text.trim() || text === m.content) return;
-    // Replace the bubble in place, drop everything after, and resend —
-    // same path as `retryFromMessage` so attachments/context-mode are
-    // re-evaluated. The conversation id stays, so this is an in-place
-    // edit-and-regenerate, not a new chat.
-    const next = [...msgsRef.current].slice(0, i + 1);
-    next[i] = { ...(msgsRef.current[i] as Msg & { role: "user" }), content: text, queueState: undefined, queueId: undefined };
-    msgsRef.current = next;
-    setMsgs(next);
-    void send({ text });
+    // The conversation id stays: this is an in-place edit-and-regenerate, not
+    // a new chat. A turn that could not start gives the edited words back.
+    const conversationId = conversationSessionRef.current.conversationId;
+    void resend(m, text).then((left) => {
+      if (left || conversationSessionRef.current.conversationId !== conversationId) return;
+      setEditingIdx(i);
+      setEditingDraft(text);
+    });
   }
 
   function cancelEdit() {
@@ -3941,23 +3870,57 @@ This user request requires workspace inspection. Before answering, you MUST call
     setMsgs(msgs.slice(0, i));
   }
 
-  async function send(opts?: { text?: string; mode?: AgentMode; attachments?: Attachment[] }) {
-    const rawText = opts?.text ?? input;
-    const stagedFiles = opts?.attachments ?? pendingAttachments;
-    const selectedOutput = opts?.text === undefined ? artifactOutput : null;
-    const text = rawText.trim() || stagedFiles.length
-      ? artifactPrompt(rawText, selectedOutput, skills)
-      : rawText;
-    // Whether this draft is a turn is `admitDraft`'s call, shared with Focus:
-    // `/btw` goes to the side; a busy composer (server warming, or the
-    // terminal mid-turn — a headless turn now would drive it from two sides),
-    // an empty draft, a lone skill lede, a bare `/goal` or `/mission`, or a
-    // text-less turn for a delegate TUI is not a turn.
-    const admission = admitDraft({
-      draft: rawText,
-      text,
-      attachments: stagedFiles.length,
-      loneSkillLede: opts?.text === undefined && !!skillToken && !draftBody.trim(),
+  /** Words typed outside this composer whose turn could not start come back
+   *  to it, unless something is already being written there. */
+  function returnToDraft(turn: { text: string; attachments?: Attachment[]; mode?: AgentMode }) {
+    setInput((current) => (current.trim() ? `${turn.text}\n\n${current}` : turn.text));
+    if (turn.attachments?.length) setPendingAttachments((current) => [...turn.attachments!, ...current]);
+    if (turn.mode) setNextSendMode(turn.mode);
+  }
+  async function sendOrReturn(source: Extract<TurnSource, { origin: "first-message" | "follow-up" }>) {
+    if (!(await send(source))) returnToDraft(source);
+  }
+
+  /** Send one message, from wherever it was written. What it may take from the
+   *  composer is `turnAssembly`'s call, and it is only taken once the turn is
+   *  ready to go. False when no turn left: nothing was taken or replaced. */
+  async function send(source: TurnSource = { origin: "composer" }): Promise<boolean> {
+    const message = readSource(source, {
+      draft: input,
+      attachments: pendingAttachments,
+      nextMode: nextSendMode,
+      output: artifactOutput,
+      loneSkillLede: !!skillToken && !draftBody.trim(),
+    }, skills);
+    const { takes } = message;
+    const conversationId = conversationSessionRef.current.conversationId;
+    const takeFromComposer = () => {
+      if (takes.draft) {
+        // Anything typed while the turn was getting ready stays.
+        setInput((current) => (current === input ? "" : current));
+        setMention(null); setSlash(null);
+        historyIndexRef.current = null; historyDraftRef.current = "";
+      }
+      if (takes.staged) {
+        setNextSendMode(null);
+        setArtifactOutput(null);
+      }
+    };
+    const replaceMessage = () => {
+      if (source.origin !== "resend") return true;
+      // Found by identity: rows may have arrived while the server started.
+      const at = msgsRef.current.indexOf(source.message);
+      if (at < 0) return false;
+      msgsRef.current = msgsRef.current.slice(0, at);
+      setMsgs(msgsRef.current);
+      return true;
+    };
+    // Whether this is a turn is `admitDraft`'s call, shared with Focus: `/btw`
+    // goes to the side; a busy composer (server warming, or the terminal
+    // mid-turn — a headless turn now would drive it from two sides), an empty
+    // draft, a lone skill lede, a bare `/goal` or `/mission`, or a text-less
+    // turn for a delegate TUI is not a turn.
+    const admission = admitMessage(message, {
       isSideQuestion: !!sideQuestionParent,
       busy: terminalTurn === "running" || serverStarting,
       missingModel: provider === "ollama" && !model,
@@ -3965,84 +3928,69 @@ This user request requires workspace inspection. Before answering, you MUST call
     });
     if (admission.kind === "side-question") {
       openSideQuestion(admission.question);
-      setInput(""); setSlash(null);
-      return;
+      if (takes.draft) { setInput(""); setSlash(null); }
+      return true;
     }
-    if (admission.kind === "reject") return;
-    const { goal, mission } = admission;
+    if (admission.kind === "reject") return false;
     if (delegateSession) {
       // Delegate TUIs take text only — attachments aren't wired to their stdin.
-      if (terminalSendPending.current) return;
+      if (terminalSendPending.current) return false;
       terminalSendPending.current = true;
       try {
-        await writeDelegatePty(delegateSessionId(currentId, provider), `${text}\r`);
+        await writeDelegatePty(delegateSessionId(currentId, provider), `${message.text}\r`);
         if (conversationSessionRef.current.conversationId === currentId) {
-          setInput(current => current === rawText ? "" : current);
-          setMention(null); setSlash(null); setNextSendMode(null);
-          if (selectedOutput) setArtifactOutput(null);
+          takeFromComposer();
+          replaceMessage();
         }
+        return true;
       } catch (error) {
         notify(`Couldn't send the message: ${errMessage(error)}`, { tone: "error" });
+        return false;
       } finally { terminalSendPending.current = false; }
-      return;
     }
     cancelledWarmupRef.current = false;
-    if (!(await ensureLocalServerReady())) return;
+    if (!(await ensureLocalServerReady())) return false;
     // User hit Stop while the server was warming up — back out before launching.
-    if (cancelledWarmupRef.current) { cancelledWarmupRef.current = false; return; }
+    if (cancelledWarmupRef.current) { cancelledWarmupRef.current = false; return false; }
     // This is the activation boundary for a resumed local conversation. The
     // transcript itself stays passive; only a genuine send may inspect/warm
     // its saved model. Await the result so this first turn gets the correct
     // tool/reflection flags instead of the previous conversation's values.
-    const modelInspection = await activateModelInspectionForSend();
-    const supportsToolsForTurn = modelInspection.supportsTools;
-    const supportsReflectionForTurn = modelInspection.supportsReflection;
+    const inspection = await activateModelInspectionForSend();
+    if (source.origin === "resend" && conversationSessionRef.current.conversationId !== conversationId) return false;
     // A conversation that no longer fits is not this panel's to fold: the
     // Run trims and, if it must, summarizes its own older turns before its
     // first request (agent/compaction.rs), the same for every surface.
-    // `@<subagent> <task>` re-flavors this turn with a named subagent's role +
-    // mode. The directive's mode wins over the picker; the rest of the turn
-    // (the task text) runs through the normal harness path, badged in the chat.
-    const directive = parseSubagentDirective(text);
-    const effectiveText = directive ? directive.task : text;
-    const subagentModel = directive?.subagent.model;
-    // A `/goal` lede rides in Work whatever the picker says — reaching an
-    // objective takes edits. The text goes out as typed; the system prompt
-    // names what the lede asks (`buildSystemPrompt`).
-    const mode = turnModeFor({
+    takeFromComposer();
+    if (takes.staged) setPendingAttachments((current) => current.filter((a) => !message.attachments.includes(a)));
+    if (!replaceMessage()) return false;
+    const { turn, background, tookEditor } = await assembleTurn(message, admission, {
+      clientId: genId(),
       isSideQuestion: !!sideQuestionParent,
-      subagentMode: directive?.subagent.mode,
-      goalOrMission: !!(goal || mission),
-      pinned: opts?.mode ?? nextSendMode,
-      picked: agentModeRef.current,
-      modelSupportsTools: supportsToolsForTurn,
+      pickedMode: agentModeRef.current,
+      provider, model,
+      modelSupportsTools: inspection.supportsTools,
+      modelSupportsReflection: inspection.supportsReflection,
+      reflectionLevel: reflectionLevelWithin(panelReflectionLevel, inspection.reflectionLevels),
       delegatesWork: providerDelegatesWork,
-      text: effectiveText,
+      mentionedFiles: collectAttachments,
+      editorFiles: (staged) => editorAttachments(workspaceRoot, {
+        staged,
+        sent: msgsRef.current.flatMap((m) => (m.role === "user" ? m.attachments ?? [] : [])),
+        canReadFiles: inspection.supportsTools || providerDelegatesWork,
+      }),
+      projectContext: (text) => {
+        const items = lensItemsForPrompt(projectContext, text, contextMode);
+        return items.length > 0 ? { mode: contextMode, items } : undefined;
+      },
     });
-    setInput(""); setMention(null); setSlash(null); setNextSendMode(null);
-    historyIndexRef.current = null; historyDraftRef.current = "";
-    if (selectedOutput) setArtifactOutput(null);
-    setPendingAttachments([]);
-    const collected = await collectAttachments(effectiveText);
-    // Staged photos/documents ride ahead of @-mention file attachments.
-    // A CLI reads what follows its own slash command as arguments.
-    const cliCommand = providerDelegatesWork && effectiveText.trimStart().startsWith("/");
-    const fromEditor = cliCommand ? [] : editorAttachments(workspaceRoot, {
-      staged: stagedFiles,
-      sent: msgsRef.current.flatMap((m) => (m.role === "user" ? m.attachments ?? [] : [])),
-      canReadFiles: supportsToolsForTurn || providerDelegatesWork,
-    });
-    if (fromEditor.length) spendSelection();
-    const attachments = [...stagedFiles, ...collected, ...fromEditor];
-    const activeProjectContext = lensItemsForPrompt(projectContext, effectiveText, contextMode);
-    controller.send({ clientId: genId(), text: effectiveText, mode, provider, model: subagentModel ?? model, modelSupportsTools: supportsToolsForTurn, modelSupportsReflection: supportsReflectionForTurn, reflectionLevel: subagentModel ? undefined : reflectionLevelWithin(panelReflectionLevel, modelInspection.reflectionLevels), attachments, subagent: directive?.subagent.id, goal: goal && !directive ? { objective: goal.objective } : undefined, projectContext: activeProjectContext.length > 0 ? { mode: contextMode, items: activeProjectContext } : undefined });
-    // A subagent named *inside* a larger message (not a leading directive) runs
-    // in the background, concurrent with the main answer above.
-    if (!directive && !sideQuestionParent) {
-      for (const call of extractInlineSubagentCalls(text)) {
-        void runBackgroundSubagent(call.subagent, call.task);
-      }
+    if (tookEditor) spendSelection();
+    if (message.missingFiles.length) {
+      notify(`Sent without ${message.missingFiles.join(", ")}: no longer stored. Attach it again if it matters.`, { tone: "warn" });
     }
+    controller.send(turn);
+    for (const call of background) void runBackgroundSubagent(call.subagent, call.task);
+    return true;
   }
 
   // Run a named subagent in the background alongside the main conversation: drop
@@ -4056,20 +4004,24 @@ This user request requires workspace inspection. Before answering, you MUST call
     const placeholder: Msg = { role: "assistant", content: "", subagent: def.label, subagentRunId: runId, subagentPending: true };
     msgsRef.current = [...msgsRef.current, placeholder];
     setMsgs(msgsRef.current);
-    const base = buildSystemPrompt(workspaceRoot, stopAfterRejection, skills, def.mode, modelSupportsTools && def.mode !== "chat", projectRules, harnessSettings, model, provider, projectRulesFile);
-    const systemPrompt = buildSubagentSystemPrompt(def, base);
+    const childModel = def.model ?? model;
+    const systemPrompt = systemPromptFor(promptContext, {
+      mode: def.mode, provider, model: childModel, text: task, subagent: def, background: true,
+      toolsAvailable: modelSupportsTools && def.mode !== "chat",
+    });
     let report = "";
     try {
       const session = await startAgentRun({
         runId, parentId: currentId, workspaceRoot, mode: def.mode,
-        provider, model: def.model ?? model, text: task, attachments: [],
+        provider, model: childModel, text: task, attachments: [],
         context: { workspaceRoot, attachments: [], lensItems: [], estimatedTokens: 0, omitted: [] },
         systemPrompt,
         skills: enabledRunSkills(skills),
         requireDiffReview: false,
-        // A child of an Auto panel routes on the same stars as its parent.
-        preferredModels: isAutoProvider(provider) ? allFavModels() : undefined,
-        maxTurns: harnessSettings?.maxTurns && harnessSettings.maxTurns > 0 ? harnessSettings.maxTurns : undefined,
+        ...runSettings(harnessSettings, {
+          mode: def.mode, provider, model: childModel,
+          detectedWindow: childModel === model ? contextLimit ?? 0 : 0,
+        }),
       }, (ev) => {
         if (ev.type === "assistant_message") {
           const t = extractAssistantText(ev.content);
@@ -4393,7 +4345,7 @@ This user request requires workspace inspection. Before answering, you MUST call
     <div className={`klide-btw-layout${btw?.parentId === currentId ? " has-side" : ""}${sidePanelOpen ? " is-open" : ""}`} style={btw?.parentId === currentId ? { width: "100%", height: "100%", minWidth: 0 } : { display: "contents" }}>
     {designMounted && workspaceRoot && (
       <DesignMode workspaceRoot={workspaceRoot} open={designOpen} right={designRight} onClose={() => setDesignOpen(false)}
-        onSend={(task) => { void send({ text: task, mode: goalOrPlan() }); }} />
+        onSend={(task) => { void send({ origin: "card", text: task, mode: goalOrPlan() }); }} />
     )}
     {lightboxImage && createPortal(
       <div
@@ -5082,7 +5034,7 @@ This user request requires workspace inspection. Before answering, you MUST call
                   : !isStreamingActive && m.role === "assistant" && parseConfigUsage(m.content)
                     // Claude Code's `/config` usage is a menu in its terminal
                     // app; headless it is a list, so draw the menu here.
-                    ? <CliConfigCard options={parseConfigUsage(m.content)!} workspaceRoot={workspaceRoot} disabled={streaming} onApply={(text) => void send({ text })} />
+                    ? <CliConfigCard options={parseConfigUsage(m.content)!} workspaceRoot={workspaceRoot} disabled={streaming} onApply={(text) => void send({ origin: "card", text })} />
                     : <>{renderMessageBody(m, isStreamingActive || isThinkingActive, { results: attachedResults, responseCost: responseStatsByRow.get(i)?.responseCost, workspaceRoot, onOpenRun: onOpenRunInMissionControl, thinkingOverride: messageReveal.reasoningIndex === i ? extractThinking(m) : delegationThoughts.get(i), hideThinking: foldedTurns.answers.has(i) && !(messageReveal.reasoningIndex === i && !toolRuns.some(run => run.answer === i)), inRun: foldedTurns.inRun.has(i), questionVerdict: foldedTurns.verdicts.byQuestion.get(i), dropVerdict: foldedTurns.verdicts.replies.has(i) })}</>}
                 {!isStreamingActive && !isAssistantPlaceholder && isResponseEnd && m.content?.trim() && (
                   <>

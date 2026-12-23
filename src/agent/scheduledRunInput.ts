@@ -4,9 +4,8 @@
 
 import type { AgentMode, ProviderId, StartAgentRunInput } from "./types";
 import type { HarnessSettings } from "../settingsStore";
-import { isAutoProvider } from "./providers";
 import { buildSystemPrompt } from "../components/ai/system-prompt";
-import { allFavModels } from "../favModels";
+import { positiveCap, runSettings } from "../components/ai/runRequest";
 import { enabledRunSkills, loadFilesystemSkills, loadSkills, mergeFilesystemSkills } from "../skills";
 import { readWorkspaceTextFile } from "../workspaceFs";
 
@@ -24,15 +23,10 @@ export async function scheduledRunInput({ root, provider, model, mode, text, set
   return {
     workspaceRoot: root, provider, model, mode, text, attachments: [],
     systemPrompt: buildSystemPrompt(root, true, skills, mode, mode !== "chat", rules.text, settings, model, provider, rules.file),
-    skills: enabledRunSkills(skills), maxParallelTools: settings.maxParallelTools,
-    requireDiffReview: true, maxTurns: settings.maxTurns, commandTimeoutSecs: settings.commandTimeoutSecs,
-    runCostCapUsd: positiveCap(costCap === undefined ? settings.runCostCapUsd : costCap),
-    testAfterEditCommand: settings.testAfterEditCommand,
-    numCtx: settings.contextWindows?.[model], reflectionLevel: settings.reflectionLevels?.[model],
-    preferredModels: isAutoProvider(provider) ? allFavModels() : undefined,
+    skills: enabledRunSkills(skills),
+    requireDiffReview: true,
+    ...runSettings(settings, { mode, provider, model, detectedWindow: 0 }),
+    ...(costCap === undefined ? {} : { runCostCapUsd: positiveCap(costCap) }),
+    reflectionLevel: settings.reflectionLevels?.[model],
   };
-}
-
-export function positiveCap(cap: number | null | undefined): number | undefined {
-  return cap && Number.isFinite(cap) && cap > 0 ? cap : undefined;
 }

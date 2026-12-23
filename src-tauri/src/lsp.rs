@@ -76,6 +76,8 @@ struct Launch {
 
 struct Session {
     server: Server,
+    /// The editor's. A check's own server is private to it.
+    shared: bool,
     dir: PathBuf,
     child: Mutex<Child>,
     stdin: Mutex<Option<ChildStdin>>,
@@ -233,6 +235,7 @@ fn read_frame(input: &mut impl BufRead) -> Result<Option<String>, String> {
 
 fn spawn(
     server: Server,
+    shared: bool,
     launch: &Launch,
     env: Vec<(OsString, OsString)>,
     on_event: impl Fn(LspEvent) + Send + 'static,
@@ -259,17 +262,18 @@ fn spawn(
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let session = Arc::new(Session {
         server,
+        shared,
         dir: launch.dir.clone(),
         child: Mutex::new(child),
         stdin: Mutex::new(stdin),
     });
-    // One server per project: a reloaded window starts over and must not
+    // One editor server per project: a reloaded window starts over and must not
     // leave the previous one running unseen.
     let replaced: Vec<Arc<Session>> = {
         let mut sessions = lock_sessions();
         let old: Vec<u64> = sessions
             .iter()
-            .filter(|(_, s)| s.server == server && s.dir == launch.dir)
+            .filter(|(_, s)| shared && s.shared && s.server == server && s.dir == launch.dir)
             .map(|(id, _)| *id)
             .collect();
         sessions.insert(id, session.clone());
@@ -338,7 +342,7 @@ pub async fn lsp_start(
             Ok(launch) => launch,
             Err(reason) => return Ok(LspStart::Unavailable { reason }),
         };
-        let id = spawn(server, &launch, env, move |event| {
+        let id = spawn(server, true, &launch, env, move |event| {
             let _ = on_event.send(event);
         })?;
         Ok(LspStart::Started {
@@ -355,25 +359,50 @@ pub async fn lsp_start(
 /// two in flight could overtake each other on the blocking pool.
 #[tauri::command]
 pub async fn lsp_send(id: u64, messages: Vec<String>) -> Result<(), String> {
-    crate::blocking::run(move || {
-        let session = lock_sessions().get(&id).cloned().ok_or("The language server has stopped")?;
-        let mut stdin = session.stdin.lock().unwrap_or_else(|e| e.into_inner());
-        let stdin = stdin.as_mut().ok_or("The language server has stopped")?;
-        messages.iter().try_for_each(|body| write_frame(stdin, body)).map_err(|e| e.to_string())
-    })
-    .await
+    crate::blocking::run(move || send(id, &messages)).await
+}
+
+pub(crate) fn send(id: u64, messages: &[String]) -> Result<(), String> {
+    let session = lock_sessions().get(&id).cloned().ok_or("The language server has stopped")?;
+    let mut stdin = session.stdin.lock().unwrap_or_else(|e| e.into_inner());
+    let stdin = stdin.as_mut().ok_or("The language server has stopped")?;
+    messages.iter().try_for_each(|body| write_frame(stdin, body)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn lsp_stop(id: u64) -> Result<(), String> {
     crate::blocking::run(move || {
-        let session = lock_sessions().remove(&id);
-        if let Some(session) = session {
-            session.stop();
-        }
+        stop(id);
         Ok(())
     })
     .await
+}
+
+pub(crate) fn stop(id: u64) {
+    let session = lock_sessions().remove(&id);
+    if let Some(session) = session {
+        session.stop();
+    }
+}
+
+/// A TypeScript server of the caller's own, beside the editor's: for a check
+/// that must not disturb it (`agent/edit_errors.rs`). The caller has checked
+/// that the folder is trusted, and stops it. Returns its id and
+/// `initializationOptions`.
+pub(crate) fn start_private(
+    root: &Path,
+    file: &Path,
+    sandbox: Option<&crate::agent::sandbox::Sandbox>,
+    on_event: impl Fn(LspEvent) + Send + 'static,
+) -> Result<(u64, Value), String> {
+    let env = crate::agent::command_env::env_for(root);
+    let mut launch = typescript_launch(root, file, &env)?;
+    if let Some((program, mut args)) = sandbox.and_then(|s| s.wrap(&launch.program.to_string_lossy())) {
+        launch.program = program.into();
+        launch.args.splice(0..0, args.drain(..).map(OsString::from));
+    }
+    let id = spawn(Server::Typescript, false, &launch, env, on_event)?;
+    Ok((id, launch.options))
 }
 
 /// Klide is quitting.
@@ -490,7 +519,7 @@ mod tests {
             (Server::Typescript, typescript_launch(root, file, &env).unwrap())
         };
         let (tx, rx) = mpsc::channel();
-        let id = spawn(server, &launch, env, move |event| drop(tx.send(event))).unwrap();
+        let id = spawn(server, true, &launch, env, move |event| drop(tx.send(event))).unwrap();
         let hello = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "processId": std::process::id(), "rootUri": null, "capabilities": {},
             "initializationOptions": launch.options,
@@ -511,7 +540,7 @@ mod tests {
         let launch = Launch { program: "/bin/cat".into(), args: vec![], dir: dir.0.clone(), options: json!({}) };
         let start = || {
             let (tx, rx) = mpsc::channel();
-            let id = spawn(Server::Typescript, &launch, vec![], move |event| drop(tx.send(event))).unwrap();
+            let id = spawn(Server::Typescript, true, &launch, vec![], move |event| drop(tx.send(event))).unwrap();
             (id, rx)
         };
         let next = |rx: &mpsc::Receiver<LspEvent>| rx.recv_timeout(Duration::from_secs(10)).unwrap();

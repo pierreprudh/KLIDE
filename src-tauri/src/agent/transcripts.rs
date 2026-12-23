@@ -153,6 +153,7 @@ pub fn write_summary(runs_dir: &Path, summary: &AgentRunSummary) -> Result<(), S
         // transcripts are bounded (≤16 turns), so the re-read is cheap.
         summary.last_event = last_assistant_summary(&events);
         summary.validation = Some(summarize_validation(&events));
+        summary.pr_urls = super::opened_prs::opened_pull_requests(&events);
     }
     let path = summary_path(runs_dir, &summary.id);
     let encoded = serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?;
@@ -660,6 +661,32 @@ mod tests {
     use super::*;
     use crate::agent::types::{AgentUsage, PermissionRequest, ToolResult};
 
+    /// A headless CLI turn runs inside Klide's own loop: what the CLI did is
+    /// appended to this transcript, so its PRs reach the saved summary too.
+    #[test]
+    fn a_cli_agent_s_pull_request_reaches_the_saved_summary() {
+        let runs = std::env::temp_dir().join(format!("klide-pr-summary-{}", run_id()));
+        let mut summary = summary_for("run_cli");
+        summary.provider = "codex".into();
+        std::fs::create_dir_all(&runs).unwrap();
+        for (seq, event) in [
+            AgentEvent::ObservedToolCall {
+                run_id: "run_cli".into(), tool_call_id: "t".into(), provider: "codex".into(), name: "shell".into(),
+                input: serde_json::json!({ "command": "gh pr create --fill" }), summary: String::new(),
+                parent_tool_call_id: None, ts: 1,
+            },
+            AgentEvent::ObservedToolResult {
+                run_id: "run_cli".into(), tool_call_id: "t".into(), ok: true,
+                content: "https://github.com/o/r/pull/7\n".into(), parent_tool_call_id: None, ts: 2,
+            },
+        ].into_iter().enumerate() {
+            append_event(&runs, "run_cli", seq as u64, &event).unwrap();
+        }
+        write_summary(&runs, &summary).unwrap();
+        assert_eq!(read_summary(&runs, "run_cli").unwrap().pr_urls, ["https://github.com/o/r/pull/7"]);
+        std::fs::remove_dir_all(runs).unwrap();
+    }
+
     #[test]
     fn conversations_created_in_one_clock_tick_have_distinct_journals() {
         let mut ids = std::collections::HashSet::new();
@@ -997,6 +1024,7 @@ mod tests {
             last_event: None,
             worktree: None,
             validation: None,
+            pr_urls: Vec::new(),
             parent_id: None,
         };
         write_summary(&dir, &summary).unwrap();
@@ -1042,6 +1070,7 @@ mod tests {
             last_event: None,
             worktree: None,
             validation: None,
+            pr_urls: Vec::new(),
             parent_id: None,
         };
         write_summary(&dir, &summary).unwrap();
@@ -1268,6 +1297,7 @@ mod tests {
             last_event: None,
             worktree: None,
             validation: None,
+            pr_urls: Vec::new(),
             parent_id: None,
         }
     }

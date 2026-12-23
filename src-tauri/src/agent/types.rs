@@ -160,6 +160,11 @@ pub struct StartRunRequest {
     /// failing check is returned to the model as a not-ok tool result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test_after_edit_command: Option<String>,
+    /// `Some(false)` when code intelligence is off in Settings: a finished
+    /// Run is then not asked to fix the errors its edits caused
+    /// (`agent::edit_errors`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_edits: Option<bool>,
     /// Set when this turn was a `/goal <objective>`: the model's "done" is
     /// checked against `test_after_edit_command` before the Run may end, and a
     /// failing check buys another round (`agent::goal`). Absent on an
@@ -395,6 +400,10 @@ pub struct AgentRunSummary {
     pub worktree: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation: Option<AgentValidationSummary>,
+    /// GitHub URLs of the pull requests this conversation opened, first
+    /// opened first. Read from the transcript by `write_summary`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pr_urls: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
 }

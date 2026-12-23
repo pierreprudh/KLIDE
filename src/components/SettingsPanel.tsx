@@ -2278,7 +2278,7 @@ export function SettingsPanel({
                 />
                 <Row
                   title="Code intelligence"
-                  description="Show errors, types and definitions for TypeScript and Rust. Trusted folders only; Rust can use a few GB of memory."
+                  description="Show errors, types and definitions for TypeScript and Rust, and let Kit fix the TypeScript errors its edits cause. Trusted folders only; Rust can use a few GB of memory."
                   control={
                     <Toggle
                       checked={codeIntelligence}

@@ -741,6 +741,7 @@ mod tests {
                 last_event: None,
                 worktree: None,
                 validation: None,
+                pr_urls: Vec::new(),
                 parent_id: parent_id.map(str::to_string),
             },
         )

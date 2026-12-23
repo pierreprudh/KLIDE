@@ -206,6 +206,8 @@ Klide/
 │   │       ├── transcriptReducer.ts  Live Msg[] view of one run's fold (region splice, stable refs)
 │   │       ├── turnDriver.ts      Streaming state machine for one turn
 │   │       ├── runController.ts   The panel's one owner of the turn queue, the live Run attachment and the gate table — no React
+│   │       ├── turnAssembly.ts    Any origin (composer, Focus, retry, edit, card…) into one turn, and what it may take from the composer
+│   │       ├── runRequest.ts      The Settings limits and system prompt every Run starts with
 │   │       ├── conversationSession.ts Atomic live Conversation identity
 │   │       ├── contextBudget.ts   Context-window accounting + auto-compaction threshold
 │   │       ├── autonomyLadder.ts  Mode choices + the Goal policy cycle (review/auto/full)
@@ -369,6 +371,7 @@ Klide/
     │       ├── eval.rs            Test-only golden scenarios over the real tool path
     │       ├── todo.rs            On-disk agent TODO list + mutation events
     │       ├── types.rs           Agent types (events, diffs, summaries)
+    │       ├── opened_prs.rs      Which PRs a conversation opened, read from its transcript
     │       └── transcripts.rs     Transcript persistence (JSONL, durable appends + atomic summaries)
     └── capabilities/
 ```
@@ -851,6 +854,14 @@ TypeScript falls back to Monaco's single-file worker and the status bar says
 `basic`, with the reason on hover. rust-analyzer checks into its own folder
 under `target/`, so it never blocks a running `cargo` or `tauri dev`. Rename and
 quick fixes are not offered yet: they edit files that have no open tab.
+
+Kit reads the errors its own edits cause (`agent/edit_errors.rs`). When a Run
+says it is done, the TypeScript and JavaScript files it edited, and up to 60
+that import them, are checked with a private server; errors that were there
+before the Run are subtracted. New ones go back to the model, twice at most,
+then the Run ends and says what is left. The check needs a trusted folder, runs
+in the command sandbox when that is on, gives up after 60 seconds, and never
+fails a Run. Edits made by shell commands are not covered, nor is Rust.
 
 ### IPC patterns
 
