@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **First setup feels calmer.** The landscape changes with each step in a soft pixel wave, and runs backwards when you go back. Signing in to GitHub shows the code and its two buttons, with the terminal text behind Show details.
+- **First setup feels calmer.** The landscape changes with each step in a soft pixel wave, and runs backwards when you go back. The title, the fields and the main button morph from one step to the next, in neutral colours. Signing in to GitHub shows the code and its two buttons, with the terminal text behind Show details.
 - **Fixed:** signing in to Codex from setup no longer stops at a terminal warning.
 - **Fixed:** a conversation keeps its name after a follow-up. On another machine, in the storage list and in Mission Control it could take the text of your newest message.
 - **Fixed:** the phone no longer says a conversation needs you because of a card left open by an interrupted turn.
