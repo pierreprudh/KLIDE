@@ -37,21 +37,36 @@ impl Wire {
             .map_err(|e| format!("Hermes ACP write: {e}"))
     }
 
-    /// Reopen a session. Hermes binds a client's MCP servers only to sessions
-    /// an ACP client created, and refuses the whole load for one started in a
-    /// terminal. Such a session is loaded without them: the conversation goes
-    /// on, without Klide's own tools.
-    async fn load(&mut self, id: &str, cwd: &str, emitter: &mut Emitter<'_>) -> Result<(), String> {
-        let params = |mcp: &Value| json!({"sessionId":id,"cwd":cwd,"mcpServers":mcp});
-        let first = self.request("session/load", params(&self.mcp), emitter, true).await;
-        let has_servers = self.mcp.as_array().is_some_and(|m| !m.is_empty());
-        match first {
-            Err(e) if has_servers && e.contains("invalid_params") => {
-                self.request("session/load", params(&json!([])), emitter, true).await?;
+    /// Reopen a session and answer the id to go on with. Hermes binds a client's
+    /// MCP servers, and asks it before edits, only in sessions an ACP client
+    /// owns; one its terminal owns refuses the servers at the load, or the mode
+    /// after it. That one goes on in a copy made by `copy`: its edits would run
+    /// unasked. No prompt has been sent at this point.
+    async fn load<F, R>(&mut self, id: &str, cwd: &str, emitter: &mut Emitter<'_>, copy: F) -> Result<String, String>
+    where
+        F: FnOnce() -> R,
+        R: std::future::Future<Output = Result<String, String>>,
+    {
+        match self.attach(id, cwd, emitter).await {
+            Err(e) if e.contains("invalid_params") => {
+                let owned = copy().await?;
+                self.session = Some(owned.clone());
+                self.attach(&owned, cwd, emitter).await?;
+                Ok(owned)
             }
-            other => { other?; }
+            other => other.map(|()| id.to_string()),
         }
-        Ok(())
+    }
+
+    async fn attach(&mut self, id: &str, cwd: &str, emitter: &mut Emitter<'_>) -> Result<(), String> {
+        self.request("session/load", json!({"sessionId":id,"cwd":cwd,"mcpServers":self.mcp}), emitter, true).await?;
+        self.ask_before_edits(id, emitter).await
+    }
+
+    /// A loaded session may carry an edit auto-approval mode selected by a
+    /// different host. Return it to asking; KIDE owns this turn's answers.
+    async fn ask_before_edits(&mut self, id: &str, emitter: &mut Emitter<'_>) -> Result<(), String> {
+        self.request("session/set_mode", json!({"sessionId":id,"modeId":"default"}), emitter, true).await.map(|_| ())
     }
 
     async fn request(
@@ -349,16 +364,15 @@ pub(super) async fn run(
         let params = json!({"cwd":cwd,"mcpServers":wire.mcp});
         let session = if let Some(id) = spec.resume {
             if init["agentCapabilities"]["loadSession"] != true { return Err("Hermes ACP cannot load this conversation".into()); }
-            wire.load(id, cwd, &mut emitter).await?;
-            id.to_string()
+            let (from, root) = (id.to_string(), std::path::PathBuf::from(cwd));
+            wire.load(id, cwd, &mut emitter, || crate::blocking::run(move || super::session_db::hermes_owned_copy(&from, &root))).await?
         } else {
             let response = wire.request("session/new", params, &mut emitter, true).await?;
-            response["sessionId"].as_str().filter(|s| !s.is_empty()).ok_or("Hermes ACP returned no session id")?.to_string()
+            let id = response["sessionId"].as_str().filter(|s| !s.is_empty()).ok_or("Hermes ACP returned no session id")?.to_string();
+            wire.ask_before_edits(&id, &mut emitter).await?;
+            id
         };
         wire.session = Some(session.clone());
-        // A loaded session may carry an edit auto-approval mode selected by a
-        // different host. Return it to asking; KIDE owns this turn's answers.
-        wire.request("session/set_mode", json!({"sessionId":session,"modeId":"default"}), &mut emitter, true).await?;
         let selected = crate::hermes_settings::selection(Some(spec.model))?;
         let model = if let Some(selected) = selected { Some(format!("{}:{}", selected.backend()?.0, if spec.model.is_empty() { selected.model.clone() } else { crate::hermes_settings::model_value(spec.model) })) }
             else { (!spec.model.is_empty()).then(|| crate::hermes_settings::model_value(spec.model)) };
@@ -516,16 +530,17 @@ mod tests {
         child.kill().await.unwrap();
     }
 
-    /// Hermes's answers for a terminal session: MCP servers refused, none taken.
+    /// Hermes's answers: servers refused for a terminal session, taken for ours.
     #[tokio::test]
-    async fn a_terminal_session_loads_without_the_servers_hermes_refuses() {
+    async fn a_terminal_session_goes_on_in_a_copy_klide_owns() {
         let script = r#"
 import json,sys
 for line in sys.stdin:
-    r=json.loads(line); p=r["params"]
+    r=json.loads(line); p=r["params"]; ours=p["sessionId"]=="copy"
+    refused={"error":{"code":-32603,"data":{"details":"invalid_params"}}}
     if p["sessionId"]=="gone": out={"error":{"code":-32603,"data":{"details":"not_found"}}}
-    elif p["mcpServers"]: out={"error":{"code":-32603,"data":{"details":"invalid_params"}}}
-    else: out={"result":{}}
+    elif r["method"]=="session/load": out={"result":{}} if ours or not p["mcpServers"] else refused
+    else: out={"result":{}} if ours else refused
     print(json.dumps({"jsonrpc":"2.0","id":r["id"],**out}),flush=True)
 "#;
         let mut child = Command::new("python3")
@@ -548,14 +563,40 @@ for line in sys.stdin:
         let channel = Channel::new(|_| Ok(()));
         let mut emitter = Emitter::new(&super::super::HERMES, "/tmp", None, &emitted, &channel);
         timeout(Duration::from_secs(10), async {
-            wire.load("terminal", "/tmp", &mut emitter).await.unwrap();
-            assert_eq!(wire.next, 2, "refused once, then loaded without servers");
-            let gone = wire.load("gone", "/tmp", &mut emitter).await.unwrap_err();
-            assert!(gone.contains("not_found"));
-            assert_eq!(wire.next, 3, "any other refusal is not retried");
+            let copy = || async { Ok("copy".to_string()) };
+            assert_eq!(wire.load("terminal", "/tmp", &mut emitter, copy).await.unwrap(), "copy");
+            assert_eq!(wire.session.as_deref(), Some("copy"));
+            assert_eq!(wire.load("copy", "/tmp", &mut emitter, || async { Err("copied twice".into()) }).await.unwrap(), "copy");
+            let servers = std::mem::replace(&mut wire.mcp, json!([]));
+            assert_eq!(wire.load("terminal", "/tmp", &mut emitter, copy).await.unwrap(), "copy", "refused at the mode");
+            wire.mcp = servers;
+            let gone = wire.load("gone", "/tmp", &mut emitter, || async { Err("copied".into()) }).await.unwrap_err();
+            assert!(gone.contains("not_found"), "any other refusal stands: {gone}");
         })
         .await
         .unwrap();
         child.kill().await.unwrap();
+    }
+
+    /// Real Hermes, one paid turn. HERMES_HOME must be a disposable copy of a
+    /// profile; KLIDE_TEST_HERMES_SESSION a session in it its terminal owns.
+    #[tokio::test]
+    #[ignore = "Uses a disposable Hermes profile and sends one real message"]
+    async fn live_terminal_session_answers() {
+        let id = std::env::var("KLIDE_TEST_HERMES_SESSION").unwrap();
+        let home = std::path::PathBuf::from(std::env::var("HERMES_HOME").unwrap());
+        assert!(home.join("klide-fixture").is_file());
+        let cwd = home.canonicalize().unwrap();
+        let mcp = super::super::McpWiring {
+            args: vec![],
+            env: vec![(MCP_ENV.into(), json!([{"name":"klide-probe","command":"/bin/cat","args":[],"env":[]}]).to_string())],
+            files: vec![],
+        };
+        let spec = ChatSpec { model: "", effort: None, resume: Some(&id), mcp: Some(&mcp), allowed_commands: &[] };
+        let emitted = AtomicBool::new(false);
+        let channel = Channel::new(|_| Ok(()));
+        let answer = run(&super::super::HERMES, &spec, cwd.to_str().unwrap(), None, "Reply with only: HERMES OK".into(), None, &emitted, &channel).await;
+        println!("answer: {answer:?}");
+        assert!(answer.unwrap().contains("HERMES OK"));
     }
 }

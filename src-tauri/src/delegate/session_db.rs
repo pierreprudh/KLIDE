@@ -427,6 +427,52 @@ pub(crate) fn install(provider: &str, id: &str, text: &str, root: &Path) -> Resu
         &home(provider, &super::ProcessEnv)?,
     )
 }
+/// Written as `acp`: Klide continues it over ACP, and only a session an ACP
+/// client owns takes that client's MCP servers and asks it before an edit.
+fn insert_hermes(
+    tx: &rusqlite::Transaction,
+    key: &str,
+    root: &Path,
+    model: Option<&str>,
+    started: f64,
+    turns: &[Turn],
+) -> Result<()> {
+    tx.execute("INSERT INTO sessions(id,source,cwd,model,started_at,message_count) VALUES(?1,'acp',?2,?3,?4,?5)",params![key,root.to_string_lossy(),model,started,turns.len() as i64]).map_err(err)?;
+    for t in turns {
+        tx.execute("INSERT INTO messages(session_id,role,content,tool_call_id,tool_calls,tool_name,timestamp,finish_reason,api_content,reasoning,reasoning_content,reasoning_details) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![key,t.role,t.content,t.tool_call_id,t.tool_calls,t.tool_name,t.timestamp,t.finish_reason,t.api_content,t.reasoning,t.reasoning_content,t.reasoning_details]).map_err(err)?;
+    }
+    Ok(())
+}
+
+/// Copy a session Hermes's terminal owns into one Klide can drive, and answer
+/// its id. The original is left as it was.
+pub(crate) fn hermes_owned_copy(id: &str, root: &Path) -> Result<String> {
+    owned_copy_in(&home("hermes", &super::ProcessEnv)?, id, root)
+}
+fn owned_copy_in(dir: &Path, id: &str, root: &Path) -> Result<String> {
+    if !plain_id(id) {
+        return Err("Invalid native session ID".into());
+    }
+    let (row, _, record) = hermes(dir, id)?;
+    if row.status != "done" {
+        return Err("Hermes has not finished its last answer in this conversation. Finish it in the Hermes terminal, then try again.".into());
+    }
+    let Record::Hermes { model, started, turns, .. } = record else {
+        return Err("Unknown database store".into());
+    };
+    let mut db = Connection::open_with_flags(
+        dir.join("state.db"),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .map_err(err)?;
+    db.busy_timeout(std::time::Duration::from_secs(5)).map_err(err)?;
+    let key = format!("klide_{}", crate::agent::transcripts::run_id());
+    let tx = db.transaction().map_err(err)?;
+    insert_hermes(&tx, &key, root, model.as_deref(), started, &turns)?;
+    tx.commit().map_err(err)?;
+    Ok(key)
+}
+
 fn install_into(provider: &str, id: &str, text: &str, root: &Path, dir: &Path) -> Result<String> {
     if !plain_id(id) {
         return Err("Invalid native session ID".into());
@@ -480,12 +526,7 @@ fn install_into(provider: &str, id: &str, text: &str, root: &Path, dir: &Path) -
                     return Err("The previously imported Hermes conversation has changed.".into());
                 }
             }
-            // `acp`: Klide continues it over ACP, and Hermes gives a client's MCP
-            // servers only to sessions an ACP client created.
-            tx.execute("INSERT INTO sessions(id,source,cwd,model,started_at,message_count) VALUES(?1,'acp',?2,?3,?4,?5)",params![key,root.to_string_lossy(),model,started,turns.len() as i64]).map_err(err)?;
-            for t in &turns {
-                tx.execute("INSERT INTO messages(session_id,role,content,tool_call_id,tool_calls,tool_name,timestamp,finish_reason,api_content,reasoning,reasoning_content,reasoning_details) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![key,t.role,t.content,t.tool_call_id,t.tool_calls,t.tool_name,t.timestamp,t.finish_reason,t.api_content,t.reasoning,t.reasoning_content,t.reasoning_details]).map_err(err)?;
-            }
+            insert_hermes(&tx, &key, root, model.as_deref(), started, &turns)?;
             tx.commit().map_err(err)?;
             Ok(key)
         }
@@ -645,6 +686,25 @@ mod tests {
         drop((dest, db));
         std::fs::remove_dir_all(a).unwrap();
         std::fs::remove_dir_all(b).unwrap();
+    }
+    #[test]
+    fn a_terminal_session_is_copied_into_one_klide_owns() {
+        let home = dir();
+        let db = init_hermes(&home);
+        db.execute_batch("INSERT INTO sessions VALUES('term','cli','/a','demo',1,NULL,2),('busy','cli','/a','demo',1,NULL,1);
+        INSERT INTO messages(session_id,role,content,timestamp) VALUES ('term','user','remember mint',1),('term','assistant','mint',2),('busy','user','go',1);").unwrap();
+        let key = owned_copy_in(&home, "term", Path::new("/a")).unwrap();
+        let source = |id: &str| -> String {
+            db.query_row("SELECT source FROM sessions WHERE id=?1", [id], |r| r.get(0)).unwrap()
+        };
+        assert_eq!((source(&key).as_str(), source("term").as_str()), ("acp", "cli"));
+        let copy = snapshot("hermes", &key, &home, false).unwrap();
+        assert_eq!(copy.messages.len(), 2);
+        assert_eq!(copy.row.cwd.as_deref(), Some("/a"));
+        assert_eq!(snapshot("hermes", "term", &home, false).unwrap().messages.len(), 2);
+        assert!(owned_copy_in(&home, "busy", Path::new("/a")).is_err());
+        drop(db);
+        std::fs::remove_dir_all(home).unwrap();
     }
     #[test]
     fn hermes_requires_the_call_result_and_destination() {
