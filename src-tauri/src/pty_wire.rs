@@ -39,19 +39,26 @@ pub(crate) fn host_source_behind(identity: &str, ours: &str) -> bool {
 /// running the old Harness for every background chat that follows.
 pub fn build_id() -> &'static str {
     static BUILD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    BUILD.get_or_init(|| {
-        std::env::current_exe()
-            .and_then(std::fs::metadata)
-            .map(|meta| {
-                let modified = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map_or(0, |d| d.as_nanos());
-                format!("{}-{modified}", meta.len())
-            })
-            .unwrap_or_default()
-    })
+    BUILD.get_or_init(|| std::env::current_exe().map(|exe| file_id(&exe)).unwrap_or_default())
+}
+
+/// The app on disk is no longer the one running: Klide was updated while open.
+/// A helper launched now would be the new build, which this one won't use.
+pub fn replaced_on_disk() -> bool {
+    std::env::current_exe().map(|exe| file_id(&exe)).unwrap_or_default() != build_id()
+}
+
+fn file_id(exe: &std::path::Path) -> String {
+    std::fs::metadata(exe)
+        .map(|meta| {
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            format!("{}-{modified}", meta.len())
+        })
+        .unwrap_or_default()
 }
 
 use crate::pty_host::{
@@ -380,6 +387,18 @@ mod tests {
     //! These source guards catch reintroduced module gates. Native CI builds
     //! and runtime smoke tests provide the platform acceptance separately.
     use super::*;
+
+    #[test]
+    fn a_replaced_app_is_another_build() {
+        assert!(!replaced_on_disk());
+        let exe = std::env::temp_dir().join(format!("klide-build-{}", crate::agent::transcripts::run_id()));
+        std::fs::write(&exe, "old").unwrap();
+        let before = file_id(&exe);
+        assert_eq!(file_id(&exe), before);
+        std::fs::write(&exe, "newer").unwrap();
+        assert_ne!(file_id(&exe), before);
+        std::fs::remove_file(exe).unwrap();
+    }
 
     #[test]
     fn a_key_request_round_trips_and_never_prints_a_key() {
