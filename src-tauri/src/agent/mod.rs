@@ -90,6 +90,7 @@ use tool_handlers::{network_invocation, parse_diff_decision, ADVISOR_ERROR_PREFI
 pub mod todo;
 pub mod tools;
 mod opened_prs;
+pub(crate) mod transcript_facts;
 pub mod transcripts;
 pub mod types;
 mod diagnostics;
@@ -1133,22 +1134,6 @@ fn settle_run(
 /// an auto-commit. A no-op when the tree is clean. Best-effort: a git failure
 /// here must not turn a successful run into an error, so results are ignored
 /// and the worst case is the pre-existing "branch has no commit" state.
-/// The newest `ConversationTitled` name recorded in a transcript, if any.
-/// Best-effort like its caller: an unreadable file or line yields `None`.
-fn conversation_title(transcript: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(transcript).ok()?;
-    text.lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .filter_map(|line| {
-            let event = line.get("event")?;
-            (event.get("type")?.as_str()? == "conversation_titled")
-                .then(|| event.get("title")?.as_str().map(str::to_string))
-                .flatten()
-        })
-        .filter(|title| !title.trim().is_empty())
-        .last()
-}
-
 /// klide-bot's GitHub noreply address: a co-author with it gets klide-bot's
 /// avatar in GitHub's author stack, the way Claude's commits show Claude's.
 /// The id is the `klide-bot[bot]` account's (`gh api 'users/klide-bot[bot]'`).
@@ -1197,10 +1182,12 @@ fn commit_worktree_on_done(runs_dir: &Path, summary: &AgentRunSummary) {
     if !dirty {
         return;
     }
-    // The conversation's name, not this turn's prompt: a continuation's
-    // summary title is its newest message ("finish on pls"), which made a
-    // useless commit subject on the branch the operator merges.
-    let title = conversation_title(Path::new(&summary.path)).unwrap_or_else(|| summary.title.clone());
+    // The conversation's name, not this turn's prompt ("finish on pls"), which
+    // made a useless commit subject on the branch the operator merges.
+    let title = read_events(runs_dir, &summary.id)
+        .ok()
+        .and_then(|events| transcript_facts::facts(&events).title)
+        .unwrap_or_else(|| summary.title.clone());
     let subject = format!("klide: {}", title_from_text(&title));
     // A Delegate worker on the CLI's own default model records "default" as
     // its model; the co-author line should name who wrote the code, so fall
@@ -2488,14 +2475,8 @@ async fn loop_body(
             .to_string_lossy()
             .to_string(),
         source: "klide".to_string(),
-        title: if wake {
-            prior_summary
-                .as_ref()
-                .map(|prior| prior.title.clone())
-                .unwrap_or_else(|| title_from_text(""))
-        } else {
-            title_from_text(&request.initial_text)
-        },
+        // `write_summary` keeps the name the Conversation already has.
+        title: title_from_text(&request.initial_text),
         status: "running".to_string(),
         provider: request.provider.clone(),
         model: request.model.clone(),
@@ -4740,7 +4721,8 @@ pub async fn agent_compact_conversation(
     // started meanwhile owns the summary, and is left to write it.
     if let Some(usage) = usage.filter(|_| !run_is_active(&app, &run_id)) {
         let (dir, id, events) = (runs_dir.clone(), run_id.clone(), events.clone());
-        crate::blocking::run(move || bill_between_runs(&dir, &id, &events, &usage)).await?;
+        // Losing the count must not lose the compaction.
+        let _ = crate::blocking::run(move || bill_between_runs(&dir, &id, &events, &usage)).await;
     }
     let notes = response.map(|r| r.content).unwrap_or_default();
     let stored = compaction::store_folded_results(&events[..cut.start], &mut |call_id, name, content| {
@@ -7539,6 +7521,7 @@ mod run_loop_tests {
         };
         let totals = || {
             let s = read_summary(&runs_dir, "thread").unwrap();
+            assert_eq!(s.title, "Complete the fixture task.", "a follow-up never renames it");
             (s.input_tokens, s.output_tokens, (s.cost_usd.unwrap() * 100.0).round() / 100.0, s.status)
         };
         let (request, caller) = send(0.40);
@@ -7549,8 +7532,11 @@ mod run_loop_tests {
         bill_between_runs(&runs_dir, "thread", &read_events(&runs_dir, "thread").unwrap(), &paid).unwrap();
         assert_eq!(totals(), (300, 30, 0.85, "done".into()));
 
-        let (request, caller) = send(0.40);
+        let (mut request, caller) = send(0.40);
+        request.initial_text = "finish on pls".into();
         drive_loop(Arc::new(FakeSupervisor::with_run("thread")), &runs_dir, "thread", request, caller.clone()).await;
+        let sent = serde_json::to_string(&*caller.seen_messages.lock().unwrap()).unwrap();
+        assert!(sent.contains("finish on pls"));
         assert_eq!(caller.seen_messages.lock().unwrap().len(), 2, "earlier spending does not reach this Run's cap");
         assert_eq!(totals(), (500, 50, 1.65, "done".into()));
     }

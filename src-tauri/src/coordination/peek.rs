@@ -9,6 +9,7 @@
 //! peer mail, because it is another conversation's words.
 
 use crate::agent::conversation_search::prose;
+use crate::agent::transcript_facts::{facts, TurnEnd, Waiting};
 use crate::agent::transcripts::{read_events, transcript_path, validate_run_id};
 use crate::agent::types::AgentEvent;
 use std::path::Path;
@@ -39,33 +40,18 @@ struct Step {
 
 /// Pure: the peek itself. `now_ms` only dates it.
 pub fn render(events: &[AgentEvent], now_ms: i64) -> String {
+    let facts = facts(events);
     let mut steps: Vec<Step> = Vec::new();
-    // Requests waiting for a person: (id, what for). A Run holds one at a time,
-    // but a sub-agent's card can stand beside its parent's.
-    let mut waiting: Vec<(&str, String)> = Vec::new();
     // Text streamed since the last finished message.
     let mut draft = String::new();
-    // How the turn stands. An interrupted app leaves no end, hence "last
-    // activity" beside it.
-    let mut turn = "in progress".to_string();
-    let mut agent = String::new();
     for event in events {
         match event {
             // A new turn: anything an interrupted one left open is over.
-            AgentEvent::RunStarted { provider, .. } => {
-                // "Claude Code" is how the user asks for it, not a Run id.
-                agent = crate::delegate::lookup(provider).map_or("Kit", |delegate| delegate.label()).to_string();
+            AgentEvent::RunStarted { .. } => {
                 steps.clear();
-                waiting.clear();
                 draft.clear();
-                turn = "in progress".into();
             }
             AgentEvent::RunResult { .. } | AgentEvent::RunError { .. } => {
-                turn = match event {
-                    AgentEvent::RunError { error, .. } => format!("failed: {}", clip(&error.message, MAX_STEP_CHARS)),
-                    _ => "ended".into(),
-                };
-                waiting.clear();
                 steps.iter_mut().for_each(|step| step.done = true);
             }
             AgentEvent::AssistantDelta { text, .. } => draft.push_str(text),
@@ -80,29 +66,31 @@ pub fn render(events: &[AgentEvent], now_ms: i64) -> String {
                     step.done = true;
                 }
             }
-            AgentEvent::PermissionRequested { request, auto_answered: false, .. } => {
-                waiting.push((&request.id, "the operator's permission".into()));
-            }
-            AgentEvent::DiffProposed { proposal, auto_applied: false, .. } => {
-                waiting.push((&proposal.id, format!("the operator's review of an edit to {}", proposal.path)));
-            }
-            AgentEvent::UserQuestionRequested { request_id, question, .. } => {
-                waiting.push((request_id, format!("the operator's answer to: {}", clip(question, MAX_STEP_CHARS))));
-            }
-            AgentEvent::PermissionResolved { request_id: id, .. }
-            | AgentEvent::DiffResolved { proposal_id: id, .. }
-            | AgentEvent::UserQuestionResolved { request_id: id, .. } => waiting.retain(|(open, _)| open != id),
             _ => {}
         }
     }
 
     let mut parts = Vec::new();
     if let Some(last) = events.last() {
-        // An imported transcript may never say who ran it.
-        let who = if agent.is_empty() { String::new() } else { format!("Agent: {agent}\n") };
+        // An imported transcript may never say who ran it. "Claude Code" is how
+        // the user asks for it, not a Run id.
+        let who = facts.agent.as_deref().map_or_else(String::new, |provider| {
+            format!("Agent: {}\n", crate::delegate::lookup(provider).map_or("Kit", |delegate| delegate.label()))
+        });
+        // An interrupted app leaves no end, hence "last activity" beside it.
+        let turn = match &facts.end {
+            None => "in progress".to_string(),
+            Some(TurnEnd::Finished) => "ended".to_string(),
+            Some(TurnEnd::Failed(error)) => format!("failed: {}", clip(error, MAX_STEP_CHARS)),
+        };
         parts.push(format!("{who}Turn: {turn}\nLast activity: {}", ago(now_ms - last.ts())));
     }
-    for (_, what) in &waiting {
+    for (_, card) in &facts.waiting {
+        let what = match card {
+            Waiting::Permission => "the operator's permission".to_string(),
+            Waiting::Diff { path } => format!("the operator's review of an edit to {path}"),
+            Waiting::Question { text } => format!("the operator's answer to: {}", clip(text, MAX_STEP_CHARS)),
+        };
         parts.push(format!("Waiting for {what}."));
     }
     let messages = prose(events);

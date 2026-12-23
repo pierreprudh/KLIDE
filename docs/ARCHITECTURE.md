@@ -372,6 +372,7 @@ Klide/
     │       ├── todo.rs            On-disk agent TODO list + mutation events
     │       ├── types.rs           Agent types (events, diffs, summaries)
     │       ├── opened_prs.rs      Which PRs a conversation opened, read from its transcript
+    │       ├── transcript_facts.rs Title, latest turn and open cards, folded once for every reader
     │       └── transcripts.rs     Transcript persistence (JSONL, durable appends + atomic summaries)
     └── capabilities/
 ```
