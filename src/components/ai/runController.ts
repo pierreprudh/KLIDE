@@ -345,7 +345,19 @@ export type RunController = {
  *  knows it, and reopening the conversation must not call it lost. */
 const startingTurns = new Set<string>();
 
+class TurnDropped extends Error {}
+
 const UNSENT = "This message was not delivered. Send it again.";
+
+/** Whether the Transcript holds this very message. A machine's clock may run a
+ *  little behind the Mac's, so an earlier one counts when the text matches.
+ *  Unsure means yes: "send it again" must never repeat work that ran. */
+function wasRecorded(message: Msg & { role: "user" }, events: AgentEvent[]): boolean {
+  const sent = message.ts;
+  if (sent === undefined) return true;
+  return events.some((e) => e.type === "user_message" &&
+    (e.ts >= sent || (e.ts >= sent - 120_000 && e.text === message.content)));
+}
 
 /** `msgs` with a turn that never ran settled: no longer "running", and the
  *  reason under it. Null when the message is not there waiting. */
@@ -735,7 +747,8 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       let session: AgentRunSession | undefined;
       const busySince = now();
       for (let attempt = 0; ; attempt++) {
-        if (generation !== mine) throw new Error(UNSENT);
+        // Left or stopped while waiting for a busy Run: never handed over.
+        if (generation !== mine) throw new TurnDropped(UNSENT);
         try {
           session = await startSession();
           accepted = true;
@@ -767,7 +780,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
     } catch (error) {
       if (generation !== mine) {
         if (accepted) return;
-        const text = deps().failureText(error, turn);
+        const text = error instanceof TurnDropped ? error.message : deps().failureText(error, turn);
         if (deps().conversationId() !== conversationId) {
           deps().hooks.onTurnUnsent?.(turn, conversationId, text);
           return;
@@ -923,10 +936,9 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
         const waiting = transcript.read().find((m) => m.role === "user" && m.queueState === "running");
         // A subagent's turn is written in its own Run's Transcript, not here.
         if (waiting?.role === "user" && waiting.queueId && !waiting.subagent && !startingTurns.has(waiting.queueId)) {
-          const onScreen = transcript.read().filter((m) => m.role === "user" && m.queueState !== "queued").length;
-          const recorded = snapshot.events.filter((e) => e.type === "user_message").length;
-          const settled = recorded < onScreen ? settleUnsentTurn(transcript.read(), waiting.queueId) : null;
-          if (settled) transcript.commit(settled);
+          transcript.commit(wasRecorded(waiting, snapshot.events)
+            ? transcript.read().map((m) => m === waiting ? { ...waiting, queueState: undefined, queueId: undefined } : m)
+            : settleUnsentTurn(transcript.read(), waiting.queueId) ?? transcript.read());
         }
       }
       const thisTurnFinished = (value: { len: number; terminal: boolean }) =>

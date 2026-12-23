@@ -366,13 +366,38 @@ describe("createRunController — generation retirement", () => {
   });
 
   it("settles a message left running by an earlier session when no Run knows it", async () => {
-    const stuck: Msg = { role: "user", content: "What this", queueId: "gone", queueState: "running" };
+    const stuck: Msg = { role: "user", content: "What this", queueId: "gone", queueState: "running", ts: 5 };
     const h = harness({ initial: [{ role: "user", content: "hi" }, { role: "assistant", content: "hello there, longer than the replay" }, stuck] });
     h.backend.backend({ transcript: [started(), userSaid("hi"), message("hello"), finished()] });
     h.controller.attach({ conversationId: CONVO, provider: "ollama" });
     await flush(10);
     expect(h.msgs()[2]).toMatchObject({ content: "What this", queueState: undefined });
     expect(h.msgs()[3]).toMatchObject({ role: "assistant", content: expect.stringContaining("not delivered") });
+  });
+
+  it("never calls a recorded message undelivered, whatever else the screen holds", async () => {
+    // An earlier failed start and a subagent turn: on screen, not in this Transcript.
+    const h = harness({ initial: [
+      { role: "user", content: "never ran" }, { role: "assistant", content: "⚠ machine unreachable, a long line the replay lacks" },
+      { role: "user", content: "@reviewer look", subagent: "reviewer" } as Msg, { role: "assistant", content: "a long subagent answer the replay lacks too" },
+      { role: "user", content: "go", queueId: "q", queueState: "running", ts: 5 },
+    ] });
+    h.backend.backend({ transcript: [started(), { ...userSaid("go"), ts: 6 } as AgentEvent] });
+    h.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    expect(h.msgs()[4]).toMatchObject({ content: "go", queueState: undefined });
+    expect(h.msgs().slice(5).some((m) => m.content.includes("not delivered"))).toBe(false);
+  });
+
+  it("reports a message dropped while it waited behind a busy Run", async () => {
+    const h = harness();
+    h.backend.busyFor(1);
+    h.controller.send(turn("a"));
+    h.controller.leave("load");
+    h.moveTo("convo-2");
+    await flush(10);
+    expect(h.backend.runs).toHaveLength(0);
+    expect(h.hooks.onTurnUnsent).toHaveBeenCalledWith(expect.objectContaining({ clientId: "a" }), CONVO, "This message was not delivered. Send it again.");
   });
 
   it("does not let a retired drain loop free the flag a new drain owns", async () => {

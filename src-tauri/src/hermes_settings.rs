@@ -424,7 +424,8 @@ pub fn own_setup() -> Result<OwnSetup, String> {
     })
 }
 /// `.env` credentials for Hermes's tools and chat gateways, never for a model.
-const TOOL_CREDENTIALS: [&str; 13] = [
+const TOOL_CREDENTIALS: [&str; 14] = [
+    "GITHUB_TOKEN",
     "BROWSERBASE_API_KEY", "CAMOFOX_SESSION_KEY", "DISCORD_BOT_TOKEN", "ELEVENLABS_API_KEY",
     "EXA_API_KEY", "FAL_KEY", "FIRECRAWL_API_KEY", "PARALLEL_API_KEY", "SLACK_APP_TOKEN",
     "SLACK_BOT_TOKEN", "TELEGRAM_BOT_TOKEN", "TERMINAL_SSH_KEY", "VOICE_TOOLS_OPENAI_KEY",
@@ -434,8 +435,11 @@ const TOOL_CREDENTIALS: [&str; 13] = [
 /// case is `false`: a provider named in `config.yaml` may sign in its own way
 /// (a local server, AWS, another CLI's login), so it counts as connected.
 pub fn has_model_source() -> Result<bool, String> {
-    if read()?.is_some() {
-        return Ok(true);
+    if let Some(selected) = read()? {
+        let keyed = importable_name(&selected.provider).is_some();
+        if !keyed || crate::providers::key_status(&selected.provider)?.has_key {
+            return Ok(true);
+        }
     }
     let home = hermes_home().ok_or("Cannot locate Hermes's configuration directory.")?;
     let read = |name: &str| match std::fs::read_to_string(home.join(name)) {
@@ -449,9 +453,15 @@ pub fn has_model_source() -> Result<bool, String> {
     Ok(exported || model_source_in(&read("config.yaml")?, &read(".env")?, &read("auth.json")?)?)
 }
 fn model_source_in(config: &str, env: &str, auth: &str) -> Result<bool, String> {
-    if model_block(config).1.is_some_and(|provider| provider != "openrouter")
-        || credential_names(env).iter().any(|name| !TOOL_CREDENTIALS.contains(&name.as_str()))
-    {
+    let provider = model_block(config).1;
+    let openrouter = provider.as_deref() == Some("openrouter");
+    let usable = |name: &str| if openrouter {
+        // Hermes also takes an OpenRouter key from the OpenAI slot.
+        matches!(name, "OPENROUTER_API_KEY" | "OPENAI_API_KEY")
+    } else {
+        !TOOL_CREDENTIALS.contains(&name)
+    };
+    if (provider.is_some() && !openrouter) || credential_names(env).iter().any(|name| usable(name)) {
         return Ok(true);
     }
     if auth.trim().is_empty() {
@@ -660,7 +670,10 @@ mod tests {
         assert!(has(auto, "", r#"{"providers":{"nous":{}}}"#));
         assert!(has(auto, "", r#"{"credential_pool":{"anthropic":[{"source":"manual"}]}}"#));
         assert!(has("model:\n  provider: custom\n", "", ""));
-        assert!(!has("model:\n  provider: openrouter\n", "", ""));
+        let openrouter = "model:\n  provider: openrouter\n";
+        assert!(!has(openrouter, "DEEPSEEK_API_KEY=x\n", ""));
+        assert!(has(openrouter, "OPENROUTER_API_KEY=x\n", ""));
+        assert!(!has(auto, "GITHUB_TOKEN=x\n", ""));
         assert!(model_source_in(auto, "", "broken").is_err());
     }
     #[test]

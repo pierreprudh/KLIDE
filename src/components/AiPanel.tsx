@@ -4286,10 +4286,8 @@ This user request requires workspace inspection. Before answering, you MUST call
       onTurnUnsent: (turn, conversationId, text) => {
         const stored = loadConversations<Conversation>().find((c) => c.id === conversationId);
         const msgs = stored && settleUnsentTurn(stored.msgs, turn.clientId, text);
-        // Deleted meanwhile: nothing left to tell.
-        if (!stored || !msgs) return;
-        setConversations(persistConversation({ ...stored, msgs, updatedAt: Date.now() }));
-        notify(`Message not delivered in “${stored.title}”: ${text}`, { tone: "error" });
+        if (stored && msgs) setConversations(persistConversation({ ...stored, msgs, updatedAt: Date.now() }));
+        notify(`Message not delivered${stored ? ` in “${stored.title}”` : ""}: ${text}`, { tone: "error" });
       },
       onTurnSettled: (turn, outcome) => {
         if (!sideQuestionParent && !isOnScreen(conversationSessionRef.current.conversationId)) {
