@@ -7,6 +7,7 @@ use super::permission::GateSubject;
 use super::types::{AgentMode, DiffProposal, ToolResult};
 use crate::workspace::{
     is_sensitive_path, Access, Workspace, AGENT_MAX_READ_BYTES, AGENT_MAX_WRITE_BYTES,
+    USER_MAX_READ_BYTES,
 };
 use std::collections::HashMap;
 use std::io::Read;
@@ -56,6 +57,13 @@ fn last_seen_hash(run_id: &str, rel_path: &str) -> Option<String> {
 const MAX_LIST_ENTRIES: usize = 500;
 const MAX_SEARCH_RESULTS: usize = 200;
 const MAX_WALK_FILES: usize = 6_000;
+/// What a search or a line-range read may open. Neither puts the whole file in
+/// the conversation, so the whole-file cap (`AGENT_MAX_READ_BYTES`) is not theirs.
+const MAX_SCAN_BYTES: u64 = USER_MAX_READ_BYTES;
+/// Longest line a search or a range read shows (a minified bundle is one line).
+const MAX_LINE_CHARS: usize = 500;
+/// Most lines one range read returns.
+const MAX_RANGE_LINES: usize = 400;
 const MAX_WEB_RESPONSE_BYTES: u64 = 1_000_000;
 const MAX_WEB_REDIRECTS: usize = 5;
 
@@ -894,10 +902,21 @@ fn build_registry() -> Vec<ToolEntry> {
         },
         ToolEntry {
             kind: ToolKind::ReadOnly,
-            schema: schema("read_file", "Read the full text contents of a file in the workspace.",
-                serde_json::json!({ "path": { "type": "string", "description": "Workspace-relative file path." } }),
+            schema: schema("read_file", "Read the full text contents of a file in the workspace. For a file too large to read whole, or when a part is enough, give start_line/end_line (grep finds the line).",
+                serde_json::json!({
+                    "path": { "type": "string", "description": "Workspace-relative file path." },
+                    "start_line": { "type": "integer", "minimum": 1, "description": "Optional first line to read, 1-based." },
+                    "end_line": { "type": "integer", "minimum": 1, "description": "Optional last line to read, inclusive (at most 400 lines per call)." }
+                }),
                 &["path"]),
-            run_read: Some(|ws, input, _run_id, _runs_dir| read_file(ws, &trimmed_arg(input, "path").unwrap_or_else(|| ".".to_string()))),
+            run_read: Some(|ws, input, _run_id, _runs_dir| {
+                let path = trimmed_arg(input, "path").unwrap_or_else(|| ".".to_string());
+                let line = |key: &str| input.get(key).and_then(|v| v.as_u64()).map(|n| n.max(1) as usize);
+                match (line("start_line"), line("end_line")) {
+                    (None, None) => read_file(ws, &path),
+                    (start, end) => read_file_lines(ws, &path, start.unwrap_or(1), end),
+                }
+            }),
             run_write_preview: None,
             summary: path_summary,
         },
@@ -2951,7 +2970,79 @@ automatically.\n```\n{}\n```",
         }
         // read_text's errors are already complete sentences (guard, cap,
         // not-a-file, read failure).
+        Err(e) if e.contains("too large") => err(format!(
+            "{e}. Read a part with start_line/end_line; grep finds the line."
+        )),
         Err(e) => err(e),
+    }
+}
+
+/// Lines `start..=end` of a file, numbered like [`read_file`]. Works on files
+/// too large to read whole.
+fn read_file_lines(ws: &Workspace, path: &str, start: usize, end: Option<usize>) -> ToolResult {
+    let full = match ws.resolve_existing(path) {
+        Ok(p) => p,
+        Err(e) => return err(e),
+    };
+    if let Err(e) = ws.guard(&full, Access::Agent) {
+        return err(e);
+    }
+    let rel = ws.display(&full);
+    let content = match read_scannable(&full) {
+        Ok(content) => content,
+        Err(why) => return err(format!("Unable to read {rel}: {why}")),
+    };
+    let lines: Vec<&str> = content.lines().collect();
+    let total = lines.len();
+    if start > total {
+        return err(format!("{rel} has {total} lines; start_line {start} is past the end."));
+    }
+    let last = start.saturating_add(MAX_RANGE_LINES - 1);
+    let end = end.unwrap_or(last).min(last).min(total);
+    if end < start {
+        return err(format!("end_line {end} is before start_line {start}."));
+    }
+    let shown = lines[start - 1..end]
+        .iter()
+        .enumerate()
+        .map(|(i, line)| format!("{}: {}", start + i, clip_line(line)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let more = if end < total {
+        format!(" Continue with start_line {}.", end + 1)
+    } else {
+        String::new()
+    };
+    ToolResult {
+        ok: true,
+        content: format!(
+            "Contents of {rel}, lines {start}-{end} of {total}. Lines are numbered `N: `.{more}\n```\n{shown}\n```"
+        ),
+        metadata: Some(serde_json::json!({
+            "snapshotPath": rel,
+            "snapshotHash": hash_content(&content),
+        })),
+    }
+}
+
+/// A file's text for a search or a range read, or why it can't be had. The
+/// caller has already passed the workspace guard.
+fn read_scannable(path: &Path) -> Result<String, String> {
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("not a file".to_string());
+    }
+    if meta.len() > MAX_SCAN_BYTES {
+        return Err(format!("too large ({} bytes, max {MAX_SCAN_BYTES})", meta.len()));
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    String::from_utf8(bytes).map_err(|_| "not a text file".to_string())
+}
+
+fn clip_line(line: &str) -> std::borrow::Cow<'_, str> {
+    match line.char_indices().nth(MAX_LINE_CHARS) {
+        Some((at, _)) => format!("{} […]", &line[..at]).into(),
+        None => line.into(),
     }
 }
 
@@ -3128,43 +3219,54 @@ fn grep(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
     if let Err(e) = ws.guard(&start, Access::Agent) {
         return err(e);
     }
+    let single = start.is_file();
     let mut files = Vec::new();
-    if start.is_file() {
+    if single {
         files.push(start);
     } else {
         walk_files(ws.root(), &start, &mut files);
     }
+    // "(none)" is read as proof that something does not exist, so whatever
+    // was not searched is said.
+    let mut notes = Vec::new();
+    if files.len() >= MAX_WALK_FILES {
+        notes.push(format!(
+            "Only the first {MAX_WALK_FILES} files were searched; give a narrower path to search the rest."
+        ));
+    }
     let mut rows = Vec::new();
-    for file in files {
-        if rows.len() >= max {
-            break;
-        }
-        if std::fs::metadata(&file)
-            .map(|m| m.len() > AGENT_MAX_READ_BYTES)
-            .unwrap_or(true)
-        {
-            continue;
-        }
-        let Ok(content) = std::fs::read_to_string(&file) else {
-            continue;
+    'files: for file in files {
+        let content = match read_scannable(&file) {
+            Ok(content) => content,
+            // Images and other binaries are expected in a folder walk.
+            Err(why) if single || why.starts_with("too large") => {
+                notes.push(format!("Not searched: {} is {why}.", ws.display(&file)));
+                continue;
+            }
+            Err(_) => continue,
         };
         for (idx, line) in content.lines().enumerate() {
             if line.contains(&pattern) {
-                rows.push(format!("{}:{}: {}", ws.display(&file), idx + 1, line));
                 if rows.len() >= max {
-                    break;
+                    notes.push(format!("Stopped at {max} matches; there are more."));
+                    break 'files;
                 }
+                rows.push(format!("{}:{}: {}", ws.display(&file), idx + 1, clip_line(line)));
             }
         }
     }
-    ok(format!(
+    let mut out = format!(
         "Grep matches for {pattern}:\n{}",
         if rows.is_empty() {
             "(none)".to_string()
         } else {
             rows.join("\n")
         }
-    ))
+    );
+    if !notes.is_empty() {
+        out.push_str(&format!("\n\n{}", notes.join("\n")));
+    }
+    ok(out)
 }
 
 fn git_output(root: &Path, args: &[&str]) -> Result<String, String> {
@@ -4254,6 +4356,52 @@ mod tests {
         let glob_result = glob(&ws, &serde_json::json!({ "pattern": "**/*" }));
         assert!(glob_result.ok);
         assert!(!glob_result.content.contains(".env"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn large_files_are_searched_and_read_by_range() {
+        let dir = std::env::temp_dir().join(format!("klide-large-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut big = "const filler = 0;\n".repeat(AGENT_MAX_READ_BYTES as usize / 10);
+        big.push_str("const needle = 1;\n");
+        let last = big.lines().count();
+        std::fs::write(dir.join("big.ts"), &big).unwrap();
+        std::fs::write(dir.join("min.js"), format!("needle{}", "é".repeat(5_000))).unwrap();
+        std::fs::write(dir.join("logo.bin"), [0xff, 0xfe, 0x00]).unwrap();
+        std::fs::write(dir.join(".env"), "TOKEN=secret").unwrap();
+        std::fs::File::create(dir.join("huge.log")).unwrap().set_len(MAX_SCAN_BYTES + 1).unwrap();
+        let ws = Workspace::new(dir.to_str().unwrap()).unwrap();
+        let search = |input: serde_json::Value| grep(&ws, &input).content;
+
+        let found = search(serde_json::json!({ "pattern": "needle" }));
+        assert!(found.contains(&format!("big.ts:{last}: const needle = 1;")), "{found}");
+        assert!(found.contains("Not searched: huge.log is too large"), "{found}");
+        assert!(found.contains("[…]") && found.len() < 3_000, "long lines are clipped");
+        assert!(!found.contains("logo.bin"));
+        assert!(search(serde_json::json!({ "pattern": "x", "path": "logo.bin" })).contains("not a text file"));
+
+        // The cap is said only when something was left out.
+        let one = |pattern: &str| search(serde_json::json!({ "pattern": pattern, "path": "big.ts", "maxResults": 1 }));
+        assert!(one("filler").contains("Stopped at 1 matches"));
+        assert!(!one("needle").contains("Stopped"));
+
+        // Through the registry, as a run calls it.
+        let read = |input: serde_json::Value| {
+            let entry = registry().iter().find(|e| schema_has_name(&e.schema, "read_file")).unwrap();
+            entry.run_read.unwrap()(&ws, &input, "run", None)
+        };
+        let whole = read(serde_json::json!({ "path": "big.ts" }));
+        assert!(!whole.ok && whole.content.contains("start_line"), "{}", whole.content);
+        let part = read(serde_json::json!({ "path": "big.ts", "start_line": last - 1, "end_line": last + 50 }));
+        assert!(part.ok && part.content.contains(&format!("{last}: const needle = 1;")), "{}", part.content);
+        assert_eq!(part.metadata.unwrap()["snapshotHash"], hash_content(&big).as_str());
+        let from_top = read(serde_json::json!({ "path": "big.ts", "end_line": 9_999 }));
+        assert!(from_top.content.contains("lines 1-400 of") && from_top.content.contains("start_line 401"));
+        assert!(!read(serde_json::json!({ "path": "big.ts", "start_line": last + 1 })).ok);
+        assert!(!read(serde_json::json!({ "path": "big.ts", "start_line": 9, "end_line": 3 })).ok);
+        assert!(!read(serde_json::json!({ "path": ".env", "start_line": 1 })).ok);
         let _ = std::fs::remove_dir_all(dir);
     }
 

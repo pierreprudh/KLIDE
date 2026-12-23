@@ -32,6 +32,14 @@ context. Judge the diff only, not code it did not touch.
 11. **Correctness** — a bug the diff introduces: wrong logic, a race, an
     unhandled error path, a broken test, a type hole papered over with `any`.
 
+A blocking finding needs evidence you have seen: the changed line, or code you
+opened. The diff shows a few lines around each change, not the file: an import
+or definition you do not see there is almost always already in the file, and a
+search that finds nothing does not prove it is missing. When the prompt says CI
+passed, the type check, both builds and the tests are green on this exact
+commit, so never report a missing import, an undefined name, a type error or a
+failing test. What you could not check is non-blocking, or left out.
+
 ## Non-blocking — mention, do not fail
 
 - Icons come from `src/icons.tsx`; brand/provider/file marks are the exception.
