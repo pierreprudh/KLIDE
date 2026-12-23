@@ -375,6 +375,25 @@ describe("createRunController — generation retirement", () => {
     expect(h.msgs()[3]).toMatchObject({ role: "assistant", content: expect.stringContaining("not delivered") });
   });
 
+  it("settles every message left running, past a subagent's", async () => {
+    const running = (content: string, ts: number, subagent?: string): Msg =>
+      ({ role: "user", content, queueId: content, queueState: "running", ts, subagent });
+    const h = harness({ initial: [
+      running("@reviewer look", 5, "reviewer"), { role: "assistant", content: "a subagent answer the replay lacks" },
+      running("ran", 6), running("lost", 100), running("lost too", 101),
+    ] });
+    h.backend.backend({ transcript: [started(), { ...userSaid("ran"), ts: 7 } as AgentEvent] });
+    h.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    const undelivered = { role: "assistant", content: expect.stringContaining("not delivered") };
+    expect(h.msgs().slice(0, 7)).toMatchObject([
+      { queueState: "running" }, { role: "assistant" },
+      { content: "ran", queueState: undefined },
+      { content: "lost", queueState: undefined }, undelivered,
+      { content: "lost too", queueState: undefined }, undelivered,
+    ]);
+  });
+
   it("never calls a recorded message undelivered, whatever else the screen holds", async () => {
     // An earlier failed start and a subagent turn: on screen, not in this Transcript.
     const h = harness({ initial: [
