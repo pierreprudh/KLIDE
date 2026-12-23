@@ -168,3 +168,127 @@ test("returning projects show conversations and keep Git accessible in Focus", a
   await rail.getByRole("button", { name: "Git", exact: true }).click({ timeout: 5000 });
   await expect(page.getByTitle("Switch branch", { exact: true })).toBeVisible();
 });
+
+test("GitHub sign-in keeps the code aligned with its actions and hides the terminal", async ({ page }) => {
+  await page.goto("/preview/welcome.html?first");
+  await page.evaluate(() => {
+    const bridge = (window as any).__TAURI_INTERNALS__;
+    const invoke = bridge.invoke.bind(bridge);
+    const handlers = new Map<number, (event: unknown) => void>();
+    let dataHandler = 0;
+    let callback = 1000;
+    bridge.transformCallback = (fn: (event: unknown) => void) => {
+      handlers.set(++callback, fn);
+      return callback;
+    };
+    bridge.invoke = async (command: string, args: any) => {
+      if (command === "plugin:event|listen" && args.event === "pty:data") dataHandler = args.handler;
+      if (command === "github_sign_in" || command === "pty_write") {
+        const first = command === "github_sign_in";
+        const chunk = first ? "? Authenticate Git with your GitHub credentials? (Y/n) " :
+          "\r\n! One-time code (TEST-1234) copied to clipboard\r\nPress Enter to open https://github.com/login/device in your browser... ";
+        handlers.get(dataHandler)!({ payload: { id: first ? args.terminalId : args.id, chunk } });
+        return;
+      }
+      return invoke(command, args);
+    };
+  });
+  await page.getByRole("button", { name: /Add GitHub account|Sign in to GitHub/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Sign in to GitHub" });
+  await dialog.getByRole("button", { name: "Skip" }).click();
+  await expect(dialog.getByLabel("Setup details")).toHaveCount(0);
+  const code = dialog.getByLabel("Sign-in code");
+  await expect(code).toContainText("TEST-1234");
+  const copy = dialog.getByRole("button", { name: "Copy code" });
+  const open = dialog.getByRole("button", { name: "Open GitHub" });
+  await expect(open).toBeVisible();
+  for (const width of [1210, 390]) {
+    await page.setViewportSize({ width, height: 720 });
+    const [digits, left, right] = await Promise.all([code.boundingBox(), copy.boundingBox(), open.boundingBox()]);
+    expect(Math.abs(digits!.x - left!.x)).toBeLessThan(1);
+    expect(Math.abs(digits!.x + digits!.width - right!.x - right!.width)).toBeLessThan(1);
+    expect(left!.y).toBe(right!.y);
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await dialog.getByRole("button", { name: "Show details" }).click();
+  await expect(dialog.getByLabel("Setup details")).toBeVisible();
+  await expect(open).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
+
+test("an expired GitHub login can retry and switch accounts after a denied clone", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = (window as any).__TAURI_INTERNALS__;
+    const invoke = bridge.invoke.bind(bridge);
+    let expired = true;
+    bridge.invoke = async (command: string, args: Record<string, string>) => {
+      if (command === "github_repositories" && expired) {
+        expired = false;
+        throw Error("Sign in to GitHub as @alex and try again.");
+      }
+      if (command === "project_clone" && args.githubLogin === "alex") throw Error("Repository access denied.");
+      return invoke(command, args);
+    };
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.getByLabel("GitHub account").selectOption("alex");
+  await button("Continue").click();
+  await button("Choose later").click();
+  await expect(page.getByRole("alert")).toContainText("Sign in to GitHub as @alex");
+  await button("Retry").click();
+  await page.getByRole("button", { name: /alex\/atlas/ }).click();
+  await button("Clone and open").click();
+  await expect(page.getByRole("alert")).toContainText("Repository access denied");
+  expect(await page.evaluate(() => localStorage.getItem("klide.spaces"))).toBeNull();
+  await button("Back").click();
+  await button("Back").click();
+  await page.getByLabel("GitHub account").selectOption("studio");
+  await button("Continue").click();
+  await button("Choose later").click();
+  await expect(button("Clone and open")).toBeDisabled();
+  await expect(page.getByRole("button", { name: /alex\/atlas/ })).toHaveCount(0);
+  await page.getByRole("button", { name: /studio\/atlas/ }).click();
+  await button("Clone and open").click();
+  await expect(page.getByRole("heading", { name: "What should we build in atlas?" })).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("klide.spaces")!))).toMatchObject([
+    { github: "studio", lastRoot: "/Code/atlas" },
+  ]);
+});
+
+test("reopening a space resumes its project without a second clone", async ({ page }) => {
+  await openFirstProject(page);
+  await page.reload();
+  await page.getByRole("radio", { name: /Personal.*@studio/ }).click();
+  await expect(page.getByRole("heading", { name: "What should we build in atlas?" })).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("klide.spaces")!))).toMatchObject([
+    { provider: "codex", github: "studio", lastRoot: "/Code/atlas" },
+  ]);
+});
+
+test("the landscape follows forward, interrupted and reduced-motion navigation", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/preview/welcome.html?first");
+  const film = page.locator(".art canvas");
+  await expect.poll(() => film.evaluate(canvas => (canvas as HTMLCanvasElement).width)).toBeGreaterThan(300);
+  const original = await film.elementHandle();
+  const next = page.getByRole("button", { name: "Continue" });
+  const back = page.getByRole("button", { name: "Back" });
+  await next.click();
+  await back.click();
+  await expect(page.getByRole("heading", { name: "Create your space" })).toBeVisible();
+  await next.click();
+  await page.getByRole("button", { name: "Choose later" }).click();
+  await expect(page.locator("nav [aria-current=step]")).toContainText("Projects");
+  expect(await original!.evaluate(canvas => canvas.isConnected)).toBe(true);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const frame = () => film.evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL());
+  await expect.poll(() => page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
+  await back.click();
+  const agents = await frame();
+  await back.click();
+  expect(await frame() === agents).toBe(false);
+  await next.click();
+  expect(await frame() === agents).toBe(true);
+});

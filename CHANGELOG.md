@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **First setup feels calmer.** The landscape changes with each step in a soft pixel wave, and runs backwards when you go back. Signing in to GitHub shows the code and its two buttons, with the terminal text behind Show details.
+- **Fixed:** signing in to Codex from setup no longer stops at a terminal warning.
 - **Fixed:** a conversation keeps its name after a follow-up. On another machine, in the storage list and in Mission Control it could take the text of your newest message.
 - **Fixed:** the phone no longer says a conversation needs you because of a card left open by an interrupted turn.
 - **Fixed:** Mission Control and Stats show what a whole conversation used. Each new message used to replace the tokens and cost with its own, a manual Compact was never counted, and paid runs showed no changed files. A spending cap still applies to one run at a time.

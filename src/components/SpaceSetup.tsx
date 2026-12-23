@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
-  ArrowLeftIcon, ArrowRightIcon, CheckIcon, SuccessIcon, CodeIcon, FolderIcon,
+  ArrowLeftIcon, ArrowRightIcon, CheckIcon, CloseIcon, SuccessIcon, CodeIcon, FolderIcon,
   FolderOpenIcon, GitForkIcon, LockIcon, SearchIcon, ShieldCheckIcon, UserIcon,
 } from "../icons";
 import { cloneProject, githubAccounts, githubRepositories, type Repository } from "../ipc/git";
@@ -10,6 +10,7 @@ import type { Space } from "../spaces";
 import { PixelNature } from "./PixelNature";
 import { SpaceAgents } from "./SpaceAgents";
 import "./spaceSetup.css";
+import "./githubLogin.css";
 
 const GitHubLogin = lazy(() => import("./settings/MachineSetupSession"));
 const scenes = ["pagoda", "fuji", "karst"] as const;
@@ -35,13 +36,17 @@ function GitHubDialog({ finish }: { finish: (success: boolean, output: string) =
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  return <dialog ref={ref} className="klide-add-machine-dialog" aria-label="Sign in to GitHub" onCancel={() => finish(false, "")}>
-    <header><h2>Sign in to GitHub</h2><button className="klide-button" onClick={() => finish(false, "")}>Cancel</button></header>
-    <div className="klide-add-machine-body">
-      <Suspense fallback="Opening GitHub…">
-        <GitHubLogin localGitHub machineId="" action="gitHub" workspaceRoot={null} onDone={finish} />
-      </Suspense>
-    </div>
+  return <dialog ref={ref} className="klide-github-login" aria-labelledby="github-login-title" onCancel={() => finish(false, "")}>
+    <button className="github-login-close" type="button" aria-label="Cancel GitHub sign-in" onClick={() => finish(false, "")}>
+      <CloseIcon size={18} />
+    </button>
+    <header>
+      <span className="github-login-mark" aria-hidden="true" />
+      <h2 id="github-login-title">Sign in to GitHub</h2>
+    </header>
+    <Suspense fallback={<p role="status">Opening GitHub…</p>}>
+      <GitHubLogin localGitHub machineId="" action="gitHub" workspaceRoot={null} onDone={finish} />
+    </Suspense>
   </dialog>;
 }
 
@@ -151,10 +156,10 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
   return <>
     <main className="klide-setup">
       <aside className="art">
-        <PixelNature className="film" order={scenes[step]} cell={6} />
+        <PixelNature className="film" sequence={scenes} step={step} cell={6} />
         <div className="wordmark" aria-label="Klide" role="img" />
         <nav aria-label="Setup progress">{steps.map((text, i) =>
-          <button key={text} disabled={i > step || blocked} aria-current={step === i ? "step" : undefined} onClick={() => go(i)}>
+          <button key={text} data-upcoming={i > step || undefined} disabled={i > step || blocked} aria-current={step === i ? "step" : undefined} onClick={() => go(i)}>
             <span>{i < step ? <CheckIcon size={15} /> : i + 1}</span>{text}
           </button>)}</nav>
       </aside>

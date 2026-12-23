@@ -46,17 +46,30 @@
 .klide-setup nav { display:flex; gap:12px; position:absolute; bottom:40px; left:7%; right:7%; z-index:1 }
 .klide-setup nav button {
   flex:1; font-size:16px; font-weight:550; color:var(--on-art); padding:16px 0 0;
-  border-top:3px solid currentColor;
+  position:relative; min-width:0; justify-content:flex-start; white-space:nowrap;
 }
-.klide-setup nav button:disabled { opacity:.76; border-color:color-mix(in srgb,var(--on-art) 46%,transparent) }
+.klide-setup nav button::before,.klide-setup nav button::after {
+  content:""; position:absolute; inset:0 0 auto; height:3px; border-radius:3px; background:currentColor;
+}
+.klide-setup nav button::before { opacity:.32 }
+.klide-setup nav button::after { transform-origin:left }
+.klide-setup nav button[data-upcoming]::after { transform:scaleX(0) }
+@media(prefers-reduced-motion:no-preference) {
+  .klide-setup nav button { transition:opacity .32s ease }
+  .klide-setup nav button::after { transition:transform .62s cubic-bezier(.22,.7,.25,1) }
+  .klide-setup nav button span { transition:background-color .35s ease,color .35s ease,border-color .35s ease }
+  .klide-setup nav button span svg { animation:space-check .36s cubic-bezier(.2,.8,.25,1) }
+  @keyframes space-check { from { opacity:0; transform:scale(.62) } }
+}
+.klide-setup nav button[data-upcoming] { opacity:.78 }
 .klide-setup nav button span,.klide-setup .empty { border:1px solid currentColor; border-radius:50%; width:26px; height:26px; display:grid; place-items:center; font-size:13px }
-.klide-setup nav button:not(:disabled) span { color:var(--art-scrim); background:var(--on-art); border:0 }
+.klide-setup nav button:not([data-upcoming]) span { color:var(--art-scrim); background:var(--on-art); border-color:var(--on-art) }
 .klide-setup .pane { flex:1; display:flex; flex-direction:column; padding:24px clamp(36px,6vw,112px) 58px; min-width:0 }
 .klide-setup .quiet,.klide-setup .minor,.klide-setup .back { padding:8px 12px; justify-content:center; font-size:14px; border-radius:10px }
 .klide-setup .quiet { font-size:13px; gap:5px }
 .klide-setup .quiet:hover,.klide-setup .back:hover,.klide-setup .repos button:hover,.klide-setup .field.account:hover:not(:disabled) { background:var(--soft) }
-.klide-setup form { margin:auto; padding-top:18px; width:min(100%,476px); align-self:center; display:flex; flex-direction:column; gap:23px; animation:space-appear .24s ease-out }
-@keyframes space-appear { from { opacity:0; transform:translateY(4px) } }
+.klide-setup form { margin:auto; padding-top:18px; width:min(100%,476px); align-self:center; display:flex; flex-direction:column; gap:23px; animation:space-appear .36s cubic-bezier(.22,.7,.25,1) }
+@keyframes space-appear { from { opacity:0; transform:translateY(7px) } }
 .klide-setup header { margin-bottom:10px }
 .klide-setup h1 { font-size:clamp(34px,3vw,46px); line-height:1.13; font-weight:600; letter-spacing:-.043em }
 .klide-setup p { margin-top:11px; font-size:16px; line-height:1.5 }
