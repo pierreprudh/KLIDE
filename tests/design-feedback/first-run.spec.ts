@@ -96,7 +96,7 @@ test("retries a refused login without cloning twice", async ({ page }) => {
 test("a local folder and model need no GitHub account", async ({ page }) => {
   await page.goto("/preview/welcome.html?first");
   await page.setViewportSize({ width: 390, height: 844 });
-  await choose(page, "GitHub account", "Use Mac default · optional");
+  await choose(page, "GitHub account", "Use Mac default");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /Local models/ }).click();
   await choose(page, "Default model", "model-B");

@@ -191,7 +191,7 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
               <label>GitHub account
                 <div className="field account"><img src="/github-invertocat.svg" alt="" className="mono" />
                   <SelectMenu label="GitHub account" value={space.github} onChange={pickLogin} options={[
-                    { value: "", label: "Use Mac default · optional" },
+                    { value: "", label: "Use Mac default", hint: "Optional" },
                     ...Array.from(new Set([...logins, space.github])).filter(Boolean).map(login => ({ value: login, label: "@" + login })),
                   ]} />
                 </div>

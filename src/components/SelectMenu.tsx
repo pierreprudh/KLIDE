@@ -9,7 +9,8 @@ import { CheckIcon, ChevronIcon } from "../icons";
 import { usePresence } from "../hooks/usePresence";
 import "./selectMenu.css";
 
-export type SelectOption = { value: string; label: string; caption?: string };
+/** `hint` follows the label, quieter: spacing and opacity, never a dot. */
+export type SelectOption = { value: string; label: string; hint?: string; caption?: string };
 type Place = { left: number; width: number; maxHeight: number; top?: number; bottom?: number };
 
 const MAX_HEIGHT = 300;
@@ -101,7 +102,7 @@ export function SelectMenu({ label, value, options, onChange, minWidth = 200 }: 
     <button ref={trigger} type="button" role="combobox" className="klide-select" aria-label={label} aria-haspopup="listbox"
       aria-expanded={open} aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${active}` : undefined}
       onClick={() => open ? setOpen(false) : show()} onKeyDown={onKeyDown}>
-      <span>{options[current]?.label ?? value}</span>
+      <span>{options[current]?.label ?? value}{options[current]?.hint && <em>{options[current].hint}</em>}</span>
       <ChevronIcon open={open} size={13} />
     </button>
     {presence.mounted && place && createPortal(
@@ -113,7 +114,7 @@ export function SelectMenu({ label, value, options, onChange, minWidth = 200 }: 
           aria-label={option.label} data-active={i === active} onMouseMove={() => setActive(i)}
           // React carries this click up to a <label> around the trigger.
           onClick={event => { event.stopPropagation(); choose(i); }}>
-          <span>{option.label}{option.caption && <small>{option.caption}</small>}</span>
+          <span>{option.label}{option.hint && <em>{option.hint}</em>}{option.caption && <small>{option.caption}</small>}</span>
           {i === current && <CheckIcon size={14} />}
         </div>)}
       </div>, document.body)}

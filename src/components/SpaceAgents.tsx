@@ -137,7 +137,11 @@ export function SpaceAgents({ space, change, pick, onReady }: { space: Space; pi
       <label className="line">Login
         <SelectMenu label="Login" value={account || ""} onChange={next => change({ account: next || undefined })} minWidth={260} options={[
           { value: "", label: "Current Mac login" },
-          ...(cli.view?.accounts ?? []).map(a => ({ value: a.name, label: a.name, caption: a.identity.email || undefined })),
+          ...(cli.view?.accounts ?? []).map(a => {
+            // Saved logins are named "Space · id" (saveLogin).
+            const [label, hint] = a.name.split(" · ");
+            return { value: a.name, label, hint, caption: a.identity.email || undefined };
+          }),
         ]} />
       </label>
       {cli.view?.currentUnsaved && <button type="button" className="minor" disabled={saving} onClick={saveLogin}>Save current login for this space</button>}

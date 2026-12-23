@@ -54,5 +54,6 @@
 }
 .klide-select-menu > [data-active="true"] { background: var(--menu-row-hover); }
 .klide-select-menu > [role="option"] > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.klide-select, .klide-select-menu) em { margin-left: 10px; font-style: normal; opacity: .45; }
 .klide-select-menu small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle); font-size: 12px; }
 .klide-select-menu svg { flex-shrink: 0; }
