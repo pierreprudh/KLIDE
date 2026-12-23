@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   ArrowLeftIcon, ArrowRightIcon, CheckIcon, CloseIcon, SuccessIcon, CodeIcon, FolderIcon,
@@ -30,6 +30,21 @@ type Props = {
   onOpenFolder: () => void;
   onDone: (space: Space, root: string) => Promise<void>;
 };
+
+/** Grows and shrinks to its content, so what sits below glides instead of
+ *  jumping — when the source changes, and when repositories arrive. */
+function Glide({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const fit = () => { box.current!.style.height = inner.current!.offsetHeight + "px"; };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(inner.current!);
+    return () => watch.disconnect();
+  }, []);
+  return <div className="glide" ref={box}><div ref={inner}>{children}</div></div>;
+}
 
 function GitHubDialog({ finish }: { finish: (success: boolean, output: string) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -208,12 +223,13 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
           </>}
           {step === 1 && <SpaceAgents space={space} change={change} pick={pick} onReady={setReady} />}
           {step === 2 && <>
-            <div className="sources">{sources.map((item, i) => <button type="button" key={item} aria-pressed={source === item}
-              onClick={() => { if (source !== item) pick(() => { setNotice(""); setSource(item); }); }}>
+            <div className="sources" style={{ "--at": sources.indexOf(source) } as CSSProperties}>{sources.map((item, i) => <button type="button" key={item} aria-pressed={source === item}
+              onClick={() => { setNotice(""); setSource(item); }}>
               {[<img alt="" className="mono" src="/github-invertocat.svg" />, <FolderIcon />, <GitForkIcon />][i]}{item}
             </button>)}</div>
+            <Glide><div className="source" key={source}>
             {source === "Local folder" && <>
-              {space.folders.map(f => <button type="button" key={f} className="path" aria-pressed={path === f} onClick={() => { if (path !== f) pick(() => setPath(f)); }}>
+              {space.folders.map(f => <button type="button" key={f} className="path" aria-pressed={path === f} onClick={() => { setPath(f); }}>
                 <FolderIcon />{f}{path === f && <SuccessIcon className="ok" />}
               </button>)}
               {path && !space.folders.includes(path) && <span className="path"><FolderOpenIcon />{path}</span>}
@@ -225,7 +241,7 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
             {source === "GitHub" && (space.github ? <>
               <div className="field search"><SearchIcon /><input type="search" aria-label="Search repositories" placeholder="Search loaded repositories" value={query} onChange={e => search(e.target.value)} /></div>
               <div className="rows repos">{matches.map(item => <button key={item.full_name} className="row" type="button"
-                aria-pressed={repo === item.full_name} onClick={() => { if (repo !== item.full_name) pick(() => chooseRepo(item.full_name)); }}>
+                aria-pressed={repo === item.full_name} onClick={() => { chooseRepo(item.full_name); }}>
                 <CodeIcon /><span className="grow">{item.full_name}</span>
                 {item.private && <span role="img" aria-label="Private"><LockIcon size={15} /></span>}
                 {repo === item.full_name ? <SuccessIcon className="ok" /> : <span className="empty" />}
@@ -237,6 +253,7 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
               </div>
               {repo && <small>Clone {repo} as @{space.github}</small>}
             </> : <button type="button" className="minor" onClick={() => go(0)}>Choose a GitHub account</button>)}
+            </div></Glide>
             <small className="note"><ShieldCheckIcon />New folders open restricted. You decide when to trust them.</small>
           </>}
           </div>

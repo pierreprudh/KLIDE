@@ -73,9 +73,8 @@
 .klide-setup .body { view-transition-name:setup-body }
 .klide-setup .primary { view-transition-name:setup-primary }
 .klide-setup .back { view-transition-name:setup-back }
-.klide-setup[data-morph=pick] .sources button[aria-pressed=true] { view-transition-name:setup-source }
 .klide-setup[data-morph=pick] :is(.connected,.ok) { view-transition-name:setup-check }
-::view-transition-group(setup-source),::view-transition-group(setup-check) { z-index:1 }
+::view-transition-group(setup-check) { z-index:1 }
 ::view-transition-old(setup-title),::view-transition-new(setup-title),
 ::view-transition-old(setup-body),::view-transition-new(setup-body) { object-position:left top }
 /* Between steps the old words are gone before the new can be read, so two
@@ -123,10 +122,27 @@
 .klide-setup .pick small { margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .klide-setup .minor { background:var(--soft); padding:7px 13px; font-size:13px }
 .klide-setup .minor:hover { box-shadow:inset 0 0 0 1px var(--border) }
-.klide-setup .sources { display:flex; padding:4px; background:var(--soft); border-radius:13px; gap:2px }
-.klide-setup .sources button { flex:1; justify-content:center; font-size:14px; height:38px; border:1px solid transparent; border-radius:10px; gap:7px }
+.klide-setup .sources { display:flex; position:relative; padding:4px; background:var(--soft); border-radius:13px }
+.klide-setup .sources::before {
+  content:""; position:absolute; top:4px; bottom:4px; left:4px; width:calc((100% - 8px) / 3); box-sizing:border-box;
+  border:1px solid var(--border); border-radius:10px; background:var(--bg); transform:translateX(calc(var(--at) * 100%));
+}
+/* The title and the tabs hold still while the content under them changes: this
+   step hangs from a fixed line instead of centring on its own height. */
+@media(min-width:821px) { .klide-setup form[data-step="2"] { margin-top:max(0px,calc(50vh - 280px)) } }
+/* The padding keeps focus rings inside the clip. */
+.klide-setup .glide { overflow:hidden; margin:-5px }
+.klide-setup .glide > div { padding:5px }
+.klide-setup .source { display:flex; flex-direction:column; gap:18px }
+.klide-setup .source > .field { margin-top:0 }
+@media(prefers-reduced-motion:no-preference) {
+  .klide-setup .sources::before { transition:transform .32s var(--ease-soft) }
+  .klide-setup .glide { transition:height .32s var(--ease-soft) }
+  .klide-setup .source { animation:space-source .28s ease-out both }
+  @keyframes space-source { from { opacity:0 } }
+}
+.klide-setup .sources button { flex:1 1 0; position:relative; justify-content:center; font-size:14px; height:38px; border-radius:10px; gap:7px }
 .klide-setup .sources img { width:18px; height:18px }
-.klide-setup .sources button[aria-pressed=true] { background:var(--bg); border-color:var(--border) }
 .klide-setup .search { height:46px; font-size:15px; margin-top:0 }
 .klide-setup .repos { margin-top:-11px }
 .klide-setup .repos .row { min-height:55px }
@@ -134,7 +150,7 @@
 .klide-setup .repos button[aria-pressed=true] { background:var(--soft) }
 .klide-setup .empty { width:19px; height:19px; border-color:var(--border); margin:1px }
 .klide-setup .path,.klide-setup .note { display:flex; gap:7px; color:var(--sub); font-size:14px; overflow-wrap:anywhere; text-align:left }
-.klide-setup .note { font-size:13px; margin-top:-13px }
+.klide-setup .note { font-size:13px; margin-top:-4px }
 @media(max-width:1050px){
   .klide-setup .art { width:42%; margin:16px 0 16px 16px; height:calc(100% - 32px); top:16px }
   .klide-setup nav { gap:8px; left:6%; right:6% }

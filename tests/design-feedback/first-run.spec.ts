@@ -317,3 +317,21 @@ test("the landscape follows forward, interrupted and reduced-motion navigation",
   await next.click();
   expect(await frame() === agents).toBe(true);
 });
+
+test("changing the project source moves only what is under the tabs", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1210, height: 760 });
+  await page.goto("/preview/welcome.html?first");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Choose later" }).click();
+  await expect(page.getByRole("button", { name: /alex\/atlas/ })).toBeVisible();
+  await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
+  const tops = () => page.evaluate(() => ["h1", ".sources"].map(s => document.querySelector(".klide-setup " + s)!.getBoundingClientRect().top));
+  const before = await tops();
+  for (const source of ["Local folder", "Clone URL", "GitHub"]) {
+    await page.getByRole("button", { name: source, exact: true }).click();
+    expect(await tops()).toEqual(before);
+    await page.waitForTimeout(400);
+    expect(await tops()).toEqual(before);
+  }
+});
