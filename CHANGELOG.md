@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed:** Hermes on another machine. A machine where Hermes has no model key no longer shows as ready, so a conversation is not moved to where it cannot answer. Hermes gets 90 seconds to start, since its first start on a small server can take over 30.
+- **Fixed:** a message that never reached its agent says so. Leaving the conversation while it was being sent hid the error and left the message "running" for good; Klide now tells you, and messages already stuck settle when you open them.
 - **Fixed:** Kit can search and read large files. Its search skipped any file over 220 KB and answered "none", as if the text did not exist; it now searches them, says when something was not searched, and reads a large file by line range.
 - **Fixed:** undoing an edit no longer erases what another conversation, or you, wrote in that file since. Klide says so and leaves the file alone; undoing a whole run changes nothing if one file has newer changes.
 - **The chat sees your editor.** The open file, the selected lines and the errors shown there go with your message, to Kit and to connected CLIs. The message box shows what will be sent, selected lines as a small card of code that glides over from the editor, and × leaves it out. ⌘L (or right-click › Add to Chat) attaches the selection and moves to the chat. When a CLI runs in its own terminal, ⌘L types the file and lines into its prompt. Unsaved edits are included; the text of files that hold secrets is not, unless you add it yourself. Turn it off in Settings › Editor › Share with chat.

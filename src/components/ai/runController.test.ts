@@ -176,6 +176,7 @@ function harness(opts: { delegateStyle?: "console" | "headless"; initial?: Msg[]
     onFileChanged: vi.fn(),
     onAdvisorRequested: vi.fn(),
     onTurnFailed: vi.fn(),
+    onTurnUnsent: vi.fn(),
     onTurnSettled: vi.fn(),
     onGateFailed: vi.fn(),
   } satisfies RunControllerHooks;
@@ -322,6 +323,56 @@ describe("createRunController — generation retirement", () => {
     expect(h.hooks.onTurnSettled).toHaveBeenCalledWith(expect.objectContaining({ clientId: "a" }), "retired");
     // And the walked-away-from turn's settle does not settle the new thread.
     expect(h.session.runSettled).toHaveBeenCalledTimes(1); // the leave itself
+  });
+
+  /** A start the machine takes its time over; `refuse` ends it. */
+  function slowStart(h: ReturnType<typeof harness>) {
+    let refuse: (error: Error) => void = () => {};
+    vi.mocked(h.backend.client.startAgentRun).mockImplementationOnce(
+      () => new Promise((_, reject) => { refuse = reject; }),
+    );
+    return (message: string) => refuse(new Error(message));
+  }
+
+  it("reports a start that failed after the panel left, without touching the next conversation", async () => {
+    const h = harness();
+    const refuse = slowStart(h);
+    h.controller.send(turn("a"));
+    await flush();
+    h.controller.leave("load");
+    h.moveTo("convo-2", [{ role: "user", content: "other thread" }]);
+    refuse("machine unreachable");
+    await flush();
+    expect(h.hooks.onTurnUnsent).toHaveBeenCalledWith(expect.objectContaining({ clientId: "a" }), CONVO, "machine unreachable");
+    expect(h.msgs()).toEqual([{ role: "user", content: "other thread" }]);
+  });
+
+  it("shows the failure in place when the person came back before it landed", async () => {
+    const h = harness();
+    const refuse = slowStart(h);
+    h.controller.send(turn("a"));
+    await flush();
+    const left = h.msgs().slice(0, 1); // what was saved: no empty placeholder
+    h.controller.leave("load");
+    h.moveTo(CONVO, left);
+    h.backend.backend({ transcript: [started(), finished()] });
+    h.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    expect(h.msgs()[0]).toMatchObject({ queueState: "running" }); // still being handed over
+    refuse("machine unreachable");
+    await flush();
+    expect(h.msgs()).toMatchObject([{ role: "user", content: "a", queueState: undefined }, { role: "assistant", content: "⚠ machine unreachable" }]);
+    expect(h.hooks.onTurnUnsent).not.toHaveBeenCalled();
+  });
+
+  it("settles a message left running by an earlier session when no Run knows it", async () => {
+    const stuck: Msg = { role: "user", content: "What this", queueId: "gone", queueState: "running" };
+    const h = harness({ initial: [{ role: "user", content: "hi" }, { role: "assistant", content: "hello there, longer than the replay" }, stuck] });
+    h.backend.backend({ transcript: [started(), userSaid("hi"), message("hello"), finished()] });
+    h.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    expect(h.msgs()[2]).toMatchObject({ content: "What this", queueState: undefined });
+    expect(h.msgs()[3]).toMatchObject({ role: "assistant", content: expect.stringContaining("not delivered") });
   });
 
   it("does not let a retired drain loop free the flag a new drain owns", async () => {

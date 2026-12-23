@@ -56,6 +56,9 @@ export function remoteRunBlocked(
     if (!agent.version) return { why: `${label} isn't installed there`, fix: "install" };
     if (need.kind === "agentLogin") {
       if (agent.state === "unknown") return { why: `${label} login unverified`, fix: "verify" };
+      if (!agent.signedIn && need.agent === "hermes") {
+        return { why: "Hermes has no model key there. Run `hermes model` on that machine", fix: "signIn" };
+      }
       if (!agent.signedIn) return { why: `${label} isn't signed in there`, fix: "signIn" };
       if (need.agent === "codex") {
         if (!agent.accountHint) return { why: "Codex account unverified", fix: "verify" };

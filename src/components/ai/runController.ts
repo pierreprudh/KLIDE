@@ -274,6 +274,9 @@ export type RunControllerHooks = {
   onOpenCliSession?(session: CliSessionRef): void;
   /** A turn's Run failed to start or to finish; the failure is on screen. */
   onTurnFailed?(turn: QueuedTurn, error: unknown): void;
+  /** A turn never reached a Run, and the panel is on another conversation by
+   *  now: the failure has to be written into the stored one. */
+  onTurnUnsent?(turn: QueuedTurn, conversationId: string, text: string): void;
   /** A turn is over and the conversation is idle again. */
   onTurnSettled?(turn: QueuedTurn, outcome: TurnOutcome): void;
   /** The harness refused a card's answer. */
@@ -336,6 +339,29 @@ export type RunController = {
   subscribe(listener: () => void): () => void;
   getState(): RunControllerView;
 };
+
+/** Turns being handed to the harness right now, across every panel. A machine
+ *  can take many seconds to accept one; until then nothing on disk or in Rust
+ *  knows it, and reopening the conversation must not call it lost. */
+const startingTurns = new Set<string>();
+
+const UNSENT = "This message was not delivered. Send it again.";
+
+/** `msgs` with a turn that never ran settled: no longer "running", and the
+ *  reason under it. Null when the message is not there waiting. */
+export function settleUnsentTurn(msgs: Msg[], queueId: string, text: string = UNSENT): Msg[] | null {
+  const at = msgs.findIndex((m) => m.role === "user" && m.queueId === queueId && !!m.queueState);
+  const user = msgs[at];
+  if (user?.role !== "user") return null;
+  const placeholder = msgs[at + 1];
+  const empty = placeholder?.role === "assistant" && !placeholder.content && !placeholder.thinking && !placeholder.toolCalls?.length;
+  return [
+    ...msgs.slice(0, at),
+    { ...user, queueState: undefined, queueId: undefined },
+    { role: "assistant", content: `⚠ ${text}` },
+    ...msgs.slice(at + (empty ? 2 : 1)),
+  ];
+}
 
 export function createRunController(deps: () => RunControllerDeps): RunController {
   let queue: QueuedTurn[] = [];
@@ -511,6 +537,10 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
     // the Run-failed row (with Try again when it is retryable), not as prose.
     // A holder, like `viewBehind`: set from the event handler's closure.
     const runFailure: { failed: Extract<AgentEvent, { type: "run_error" }> | null } = { failed: null };
+    // Whether the harness took the turn. Before that there is no Transcript to
+    // recover it from.
+    let accepted = false;
+    startingTurns.add(turn.clientId);
     // A user-initiated Stop is delivered as a RunError with code "aborted".
     // Not a harness failure, and not a run worth summarizing.
     let abortedByUser = false;
@@ -705,9 +735,11 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       let session: AgentRunSession | undefined;
       const busySince = now();
       for (let attempt = 0; ; attempt++) {
-        if (generation !== mine) return;
+        if (generation !== mine) throw new Error(UNSENT);
         try {
           session = await startSession();
+          accepted = true;
+          startingTurns.delete(turn.clientId);
           break;
         } catch (error) {
           // A completion-triggered reply may win the atomic backend guard
@@ -733,7 +765,18 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       }
       if (harnessError) throw harnessError;
     } catch (error) {
-      if (generation !== mine) return;
+      if (generation !== mine) {
+        if (accepted) return;
+        const text = deps().failureText(error, turn);
+        if (deps().conversationId() !== conversationId) {
+          deps().hooks.onTurnUnsent?.(turn, conversationId, text);
+          return;
+        }
+        // Stopped, or left and reopened: the message is on this screen.
+        const settled = settleUnsentTurn(transcript.read(), turn.clientId, text);
+        if (settled) commit(settled);
+        return;
+      }
       const located = driver.ensureAssistant();
       const next = [...located.msgs];
       const failedUser = next[userIndex];
@@ -752,6 +795,8 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       commit(next);
       deps().hooks.onTurnFailed?.(turn, error);
       harnessError = error instanceof Error ? error : new Error(errMessage(error));
+    } finally {
+      startingTurns.delete(turn.clientId);
     }
     // Cancel the batch timer + render any delta still pending.
     driver.finish();
@@ -870,6 +915,19 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       } catch {
         if (!isActiveRunStatus(status)) return;
         snapshot = { len: 0, terminal: false, events: [] };
+      }
+      // A message still marked as running that neither the owner nor the
+      // Transcript knows never became a Run: the app closed, or the start
+      // failed, before it was accepted.
+      if (!isActiveRunStatus(status) && deps().conversationId() === conversationId) {
+        const waiting = transcript.read().find((m) => m.role === "user" && m.queueState === "running");
+        // A subagent's turn is written in its own Run's Transcript, not here.
+        if (waiting?.role === "user" && waiting.queueId && !waiting.subagent && !startingTurns.has(waiting.queueId)) {
+          const onScreen = transcript.read().filter((m) => m.role === "user" && m.queueState !== "queued").length;
+          const recorded = snapshot.events.filter((e) => e.type === "user_message").length;
+          const settled = recorded < onScreen ? settleUnsentTurn(transcript.read(), waiting.queueId) : null;
+          if (settled) transcript.commit(settled);
+        }
       }
       const thisTurnFinished = (value: { len: number; terminal: boolean }) =>
         value.terminal && (fromSeq === null || value.len > fromSeq);
