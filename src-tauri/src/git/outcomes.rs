@@ -235,11 +235,31 @@ fn outcomes(queries: Vec<OutcomeQuery>) -> HashMap<String, Vec<RunOutcome>> {
     found
 }
 
-/// Every PR of the given Runs, last touched first, keyed by Run id. Runs with no PR
-/// are absent.
+/// A Klide conversation keeps its PRs in its own summary, so whoever asks by
+/// id (a Workspace tab) needn't have read it first.
+fn fill_from_summaries(runs_dir: &std::path::Path, queries: &mut [OutcomeQuery]) {
+    use crate::agent::transcripts::{read_summary, validate_run_id};
+    for query in queries.iter_mut().filter(|query| query.pr_urls.is_empty() && validate_run_id(&query.id).is_ok()) {
+        if let Ok(summary) = read_summary(runs_dir, &query.id) {
+            query.pr_urls = summary.pr_urls;
+        }
+    }
+}
+
+/// Every PR of the given Runs, last touched first, keyed by Run id. Runs with
+/// no PR are absent.
 #[tauri::command]
-pub(crate) async fn run_outcomes(runs: Vec<OutcomeQuery>) -> Result<HashMap<String, Vec<RunOutcome>>, String> {
-    crate::blocking::run(move || Ok(outcomes(runs))).await
+pub(crate) async fn run_outcomes(
+    app: tauri::AppHandle,
+    mut runs: Vec<OutcomeQuery>,
+) -> Result<HashMap<String, Vec<RunOutcome>>, String> {
+    crate::blocking::run(move || {
+        if let Ok(runs_dir) = crate::agent::transcripts::app_runs_dir(&app) {
+            fill_from_summaries(&runs_dir, &mut runs);
+        }
+        Ok(outcomes(runs))
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -325,6 +345,25 @@ mod tests {
         let gone = format!("{}/klide-gone-worktree", env!("CARGO_MANIFEST_DIR"));
         let query = OutcomeQuery { id: "r".into(), cwd: gone, branch: "feat/x".into(), created_ms: 0, pr_urls: vec![] };
         assert!(outcomes(vec![query]).is_empty());
+    }
+
+    /// Asked for by id alone, a conversation started on main still finds the
+    /// PRs its summary recorded; an id that isn't one of ours changes nothing.
+    #[test]
+    fn a_conversation_asked_by_id_brings_its_recorded_prs() {
+        let runs = std::env::temp_dir().join(format!("klide-outcomes-{}", crate::agent::transcripts::run_id()));
+        std::fs::create_dir_all(&runs).unwrap();
+        let summary = serde_json::json!({
+            "id": "run_a", "path": "", "source": "klide", "title": "", "status": "done", "provider": "codex", "model": "m",
+            "cwd": null, "project": null, "gitBranch": null, "createdMs": 0, "updatedMs": 0, "messageCount": 1,
+            "parentId": null, "prUrls": ["https://github.com/o/r/pull/7"],
+        });
+        std::fs::write(runs.join("run_a.summary.json"), summary.to_string()).unwrap();
+        let query = |id: &str| OutcomeQuery { id: id.into(), cwd: "/".into(), branch: "main".into(), created_ms: 0, pr_urls: vec![] };
+        let mut queries = [query("run_a"), query("run_b"), query("../run_a")];
+        fill_from_summaries(&runs, &mut queries);
+        assert_eq!(queries.map(|q| q.pr_urls.len()), [1, 0, 0]);
+        std::fs::remove_dir_all(runs).unwrap();
     }
 
     #[test]

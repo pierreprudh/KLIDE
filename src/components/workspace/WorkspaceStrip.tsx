@@ -14,6 +14,8 @@ import {
   useConversationStatusOf,
   type ConversationStatus,
 } from "../../conversationView";
+import { openPr, runOutcomesLabel, useOutcomesOf } from "../../ipc/runOutcomes";
+import { conversationStartedAt } from "../ai/storedConversations";
 import { morph } from "../../morph";
 import { SETTINGS, useSetting } from "../../settingsStore";
 import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
@@ -238,11 +240,23 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     const next = atMotionEnd(el, () => {
       el.dataset.measuring = "";
       el.style.setProperty("--ws-run-max", `${RUN_MAX}px`);
-      content.current = readContent(el);
       const room = el.clientWidth;
+      const fitted = () => {
+        content.current = readContent(el);
+        return fitRuns(content.current, room);
+      };
+      // Pull request numbers only take room the strip has to spare: shown
+      // while every tab keeps its title and none is squeezed.
+      el.dataset.prs = "";
+      let next = fitted();
+      const others = content.current?.runs.filter((r) => !r.current).length ?? 0;
+      if (next.cap < RUN_MAX || next.titled < others) {
+        delete el.dataset.prs;
+        next = fitted();
+      }
       el.style.setProperty("--ws-run-max", `${before.cap}px`);
       delete el.dataset.measuring;
-      return fitRuns(content.current, room);
+      return next;
     });
     void el.offsetWidth;
     delete el.dataset.fitting;
@@ -545,6 +559,11 @@ export function WorkspaceStrip({
     const visible = groupConversations(list, tabs, (id) => needsYou.has(id));
     return { rawRoot, root, list, folded, waiting, visible };
   });
+  const tabbed = groups.flatMap((g) => g.visible);
+  const outcomes = useOutcomesOf(
+    tabbed.map((c) => ({ id: c.id, cwd: c.cwd ?? "", branch: c.branch ?? "", createdMs: conversationStartedAt(c) })),
+    tabbed.filter((c) => statusOf(c.id) === "running").map((c) => c.id).join(),
+  );
   const homeId = homeOpen && !primaryId && active ? `home:${active}` : null;
   const [sliding, settled] = useSliding(groups);
   const closeButton = useCloseButton();
@@ -552,7 +571,7 @@ export function WorkspaceStrip({
     stripRef,
     // The open tab is wider than the rest, and its project first in line for titles.
     `${homeId ?? ""}|${primaryId ?? ""}\n` + groups
-      .map((g) => `${g.root}|${g.folded ? 1 : 0}|${g.waiting.length}|${g.visible.map((c) => `${c.id}:${c.title}`).join(",")}`)
+      .map((g) => `${g.root}|${g.folded ? 1 : 0}|${g.waiting.length}|${g.visible.map((c) => `${c.id}:${c.title}:${openPr(outcomes[c.id])?.prNumber ?? ""}`).join(",")}`)
       .join("\n"),
   );
   useShapeSlide(stripRef, primaryId ?? homeId);
@@ -641,7 +660,10 @@ export function WorkspaceStrip({
                   const title = conversationTitle(c);
                   const label = conversationViewMark(c)?.label;
                   const state = statusOf(c.id);
+                  const prs = outcomes[c.id];
+                  const pr = openPr(prs);
                   const status = runStatus({ current, split, status: state });
+                  if (prs?.length) status.push(runOutcomesLabel(prs));
                   const close = () => {
                     // Tabs of deleted conversations drop out here too — not
                     // on load, where the index may not have arrived yet.
@@ -766,6 +788,7 @@ export function WorkspaceStrip({
                       >
                         {title}
                       </span>
+                      {pr && <span className="klide-ws-run-pr" aria-hidden>#{pr.prNumber}</span>}
                       {current && <span className="klide-ws-shape" aria-hidden />}
                       {(label || status.length > 0) && (
                         <span className="visual-sr-only">

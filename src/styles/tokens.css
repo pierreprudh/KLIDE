@@ -13107,6 +13107,17 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   /* One width for every state, so a run that starts or ends moves nothing. */
   min-width: 16px;
 }
+/* The open pull request of a conversation, after its title, while the strip
+   has room for it (`data-prs`, set by WorkspaceStrip). */
+.klide-ws-run-pr {
+  flex-shrink: 0;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-subtle);
+}
+.klide-ws-strip:not([data-prs]) .klide-ws-run-pr {
+  display: none;
+}
 .klide-ws-run-mark[data-status="needs-you"] {
   color: var(--warning);
 }
