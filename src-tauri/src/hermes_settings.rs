@@ -423,6 +423,59 @@ pub fn own_setup() -> Result<OwnSetup, String> {
         config_path: Some(display_path(&config)),
     })
 }
+/// `.env` credentials for Hermes's tools and chat gateways, never for a model.
+const TOOL_CREDENTIALS: [&str; 14] = [
+    "GITHUB_TOKEN",
+    "BROWSERBASE_API_KEY", "CAMOFOX_SESSION_KEY", "DISCORD_BOT_TOKEN", "ELEVENLABS_API_KEY",
+    "EXA_API_KEY", "FAL_KEY", "FIRECRAWL_API_KEY", "PARALLEL_API_KEY", "SLACK_APP_TOKEN",
+    "SLACK_BOT_TOKEN", "TELEGRAM_BOT_TOKEN", "TERMINAL_SSH_KEY", "VOICE_TOOLS_OPENAI_KEY",
+];
+/// Whether Hermes has anything to reach a model with on this machine. Without
+/// it every turn answers "not connected to any AI provider". Only the certain
+/// case is `false`: a provider named in `config.yaml` may sign in its own way
+/// (a local server, AWS, another CLI's login), so it counts as connected.
+pub fn has_model_source() -> Result<bool, String> {
+    if let Some(selected) = read()? {
+        let keyed = importable_name(&selected.provider).is_some();
+        if !keyed || crate::providers::key_status(&selected.provider)?.has_key {
+            return Ok(true);
+        }
+    }
+    let home = hermes_home().ok_or("Cannot locate Hermes's configuration directory.")?;
+    let read = |name: &str| match std::fs::read_to_string(home.join(name)) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(format!("Read Hermes's {name}: {e}")),
+    };
+    let exported = ["OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY"]
+        .iter()
+        .any(|name| std::env::var(name).is_ok_and(|v| !v.trim().is_empty()));
+    Ok(exported || model_source_in(&read("config.yaml")?, &read(".env")?, &read("auth.json")?)?)
+}
+fn model_source_in(config: &str, env: &str, auth: &str) -> Result<bool, String> {
+    let provider = model_block(config).1;
+    let openrouter = provider.as_deref() == Some("openrouter");
+    let usable = |name: &str| if openrouter {
+        // Hermes also takes an OpenRouter key from the OpenAI slot.
+        matches!(name, "OPENROUTER_API_KEY" | "OPENAI_API_KEY")
+    } else {
+        !TOOL_CREDENTIALS.contains(&name)
+    };
+    if (provider.is_some() && !openrouter) || credential_names(env).iter().any(|name| usable(name)) {
+        return Ok(true);
+    }
+    if auth.trim().is_empty() {
+        return Ok(false);
+    }
+    let auth: serde_json::Value = serde_json::from_str(auth).map_err(|_| "Hermes's auth.json is not valid JSON.")?;
+    let signed_in = auth["providers"].as_object().is_some_and(|p| !p.is_empty());
+    // An `env:` entry only points at a variable, which was looked for above.
+    let pooled = auth["credential_pool"].as_object().is_some_and(|pool| {
+        pool.values().filter_map(|v| v.as_array()).flatten()
+            .any(|entry| !entry["source"].as_str().unwrap_or_default().starts_with("env:"))
+    });
+    Ok(signed_in || pooled)
+}
 /// Change the model Hermes runs on by itself — through Hermes's own
 /// `config set`, so its file stays Hermes's to write.
 pub fn set_own_model(model: &str) -> Result<OwnSetup, String> {
@@ -603,6 +656,25 @@ mod tests {
         assert_eq!(names, ["OPENROUTER_API_KEY", "HF_TOKEN"]);
         assert!(!serde_json::to_string(&OwnSetup { keys: names, ..Default::default() }).unwrap().contains("secret"));
         assert!(set_own_model("two words").is_err());
+    }
+    #[test]
+    fn a_model_source_needs_a_key_a_login_or_a_named_provider() {
+        let auto = "model:\n  default: \"anthropic/claude-opus-4.6\"\n  provider: \"auto\"\n";
+        let has = |config: &str, env: &str, auth: &str| model_source_in(config, env, auth).unwrap();
+        // A fresh install: a config, an `.env` of settings, no login.
+        assert!(!has(auto, "TERMINAL_TIMEOUT=60\nOPENROUTER_API_KEY=\n", ""));
+        assert!(!has(auto, "TELEGRAM_BOT_TOKEN=x\n", r#"{"providers":{},"credential_pool":{}}"#));
+        // The pool remembers a key whose variable is gone.
+        assert!(!has(auto, "", r#"{"credential_pool":{"openrouter":[{"source":"env:OPENROUTER_API_KEY"}]}}"#));
+        assert!(has(auto, "OPENROUTER_API_KEY=sk-or-x\n", ""));
+        assert!(has(auto, "", r#"{"providers":{"nous":{}}}"#));
+        assert!(has(auto, "", r#"{"credential_pool":{"anthropic":[{"source":"manual"}]}}"#));
+        assert!(has("model:\n  provider: custom\n", "", ""));
+        let openrouter = "model:\n  provider: openrouter\n";
+        assert!(!has(openrouter, "DEEPSEEK_API_KEY=x\n", ""));
+        assert!(has(openrouter, "OPENROUTER_API_KEY=x\n", ""));
+        assert!(!has(auto, "GITHUB_TOKEN=x\n", ""));
+        assert!(model_source_in(auto, "", "broken").is_err());
     }
     #[test]
     fn settings_roundtrip_never_contains_a_secret() {
