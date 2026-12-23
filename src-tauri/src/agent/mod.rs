@@ -8428,6 +8428,14 @@ mod run_loop_tests {
             create("c1", "a.ts", "BROKEN"), done(), create("c2", "b.txt", "x"), done(), create("c3", "c.txt", "x"), done(),
         ], false).await;
         assert_eq!(lines, [back, back, left]);
+
+        // A second check without an answer does not pass for a clean one; a
+        // first one without an answer has nothing to say.
+        let (lines, _) = run("edits-silent", vec![
+            create("c1", "a.ts", "BROKEN"), done(), create("c2", "b.ts", "SILENT"), done(),
+        ], false).await;
+        assert_eq!(lines, [back, "Couldn't check the last edits. Before them, 1 new error left: a.ts:1 — Broken (TS1)"]);
+        assert!(run("edits-mute", vec![create("c1", "a.ts", "SILENT"), done()], false).await.0.is_empty());
     }
 
     #[tokio::test]
