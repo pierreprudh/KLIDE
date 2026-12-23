@@ -30,24 +30,33 @@ pub(super) fn bill_response(summary: &mut AgentRunSummary, usage: Option<AiUsage
 
 /// What the Transcript itself says was spent. A floor, not the whole bill: a
 /// compaction records its cost but not its tokens, and a coverage review
-/// records neither.
-pub(super) fn recorded(events: &[AgentEvent]) -> (i64, i64, Option<f64>) {
+/// records neither. Calls an older Klide recorded without a price are priced
+/// here, on the pair whose turn they were (`provider` / `model` before any
+/// turn says).
+pub(super) fn recorded(events: &[AgentEvent], provider: &str, model: &str) -> (i64, i64, Option<f64>) {
     let (mut input, mut output, mut cost) = (0i64, 0i64, None);
-    let mut spend = |usd: Option<f64>| {
-        if let Some(usd) = usd {
+    let mut pair = (provider, model);
+    let mut add = |usage: &AgentUsage, (provider, model): (&str, &str)| {
+        let (prompt, completion) = (usage.prompt_tokens.unwrap_or(0) as i64, usage.completion_tokens.unwrap_or(0) as i64);
+        input = input.saturating_add(prompt);
+        output = output.saturating_add(completion);
+        let priced = usage.cost_usd.or_else(|| {
+            (prompt > 0 || completion > 0)
+                .then(|| crate::model_capabilities::cost_for_run(provider, model, prompt, completion))
+                .flatten()
+        });
+        if let Some(usd) = priced {
             cost = Some(cost.unwrap_or(0.0) + usd);
         }
     };
-    let mut add = |usage: &AgentUsage| {
-        input = input.saturating_add(usage.prompt_tokens.unwrap_or(0) as i64);
-        output = output.saturating_add(usage.completion_tokens.unwrap_or(0) as i64);
-        spend(usage.cost_usd);
-    };
     for event in events {
         match event {
-            AgentEvent::AssistantMessage { usage: Some(usage), .. } => add(usage),
-            AgentEvent::SightResolved { described, .. } => described.iter().filter_map(|d| d.usage.as_ref()).for_each(&mut add),
-            AgentEvent::ContextCompacted { cost_usd, .. } => add(&AgentUsage { cost_usd: *cost_usd, ..Default::default() }),
+            AgentEvent::RunStarted { provider, model, .. } => pair = (provider, model),
+            AgentEvent::AssistantMessage { usage: Some(usage), .. } => add(usage, pair),
+            AgentEvent::SightResolved { described, provider, model, .. } => {
+                described.iter().filter_map(|d| d.usage.as_ref()).for_each(|usage| add(usage, (provider, model)));
+            }
+            AgentEvent::ContextCompacted { cost_usd, .. } => add(&AgentUsage { cost_usd: *cost_usd, ..Default::default() }, pair),
             _ => {}
         }
     }
@@ -59,7 +68,7 @@ pub(super) fn recorded(events: &[AgentEvent]) -> (i64, i64, Option<f64>) {
 /// older Klide overwrote with one turn's numbers, or that did not come along
 /// when the Conversation moved to another machine. Each total takes the larger.
 pub(super) fn carry(summary: &mut AgentRunSummary, prior: Option<&AgentRunSummary>, events: &[AgentEvent]) {
-    let (input, output, cost) = recorded(events);
+    let (input, output, cost) = recorded(events, &summary.provider, &summary.model);
     let prior_cost = prior.and_then(|p| p.cost_usd);
     summary.input_tokens = input.max(prior.map_or(0, |p| p.input_tokens));
     summary.output_tokens = output.max(prior.map_or(0, |p| p.output_tokens));
@@ -120,6 +129,14 @@ pub(in crate::agent) mod tests {
         bill(&mut prior, &usage(500, 60, Some(0.40)));
         carry(&mut summary, Some(&prior), &events);
         assert_eq!((summary.input_tokens, summary.output_tokens, summary.cost_usd), (500, 60, Some(0.40)));
+        // An older Transcript recorded tokens and no price: each turn is
+        // priced on the model it ran on, not on the one asked for now.
+        let started = AgentEvent::RunStarted {
+            run_id: "r".into(), cwd: None, mode: crate::agent::types::AgentMode::Chat,
+            provider: "anthropic".into(), model: "claude-sonnet-4-6".into(), ts: 1,
+        };
+        carry(&mut summary, None, &[started, reply(usage(100, 50, None))]);
+        assert!((summary.cost_usd.unwrap() - 0.00105).abs() < 1e-12);
         // Nothing priced stays unpriced, never $0.
         carry(&mut summary, None, &[]);
         assert_eq!((summary.input_tokens, summary.output_tokens, summary.cost_usd), (0, 0, None));
