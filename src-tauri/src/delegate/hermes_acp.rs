@@ -37,6 +37,23 @@ impl Wire {
             .map_err(|e| format!("Hermes ACP write: {e}"))
     }
 
+    /// Reopen a session. Hermes binds a client's MCP servers only to sessions
+    /// an ACP client created, and refuses the whole load for one started in a
+    /// terminal. Such a session is loaded without them: the conversation goes
+    /// on, without Klide's own tools.
+    async fn load(&mut self, id: &str, cwd: &str, emitter: &mut Emitter<'_>) -> Result<(), String> {
+        let params = |mcp: &Value| json!({"sessionId":id,"cwd":cwd,"mcpServers":mcp});
+        let first = self.request("session/load", params(&self.mcp), emitter, true).await;
+        let has_servers = self.mcp.as_array().is_some_and(|m| !m.is_empty());
+        match first {
+            Err(e) if has_servers && e.contains("invalid_params") => {
+                self.request("session/load", params(&json!([])), emitter, true).await?;
+            }
+            other => { other?; }
+        }
+        Ok(())
+    }
+
     async fn request(
         &mut self,
         method: &str,
@@ -332,7 +349,7 @@ pub(super) async fn run(
         let params = json!({"cwd":cwd,"mcpServers":wire.mcp});
         let session = if let Some(id) = spec.resume {
             if init["agentCapabilities"]["loadSession"] != true { return Err("Hermes ACP cannot load this conversation".into()); }
-            wire.request("session/load", json!({"sessionId":id,"cwd":cwd,"mcpServers":wire.mcp}), &mut emitter, true).await?;
+            wire.load(id, cwd, &mut emitter).await?;
             id.to_string()
         } else {
             let response = wire.request("session/new", params, &mut emitter, true).await?;
@@ -496,6 +513,49 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(emitter.finish().unwrap(), "Hello world.");
+        child.kill().await.unwrap();
+    }
+
+    /// Hermes's answers for a terminal session: MCP servers refused, none taken.
+    #[tokio::test]
+    async fn a_terminal_session_loads_without_the_servers_hermes_refuses() {
+        let script = r#"
+import json,sys
+for line in sys.stdin:
+    r=json.loads(line); p=r["params"]
+    if p["sessionId"]=="gone": out={"error":{"code":-32603,"data":{"details":"not_found"}}}
+    elif p["mcpServers"]: out={"error":{"code":-32603,"data":{"details":"invalid_params"}}}
+    else: out={"result":{}}
+    print(json.dumps({"jsonrpc":"2.0","id":r["id"],**out}),flush=True)
+"#;
+        let mut child = Command::new("python3")
+            .args(["-c", script])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut wire = Wire {
+            input: child.stdin.take().unwrap(),
+            output: BufReader::new(child.stdout.take().unwrap()),
+            next: 0,
+            session: None,
+            thinking: String::new(),
+            tools: HashMap::new(),
+            mcp: json!([{"name":"klide","command":"klide","args":[],"env":[]}]),
+        };
+        let emitted = AtomicBool::new(false);
+        let channel = Channel::new(|_| Ok(()));
+        let mut emitter = Emitter::new(&super::super::HERMES, "/tmp", None, &emitted, &channel);
+        timeout(Duration::from_secs(10), async {
+            wire.load("terminal", "/tmp", &mut emitter).await.unwrap();
+            assert_eq!(wire.next, 2, "refused once, then loaded without servers");
+            let gone = wire.load("gone", "/tmp", &mut emitter).await.unwrap_err();
+            assert!(gone.contains("not_found"));
+            assert_eq!(wire.next, 3, "any other refusal is not retried");
+        })
+        .await
+        .unwrap();
         child.kill().await.unwrap();
     }
 }

@@ -480,7 +480,9 @@ fn install_into(provider: &str, id: &str, text: &str, root: &Path, dir: &Path) -
                     return Err("The previously imported Hermes conversation has changed.".into());
                 }
             }
-            tx.execute("INSERT INTO sessions(id,source,cwd,model,started_at,message_count) VALUES(?1,'cli',?2,?3,?4,?5)",params![key,root.to_string_lossy(),model,started,turns.len() as i64]).map_err(err)?;
+            // `acp`: Klide continues it over ACP, and Hermes gives a client's MCP
+            // servers only to sessions an ACP client created.
+            tx.execute("INSERT INTO sessions(id,source,cwd,model,started_at,message_count) VALUES(?1,'acp',?2,?3,?4,?5)",params![key,root.to_string_lossy(),model,started,turns.len() as i64]).map_err(err)?;
             for t in &turns {
                 tx.execute("INSERT INTO messages(session_id,role,content,tool_call_id,tool_calls,tool_name,timestamp,finish_reason,api_content,reasoning,reasoning_content,reasoning_details) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![key,t.role,t.content,t.tool_call_id,t.tool_calls,t.tool_name,t.timestamp,t.finish_reason,t.api_content,t.reasoning,t.reasoning_content,t.reasoning_details]).map_err(err)?;
             }
@@ -633,6 +635,10 @@ mod tests {
         assert_eq!(arrived.row.cwd.as_deref(), Some("/b"));
         assert_eq!(arrived.messages[1].text, "mint");
         assert!(snapshot("hermes", "other", &b, true).is_err());
+        let source: String = dest
+            .query_row("SELECT source FROM sessions WHERE id='abc'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(source, "acp");
         let duplicate = land();
         assert_ne!(duplicate, "abc");
         assert_eq!(land(), duplicate);
