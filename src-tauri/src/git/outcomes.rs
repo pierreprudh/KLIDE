@@ -1,11 +1,11 @@
 //! Run outcomes: what happened to a Run's work after it finished.
 //!
 //! It reads one fact: the pull requests a Run worked on, and whether each is
-//! still open, merged or closed. Claude Code records them in its session file,
-//! a Klide conversation in its summary, and that record is used as is. A Run without one is matched by branch name
-//! plus time: the PR that was open when the Run happened, or the first one
-//! opened after it. Nothing is stored; GitHub is the record and each
-//! repository's PR list is cached for a minute.
+//! still open, merged or closed. Claude Code records them in its session file
+//! and a Klide conversation in its summary; that record is used as is. A Run
+//! without one is matched by branch name plus time: the PR that was open when
+//! the Run happened, or the first one opened after it. Nothing is stored;
+//! GitHub is the record and each repository's PR list is cached for a minute.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},

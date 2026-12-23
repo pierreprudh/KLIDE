@@ -393,6 +393,19 @@ pub(crate) fn summarize_validation(events: &[AgentEvent]) -> AgentValidationSumm
     }
 }
 
+/// Whether a shell tool's input runs `gh pr create`: the command itself, never
+/// a file's text or a search that mentions it.
+fn runs_pr_create(input: &serde_json::Value) -> bool {
+    let command = match input.get("command").or_else(|| input.get("cmd")) {
+        Some(serde_json::Value::String(line)) => line.clone(),
+        Some(serde_json::Value::Array(args)) => {
+            args.iter().filter_map(|arg| arg.as_str()).collect::<Vec<_>>().join(" ")
+        }
+        _ => return false,
+    };
+    command.split_whitespace().collect::<Vec<_>>().join(" ").contains("gh pr create")
+}
+
 /// The pull requests a conversation opened, whichever agent ran it: a command
 /// holding `gh pr create` (Kit's or a Delegate's own), or a GitHub connector's
 /// create call, paired with its result. `gh` prints the new URL alone on its
@@ -412,7 +425,7 @@ pub(crate) fn opened_pull_requests(events: &[AgentEvent]) -> Vec<String> {
             | AgentEvent::ObservedToolCall { tool_call_id, name, input, .. } => {
                 if name.contains("create_pull_request") {
                     pending.insert(tool_call_id, Opens::Connector);
-                } else if input.to_string().contains("gh pr create") {
+                } else if runs_pr_create(input) {
                     pending.insert(tool_call_id, Opens::Command);
                 }
                 continue;
@@ -422,7 +435,20 @@ pub(crate) fn opened_pull_requests(events: &[AgentEvent]) -> Vec<String> {
             _ => continue,
         };
         let found: Vec<&str> = match pending.remove(id.as_str()) {
-            Some(Opens::Command) => content.lines().map(str::trim).filter(|line| is_pr_url(line)).collect(),
+            // Judged by the line, not by the call's `ok`: a script can open a
+            // PR and then fail on a later step. For a branch that already has
+            // one, `gh` says so and prints that PR's link below.
+            Some(Opens::Command) => {
+                let mut before = "";
+                let mut opened = Vec::new();
+                for line in content.lines().map(str::trim).filter(|line| !line.is_empty()) {
+                    if is_pr_url(line) && !before.ends_with("already exists:") {
+                        opened.push(line);
+                    }
+                    before = line;
+                }
+                opened
+            }
             Some(Opens::Connector) => content
                 .split(|c: char| c.is_whitespace() || "\"'\\,<>()".contains(c))
                 .find(|word| is_pr_url(word))
@@ -737,11 +763,23 @@ mod tests {
             finished("b", format!("{{\"id\":1,\"html_url\":\"{}\",\"diff_url\":\"{}.diff\"}}", url(3), url(3))),
         ];
         events.extend(observed("c", "gh pr create --title y", url(4)));
-        // Seen again, only read, or only mentioned: nothing new.
-        events.extend(observed("d", "gh pr create --title y", format!("already exists:\n{}", url(4))));
+        // Opened, then a later step of the same script failed.
+        events.extend([
+            started("g", "run_command", serde_json::json!({ "command": ["bash", "-lc", "gh  pr create --fill; npm test"] })),
+            AgentEvent::ToolCallFinished {
+                run_id: "r".into(), tool_call_id: "g".into(),
+                result: ToolResult { ok: false, content: format!("{}\n1 test failed", url(5)), metadata: None }, ts: 2,
+            },
+        ]);
+        // Already there, only read, or only mentioned: not opened here.
+        events.extend(observed("d", "gh pr create --title y", format!("a pull request for branch \"x\" already exists:\n{}", url(6))));
+        events.extend([
+            started("h", "write_file", serde_json::json!({ "path": "notes.md", "content": "run gh pr create" })),
+            finished("h", url(7)),
+        ]);
         events.extend(observed("e", "gh pr view 9", url(9)));
         events.extend(observed("f", "grep 'gh pr create' log", format!("\"prUrl\":\"{}\"", url(8))));
-        assert_eq!(opened_pull_requests(&events), [url(1), url(2), url(3), url(4)]);
+        assert_eq!(opened_pull_requests(&events), [url(1), url(2), url(3), url(4), url(5)]);
     }
 
     /// A headless CLI turn runs inside Klide's own loop: what the CLI did is
