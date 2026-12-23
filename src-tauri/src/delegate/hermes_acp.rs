@@ -11,6 +11,10 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, ChildStdout, Command};
 use tokio::time::{timeout, Duration};
 
+/// Hermes's first start after an install or a reboot took 38 s on a small
+/// 2-core server; the next ones 3 to 15 s.
+const START_LIMIT: Duration = Duration::from_secs(90);
+
 pub(super) const MCP_ENV: &str = "KLIDE_HERMES_ACP_MCP";
 
 struct Wire {
@@ -323,7 +327,7 @@ pub(super) async fn run(
     };
     let mut emitter = Emitter::new(adapter, cwd, key, emitted, channel);
     let outcome = timeout(super::chat::CHAT_TURN_CEILING, async {
-        let init = timeout(Duration::from_secs(30), wire.request("initialize", json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"klide","version":env!("CARGO_PKG_VERSION")}}), &mut emitter, true)).await.map_err(|_| "Hermes ACP initialization timed out")??;
+        let init = timeout(START_LIMIT, wire.request("initialize", json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"klide","version":env!("CARGO_PKG_VERSION")}}), &mut emitter, true)).await.map_err(|_| "Hermes took too long to start. The message was not sent to it; try again.")??;
         if init["protocolVersion"] != 1 { return Err("Unsupported Hermes ACP protocol version".into()); }
         let params = json!({"cwd":cwd,"mcpServers":wire.mcp});
         let session = if let Some(id) = spec.resume {
