@@ -13101,7 +13101,17 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 
 .klide-ws-run-mark {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
+  /* One width for every state, so a run that starts or ends moves nothing. */
+  min-width: 16px;
+}
+.klide-ws-run-mark[data-status="needs-you"] {
+  color: var(--warning);
+}
+.klide-ws-run-mark[data-status="finished-unseen"] {
+  color: var(--success);
 }
 
 /* A conversation's tab: the run button plus its ×, which sits over the logo

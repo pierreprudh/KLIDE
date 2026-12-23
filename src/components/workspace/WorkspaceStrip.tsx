@@ -4,7 +4,7 @@ import {
   CONVERSATIONS_CHANGED_EVENT,
   loadConversations,
 } from "../ai/storedConversations";
-import { KlideMark } from "../ai/icons";
+import { DotGridLoader, KlideMark } from "../ai/icons";
 import { generalFolder, linkedProjectForPath, normalizeProjectPath } from "../../projectPaths";
 import { useNeedsYouIds } from "../../runAttention";
 import {
@@ -18,7 +18,7 @@ import { morph } from "../../morph";
 import { SETTINGS, useSetting } from "../../settingsStore";
 import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
 import { setConversationDrag } from "../../conversationDrag";
-import { CloseIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
+import { CheckIcon, CloseIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
 
 /**
  * The Workspace strip — Focus's Workspace style puts every open project
@@ -455,6 +455,21 @@ function stripButtons(strip: HTMLElement): HTMLButtonElement[] {
   );
 }
 
+/** What stands at the head of a tab: the agent's logo, unless the conversation
+ *  waits on you, is working, or finished while you were elsewhere. */
+function TabMark({ convo, status }: { convo: Conversation; status: ConversationStatus }) {
+  switch (status) {
+    case "needs-you":
+      return <NeedsYouIcon size={15} />;
+    case "running":
+      return <DotGridLoader size={13} color="var(--accent)" label="Working" />;
+    case "finished-unseen":
+      return <CheckIcon size={15} />;
+    case "idle":
+      return <Mark convo={convo} />;
+  }
+}
+
 /** What a screen reader hears after a conversation's title and agent. */
 export function runStatus(s: { current: boolean; split: boolean; status: ConversationStatus }): string[] {
   const out: string[] = [];
@@ -625,7 +640,8 @@ export function WorkspaceStrip({
                   const split = !current && c.id === splitId;
                   const title = conversationTitle(c);
                   const label = conversationViewMark(c)?.label;
-                  const status = runStatus({ current, split, status: statusOf(c.id) });
+                  const state = statusOf(c.id);
+                  const status = runStatus({ current, split, status: state });
                   const close = () => {
                     // Tabs of deleted conversations drop out here too — not
                     // on load, where the index may not have arrived yet.
@@ -738,14 +754,11 @@ export function WorkspaceStrip({
                         }
                       }}
                     >
-                      {/* Waiting on you: the hand and the rail's warning tone,
-                          so the tab the rail's "waiting" line means is findable. */}
-                      <span
-                        className="klide-ws-run-mark"
-                        aria-hidden
-                        style={needsYou.has(c.id) ? { color: "var(--warning)" } : undefined}
-                      >
-                        {needsYou.has(c.id) ? <NeedsYouIcon size={15} /> : <Mark convo={c} />}
+                      {/* The logo's place says what the conversation is doing, so
+                          a tab never changes width and one shrunk to its logo
+                          still tells. Same hand and grid as the rail. */}
+                      <span className="klide-ws-run-mark" aria-hidden data-status={state}>
+                        <TabMark convo={c} status={state} />
                       </span>
                       <span
                         className="klide-ws-run-title"
