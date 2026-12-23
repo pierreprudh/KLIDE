@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fixed:** Mission Control and Stats show what a whole conversation used. Each new message used to replace the tokens and cost with its own, a manual Compact was never counted, and paid runs showed no changed files. A spending cap still applies to one run at a time.
 - **Fixed:** `get_git_diff` no longer shows Kit the changes in files it may not read, such as `secrets.yaml` or `auth.json`, including when it asks for a folder. The file tools, the diff, the command check and the editor's shared context now read one list of credential files, which also covers `.envrc`, `.p8` keys, SSH keys and service account files.
 - **Kit reads the errors its edits cause.** Before it says it is done, Klide checks the TypeScript and JavaScript files it changed, and the files that import them. Errors that were not there before go back to Kit to fix, twice at most; the conversation then says what is left. Trusted folders only; it follows Settings › Editor › Code intelligence.
 - **Fixed:** Hermes on another machine. A machine where Hermes has no model key no longer shows as ready, so a conversation is not moved to where it cannot answer. Hermes gets 90 seconds to start, since its first start on a small server can take over 30.

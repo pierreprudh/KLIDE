@@ -374,16 +374,15 @@ pub struct AgentRunSummary {
     /// 0 when the provider never reported usage.
     #[serde(default)]
     pub input_tokens: i64,
-    /// Sum of `assistant_message.usage.completionTokens` across the run.
+    /// Completion tokens across the whole Conversation (`usage_ledger`).
     #[serde(default)]
     pub output_tokens: i64,
-    /// Count of unique paths in `file_changed` events. 0 when the run
-    /// didn't touch any files (or the events haven't been written yet —
-    /// see `write_summary` for the lazy-enrich behaviour).
+    /// Count of unique paths in the Transcript's `file_changed` events,
+    /// counted again on every `write_summary`.
     #[serde(default)]
     pub files_touched: u32,
-    /// Estimated run cost in USD, computed from the Provider's price class ×
-    /// token totals (`model_capabilities::cost_for_run`). `None` for local /
+    /// Cost in USD of every call made for the Conversation so far, added up by
+    /// `usage_ledger` (charged amount, else list price). `None` for local /
     /// subscription / passthrough / unknown models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
