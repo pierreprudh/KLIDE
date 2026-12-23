@@ -28,7 +28,7 @@ import { CheckIcon, CloseIcon, ErrorIcon, FolderIcon, FolderOpenIcon, NeedsYouIc
  * - A project shows open while it is on screen (it is the Workspace, or the
  *   split half's conversation belongs to it) and folded otherwise; clicking
  *   its name pins your choice until the strip remounts.
- * - Folded, it is just the folder and its name — plus the hand when one of its
+ * - Folded, it is just the folder and its name — plus the bubble when one of its
  *   conversations needs you, so a question elsewhere is never hidden.
  * - The conversation on screen is not a pill: the canvas card grows up into
  *   the strip to meet it (`.klide-ws-current`), and picking another one slides
@@ -757,7 +757,7 @@ export function WorkspaceStrip({
                     >
                       {/* The logo's place says what the conversation is doing, so
                           a tab never changes width and one shrunk to its logo
-                          still tells. Same hand and grid as the rail. */}
+                          still tells. Same bubble and grid as the rail. */}
                       <span className="klide-ws-run-mark" aria-hidden data-status={state}>
                         <TabMark convo={c} status={state} />
                       </span>

@@ -643,7 +643,7 @@ function FolderCard({
 
 /* ────────────────────────────────────────────────────── conversation row ──
    One line: what is happening at the lead, the name, its age. The lead says
-   waiting on you (amber hand) or working (the panel's own loader), and
+   waiting on you (amber bubble) or working (the panel's own loader), and
    otherwise wears the mark of the agent the conversation began on. Finished
    while you were away is an accent point where the age goes. A row waiting on
    you is bold and takes a second line saying what it waits on. */
