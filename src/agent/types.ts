@@ -539,7 +539,7 @@ export type StartAgentRunInput = {
    *  checked against `testAfterEditCommand` before the run may end, and a
    *  failing check buys another round (Rust `agent::goal`, default 3). */
   goal?: { objective: string; maxRounds?: number; checkWithoutWork?: boolean };
-  /** Native Work verifies a frozen completion contract unless explicitly false. */
+  /** Unset, only a `/goal`, a Schedule, a Mission or a sub-agent needs a completion contract. */
   requireCompletionVerification?: boolean;
   /** When this run is a spawned sub-agent, the parent run's id. */
   parentId?: string;
