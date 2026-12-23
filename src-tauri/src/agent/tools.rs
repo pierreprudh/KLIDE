@@ -7,7 +7,7 @@ use super::permission::GateSubject;
 use super::types::{AgentMode, DiffProposal, ToolResult};
 use crate::sensitive_paths::{git_exclusions, is_sensitive_path};
 use crate::workspace::{
-    Access, Workspace, AGENT_MAX_WRITE_BYTES,
+    Access, Workspace, AGENT_MAX_EDIT_BYTES, AGENT_MAX_WRITE_BYTES,
     USER_MAX_READ_BYTES,
 };
 use std::collections::HashMap;
@@ -4004,7 +4004,7 @@ fn preview_write_file(
     let rel = ws.display(&full);
     // Agent-tier read: an edit to a credential-shaped file is refused here,
     // before a diff is ever proposed — the diff gate is review, not the guard.
-    let current = ws.read_text(&full, Access::Agent).map_err(err)?;
+    let current = ws.read_for_edit(&full).map_err(err)?;
     // Staleness guard (omp's `#tag`, lite): if the live file no longer hashes
     // to what the model last read, the edit still targets the *current* text
     // (so it's safe to apply), but flag it so the diff reviewer — and the model
@@ -4035,8 +4035,8 @@ fn preview_write_file(
     } else {
         None
     };
-    if new_content.len() as u64 > AGENT_MAX_WRITE_BYTES {
-        return Err(err("Resulting file would be too large".to_string()));
+    if new_content.len() as u64 > AGENT_MAX_EDIT_BYTES {
+        return Err(err(format!("Resulting file would be too large (max {AGENT_MAX_EDIT_BYTES} bytes)")));
     }
     Ok(DiffProposal {
         binary: None,
@@ -4418,6 +4418,17 @@ mod tests {
         assert!(!read(serde_json::json!({ "path": "big.ts", "start_line": last + 1 })).ok);
         assert!(!read(serde_json::json!({ "path": "big.ts", "start_line": 9, "end_line": 3 })).ok);
         assert!(!read(serde_json::json!({ "path": ".env", "start_line": 1 })).ok);
+
+        // And edited, with a diff of the change alone.
+        let replace = |path: &str| preview_write_file(&ws, &serde_json::json!({
+            "path": path, "old_str": "const needle = 1;", "new_str": "const needle = 2;"
+        }), "run");
+        let proposal = replace("big.ts").unwrap();
+        assert!(proposal.unified_diff.len() < 200, "{}", proposal.unified_diff);
+        assert!(apply_write(dir.to_str().unwrap(), &proposal).unwrap().ok);
+        assert_eq!(std::fs::read_to_string(dir.join("big.ts")).unwrap(), big.replace("needle = 1", "needle = 2"));
+        std::fs::write(dir.join("huge.ts"), format!("{}{big}", "x".repeat(AGENT_MAX_EDIT_BYTES as usize))).unwrap();
+        assert!(replace("huge.ts").unwrap_err().content.contains("too large"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
