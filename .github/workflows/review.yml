@@ -292,9 +292,19 @@ jobs:
           gh pr diff "$PR" --repo "$REPO" > .review/full.patch
           scope="the full diff"
           cp .review/full.patch .review/diff.patch
-          if [ -n "$PREV" ] && [ "$(gh api "repos/$REPO/compare/$PREV...$SHA" --jq .status 2>/dev/null)" = ahead ]; then
-            gh api -H "Accept: application/vnd.github.diff" "repos/$REPO/compare/$PREV...$SHA" > .review/diff.patch
-            scope="only the commits since ${PREV:0:7}, whose review passed (.review/full.patch is the whole PR, for context)"
+          # What the PR changed since the pass, without what merging the base
+          # branch brought in: that was reviewed in its own PRs. So the passed
+          # head is first merged with the same base commits, and the new head
+          # is compared with that. A conflict leaves its markers in the merged
+          # tree (exit 1), so how it was resolved shows up as a change.
+          if [ -n "$PREV" ] && [ -n "$BASE" ] && git merge-base --is-ancestor "$PREV" "$SHA" \
+             && git fetch -q --no-tags origin "+refs/heads/$BASE:refs/remotes/origin/$BASE" \
+             && merged=$(git merge-base "$SHA" "origin/$BASE"); then
+            tree=$(git merge-tree --write-tree --no-messages "$PREV" "$merged") && rc=0 || rc=$?
+            if [ "$rc" -le 1 ] && git diff "$(head -1 <<<"$tree")" "$SHA" > .review/since.patch; then
+              cp .review/since.patch .review/diff.patch
+              scope="only what this PR changed since ${PREV:0:7}, whose review passed (.review/full.patch is the whole PR, for context). Changes merged in from $BASE are left out; removed conflict markers show how a conflict with it was resolved"
+            fi
           fi
 
           # After a rebase or force-push: a commit whose patch-id matches one
@@ -336,6 +346,7 @@ jobs:
             if [ -z "$files" ] || ! grep -vqE '\.md$|^docs/' <<<"$files"; then
               carried="${PREV:-$BEFORE_OK}"
               docs_only=1
+              [ -n "$files" ] || base_only=1
             fi
           fi
 
@@ -361,6 +372,10 @@ jobs:
             if [ -n "${docs_only:-}" ]; then
               why="Only notes, docs or the changelog changed since ${carried:0:7}, whose review passed. No model run."
               scope="docs since ${carried:0:7}"
+              if [ -n "${base_only:-}" ]; then
+                why="This PR's own changes are the same as in ${carried:0:7}, whose review passed. No model run."
+                scope="nothing new since ${carried:0:7}"
+              fi
             else
               why="Rebased: every commit is the same change as in ${carried:0:7}, whose review passed. No model run."
               scope="a rebase of ${carried:0:7}"
