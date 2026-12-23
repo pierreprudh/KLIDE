@@ -2481,6 +2481,7 @@ async fn loop_body(
         Ok(())
     };
 
+    let prior_summary = transcripts::read_summary(&runs_dir, &id).ok();
     let mut summary = AgentRunSummary {
         id: id.clone(),
         path: transcript_path(&runs_dir, &id)
@@ -2488,9 +2489,10 @@ async fn loop_body(
             .to_string(),
         source: "klide".to_string(),
         title: if wake {
-            transcripts::read_summary(&runs_dir, &id)
-                .map(|prior| prior.title)
-                .unwrap_or_else(|_| title_from_text(""))
+            prior_summary
+                .as_ref()
+                .map(|prior| prior.title.clone())
+                .unwrap_or_else(|| title_from_text(""))
         } else {
             title_from_text(&request.initial_text)
         },
@@ -2513,6 +2515,10 @@ async fn loop_body(
         pr_urls: Vec::new(),
         parent_id: request.parent_id.clone(),
     };
+    if resuming {
+        usage_ledger::carry(&mut summary, prior_summary.as_ref(), &prior_events);
+    }
+    let opening_cost = summary.cost_usd;
     write_summary(&runs_dir, &summary)?;
 
     let memory_request = request.clone();
@@ -2846,8 +2852,9 @@ async fn loop_body(
         // Spend ceiling: checked before anything this turn could bill — the
         // compaction summary call included. Stops without one more model call,
         // like the tool-turn limit, so the Run never spends past its last turn.
-        if let Some(cap) = budget::cost_cap_reached(request.run_cost_cap_usd, summary.cost_usd) {
-            let spent = summary.cost_usd.unwrap_or(0.0);
+        let spent = usage_ledger::spent_since(opening_cost, &summary);
+        if let Some(cap) = budget::cost_cap_reached(request.run_cost_cap_usd, spent) {
+            let spent = spent.unwrap_or(0.0);
             emit(AgentEvent::AssistantMessage {
                 run_id: id.clone(),
                 message_id: message_id("assistant"),
@@ -4646,6 +4653,16 @@ pub struct CompactionOutcome {
     pub cost_usd: Option<f64>,
 }
 
+/// Add a call made between Runs to its Conversation's totals. A Conversation
+/// with no summary on this disk has no totals to add to.
+fn bill_between_runs(runs_dir: &Path, run_id: &str, events: &[AgentEvent], usage: &types::AgentUsage) -> Result<(), String> {
+    let Ok(prior) = transcripts::read_summary(runs_dir, run_id) else { return Ok(()) };
+    let mut summary = prior.clone();
+    usage_ledger::carry(&mut summary, Some(&prior), events);
+    usage_ledger::bill(&mut summary, usage);
+    write_summary(runs_dir, &summary)
+}
+
 /// Compact a conversation now — the `/compact` command and the Compact
 /// button. The same cut and the same summary as a Run makes for itself when
 /// it outgrows its window (`compaction.rs`): the older turns fold into notes
@@ -4719,7 +4736,13 @@ pub async fn agent_compact_conversation(
     )
     .await
     .ok();
-    let cost_usd = response.as_ref().and_then(|r| agent_usage_from(r.usage.clone(), &provider, &model)).and_then(|u| u.cost_usd);
+    let usage = response.as_ref().and_then(|r| agent_usage_from(r.usage.clone(), &provider, &model));
+    let cost_usd = usage.as_ref().and_then(|u| u.cost_usd);
+    // The call is paid for whether or not its notes are kept below. A Run that
+    // started meanwhile owns the summary, and is left to write it.
+    if let Some(usage) = usage.filter(|_| !run_is_active(&app, &run_id)) {
+        bill_between_runs(&runs_dir, &run_id, &events, &usage)?;
+    }
     let notes = response.map(|r| r.content).unwrap_or_default();
     let stored = compaction::store_folded_results(&events[..cut.start], &mut |call_id, name, content| {
         retained::retain_compacted(&runs_dir, &run_id, call_id, name, content).is_some()
@@ -7496,6 +7519,41 @@ mod run_loop_tests {
         let summary = read_summary(&runs_dir, "cap").unwrap();
         assert_eq!(summary.status, "error");
         assert!((summary.cost_usd.unwrap() - 1.2).abs() < 1e-9);
+    }
+
+    /// A Conversation's totals cover all of its messages, a compaction between
+    /// two of them included, while the spending cap stays per Run: $0.80
+    /// already spent does not stop a follow-up capped at $1.
+    #[tokio::test]
+    async fn a_follow_up_adds_to_the_totals_and_gets_its_own_spending_cap() {
+        let (runs_dir, root) = sandbox("usage-carried");
+        std::fs::write(format!("{root}/a.txt"), "hello").unwrap();
+        let usage = |cost| Some(AiUsage { prompt_tokens: Some(100), completion_tokens: Some(10), cost_usd: Some(cost), ..Default::default() });
+        let send = |cost: f64| {
+            let mut read = scripted_turn("Reading.", vec![scripted_tool_call("r", "read_file", serde_json::json!({"path":"a.txt"}))]).unwrap();
+            read.usage = usage(cost);
+            let mut done = scripted_turn("Done.", vec![]).unwrap();
+            done.usage = usage(cost);
+            let mut request = test_request(&root, &[]);
+            request.run_cost_cap_usd = Some(1.0);
+            (request, ScriptedProviderCaller::new(vec![Ok(read), Ok(done)]))
+        };
+        let totals = || {
+            let s = read_summary(&runs_dir, "thread").unwrap();
+            (s.input_tokens, s.output_tokens, (s.cost_usd.unwrap() * 100.0).round() / 100.0, s.status)
+        };
+        let (request, caller) = send(0.40);
+        drive_loop(Arc::new(FakeSupervisor::with_run("thread")), &runs_dir, "thread", request, caller).await;
+        assert_eq!(totals(), (200, 20, 0.80, "done".into()));
+
+        let paid = agent_usage_from(usage(0.05), "mock", "mock-model").unwrap();
+        bill_between_runs(&runs_dir, "thread", &read_events(&runs_dir, "thread").unwrap(), &paid).unwrap();
+        assert_eq!(totals(), (300, 30, 0.85, "done".into()));
+
+        let (request, caller) = send(0.40);
+        drive_loop(Arc::new(FakeSupervisor::with_run("thread")), &runs_dir, "thread", request, caller.clone()).await;
+        assert_eq!(caller.seen_messages.lock().unwrap().len(), 2, "earlier spending does not reach this Run's cap");
+        assert_eq!(totals(), (500, 50, 1.65, "done".into()));
     }
 
     #[tokio::test]
