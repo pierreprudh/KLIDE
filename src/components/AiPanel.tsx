@@ -85,7 +85,7 @@ import {
   type ProjectContextSnapshot,
 } from "../contextTray";
 import { acceptRunCheckpoints, listCheckpoints, readAgentRunEvents, startAgentRun, stopAgentRun, resolveDiff, resolveUserQuestion, resolvePermission, revertRunCheckpoints, setRunCommandPolicy, setRunEditPolicy, getAgentRunState, reattachAgentRun } from "../agent/client";
-import { createRunController, type GateDecision, type RunClient, type RunControllerDeps, type CliSessionRef } from "./ai/runController";
+import { createRunController, settleUnsentTurn, type GateDecision, type RunClient, type RunControllerDeps, type CliSessionRef } from "./ai/runController";
 import { resolveSubagent, matchSubagents, type Subagent } from "../agent/subagents";
 import { resolveAdvisor } from "../agent/advisor";
 import { serviceAdvisorConsult } from "../agent/advisorConsult";
@@ -4234,6 +4234,12 @@ export function AiPanel({
       // A failed MLX stream may mean the model went cold — re-warm next send.
       onTurnFailed: (turn) => {
         if (turn.provider === "mlx") mlxWarmedRef.current = null;
+      },
+      onTurnUnsent: (turn, conversationId, text) => {
+        const stored = loadConversations<Conversation>().find((c) => c.id === conversationId);
+        const msgs = stored && settleUnsentTurn(stored.msgs, turn.clientId, text);
+        if (stored && msgs) setConversations(persistConversation({ ...stored, msgs, updatedAt: Date.now() }));
+        notify(`Message not delivered${stored ? ` in “${stored.title}”` : ""}: ${text}`, { tone: "error" });
       },
       onTurnSettled: (turn, outcome) => {
         if (!sideQuestionParent && !isOnScreen(conversationSessionRef.current.conversationId)) {
