@@ -88,6 +88,7 @@ use tool_handlers::{
 use tool_handlers::{network_invocation, parse_diff_decision, ADVISOR_ERROR_PREFIX};
 pub mod todo;
 pub mod tools;
+mod opened_prs;
 pub mod transcripts;
 pub mod types;
 mod diagnostics;

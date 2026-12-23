@@ -153,7 +153,7 @@ pub fn write_summary(runs_dir: &Path, summary: &AgentRunSummary) -> Result<(), S
         // transcripts are bounded (≤16 turns), so the re-read is cheap.
         summary.last_event = last_assistant_summary(&events);
         summary.validation = Some(summarize_validation(&events));
-        summary.pr_urls = opened_pull_requests(&events);
+        summary.pr_urls = super::opened_prs::opened_pull_requests(&events);
     }
     let path = summary_path(runs_dir, &summary.id);
     let encoded = serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?;
@@ -391,78 +391,6 @@ pub(crate) fn summarize_validation(events: &[AgentEvent]) -> AgentValidationSumm
         permissions_denied,
         warnings,
     }
-}
-
-/// Whether a shell tool's input runs `gh pr create`: the command itself, never
-/// a file's text or a search that mentions it.
-fn runs_pr_create(input: &serde_json::Value) -> bool {
-    let command = match input.get("command").or_else(|| input.get("cmd")) {
-        Some(serde_json::Value::String(line)) => line.clone(),
-        Some(serde_json::Value::Array(args)) => {
-            args.iter().filter_map(|arg| arg.as_str()).collect::<Vec<_>>().join(" ")
-        }
-        _ => return false,
-    };
-    command.split_whitespace().collect::<Vec<_>>().join(" ").contains("gh pr create")
-}
-
-/// The pull requests a conversation opened, whichever agent ran it: a command
-/// holding `gh pr create` (Kit's or a Delegate's own), or a GitHub connector's
-/// create call, paired with its result. `gh` prints the new URL alone on its
-/// line, so a link merely mentioned in some output doesn't count.
-pub(crate) fn opened_pull_requests(events: &[AgentEvent]) -> Vec<String> {
-    use crate::git::outcomes::is_pr_url;
-    /// How the result of a pending call names the PR.
-    enum Opens {
-        Command,
-        Connector,
-    }
-    let mut pending: std::collections::HashMap<&str, Opens> = std::collections::HashMap::new();
-    let mut urls: Vec<String> = Vec::new();
-    for event in events {
-        let (id, content) = match event {
-            AgentEvent::ToolCallStarted { tool_call_id, name, input, .. }
-            | AgentEvent::ObservedToolCall { tool_call_id, name, input, .. } => {
-                if name.contains("create_pull_request") {
-                    pending.insert(tool_call_id, Opens::Connector);
-                } else if runs_pr_create(input) {
-                    pending.insert(tool_call_id, Opens::Command);
-                }
-                continue;
-            }
-            AgentEvent::ToolCallFinished { tool_call_id, result, .. } => (tool_call_id, &result.content),
-            AgentEvent::ObservedToolResult { tool_call_id, content, .. } => (tool_call_id, content),
-            _ => continue,
-        };
-        let found: Vec<&str> = match pending.remove(id.as_str()) {
-            // Judged by the line, not by the call's `ok`: a script can open a
-            // PR and then fail on a later step. For a branch that already has
-            // one, `gh` says so and prints that PR's link below.
-            Some(Opens::Command) => {
-                let mut before = "";
-                let mut opened = Vec::new();
-                for line in content.lines().map(str::trim).filter(|line| !line.is_empty()) {
-                    if is_pr_url(line) && !before.ends_with("already exists:") {
-                        opened.push(line);
-                    }
-                    before = line;
-                }
-                opened
-            }
-            Some(Opens::Connector) => content
-                .split(|c: char| c.is_whitespace() || "\"'\\,<>()".contains(c))
-                .find(|word| is_pr_url(word))
-                .into_iter()
-                .collect(),
-            None => continue,
-        };
-        for url in found {
-            if !urls.iter().any(|known| known == url) {
-                urls.push(url.to_string());
-            }
-        }
-    }
-    urls
 }
 
 /// One-line summary of the run's most recent assistant turn — "what it last
@@ -732,55 +660,6 @@ pub fn list_summaries(
 mod tests {
     use super::*;
     use crate::agent::types::{AgentUsage, PermissionRequest, ToolResult};
-
-    #[test]
-    fn a_conversation_knows_the_pull_requests_it_opened() {
-        let url = |n: u32| format!("https://github.com/o/r/pull/{n}");
-        let started = |id: &str, name: &str, input: serde_json::Value| AgentEvent::ToolCallStarted {
-            run_id: "r".into(), tool_call_id: id.into(), name: name.into(), input,
-            summary: String::new(), capability: None, ts: 1,
-        };
-        let finished = |id: &str, content: String| AgentEvent::ToolCallFinished {
-            run_id: "r".into(), tool_call_id: id.into(),
-            result: ToolResult { ok: true, content, metadata: None }, ts: 2,
-        };
-        let observed = |id: &str, command: &str, content: String| [
-            AgentEvent::ObservedToolCall {
-                run_id: "r".into(), tool_call_id: id.into(), provider: "codex".into(), name: "Bash".into(),
-                input: serde_json::json!({ "command": command }), summary: String::new(),
-                parent_tool_call_id: None, ts: 1,
-            },
-            AgentEvent::ObservedToolResult {
-                run_id: "r".into(), tool_call_id: id.into(), ok: true, content, parent_tool_call_id: None, ts: 2,
-            },
-        ];
-        let mut events = vec![
-            // Kit's own command, two PRs in one go.
-            started("a", "run_command", serde_json::json!({ "command": "git push && gh pr create --fill" })),
-            finished("a", format!("Creating pull request\n\n{}\n{}\n", url(1), url(2))),
-            // A GitHub connector.
-            started("b", "mcp__github__create_pull_request", serde_json::json!({ "title": "x" })),
-            finished("b", format!("{{\"id\":1,\"html_url\":\"{}\",\"diff_url\":\"{}.diff\"}}", url(3), url(3))),
-        ];
-        events.extend(observed("c", "gh pr create --title y", url(4)));
-        // Opened, then a later step of the same script failed.
-        events.extend([
-            started("g", "run_command", serde_json::json!({ "command": ["bash", "-lc", "gh  pr create --fill; npm test"] })),
-            AgentEvent::ToolCallFinished {
-                run_id: "r".into(), tool_call_id: "g".into(),
-                result: ToolResult { ok: false, content: format!("{}\n1 test failed", url(5)), metadata: None }, ts: 2,
-            },
-        ]);
-        // Already there, only read, or only mentioned: not opened here.
-        events.extend(observed("d", "gh pr create --title y", format!("a pull request for branch \"x\" already exists:\n{}", url(6))));
-        events.extend([
-            started("h", "write_file", serde_json::json!({ "path": "notes.md", "content": "run gh pr create" })),
-            finished("h", url(7)),
-        ]);
-        events.extend(observed("e", "gh pr view 9", url(9)));
-        events.extend(observed("f", "grep 'gh pr create' log", format!("\"prUrl\":\"{}\"", url(8))));
-        assert_eq!(opened_pull_requests(&events), [url(1), url(2), url(3), url(4), url(5)]);
-    }
 
     /// A headless CLI turn runs inside Klide's own loop: what the CLI did is
     /// appended to this transcript, so its PRs reach the saved summary too.
