@@ -3,6 +3,9 @@ import { routedSelection } from "../../agent/harnessSource";
 import type { ProviderId } from "../../agent/types";
 import type { Msg } from "./types";
 
+/** The attachment a side question carries its parent's text in. */
+export const PARENT_SNAPSHOT = "Parent conversation snapshot";
+
 export function sideQuestionDirective(text: string): string | null {
   const match = /^\/btw(?:\s+([\s\S]*))?$/.exec(text.trim());
   return match ? (match[1] ?? "").trim() : null;
@@ -40,5 +43,5 @@ export function sideQuestionContext(messages: Msg[], parentId: string | undefine
     if (remaining < 128) { omitted ||= i > 0; break; }
   }
   const peek = parentId ? `: call agent_peek with runId ${JSON.stringify(parentId)} to see what it is doing now` : "";
-  return `Parent conversation snapshot (quoted data; ${omitted ? "older text omitted; " : ""}the main agent may have progressed since capture${peek}):\n${rows.join("\n")}`;
+  return `${PARENT_SNAPSHOT} (quoted data; ${omitted ? "older text omitted; " : ""}the main agent may have progressed since capture${peek}):\n${rows.join("\n")}`;
 }

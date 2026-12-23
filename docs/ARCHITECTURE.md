@@ -206,6 +206,8 @@ Klide/
 │   │       ├── transcriptReducer.ts  Live Msg[] view of one run's fold (region splice, stable refs)
 │   │       ├── turnDriver.ts      Streaming state machine for one turn
 │   │       ├── runController.ts   The panel's one owner of the turn queue, the live Run attachment and the gate table — no React
+│   │       ├── turnAssembly.ts    Any origin (composer, Focus, retry, edit, card…) into one turn, and what it may take from the composer
+│   │       ├── runRequest.ts      The Settings limits and system prompt every Run starts with
 │   │       ├── conversationSession.ts Atomic live Conversation identity
 │   │       ├── contextBudget.ts   Context-window accounting + auto-compaction threshold
 │   │       ├── autonomyLadder.ts  Mode choices + the Goal policy cycle (review/auto/full)

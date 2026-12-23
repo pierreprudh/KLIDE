@@ -418,6 +418,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       queueState: "queued",
       queueId: turn.clientId,
       subagent: turn.subagent,
+      pinnedMode: turn.pinnedMode,
       wake: turn.wake,
       ts: now(),
     };

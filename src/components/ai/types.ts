@@ -17,6 +17,9 @@ export type Msg =
       queueId?: string;
       /** Set when this turn was dispatched to a named subagent via `@<id>`. */
       subagent?: string;
+      /** The Mode a command fixed for this message (`/interview` only reads),
+       *  whatever the picker says. Sending it again keeps it. */
+      pinnedMode?: AgentMode;
       /** A turn with no words from the user: the panel started it so the Run
        *  reads a message another agent left, once the user let it in. Drawn
        *  as nothing — the received line on the response says why it spoke. */
@@ -157,6 +160,8 @@ export type QueuedTurn = {
   clientId: string;
   text: string;
   mode: AgentMode;
+  /** See `Msg.pinnedMode`. */
+  pinnedMode?: AgentMode;
   provider: ProviderId;
   model: string;
   modelSupportsTools: boolean;

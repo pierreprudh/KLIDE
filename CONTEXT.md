@@ -178,6 +178,12 @@ _Avoid_: implementation notes, rough docs
 The capability tier of a run — `chat` (no file, shell or memory tools), `plan` (read-only tools), `goal` (full tools). Decided when the run starts. The picker offers two: **Plan**, and `goal` under its working name **Work**, the default. `chat` is not picked; it is what Work collapses to when the model cannot call tools. A `chat` run still carries the coordination tools and, with a Workspace and a tool-capable model, `plan_mission` — it can propose a Mission, never start one.
 _Avoid_: agent type, permission level, "Goal mode" (Goal is the `/goal` command now)
 
+**Turn origin**:
+Where a turn starts: the composer, Focus's first message, a follow-up, a
+command, a card, or a message sent again. Only the composer's own turn may
+take its draft, staged files and pinned Mode (`turnAssembly.ts`).
+_Avoid_: send options, message source
+
 **Goal**:
 An objective a run works toward until it is done, named with the `/goal` lede
 in the composer (`/goal fix the flaky tab test`). The message goes out as
