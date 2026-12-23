@@ -4721,7 +4721,8 @@ pub async fn agent_compact_conversation(
     // started meanwhile owns the summary, and is left to write it.
     if let Some(usage) = usage.filter(|_| !run_is_active(&app, &run_id)) {
         let (dir, id, events) = (runs_dir.clone(), run_id.clone(), events.clone());
-        crate::blocking::run(move || bill_between_runs(&dir, &id, &events, &usage)).await?;
+        // Losing the count must not lose the compaction.
+        let _ = crate::blocking::run(move || bill_between_runs(&dir, &id, &events, &usage)).await;
     }
     let notes = response.map(|r| r.content).unwrap_or_default();
     let stored = compaction::store_folded_results(&events[..cut.start], &mut |call_id, name, content| {
