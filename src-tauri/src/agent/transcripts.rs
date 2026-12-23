@@ -140,6 +140,10 @@ pub fn write_summary(runs_dir: &Path, summary: &AgentRunSummary) -> Result<(), S
                 output,
             );
         }
+        // Its name, not its newest message: every message restarts the loop.
+        if let Some(title) = super::transcript_facts::facts(&events).title {
+            summary.title = title;
+        }
         // last_event tracks the *latest* assistant turn, so recompute it every
         // write — the transcript grows as the run progresses. Klide's own
         // transcripts are bounded (≤16 turns), so the re-read is cheap.
