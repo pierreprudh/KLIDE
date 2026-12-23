@@ -2468,7 +2468,7 @@ async fn loop_body(
         Ok(())
     };
 
-    let prior_summary = transcripts::read_summary(&runs_dir, &id).ok();
+    let prior_summary = off_the_worker(|| transcripts::read_summary(&runs_dir, &id).ok());
     let mut summary = AgentRunSummary {
         id: id.clone(),
         path: transcript_path(&runs_dir, &id)
@@ -2496,9 +2496,7 @@ async fn loop_body(
         pr_urls: Vec::new(),
         parent_id: request.parent_id.clone(),
     };
-    if resuming {
-        usage_ledger::carry(&mut summary, prior_summary.as_ref(), &prior_events);
-    }
+    usage_ledger::carry(&mut summary, prior_summary.as_ref(), &prior_events);
     let opening_cost = summary.cost_usd;
     write_summary(&runs_dir, &summary)?;
 
@@ -4722,7 +4720,8 @@ pub async fn agent_compact_conversation(
     // The call is paid for whether or not its notes are kept below. A Run that
     // started meanwhile owns the summary, and is left to write it.
     if let Some(usage) = usage.filter(|_| !run_is_active(&app, &run_id)) {
-        bill_between_runs(&runs_dir, &run_id, &events, &usage)?;
+        let (dir, id, events) = (runs_dir.clone(), run_id.clone(), events.clone());
+        crate::blocking::run(move || bill_between_runs(&dir, &id, &events, &usage)).await?;
     }
     let notes = response.map(|r| r.content).unwrap_or_default();
     let stored = compaction::store_folded_results(&events[..cut.start], &mut |call_id, name, content| {
