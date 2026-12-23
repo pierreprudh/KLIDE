@@ -369,6 +369,7 @@ Klide/
     │       ├── eval.rs            Test-only golden scenarios over the real tool path
     │       ├── todo.rs            On-disk agent TODO list + mutation events
     │       ├── types.rs           Agent types (events, diffs, summaries)
+    │       ├── opened_prs.rs      Which PRs a conversation opened, read from its transcript
     │       └── transcripts.rs     Transcript persistence (JSONL, durable appends + atomic summaries)
     └── capabilities/
 ```
