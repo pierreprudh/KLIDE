@@ -96,6 +96,14 @@ describe("a message sent again", () => {
     const edited = await assemble({ origin: "resend", text: "just the notes", message });
     expect(paths(edited.turn)).toEqual(["notes.md"]);
   });
+
+  it("sends a file once when an edit names one it already carried", async () => {
+    const message = userMsg({ attachments: [{ path: "a.ts", content: "old" }] });
+    const read = await assemble({ origin: "resend", text: "check @a.ts", message });
+    expect(read.turn.attachments).toEqual([{ path: "a.ts", content: "fresh" }]);
+    const unreadable = await assemble({ origin: "resend", text: "check @a.ts", message }, { mentionedFiles: async () => [] });
+    expect(unreadable.turn.attachments).toEqual([{ path: "a.ts", content: "old" }]);
+  });
 });
 
 describe("subagents named inside a message", () => {

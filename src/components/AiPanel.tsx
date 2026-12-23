@@ -3766,14 +3766,16 @@ export function AiPanel({
   // Retry and Edit replace a message and everything after it, once the new
   // turn is ready to go: a server that does not start leaves the thread as it
   // was. The composer's own draft and files are not part of it.
-  const resending = useRef(false);
+  const resending = useRef<string | null>(null);
   async function resend(message: Msg & { role: "user" }, text: string): Promise<boolean> {
-    if (resending.current) return true;
-    resending.current = true;
+    // ⌘↩ also blurs the edit box, which commits the same words twice. Other
+    // words, sent while the server is still starting, are handed back.
+    if (resending.current !== null) return resending.current === text;
+    resending.current = text;
     try {
       return await send({ origin: "resend", text, message });
     } finally {
-      resending.current = false;
+      resending.current = null;
     }
   }
 

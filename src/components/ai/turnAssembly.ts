@@ -71,6 +71,8 @@ export type OutgoingMessage = {
   /** The subagent a message sent again was addressed to. */
   subagent?: Subagent;
   loneSkillLede: boolean;
+  /** Sent before: a file read afresh replaces the copy it carried. */
+  resent: boolean;
   /** Files the message had that this Mac no longer holds. */
   missingFiles: string[];
 };
@@ -86,15 +88,18 @@ export function readSource(source: TurnSource, live: LiveComposer, skills: Skill
       attachments: live.attachments,
       pinnedMode: live.nextMode ?? undefined,
       loneSkillLede: live.loneSkillLede,
+      resent: false,
       missingFiles: [],
     };
   }
-  const base = { takes, raw: source.text, text: source.text, loneSkillLede: false, missingFiles: [] };
+  const base = { takes, raw: source.text, text: source.text, loneSkillLede: false, resent: source.origin === "resend", missingFiles: [] };
   if (source.origin === "resend") {
     const { message } = source;
-    // Files the text names are read again, from the text as it is now; a side
+    // A file the old text named goes when the edit no longer names it. A side
     // question's view of its parent is taken fresh with each request.
-    const kept = (message.attachments ?? []).filter((a) => a.path !== PARENT_SNAPSHOT && !mentions(message.content, a.path));
+    const kept = (message.attachments ?? []).filter(
+      (a) => a.path !== PARENT_SNAPSHOT && (mentions(source.text, a.path) || !mentions(message.content, a.path)),
+    );
     const held = (a: Attachment) => !!(a.dataUri || a.content);
     return {
       ...base,
@@ -175,6 +180,9 @@ export async function assembleTurn(
   // A CLI reads what follows its own slash command as arguments.
   const cliCommand = runtime.delegatesWork && text.trimStart().startsWith("/");
   const mentioned = await runtime.mentionedFiles(text);
+  const carried = message.resent
+    ? message.attachments.filter((a) => !mentioned.some((fresh) => fresh.path === a.path))
+    : message.attachments;
   // Read last: the caller marks the selection as sent right after.
   const fromEditor = message.takes.editor && !cliCommand ? runtime.editorFiles(message.attachments) : [];
   return {
@@ -189,7 +197,7 @@ export async function assembleTurn(
       modelSupportsReflection: runtime.modelSupportsReflection,
       reflectionLevel: subagent?.model ? undefined : runtime.reflectionLevel,
       // Staged photos and documents ride ahead of `@path` files.
-      attachments: [...message.attachments, ...mentioned, ...fromEditor],
+      attachments: [...carried, ...mentioned, ...fromEditor],
       subagent: subagent?.id,
       goal: goal && !subagent ? { objective: goal.objective } : undefined,
       projectContext: runtime.projectContext(text),
