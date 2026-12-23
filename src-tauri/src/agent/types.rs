@@ -171,9 +171,9 @@ pub struct StartRunRequest {
     /// ordinary turn, which ends when the model stops calling tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<super::goal::GoalSpec>,
-    /// Native Work requires a frozen acceptance contract by default. False
-    /// is an explicit compatibility override for callers retaining legacy
-    /// completion semantics; the CLI always uses verification in Work mode.
+    /// Whether native Work needs a frozen acceptance contract. Unset, a
+    /// person's conversation needs none (`admission::scrub`), and a Schedule's,
+    /// a Mission's or a sub-agent's needs one before it edits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub require_completion_verification: Option<bool>,
     /// A Delegate CLI's own session this conversation continues (`claude

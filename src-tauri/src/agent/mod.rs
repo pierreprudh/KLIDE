@@ -7798,6 +7798,29 @@ mod run_loop_tests {
         assert!(!events.iter().any(|e|matches!(e,AgentEvent::SteeringInjected{..})));
     }
 
+    /// "change this sentence": the edit goes straight to the person's diff
+    /// policy, with no contract tool in sight and no reviewer call.
+    #[tokio::test]
+    async fn a_conversation_edits_without_a_contract() {
+        let id="conversation-edit";let (runs_dir,root)=sandbox(id);
+        let caller=ScriptedProviderCaller::new(vec![
+            scripted_turn("",vec![scripted_tool_call("edit","create_file",serde_json::json!({"path":"a.txt","contents":"new"}))]),
+            scripted_turn("Changed.",vec![]),
+        ]);
+        let mut request=test_request(&root,&[]);request.initial_text="change this sentence".into();
+        request.require_completion_verification=None;request.require_diff_review=Some(false);
+        admission::admit(admission::RunKind::Manual,&mut request).unwrap();
+        assert!(permission::GateSubject::from_request(&request).permits(completion::TOOL,Some(ToolKind::Completion)).is_err());
+        let sup=Arc::new(FakeSupervisor::with_run(id));
+        tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request.clone(),caller.clone())).await.unwrap();
+        assert_eq!(std::fs::read_to_string(Path::new(&root).join("a.txt")).unwrap(),"new");
+        assert_eq!(read_summary(&runs_dir,id).unwrap().status,"done");
+        assert_eq!(caller.seen_messages.lock().unwrap().len(),2,"no coverage review");
+        assert!(!read_events(&runs_dir,id).unwrap().iter().any(|e|matches!(e,AgentEvent::ContextInjected{..})));
+        request.require_completion_verification=Some(true);
+        assert!(permission::GateSubject::from_request(&request).permits(completion::TOOL,Some(ToolKind::Completion)).is_ok());
+    }
+
     #[tokio::test]
     async fn completion_check_timeouts_are_failures_and_retries_are_bounded() {
         let id="completion-command-timeout";let (runs_dir,root)=sandbox(id);

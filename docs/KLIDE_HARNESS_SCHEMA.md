@@ -73,9 +73,10 @@ returns to the model for bounded repair; missing or failed contracts cannot
 produce successful native Work completion. The Transcript records the contract,
 verification tool exchanges, repair feedback and final evidence.
 
-A conversation on a local Provider (the registry's `local` group: Ollama, MLX,
-llama.cpp, LM Studio, the Llama app) asks for no contract, even before an edit:
-`/goal` and `klide run --work` still do.
+A person's own conversation asks for no contract, and neither does any Run on a
+local Provider (the registry's `local` group: Ollama, MLX, llama.cpp, LM Studio,
+the Llama app): `/goal` and `klide run --work` still do. The tool is offered only
+to a Run that is asked for one.
 
 Before a model-authored contract is frozen, a separate, tool-free request to the
 same Provider and model reviews the public task and the actual checker code.
@@ -99,8 +100,9 @@ How firmly the contract is held depends on who started the Run
 (`completion::Policy`). `klide run --work`, an explicit
 `requireCompletionVerification: true` and a `/goal` finish line are **Always**:
 a contract before any write, command, connector call or dispatch, and no
-success without verification. A person's Work conversation (the field unset)
-is **OnEdit**: commands and reads run without one, a contract is asked for
+success without verification. A person's Work conversation (the field unset) is
+**Off**: they read the edits, and `/goal` asks for proof (decided at admission). A
+Schedule's, a Mission's or a sub-agent's Run is **OnEdit**: commands and reads run without one, a contract is asked for
 before the first file write or dispatch, and only a Run that registered one is
 verified at the finish line — a question ends like any answer. The review
 itself draws nothing in the conversation (the contract's call stays open

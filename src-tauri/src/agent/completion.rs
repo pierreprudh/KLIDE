@@ -239,7 +239,8 @@ pub(super) struct State {
 pub(super) enum Policy {
     /// Not a native Work run, or turned off for this request.
     Off,
-    /// A person's conversation. A contract is asked for only before the run
+    /// A Run nobody watches: a Schedule's, a Mission's, a sub-agent's (a
+    /// person's own conversation is **Off**, decided at admission). A contract is asked for only before the run
     /// edits a file; a question, a review or a read-only look ends like any
     /// answer, and only a run that registered a contract is verified.
     OnEdit,
