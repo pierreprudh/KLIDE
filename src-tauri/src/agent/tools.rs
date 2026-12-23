@@ -6,7 +6,7 @@ use super::glob_match::wildcard_match;
 use super::permission::GateSubject;
 use super::types::{AgentMode, DiffProposal, ToolResult};
 use crate::workspace::{
-    is_sensitive_path, Access, Workspace, AGENT_MAX_READ_BYTES, AGENT_MAX_WRITE_BYTES,
+    is_sensitive_path, Access, Workspace, AGENT_MAX_WRITE_BYTES,
     USER_MAX_READ_BYTES,
 };
 use std::collections::HashMap;
@@ -3269,7 +3269,7 @@ fn grep(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
     ok(out)
 }
 
-fn git_output(root: &Path, args: &[&str]) -> Result<String, String> {
+pub(super) fn git_output(root: &Path, args: &[&str]) -> Result<String, String> {
     let output = crate::git::cmd::git_in(root)?
         .args(args)
         .output()
@@ -4364,7 +4364,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("klide-large-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let mut big = "const filler = 0;\n".repeat(AGENT_MAX_READ_BYTES as usize / 10);
+        let mut big = "const filler = 0;\n".repeat(crate::workspace::AGENT_MAX_READ_BYTES as usize / 10);
         big.push_str("const needle = 1;\n");
         let last = big.lines().count();
         std::fs::write(dir.join("big.ts"), &big).unwrap();

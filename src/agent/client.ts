@@ -1,6 +1,7 @@
 import { refreshConversationMachines, requestedConversationMachine } from "../conversationMachines";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getSetting, SETTINGS } from "../settingsStore";
 import type { LiveWorkerUsage } from "./capacityPlanner";
 import type {
   AgentEvent,
@@ -39,6 +40,7 @@ type StartRunRequest = {
   autoApproveCommands?: boolean;
   nativePermissionMode?: string;
   testAfterEditCommand?: string;
+  checkEdits?: boolean;
   goal?: { objective: string; maxRounds?: number };
   delegateSession?: string;
   parentId?: string;
@@ -95,6 +97,8 @@ export function toStartRunRequest(input: StartAgentRunInput): StartRunRequest {
     autoApproveCommands: input.autoApproveCommands,
     nativePermissionMode: input.nativePermissionMode,
     testAfterEditCommand: input.testAfterEditCommand,
+    // The same switch as the editor's own errors; Rust checks unless told not to.
+    checkEdits: input.checkEdits ?? (getSetting(SETTINGS.codeIntelligence) ? undefined : false),
     goal: input.goal,
     delegateSession: input.delegateSession,
     parentId: input.parentId,

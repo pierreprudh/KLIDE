@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Kit reads the errors its edits cause.** Before it says it is done, Klide checks the TypeScript and JavaScript files it changed, and the files that import them. Errors that were not there before go back to Kit to fix, twice at most; the conversation then says what is left. Trusted folders only; it follows Settings › Editor › Code intelligence.
 - **Fixed:** Kit can search and read large files. Its search skipped any file over 220 KB and answered "none", as if the text did not exist; it now searches them, says when something was not searched, and reads a large file by line range.
 - **Fixed:** undoing an edit no longer erases what another conversation, or you, wrote in that file since. Klide says so and leaves the file alone; undoing a whole run changes nothing if one file has newer changes.
 - **The chat sees your editor.** The open file, the selected lines and the errors shown there go with your message, to Kit and to connected CLIs. The message box shows what will be sent, selected lines as a small card of code that glides over from the editor, and × leaves it out. ⌘L (or right-click › Add to Chat) attaches the selection and moves to the chat. When a CLI runs in its own terminal, ⌘L types the file and lines into its prompt. Unsaved edits are included; the text of files that hold secrets is not, unless you add it yourself. Turn it off in Settings › Editor › Share with chat.
