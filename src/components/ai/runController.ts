@@ -934,13 +934,17 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       // Transcript knows never became a Run: the app closed, or the start
       // failed, before it was accepted.
       if (!isActiveRunStatus(status) && deps().conversationId() === conversationId) {
-        const waiting = transcript.read().find((m) => m.role === "user" && m.queueState === "running");
-        // A subagent's turn is written in its own Run's Transcript, not here.
-        if (waiting?.role === "user" && waiting.queueId && !waiting.subagent && !startingTurns.has(waiting.queueId)) {
-          transcript.commit(wasRecorded(waiting, snapshot.events)
-            ? transcript.read().map((m) => m === waiting ? { ...waiting, queueState: undefined, queueId: undefined } : m)
-            : settleUnsentTurn(transcript.read(), waiting.queueId) ?? transcript.read());
+        const before = transcript.read();
+        let settled = before;
+        for (const waiting of before) {
+          if (waiting.role !== "user" || waiting.queueState !== "running" || !waiting.queueId) continue;
+          // A subagent's turn is written in its own Run's Transcript, not here.
+          if (waiting.subagent || startingTurns.has(waiting.queueId)) continue;
+          settled = wasRecorded(waiting, snapshot.events)
+            ? settled.map((m) => m === waiting ? { ...waiting, queueState: undefined, queueId: undefined } : m)
+            : settleUnsentTurn(settled, waiting.queueId) ?? settled;
         }
+        if (settled !== before) transcript.commit(settled);
       }
       const thisTurnFinished = (value: { len: number; terminal: boolean }) =>
         value.terminal && (fromSeq === null || value.len > fromSeq);
