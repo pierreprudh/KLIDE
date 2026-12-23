@@ -852,6 +852,14 @@ TypeScript falls back to Monaco's single-file worker and the status bar says
 under `target/`, so it never blocks a running `cargo` or `tauri dev`. Rename and
 quick fixes are not offered yet: they edit files that have no open tab.
 
+Kit reads the errors its own edits cause (`agent/edit_errors.rs`). When a Run
+says it is done, the TypeScript and JavaScript files it edited, and up to 60
+that import them, are checked with a private server; errors that were there
+before the Run are subtracted. New ones go back to the model, twice at most,
+then the Run ends and says what is left. The check needs a trusted folder, runs
+in the command sandbox when that is on, gives up after 60 seconds, and never
+fails a Run. Edits made by shell commands are not covered, nor is Rust.
+
 ### IPC patterns
 
 | Direction | Mechanism | Used for |

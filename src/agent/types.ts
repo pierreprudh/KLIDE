@@ -532,6 +532,9 @@ export type StartAgentRunInput = {
   nativePermissionMode?: string;
   /** Optional command to run after an accepted edit/create. */
   testAfterEditCommand?: string;
+  /** False when code intelligence is off: a finished run is then not sent back
+   *  to fix the errors its edits caused (Rust `agent::edit_errors`). */
+  checkEdits?: boolean;
   /** Set when the turn was a `/goal <objective>`: the model's "done" is
    *  checked against `testAfterEditCommand` before the run may end, and a
    *  failing check buys another round (Rust `agent::goal`, default 3). */

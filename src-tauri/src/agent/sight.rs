@@ -621,6 +621,7 @@ mod tests {
             execution_budget: None,
             reply_policy: Default::default(),
             test_after_edit_command: None,
+            check_edits: None,
             goal: None,
         require_completion_verification: None,
             delegate_session: None,

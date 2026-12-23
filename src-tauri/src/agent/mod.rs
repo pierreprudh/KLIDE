@@ -59,6 +59,7 @@ pub(crate) mod delivery;
 mod glob_match;
 pub mod goal;
 mod completion;
+mod edit_errors;
 mod usage_ledger;
 #[cfg(test)]
 mod eval;
@@ -900,6 +901,7 @@ async fn run_subagent_to_completion(
         execution_budget: None,
         reply_policy: Default::default(),
         test_after_edit_command: None,
+        check_edits: None,
         goal: None,
         require_completion_verification: None,
         delegate_session: None,
@@ -2813,6 +2815,8 @@ async fn loop_body(
         && (crate::delegate::lookup(&request.provider).is_some()
             || request.goal.as_ref().is_some_and(|spec| spec.check_without_work));
     let mut goal_rounds_used = 0usize;
+    // Errors this turn's edits caused (`edit_errors.rs`).
+    let mut edit_gate = edit_errors::Gate::new(now_ms());
     // Reduced for the turn after a runaway. `None` means "whatever the request
     // asked for".
     let mut reply_budget_override: Option<usize> = None;
@@ -3775,6 +3779,31 @@ async fn loop_body(
                     timing: turn_timing,
                     ts: now_ms(),
                 })?;
+                // First the errors its own edits caused: cheaper than the
+                // checks below, and what they would trip over.
+                let mut errors_left = None;
+                if let Some(root) = request.workspace_root.as_deref().filter(|_| request.check_edits != Some(false)) {
+                    // The last turn has no tools, so the next one must not be it.
+                    let can_fix = turn + 2 < max_turns;
+                    let verdict = edit_gate.judge(root, &runs_dir, &id, can_fix, &cancel).await;
+                    if cancel.is_cancelled() {
+                        finish_cancelled(&mut emit, &mut lease, &runs_dir, &summary, message_count)?;
+                        return Ok(());
+                    }
+                    match verdict {
+                        edit_errors::Verdict::Fix { marker, message } => {
+                            emit(AgentEvent::SteeringInjected { run_id: id.clone(), reason: marker, ts: now_ms() })?;
+                            inject_context(&mut messages, &mut emit, &id, user_provider_message(&message, &[]))?;
+                            message_count += 1;
+                            continue;
+                        }
+                        edit_errors::Verdict::Finish { remaining: Some(line) } => {
+                            emit(AgentEvent::SteeringInjected { run_id: id.clone(), reason: line.clone(), ts: now_ms() })?;
+                            errors_left = Some(line);
+                        }
+                        edit_errors::Verdict::Finish { remaining: None } => {}
+                    }
+                }
                 // A `/goal` turn's "done" is a claim: run the project's check
                 // and let the gate decide whether the Run may end. The
                 // assistant message is already in `messages` (pushed above),
@@ -3891,6 +3920,9 @@ async fn loop_body(
                 let mut result = serde_json::json!({ "status": "done" });
                 if let Some(check) = goal_check_evidence {
                     result["goalCheck"] = check;
+                }
+                if let Some(line) = errors_left {
+                    result["editErrors"] = line.into();
                 }
                 if let Some(report) = completion_report { result["completion"] = serde_json::to_value(report).map_err(|e| e.to_string())?; }
                 emit(AgentEvent::RunResult {
@@ -8349,6 +8381,50 @@ mod run_loop_tests {
         let text = third_last["content"].as_str().unwrap();
         assert!(text.contains("round 1 of 3"), "{text}");
         assert!(text.contains("Goal: leave a note and an ok marker"), "{text}");
+    }
+
+    /// "Done" with fresh errors goes back to the model twice at most, then the
+    /// Run ends and says what is still broken.
+    #[tokio::test]
+    async fn a_run_is_sent_back_to_fix_the_errors_its_edits_caused() {
+        let create = |id: &str, path: &str, contents: &str| scripted_turn("Writing.", vec![scripted_tool_call(id, "create_file",
+            serde_json::json!({ "path": path, "contents": contents }))]);
+        let done = || scripted_turn("Done.", vec![]);
+        let run = |name: &'static str, script: Vec<_>, off: bool| async move {
+            let (runs_dir, root) = sandbox(name);
+            std::fs::write(Path::new(&root).join(".test-edit-errors"), "").unwrap();
+            let caller = ScriptedProviderCaller::new(script);
+            let mut request = test_request(&root, &[]);
+            request.check_edits = off.then_some(false);
+            drive_loop(Arc::new(FakeSupervisor::with_run(name)), &runs_dir, name, request, caller.clone()).await;
+            assert_eq!(read_summary(&runs_dir, name).unwrap().status, "done");
+            let events = read_events(&runs_dir, name).unwrap();
+            let lines: Vec<String> = events.iter().filter_map(|e| match e {
+                AgentEvent::SteeringInjected { reason, .. } => Some(reason.clone()),
+                _ => None,
+            }).collect();
+            let seen = caller.seen_messages.lock().unwrap().clone();
+            (lines, seen)
+        };
+        let back = "1 new error after these edits, going back to fix";
+        let left = "1 new error left after these edits: a.ts:1 — Broken (TS1)";
+
+        // Clean edits, and the setting turned off: not a word.
+        assert!(run("edits-clean", vec![create("c1", "a.ts", "ok"), done()], false).await.0.is_empty());
+        assert!(run("edits-off", vec![create("c1", "a.ts", "BROKEN"), done()], true).await.0.is_empty());
+
+        // The model hears the error, and a second "done" with no new edit is its answer.
+        let (lines, seen) = run("edits-left", vec![create("c1", "a.ts", "BROKEN"), done(), done()], false).await;
+        assert_eq!(lines, [back, left]);
+        let told = seen[2].last().unwrap();
+        assert_eq!(told["role"], "user");
+        assert!(told["content"].as_str().unwrap().contains("- a.ts:1 — Broken (TS1)"), "{told}");
+
+        // Edits that keep breaking things: two rounds, then it ends.
+        let (lines, _) = run("edits-again", vec![
+            create("c1", "a.ts", "BROKEN"), done(), create("c2", "b.txt", "x"), done(), create("c3", "c.txt", "x"), done(),
+        ], false).await;
+        assert_eq!(lines, [back, back, left]);
     }
 
     #[tokio::test]
