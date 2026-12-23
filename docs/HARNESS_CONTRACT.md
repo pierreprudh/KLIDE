@@ -175,7 +175,7 @@ runs. A call the policy runs still records `PermissionRequested` and a
 policy from an allowlist hit.
 
 A command that names a credential-shaped file — the paths the file Tools
-refuse (`workspace::is_sensitive_path`: `.env*`, `~/.ssh`, a `.pem`…) — or
+refuse (`sensitive_paths::is_sensitive_path`: `.env*`, `~/.ssh`, a `.pem`…) — or
 reads the macOS Keychain through `security` always gets a card, under full
 auto and over a matching project rule. The card says what it reads and offers
 no project scope; an exact approval for this run still counts. The scan is

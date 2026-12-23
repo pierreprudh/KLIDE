@@ -56,7 +56,7 @@ mod connector_tools;
 pub(crate) mod conversation_search;
 mod memory_recall;
 pub(crate) mod delivery;
-mod glob_match;
+pub(crate) mod glob_match;
 pub mod goal;
 mod completion;
 mod edit_errors;
