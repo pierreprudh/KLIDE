@@ -1,30 +1,27 @@
 .klide-setup {
   --bg:var(--bg-elevated); --fg:var(--fg-strong); --sub:var(--fg-subtle);
-  --green:var(--success); --ring:var(--accent); --soft:var(--bg-hover);
+  --ring:var(--fg-subtle); --soft:var(--bg-hover);
   display:flex; flex:1; min-height:0; color:var(--fg); background:var(--bg);
   font-size:15px; line-height:1.45; overflow:auto;
 }
 .klide-setup h1,.klide-setup p { margin:0 }
 .klide-setup .pane { overflow:auto; overscroll-behavior:contain }
-.klide-setup .account select { flex:1; border:none; font-size:15px; padding:0 }
 .klide-setup .group .quiet { padding:7px 0 0; color:var(--sub) }
 .klide-setup .repos { max-height:260px; overflow-y:auto !important }
 .klide-setup .row { overflow-wrap:anywhere }
 .klide-setup .account { overflow-wrap:anywhere; text-align:left; height:auto; min-height:54px }
-.klide-setup select { max-width:64% }
-.klide-setup .account select { max-width:none }
 .klide-setup [role=alert] { color:var(--danger); overflow-wrap:anywhere }
 .klide-setup nav button { border-radius:0 }
 .klide-setup .row:hover { background:var(--soft) }
 .klide-setup .mono { filter:invert(1) }
 :root:is([data-theme=klide-light],[data-theme=sage-garden],[data-theme=github-light],[data-theme=cerulean]) .klide-setup .mono { filter:none }
-.klide-setup button,.klide-setup select,.klide-setup input {
+.klide-setup button,.klide-setup input {
   font:inherit; border:0; color:inherit; background:none; padding:0; min-width:0;
 }
-.klide-setup button,.klide-setup select { cursor: default; font-weight:500 }
+.klide-setup button { cursor: default; font-weight:500 }
 .klide-setup button, .klide-setup .line, .klide-setup .field, .klide-setup .row, .klide-setup .connected { display:flex; align-items:center; gap:10px }
 .klide-setup button:disabled { cursor:default; opacity:.5 }
-.klide-setup button:focus-visible,.klide-setup select:focus-visible { outline:3px solid var(--ring); outline-offset:3px }
+.klide-setup button:focus-visible { outline:3px solid var(--ring); outline-offset:3px }
 .klide-setup input { outline:none; width:100%; font-weight:400 }
 .klide-setup svg,.klide-setup img { flex-shrink:0 }
 .klide-setup svg[width="1em"] { width:19px; height:19px }
@@ -46,29 +43,66 @@
 .klide-setup nav { display:flex; gap:12px; position:absolute; bottom:40px; left:7%; right:7%; z-index:1 }
 .klide-setup nav button {
   flex:1; font-size:16px; font-weight:550; color:var(--on-art); padding:16px 0 0;
-  border-top:3px solid currentColor;
+  position:relative; min-width:0; justify-content:flex-start; white-space:nowrap;
 }
-.klide-setup nav button:disabled { opacity:.76; border-color:color-mix(in srgb,var(--on-art) 46%,transparent) }
+.klide-setup nav button::before,.klide-setup nav button::after {
+  content:""; position:absolute; inset:0 0 auto; height:3px; border-radius:3px; background:currentColor;
+}
+.klide-setup nav button::before { opacity:.32 }
+.klide-setup nav button::after { transform-origin:left }
+.klide-setup nav button[data-upcoming]::after { transform:scaleX(0) }
+@media(prefers-reduced-motion:no-preference) {
+  .klide-setup nav button { transition:opacity .32s ease }
+  .klide-setup nav button::after { transition:transform .62s cubic-bezier(.22,.7,.25,1) }
+  .klide-setup nav button span { transition:background-color .35s ease,color .35s ease,border-color .35s ease }
+  .klide-setup nav button span svg { animation:space-check .36s cubic-bezier(.2,.8,.25,1) }
+  @keyframes space-check { from { opacity:0; transform:scale(.62) } }
+}
+.klide-setup nav button[data-upcoming] { opacity:.78 }
 .klide-setup nav button span,.klide-setup .empty { border:1px solid currentColor; border-radius:50%; width:26px; height:26px; display:grid; place-items:center; font-size:13px }
-.klide-setup nav button:not(:disabled) span { color:var(--art-scrim); background:var(--on-art); border:0 }
+.klide-setup nav button:not([data-upcoming]) span { color:var(--art-scrim); background:var(--on-art); border-color:var(--on-art) }
 .klide-setup .pane { flex:1; display:flex; flex-direction:column; padding:24px clamp(36px,6vw,112px) 58px; min-width:0 }
 .klide-setup .quiet,.klide-setup .minor,.klide-setup .back { padding:8px 12px; justify-content:center; font-size:14px; border-radius:10px }
 .klide-setup .quiet { font-size:13px; gap:5px }
 .klide-setup .quiet:hover,.klide-setup .back:hover,.klide-setup .repos button:hover,.klide-setup .field.account:hover:not(:disabled) { background:var(--soft) }
-.klide-setup form { margin:auto; padding-top:18px; width:min(100%,476px); align-self:center; display:flex; flex-direction:column; gap:23px; animation:space-appear .24s ease-out }
-@keyframes space-appear { from { opacity:0; transform:translateY(4px) } }
+.klide-setup form { margin:auto; padding-top:18px; width:min(100%,476px); align-self:center; display:flex; flex-direction:column; gap:23px }
+.klide-setup .body { display:flex; flex-direction:column; gap:inherit }
+/* Between steps these keep their identity: src/morph.ts moves each one from
+   where it was to where it lands, and grows it to its new size. */
+.klide-setup header { view-transition-name:setup-title }
+.klide-setup .body { view-transition-name:setup-body }
+.klide-setup .primary { view-transition-name:setup-primary }
+.klide-setup .back { view-transition-name:setup-back }
+.klide-setup[data-morph=pick] :is(.connected,.ok) { view-transition-name:setup-check }
+::view-transition-group(setup-check) { z-index:1 }
+::view-transition-old(setup-title),::view-transition-new(setup-title),
+::view-transition-old(setup-body),::view-transition-new(setup-body) { object-position:left top }
+/* Between steps the old words are gone before the new can be read, so two
+   lines never overlap. A choice inside a step keeps the plain cross-fade: all
+   that did not change stays solid. The main button stays filled in both. */
+:root:has(.klide-setup[data-morph=step])::view-transition-old(setup-title),
+:root:has(.klide-setup[data-morph=step])::view-transition-old(setup-body),
+::view-transition-old(setup-back):only-child { animation-duration:90ms; animation-timing-function:ease-out }
+:root:has(.klide-setup[data-morph=step])::view-transition-new(setup-title),
+:root:has(.klide-setup[data-morph=step])::view-transition-new(setup-body) { animation-duration:260ms; animation-delay:80ms; animation-fill-mode:both }
+:root:has(.klide-setup[data-morph=step])::view-transition-new(setup-back):only-child { animation-duration:200ms; animation-delay:170ms; animation-fill-mode:both }
+::view-transition-old(setup-primary),::view-transition-new(setup-primary) { animation-duration:200ms }
+/* While it changes width the button is one shape, not two overlapping ones. */
+:root:has(.klide-setup[data-solid])::view-transition-image-pair(setup-primary) { background:var(--fg-strong) }
+::view-transition-image-pair(setup-primary) { border-radius:13px; overflow:hidden }
+/* A click during a morph reaches the page: going straight back must work. */
+:root:has(.klide-setup)::view-transition { pointer-events:none }
 .klide-setup header { margin-bottom:10px }
 .klide-setup h1 { font-size:clamp(34px,3vw,46px); line-height:1.13; font-weight:600; letter-spacing:-.043em }
 .klide-setup p { margin-top:11px; font-size:16px; line-height:1.5 }
 .klide-setup label,.klide-setup .group { font-weight:550; font-size:14px }
-.klide-setup .field,.klide-setup .rows,.klide-setup select,.klide-setup .back { border:1px solid var(--border); border-radius:13px }
+.klide-setup .field,.klide-setup .rows,.klide-setup .back { border:1px solid var(--border); border-radius:13px }
 .klide-setup .field,.klide-setup .author,.klide-setup .repos { margin-top:9px }
 .klide-setup .field { width:100%; height:54px; padding:0 16px; gap:12px; font-size:16px; font-weight:400 }
 .klide-setup .field:focus-within,.klide-setup .author label:focus-within { box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 24%,transparent); border-color:var(--ring) }
 .klide-setup .field>svg { color:var(--sub) }
 .klide-setup .account img { width:22px; height:22px }
 .klide-setup .connected { gap:5px; font-size:13px; font-weight:500 }
-.klide-setup .connected,.klide-setup .ok { color:var(--green) }
 .klide-setup .author label { display:grid; grid-template-columns:78px auto; padding:0 16px; height:52px; align-items:center; color:var(--sub); font-weight:400 }
 .klide-setup .author label:first-child { border-radius:12px 12px 0 0 }
 .klide-setup .author label:last-child { border-radius:0 0 12px 12px; border-top:1px solid var(--border) }
@@ -88,20 +122,35 @@
 .klide-setup .pick small { margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .klide-setup .minor { background:var(--soft); padding:7px 13px; font-size:13px }
 .klide-setup .minor:hover { box-shadow:inset 0 0 0 1px var(--border) }
-.klide-setup select { padding:9px 10px; font-weight:400; border-radius:10px }
-.klide-setup .model+.actions { margin-top:0 }
-.klide-setup .sources { display:flex; padding:4px; background:var(--soft); border-radius:13px; gap:2px }
-.klide-setup .sources button { flex:1; justify-content:center; font-size:14px; height:38px; border:1px solid transparent; border-radius:10px; gap:7px }
+.klide-setup .sources { display:flex; position:relative; padding:4px; background:var(--soft); border-radius:13px }
+.klide-setup .sources::before {
+  content:""; position:absolute; top:4px; bottom:4px; left:4px; width:calc((100% - 8px) / 3); box-sizing:border-box;
+  border:1px solid var(--border); border-radius:10px; background:var(--bg); transform:translateX(calc(var(--at) * 100%));
+}
+/* The title and the tabs hold still while the content under them changes: this
+   step hangs from a fixed line instead of centring on its own height. */
+@media(min-width:821px) { .klide-setup form[data-step="2"] { margin-top:max(0px,calc(50vh - 280px)) } }
+/* The padding keeps focus rings inside the clip. */
+.klide-setup .glide { overflow:hidden; margin:-5px }
+.klide-setup .glide > div { padding:5px }
+.klide-setup .source { display:flex; flex-direction:column; gap:18px }
+.klide-setup .source > .field { margin-top:0 }
+@media(prefers-reduced-motion:no-preference) {
+  .klide-setup .sources::before { transition:transform .32s var(--ease-soft) }
+  .klide-setup .glide { transition:height .32s var(--ease-soft) }
+  .klide-setup .source { animation:space-source .28s ease-out both }
+  @keyframes space-source { from { opacity:0 } }
+}
+.klide-setup .sources button { flex:1 1 0; position:relative; justify-content:center; font-size:14px; height:38px; border-radius:10px; gap:7px }
 .klide-setup .sources img { width:18px; height:18px }
-.klide-setup .sources button[aria-pressed=true] { background:var(--bg); border-color:var(--border) }
 .klide-setup .search { height:46px; font-size:15px; margin-top:0 }
 .klide-setup .repos { margin-top:-11px }
 .klide-setup .repos .row { min-height:55px }
 .klide-setup .repos p { margin:20px }
-.klide-setup .repos button[aria-pressed=true] { background:color-mix(in srgb,var(--green) 6%,transparent) }
+.klide-setup .repos button[aria-pressed=true] { background:var(--soft) }
 .klide-setup .empty { width:19px; height:19px; border-color:var(--border); margin:1px }
 .klide-setup .path,.klide-setup .note { display:flex; gap:7px; color:var(--sub); font-size:14px; overflow-wrap:anywhere; text-align:left }
-.klide-setup .note { font-size:13px; margin-top:-13px }
+.klide-setup .note { font-size:13px; margin-top:-4px }
 @media(max-width:1050px){
   .klide-setup .art { width:42%; margin:16px 0 16px 16px; height:calc(100% - 32px); top:16px }
   .klide-setup nav { gap:8px; left:6%; right:6% }
@@ -124,10 +173,7 @@
   .klide-setup .field { font-size:15px; padding:0 12px; gap:8px }
   .klide-setup .row { padding:0 10px; gap:6px; font-size:14px }
   .klide-setup .pick { gap:9px }
-  .klide-setup .model+.actions { margin-top:5px }
 }
-@media(prefers-reduced-motion:reduce) { .klide-setup form { animation:none } }
-
 @media (max-width:820px) {
   .klide-setup { flex-direction:column }
   .klide-setup .art { flex-shrink:0 }
@@ -136,7 +182,7 @@
 }
 
 .klide-setup .row { border-radius:0 }
-.klide-setup .field:focus-within input:focus-visible,
+.klide-setup .field:focus-within :is(input,.klide-select):focus-visible,
 .klide-setup .author label:focus-within input:focus-visible { outline:none !important }
 .klide-setup .field input, .klide-setup .author input { box-shadow:none }
 .klide-setup form[data-step="1"] { gap:13px; padding:0 }

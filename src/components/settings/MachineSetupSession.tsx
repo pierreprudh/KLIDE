@@ -9,7 +9,7 @@ import type { HostTarget, MachineSetupAction } from "../../ipc/machines";
 import { installStage, plainSetupOutput, setupPrompt, setupSignIn } from "./machineSetupPrompts";
 import { MachineSetupWaiting } from "./MachineSetupWaiting";
 import { GhostButton } from "./controls";
-import { CheckIcon, ChevronIcon } from "../../icons";
+import { CheckIcon, ChevronIcon, CopyIcon, OpenInEditorIcon } from "../../icons";
 
 const DetailsTerminal = lazy(() => import("./MachineSetupTerminal"));
 const progress: Record<MachineSetupAction, string> = {
@@ -24,7 +24,7 @@ export default function MachineSetupSession({ compact = false, machineId, expect
   const [id] = useState(() => `machine-setup-${crypto.randomUUID()}`);
   const [output, setOutput] = useState("");
   const [finished, setFinished] = useState(false);
-  const [showDetails, setShowDetails] = useState(action === "gitHub" || action === "signInOpencode");
+  const [showDetails, setShowDetails] = useState(!localGitHub && (action === "gitHub" || action === "signInOpencode"));
   const [interactive, setInteractive] = useState(action === "signInOpencode");
   const [value, setValue] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -108,6 +108,14 @@ export default function MachineSetupSession({ compact = false, machineId, expect
     try { await navigator.clipboard.writeText(signIn.deviceCode); setCopiedCode(signIn.deviceCode); }
     catch { setError("Could not copy the code. You can select it and copy it manually."); }
   }
+  const configureGit = localGitHub && parsed?.kind === "confirm" && /authenticate git with your github credentials/i.test(parsed.message);
+  const details = showDetails && (interactive && terminal ? (
+    <Suspense fallback={<MachineSetupWaiting>Opening interactive prompt</MachineSetupWaiting>}>
+      <DetailsTerminal id={id} terminal={terminal} />
+    </Suspense>
+  ) : (
+    <pre ref={log} className="klide-machine-log" aria-label="Setup details">{plainSetupOutput(output) || "Waiting for setup output…"}</pre>
+  ));
   const toggleDetails = () => { setInteractive(false); setShowDetails(shown => !shown); };
   const showToggle = showDetails || parsed?.kind !== "interactive";
   return <div className="klide-machine-session" data-details={showDetails} data-signin={action === "gitHub" || action === "signInCodex"}>
@@ -119,30 +127,47 @@ export default function MachineSetupSession({ compact = false, machineId, expect
         Details <ChevronIcon open={showDetails} size={12} />
       </button>}
     </div>}
-    {showDetails && (interactive && terminal ? <Suspense fallback={<MachineSetupWaiting>Opening interactive prompt</MachineSetupWaiting>}><DetailsTerminal id={id} terminal={terminal} /></Suspense> : <pre ref={log} className="klide-machine-log" aria-label="Setup details">{plainSetupOutput(output) || "Waiting for setup output…"}</pre>)}
+    {!localGitHub && details}
     {(!compact || parsed) && (!showDetails || action === "gitHub") && !interactive && !finished && !signIn.deviceCode && <div className="klide-machine-session-card">
       {parsed?.kind === "trust" ? <><h4>Trust this machine?</h4><p>Check its SSH fingerprint before connecting.</p><code className="klide-machine-fingerprint">{parsed.fingerprint ?? "Open Details to review the fingerprint."}</code><div className="klide-machine-actions"><GhostButton disabled={submitting || !parsed.fingerprint} onClick={() => { void send("yes\r"); }}>Trust and connect</GhostButton><GhostButton disabled={submitting} onClick={() => { void send("no\r"); }}>Cancel</GhostButton></div></> :
       parsed && ["password", "passphrase", "code"].includes(parsed.kind) ? <form onSubmit={(event) => { event.preventDefault(); if (value) void send(`${value}\r`); }}>
         <label>{parsed.kind === "password" ? "Machine password" : parsed.kind === "passphrase" ? "SSH key passphrase" : "Authorization code"}<input key={parsed.kind} className="klide-field" type="password" value={value} onChange={(event) => setValue(event.target.value)} autoFocus autoComplete="off" disabled={submitting} /></label>
         <p>{parsed.kind === "code" ? "Paste the code from the sign-in page." : "Used for this connection only. Klide does not save it."}</p>
         <button type="submit" className="klide-button klide-button-secondary" disabled={submitting || !value}>Continue</button>
-      </form> : parsed?.kind === "confirm" ? <><p>{parsed.message}</p><div className="klide-machine-actions"><GhostButton disabled={submitting} onClick={() => { void send("y\r"); }}>Continue</GhostButton><GhostButton disabled={submitting} onClick={() => { void send("n\r"); }}>No</GhostButton></div></> : parsed?.kind === "interactive" ? <><p>This step needs an interactive response.</p><GhostButton onClick={() => { setInteractive(true); setShowDetails(true); }}>Open interactive prompt</GhostButton></> : <MachineSetupWaiting>{progress[action]}</MachineSetupWaiting>}
+      </form> : configureGit ? <>
+        <p>Also use this account for Git pushes and pulls on this Mac?</p>
+        <div className="klide-machine-code-actions">
+          <GhostButton disabled={submitting} onClick={() => void send("n\r")}>Skip</GhostButton>
+          <GhostButton disabled={submitting} onClick={() => void send("y\r")}>Use for Git</GhostButton>
+        </div>
+      </> : parsed?.kind === "confirm" ? <><p>{parsed.message}</p><div className="klide-machine-actions"><GhostButton disabled={submitting} onClick={() => { void send("y\r"); }}>Continue</GhostButton><GhostButton disabled={submitting} onClick={() => { void send("n\r"); }}>No</GhostButton></div></> : parsed?.kind === "interactive" ? <><p>This step needs an interactive response.</p><GhostButton onClick={() => { setInteractive(true); setShowDetails(true); }}>Open interactive prompt</GhostButton></> : <MachineSetupWaiting>{progress[action]}</MachineSetupWaiting>}
       {parsed?.kind === "enter" && !signIn.url && !signIn.deviceCode && <GhostButton disabled={submitting} onClick={() => { void send("\r"); }}>Continue</GhostButton>}
     </div>}
     {(signIn.url || signIn.deviceCode || verified) && (!finished || verified) && <div className="klide-machine-session-card klide-machine-signin-panel" data-state={verified ? "verified" : "code"}>
       <div className="klide-machine-signin-content" aria-hidden={verified}>
-        {signIn.deviceCode && <><h4>{action === "gitHub" ? "GitHub sign-in code" : "Sign-in code"}</h4><p>Enter this code on {action === "gitHub" ? "GitHub" : "the sign-in page"} in your browser.</p></>}
+        {signIn.deviceCode && (localGitHub ? (
+          <p>Enter this one-time code on GitHub to connect your account.</p>
+        ) : <><h4>{action === "gitHub" ? "GitHub sign-in code" : "Sign-in code"}</h4><p>Enter this code on {action === "gitHub" ? "GitHub" : "the sign-in page"} in your browser.</p></>)}
         <div className="klide-machine-browser-signin">
         {signIn.deviceCode && <output className="klide-machine-code" aria-label="Sign-in code" aria-live="polite"><span className="klide-machine-code-readable">{signIn.deviceCode}</span><span className="klide-machine-code-tiles" aria-hidden="true">{[...signIn.deviceCode].map((character, index) => <span className={character === "-" ? "klide-machine-code-separator" : "klide-machine-code-character"} key={index}>{character}</span>)}</span></output>}
         <div className="klide-machine-code-actions">
-          {signIn.deviceCode && <GhostButton disabled={verified} onClick={() => { void copyCode(); }}>{copiedCode === signIn.deviceCode ? "Copied" : "Copy code"}</GhostButton>}
-          {signIn.url && <GhostButton disabled={submitting || finished} onClick={() => { void openSignIn(); }}>{action === "gitHub" ? "Open GitHub" : action === "prepareServerPrivate" ? "Approve in Tailscale" : "Open sign-in page"}</GhostButton>}
+          {signIn.deviceCode && <GhostButton disabled={verified} onClick={() => { void copyCode(); }}>
+            {localGitHub && (copiedCode === signIn.deviceCode ? <CheckIcon size={16} /> : <CopyIcon size={16} />)}
+            {copiedCode === signIn.deviceCode ? "Copied" : "Copy code"}
+          </GhostButton>}
+          {signIn.url && <GhostButton disabled={submitting || finished} onClick={() => { void openSignIn(); }}>{action === "gitHub" ? "Open GitHub" : action === "prepareServerPrivate" ? "Approve in Tailscale" : "Open sign-in page"}{localGitHub && <OpenInEditorIcon size={16} />}</GhostButton>}
         </div>
         </div>
       </div>
       <div className="klide-machine-signin-verified" role="status" aria-hidden={!verified}><span className="klide-machine-signin-check" aria-hidden="true"><CheckIcon size={22} /></span><span><strong>GitHub verified</strong><span>You’re signed in on this machine.</span></span></div>
     </div>}
     {error && <p className="klide-add-machine-error" role="alert">{error}</p>}
-    {!compact && showToggle && <div className="klide-machine-session-tools"><GhostButton onClick={toggleDetails}>{showDetails ? "Hide details" : "Show details"}</GhostButton></div>}
+    {localGitHub && !verified && <>
+      {showToggle && <button type="button" className="github-login-details" aria-expanded={showDetails} onClick={toggleDetails}>
+        {showDetails ? "Hide details" : "Show details"} <ChevronIcon open={showDetails} size={13} />
+      </button>}
+      {details}
+    </>}
+    {!localGitHub && !compact && showToggle && <div className="klide-machine-session-tools"><GhostButton onClick={toggleDetails}>{showDetails ? "Hide details" : "Show details"}</GhostButton></div>}
   </div>;
 }

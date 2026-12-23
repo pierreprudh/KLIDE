@@ -578,6 +578,9 @@ impl SessionHost {
 
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
         let mut cmd = CommandBuilder::new(shell);
+        // Klide renders this PTY with xterm.js. Inheriting TERM=dumb from
+        // the launcher makes Codex stop at a warning before sign-in.
+        cmd.env("TERM", "xterm-256color");
         cmd.arg("-lc");
         // The login shell runs the user's profile, which may activate a
         // Python venv (VIRTUAL_ENV / PYTHONHOME / PYTHONPATH). Bundled-

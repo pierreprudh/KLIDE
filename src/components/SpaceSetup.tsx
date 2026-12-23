@@ -1,15 +1,18 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
-  ArrowLeftIcon, ArrowRightIcon, CheckIcon, SuccessIcon, CodeIcon, FolderIcon,
+  ArrowLeftIcon, ArrowRightIcon, CheckIcon, CloseIcon, SuccessIcon, CodeIcon, FolderIcon,
   FolderOpenIcon, GitForkIcon, LockIcon, SearchIcon, ShieldCheckIcon, UserIcon,
 } from "../icons";
 import { cloneProject, githubAccounts, githubRepositories, type Repository } from "../ipc/git";
 import { errMessage } from "../errors";
+import { morph } from "../morph";
 import type { Space } from "../spaces";
 import { PixelNature } from "./PixelNature";
+import { SelectMenu } from "./SelectMenu";
 import { SpaceAgents } from "./SpaceAgents";
 import "./spaceSetup.css";
+import "./githubLogin.css";
 
 const GitHubLogin = lazy(() => import("./settings/MachineSetupSession"));
 const scenes = ["pagoda", "fuji", "karst"] as const;
@@ -28,6 +31,21 @@ type Props = {
   onDone: (space: Space, root: string) => Promise<void>;
 };
 
+/** Grows and shrinks to its content, so what sits below glides instead of
+ *  jumping — when the source changes, and when repositories arrive. */
+function Glide({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const fit = () => { box.current!.style.height = inner.current!.offsetHeight + "px"; };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(inner.current!);
+    return () => watch.disconnect();
+  }, []);
+  return <div className="glide" ref={box}><div ref={inner}>{children}</div></div>;
+}
+
 function GitHubDialog({ finish }: { finish: (success: boolean, output: string) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -35,13 +53,17 @@ function GitHubDialog({ finish }: { finish: (success: boolean, output: string) =
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  return <dialog ref={ref} className="klide-add-machine-dialog" aria-label="Sign in to GitHub" onCancel={() => finish(false, "")}>
-    <header><h2>Sign in to GitHub</h2><button className="klide-button" onClick={() => finish(false, "")}>Cancel</button></header>
-    <div className="klide-add-machine-body">
-      <Suspense fallback="Opening GitHub…">
-        <GitHubLogin localGitHub machineId="" action="gitHub" workspaceRoot={null} onDone={finish} />
-      </Suspense>
-    </div>
+  return <dialog ref={ref} className="klide-github-login" aria-labelledby="github-login-title" onCancel={() => finish(false, "")}>
+    <button className="github-login-close" type="button" aria-label="Cancel GitHub sign-in" onClick={() => finish(false, "")}>
+      <CloseIcon size={18} />
+    </button>
+    <header>
+      <span className="github-login-mark" aria-hidden="true" />
+      <h2 id="github-login-title">Sign in to GitHub</h2>
+    </header>
+    <Suspense fallback={<p role="status">Opening GitHub…</p>}>
+      <GitHubLogin localGitHub machineId="" action="gitHub" workspaceRoot={null} onDone={finish} />
+    </Suspense>
   </dialog>;
 }
 
@@ -50,7 +72,21 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
     id: crypto.randomUUID(), name: first ? "Personal" : "Work", github: "", email: "", folders: [],
   });
   const change = (patch: Partial<Space>) => setSpace(s => ({ ...s, ...patch }));
-  const [step, go] = useState(0);
+  const [step, setStep] = useState(0);
+  // Between steps the title, the content and the buttons move. A choice inside
+  // a step also slides its own mark (spaceSetup.css, data-morph).
+  const root = useRef<HTMLElement>(null);
+  const move = (kind: "step" | "pick", update: () => void) => {
+    if (root.current) root.current.dataset.morph = kind;
+    morph(update);
+  };
+  const pick = useCallback((update: () => void) => move("pick", update), []);
+  const go = (next: number) => {
+    if (next === step) return;
+    // The last step opens with its button dimmed: that one must fade.
+    root.current?.toggleAttribute("data-solid", next < 2 && step < 2);
+    move("step", () => setStep(next));
+  };
   const [logins, setLogins] = useState<string[]>([]);
   const [signIn, setSignIn] = useState(false);
   const [source, setSource] = useState<Source>("Local folder");
@@ -149,12 +185,12 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
   }
 
   return <>
-    <main className="klide-setup">
+    <main className="klide-setup" ref={root}>
       <aside className="art">
-        <PixelNature className="film" order={scenes[step]} cell={6} />
+        <PixelNature className="film" sequence={scenes} step={step} cell={6} />
         <div className="wordmark" aria-label="Klide" role="img" />
         <nav aria-label="Setup progress">{steps.map((text, i) =>
-          <button key={text} disabled={i > step || blocked} aria-current={step === i ? "step" : undefined} onClick={() => go(i)}>
+          <button key={text} data-upcoming={i > step || undefined} disabled={i > step || blocked} aria-current={step === i ? "step" : undefined} onClick={() => go(i)}>
             <span>{i < step ? <CheckIcon size={15} /> : i + 1}</span>{text}
           </button>)}</nav>
       </aside>
@@ -163,15 +199,16 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
           <header><h1>{[initial ? "Edit your space" : "Create your space", "Connect your agents", "Choose a project"][step]}</h1>
             <p>{["Keep your accounts and projects together on this Mac.", "Choose one to start. You can add more later.", "Open a folder or clone a repository into " + space.name + "."][step]}</p>
           </header>
+          <div className="body">
           {step === 0 && <>
             <label>Space name<div className="field"><UserIcon /><input required pattern=".*\S.*" value={space.name} onChange={e => change({ name: e.target.value })} /></div></label>
             <div className="group">
               <label>GitHub account
                 <div className="field account"><img src="/github-invertocat.svg" alt="" className="mono" />
-                  <select aria-label="GitHub account" value={space.github} onChange={e => pickLogin(e.target.value)}>
-                    <option value="">Use Mac default · optional</option>
-                    {Array.from(new Set([...logins, space.github])).filter(Boolean).map(login => <option key={login} value={login}>@{login}</option>)}
-                  </select>
+                  <SelectMenu label="GitHub account" value={space.github} onChange={pickLogin} options={[
+                    { value: "", label: "Use Mac default", hint: "Optional" },
+                    ...Array.from(new Set([...logins, space.github])).filter(Boolean).map(login => ({ value: login, label: "@" + login })),
+                  ]} />
                 </div>
               </label>
               <button className="quiet" type="button" onClick={() => setSignIn(true)}>{logins.length ? "Add GitHub account" : "Sign in to GitHub"}</button>
@@ -184,14 +221,15 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
               <small>Enter an email to use this author in Git Review. Otherwise Git keeps its defaults.</small>
             </div>
           </>}
-          {step === 1 && <SpaceAgents space={space} change={change} onReady={setReady} />}
+          {step === 1 && <SpaceAgents space={space} change={change} pick={pick} onReady={setReady} />}
           {step === 2 && <>
-            <div className="sources">{sources.map((item, i) => <button type="button" key={item} aria-pressed={source === item}
+            <div className="sources" style={{ "--at": sources.indexOf(source) } as CSSProperties}>{sources.map((item, i) => <button type="button" key={item} aria-pressed={source === item}
               onClick={() => { setNotice(""); setSource(item); }}>
               {[<img alt="" className="mono" src="/github-invertocat.svg" />, <FolderIcon />, <GitForkIcon />][i]}{item}
             </button>)}</div>
+            <Glide><div className="source" key={source}>
             {source === "Local folder" && <>
-              {space.folders.map(f => <button type="button" key={f} className="path" aria-pressed={path === f} onClick={() => setPath(f)}>
+              {space.folders.map(f => <button type="button" key={f} className="path" aria-pressed={path === f} onClick={() => { setPath(f); }}>
                 <FolderIcon />{f}{path === f && <SuccessIcon className="ok" />}
               </button>)}
               {path && !space.folders.includes(path) && <span className="path"><FolderOpenIcon />{path}</span>}
@@ -203,7 +241,7 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
             {source === "GitHub" && (space.github ? <>
               <div className="field search"><SearchIcon /><input type="search" aria-label="Search repositories" placeholder="Search loaded repositories" value={query} onChange={e => search(e.target.value)} /></div>
               <div className="rows repos">{matches.map(item => <button key={item.full_name} className="row" type="button"
-                aria-pressed={repo === item.full_name} onClick={() => chooseRepo(item.full_name)}>
+                aria-pressed={repo === item.full_name} onClick={() => { chooseRepo(item.full_name); }}>
                 <CodeIcon /><span className="grow">{item.full_name}</span>
                 {item.private && <span role="img" aria-label="Private"><LockIcon size={15} /></span>}
                 {repo === item.full_name ? <SuccessIcon className="ok" /> : <span className="empty" />}
@@ -215,8 +253,10 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
               </div>
               {repo && <small>Clone {repo} as @{space.github}</small>}
             </> : <button type="button" className="minor" onClick={() => go(0)}>Choose a GitHub account</button>)}
+            </div></Glide>
             <small className="note"><ShieldCheckIcon />New folders open restricted. You decide when to trust them.</small>
           </>}
+          </div>
           {(notice || error) && <small role="alert">{notice || error}</small>}
           <div className="actions">
             {step > 0 && <button className="back" type="button" onClick={() => { setNotice(""); go(step - 1); }}><ArrowLeftIcon />Back</button>}
