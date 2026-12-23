@@ -9,6 +9,7 @@ import {
   readSubscriptionStatus, type SubscriptionStatus,
 } from "../ipc/aiProviders";
 import { ProviderLogo } from "./ai/icons";
+import { SelectMenu } from "./SelectMenu";
 import { DelegateLoginModal } from "./lazySurfaces";
 import { listAccounts, saveCurrentAccount, type AccountsView } from "../ipc/accounts";
 import { errMessage } from "../errors";
@@ -134,19 +135,18 @@ export function SpaceAgents({ space, change, pick, onReady }: { space: Space; pi
     </div>
     {cli && provider && isDelegateId(provider) && <>
       <label className="line">Login
-        <select aria-label="Login" value={account || ""} onChange={e => change({ account: e.target.value || undefined })}>
-          <option value="">Current Mac login</option>
-          {cli.view?.accounts.map(a => <option key={a.name} value={a.name}>{a.name} {a.identity.email}</option>)}
-        </select>
+        <SelectMenu label="Login" value={account || ""} onChange={next => change({ account: next || undefined })} minWidth={260} options={[
+          { value: "", label: "Current Mac login" },
+          ...(cli.view?.accounts ?? []).map(a => ({ value: a.name, label: a.name, caption: a.identity.email || undefined })),
+        ]} />
       </label>
       {cli.view?.currentUnsaved && <button type="button" className="minor" disabled={saving} onClick={saveLogin}>Save current login for this space</button>}
       <small>{account && !cli.view?.accounts.some(a => a.name === account) ? "Saved login missing. Choose another login." :
         account ? "Opening this space activates this CLI login on your Mac." : "Follows the active login on this Mac."}</small>
     </>}
     {provider && (hosted || local) && <label className="line">{local ? "Local server" : "Provider"}
-      <select value={provider} onChange={e => { if (isBuiltinProviderId(e.target.value)) select(e.target.value); }}>
-        {(local ? providerRowsIn("local") : hostedProviderRows()).map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
-      </select>
+      <SelectMenu label={local ? "Local server" : "Provider"} value={provider} onChange={next => { if (isBuiltinProviderId(next)) select(next); }}
+        options={(local ? providerRowsIn("local") : hostedProviderRows()).map(p => ({ value: p.id, label: p.label }))} />
     </label>}
     {hosted && hasKey === false && <div>
       <div className="line">
@@ -157,9 +157,8 @@ export function SpaceAgents({ space, change, pick, onReady }: { space: Space; pi
       <small>Saved to Keychain as the main key for this provider across Klide.</small>
     </div>}
     {provider && modelOptions.length > 0 && (!hosted || hasKey) && <label className="line model">Default model
-      <select aria-label="Default model" value={model || ""} onChange={e => change({ model: e.target.value })}>
-        {modelOptions.map(m => <option key={m} value={m}>{m === CLI_DEFAULT_MODEL ? "CLI default" : m}</option>)}
-      </select>
+      <SelectMenu label="Default model" value={model || ""} onChange={next => change({ model: next })} minWidth={260}
+        options={modelOptions.map(m => ({ value: m, label: m === CLI_DEFAULT_MODEL ? "CLI default" : m }))} />
     </label>}
     {error && <small role="alert">{error}</small>}
     <div className="line utilities">

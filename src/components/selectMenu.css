@@ -1,0 +1,58 @@
+.klide-select.klide-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 64%;
+  min-height: 34px;
+  padding: 0 11px 0 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg-strong);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+  transition: background var(--motion-fast) var(--ease-out);
+}
+.klide-select.klide-select:hover, .klide-select.klide-select[aria-expanded="true"] { background: var(--bg-hover); }
+.klide-select > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.klide-select > svg { flex-shrink: 0; color: var(--fg-subtle); }
+/* Inside a bordered field, the field is the frame. */
+.field > .klide-select.klide-select {
+  flex: 1;
+  max-width: none;
+  align-self: stretch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+}
+.klide-select-menu.klide-select-menu {
+  position: fixed;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  border-radius: 14px;
+  /* Solid: it opens over form text, which would read through glass. */
+  background: var(--bg-elevated);
+  backdrop-filter: none;
+}
+.klide-select-menu > [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: 9px;
+  color: var(--fg-strong);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.klide-select-menu > [data-active="true"] { background: var(--menu-row-hover); }
+.klide-select-menu > [role="option"] > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.klide-select-menu small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle); font-size: 12px; }
+.klide-select-menu svg { flex-shrink: 0; }

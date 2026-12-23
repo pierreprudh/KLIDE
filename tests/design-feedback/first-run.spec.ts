@@ -50,14 +50,39 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+async function choose(page: Page, menu: string, option: string) {
+  await page.getByRole("combobox", { name: menu, exact: true }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+}
+
+test("a setup menu works from the keyboard, and Escape closes only the menu", async ({ page }) => {
+  await page.goto("/preview/welcome.html?first");
+  const menu = page.getByRole("combobox", { name: "GitHub account" });
+  await expect(menu).toContainText("@alex");
+  await menu.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await expect(menu).toContainText("@studio");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("option", { name: "@studio" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Create your space" })).toBeVisible();
+  await expect(menu).toContainText("@studio");
+});
+
 test("retries a refused login without cloning twice", async ({ page }) => {
   await page.goto("/preview/welcome.html?first");
-  await page.getByLabel("GitHub account").selectOption("studio");
+  await choose(page, "GitHub account", "@studio");
   await page.getByLabel("Email").fill("alex@studio.example");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /Codex/ }).click();
-  await page.getByLabel("Login", { exact: true }).selectOption("Office");
-  await page.getByLabel("Default model").selectOption("model-B");
+  await choose(page, "Login", "Office");
+  await choose(page, "Default model", "model-B");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /studio\/atlas/ }).click();
   await page.getByRole("button", { name: "Clone and open" }).click();
@@ -71,10 +96,10 @@ test("retries a refused login without cloning twice", async ({ page }) => {
 test("a local folder and model need no GitHub account", async ({ page }) => {
   await page.goto("/preview/welcome.html?first");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByLabel("GitHub account").selectOption("");
+  await choose(page, "GitHub account", "Use Mac default · optional");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /Local models/ }).click();
-  await page.getByLabel("Default model").selectOption("model-B");
+  await choose(page, "Default model", "model-B");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /Choose a folder/ }).click();
   await page.getByRole("button", { name: "Open project" }).click();
@@ -85,7 +110,7 @@ test("a local folder and model need no GitHub account", async ({ page }) => {
 
 async function openFirstProject(page: Page) {
   await page.goto("/");
-  await page.getByLabel("GitHub account").selectOption("studio");
+  await choose(page, "GitHub account", "@studio");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /Codex/ }).click();
   await page.getByRole("button", { name: "Continue" }).click();
@@ -233,7 +258,7 @@ test("an expired GitHub login can retry and switch accounts after a denied clone
     };
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await page.getByLabel("GitHub account").selectOption("alex");
+  await choose(page, "GitHub account", "@alex");
   await button("Continue").click();
   await button("Choose later").click();
   await expect(page.getByRole("alert")).toContainText("Sign in to GitHub as @alex");
@@ -244,7 +269,7 @@ test("an expired GitHub login can retry and switch accounts after a denied clone
   expect(await page.evaluate(() => localStorage.getItem("klide.spaces"))).toBeNull();
   await button("Back").click();
   await button("Back").click();
-  await page.getByLabel("GitHub account").selectOption("studio");
+  await choose(page, "GitHub account", "@studio");
   await button("Continue").click();
   await button("Choose later").click();
   await expect(button("Clone and open")).toBeDisabled();

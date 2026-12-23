@@ -6,25 +6,22 @@
 }
 .klide-setup h1,.klide-setup p { margin:0 }
 .klide-setup .pane { overflow:auto; overscroll-behavior:contain }
-.klide-setup .account select { flex:1; border:none; font-size:15px; padding:0 }
 .klide-setup .group .quiet { padding:7px 0 0; color:var(--sub) }
 .klide-setup .repos { max-height:260px; overflow-y:auto !important }
 .klide-setup .row { overflow-wrap:anywhere }
 .klide-setup .account { overflow-wrap:anywhere; text-align:left; height:auto; min-height:54px }
-.klide-setup select { max-width:64% }
-.klide-setup .account select { max-width:none }
 .klide-setup [role=alert] { color:var(--danger); overflow-wrap:anywhere }
 .klide-setup nav button { border-radius:0 }
 .klide-setup .row:hover { background:var(--soft) }
 .klide-setup .mono { filter:invert(1) }
 :root:is([data-theme=klide-light],[data-theme=sage-garden],[data-theme=github-light],[data-theme=cerulean]) .klide-setup .mono { filter:none }
-.klide-setup button,.klide-setup select,.klide-setup input {
+.klide-setup button,.klide-setup input {
   font:inherit; border:0; color:inherit; background:none; padding:0; min-width:0;
 }
-.klide-setup button,.klide-setup select { cursor: default; font-weight:500 }
+.klide-setup button { cursor: default; font-weight:500 }
 .klide-setup button, .klide-setup .line, .klide-setup .field, .klide-setup .row, .klide-setup .connected { display:flex; align-items:center; gap:10px }
 .klide-setup button:disabled { cursor:default; opacity:.5 }
-.klide-setup button:focus-visible,.klide-setup select:focus-visible { outline:3px solid var(--ring); outline-offset:3px }
+.klide-setup button:focus-visible { outline:3px solid var(--ring); outline-offset:3px }
 .klide-setup input { outline:none; width:100%; font-weight:400 }
 .klide-setup svg,.klide-setup img { flex-shrink:0 }
 .klide-setup svg[width="1em"] { width:19px; height:19px }
@@ -100,7 +97,7 @@
 .klide-setup h1 { font-size:clamp(34px,3vw,46px); line-height:1.13; font-weight:600; letter-spacing:-.043em }
 .klide-setup p { margin-top:11px; font-size:16px; line-height:1.5 }
 .klide-setup label,.klide-setup .group { font-weight:550; font-size:14px }
-.klide-setup .field,.klide-setup .rows,.klide-setup select,.klide-setup .back { border:1px solid var(--border); border-radius:13px }
+.klide-setup .field,.klide-setup .rows,.klide-setup .back { border:1px solid var(--border); border-radius:13px }
 .klide-setup .field,.klide-setup .author,.klide-setup .repos { margin-top:9px }
 .klide-setup .field { width:100%; height:54px; padding:0 16px; gap:12px; font-size:16px; font-weight:400 }
 .klide-setup .field:focus-within,.klide-setup .author label:focus-within { box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 24%,transparent); border-color:var(--ring) }
@@ -126,7 +123,6 @@
 .klide-setup .pick small { margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .klide-setup .minor { background:var(--soft); padding:7px 13px; font-size:13px }
 .klide-setup .minor:hover { box-shadow:inset 0 0 0 1px var(--border) }
-.klide-setup select { padding:9px 10px; font-weight:400; border-radius:10px }
 .klide-setup .sources { display:flex; padding:4px; background:var(--soft); border-radius:13px; gap:2px }
 .klide-setup .sources button { flex:1; justify-content:center; font-size:14px; height:38px; border:1px solid transparent; border-radius:10px; gap:7px }
 .klide-setup .sources img { width:18px; height:18px }
@@ -170,7 +166,7 @@
 }
 
 .klide-setup .row { border-radius:0 }
-.klide-setup .field:focus-within input:focus-visible,
+.klide-setup .field:focus-within :is(input,.klide-select):focus-visible,
 .klide-setup .author label:focus-within input:focus-visible { outline:none !important }
 .klide-setup .field input, .klide-setup .author input { box-shadow:none }
 .klide-setup form[data-step="1"] { gap:13px; padding:0 }

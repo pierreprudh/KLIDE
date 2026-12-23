@@ -9,6 +9,7 @@ import { errMessage } from "../errors";
 import { morph } from "../morph";
 import type { Space } from "../spaces";
 import { PixelNature } from "./PixelNature";
+import { SelectMenu } from "./SelectMenu";
 import { SpaceAgents } from "./SpaceAgents";
 import "./spaceSetup.css";
 import "./githubLogin.css";
@@ -189,10 +190,10 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
             <div className="group">
               <label>GitHub account
                 <div className="field account"><img src="/github-invertocat.svg" alt="" className="mono" />
-                  <select aria-label="GitHub account" value={space.github} onChange={e => pickLogin(e.target.value)}>
-                    <option value="">Use Mac default · optional</option>
-                    {Array.from(new Set([...logins, space.github])).filter(Boolean).map(login => <option key={login} value={login}>@{login}</option>)}
-                  </select>
+                  <SelectMenu label="GitHub account" value={space.github} onChange={pickLogin} options={[
+                    { value: "", label: "Use Mac default · optional" },
+                    ...Array.from(new Set([...logins, space.github])).filter(Boolean).map(login => ({ value: login, label: "@" + login })),
+                  ]} />
                 </div>
               </label>
               <button className="quiet" type="button" onClick={() => setSignIn(true)}>{logins.length ? "Add GitHub account" : "Sign in to GitHub"}</button>
