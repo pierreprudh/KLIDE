@@ -278,6 +278,27 @@ it("posts one macOS notification per ask while Klide is not in front, none while
   } finally { vi.unstubAllGlobals(); }
 });
 
+it("the conversation you left open behind another app gets a macOS notification, not a toast", () => {
+  vi.stubGlobal("document", { hasFocus: () => false, visibilityState: "visible" });
+  const release = showConversation("convo-1");
+  try {
+    applyRunAttention(diffAsk);
+    applyRunAttention(diffAsk);
+    expect(toasts).toHaveLength(0);
+    expect(macNotes).toHaveLength(1);
+    expect(playSound).toHaveBeenCalledExactlyOnceWith("attention");
+  } finally { release(); vi.unstubAllGlobals(); }
+});
+
+it("opening the conversation takes its toast down, however you get there", () => {
+  applyRunAttention(diffAsk);
+  showConversation("convo-2")();
+  expect(dismissed).toEqual([]);
+  showConversation("convo-1")();
+  expect(dismissed).toEqual([toasts[0].id]);
+  expect(needsYouNow("convo-1")).toBe(true);
+});
+
 it("reads a relayed command as it would be typed, and names the agent", () => {
   // Dogfood 2026-12-09: the body was "Approval: The agent asks to run Bash
   // cd /Users/…/KIDE-scope/src-tauri/src && python3 - <<'EOF'", cut mid-path.
