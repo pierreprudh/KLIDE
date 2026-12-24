@@ -18,7 +18,7 @@ import { canOpenConversation, openConversation } from "./conversationNavigation"
 import { listWorkerStatuses, resolvePermission } from "./agent/client";
 import { errMessage } from "./errors";
 import { playSound } from "./sound";
-import { isOnScreen, markNeedsYou } from "./runAttention";
+import { isOnScreen, isShown, markNeedsYou } from "./runAttention";
 
 export type WorkerState = "working" | "asking" | "finished" | "failed";
 
@@ -106,14 +106,14 @@ export function applyWorkerStatus(status: WorkerStatus): void {
   const provider = providerOf.get(runId);
   if (!live) providerOf.delete(runId);
   const requestId = status.requestId;
-  // The conversation on screen already shows the worker's card on its row:
-  // a toast would be a second copy of the same question.
-  if (status.state === "asking" && isOnScreen(status.parentId)) return;
   if (!isOnScreen(status.parentId)) {
     if (status.state === "asking") playSound("attention");
     else if (status.state === "finished") playSound("complete");
     else if (status.state === "failed") playSound("failure");
   }
+  // A conversation a panel shows already has the worker's card on its row,
+  // also when you come back to the window: a toast would be a second copy.
+  if (status.state === "asking" && isShown(status.parentId)) return;
   if (status.state === "asking" && requestId) {
     // Answered from here exactly as the row's card answers it: once, and a
     // refused answer says so (the card on the row is still there).
