@@ -331,7 +331,7 @@ async fn opencode_go() -> Option<Result<Vec<UsageWindow>, &'static str>> {
     Some(fetch_opencode_go(&key).await)
 }
 
-fn opencode_go_key(env: &dyn Env) -> Option<String> {
+pub(crate) fn opencode_go_key(env: &dyn Env) -> Option<String> {
     env.var("OPENCODE_API_KEY")
         .and_then(nonempty_key)
         .or_else(|| {

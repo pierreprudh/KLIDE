@@ -1446,8 +1446,9 @@ export function SteeringRow({ reason, check }: { reason: string; check?: { verif
     return (
       <div style={{ display: "flex", alignItems: "center", gap: 6, margin: "5px 0", fontSize: 12, color: "var(--fg-subtle)" }}>
         {check.verified && <CheckIcon size={12} />}
-        <span style={{ color: "var(--fg-dim)", flexShrink: 0 }}>{check.verified ? "Verified" : "Not verified yet"}</span>
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{reason}</span>
+        <span style={{ color: "var(--fg-dim)", flexShrink: 0 }}>{check.verified ? "Verified" : /^attempt \d/.test(reason) ? "Not verified yet" : "Not proven"}</span>
+        {/* Wraps: it may end on what is left for the person to judge. */}
+        <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{reason}</span>
       </div>
     );
   }

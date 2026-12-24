@@ -878,7 +878,7 @@ impl App {
             AgentEvent::ContextCompacted { .. } => self.commit_note("Context compacted to fit the window", Tone::Dim),
             AgentEvent::CompletionChecked { verified, summary, .. } => {
                 let tone = if verified { Tone::Add } else { Tone::Del };
-                let text = format!("Check {}{}", if verified { "passed" } else { "failed" }, if summary.is_empty() { String::new() } else { format!("  {summary}") });
+                let text = format!("Check {}{}", if verified { "passed" } else if summary == crate::agent::completion::NOT_PROVEN { "missing" } else { "failed" }, if summary.is_empty() { String::new() } else { format!("  {summary}") });
                 self.commit_note(&text, tone);
             }
             AgentEvent::RunResult { result, .. } => {

@@ -658,6 +658,29 @@ export const PROVIDER_ROWS = [
     "keyCommand": null
   },
   {
+    "id": "opencode-go",
+    "label": "OpenCode Go",
+    "shortLabel": null,
+    "group": "hosted",
+    "wire": "openai",
+    "keyEnv": "OPENCODE_API_KEY",
+    "keyEnvLegacy": null,
+    "keyPlaceholder": "sk-...",
+    "defaultModel": "kimi-k3",
+    "presets": [],
+    "brand": "opencode",
+    "hasCredits": false,
+    "isLocalServer": false,
+    "hasNumCtx": false,
+    "caps": {
+      "structuredReplay": true,
+      "minimalChatContext": false
+    },
+    "contextWindow": null,
+    "endpointVars": [],
+    "keyCommand": null
+  },
+  {
     "id": "claude-code",
     "label": "Claude Code",
     "shortLabel": null,

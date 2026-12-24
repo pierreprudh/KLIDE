@@ -626,7 +626,10 @@ On the host, `providers::provider_key_in` reads that file per request before
 anything else, so a running task needs neither the Mac nor a Mac-side proxy.
 Only plain-keyed hosted APIs qualify (`machine_inference::remote_api_provider`):
 no local servers, no token commands (Vertex), no account-scoped URLs (Azure,
-Bedrock, Cloudflare) yet.
+Bedrock, Cloudflare) yet. OpenCode Go qualifies: when no key was pasted, the
+Mac sends the one OpenCode saved (`providers::cli_held_key`). An agent there
+uses it by picking OpenCode Go as its model source, through the loopback bridge,
+so OpenCode needs no sign-in and its own `auth.json` is never written.
 
 ### The secret wall
 
