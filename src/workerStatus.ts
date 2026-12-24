@@ -18,7 +18,7 @@ import { canOpenConversation, openConversation } from "./conversationNavigation"
 import { listWorkerStatuses, resolvePermission } from "./agent/client";
 import { errMessage } from "./errors";
 import { playSound } from "./sound";
-import { isOnScreen, isShown, markNeedsYou } from "./runAttention";
+import { isOnScreen, isShown, markNeedsYou, onConversationShown } from "./runAttention";
 
 export type WorkerState = "working" | "asking" | "finished" | "failed";
 
@@ -64,7 +64,14 @@ const lastSeq = new Map<string, number>();
 /** run id → its Provider, learned from its first status. */
 const providerOf = new Map<string, string>();
 /** run id → the approval toast still up for it. */
-const askingToast = new Map<string, number>();
+const askingToast = new Map<string, { toast: number; parentId: string }>();
+onConversationShown((conversationId) => {
+  for (const [runId, up] of [...askingToast]) {
+    if (up.parentId !== conversationId) continue;
+    dismissToast(up.toast);
+    askingToast.delete(runId);
+  }
+});
 /** child run id → parent conversation id, for workers still going. */
 const liveWorkers = new Map<string, string>();
 let liveParents: ReadonlySet<string> = new Set();
@@ -89,7 +96,7 @@ export function applyWorkerStatus(status: WorkerStatus): void {
   markNeedsYou(status.parentId, runId, status.state === "asking");
   // Answered — here, on the row, or by policy — the question is gone.
   if (status.state !== "asking" && askingToast.has(runId)) {
-    dismissToast(askingToast.get(runId)!);
+    dismissToast(askingToast.get(runId)!.toast);
     askingToast.delete(runId);
   }
   const wasLive = liveWorkers.has(runId);
@@ -121,7 +128,7 @@ export function applyWorkerStatus(status: WorkerStatus): void {
       void resolvePermission({ runId, requestId, decision }).catch((error) =>
         notify(`Couldn't answer ${status.label}: ${errMessage(error)}`, { tone: "error" }),
       );
-    askingToast.set(runId, notify(status.externalPaths?.length
+    askingToast.set(runId, { parentId: status.parentId, toast: notify(status.externalPaths?.length
       ? `Outside its working folder: ${status.label} needs approval — Open to review ${status.externalPaths.join(", ")}`
       : toast.message, {
       tone: toast.tone,
@@ -132,7 +139,7 @@ export function applyWorkerStatus(status: WorkerStatus): void {
         { label: "Allow", run: () => answer({ behavior: "allow", scope: "once" }), primary: true },
       ],
       action: open,
-    }));
+    }) });
     return;
   }
   notify(toast.message, { tone: toast.tone, provider, action: open });

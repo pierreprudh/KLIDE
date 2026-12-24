@@ -134,6 +134,15 @@ function setUnseenEnd(conversationId: string, end: UnseenEnd | undefined): void 
   for (const fn of listeners) fn();
 }
 
+const whenShown = new Set<(conversationId: string) => void>();
+
+/** Be told when a panel starts showing a conversation: a toast about it is
+ *  then a second copy of what the panel shows. */
+export function onConversationShown(fn: (conversationId: string) => void): () => void {
+  whenShown.add(fn);
+  return () => whenShown.delete(fn);
+}
+
 /** A panel showing this conversation, visibly. Returns the release. */
 export function showConversation(conversationId: string): () => void {
   setUnseenEnd(conversationId, undefined);
@@ -144,6 +153,7 @@ export function showConversation(conversationId: string): () => void {
     dismissToast(up.toast);
     toastFor.delete(runId);
   }
+  for (const fn of whenShown) fn(conversationId);
   return () => {
     const n = (onScreen.get(conversationId) ?? 1) - 1;
     if (n > 0) onScreen.set(conversationId, n);
@@ -182,13 +192,15 @@ export function applyRunAttention(attention: RunAttention): void {
   const convo = getKlideConvos().find((c) => c.id === conversationId);
   const title = convo?.title?.trim() || "A conversation";
   // Klide is not the window you are in: say so where you are, once per ask.
-  const away = !windowFocused() && notifiedFor.get(runId) !== attention.requestId;
-  if (away) {
+  // A repeated event for the same ask stays quiet, sound included, as it
+  // does below while its toast is up.
+  const newWhileAway = !windowFocused() && notifiedFor.get(runId) !== attention.requestId;
+  if (newWhileAway) {
     notifiedFor.set(runId, attention.requestId);
     void notifyMac(macNotice(attention.kind, convo?.provider ?? undefined, title, attention.summary, !!attention.externalPaths?.length)).catch(() => {});
   }
   if (isShown(conversationId)) {
-    if (away) playSound("attention");
+    if (newWhileAway) playSound("attention");
     return;
   }
   if (toastFor.has(runId)) return;
