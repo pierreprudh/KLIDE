@@ -17,7 +17,7 @@ pub(crate) mod native_permissions;
 mod hermes_acp;
 pub use additional::{AMP, CURSOR, FACTORY, HERMES};
 mod chat;
-pub(crate) use chat::adopt_session;
+pub(crate) use chat::{adopt_session, CliThread};
 mod chat_server;
 pub(crate) mod chat_stream;
 mod child;

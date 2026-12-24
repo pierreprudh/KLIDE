@@ -80,6 +80,23 @@ static SESSIONS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
 /// the fingerprint is how a turn knows it has to deliver them again.
 static INSTRUCTIONS: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
 
+/// How often the person had rewound each conversation (`agent::past`) when
+/// this process last ran it, keyed like [`SESSIONS`]. Its turns run in more
+/// than one process, so the one that wrote the rewind cannot clear the
+/// others' memory: each notices the count moved.
+static REWINDS: OnceLock<Mutex<HashMap<String, usize>>> = OnceLock::new();
+
+/// The CLI side of one conversation, as the Harness hands it to a turn.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CliThread {
+    /// The CLI session it was carried in from, if any
+    /// (`StartRunRequest::delegate_session`).
+    pub seed: Option<String>,
+    /// Rewinds in its Transcript. A session from before the last one holds
+    /// what the person removed and is never resumed.
+    pub rewinds: usize,
+}
+
 fn sessions() -> &'static Mutex<HashMap<String, String>> {
     SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
@@ -184,6 +201,50 @@ pub(crate) fn adopt_session(run_id: &str, provider: &str, session: &str) {
     remember_session(&key, session);
 }
 
+/// Forget the session this process remembers when the conversation was rewound
+/// since. What the turns after the rewind recorded is still on disk.
+fn keep_to_past(key: &str, rewinds: usize) {
+    let seen = REWINDS
+        .get_or_init(Default::default)
+        .lock()
+        .ok()
+        .and_then(|mut map| map.insert(key.to_string(), rewinds));
+    if seen.unwrap_or(0) != rewinds {
+        forget_session(key);
+    }
+}
+
+/// Put the session this turn continues where [`remembered_session`] finds it,
+/// or leave none there: the turn then starts cold and carries the history.
+fn settle_session(key: &str, run_id: &str, provider: &str, thread: Option<CliThread>, routed: bool) {
+    // The person removed part of this conversation since: no session that
+    // read it continues, the seed included.
+    let mut seed = None;
+    if let Some(thread) = thread {
+        keep_to_past(key, thread.rewinds);
+        seed = thread.seed.filter(|_| thread.rewinds == 0);
+    }
+    if routed {
+        return;
+    }
+    // A conversation carried in from the CLI's own session starts *there*:
+    // the seed is remembered like a session the CLI reported, but only when
+    // nothing is remembered yet — once a turn has run, the CLI's newest id
+    // (a fork, a compaction) outranks what the conversation was opened with.
+    if let Some(seed) = seed {
+        seed_session(key, &seed);
+        // This conversation is that session's row now (`hosted_sessions`).
+        super::hosted_sessions::record(provider, &seed);
+    }
+    // Nothing in memory after a restart, or on the machine a conversation
+    // moved to: continue the session it last used (`run_sessions`).
+    if remembered_session(key).is_none() {
+        if let Some(session) = super::run_sessions::get(run_id, provider) {
+            seed_session(key, &session);
+        }
+    }
+}
+
 fn forget_session(key: &str) {
     if let Ok(mut map) = sessions().lock() {
         map.remove(key);
@@ -206,7 +267,7 @@ pub async fn run_subscription_chat(
     messages: Vec<serde_json::Value>,
     workspace_root: Option<String>,
     run_id: Option<String>,
-    delegate_session: Option<String>,
+    delegate_session: Option<CliThread>,
     allowed_commands: Vec<String>,
     native_permission_mode: Option<String>,
     mcp: Option<super::McpWiring>,
@@ -264,25 +325,8 @@ pub async fn run_subscription_chat(
             Some(source) => format!("{}:{}:{}:{:?}", session_key(&id, adapter.id()), source.provider, source.model, source.effort),
             None => session_key(&id, adapter.id()),
         });
-    // A conversation carried in from the CLI's own session starts *there*:
-    // the seed is remembered like a session the CLI reported, but only when
-    // nothing is remembered yet — once a turn has run, the CLI's newest id
-    // (a fork, a compaction) outranks what the conversation was opened with.
-    if let (Some(k), Some(seed)) = (key.as_deref(), delegate_session.as_deref()) {
-        if routed_source.is_none() {
-            seed_session(k, seed);
-            // This conversation is that session's row now (`hosted_sessions`).
-            super::hosted_sessions::record(adapter.id(), seed);
-        }
-    }
-    // Nothing in memory after a restart, or on the machine a conversation
-    // moved to: continue the session it last used (`run_sessions`).
-    if let (Some(k), Some(id), None) = (key.as_deref(), run_id.as_deref(), routed_source.as_ref()) {
-        if remembered_session(k).is_none() {
-            if let Some(session) = super::run_sessions::get(id, adapter.id()) {
-                seed_session(k, &session);
-            }
-        }
+    if let (Some(k), Some(id)) = (key.as_deref(), run_id.as_deref()) {
+        settle_session(k, id, adapter.id(), delegate_session, routed_source.is_some());
     }
     let base_spec = ChatSpec {
         model,
@@ -1302,6 +1346,49 @@ mod tests {
         assert!(!seed_session(&key, "cli-session-1"));
         assert_eq!(remembered_session(&key).as_deref(), Some("cli-session-1-fork"));
         forget_session(&key);
+    }
+
+    /// Retry, Edit or Delete removed part of the conversation: every session
+    /// that read it is out, in this process's memory, on disk and in the seed.
+    #[test]
+    fn a_rewound_conversation_does_not_resume_the_session_that_read_it() {
+        let dir = std::env::temp_dir().join(crate::agent::transcripts::run_id());
+        super::super::run_sessions::use_test_dir(Some(dir.clone()));
+        let run = crate::agent::transcripts::run_id();
+        let turn = |key: &str, rewinds, seed: Option<&str>, routed| {
+            settle_session(key, &run, "claude-code", Some(CliThread { seed: seed.map(str::to_string), rewinds }), routed);
+            remembered_session(key)
+        };
+        let key = session_key(&run, "claude-code");
+        assert_eq!(turn(&key, 0, None, false), None);
+        remember_session(&key, "first");
+        super::super::run_sessions::record(&run, "claude-code", "first");
+        assert_eq!(turn(&key, 0, None, false).as_deref(), Some("first"));
+
+        // Admission forgot the record; this process still remembers "first".
+        super::super::run_sessions::forget(&run).unwrap();
+        assert_eq!(turn(&key, 1, Some("carried-in"), false), None);
+        // The new session continues as any other, until the next rewind.
+        remember_session(&key, "second");
+        super::super::run_sessions::record(&run, "claude-code", "second");
+        assert_eq!(turn(&key, 1, None, false).as_deref(), Some("second"));
+        // Another process ran the turns since: its record is the live one.
+        super::super::run_sessions::forget(&run).unwrap();
+        super::super::run_sessions::record(&run, "claude-code", "third");
+        assert_eq!(turn(&key, 2, None, false).as_deref(), Some("third"));
+
+        // A routed source has no record, only this memory.
+        let routed = format!("{key}:openai:m:None");
+        remember_session(&routed, "bridge");
+        assert_eq!(turn(&routed, 0, None, true).as_deref(), Some("bridge"));
+        assert_eq!(turn(&routed, 1, None, true), None);
+        // A call that is no turn of the conversation leaves its session alone.
+        settle_session(&key, &run, "claude-code", None, false);
+        assert_eq!(remembered_session(&key).as_deref(), Some("third"));
+        super::super::run_sessions::forget(&run).unwrap();
+        super::super::run_sessions::forget(&run).unwrap();
+        super::super::run_sessions::use_test_dir(None);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

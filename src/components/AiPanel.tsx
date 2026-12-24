@@ -131,6 +131,7 @@ import type {
   AgentAttachment as Attachment,
   AgentMode,
   ProviderId,
+  RemovedMessage,
   StartAgentRunInput,
 } from "../agent/types";
 import { enabledRunSkills, enabledSkillsPrompt, enabledSkillsPromptParts, skillFolderOf, type Skill } from "../skills";
@@ -208,6 +209,7 @@ import { extractAssistantText } from "../agent/foldEvents";
 import {
   applyConversationSessionTransition,
   conversationSessionReducer,
+  carriedInto,
   displayedConversationBranch,
   persistConversationSessionBinding,
   restoreConversationSession,
@@ -847,12 +849,15 @@ export function AiPanel({
     });
   }
   function resolveConversationOrigin(pair: { provider: ProviderId; model: string }) {
-    // Rust has accepted the Run and stored its retrieval archive. Failed
-    // starts keep the pending handoff so a retry cannot lose its history.
-    if (conversationSessionRef.current.carriedHistory != null) {
-      transitionConversation({ type: "carried-history-consumed" });
-    }
     transitionConversation({ type: "origin-resolved", ...pair });
+  }
+  function recordAcceptedTurn(turn: QueuedTurn, rewind?: RemovedMessage[]) {
+    // Rust has accepted the Run, stored its retrieval archive and recorded
+    // where the past ends. A failed start keeps both pending for the next.
+    const { carriedHistory, rewind: pending } = conversationSessionRef.current;
+    if (carriedHistory != null || pending?.length) {
+      transitionConversation({ type: "turn-accepted", messageId: turn.clientId, rewind });
+    }
   }
   function settleConversationRun() {
     transitionConversation({ type: "run-settled" });
@@ -3671,7 +3676,7 @@ export function AiPanel({
    * message was typed. Identity (run id, parent) is the controller's.
    */
   function buildTurnRequest(turn: QueuedTurn): Omit<StartAgentRunInput, "runId" | "parentId"> {
-    const carry = conversationSessionRef.current.carriedHistory;
+    const { carriedHistory: carry, rewind } = conversationSessionRef.current;
     const carriedTurn = carry != null
       ? withCarriedHistory(historyBefore(msgsRef.current, turn.text), turn.text, carry, turn.attachments)
       : { text: turn.text, attachments: turn.attachments, conversationHistory: undefined };
@@ -3688,8 +3693,12 @@ export function AiPanel({
       sideQuestionOf: sideQuestionParent,
       workspaceRoot, mode: sideQuestionParent ? "plan" : turn.mode, provider: turn.provider, model: turn.model,
       text: carriedTurn.text, attachments,
+      messageId: turn.clientId,
+      // A subagent's turn has a Transcript of its own: nothing to end there.
+      rewind: turn.subagent ? undefined : rewind ?? undefined,
       retry: turn.retry,
-      conversationHistory: carriedTurn.conversationHistory,
+      // Everything imported was removed: an empty record replaces the stored one.
+      conversationHistory: carriedTurn.conversationHistory ?? (carry != null && rewind?.length ? { source: carry, messages: [] } : undefined),
       context: { workspaceRoot, attachments, lensItems: turn.projectContext?.items ?? [], estimatedTokens: 0, omitted: [] },
       systemPrompt,
       skills: enabledRunSkills(skills),
@@ -3705,7 +3714,7 @@ export function AiPanel({
       // A thread carried in from a CLI's own session continues *that* session
       // on its first headless turn; the Rust side ignores it once the CLI has
       // reported a newer id of its own.
-      delegateSession: conversationSession.delegateSession ?? undefined,
+      delegateSession: conversationSessionRef.current.delegateSession ?? undefined,
       // A name for a new thread, asked beside its first turn
       // (`conversationNaming.ts` says when; Rust `agent::naming` says who).
       naming: namingRequestFor({
@@ -3857,6 +3866,7 @@ export function AiPanel({
         provider,
         model,
         cwd: workspaceRoot,
+        carriedHistory: carriedInto(conversationSessionRef.current),
         forkedFrom: lineage,
       },
       workspaceRoot,
@@ -3867,7 +3877,7 @@ export function AiPanel({
     if (streaming) return;
     const m = msgs[i];
     if (m?.role !== "user") return;
-    setMsgs(msgs.slice(0, i));
+    transitionConversation({ type: "rewound", messageIndex: i, at: Date.now() });
   }
 
   /** Words typed outside this composer whose turn could not start come back
@@ -3911,8 +3921,7 @@ export function AiPanel({
       // Found by identity: rows may have arrived while the server started.
       const at = msgsRef.current.indexOf(source.message);
       if (at < 0) return false;
-      msgsRef.current = msgsRef.current.slice(0, at);
-      setMsgs(msgsRef.current);
+      transitionConversation({ type: "rewound", messageIndex: at, at: Date.now() });
       return true;
     };
     // Whether this is a turn is `admitDraft`'s call, shared with Focus: `/btw`
@@ -4184,7 +4193,8 @@ export function AiPanel({
       commit: setMsgs,
     },
     conversationId: () => conversationSessionRef.current.conversationId,
-    session: { runStarted: startConversationRun, originResolved: resolveConversationOrigin, runSettled: settleConversationRun },
+    session: { runStarted: startConversationRun, originResolved: resolveConversationOrigin, turnAccepted: recordAcceptedTurn, runSettled: settleConversationRun },
+    removed: () => conversationSessionRef.current.rewind ?? undefined,
     delegateStyle: variant === "focus" ? "headless" : "console",
     pricing,
     request: buildTurnRequest,

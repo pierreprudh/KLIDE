@@ -1,5 +1,6 @@
-import type { ProviderId } from "../../agent/types";
+import type { ProviderId, RemovedMessage } from "../../agent/types";
 import { isAutoProvider, isDelegateProvider, OPENROUTER_ROUTER } from "../../agent/providers";
+import { carriedFrom } from "./carriedHistory";
 import { isForeignModelFor, switchModelForProvider } from "./rememberedModel";
 import type { Conversation, Msg } from "./types";
 import {
@@ -45,6 +46,9 @@ export type ConversationSession = {
   delegateSession: string | null;
   /** Imported history not yet delivered to the Harness. Persisted across remounts. */
   carriedHistory?: string | null;
+  /** See `Conversation.carriedBy` and `Conversation.rewind`. */
+  carriedBy?: Conversation["carriedBy"];
+  rewind?: Conversation["rewind"];
   forkedFrom: Conversation["forkedFrom"];
   run: {
     active: boolean;
@@ -69,7 +73,12 @@ export type RestoreConversationSessionInput = {
 };
 
 export type ConversationSessionAction =
-  | { type: "carried-history-consumed" }
+  /** The Harness accepted a turn of this conversation: what its request
+   *  carried — the imported history, the removed messages — is recorded. */
+  | { type: "turn-accepted"; messageId: string; rewind?: RemovedMessage[] }
+  /** The person took out the message at `messageIndex` and all after it
+   *  (Retry, Edit, Delete). */
+  | { type: "rewound"; messageIndex: number; at: number }
   | { type: "messages-replaced"; messages: Msg[] }
   | {
       type: "configured";
@@ -131,6 +140,8 @@ export function restoreConversationSession({
       worktree: null,
       delegateSession: null,
       carriedHistory: null,
+      carriedBy: null,
+      rewind: null,
       forkedFrom: null,
       run: { active: false, activity: null },
     };
@@ -198,6 +209,8 @@ export function restoreConversationSession({
     worktree: saved?.worktree ?? null,
     delegateSession: saved?.delegateSession ?? null,
     carriedHistory: saved?.carriedHistory ?? null,
+    carriedBy: saved?.carriedBy,
+    rewind: saved?.rewind,
     forkedFrom: saved?.forkedFrom ?? null,
     run: { active: false, activity: null },
   };
@@ -230,6 +243,8 @@ export function conversationSessionReducer(
         worktree: null,
         delegateSession: null,
         carriedHistory: null,
+        carriedBy: null,
+        rewind: null,
         forkedFrom: null,
         run: { active: false, activity: null },
       };
@@ -259,6 +274,8 @@ export function conversationSessionReducer(
         worktree: conversation.worktree ?? null,
         delegateSession: conversation.delegateSession ?? null,
         carriedHistory: conversation.carriedHistory ?? null,
+        carriedBy: conversation.carriedBy ?? null,
+        rewind: conversation.rewind ?? null,
         forkedFrom: conversation.forkedFrom ?? null,
         run: { active: false, activity: null },
       };
@@ -271,7 +288,10 @@ export function conversationSessionReducer(
         // A branch keeps part of the thread; the CLI's session holds all of
         // it, so continuing that session here would answer the wrong history.
         delegateSession: null,
-        carriedHistory: session.carriedHistory ?? null,
+        // A new id: the Harness holds none of these messages under it.
+        carriedHistory: carriedInto(session),
+        carriedBy: null,
+        rewind: null,
         forkedFrom: {
           conversationId: session.conversationId,
           title: deriveTitle(session.messages),
@@ -305,11 +325,54 @@ export function conversationSessionReducer(
       return session.originProvider && session.originModel !== OPENROUTER_ROUTER
         ? session
         : { ...session, originProvider: action.provider, originModel: action.model };
-    case "carried-history-consumed":
-      return { ...session, carriedHistory: null };
+    case "turn-accepted": {
+      // What was removed while the turn was starting is the next one's to say.
+      const left = session.rewind?.filter((m) => !action.rewind?.some((sent) =>
+        sent.messageId === m.messageId && sent.text === m.text && sent.sentAt === m.sentAt && sent.removedAt === m.removedAt));
+      return {
+        ...session,
+        rewind: left?.length ? left : null,
+        carriedHistory: null,
+        carriedBy: session.carriedHistory != null
+          ? { from: session.carriedHistory, messageId: action.messageId }
+          : session.carriedBy ?? null,
+      };
+    }
+    case "rewound": {
+      const removed = session.messages
+        .slice(action.messageIndex)
+        .filter((m): m is Extract<Msg, { role: "user" }> => m.role === "user" && !m.unsent);
+      const next = { ...session, messages: session.messages.slice(0, action.messageIndex) };
+      // Never sent: nothing but this screen ever knew them.
+      if (!removed.length) return next;
+      next.rewind = [
+        ...(session.rewind ?? []),
+        ...removed.map((m) => m.messageId
+          ? { messageId: m.messageId, removedAt: action.at }
+          : { text: m.content, ...(m.ts === undefined ? {} : { sentAt: m.ts }), removedAt: action.at }),
+      ];
+      // What was imported lives in the CLI's session alone, which also holds
+      // what was just removed: the next turn starts a new one and carries it.
+      if (session.delegateSession) {
+        next.delegateSession = null;
+        next.carriedHistory = carriedInto(session);
+      }
+      const { carriedBy } = session;
+      if (carriedBy && removed.some((m) => m.messageId === carriedBy.messageId)) {
+        next.carriedHistory = carriedBy.from;
+        next.carriedBy = null;
+      }
+      return next;
+    }
     case "run-settled":
       return { ...session, run: { active: false, activity: null } };
   }
+}
+
+/** Whose history these messages are, for a turn the Harness knows none of
+ *  them under. */
+export function carriedInto(session: Pick<ConversationSession, "carriedHistory" | "originProvider" | "provider">): string {
+  return session.carriedHistory ?? carriedFrom(session.originProvider ?? session.provider);
 }
 
 /** The Conversation's recorded branch is historical truth. Older snapshots
@@ -360,7 +423,8 @@ function transitionRebindsPanel(action: ConversationSessionAction): boolean {
       return true;
     case "configured":
       return action.provider !== undefined || action.workspaceRoot !== undefined;
-    case "carried-history-consumed":
+    case "turn-accepted":
+    case "rewound":
     case "messages-replaced":
     case "branch-captured":
     case "run-settled":
@@ -417,6 +481,8 @@ export function snapshotConversationSession(
     worktree: session.worktree,
     delegateSession: session.delegateSession ?? null,
     carriedHistory: session.carriedHistory ?? null,
+    ...(session.carriedBy ? { carriedBy: session.carriedBy } : {}),
+    ...(session.rewind?.length ? { rewind: session.rewind } : {}),
     forkedFrom: session.forkedFrom ?? null,
   };
 }

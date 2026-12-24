@@ -90,6 +90,7 @@ use tool_handlers::{network_invocation, parse_diff_decision, ADVISOR_ERROR_PREFI
 pub mod todo;
 pub mod tools;
 mod opened_prs;
+pub(crate) mod past;
 pub(crate) mod transcript_facts;
 pub mod transcripts;
 pub mod types;
@@ -292,9 +293,9 @@ struct ProviderTurnRequest {
     /// This run's id, so a subscription CLI can continue the session it opened
     /// for this conversation instead of starting a new one per turn.
     run_id: Option<String>,
-    /// The CLI session this conversation was carried in from, if any
-    /// ([`StartRunRequest::delegate_session`]).
-    delegate_session: Option<String>,
+    /// The CLI session this conversation was carried in from, if any, and how
+    /// often its past changed. `None` for a call that is no turn of it.
+    delegate_session: Option<crate::delegate::CliThread>,
     /// Commands the project has already approved, read once per turn and handed
     /// to a delegate CLI so a headless turn can run what the user already said
     /// yes to. Empty for every provider whose tools Klide dispatches itself.
@@ -863,6 +864,8 @@ async fn run_subagent_to_completion(
     let runs_dir = app_runs_dir(&app)?;
     let request = StartRunRequest {
         conversation_history: None,
+        message_id: None,
+        rewind: vec![],
         run_id: Some(spec.run_id.clone()),
         workspace_root: spec.workspace_root.clone(),
         mode: spec.mode.clone(),
@@ -1225,6 +1228,16 @@ fn run_status_wire(status: &AgentRunStatus) -> &'static str {
 
 fn message_id(prefix: &str) -> String {
     format!("{prefix}_{}", run_id())
+}
+
+/// The id a turn's message is recorded under: the one its surface gave it,
+/// unless the Transcript already holds that one (a request sent again by a
+/// host, the phone's copy of the last turn).
+fn user_message_id(wanted: Option<&str>, prior: &[AgentEvent]) -> String {
+    wanted
+        .filter(|id| !id.trim().is_empty())
+        .filter(|id| !prior.iter().any(|e| matches!(e, AgentEvent::UserMessage { message_id, .. } if message_id == id)))
+        .map_or_else(|| message_id("user"), str::to_string)
 }
 
 fn project_name(cwd: &Option<String>) -> Option<String> {
@@ -2187,7 +2200,8 @@ async fn start_run(
         let root = request.workspace_root.clone().ok_or("A workspace is required for imported conversation retrieval.")?;
         let archive_runs = runs_dir.clone();
         let archive_id = id.clone();
-        crate::blocking::run(move || conversation_search::store_history(&archive_runs, std::path::Path::new(&root), &archive_id, history)).await?;
+        let replace = !request.rewind.is_empty();
+        crate::blocking::run(move || conversation_search::store_history(&archive_runs, std::path::Path::new(&root), &archive_id, history, replace)).await?;
     }
     side_questions::enforce(&runs_dir, &id, &mut request)?;
     route_auto(&runs_dir, &id, &mut request).await?;
@@ -2427,6 +2441,7 @@ async fn loop_body(
         .iter()
         .filter(|e| matches!(e, AgentEvent::AssistantMessage { .. }))
         .count();
+    let rewinds = past::rewinds(&prior_events);
     let created_ms = now_ms();
     let event_channel = on_event.clone();
     // A wake turn: no words from the user, started by the panel so the Run
@@ -2623,7 +2638,7 @@ async fn loop_body(
     let mut setup_timing = types::AgentSetupTiming::default();
     let context_clock = diagnostics_enabled.then(std::time::Instant::now);
     let mut opening_context: Vec<serde_json::Value> = Vec::new();
-    let (mut completion, completion_opening) = completion::RunContract::open(&request, &prior_events, wake)?;
+    let (mut completion, completion_opening) = completion::RunContract::open(&request, &past::standing(&prior_events), wake)?;
     if let Some(instruction) = completion_opening {
         opening_context.push(user_provider_message(&instruction, &[]));
     }
@@ -2648,7 +2663,7 @@ async fn loop_body(
     if !wake {
         emit(AgentEvent::UserMessage {
             run_id: id.clone(),
-            message_id: message_id("user"),
+            message_id: user_message_id(request.message_id.as_deref(), &prior_events),
             text: request.initial_text.clone(),
             attachments: request.attachments.clone(),
             ts: now_ms(),
@@ -2887,7 +2902,8 @@ async fn loop_body(
             && crate::delegate::lookup(&request.provider).is_none()
             && !crate::providers::is_subscription_provider(&request.provider)
         {
-            let events = read_events(&runs_dir, &id).unwrap_or_default();
+            let transcript = read_events(&runs_dir, &id).unwrap_or_default();
+            let events = past::standing(&transcript);
             if let Some(cut) = compaction::plan_cut(&events, compact_threshold / 4) {
                 let quiet = Channel::new(|_| Ok(()));
                 let call = provider_caller.call(ProviderTurnRequest {
@@ -2945,7 +2961,7 @@ async fn loop_body(
                 // tool messages, including the newest result even when the
                 // next assistant turn has not happened yet.
                 let structured = true;
-                let mut checkpoint = events.clone();
+                let mut checkpoint = events.to_vec();
                 checkpoint.push(marker.clone());
                 let replayed = reconstruct_prior_messages(&checkpoint, structured, values);
                 if let AgentEvent::ContextCompacted { context_tokens, .. } = &mut marker {
@@ -3491,7 +3507,7 @@ async fn loop_body(
                 tools: turn_tools.clone(),
                 workspace_root: request.workspace_root.clone(),
                 run_id: Some(id.clone()),
-                delegate_session: request.delegate_session.clone(),
+                delegate_session: Some(crate::delegate::CliThread { seed: request.delegate_session.clone(), rewinds }),
                 allowed_commands: allowed_commands.clone(),
                 native_permission_mode: request.native_permission_mode.clone(),
                 mcp: mcp.clone(),
@@ -4663,10 +4679,11 @@ pub async fn agent_compact_conversation(
         return Err("Wait for this conversation to finish before compacting it.".into());
     }
     let runs_dir = app_runs_dir(&app)?;
-    let events = {
+    let transcript = {
         let (dir, id) = (runs_dir.clone(), run_id.clone());
         crate::blocking::run(move || Ok(read_events(&dir, &id).unwrap_or_default())).await?
     };
+    let events = past::standing(&transcript);
     if events.is_empty() {
         return Err("No conversation to compact yet".to_string());
     }
@@ -4720,7 +4737,7 @@ pub async fn agent_compact_conversation(
     // The call is paid for whether or not its notes are kept below. A Run that
     // started meanwhile owns the summary, and is left to write it.
     if let Some(usage) = usage.filter(|_| !run_is_active(&app, &run_id)) {
-        let (dir, id, events) = (runs_dir.clone(), run_id.clone(), events.clone());
+        let (dir, id, events) = (runs_dir.clone(), run_id.clone(), transcript.clone());
         // Losing the count must not lose the compaction.
         let _ = crate::blocking::run(move || bill_between_runs(&dir, &id, &events, &usage)).await;
     }
@@ -4735,7 +4752,7 @@ pub async fn agent_compact_conversation(
         cost_usd,
         manual: true,
     };
-    let mut checkpoint = events.clone();
+    let mut checkpoint = events.to_vec();
     checkpoint.push(marker.clone());
     let context_tokens = estimate_prompt_tokens(&reconstruct_prior_messages(
         &checkpoint, structured, Some((runs_dir.as_path(), run_id.as_str())),
@@ -4746,7 +4763,7 @@ pub async fn agent_compact_conversation(
     if let AgentEvent::ContextCompacted { context_tokens: tokens, .. } = &mut marker {
         *tokens = Some(context_tokens);
     }
-    append_event(&runs_dir, &run_id, events.len() as u64, &marker)?;
+    append_event(&runs_dir, &run_id, transcript.len() as u64, &marker)?;
     Ok(CompactionOutcome { summary, kept: cut.kept, context_tokens, cost_usd })
 }
 

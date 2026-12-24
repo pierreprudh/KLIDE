@@ -11,32 +11,37 @@
 //! model sees. A marker without `kept` (every one written before this) keeps
 //! nothing before it, as it always did.
 //!
+//! Both counts and cuts are over the events still in the conversation: a
+//! caller that plans one passes `past::standing(events)`, never a Transcript
+//! a person has rewound.
+//!
 //! Pure: no IO, no provider. The run loop and the manual command make the
 //! model call and write the marker.
 
 use super::types::{AgentContentBlock, AgentEvent};
 use std::collections::HashSet;
 
-/// The events the model's conversation is made of: the newest marker's
-/// summary, the events it kept, then everything after it. Without a marker,
-/// every event.
+/// The events the model's conversation is made of: of those still in it
+/// (`past::standing_indexes`), the newest marker's summary, the events it
+/// kept, then everything after it. Without a marker, every one.
 pub(super) fn effective_events(events: &[AgentEvent]) -> Vec<&AgentEvent> {
-    let Some(marker) = events
+    let past: Vec<&AgentEvent> = super::past::standing_indexes(events).into_iter().map(|i| &events[i]).collect();
+    let Some(marker) = past
         .iter()
         .rposition(|e| matches!(e, AgentEvent::ContextCompacted { .. }))
     else {
-        return events.iter().collect();
+        return past;
     };
-    let kept = match &events[marker] {
+    let kept = match past[marker] {
         AgentEvent::ContextCompacted { kept, .. } => kept.unwrap_or(0).min(marker),
         _ => 0,
     };
-    std::iter::once(&events[marker])
+    std::iter::once(past[marker])
         // A second Compact can keep a tail that crosses an older marker.
         // Only the newest summary is authoritative: replaying the old marker
         // would clear the new notes and the recent turns just reconstructed.
-        .chain(events[marker - kept..marker].iter().filter(|event| !matches!(event, AgentEvent::ContextCompacted { .. })))
-        .chain(&events[marker + 1..])
+        .chain(past[marker - kept..marker].iter().copied().filter(|event| !matches!(event, AgentEvent::ContextCompacted { .. })))
+        .chain(past[marker + 1..].iter().copied())
         .collect()
 }
 
@@ -67,7 +72,7 @@ fn event_tokens(event: &AgentEvent) -> usize {
 /// Where a compaction cuts: everything from `start` on stays verbatim.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Cut {
-    /// Index into the raw events of the first one kept.
+    /// Index of the first event kept.
     pub start: usize,
     /// How many events the marker keeps — `events.len() - start` at the time
     /// it is written.

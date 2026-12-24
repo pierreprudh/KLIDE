@@ -1057,8 +1057,8 @@ impl App {
                 // The conversation's first message names it (a summary's
                 // title follows the newest turn).
                 let first = transcripts::read_events(&self.runs, &s.id).ok().and_then(|events| {
-                    events.into_iter().find_map(|e| match e {
-                        AgentEvent::UserMessage { text, .. } => Some(text),
+                    super::past::standing(&events).iter().find_map(|e| match e {
+                        AgentEvent::UserMessage { text, .. } => Some(text.clone()),
                         _ => None,
                     })
                 });
@@ -1084,8 +1084,8 @@ impl App {
         self.hidden.clear();
         self.start_screen();
         self.replaying = true;
-        for event in events {
-            self.agent(event);
+        for event in super::past::standing(&events).iter() {
+            self.agent(event.clone());
         }
         self.flush_stream(true);
         (self.replaying, self.streamed, self.in_fence) = (false, false, false);

@@ -2724,8 +2724,9 @@ pub(crate) struct ProviderTurn {
     /// per conversation, and the run id is what identifies the conversation.
     pub run_id: Option<String>,
     /// The CLI session a Focus conversation was carried in from, when one
-    /// was: the subscription-CLI path resumes it on the first turn.
-    pub delegate_session: Option<String>,
+    /// was: the subscription-CLI path resumes it on the first turn. `None`
+    /// from a caller that is no turn of a conversation.
+    pub delegate_session: Option<crate::delegate::CliThread>,
     /// Commands this project has already approved in Klide. Only the
     /// subscription-CLI path reads them: a delegate runs its own permission
     /// layer, and a headless turn has no terminal to answer it in.

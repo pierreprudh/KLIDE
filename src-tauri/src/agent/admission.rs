@@ -157,6 +157,7 @@ pub(crate) fn scrub(kind: RunKind, request: &mut StartRunRequest) {
         RunKind::Schedule | RunKind::CiWatch => {
             request.delegate_session = None;
             request.conversation_history = None;
+            (request.message_id, request.rewind) = (None, vec![]);
             request.retry = false;
             request.naming = None;
             if kind == RunKind::CiWatch {

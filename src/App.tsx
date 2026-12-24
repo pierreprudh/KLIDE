@@ -72,10 +72,11 @@ import {
 import type { AgentAttachment, AgentEvent, AgentMode, ProviderId } from "./agent/types";
 import { CLI_DEFAULT_MODEL, providerName } from "./agent/providers";
 import { isForeignModelFor, rememberModelForProvider, switchModelForProvider } from "./components/ai/rememberedModel";
+import { carriedFrom } from "./components/ai/carriedHistory";
 import type { Conversation } from "./components/ai/types";
 import { summarizeAndHandoff } from "./components/ai/summarize";
 import { fetchCliSessionRun, fetchRunMessages, type Run, type RunMessage as MissionRunMessage } from "./runs";
-import { delegateLabel, isDelegateId, type DelegateId } from "./delegates";
+import { isDelegateId, type DelegateId } from "./delegates";
 import { getNextThemeId } from "./theme";
 import { SETTINGS, getSetting, setSetting, useSetting } from "./settingsStore";
 import { morph } from "./morph";
@@ -2631,9 +2632,7 @@ function App() {
     return {
       id,
       title: `Fork: ${run.title}`,
-      // A new id: the Harness has no Transcript for these messages, so the
-      // first turn carries them (`carriedHistory.ts`).
-      carriedHistory: isDelegateId(run.source) ? delegateLabel(run.source) : "Klide",
+      carriedHistory: carriedFrom(run.source),
       // A delegate's tool rows say which CLI ran them; a Klide run's tools
       // went through the harness and carry no such disclaimer.
       msgs: runMessagesToMsgs(messages, isDelegateId(run.source) ? run.source : undefined),
