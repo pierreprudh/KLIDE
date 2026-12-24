@@ -47,6 +47,9 @@ export function SelectMenu({ label, value, options, onChange, minWidth = 200 }: 
     });
     setActive(Math.max(0, current));
     setOpen(true);
+    // WebKit does not focus a clicked button; without focus the menu never
+    // hears its keys, and Escape reaches the window around it instead.
+    trigger.current!.focus({ preventScroll: true });
   }
 
   function choose(index: number) {

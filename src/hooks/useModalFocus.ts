@@ -42,6 +42,10 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>, open: boolean)
     syncIsolation();
 
     function ownsFocus() {
+      // A native modal opened from this one (a CLI's sign-in window) sits in
+      // the browser's top layer and keeps its own focus.
+      const native = document.querySelector("dialog:modal");
+      if (native && !native.contains(root)) return false;
       const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
       return modals[modals.length - 1] === root && dialogs[dialogs.length - 1] === root;
     }

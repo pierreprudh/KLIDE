@@ -18,7 +18,8 @@ import type { Space } from "../spaces";
 const delegates = DELEGATES.filter(d => d.supportsAccounts);
 type Connection = { status: SubscriptionStatus; view?: AccountsView };
 
-export function SpaceAgents({ space, change, pick, onReady }: { space: Space; pick: (update: () => void) => void; onReady: (ready: boolean) => void; change: (fields: Partial<Space>) => void }) {
+/** `logins` off: a CLI follows its current login, with no saved one to pick. */
+export function SpaceAgents({ space, change, pick, onReady, logins = true }: { logins?: boolean; space: Space; pick: (update: () => void) => void; onReady: (ready: boolean) => void; change: (fields: Partial<Space>) => void }) {
   const { provider, account, model } = space;
   const [results, setResults] = useState<Partial<Record<DelegateId, Connection>>>({});
   const [login, setLogin] = useState<DelegateId>();
@@ -133,7 +134,7 @@ export function SpaceAgents({ space, change, pick, onReady }: { space: Space; pi
         {hosted ? <SuccessIcon className="ok" /> : "Choose"}
       </button>
     </div>
-    {cli && provider && isDelegateId(provider) && <>
+    {logins && cli && provider && isDelegateId(provider) && <>
       <label className="line">Login
         <SelectMenu label="Login" value={account || ""} onChange={next => change({ account: next || undefined })} minWidth={260} options={[
           { value: "", label: "Current Mac login" },

@@ -3,6 +3,7 @@ import { AddMachineDialog } from "./AddMachineDialog";
 import { useWhereItRuns } from "./WhereItRuns";
 import { composerDraftKey, useComposerDraft } from "./ai/composerDraft";
 import { useMissingDelegates } from "../hooks/useMissingDelegateClis";
+import { modelBlocker } from "../modelBlocker";
 import { useLlamaSetupMode, isSelectedLlamaProvider, type LlamaSetupMode } from "../hooks/useLlamaSetupMode";
 import { ArtifactOutputRows, ArtifactOutputSelection } from "./ai/ArtifactOutputPicker";
 import { artifactPrompt, type ArtifactOutput } from "./ai/artifactOutput";
@@ -610,8 +611,9 @@ function effortOptionsFor(levels: readonly string[], vibeThinking: boolean): Men
 /* ------------------------------------------------------------------- home */
 
 /** Keyed providers with no saved key — the menu greys them with a
- *  "needs a key" row. Shared by the composer and Watch CI. */
-export function useKeylessProviders(): ReadonlySet<string> {
+ *  "needs a key" row. Shared by the composer and Watch CI. A new `version`
+ *  asks again. */
+export function useKeylessProviders(version = 0): ReadonlySet<string> {
   const [keylessProviders, setKeylessProviders] = useState<ReadonlySet<string>>(
     () => new Set<string>(),
   );
@@ -633,7 +635,7 @@ export function useKeylessProviders(): ReadonlySet<string> {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [version]);
   return keylessProviders;
 }
 
@@ -1041,6 +1043,7 @@ export type FocusComposerControls = {
 /** The bottom-anchored task dock: context strip, textarea, and the provider /
  *  model / effort / context controls that decide how a new run is dispatched. */
 const MachineConversations = lazy(() => import("./MachineConversations"));
+const ConnectModelDialog = lazy(() => import("./ConnectModelDialog"));
 
 export function FocusComposer({
   onOpenConversation,
@@ -1160,7 +1163,10 @@ export function FocusComposer({
   // opening Settings unmounts Focus, so coming back re-probes and a provider
   // you just configured stops reading as keyless. A failed probe leaves the
   // row alone rather than quieting a provider that might work.
-  const keylessProviders = useKeylessProviders();
+  const [connectVersion, setConnectVersion] = useState(0);
+  const [connecting, setConnecting] = useState(false);
+  const [ollamaChecked, setOllamaChecked] = useState(false);
+  const keylessProviders = useKeylessProviders(connectVersion);
 
   // Self-hosted endpoints, from the shared store — it refreshes on mount and
   // republishes on add/rename/remove, so the stack here matches Settings
@@ -1191,6 +1197,7 @@ export function FocusComposer({
     // unreachable.
     const fallback = [model, defaultModelForProvider(provider)].filter(Boolean) as string[];
     setModels(provider === "ollama" ? [] : Array.from(new Set(fallback)));
+    setOllamaChecked(false);
     listProviderModels(provider)
       .then((list) => {
         if (cancelled) return;
@@ -1205,7 +1212,8 @@ export function FocusComposer({
       })
       .catch(() => {
         /* Keep the initial choices when discovery fails. */
-      });
+      })
+      .finally(() => { if (!cancelled) setOllamaChecked(true); });
     return () => {
       cancelled = true;
     };
@@ -1608,6 +1616,11 @@ export function FocusComposer({
     ((skillToken ? draftBody.trim().length > 0 : draft.trim().length > 0) || attachments.length > 0);
   const remoteMachine = whereItRuns.remote;
   const remoteSetup = whereItRuns.setup;
+  // A Remote machine has its own agents and says so beside its name.
+  const blocker = remoteMachine ? null : modelBlocker({
+    provider, name: providerName(provider), model, ollamaChecked,
+    missingClis: missingDelegateClis, keyless: keylessProviders,
+  });
   const agentMenuOptions = useMemo(
     () => remoteMachine
       ? buildProviderOptions(customProviders, keylessProviders, () => onOpenSettingsSection("api"), llamaSetupMode, missingDelegateClis,
@@ -1640,6 +1653,25 @@ export function FocusComposer({
             void readSubscriptionStatus(id).then((status) => { if (status.installed) onProviderChange(id as ProviderId); }).catch(() => {});
           }}
         />
+      )}
+      {connecting && (
+        <Suspense fallback={null}>
+          <ConnectModelDialog
+            onClose={() => setConnecting(false)}
+            onConnected={(nextProvider, nextModel) => {
+              setConnecting(false);
+              if (nextProvider !== provider) onProviderChange(nextProvider);
+              if (nextModel) {
+                rememberModelForProvider(nextProvider, nextModel);
+                onModelChange(nextModel);
+              }
+              // What was missing may be there now: ask each question again.
+              setConnectVersion((n) => n + 1);
+              setLocalModelVersion((n) => n + 1);
+              refreshMissingClis();
+            }}
+          />
+        </Suspense>
       )}
       {((branch && onPingGit) || artifactOutput || whereItRuns) && (
         // The chosen output stands beside the branch tab, not inside it: the
@@ -1793,6 +1825,12 @@ export function FocusComposer({
         />
         </div>
 
+        {blocker && (
+          <div className="klide-composer-blocker" role="status">
+            {blocker}
+            <button type="button" onClick={() => setConnecting(true)}>Connect a model</button>
+          </div>
+        )}
         <div className="klide-focus-composer-footer">
           <div className="klide-focus-provider-control">
             <FocusAddMenu
