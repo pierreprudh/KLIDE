@@ -12,8 +12,9 @@ export function listProviders(): Promise<ProviderRow[]> {
 export type ProviderKeyStatus = {
   hasKey: boolean;
   /** `command`: no key saved, a token is minted per request
-   *  (`ProviderRow.keyCommand`, Vertex's gcloud). */
-  source: "keychain" | "env" | "reference" | "command" | "none";
+   *  (`ProviderRow.keyCommand`, Vertex's gcloud). `cli`: the key the
+   *  provider's own CLI holds (OpenCode's, for OpenCode Go). */
+  source: "keychain" | "env" | "reference" | "command" | "cli" | "none";
 };
 
 /** One account-scoped part of a hosted endpoint — an Azure resource, an AWS
@@ -31,14 +32,14 @@ export type ProviderModelMetadata = {
   inputPerMillion?: number | null;
   outputPerMillion?: number | null;
   /** What the endpoint says the model is for — `chat`, `embedding`, `ocr`.
-   *  Absent when it didn't say (most endpoints); such a model is offered. */
+   *  or `decision`. Absent when it didn't say (most endpoints); such a model is offered. */
   task?: string | null;
 };
 
 /** False only when the endpoint listed the model as for something other than
- *  chat — an embedding or OCR model served beside the chat ones. */
+ *  chat — an embedding, OCR or decision model served beside the chat ones. */
 export function modelChats(meta: ProviderModelMetadata | undefined): boolean {
-  return meta?.task !== "embedding" && meta?.task !== "ocr";
+  return meta?.task !== "embedding" && meta?.task !== "ocr" && meta?.task !== "decision";
 }
 
 /** What a run on this pair costs the user — the Provider's call, never the

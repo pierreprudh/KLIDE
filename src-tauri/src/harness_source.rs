@@ -55,6 +55,12 @@ pub(crate) fn gateway_efforts(row: &serde_json::Value) -> Option<Vec<String>> {
     if let Some(params) = row.get("supported_parameters").and_then(serde_json::Value::as_array) {
         if !params.iter().any(|p| p == "reasoning" || p == "reasoning_effort") { return Some(vec![]); }
     }
+    // OpenCode Go: a model that reasons but lists no effort has no dial.
+    if let Some(reasoning) = row.pointer("/capabilities/reasoning").filter(|r| r.is_object()) {
+        let listed = reasoning.get("effort").and_then(serde_json::Value::as_array);
+        return Some(listed.into_iter().flatten().filter_map(|v| v.as_str())
+            .filter(|level| EFFORT_LEVELS.contains(level)).map(str::to_string).collect());
+    }
     let reasoning = row.get("reasoning");
     let advertised = reasoning.and_then(|r| r.get("supported_efforts"));
     let mut levels = if let Some(values) = advertised.and_then(serde_json::Value::as_array) {
@@ -161,5 +167,7 @@ mod tests {
         assert!(!levels.contains(&"none".into()));
         assert!(!levels.contains(&"ultra".into()));
         assert!(gateway_efforts(&json!({})).is_none());
+        assert_eq!(gateway_efforts(&json!({"capabilities":{"reasoning":{"supported":true,"effort":["low","max"]}}})), Some(vec!["low".into(),"max".into()]));
+        assert_eq!(gateway_efforts(&json!({"capabilities":{"reasoning":{"supported":true,"toggle":true}}})), Some(vec![]));
     }
 }

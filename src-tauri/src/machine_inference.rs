@@ -504,7 +504,7 @@ mod tests {
     }
     #[test]
     fn only_plain_keyed_hosted_apis_can_be_sent_to_a_machine() {
-        for id in ["openrouter", "anthropic", "openai", "deepseek", "mistral"] { assert!(remote_api_provider(id), "{id}"); }
+        for id in ["openrouter", "anthropic", "openai", "deepseek", "mistral", "opencode-go"] { assert!(remote_api_provider(id), "{id}"); }
         for id in ["claude-code", "codex", "ollama", "mlx", "google-vertex", "azure", "nope", "../x"] { assert!(!remote_api_provider(id), "{id}"); }
     }
     #[test]
