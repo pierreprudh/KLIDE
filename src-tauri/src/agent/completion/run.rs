@@ -28,6 +28,9 @@ pub(in crate::agent) struct RunContract {
     state: State,
     attempts: usize,
     budget: ReviewBudget,
+    /// No check was accepted and there are no reviews left: the work goes on
+    /// without a contract, and the run never says it is proven.
+    unproven: bool,
 }
 
 /// Who reviews the contract's coverage: the Run's own model, tool-less, on a
@@ -55,6 +58,8 @@ impl ReviewSeat {
         }
     }
 }
+
+const UNPROVEN: &str = "No contract was accepted and there are no reviews left. Go on without one: do the work the user asked for, nothing more, and propose no other contract. Klide will report the result as not proven, so say plainly what you did and what you could not check.";
 
 /// What registering a contract hands back to the loop.
 pub(in crate::agent) enum Registered {
@@ -85,13 +90,13 @@ impl RunContract {
                 format!("The acceptance contract is already frozen for this task. Continue the work and satisfy it before success. Contract: {}", state.summary())
             } else { instruction(policy) });
         }
-        Ok((Self { policy, task, state, attempts: 0, budget: ReviewBudget::default() }, opening))
+        Ok((Self { policy, task, state, attempts: 0, budget: ReviewBudget::default(), unproven: false }, opening))
     }
 
     /// The refusal for a call that changes files before a contract is
     /// registered, or `None` when the call may go ahead.
     pub fn refuse_unregistered(&self, kind: Option<ToolKind>, subagent: bool) -> Option<ToolResult> {
-        (self.state.prepared.is_none() && needs_contract(self.policy, kind, subagent)).then(|| ToolResult {
+        (!self.unproven && self.state.prepared.is_none() && needs_contract(self.policy, kind, subagent)).then(|| ToolResult {
             ok: false,
             content: format!("Register the completion contract before changing files. {}", instruction(self.policy)),
             metadata: None,
@@ -99,7 +104,10 @@ impl RunContract {
     }
 
     /// Whether the model's "done" must be verified against the contract.
-    pub fn due(&self) -> bool { due(self.policy, &self.state) }
+    pub fn due(&self) -> bool { !self.unproven && due(self.policy, &self.state) }
+
+    /// Whether the run works without an accepted contract (see `unproven`).
+    pub fn unproven(&self) -> bool { self.unproven }
 
     /// Count one more finish-line attempt.
     pub fn start_attempt(&mut self) { self.attempts += 1; }
@@ -120,6 +128,9 @@ impl RunContract {
         cancel: &CancellationToken,
         summary: &mut AgentRunSummary,
     ) -> Result<Registered, String> {
+        if self.unproven {
+            return Ok(Registered::Result(ToolResult { ok: false, content: UNPROVEN.into(), metadata: None }));
+        }
         let previous = self.state.clone();
         let mut state = std::mem::take(&mut self.state);
         let root = seat.workspace_root.clone().unwrap_or_default();
@@ -147,7 +158,10 @@ impl RunContract {
                 let error = outcome.err().unwrap_or_else(|| "The completion contract was lost during its review".into());
                 self.state = previous;
                 result.ok = false;
-                result.content = format!("{error}\nRevise the contract to cover every user requirement with executable checks before doing work. No new contract has been frozen.");
+                self.unproven = !self.budget.available() && self.state.prepared.is_none();
+                result.content = if self.unproven { format!("{error}\n{UNPROVEN}") } else {
+                    format!("{error}\nRevise the contract to cover every user requirement with executable checks before doing work. No new contract has been frozen.")
+                };
                 if let Some(metadata) = metadata(&mut result) { metadata.remove("completionContract"); }
             }
         }

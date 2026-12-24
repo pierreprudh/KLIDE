@@ -624,6 +624,7 @@ mod tests {
             check_edits: None,
             goal: None,
         require_completion_verification: None,
+        attended: false,
             delegate_session: None,
             command_allowlist: Vec::new(),
             require_diff_review: None,

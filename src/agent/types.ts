@@ -240,6 +240,7 @@ export type AgentError = {
     | "goal_check_failed"
     | "output_limit"
     | "completion_check_failed"
+    | "completion_needs_review"
     | "provider_unavailable"
     | "context_window_exceeded"
     | "steering_gave_up"
@@ -399,7 +400,7 @@ export type AgentEvent =
   | { type: "observer_completed"; runId: string; shellId: string; text: string; contextRecorded?: boolean; ts: number }
   | { type: "steering_injected"; runId: string; reason: string; ts: number }
   /** A Work run's finish line: its frozen acceptance checks ran. `summary` is
-   *  the short line ("3 checks passed", "attempt 1 of 3"). */
+   *  the short line ("3 checks passed", "attempt 1 of 3"), or why nothing could be proven. */
   | { type: "completion_checked"; runId: string; verified: boolean; summary: string; ts: number }
   /** An `auto` request settled on this pair. Follows `run_started` (which
    *  already carries the resolved provider/model); `skipped` names each
