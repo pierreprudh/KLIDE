@@ -755,7 +755,7 @@ mod tests {
         let length = read_events(&runs, "conversation").unwrap().len() as u64;
         while rx.try_recv().is_ok() {}
         (request.initial_text, request.message_id) = ("fixed".into(), Some("second".into()));
-        request.rewind = vec![RemovedMessage { message_id: Some("first".into()), text: None, sent_at: None, removed_at: now_ms() }];
+        request.rewind = vec![types::RemovedMessage { message_id: Some("first".into()), text: None, sent_at: None, removed_at: now_ms() }];
         let caller = script("about the fix");
         assert_eq!(host.start_with(request, runs.clone(), caller.clone()).unwrap(), length);
         settled(&host).await;

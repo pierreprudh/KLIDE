@@ -229,23 +229,24 @@ mod tests {
             assert!(!prompt.contains("notes 8") && !prompt.contains("answer 6"), "{prompt}");
         }
         // Removed, then compacted: `kept` counts what was left to compact.
-        let rewound = events("start user:a answer done start user:b answer done rewind:b start user:c answer done");
-        let cut = super::compaction::plan_cut(&standing(&rewound), 1).expect("something to summarize");
+        let long = "x".repeat(4_000);
+        let rewound = events(&format!("start user:a:{long} answer done start user:b answer done rewind:b start user:c answer done"));
+        let cut = compaction::plan_cut(&standing(&rewound), 1).expect("something to summarize");
         let mut compacted = rewound.clone();
         compacted.push(event_of(&format!("compact:{}", cut.kept), 13));
         for prompt in replay(&compacted) {
             assert!(prompt.contains("notes 13") && !prompt.contains("answer 6"), "{prompt}");
         }
-        let kept: Vec<_> = super::compaction::effective_events(&compacted).into_iter().skip(1).cloned().collect();
+        let kept: Vec<_> = compaction::effective_events(&compacted).into_iter().skip(1).cloned().collect();
         assert_eq!(serde_json::to_value(&kept).unwrap(), serde_json::to_value(&standing(&rewound)[cut.start..]).unwrap());
     }
 
     #[test]
     fn search_and_the_title_no_longer_know_what_was_removed() {
         let events = events("start user:a:tyop answer done rewind:a start user:b:typo answer");
-        let prose = super::conversation_search::prose(&events);
+        let prose = conversation_search::prose(&events);
         assert_eq!(prose.iter().map(|(_, text)| text.as_str()).collect::<Vec<_>>(), ["typo", "answer 7"]);
-        let facts = super::transcript_facts::facts(&events);
+        let facts = transcript_facts::facts(&events);
         assert_eq!((facts.title.as_deref(), facts.turn_start), (Some("typo"), Some(5)));
     }
 
