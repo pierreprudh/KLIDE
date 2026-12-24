@@ -40,7 +40,8 @@ pub(crate) struct ModelMeta {
     /// What the model is for, when the endpoint says: `chat`, `embedding`,
     /// `ocr`. Read from a row's `task` (ontraak-llm-api writes it), else from
     /// an Ollama-style `capabilities` *array* — `embedding` without
-    /// `completion` is an embedding model. `None` = the endpoint didn't say.
+    /// `completion` is an embedding model — else from OpenCode Go's `type`,
+    /// which adds `decision`. `None` = the endpoint didn't say.
     pub(crate) task: Option<String>,
 }
 
@@ -48,7 +49,7 @@ impl ModelMeta {
     /// False only when the endpoint said the model is for something other
     /// than chat — an embedding or OCR model offered beside the chat ones.
     pub(crate) fn chats(&self) -> bool {
-        !matches!(self.task.as_deref(), Some("embedding" | "ocr"))
+        !matches!(self.task.as_deref(), Some("embedding" | "ocr" | "decision"))
     }
 }
 
@@ -56,6 +57,9 @@ impl ModelMeta {
 pub(crate) fn listed_task(row: &serde_json::Value) -> Option<String> {
     if let Some(task) = row.get("task").and_then(|v| v.as_str()) {
         return Some(task.to_ascii_lowercase());
+    }
+    if let Some(kind @ ("chat" | "embedding" | "decision")) = row.get("type").and_then(|v| v.as_str()) {
+        return Some(kind.to_string());
     }
     let caps = row.get("capabilities").and_then(|v| v.as_array())?;
     let has = |name: &str| caps.iter().any(|c| c.as_str() == Some(name));
@@ -590,8 +594,10 @@ async fn fetch_openai_compatible_models(
 /// OpenRouter shape: `data: [{ id, context_length, top_provider:
 /// { context_length }, supported_parameters: ["tools", …] }]`. Mistral says
 /// the same things under other names: `max_context_length`, and
-/// `capabilities: { function_calling, vision }` as booleans. Models the
-/// endpoint doesn't describe simply don't appear in the map.
+/// `capabilities: { function_calling, vision }` as booleans. OpenCode Go nests
+/// them: `limit.context`, `capabilities.tools.supported`, `modalities.input`,
+/// `capabilities.reasoning.effort`. Models the endpoint doesn't describe
+/// simply don't appear in the map.
 fn parse_openai_models_meta(value: &serde_json::Value) -> HashMap<String, ModelMeta> {
     let mut out = HashMap::new();
     let Some(arr) = value.get("data").and_then(|d| d.as_array()) else {
@@ -612,6 +618,7 @@ fn parse_openai_models_meta(value: &serde_json::Value) -> HashMap<String, ModelM
                     .and_then(|v| v.as_u64())
             })
             .or_else(|| m.get("max_context_length").and_then(|v| v.as_u64()))
+            .or_else(|| m.pointer("/limit/context").and_then(|v| v.as_u64()))
             .map(|n| n as usize);
         let capability = |key: &str| {
             m.get("capabilities")
@@ -624,7 +631,12 @@ fn parse_openai_models_meta(value: &serde_json::Value) -> HashMap<String, ModelM
             .get("supported_parameters")
             .and_then(|v| v.as_array())
             .map(|params| params.iter().any(|p| p.as_str() == Some("tools")))
-            .or_else(|| capability("function_calling"));
+            .or_else(|| capability("function_calling"))
+            .or_else(|| m.pointer("/capabilities/tools/supported").and_then(|v| v.as_bool()));
+        let takes_images = || {
+            let inputs = m.pointer("/modalities/input")?.as_array()?;
+            Some(inputs.iter().filter_map(|v| v.as_str()).any(|kind| kind.starts_with("image")))
+        };
         // OpenRouter prices are USD *per token*, encoded as strings
         // (e.g. "0.000001") — sometimes numbers. Accept both, scale to
         // per-million to match the local pricing table's units.
@@ -647,7 +659,7 @@ fn parse_openai_models_meta(value: &serde_json::Value) -> HashMap<String, ModelM
                 supports_tools,
                 input_per_million: price("prompt"),
                 output_per_million: price("completion"),
-                supports_vision: capability("vision"),
+                supports_vision: capability("vision").or_else(takes_images),
                 reasoning_levels: crate::harness_source::gateway_efforts(m),
                 task: listed_task(m),
             },
@@ -1708,6 +1720,29 @@ mod tests {
         assert_eq!(meta["mistral-embed"].supports_vision, Some(false));
         // An object of booleans is Mistral's shape, not Ollama's list: no task.
         assert_eq!(meta["mistral-large-latest"].task, None);
+    }
+
+    #[test]
+    fn parse_openai_models_meta_reads_opencode_go_shape() {
+        // Rows from https://opencode.ai/inference/go/v1/models, 2026-12-24.
+        let value = serde_json::json!({ "data": [
+            { "id": "glm-5.3-flash", "type": "chat", "modalities": { "input": ["text", "image/png"], "output": ["text"] },
+              "capabilities": { "tools": { "supported": true }, "reasoning": { "supported": true, "effort": ["low", "high", "max"] } },
+              "limit": { "context": 1000000, "output": 131072 }, "cost": { "text": { "input": { "price": 0.15 } } } },
+            { "id": "glm-5.3", "type": "chat", "modalities": { "input": ["text"] }, "capabilities": { "reasoning": { "supported": true, "toggle": true } } },
+            { "id": "jev-1.16", "type": "decision" },
+            { "id": "qwen3-embedding-8b", "type": "embedding" }
+        ] });
+        let meta = parse_openai_models_meta(&value);
+        let flash = &meta["glm-5.3-flash"];
+        assert_eq!((flash.context_length, flash.supports_tools, flash.supports_vision), (Some(1_000_000), Some(true), Some(true)));
+        assert_eq!(flash.reasoning_levels.as_deref(), Some(&["low".to_string(), "high".into(), "max".into()][..]));
+        // The plan is flat: its token prices are not a bill.
+        assert_eq!(flash.input_per_million, None);
+        assert!(flash.chats());
+        assert_eq!(meta["glm-5.3"].supports_vision, Some(false));
+        assert_eq!(meta["glm-5.3"].reasoning_levels.as_deref(), Some(&[][..]));
+        assert!(!meta["jev-1.16"].chats() && !meta["qwen3-embedding-8b"].chats());
     }
 
     #[test]

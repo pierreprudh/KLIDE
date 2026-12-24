@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **OpenCode Go, for Kit and on your machines.** Kit, Claude Code and Codex can use the models of your OpenCode Go plan, with the key OpenCode already saved or one you paste in Settings › API keys. "Keep a copy of this Mac's API keys" now includes it, so agents on another machine can use the plan without signing in to OpenCode there.
 - **No model yet? Klide says so.** If you skipped the agents step in setup, the message box now tells you why it cannot send (Ollama has no model, a CLI is not installed, a key is missing), and "Connect a model" opens that step right there. Your message stays where it was.
 - **First setup feels calmer.** The landscape changes with each step in a soft pixel wave, and runs backwards when you go back. The title, the fields and the main button morph from one step to the next, in neutral colours, and its menus are Klide's own. Signing in to GitHub shows the code and its two buttons, with the terminal text behind Show details.
 - **Fixed:** `/goal` works for things only you can judge. "Make this sentence nicer" was refused again and again, because no command can prove "nicer", and Kit never got to edit. Klide now checks what it can and ends with "For you to judge: is it nicer?". If no check is accepted at all, Kit does the work and Klide says "Not proven". A schedule, a Mission or a sub-agent then ends as needing your review, never as a success.

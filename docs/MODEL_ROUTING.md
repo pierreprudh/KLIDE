@@ -65,7 +65,8 @@ run has to stay inside the Harness.
 
 **Rungs.** Three steps — `light`, `standard`, `strong` — and a Provider row
 names one model per step (`AutoLadder` on the `ProviderEntry`, `NO_LADDER`
-on local and subscription rows). The task shape picks the step, in
+on local and subscription rows, and on OpenCode Go, whose key may come from
+OpenCode's own sign-in: Auto spends that plan only through a star). The task shape picks the step, in
 `rung_for`: Chat is light, Plan and Goal are standard, and a first turn of
 16k tokens or four attached files bumps one rung up. An installed local model
 sits at `light`. A ladder slot may be empty (xAI names no light model); the
