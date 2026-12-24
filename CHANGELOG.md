@@ -4,6 +4,7 @@
 
 - **No model yet? Klide says so.** If you skipped the agents step in setup, the message box now tells you why it cannot send (Ollama has no model, a CLI is not installed, a key is missing), and "Connect a model" opens that step right there. Your message stays where it was.
 - **First setup feels calmer.** The landscape changes with each step in a soft pixel wave, and runs backwards when you go back. The title, the fields and the main button morph from one step to the next, in neutral colours, and its menus are Klide's own. Signing in to GitHub shows the code and its two buttons, with the terminal text behind Show details.
+- **Fixed:** `/goal` works for things only you can judge. "Make this sentence nicer" was refused again and again, because no command can prove "nicer", and Kit never got to edit. Klide now checks what it can and ends with "For you to judge: is it nicer?". If no check is accepted at all, Kit does the work and Klide says "Not proven". A schedule, a Mission or a sub-agent then ends as needing your review, never as a success.
 - **Fixed:** signing in to Codex from setup no longer stops at a terminal warning.
 - **Fixed:** a conversation keeps its name after a follow-up. On another machine, in the storage list and in Mission Control it could take the text of your newest message.
 - **Fixed:** the phone no longer says a conversation needs you because of a card left open by an interrupted turn.
