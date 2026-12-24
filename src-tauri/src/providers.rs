@@ -277,6 +277,14 @@ pub struct ProviderEntry {
 const HOSTED_CAPS: ProviderCaps = ProviderCaps::HOSTED;
 const NO_PRESETS: &[&str] = &[];
 
+pub(crate) const OPENCODE_GO: &str = "opencode-go";
+
+/// How OpenCode Go asks a client to name itself, and the header that carries
+/// a conversation's stable id: it routes and caches by it, and refuses a
+/// request without one (`MissingSessionID`).
+pub(crate) const OPENCODE_GO_SESSION: &str = "x-opencode-session";
+pub(crate) const KLIDE_AGENT: &str = concat!("Klide/", env!("CARGO_PKG_VERSION"));
+
 /// What a Provider offers Auto when the user starred nothing: one model per
 /// rung, cheapest first (`agent/routing.rs` owns the rungs and the rule that
 /// picks one from the task). A slot is `None` when the Provider has no good
@@ -1287,6 +1295,39 @@ pub const PROVIDERS: &[ProviderEntry] = &[
         caps: HOSTED_CAPS,
         context_window: None,
     },
+    // OpenCode's flat-price plan. Every text model on it answers chat
+    // completions, whatever its native API: the gateway translates. No Auto
+    // ladder: its key can come from OpenCode's own sign-in (`cli_held_key`),
+    // and Auto must not start spending a plan nobody pointed it at.
+    ProviderEntry {
+        id: OPENCODE_GO,
+        label: "OpenCode Go",
+        short_label: None,
+        group: ProviderGroup::Hosted,
+        wire: WireFormat::OpenAi(hosted_wire(
+            "https://opencode.ai/inference/go/openai/v1/chat/completions",
+            "https://opencode.ai/inference/go/v1/models",
+            true,
+            true,
+        )),
+        key: KeySource::Hosted {
+            env: Some("OPENCODE_API_KEY"),
+            env_legacy: None,
+            placeholder: "sk-...",
+            token_command: None,
+        },
+        models: ModelsHandler::OpenAiModels,
+        subscription: None,
+        default_model: Some("kimi-k3"),
+        presets: NO_PRESETS,
+        auto: NO_LADDER,
+        brand: "opencode",
+        credits: CreditsSource::None,
+        is_local_server: false,
+        has_num_ctx: false,
+        caps: HOSTED_CAPS,
+        context_window: None,
+    },
     // ── Subscription CLIs: PTY / stdio delegates ──────────────────────
     //
     // `wire` is a placeholder; the subscription branch in `ai_chat`
@@ -1639,7 +1680,7 @@ pub(crate) fn catalog_mirror_source() -> String {
 #[serde(rename_all = "camelCase")]
 pub struct ProviderKeyStatus {
     pub has_key: bool,
-    /// "keychain" | "env" | "none"
+    /// "keychain" | "reference" | "env" | "cli" | "command" | "none"
     pub source: String,
 }
 
@@ -1720,7 +1761,7 @@ pub fn provider_key_in(
             let from_env = env
                 .and_then(env_var)
                 .or_else(|| env_legacy.and_then(env_var));
-            if let Some(key) = keychain.or(from_env) {
+            if let Some(key) = keychain.or(from_env).or_else(|| cli_held_key(id)) {
                 return Ok(Some(key));
             }
             if let KeySource::Hosted {
@@ -1733,6 +1774,27 @@ pub fn provider_key_in(
             Err(format!("No API key saved for {id}"))
         }
     }
+}
+
+/// The id for [`OPENCODE_GO_SESSION`]: the conversation's own, or a fresh one
+/// for a request that belongs to none (a memory note, a rewrite).
+pub(crate) fn opencode_go_session(conversation: Option<&str>) -> String {
+    if let Some(id) = conversation.map(str::trim).filter(|id| !id.is_empty()) {
+        return id.to_string();
+    }
+    let mut bytes = [0u8; 16];
+    let _ = getrandom::fill(&mut bytes);
+    format!("klide-{}", bytes.iter().map(|b| format!("{b:02x}")).collect::<String>())
+}
+
+/// The key a CLI on this machine already holds for this provider: OpenCode's,
+/// for its own Go plan. Read where OpenCode keeps it and never copied, so
+/// signing out there ends it here too. Unit tests never see the real one.
+fn cli_held_key(id: &str) -> Option<String> {
+    if cfg!(test) || id != OPENCODE_GO {
+        return None;
+    }
+    crate::usage::opencode_go_key(&crate::delegate::ProcessEnv)
 }
 
 /// Public version of the key status — used by `ai_provider_key_status`
@@ -1800,6 +1862,12 @@ pub fn key_status_in(
         return Ok(ProviderKeyStatus {
             has_key: true,
             source: "env".to_string(),
+        });
+    }
+    if cli_held_key(id).is_some() {
+        return Ok(ProviderKeyStatus {
+            has_key: true,
+            source: "cli".to_string(),
         });
     }
     // A token command counts when its binary is installed. Running it here

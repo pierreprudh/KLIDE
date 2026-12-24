@@ -73,7 +73,7 @@ artifact locations are checked against explicit paths in the request. Work
 completion independently checks the actual artifacts and executes every
 command under the Run's normal permission and hook policy. Failed evidence
 returns to the model for bounded repair; missing or failed contracts cannot
-produce successful native Work completion. The Transcript records the contract,
+produce a verified native Work completion (see "Judgment" below). The Transcript records the contract,
 verification tool exchanges, repair feedback and final evidence.
 
 A person's own conversation asks for no contract, and neither does any Run on a
@@ -81,13 +81,22 @@ local Provider (the registry's `local` group: Ollama, MLX, llama.cpp, LM Studio,
 the Llama app): `/goal` and `klide run --work` still do. The tool is offered only
 to a Run that is asked for one.
 
+**Judgment.** A part no command can decide (is the sentence nicer, which
+sentence was meant) does not block a contract: the reviewer writes a question
+for the person (`for_person`), and at least one other requirement must still be
+proven. The run ends "Verified … For you to judge: …". If every review is spent
+without an accepted contract, the run works without one and ends "Not proven".
+Where nobody watches the end (`attended` is false: Schedules, Missions,
+sub-agents, `klide run`), both settle as an error, `completion_needs_review`,
+with the changes left in place. Neither changes what needs approval.
+
 Before a model-authored contract is frozen, a separate, tool-free request to the
 same Provider and model reviews the public task and the actual checker code.
 It enumerates obligations and rejects missing correctness/exhaustiveness or
 preservation checks, formatting-only substitutes, and assertions that silently
 skip. Approval must be valid structured JSON grounded in real task quotes and
-known criterion ids. A failed, capped, malformed or timed-out review cannot
-unlock execution. Blocking omissions and advisory notes have separate fields;
+known criterion ids. A failed, capped, malformed or timed-out review never
+approves a contract. Blocking omissions and advisory notes have separate fields;
 benign extra metadata does not invalidate an otherwise complete review.
 Malformed or contradictory review output gets one internal repair for the
 unchanged contract. Format repairs do not consume the substantive-review

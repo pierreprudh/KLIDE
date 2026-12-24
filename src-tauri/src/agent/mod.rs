@@ -909,6 +909,7 @@ async fn run_subagent_to_completion(
         check_edits: None,
         goal: None,
         require_completion_verification: None,
+        attended: false,
         delegate_session: None,
         command_allowlist: vec![],
         require_diff_review: spec.require_diff_review,
@@ -3915,8 +3916,31 @@ async fn loop_body(
                         break;
                     }
                     let checks = report.evidence.len();
-                    emit(AgentEvent::CompletionChecked { run_id:id.clone(), verified:true, summary:format!("{checks} {} passed", if checks == 1 { "check" } else { "checks" }), ts:now_ms() })?;
+                    let mut summary_line = format!("{checks} {} passed", if checks == 1 { "check" } else { "checks" });
+                    if !report.for_person.is_empty() {
+                        summary_line.push_str(&format!(". For you to judge: {}", report.for_person.join(" ")));
+                    }
+                    emit(AgentEvent::CompletionChecked { run_id:id.clone(), verified:true, summary:summary_line, ts:now_ms() })?;
                     completion_report = Some(report);
+                }
+                if completion.unproven() {
+                    emit(AgentEvent::CompletionChecked { run_id:id.clone(), verified:false, summary:completion::NOT_PROVEN.into(), ts:now_ms() })?;
+                }
+                // Nobody watched, and part of the result is a person's call:
+                // the work stays, but the run does not end as a success that
+                // a Mission, a Schedule or a parent would build on.
+                let left = if completion.unproven() { Some(completion::NOT_PROVEN.to_string()) } else {
+                    completion_report.as_ref().filter(|r| !r.for_person.is_empty()).map(|r| r.for_person.join(" "))
+                };
+                if let Some(left) = left.filter(|_| !request.attended) {
+                    let message = format!("Needs your review: {left} The changes are in place.");
+                    emit(AgentEvent::RunResult { run_id:id.clone(), result:serde_json::json!({"status":"error","completion":completion_report,"message":message}), ts:now_ms() })?;
+                    emit(AgentEvent::RunError { run_id:id.clone(), error:AgentError {
+                        code:error_code::COMPLETION_NEEDS_REVIEW.into(), message, detail:None, retryable:false,
+                    }, ts:now_ms() })?;
+                    settle_run(&mut lease, &runs_dir, &summary, message_count, AgentRunStatus::Error)?;
+                    completed = true;
+                    break;
                 }
                 if let Some(task) = naming_task.as_mut().filter(|task| !task.is_finished()) {
                     let _ = tokio::time::timeout(std::time::Duration::from_secs(4), task).await;
@@ -7700,7 +7724,7 @@ mod run_loop_tests {
     }
 
     #[tokio::test]
-    async fn repeated_malformed_reviews_exhaust_the_call_bound_without_unlocking_execution() {
+    async fn repeated_malformed_reviews_exhaust_the_call_bound_and_never_run_a_refused_check() {
         let id="coverage-format-bound";let (runs_dir,root)=sandbox(id);
         let task="Keep proof.txt containing ready";
         std::fs::write(Path::new(&root).join("proof.txt"),"ready").unwrap();
@@ -7740,6 +7764,64 @@ mod run_loop_tests {
         tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request,caller)).await.unwrap();
         assert_eq!(read_summary(&runs_dir,id).unwrap().status,"error");
         assert!(read_events(&runs_dir,id).unwrap().iter().any(|e|matches!(e,AgentEvent::ToolCallFinished {result,..} if !result.ok && result.content.contains("exhaustiveness"))));
+    }
+
+    /// `/goal Make the first sentence nicer`: a command proves what changed,
+    /// the person judges the rest. Watched it ends done, unwatched it waits.
+    #[tokio::test]
+    async fn a_matter_of_taste_is_done_and_left_to_the_person() {
+        for attended in [true,false] {
+            let id=if attended {"taste-attended"} else {"taste-unattended"};
+            let (runs_dir,root)=sandbox(id);let task="Make the first sentence of a.txt nicer";
+            let review=serde_json::json!({"approved":true,"requirements":[
+                {"source_quote":task,"criterion_ids":["required-check"],"adequate":true,"reason":"The file is there."},
+                {"source_quote":"nicer","criterion_ids":[],"adequate":false,"reason":"Taste.","for_person":"Is the sentence nicer?"},
+            ],"omissions":[]}).to_string();
+            let caller=ScriptedProviderCaller::new(vec![completion_plan(task,"a.txt","test -s a.txt"),scripted_turn(&review,vec![]),
+                scripted_turn("",vec![scripted_tool_call("edit","create_file",serde_json::json!({"path":"a.txt","contents":"nicer"}))]),
+                scripted_turn("Rewrote it.",vec![])]);
+            let mut request=test_request(&root,&[]);request.initial_text=task.into();request.attended=attended;
+            request.require_completion_verification=Some(true);request.auto_approve_commands=Some(true);
+            let sup=Arc::new(FakeSupervisor::with_run(id));sup.with_handle(id,&mut |h|h.trust.set_commands_policy(true));
+            tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request,caller)).await.unwrap();
+            assert_eq!(std::fs::read_to_string(Path::new(&root).join("a.txt")).unwrap(),"nicer");
+            assert_eq!(read_summary(&runs_dir,id).unwrap().status,if attended {"done"} else {"error"});
+            let events=read_events(&runs_dir,id).unwrap();
+            assert!(events.iter().any(|e|matches!(e,AgentEvent::CompletionChecked{verified:true,summary,..} if summary.ends_with("For you to judge: Is the sentence nicer?"))));
+            assert_eq!(events.iter().any(|e|matches!(e,AgentEvent::RunError{error,..} if error.code==error_code::COMPLETION_NEEDS_REVIEW
+                && error.message.contains("Is the sentence nicer?") && !error.retryable)),!attended);
+        }
+    }
+
+    /// Three refused contracts used to leave a run that could never edit. It
+    /// works now, and never says it is proven.
+    #[tokio::test]
+    async fn work_goes_on_unproven_once_every_contract_was_refused() {
+        for attended in [true,false] {
+            let id=if attended {"unproven-attended"} else {"unproven-unattended"};
+            let (runs_dir,root)=sandbox(id);let task="Tidy a.txt";
+            let edit=||scripted_turn("",vec![scripted_tool_call("edit","create_file",serde_json::json!({"path":"a.txt","contents":"tidy"}))]);
+            let mut script=vec![edit()];
+            for attempt in 0..completion::REVIEW_LIMIT {
+                script.push(completion_plan(task,"a.txt",&format!("test -s a.txt # {attempt}")));
+                script.push(scripted_turn(r#"{"approved":false,"requirements":[],"omissions":["Proves nothing."]}"#,vec![]));
+            }
+            script.push(completion_plan(task,"a.txt","test -s a.txt # again"));
+            script.push(edit());script.push(scripted_turn("Tidied.",vec![]));
+            let caller=ScriptedProviderCaller::new(script);
+            let mut request=test_request(&root,&[]);request.initial_text=task.into();request.attended=attended;
+            request.require_completion_verification=Some(true);
+            let sup=Arc::new(FakeSupervisor::with_run(id));
+            tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request,caller.clone())).await.unwrap();
+            let events=read_events(&runs_dir,id).unwrap();
+            let edits:Vec<_>=events.iter().filter_map(|e|match e {AgentEvent::ToolCallFinished{tool_call_id,result,..} if tool_call_id=="edit"=>Some(result.ok),_=>None}).collect();
+            assert_eq!(edits,[false,true],"refused before a contract, open once none can be had");
+            let reviews=caller.seen_messages.lock().unwrap().iter().filter(|m|m[0]["content"]==completion::REVIEW_INSTRUCTION).count();
+            assert_eq!(reviews,completion::REVIEW_LIMIT,"a fourth proposal is not reviewed");
+            assert!(events.iter().any(|e|matches!(e,AgentEvent::CompletionChecked{verified:false,summary,..} if summary==completion::NOT_PROVEN)));
+            assert!(!events.iter().any(|e|matches!(e,AgentEvent::CompletionChecked{verified:true,..})));
+            assert_eq!(read_summary(&runs_dir,id).unwrap().status,if attended {"done"} else {"error"});
+        }
     }
 
     #[tokio::test]

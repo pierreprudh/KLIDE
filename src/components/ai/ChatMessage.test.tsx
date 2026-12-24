@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Msg } from "./types";
-import { delegationThinking, extractThinking, normalizeThinking, renderMessageBody, MessageMeta, RunFailedRow, type AttachedResult } from "./ChatMessage";
+import { delegationThinking, extractThinking, normalizeThinking, renderMessageBody, MessageMeta, RunFailedRow, SteeringRow, type AttachedResult } from "./ChatMessage";
 import { responseCosts, responseStats } from "./responseCost";
 import { foldAgentEvents, foldedToMsgs } from "../../agent/foldEvents";
 
@@ -17,6 +17,19 @@ describe("inline run failure", () => {
     expect(html).toContain(hasOutput ? "Response received · run ended with an error" : "Run ended with an error");
     expect(html).not.toContain("<details");
     expect(html).not.toContain("Run failed");
+  });
+});
+
+describe("finish-line verdict", () => {
+  it.each([
+    [true, "1 check passed. For you to judge: Is it nicer?", "Verified"],
+    [false, "attempt 1 of 3", "Not verified yet"],
+    [false, "No check was accepted for this request, so nothing proves the result.", "Not proven"],
+  ])("verified=%s %s reads %s", (verified, reason, label) => {
+    const html = renderToStaticMarkup(<SteeringRow reason={reason} check={{ verified }} />);
+    expect(html).toContain(`>${label}<`);
+    expect(html).toContain(reason);
+    expect(html).not.toContain("nowrap");
   });
 });
 
