@@ -179,7 +179,8 @@ pub(crate) fn scrub(kind: RunKind, request: &mut StartRunRequest) {
     // request was unclear. No contract settles what "change this sentence"
     // means, and three rejected ones leave a Run unable to edit at all, so
     // only `/goal` asks for one here (`completion::policy`).
-    if policy.attendance == Attendance::Present && !linked(request) && request.goal.is_none() {
+    request.attended = policy.attendance == Attendance::Present && !linked(request);
+    if request.attended && request.goal.is_none() {
         request.require_completion_verification.get_or_insert(false);
     }
     // The Move card belongs to the app's window: a Run on another Machine, on
@@ -421,5 +422,20 @@ mod tests {
         assert_eq!((r.delegate_session.as_deref(), r.native_permission_mode.as_deref()), (None, None));
         assert!(r.system_prompt.unwrap().contains("side question"));
         assert_eq!(r.command_allowlist, ["git status"], "merged by the Manual admission around it");
+    }
+
+    #[test]
+    fn only_a_standalone_run_with_a_person_present_is_attended() {
+        let attended = |kind: RunKind, set: fn(&mut StartRunRequest)| {
+            let mut r = request("openrouter", "goal");
+            r.attended = true;
+            set(&mut r);
+            scrub(kind, &mut r);
+            r.attended
+        };
+        assert!(attended(RunKind::Manual, |_| {}) && attended(RunKind::Terminal, |_| {}) && attended(RunKind::Remote, |_| {}));
+        assert!(!attended(RunKind::Schedule, |_| {}) && !attended(RunKind::Cli, |_| {}));
+        assert!(!attended(RunKind::Manual, |r| r.parent_id = Some("p".into())));
+        assert!(!attended(RunKind::Manual, |r| r.mission_id = Some("m".into())));
     }
 }

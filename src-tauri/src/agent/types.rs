@@ -176,6 +176,10 @@ pub struct StartRunRequest {
     /// a Mission's or a sub-agent's needs one before it edits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub require_completion_verification: Option<bool>,
+    /// A person is in this conversation and sees how it ends. Set at
+    /// admission, never read from a sender.
+    #[serde(skip)]
+    pub attended: bool,
     /// A Delegate CLI's own session this conversation continues (`claude
     /// --resume <id>`) — set when a CLI conversation was carried into Focus
     /// (`klide://resume`, `open_cli_session`), so the first headless turn
@@ -634,6 +638,9 @@ pub mod error_code {
     pub const ABORTED: &str = "aborted";
     pub const OUTPUT_LIMIT: &str = "output_limit";
     pub const COMPLETION_CHECK_FAILED: &str = "completion_check_failed";
+    /// The work is there, but part of it only a person can judge, or no check
+    /// was accepted for it, and nobody was watching.
+    pub const COMPLETION_NEEDS_REVIEW: &str = "completion_needs_review";
     pub const GOAL_CHECK_FAILED: &str = "goal_check_failed";
     pub const MAX_TURNS: &str = "max_turns";
     pub const PROVIDER_UNAVAILABLE: &str = "provider_unavailable";
@@ -653,12 +660,13 @@ pub mod error_code {
     /// The set the drift test compares against the frontend mirror. Nothing in
     /// the running app iterates it — it exists so the contract has one home.
     #[allow(dead_code)]
-    pub const ALL: [&str; 12] = [
+    pub const ALL: [&str; 13] = [
         ABORTED,
         MAX_TURNS,
         GOAL_CHECK_FAILED,
         OUTPUT_LIMIT,
         COMPLETION_CHECK_FAILED,
+        COMPLETION_NEEDS_REVIEW,
         PROVIDER_UNAVAILABLE,
         CONTEXT_WINDOW_EXCEEDED,
         STEERING_GAVE_UP,

@@ -259,6 +259,8 @@ fn start(
         .name("klide-source-bridge".into())
         .spawn(move || {
             let rejecting = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            // For a CLI that names no conversation: one id for this bridge.
+            let session: Arc<str> = crate::providers::opencode_go_session(None).into();
             while !stop.load(Ordering::Relaxed) {
                 let Ok(Some(request)) = server.recv_timeout(Duration::from_millis(200)) else {
                     continue;
@@ -284,8 +286,8 @@ fn start(
                     crate::loopback_server::answer(request, error_response(401, "Invalid source bridge credential."), slot);
                     continue;
                 }
-                let (http, resolve, model, routing) = (http.clone(), resolve.clone(), model.clone(), routing.clone());
-                std::thread::spawn(move || handle(request, &http, resolve, &model, routing.as_ref()));
+                let (http, resolve, model, routing, session) = (http.clone(), resolve.clone(), model.clone(), routing.clone(), session.clone());
+                std::thread::spawn(move || handle(request, &http, resolve, &model, routing.as_ref(), &session));
             }
         })
         .map_err(|e| e.to_string())?;
@@ -297,6 +299,17 @@ fn start(
 const UNAUTHORIZED_BODY_MAX: usize = 64 * 1024;
 /// Rejections answered on their own thread at once; past it they are parked.
 const REJECTING_MAX: usize = 8;
+
+/// The conversation a CLI's request belongs to, under whichever name that CLI
+/// gives it: OpenCode's two spellings, Claude Code's, Codex's.
+fn cli_session(request: &tiny_http::Request) -> Option<String> {
+    ["x-opencode-session", "x-opencode-session-id", "x-claude-code-session-id", "session-id"]
+        .into_iter()
+        .find_map(|name| {
+            let header = request.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name))?;
+            Some(header.value.as_str().trim().to_string()).filter(|id| !id.is_empty())
+        })
+}
 
 fn normalize_system_messages(input: &mut Value) -> Result<(), String> {
     let messages = input["messages"]
@@ -337,6 +350,7 @@ fn handle(
     resolve: Resolver,
     model: &str,
     routing: Option<&Selection>,
+    own_session: &str,
 ) {
     let path = request.url().split('?').next().unwrap_or("").to_string();
     if request.method().as_str() != "POST"
@@ -477,6 +491,11 @@ fn handle(
         }
     } else if let Some(key) = &endpoint.key {
         upstream = upstream.bearer_auth(key)
+    }
+    if routing.is_some_and(|source| source.provider == crate::providers::OPENCODE_GO) {
+        upstream = upstream
+            .header("User-Agent", crate::providers::KLIDE_AGENT)
+            .header(crate::providers::OPENCODE_GO_SESSION, cli_session(&request).unwrap_or_else(|| own_session.to_string()));
     }
     let response = match upstream.send() {
         Ok(response) => response,
@@ -730,6 +749,42 @@ mod tests {
         assert!(line.contains(" 401"), "next caller answered: {line:?}");
         stop.store(true, Ordering::Relaxed);
         drop(stalled);
+    }
+    /// OpenCode Go gets the CLI's own conversation id under the one name it
+    /// reads, and Klide's user agent. No other source sees either.
+    #[test]
+    fn opencode_go_gets_the_conversation_id_each_cli_names_its_own_way() {
+        let run = |provider: &str, cli_header: &str| {
+            let upstream = Server::http("127.0.0.1:0").unwrap();
+            let base = format!("http://{}/v1", upstream.server_addr());
+            let seen = std::thread::spawn(move || {
+                let request = upstream.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
+                let get = |name: &str| request.headers().iter()
+                    .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name)).map(|h| h.value.as_str().to_string());
+                let found = (get("x-opencode-session"), get("user-agent"));
+                let _ = request.respond(Response::from_string("data: [DONE]\n\n"));
+                found
+            });
+            let server = Server::http("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/v1/chat/completions", server.server_addr());
+            let stop = Arc::new(AtomicBool::new(false));
+            let source = Selection { provider: provider.into(), model: "kimi-k3".into(), effort: None };
+            start(server, "test-only-token".into(), stop.clone(), Arc::new(move || Ok(Endpoint { base: base.clone(), key: Some("fixture-key".into()), wire: Wire::Chat, stream_usage: true })), "kimi-k3".into(), Some(source)).unwrap();
+            reqwest::blocking::Client::builder().no_proxy().build().unwrap().post(url)
+                .bearer_auth("test-only-token").header(cli_header, "conversation-1")
+                .json(&json!({"stream":true,"messages":[{"role":"user","content":"hi"}]})).send().unwrap();
+            stop.store(true, Ordering::Relaxed);
+            seen.join().unwrap()
+        };
+        for name in ["X-Claude-Code-Session-Id", "session-id", "x-opencode-session-id"] {
+            let (session, agent) = run("opencode-go", name);
+            assert_eq!(session.as_deref(), Some("conversation-1"), "{name}");
+            assert_eq!(agent.as_deref(), Some(crate::providers::KLIDE_AGENT));
+        }
+        assert!(run("opencode-go", "x-unknown").0.is_some_and(|id| id.starts_with("klide-")), "Go refuses a request with no session");
+        let (session, agent) = run("openrouter", "session-id");
+        assert_eq!(session, None);
+        assert_ne!(agent.as_deref(), Some(crate::providers::KLIDE_AGENT));
     }
     #[test]
     fn system_reminders_precede_the_chat_for_strict_api_providers() {

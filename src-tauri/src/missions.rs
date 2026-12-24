@@ -1104,6 +1104,7 @@ fn start_request_for(
         check_edits: None,
         goal: None,
         require_completion_verification: None,
+        attended: false,
         delegate_session: None,
         command_allowlist: vec![],
         require_diff_review: Some(dispatch.require_diff_review),
