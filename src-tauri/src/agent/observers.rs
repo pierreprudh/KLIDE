@@ -44,6 +44,7 @@ impl Followup {
         request.run_id = Some(run_id.to_string());
         request.initial_text.clear();
         request.retry = false;
+        (request.message_id, request.rewind) = (None, vec![]);
         request.attachments.clear();
         request.context = None;
         if matches!(self, Self::Observer(_)) {

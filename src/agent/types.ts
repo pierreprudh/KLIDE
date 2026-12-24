@@ -394,6 +394,10 @@ export type AgentEvent =
   /** `kept`: how many events right before the marker stay in the model's
    *  conversation, after the summary. Absent on older markers (none). */
   | { type: "context_compacted"; runId: string; summary: string; kept?: number; contextTokens?: number; costUsd?: number; manual?: boolean; ts: number }
+  /** A person replaced or deleted `messageId`: the Conversation's past ends
+   *  before that message's turn (`agent/past.ts`). `kept`: how many events
+   *  right before this one stay. */
+  | { type: "conversation_rewound"; runId: string; messageId: string; kept?: number; ts: number }
   /** What the Harness put in front of the model that nobody typed, recorded
    *  so replay rebuilds the cached prompt. Rust reads it; no surface draws it. */
   | { type: "context_injected"; runId: string; role: string; content: string; beforeUser?: boolean; ts: number }
@@ -478,7 +482,21 @@ export type ConversationHistory = {
   messages: { role: "user" | "assistant"; text: string }[];
 };
 
+/** A user message a person removed (Retry, Edit, Delete) since the last turn. */
+export type RemovedMessage = {
+  /** The Transcript's id of it. Absent on a message saved before they carried
+   *  one: `text` and `sentAt` name that one. */
+  messageId?: string;
+  text?: string;
+  sentAt?: number;
+  removedAt: number;
+};
+
 export type StartAgentRunInput = {
+  /** The id this message is recorded under, so a later Edit can name it. */
+  messageId?: string;
+  /** What the person removed since the last turn: Rust ends the past there. */
+  rewind?: RemovedMessage[];
   /** Resume a failed turn from its recorded progress, without an inbox wake. */
   retry?: boolean;
   /** Stored locally for retrieval; never inserted into provider messages. */

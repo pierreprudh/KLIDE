@@ -83,6 +83,23 @@ pub struct HistoryMessage {
     pub text: String,
 }
 
+/// A user message a person removed from their Conversation (Retry, Edit or
+/// Delete), as the surface knows it (`agent::past`).
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovedMessage {
+    /// The Transcript's own id of the message. Absent on one the surface saved
+    /// before messages carried it: `text` and `sent_at` name that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_at: Option<i64>,
+    /// When the person removed it. A turn that started later stays.
+    pub removed_at: i64,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartRunRequest {
@@ -100,6 +117,14 @@ pub struct StartRunRequest {
     pub provider: String,
     pub model: String,
     pub initial_text: String,
+    /// The id the surface gave this message. The Transcript records it under
+    /// the same one, so a later Edit can name it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
+    /// The user messages removed since the last turn. Admission writes where
+    /// the past now ends (`agent::past::rewind`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rewind: Vec<RemovedMessage>,
     /// Explicit operator retry, distinct from an inbox wake with no new mail.
     #[serde(default)]
     pub retry: bool,
@@ -708,6 +733,7 @@ impl AgentEvent {
             | AgentEvent::RunResult { ts, .. }
             | AgentEvent::RunError { ts, .. }
             | AgentEvent::ContextCompacted { ts, .. }
+            | AgentEvent::ConversationRewound { ts, .. }
             | AgentEvent::ContextInjected { ts, .. }
             | AgentEvent::UserQuestionRequested { ts, .. }
             | AgentEvent::UserQuestionResolved { ts, .. }
@@ -1010,6 +1036,19 @@ pub enum AgentEvent {
         /// A Compact action between runs, rather than a step of a live Run.
         #[serde(default)]
         manual: bool,
+        ts: i64,
+    },
+    /// A person replaced or deleted `message_id`: the Conversation's past now
+    /// ends before that message's turn. The Transcript keeps what was removed;
+    /// `agent::past::standing` is the one reading of what is left.
+    ConversationRewound {
+        run_id: String,
+        message_id: String,
+        /// How many events right before this one stay: a turn that ran after
+        /// the removal and before it was recorded here. Counted like
+        /// `ContextCompacted::kept`. Absent: none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept: Option<usize>,
         ts: i64,
     },
     /// A message the loop put in front of the model that nobody typed — a

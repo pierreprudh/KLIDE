@@ -1375,7 +1375,14 @@ impl Transcripts {
             }
         }
         let events = crate::agent::transcripts::read_events(runs, id)?;
-        let read = Arc::new(Conversation { stamp, facts: facts(&events), events: events.into_iter().map(public_event).collect() });
+        let facts = facts(&events);
+        // What the person removed keeps its place and shows nothing.
+        let mut standing = vec![false; events.len()];
+        for at in crate::agent::past::standing_indexes(&events) {
+            standing[at] = true;
+        }
+        let events = events.into_iter().zip(standing).map(|(event, stands)| if stands { public_event(event) } else { None }).collect();
+        let read = Arc::new(Conversation { stamp, facts, events });
         let mut kept = self.0.lock().map_err(|_| "Transcripts are unavailable")?;
         if kept.len() >= MAX_CACHED && !kept.contains_key(id) {
             kept.clear();
