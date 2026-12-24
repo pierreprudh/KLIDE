@@ -11,6 +11,7 @@
 // branch was handled elsewhere, there is nothing to offer.
 
 import { useEffect, useState } from "react";
+import { confirmAction } from "../../confirmAction";
 import { gitWorktreeList, gitWorktreeMerge, gitWorktreeRemove } from "../../ipc/git";
 import { refreshGitStatus } from "../../gitStatus";
 import { pushToast } from "../../toast";
@@ -38,7 +39,7 @@ export function WorkerBranchActions({ workspaceRoot, branch: named, path: namedP
   const { path, branch } = found;
 
   const merge = async () => {
-    if (!confirm(`Merge ${branch} into the main checkout, then remove its worktree?`)) return;
+    if (!(await confirmAction("Its worktree is removed after the merge.", { title: `Merge ${branch} into the main checkout?`, action: "Merge" }))) return;
     setBusy(true);
     try {
       const merged = await gitWorktreeMerge(workspaceRoot, branch);
@@ -60,7 +61,7 @@ export function WorkerBranchActions({ workspaceRoot, branch: named, path: namedP
   };
 
   const discard = async () => {
-    if (!confirm(`Discard ${branch}? Its worktree, its commits and any uncommitted edits are deleted. This can't be undone.`)) return;
+    if (!(await confirmAction("Its worktree, its commits and any uncommitted edits are deleted. This can't be undone.", { title: `Discard ${branch}?`, action: "Discard" }))) return;
     setBusy(true);
     try {
       await gitWorktreeRemove(workspaceRoot, path, { force: true, deleteBranch: branch });

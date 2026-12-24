@@ -42,9 +42,10 @@ import {
   type RunsDirChange,
   type StorageDir,
 } from "../../ipc/storage";
-import { confirm, open, save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { relativeTime } from "../ai/utils";
 import { errMessage } from "../../errors";
+import { confirmAction } from "../../confirmAction";
 import { notify } from "../../toast";
 import { GhostButton, LinkButton, Panel, Row, SettingBlock } from "./controls";
 import { formatBytes } from "../../bytes";
@@ -163,7 +164,7 @@ export function StorageSection() {
    *  ones in on top of them. */
   async function confirmMove(runs: StorageDir, destination: string): Promise<boolean> {
     if (runs.files === 0) return true;
-    return confirm(
+    return confirmAction(
       `Move the ${runs.files} existing transcript file${
         runs.files === 1 ? "" : "s"
       } (${formatBytes(runs.bytes)}) into ${destination}? Anything else in the current folder stays where it is.`,
@@ -206,9 +207,9 @@ export function StorageSection() {
   }
 
   async function removeDiskRun(run: StoredRun) {
-    const approved = await confirm(
+    const approved = await confirmAction(
       `Permanently delete “${run.title}” (${formatBytes(run.bytes)})? This removes its saved messages, checkpoints and retained tool output, including any evidence used by Mission Control. Project files and the provider’s own history stay in place. This cannot be undone.`,
-      { title: "Delete saved conversation?", kind: "warning" },
+      { title: "Delete saved conversation?", action: "Delete" },
     );
     if (!approved) return;
     setDeleting(run.id);

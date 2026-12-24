@@ -9,6 +9,7 @@ import { getMonacoThemeId, prepareMonaco } from "../theme";
 import { gitBranchDiff, gitDiff, gitStatus } from "../ipc/git";
 import { readWorkspaceTextFile, writeWorkspaceTextFile } from "../workspaceFs";
 import { notify } from "../toast";
+import { confirmAction } from "../confirmAction";
 import { DiffView, parseDiffBlocks, type FileCount } from "./diffView";
 
 export type ArtifactRequest =
@@ -450,12 +451,12 @@ export function ArtifactInspector({
     }
   }
 
-  function closeTab(tab: ArtifactTab) {
+  async function closeTab(tab: ArtifactTab) {
     const tabState = tabStates[tab.key];
     if (
       tabState &&
       tabState.draft !== tabState.diskCode &&
-      !window.confirm(`Close ${requestPath(tab.request)} without saving your changes?`)
+      !(await confirmAction("Your changes are not saved.", { title: `Close ${requestPath(tab.request)}?`, action: "Close" }))
     ) return;
     onCloseTab(tab.key);
   }

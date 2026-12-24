@@ -4460,8 +4460,8 @@ export function MissionControl({
     });
   }
 
-  function selectRun(run: Run) {
-    if (run.id !== selectedId && artifactTabs.length > 0 && !closeArtifact()) return;
+  async function selectRun(run: Run) {
+    if (run.id !== selectedId && artifactTabs.length > 0 && !(await closeArtifact())) return;
     setSelectedId(run.id);
     // Derive from DELEGATE_IDS, never a hand-written list — a literal triple
     // here silently dropped `omp` from every delegate affordance on the board.
@@ -4472,8 +4472,8 @@ export function MissionControl({
     }
   }
 
-  function selectLineageRun(run: RunLedgerEntry) {
-    if (run.id !== selectedId && artifactTabs.length > 0 && !closeArtifact()) return;
+  async function selectLineageRun(run: RunLedgerEntry) {
+    if (run.id !== selectedId && artifactTabs.length > 0 && !(await closeArtifact())) return;
     setSourceFilter("all");
     setSessionQuery("");
     setSelectedId(run.id);

@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock("./confirmAction", () => ({ confirmAction: confirm }));
+
 import { attemptIsFor, confirmLinkedFolder, migrateTrustOnce, resetTrustMigrationForTests, restrictedFolderMessage } from "./workspaceTrust";
 
 describe("restricted folders", () => {
   const values = new Map<string, string>();
-  const confirm = vi.fn();
   beforeEach(() => {
     values.clear();
     confirm.mockReset();
     resetTrustMigrationForTests();
-    vi.stubGlobal("window", { confirm });
+    vi.stubGlobal("window", {});
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => values.get(key) ?? null,
       setItem: (key: string, value: string) => values.set(key, value),
@@ -41,7 +43,7 @@ describe("restricted folders", () => {
   });
 
   it("a link to any other folder asks, and a no opens nothing", async () => {
-    confirm.mockReturnValue(false);
+    confirm.mockResolvedValue(false);
     expect(await confirmLinkedFolder("/download", async () => ({ trusted: false, gitPaused: true }))).toBe(false);
     expect(await confirmLinkedFolder("/download", async () => { throw new Error("ipc"); })).toBe(false);
     expect(confirm).toHaveBeenCalledTimes(2);
