@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Install Codex and Vibe from Klide.** They now have the same Install button as Claude Code and OpenCode, in setup and in the model pickers: it runs the official installer in a terminal, then the sign-in.
 - **OpenCode Go, for Kit and on your machines.** Kit, Claude Code and Codex can use the models of your OpenCode Go plan, with the key OpenCode already saved or one you paste in Settings › API keys. "Keep a copy of this Mac's API keys" now includes it, so agents on another machine can use the plan without signing in to OpenCode there.
 - **Fixed:** applying an edit no longer erases what you saved while its card waited. If the file changed, Klide leaves it alone and says the edit was not applied, and Kit is told to read the file again before it retries. Saving from the artifact viewer checks the same way and keeps your text.
 - **No model yet? Klide says so.** If you skipped the agents step in setup, the message box now tells you why it cannot send (Ollama has no model, a CLI is not installed, a key is missing), and "Connect a model" opens that step right there. Your message stays where it was.
