@@ -241,6 +241,21 @@ impl Delegate for Vibe {
         ]
     }
 
+    /// Mistral's own installer (it brings uv when missing), then `vibe`, whose
+    /// first run is the sign-in. `~/.local/bin` joins PATH first: the installer
+    /// exits as failed when the folder it just installed into is not on it,
+    /// which is every fresh Mac. `pipefail`: a failed download must not reach
+    /// bash as an empty, successful script.
+    fn install_command(&self) -> Option<String> {
+        Some(
+            "set -o pipefail; export PATH=\"$HOME/.local/bin:$PATH\"; \
+             if curl -fsSL https://mistral.ai/vibe/install.sh | bash; then \
+             vibe; \
+             else printf '\\nThe install did not finish. Press Enter to close.'; read -r _; fi"
+                .into(),
+        )
+    }
+
     /// `vibe update` checks and installs in one step, like the other CLIs.
     fn update_args(&self) -> Option<&'static [&'static str]> {
         Some(&["update"])
@@ -919,6 +934,15 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 mod tests {
     use super::*;
     use crate::delegate::home::test_env;
+
+    #[test]
+    fn install_puts_the_target_folder_on_path_before_the_official_installer() {
+        let install = Vibe.install_command().unwrap();
+        let path = install.find("export PATH=\"$HOME/.local/bin:$PATH\"").unwrap();
+        assert!(install.starts_with("set -o pipefail;"));
+        assert!(path < install.find("curl -fsSL https://mistral.ai/vibe/install.sh | bash").unwrap());
+        assert!(install.contains("read -r _"));
+    }
 
     fn fixture(name: &str) -> PathBuf {
         let home =
