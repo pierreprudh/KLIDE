@@ -38,6 +38,16 @@ describe("which changed files the operator already reviewed", () => {
     expect(card.reviewed).toBeUndefined();
   });
 
+  it("an accepted edit that did not land changes nothing about the file", () => {
+    const missed = (id: string, via?: "auto"): AgentEvent => ({ type: "diff_resolved", runId: "r", proposalId: id, decision: { behavior: "apply", via, notApplied: "it changed on disk" }, ts: 2 });
+    // Alone, no file was edited.
+    expect(run([proposed("p1", "a.ts"), missed("p1")]).files).toEqual([]);
+    // A person's approval that did not land does not vouch for another change.
+    expect(run([proposed("p1", "a.ts"), missed("p1"), file("a.ts")]).reviewed).toBeUndefined();
+    // One applied by policy that did not land leaves the reviewed edit reviewed.
+    expect(run([proposed("p1", "a.ts"), applied("p1"), file("a.ts"), proposed("p2", "a.ts"), missed("p2", "auto")]).reviewed).toEqual(["a.ts"]);
+  });
+
   it("treats an older transcript's apply (no via) as reviewed", () => {
     expect(run([proposed("p1", "a.ts"), applied("p1"), file("a.ts")]).reviewed).toEqual(["a.ts"]);
   });
