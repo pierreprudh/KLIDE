@@ -289,6 +289,21 @@ impl Delegate for Codex {
         ]
     }
 
+    /// OpenAI's own installer, which puts `codex` in `~/.local/bin`, then
+    /// `codex` by that path: a fresh install is not on the login shell's PATH
+    /// yet. Non-interactive, or it asks "Start Codex now?" and offers to
+    /// uninstall another copy. `pipefail`: a failed download must not reach
+    /// sh as an empty, successful script.
+    fn install_command(&self) -> Option<String> {
+        Some(
+            "set -o pipefail; \
+             if curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh; then \
+             \"$HOME/.local/bin/codex\"; \
+             else printf '\\nThe install did not finish. Press Enter to close.'; read -r _; fi"
+                .into(),
+        )
+    }
+
     fn update_args(&self) -> Option<&'static [&'static str]> {
         Some(&["update"])
     }
@@ -892,6 +907,15 @@ fn codex_item(item: &Value, completed: bool) -> Vec<StreamItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_runs_the_official_installer_unasked_then_codex_by_path() {
+        let install = Codex.install_command().unwrap();
+        assert!(install.starts_with("set -o pipefail;"));
+        assert!(install.contains("curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh"));
+        assert!(install.contains("\"$HOME/.local/bin/codex\""));
+        assert!(install.contains("read -r _"));
+    }
 
     #[test]
     fn connectors_are_a_second_server_in_the_overrides() {
