@@ -9827,6 +9827,29 @@ button.klide-code-card-body:hover {
   outline: none !important;
 }
 
+/* Why the message cannot go yet, and the way out, on one quiet line. */
+.klide-composer-blocker {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  padding: 0 14px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--fg-subtle);
+}
+.klide-composer-blocker button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 550;
+  color: var(--fg-strong);
+  cursor: default;
+}
+.klide-composer-blocker button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .klide-focus-composer-footer {
   position: relative;
   z-index: 1;

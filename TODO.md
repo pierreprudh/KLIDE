@@ -6,6 +6,12 @@ mode, provider, context, skills, rules, diffs, and history. Avoid always-visible
 dashboards, seeded demos, and telemetry panels unless the user explicitly opens
 them.
 
+## OpenCode Go in key sync, 2026-12-24
+
+- [ ] Send this Mac's OpenCode Go key to a machine through key sync, behind the
+  secret wall, so OpenCode there needs no sign-in of its own. Not by writing
+  OpenCode's own `auth.json`: any command an agent runs there could read it.
+
 ## Code intelligence — language servers in the editor, 2026-12-22
 
 How it works: `docs/ARCHITECTURE.md` › Code intelligence.
