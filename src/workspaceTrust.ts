@@ -11,6 +11,7 @@ import {
   workspaceTrustStatus,
   type WorkspaceTrust,
 } from "./ipc/workspaceTrust";
+import { confirmAction } from "./confirmAction";
 import { createListenerScope, listen } from "./tauriEvents";
 import { dismissToast, notify } from "./toast";
 import { errMessage } from "./errors";
@@ -72,8 +73,9 @@ export async function confirmLinkedFolder(
   await migration;
   const trust = await status(root).catch(() => null);
   if (trust?.trusted) return true;
-  return window.confirm(
-    `Open this folder from a link?\n\n${root}\n\nIt opens restricted: Klide runs none of the repository's own Git hooks or programs until you trust it.`,
+  return confirmAction(
+    `${root}\n\nIt opens restricted: Klide runs none of the repository's own Git hooks or programs until you trust it.`,
+    { title: "Open this folder from a link?", action: "Open" },
   );
 }
 

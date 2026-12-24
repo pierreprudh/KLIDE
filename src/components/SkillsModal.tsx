@@ -3,6 +3,7 @@ import { useActiveRowInView } from "../hooks/useActiveRowInView";
 import { useModalFocus } from "../hooks/useModalFocus";
 import { Z } from "../zLayers";
 import { notify } from "../toast";
+import { confirmAction } from "../confirmAction";
 import { listConnectors, type Connector } from "../ipc/connectors";
 import { canOpenSettings, openSettingsSection } from "../settingsNavigation";
 import {
@@ -197,7 +198,7 @@ export function SkillsModal({ open, skills, onChange, onReloadFilesystemSkills, 
     if (s.builtin || uninstallBusy) return;
     if (s.fromFile) {
       const folder = globalSkillFolder(s);
-      if (!folder || installBusy || !window.confirm(`Uninstall "${s.name}" from your global Claude Code skills?`)) return;
+      if (!folder || installBusy || !(await confirmAction("It is removed from your global Claude Code skills.", { title: `Uninstall "${s.name}"?`, action: "Uninstall" }))) return;
       setUninstallBusy(true);
       try {
         const result = await uninstallSkill(folder);
@@ -212,7 +213,7 @@ export function SkillsModal({ open, skills, onChange, onReloadFilesystemSkills, 
       }
       return;
     }
-    if (!window.confirm(`Delete the "${s.name}" skill?`)) return;
+    if (!(await confirmAction("Its instructions are deleted. This can't be undone.", { title: `Delete the "${s.name}" skill?`, action: "Delete" }))) return;
     onChange(skills.filter((x) => x.id !== s.id));
     if (draft?.id === s.id) setDraft(null);
   }

@@ -29,7 +29,7 @@ Object.assign(window, { __TAURI_INTERNALS__: { invoke: async (command: string, a
       if (params.get("state") === "error") throw new Error("The storage folder is unavailable.");
       return runs;
     case "app_storage_dirs": return [];
-    case "plugin:dialog|confirm": return true;
+    case "plugin:dialog|message": return (args as { buttons?: { OkCancelCustom?: string[] } })?.buttons?.OkCancelCustom?.[0] ?? "Ok";
     case "app_storage_delete_conversation": runs = runs.filter(run => run.id !== args?.id); return;
     default: return [];
   }
