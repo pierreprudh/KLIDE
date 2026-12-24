@@ -8,6 +8,8 @@ same pinned Anthropic model, task Dockerfile, and Harbor verifier. The task
 image is built for the local Docker architecture. Kit runs its production
 Rust loop with the headless harness benchmark's 30-turn limit and automatic
 command and edit approvals inside the trial container.
+Kit gets the benchmark's short neutral prompt, not the prompt it has in the
+app, so a score does not yet describe Kit as people use it.
 Hermes is pinned to v0.23.6. Its installer check uses `hermes --version`
 because Harbor 0.28 invokes a subcommand that the Hermes CLI has removed.
 

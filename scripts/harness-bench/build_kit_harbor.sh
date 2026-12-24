@@ -13,7 +13,8 @@ context="$(mktemp -d)"
 trap 'rm -rf -- "$context"' EXIT
 
 # Copy the working source without local configuration, secrets, or build caches.
-git -C "$repo" ls-files -z -- src-tauri schemas scripts/remote-host src/agent preview/design-feedback |
+# The Rust crate embeds files from every folder listed here (include_str!).
+git -C "$repo" ls-files -z -- src-tauri schemas scripts/remote-host src public preview/design-feedback |
     tar -C "$repo" --null -T - -cf - |
     tar -C "$context" -xf -
 mkdir "$context/dist"
