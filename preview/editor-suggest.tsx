@@ -6,12 +6,16 @@
 //   npm run dev  →  http://localhost:1420/preview/editor-suggest.html
 //   ?hover — a hover card wider than the editor, with a panel beside it that
 //            must not cover it (hover the last line); ?theme=vscode-dark
+//   ?reading — a language server still reading the project: hovers say so,
+//            until `dispatchEvent(new Event("read"))`
 //   ?lang=markdown — prose: no suggestions while typing
 import ReactDOM from "react-dom/client";
 import "@fontsource/atkinson-hyperlegible/400.css";
 import "@fontsource/monaspace-neon/400.css";
 import "../src/styles/tokens.css";
 import * as monaco from "monaco-editor";
+import { resetForTests } from "../src/lsp/editor";
+import type { LspTransport } from "../src/lsp/client";
 import { EditorArea } from "../src/components/EditorArea";
 
 const params = new URLSearchParams(location.search);
@@ -28,6 +32,30 @@ if (hover) {
       contents: [{ value: "```typescript\nfunction lensItemsForPrompt(snapshot: ProjectContextSnapshot | null | undefined, input: string, mode: ProjectContextMode): ProjectContextItem[]\n```" }],
     }),
   });
+}
+
+if (params.has("reading")) {
+  let read = false;
+  let tell: (message: unknown) => void = () => {};
+  const progress = (kind: string) => tell({ method: "$/progress", params: { token: "index", value: { kind } } });
+  const transport: LspTransport = {
+    start: async (_server, _root, _path, onEvent) => {
+      tell = (message) => onEvent({ type: "message", body: JSON.stringify(message) });
+      return { status: "started", id: 1, projectDir: "/p", processId: 1, initializationOptions: {} } as never;
+    },
+    send: async (_id, messages) => {
+      for (const { id, method } of messages.map((body) => JSON.parse(body))) {
+        if (method === "initialized") progress("begin");
+        if (id === undefined || !method) continue;
+        const result = method === "initialize" ? { capabilities: { hoverProvider: true } }
+          : method === "textDocument/hover" && read ? { contents: { kind: "markdown", value: "```typescript\nconst localValue: 2\n```" } } : null;
+        setTimeout(() => tell({ id, result }));
+      }
+    },
+    stop: async () => {},
+  };
+  resetForTests(transport);
+  window.addEventListener("read", () => { read = true; progress("end"); });
 }
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

@@ -14,6 +14,7 @@
 - **Fixed:** Hermes on another machine. A machine where Hermes has no model key no longer shows as ready, so a conversation is not moved to where it cannot answer. Hermes gets 90 seconds to start, since its first start on a small server can take over 30.
 - **Fixed:** a conversation that fails while you are elsewhere says so, on its tab and in the sidebar. It used to look finished. A folded project shows the needs-you icon when one of its conversations waits, not only the agent's logo.
 - **Fixed:** in the editor, a hover card or a suggestion list wider than the editor is no longer cut off by the AI panel beside it.
+- **Fixed:** hovering over code while Rust or TypeScript is still reading the project says so, instead of "Loading" and then nothing.
 - **Fixed:** when Klide is updated while it is open, a new message says to quit and open it again. It used to fail with "ptyd did not come up".
 - **Fixed:** a Hermes conversation answers again after a move between machines, or when it was started in a Hermes terminal. Hermes refused it with "invalid_params". One a terminal owns goes on in a copy Klide owns, so Klide still asks you before an edit; the original stays as it was.
 - **Fixed:** a message that never reached its agent says so. Leaving the conversation while it was being sent hid the error and left the message "running" for good; Klide now tells you, and every message already stuck settles when you open the conversation.

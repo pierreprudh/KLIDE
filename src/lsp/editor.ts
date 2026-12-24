@@ -65,6 +65,9 @@ const sessions = new Map<string, Session>();
 const restarts = new Map<string, number>();
 /** Which session has a document open, by model URI. */
 const attached = new Map<string, Session>();
+/** Servers that have explained something: from then on, no answer means there
+ *  is nothing to say. Before it, a busy one is still reading the project. */
+const answered = new WeakSet<LspClient>();
 /** Models made to show a place in a file that has no tab. */
 const peeked = new Set<string>();
 
@@ -476,7 +479,14 @@ function install() {
     async provideHover(model, position, token) {
       const client = await clientFor(model);
       if (!client) return workerAdapter("hover", model)?.provideHover(model, position, token);
-      return fromHover(await ask<Hover>(client, "hoverProvider", "textDocument/hover", at(model, position)));
+      const hover = fromHover(await ask<Hover>(client, "hoverProvider", "textDocument/hover", at(model, position)));
+      if (hover) {
+        answered.add(client);
+        return hover;
+      }
+      const reading = attached.get(model.uri.toString())?.busy && !answered.has(client);
+      if (!reading || model.isDisposed() || !model.getWordAtPosition(position)) return null;
+      return { contents: [{ value: "Still reading the project. The first time can take a few minutes." }] };
     },
   });
 
