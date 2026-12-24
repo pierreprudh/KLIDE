@@ -242,6 +242,8 @@ export function ApiKeyRow({
       )
     ) : status.source === "env" ? (
       <StatusText tone="warn">From env</StatusText>
+    ) : status.source === "cli" ? (
+      <StatusText tone="ok">From OpenCode</StatusText>
     ) : status.source === "command" ? (
       <StatusText tone="ok">Via {keyCommand?.split(" ")[0] ?? "command"}</StatusText>
     ) : (
@@ -260,6 +262,8 @@ export function ApiKeyRow({
       : `No project is open, and ~/.klide/.env doesn't have ${mainKey?.reference ?? "the variable"}.`
     : status.source === "env"
     ? `Using ${envVar} from the environment. Edit to move it into the Keychain (survives a packaged build).`
+    : status.source === "cli"
+    ? "Using the key OpenCode saved on this Mac. Edit to use another one."
     : status.source === "command"
     ? `No key saved — each request asks \`${keyCommand}\` for a token.`
     : saved.keys.length > 1

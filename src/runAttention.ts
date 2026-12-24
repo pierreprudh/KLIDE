@@ -38,8 +38,8 @@ const askedFor = new Map<string, string>();
 const listeners = new Set<() => void>();
 /** conversation id → how many mounted, visible panels show it. */
 const onScreen = new Map<string, number>();
-/** run id → the toast still up for its question. */
-const toastFor = new Map<string, number>();
+/** run id → the toast still up for its question, and whose it is. */
+const toastFor = new Map<string, { toast: number; conversationId: string }>();
 /** run id → the request a macOS notification already went out for. One per
  *  asking edge: a replayed or repeated event for the same request is quiet. */
 const notifiedFor = new Map<string, string>();
@@ -134,10 +134,26 @@ function setUnseenEnd(conversationId: string, end: UnseenEnd | undefined): void 
   for (const fn of listeners) fn();
 }
 
+const whenShown = new Set<(conversationId: string) => void>();
+
+/** Be told when a panel starts showing a conversation: a toast about it is
+ *  then a second copy of what the panel shows. */
+export function onConversationShown(fn: (conversationId: string) => void): () => void {
+  whenShown.add(fn);
+  return () => whenShown.delete(fn);
+}
+
 /** A panel showing this conversation, visibly. Returns the release. */
 export function showConversation(conversationId: string): () => void {
   setUnseenEnd(conversationId, undefined);
   onScreen.set(conversationId, (onScreen.get(conversationId) ?? 0) + 1);
+  // Its card is in front of you now, however you got here.
+  for (const [runId, up] of [...toastFor]) {
+    if (up.conversationId !== conversationId) continue;
+    dismissToast(up.toast);
+    toastFor.delete(runId);
+  }
+  for (const fn of whenShown) fn(conversationId);
   return () => {
     const n = (onScreen.get(conversationId) ?? 1) - 1;
     if (n > 0) onScreen.set(conversationId, n);
@@ -145,6 +161,13 @@ export function showConversation(conversationId: string): () => void {
   };
 }
 
+/** A panel shows it, even if the window is behind another app: its card is
+ *  there when you come back, and macOS has told you meanwhile. */
+export function isShown(conversationId: string): boolean {
+  return onScreen.has(conversationId);
+}
+
+/** Shown, in the window you are in: you are looking at it. */
 export function isOnScreen(conversationId: string): boolean {
   return onScreen.has(conversationId) && (typeof document === "undefined" || (document.hasFocus() && document.visibilityState !== "hidden"));
 }
@@ -157,8 +180,8 @@ export function applyRunAttention(attention: RunAttention): void {
   const conversationId = attention.parentId ?? runId;
   if (attention.state === "clear") {
     markNeedsYou(conversationId, runId, false);
-    const id = toastFor.get(runId);
-    if (id !== undefined) dismissToast(id);
+    const up = toastFor.get(runId);
+    if (up) dismissToast(up.toast);
     toastFor.delete(runId);
     notifiedFor.delete(runId);
     return;
@@ -169,11 +192,18 @@ export function applyRunAttention(attention: RunAttention): void {
   const convo = getKlideConvos().find((c) => c.id === conversationId);
   const title = convo?.title?.trim() || "A conversation";
   // Klide is not the window you are in: say so where you are, once per ask.
-  if (!windowFocused() && notifiedFor.get(runId) !== attention.requestId) {
+  // A repeated event for the same ask stays quiet, sound included, as it
+  // does below while its toast is up.
+  const newWhileAway = !windowFocused() && notifiedFor.get(runId) !== attention.requestId;
+  if (newWhileAway) {
     notifiedFor.set(runId, attention.requestId);
     void notifyMac(macNotice(attention.kind, convo?.provider ?? undefined, title, attention.summary, !!attention.externalPaths?.length)).catch(() => {});
   }
-  if (isOnScreen(conversationId) || toastFor.has(runId)) return;
+  if (isShown(conversationId)) {
+    if (newWhileAway) playSound("attention");
+    return;
+  }
+  if (toastFor.has(runId)) return;
   playSound("attention");
   const open: ToastAction | undefined = canOpenConversation()
     ? { label: "Open", run: () => openConversation(conversationId) }
@@ -184,7 +214,7 @@ export function applyRunAttention(attention: RunAttention): void {
     void resolvePermission({ runId, requestId, decision }).catch((error) =>
       notify(`Couldn't answer ${title}: ${errMessage(error)}`, { tone: "error" }),
     );
-  toastFor.set(runId, notify(
+  toastFor.set(runId, { conversationId, toast: notify(
     outside
       ? `Outside its working folder: ${title} needs approval — Open to review ${attention.externalPaths!.join(", ")}`
       : attention.kind === "permission"
@@ -207,7 +237,7 @@ export function applyRunAttention(attention: RunAttention): void {
         : undefined,
       action: open,
     },
-  ));
+  ) });
 }
 
 /** Is the Klide window the one in front? Without a document (tests, SSR) it

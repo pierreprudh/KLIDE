@@ -1020,9 +1020,11 @@ anthropic claude-sonnet-4-6: no API key; ollama llama3.1:8b: server not running.
         // A new hosted Provider that forgets its ladder would be invisible to
         // Auto for a user who starred nothing; a local or subscription row
         // with one would put a Delegate, or a model nobody installed, in the
-        // pool. Both are caught here, not in a bug report.
+        // pool. Both are caught here, not in a bug report. OpenCode Go is the
+        // one exception: its key can come from OpenCode's own sign-in, so Auto
+        // spends that plan only through a star.
         for entry in providers::PROVIDERS {
-            let hosted = matches!(entry.key, KeySource::Hosted { .. });
+            let hosted = matches!(entry.key, KeySource::Hosted { .. }) && entry.id != providers::OPENCODE_GO;
             assert_eq!(
                 !entry.auto.is_empty(),
                 hosted,

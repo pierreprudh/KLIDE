@@ -81,6 +81,15 @@ describe("applyWorkerStatus", () => {
   });
 });
 
+it("raises no approval toast for a shown conversation while the window is behind another app", () => {
+  vi.stubGlobal("document", { hasFocus: () => false, visibilityState: "visible" });
+  const release = showConversation("convo-1");
+  try {
+    applyWorkerStatus(status("asking", { detail: "Edit test.sh", requestId: "perm_1" }));
+    expect(toasts).toHaveLength(0);
+  } finally { release(); vi.unstubAllGlobals(); }
+});
+
 describe("worker approval recovery", () => {
   it("requires the full card before allowing access outside the worker folder", () => {
     applyWorkerStatus(status("asking", { requestId: "outside", externalPaths: ["/other/test.sh"] }));
@@ -131,4 +140,14 @@ it("ignores a snapshot response after the watcher was stopped", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(hasLiveWorker("convo-1")).toBe(false);
   expect(toasts).toHaveLength(0);
+});
+
+it("opening the conversation takes its worker's toast down, and only its own", () => {
+  applyWorkerStatus(status("asking", { detail: "Edit test.sh", requestId: "perm_1" }));
+  const up = toasts[toasts.length - 1].id;
+  showConversation("convo-2")();
+  expect(dismissed).not.toContain(up);
+  showConversation("convo-1")();
+  expect(dismissed).toContain(up);
+  expect(needsYouNow("convo-1")).toBe(true);
 });

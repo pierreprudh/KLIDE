@@ -3,8 +3,10 @@
 ## Unreleased
 
 - **Install Codex and Vibe from Klide.** They now have the same Install button as Claude Code and OpenCode, in setup and in the model pickers: it runs the official installer in a terminal, then the sign-in.
+- **OpenCode Go, for Kit and on your machines.** Kit, Claude Code and Codex can use the models of your OpenCode Go plan, with the key OpenCode already saved or one you paste in Settings › API keys. "Keep a copy of this Mac's API keys" now includes it, so agents on another machine can use the plan without signing in to OpenCode there.
 - **No model yet? Klide says so.** If you skipped the agents step in setup, the message box now tells you why it cannot send (Ollama has no model, a CLI is not installed, a key is missing), and "Connect a model" opens that step right there. Your message stays where it was.
 - **First setup feels calmer.** The landscape changes with each step in a soft pixel wave, and runs backwards when you go back. The title, the fields and the main button morph from one step to the next, in neutral colours, and its menus are Klide's own. Signing in to GitHub shows the code and its two buttons, with the terminal text behind Show details.
+- **Fixed:** `/goal` works for things only you can judge. "Make this sentence nicer" was refused again and again, because no command can prove "nicer", and Kit never got to edit. Klide now checks what it can and ends with "For you to judge: is it nicer?". If no check is accepted at all, Kit does the work and Klide says "Not proven". A schedule, a Mission or a sub-agent then ends as needing your review, never as a success.
 - **Fixed:** signing in to Codex from setup no longer stops at a terminal warning.
 - **Fixed:** a conversation keeps its name after a follow-up. On another machine, in the storage list and in Mission Control it could take the text of your newest message.
 - **Fixed:** the phone no longer says a conversation needs you because of a card left open by an interrupted turn.
@@ -17,6 +19,7 @@
 - **Fixed:** a conversation that fails while you are elsewhere says so, on its tab and in the sidebar. It used to look finished. A folded project shows the needs-you icon when one of its conversations waits, not only the agent's logo.
 - **Fixed:** in the editor, a hover card or a suggestion list wider than the editor is no longer cut off by the AI panel beside it.
 - **Fixed:** hovering over code while Rust or TypeScript is still reading the project says so, instead of "Loading" and then nothing.
+- **Fixed:** no more "has an edit to review" notification over the conversation it is about, when you come back to Klide from another app. Opening a conversation also takes its notification down.
 - **Fixed:** when Klide is updated while it is open, a new message says to quit and open it again. It used to fail with "ptyd did not come up".
 - **Fixed:** a Hermes conversation answers again after a move between machines, or when it was started in a Hermes terminal. Hermes refused it with "invalid_params". One a terminal owns goes on in a copy Klide owns, so Klide still asks you before an edit; the original stays as it was.
 - **Fixed:** a message that never reached its agent says so. Leaving the conversation while it was being sent hid the error and left the message "running" for good; Klide now tells you, and every message already stuck settles when you open the conversation.

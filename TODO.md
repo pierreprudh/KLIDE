@@ -8,9 +8,12 @@ them.
 
 ## OpenCode Go in key sync, 2026-12-24
 
-- [ ] Send this Mac's OpenCode Go key to a machine through key sync, behind the
-  secret wall, so OpenCode there needs no sign-in of its own. Not by writing
-  OpenCode's own `auth.json`: any command an agent runs there could read it.
+- [x] OpenCode Go is a hosted provider, so key sync sends its key to a machine
+  behind the secret wall. OpenCode's own `auth.json` is never written there: any
+  command an agent runs could read it.
+- [ ] Dogfood: sync to klide-vps, then OpenCode there on an OpenCode Go model.
+- [ ] A conversation on OpenCode's own `opencode-go/…` model still needs a sign-in
+  there; it could switch to the synced key by itself.
 
 ## Code intelligence — language servers in the editor, 2026-12-22
 
