@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fixed: a file has one tab, and Klide never replaces what you typed.** The same file opened from the Explorer and from ⌘P or search made two tabs that could overwrite each other. A tab left open from another project could be saved over the file of the same name in the new one. An agent's edit replaced unsaved text, even when the agent worked in another worktree, and text typed during a save was marked as saved. Images now open from ⌘P, and a file that cannot be opened says why.
 - **Fixed: Klide asks again before it discards or merges.** Discarding a worker's branch or a file's changes, merging a branch, a race or a pull request, deleting a skill, removing a key and closing the Artifact Inspector with unsaved text all went ahead without asking. Links to a folder you do not trust now ask too, instead of failing. The buttons say what they do.
 - **OpenCode Go, for Kit and on your machines.** Kit, Claude Code and Codex can use the models of your OpenCode Go plan, with the key OpenCode already saved or one you paste in Settings › API keys. "Keep a copy of this Mac's API keys" now includes it, so agents on another machine can use the plan without signing in to OpenCode there.
 - **No model yet? Klide says so.** If you skipped the agents step in setup, the message box now tells you why it cannot send (Ollama has no model, a CLI is not installed, a key is missing), and "Connect a model" opens that step right there. Your message stays where it was.

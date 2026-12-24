@@ -50,7 +50,7 @@ const MAX_RESTARTS = 3;
 const MAX_PEEKED = 60;
 
 export type OpenTab = { path: string; dirty: boolean };
-type OpenFile = (path: string, content: string, position?: { line: number; column: number }) => void;
+type OpenFile = (path: string, position?: { line: number; column: number }, root?: string) => Promise<void>;
 
 type Session = {
   key: string;
@@ -345,12 +345,10 @@ async function openElsewhere(uri: monaco.Uri, at?: monaco.IRange | monaco.IPosit
     : "startLineNumber" in at
       ? { line: at.startLineNumber, column: at.startColumn }
       : { line: at.lineNumber, column: at.column };
-  // The spelling the tab already has, so the same file is never open twice.
-  const path = tabPaths.get(uri.toString()) ?? uri.fsPath;
-  const folder = [...sessions.values()].map((session) => session.client.root).find((dir) => inside(dir, uri.fsPath)) ?? root;
+  const folder = [root, ...[...sessions.values()].map((session) => session.client.root)].find((dir) => dir && inside(dir, uri.fsPath)) ?? root;
   if (!folder) return false;
   try {
-    openFile(path, await readWorkspaceTextFile(folder, uri.fsPath), position);
+    await openFile(uri.fsPath, position, folder);
     return true;
   } catch {
     return false;

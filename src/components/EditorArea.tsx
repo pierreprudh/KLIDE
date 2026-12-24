@@ -15,6 +15,7 @@ import { modelUri, retryUnavailable, setOpenTabs, type OpenTab } from "../lsp/ed
 import { useWorkspaceTrust } from "../workspaceTrust";
 import { SETTINGS, useSetting } from "../settingsStore";
 import { workspaceRelative } from "../revealPath";
+import type { OpenFileInTab } from "../hooks/useEditorTabs";
 import { addSelectionToChat, clearEditorContext, setEditorContext, type EditorContext } from "../editorContext";
 
 /** Actions the no-file launcher can fire; App maps them onto the same
@@ -33,7 +34,7 @@ type Props = {
   tabs: readonly OpenTab[];
   workspaceRoot: string | null;
   /** Opens a file in a tab, for a definition that lives elsewhere. */
-  onOpenFile: (path: string, content: string, position?: { line: number; column: number }) => void;
+  onOpenFile: OpenFileInTab;
   onChange: (v: string) => void;
   language?: string;
   hasFile: boolean;

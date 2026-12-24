@@ -56,6 +56,8 @@ Klide/
 │   ├── attachmentNavigation.ts  Registered-opener seam — a kept PDF's card opens the document viewer
 │   ├── conversationNavigation.ts Registered-opener seam — a toast can open a conversation (or reattach a live Delegate PTY)
 │   ├── persistedStore.ts        The one persisted-store contract (get/subscribe/mutate) under the run-data stores
+│   ├── openFiles.ts             The files open in the editor: one tab per file, save, reload, conflicts (drawn by hooks/useEditorTabs.ts)
+│   ├── confirmAction.ts         The one way to ask before something hard to undo (never window.confirm)
 │   ├── toast.ts                 Global notification bus (surface: components/ToastHost.tsx)
 │   ├── errors.ts                errMessage — readable text from any thrown value
 │   ├── time.ts                  Shared elapsed-span + relative-time formatters
@@ -125,7 +127,7 @@ Klide/
 │   │   ├── hermes.ts             Hermes settings + `harness_source_support` / `harness_source_models` / Nous login wire + `.env` override scan/align + Hermes's own setup (read, set model)
 │   ├── hooks/
 │   │   ├── useFlipIndicator.ts  Shared FLIP animation for rail/tab indicators
-│   │   ├── useEditorTabs.ts     Open tabs: open/edit/save/close/rename, external-change watch
+│   │   ├── useEditorTabs.ts     The editor's tabs on screen: auto-save timing, when to look at the disk (rules in src/openFiles.ts)
 │   │   ├── usePanelLayout.ts    Workbench size + panel rects + AI-panel list
 │   │   ├── useAiPanelFleet.ts   Reducer for panel handoffs, resume targets, race watch tabs
 │   │   ├── useArtifactInspector.ts Artifact Inspector docking state

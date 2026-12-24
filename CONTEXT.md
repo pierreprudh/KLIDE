@@ -85,6 +85,10 @@ _Avoid_: project, folder, root dir
 The invariant that a path resolves inside the workspace, checked before any read or mutation. Enforced by the Workspace module (`src-tauri/src/workspace.rs`): commands and tools receive a `Workspace` value and resolve paths through it — there is no other sanctioned way to touch the filesystem from a path string.
 _Avoid_: sandboxed, path-validated
 
+**Open file**:
+A file with a tab in the editor (`src/openFiles.ts`): its absolute path plus the Workspace it was opened from, where it is read, watched and saved even when another Workspace is open now. Every way to open one names a path and lets the module read it, so a file has one tab however it was reached. Text the person typed is never replaced by the disk; a file that moved on under edits is flagged and saving it asks.
+_Avoid_: buffer, document (that is a **Document**)
+
 ### Agent execution
 
 **Run**:

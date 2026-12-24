@@ -396,7 +396,8 @@ type Props = {
   /** Current branch of the open Workspace. Hidden for worktree-pinned panels,
    *  whose more specific location label takes precedence. */
   workspaceBranch?: string | null;
-  onFileWritten?: (path: string, newContent: string) => void;
+  /** An agent wrote this file, or an undo did, in the panel's own folder. */
+  onFileWritten?: (path: string) => void;
   onWorkspaceChanged?: () => void;
   /** Open this run's file changes in the workbench's docked Artifact
    *  Inspector (same review surface as Mission Control). Wired only on
@@ -2567,15 +2568,7 @@ export function AiPanel({
       runChangedPathsRef.current = new Set();
       setRevertableFiles(0);
       setCheckpointsVersion((v) => v + 1);
-      if (workspaceRoot && onFileWritten) {
-        for (const p of paths) {
-          try {
-            onFileWritten(p, await readWorkspaceTextFile(workspaceRoot, p));
-          } catch {
-            /* the run created this file → it's gone again after revert */
-          }
-        }
-      }
+      for (const p of paths) onFileWritten?.(p);
       onWorkspaceChanged?.();
     } catch (e) {
       console.error("Failed to revert run:", e);
@@ -4207,14 +4200,7 @@ export function AiPanel({
       onFileChanged: (path) => {
         runChangedPathsRef.current.add(path);
         setRevertableFiles(runChangedPathsRef.current.size);
-        if (workspaceRoot && onFileWritten) {
-          void (async () => {
-            try {
-              const content = await readWorkspaceTextFile(workspaceRoot, path);
-              onFileWritten(path, content);
-            } catch { /* file may not exist yet */ }
-          })();
-        }
+        onFileWritten?.(path);
         // Refresh git status (sidebar decorations, project graph) so the
         // edit shows up in the workbench the moment the harness writes it —
         // the watcher would catch it eventually but with a 250ms delay and

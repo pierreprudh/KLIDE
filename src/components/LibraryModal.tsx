@@ -37,7 +37,7 @@ type Props = {
   /** Open a newly proposed lesson directly in the existing review editor. */
   initialDraftId?: string | null;
   /** Open a memory entry's raw markdown as an editor tab. */
-  onOpenInEditor?: (path: string, content: string) => void;
+  onOpenInEditor?: (path: string, root?: string) => Promise<void>;
   /** Open a source file referenced by a memory entry. */
   onOpenTouchedFile?: (path: string) => void;
   onClose: () => void;

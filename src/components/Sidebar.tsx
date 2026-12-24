@@ -1,8 +1,10 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { confirmAction } from "../confirmAction";
 import { invoke } from "@tauri-apps/api/core";
-import { isImagePath, readWorkspaceFileDataUri, listWorkspaceDirBatch } from "../workspaceFs";
-import { isSpreadsheetPath } from "../spreadsheets/paths";
+import { listWorkspaceDirBatch } from "../workspaceFs";
+import { errMessage } from "../errors";
+import { notify } from "../toast";
+import type { OpenFileInTab } from "../hooks/useEditorTabs";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, FocusEvent, KeyboardEvent } from "react";
 import { ContextMenu, MenuItem } from "./ContextMenu";
@@ -18,7 +20,7 @@ import {
 import { gitStatus } from "../ipc/git";
 
 type Props = {
-  onOpen: (path: string, content: string) => void;
+  onOpen: OpenFileInTab;
   onRootChange: (root: string | null) => void;
   onEntryRenamed?: (oldPath: string, newPath: string) => void;
   onEntryDeleted?: (path: string) => void;
@@ -468,17 +470,10 @@ export function Sidebar({
 
   async function pick(path: string) {
     if (!root) return;
-    if (isSpreadsheetPath(path)) { onOpen(path, ""); return; }
     try {
-      // Images open as a rendered picture: read them as a data URI rather than
-      // text (which would corrupt binary bytes). `openFile` detects the image
-      // by extension and treats this content as the data URI.
-      const content = isImagePath(path)
-        ? await readWorkspaceFileDataUri(root, path)
-        : await invoke<string>("read_text_file", { workspaceRoot: root, path });
-      onOpen(path, content);
+      await onOpen(path);
     } catch (e) {
-      console.error("Failed to open file:", e);
+      notify(`Couldn't open ${path.split("/").pop()}: ${errMessage(e)}`, { tone: "error" });
     }
   }
 

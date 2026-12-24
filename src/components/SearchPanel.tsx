@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { readWorkspaceTextFile } from "../workspaceFs";
+import type { OpenFileInTab } from "../hooks/useEditorTabs";
 
 type SearchMatch = {
   file: string;
@@ -19,11 +19,7 @@ type Props = {
   workspaceRoot: string | null;
   visible: boolean;
   onClose: () => void;
-  onOpenFile: (
-    path: string,
-    content: string,
-    position?: { line: number; column: number }
-  ) => void;
+  onOpenFile: OpenFileInTab;
 };
 
 export function SearchPanel({ workspaceRoot, visible, onClose, onOpenFile }: Props) {
@@ -64,8 +60,7 @@ export function SearchPanel({ workspaceRoot, visible, onClose, onOpenFile }: Pro
   async function openMatch(m: SearchMatch) {
     if (!workspaceRoot) return;
     try {
-      const content = await readWorkspaceTextFile(workspaceRoot, m.file);
-      onOpenFile(m.file, content, { line: m.line, column: m.column });
+      await onOpenFile(m.file, { line: m.line, column: m.column });
     } catch (e) {
       setError(`Could not open ${m.file}: ${e}`);
     }
