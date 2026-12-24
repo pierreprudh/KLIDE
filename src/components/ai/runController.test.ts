@@ -1,3 +1,4 @@
+import { subscribeToasts } from "../../toast";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentEvent, DiffProposal, PermissionRequest, StartAgentRunInput } from "../../agent/types";
 import type { AgentRunSession, RunReattachment } from "../../agent/client";
@@ -573,6 +574,30 @@ describe("createRunController — gates on the live channel", () => {
     run.emit(answered("p1"));
     run.emit(questionAnswered("q1"));
     expect(h.controller.getState().gates).toEqual({ diff: null, permission: null, question: null });
+  });
+
+  it("says when an accepted edit did not land, once, live or followed", async () => {
+    const toasts: string[] = [];
+    const stop = subscribeToasts((all) => { toasts.splice(0, toasts.length, ...all.map((t) => t.message)); });
+    const landed = (id: string, notApplied?: string) =>
+      ({ type: "diff_resolved", runId: CONVO, proposalId: id, decision: { behavior: "apply", notApplied }, ts }) as AgentEvent;
+    const h = await liveRun();
+    h.backend.last().emit(proposed("d1"));
+    h.backend.last().emit(landed("d1"));
+    expect(toasts).toEqual([]);
+    h.backend.last().emit(proposed("d2"));
+    h.backend.last().emit(landed("d2", "a.md moved on"));
+    expect(h.controller.getState().gates.diff).toBeNull();
+    expect(toasts).toEqual(["Edit not applied: a.md moved on"]);
+
+    const later = harness();
+    later.backend.backend({ status: "waiting_for_diff", fromSeq: 0, transcript: [started(), proposed("d3")] });
+    later.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    later.backend.followers[0].emit(landed("d3", "b.md moved on"), 2);
+    later.backend.followers[0].emit(landed("d3", "b.md moved on"), 2);
+    expect(toasts).toEqual(["Edit not applied: a.md moved on", "Edit not applied: b.md moved on"]);
+    stop();
   });
 
   it("clears every card when the Run settles", async () => {

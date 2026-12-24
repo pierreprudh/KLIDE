@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fixed:** applying an edit no longer erases what you saved while its card waited. If the file changed, Klide leaves it alone and says the edit was not applied, and Kit is told to read the file again before it retries. Saving from the artifact viewer checks the same way and keeps your text.
 - **No model yet? Klide says so.** If you skipped the agents step in setup, the message box now tells you why it cannot send (Ollama has no model, a CLI is not installed, a key is missing), and "Connect a model" opens that step right there. Your message stays where it was.
 - **First setup feels calmer.** The landscape changes with each step in a soft pixel wave, and runs backwards when you go back. The title, the fields and the main button morph from one step to the next, in neutral colours, and its menus are Klide's own. Signing in to GitHub shows the code and its two buttons, with the terminal text behind Show details.
 - **Fixed:** signing in to Codex from setup no longer stops at a terminal warning.

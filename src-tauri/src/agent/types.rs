@@ -940,6 +940,8 @@ pub enum AgentEvent {
     DiffResolved {
         run_id: String,
         proposal_id: String,
+        /// `behavior` is the answer; `notApplied`, when there, says why an
+        /// accepted edit still did not reach the file.
         decision: serde_json::Value,
         ts: i64,
     },

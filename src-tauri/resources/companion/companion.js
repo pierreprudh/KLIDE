@@ -459,7 +459,8 @@ function resolveCard(event) {
   const card = cards.get(event.id);
   if (!card) return;
   const phone = event.via === "companion";
-  if (event.allowed === true) card.close(phone ? "Approved from your phone" : "Approved on the Mac");
+  if (event.notApplied) card.close(`Not applied: ${event.notApplied}`, "muted");
+  else if (event.allowed === true) card.close(phone ? "Approved from your phone" : "Approved on the Mac");
   else if (event.allowed === false) card.close(phone ? "Denied — nothing ran" : "Denied on the Mac", phone ? "done" : "muted");
   else card.close(phone ? "Answered from your phone" : "Answered on the Mac");
 }

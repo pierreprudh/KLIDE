@@ -20,7 +20,7 @@
 
 use super::tools::{
     apply_write, execute_read_only_tool, execute_write_tool_preview, run_command_capture,
-    NormalizedToolCall,
+    write_refused, NormalizedToolCall,
 };
 use super::types::ToolResult;
 
@@ -87,9 +87,8 @@ async fn run_scenario(scenario: &Scenario) {
                 // Preview then auto-apply — the eval stands in for the user
                 // approving the diff in the real flow.
                 match execute_write_tool_preview(&root, &c, &run_id) {
-                    Ok(proposal) => match apply_write(&root, &proposal) {
-                        Ok(r) | Err(r) => r,
-                    },
+                    Ok(proposal) => apply_write(&root, &proposal)
+                        .unwrap_or_else(|error| write_refused(&proposal, &error)),
                     Err(r) => r,
                 }
             }

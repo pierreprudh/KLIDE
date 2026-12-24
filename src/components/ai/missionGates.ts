@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { readAgentRunEvents, reattachAgentRun, resolveDiff, resolvePermission, resolveUserQuestion } from "../../agent/client";
 import { pendingGatesFromEvents } from "../../agent/pendingGates";
 import type { AgentEvent, DiffProposal, PermissionRequest } from "../../agent/types";
+import { sayEditNotApplied } from "./editNotApplied";
 
 export type MissionGate =
   | { kind: "question"; taskId: string; question: NonNullable<ReturnType<typeof pendingGatesFromEvents>["question"]> }
@@ -64,6 +65,7 @@ export function useMissionGates(attempts: ReadonlyArray<{ taskId: string; runId:
             if (snapshotLength === null) buffered.push({ event, seq });
             else if (seq >= snapshotLength) {
               events.current.get(runId)?.push(event);
+              sayEditNotApplied(event);
               fold();
             }
           });
