@@ -140,7 +140,10 @@ async fn openrouter_flash_smoke() {
 async fn paired_harness_benchmark() {
     let base = PathBuf::from(std::env::var("KLIDE_BENCH_CASE").expect("KLIDE_BENCH_CASE"));
     let case: serde_json::Value = serde_json::from_slice(&std::fs::read(base.join("case.json")).unwrap()).unwrap();
-    let workspace = base.join("workspace");
+    let workspace = case["workspaceRoot"]
+        .as_str()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| base.join("workspace"));
     let runs = base.join("runs");
     std::fs::create_dir_all(&runs).unwrap();
     let mut request = test_request(workspace.to_str().unwrap(), &[]);
