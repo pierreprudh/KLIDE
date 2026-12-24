@@ -10684,6 +10684,13 @@ button.klide-code-card-body:hover {
   /* Clip children (Monaco, xterm) to the rounded corners. */
   isolation: isolate;
 }
+/* A hover or a suggestion list may be wider than the editor. While one is open
+   (Monaco marks it) its pane lies over the panes beside and below, which would
+   otherwise cover what spills out. */
+.klide-workbench-pane:has([monaco-visible-content-widget]) {
+  position: relative;
+  z-index: 1;
+}
 
 /* What a pane holds has no frame of its own: the pane is the frame. */
 .klide-workbench-pane .floating-panel {
