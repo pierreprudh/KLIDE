@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Install Codex and Vibe from Klide.** They now have the same Install button as Claude Code and OpenCode, in setup and in the model pickers: it runs the official installer in a terminal, then the sign-in.
 - **No model yet? Klide says so.** If you skipped the agents step in setup, the message box now tells you why it cannot send (Ollama has no model, a CLI is not installed, a key is missing), and "Connect a model" opens that step right there. Your message stays where it was.
 - **First setup feels calmer.** The landscape changes with each step in a soft pixel wave, and runs backwards when you go back. The title, the fields and the main button morph from one step to the next, in neutral colours, and its menus are Klide's own. Signing in to GitHub shows the code and its two buttons, with the terminal text behind Show details.
 - **Fixed:** signing in to Codex from setup no longer stops at a terminal warning.

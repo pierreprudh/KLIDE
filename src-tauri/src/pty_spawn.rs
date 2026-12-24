@@ -319,7 +319,7 @@ mod tests {
         let spec = spawn_spec_for(SpawnRequest { install: true, task: Some("rm -rf ~".into()), ..request("antigravity") }).unwrap();
         assert_eq!(Some(spec.command), delegate::lookup("antigravity").unwrap().install_command());
         assert!(spec.task.is_none() && spec.env.is_empty());
-        assert!(spawn_spec_for(SpawnRequest { install: true, ..request("codex") }).unwrap_err().contains("install"));
+        assert!(spawn_spec_for(SpawnRequest { install: true, ..request("omp") }).unwrap_err().contains("install"));
         assert!(spawn_spec_for(SpawnRequest { install: true, ..request("cli:mine") }).is_err());
     }
 
