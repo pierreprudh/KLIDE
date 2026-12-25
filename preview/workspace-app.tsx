@@ -1,7 +1,7 @@
 // The real App under mocked IPC, seeded into Focus with two projects, so the
 // Workspace style and the Classic ⇄ Workspace switch can be seen without Tauri.
 // ?style=classic|workspace  ?theme=<id>
-// ?states=1 opens five tabs: one works, one waits on you, one finished unseen;
+// ?states=1 opens five tabs: one works, one waits on you, one finished and one failed unseen;
 // two have an open pull request, one a merged one.
 import ReactDOM from "react-dom/client";
 import { mockIPC } from "@tauri-apps/api/mocks";
@@ -16,6 +16,7 @@ const RUNS = [
   ["k1", KIDE, "Workspace view", "claude-code", "claude-opus-4-6", 1 * m],
   ["k2", KIDE, "Vibe thinking levels", "codex", "gpt-5.4", 4 * m],
   ["k3", KIDE, "Usage stats", "anthropic", "claude-sonnet-4-6", 1 * h],
+  ["k4", KIDE, "Release notes", "vibe", "devstral", 6 * m],
   ["s1", SITE, "Changelog 0.7.2", "opencode", "openrouter/qwen3-coder", 2 * m],
   ["c1", COMP, "Pairing QR screen", "claude-code", "claude-sonnet-4-6", 12 * m],
 ] as const;
@@ -66,10 +67,13 @@ if (states) {
   setTimeout(() => {
     const k2 = getKlideConvos().find((c) => c.id === "k2");
     if (k2) publishKlideConvo({ ...k2, status: "running" });
+    const k4 = getKlideConvos().find((c) => c.id === "k4");
+    if (k4) publishKlideConvo({ ...k4, status: "running" });
   }, 800);
   setTimeout(() => {
-    for (const id of ["k3", "s1"]) applyWorkerStatus({ parentId: id, runId: `w-${id}`, label: "Worker", role: "worker", state: "working" });
+    for (const id of ["k3"]) applyWorkerStatus({ parentId: id, runId: `w-${id}`, label: "Worker", role: "worker", state: "working" });
     markNeedsYou("c1", "c1", true);
     void emit("agent-run:k2", { seq: 1, event: { type: "run_result", runId: "k2", result: { status: "done" }, ts: Date.now() } });
+    void emit("agent-run:k4", { seq: 1, event: { type: "run_error", runId: "k4", error: { code: "provider_unavailable", message: "Unavailable" }, ts: Date.now() } });
   }, 2500);
 }

@@ -54,7 +54,6 @@ import { StackSimple } from "@phosphor-icons/react/dist/csr/StackSimple";
 import { BookmarkSimple } from "@phosphor-icons/react/dist/csr/BookmarkSimple";
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretUpDown } from "@phosphor-icons/react/dist/csr/CaretUpDown";
-import { HandPalm } from "@phosphor-icons/react/dist/csr/HandPalm";
 import { Cards } from "@phosphor-icons/react/dist/csr/Cards";
 import { FileText } from "@phosphor-icons/react/dist/csr/FileText";
 import { ChatTeardrop } from "@phosphor-icons/react/dist/csr/ChatTeardrop";
@@ -340,9 +339,15 @@ export function MoreIcon(p: GlyphProps) {
   return <Icon as={DotsThree} {...p} />;
 }
 
-/** A conversation waiting on you — an approval or a question. */
-export function NeedsYouIcon(p: GlyphProps) {
-  return <Icon as={HandPalm} {...p} />;
+/** A conversation waiting on you — an approval, a question or an edit. Klide's
+ *  own: a speech bubble with the uneven round of the logo's pebbles, in the
+ *  stroke of the Phosphor glyphs beside it. */
+export function NeedsYouIcon({ size = 16, ...rest }: GlyphProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={ICON_WEIGHT === "light" ? 1 : 1.25} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...rest}>
+      <path d="M8.3 2.2c3.5.1 6 2.3 5.9 5.3-.1 3.1-2.7 5.4-6.3 5.4-.8 0-1.5-.1-2.2-.3l-3 1.4.7-2.9C2.3 10.1 1.7 8.9 1.8 7.5c.1-3.1 2.9-5.4 6.5-5.3Z" />
+    </svg>
+  );
 }
 
 /** A switcher: the control opens a list to pick another one from. */

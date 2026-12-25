@@ -938,6 +938,11 @@ pub fn price_class(provider: &str, model: &str) -> PriceClass {
     if crate::agent::routing::is_auto(provider) {
         return PriceClass::Unknown;
     }
+    // A flat monthly plan behind a key: its token prices only measure the
+    // allowance, so a dollar figure per run would be money nobody was charged.
+    if provider == providers::OPENCODE_GO {
+        return PriceClass::Subscription;
+    }
     match providers::lookup(provider).map(|e| e.key) {
         Some(KeySource::Local) => PriceClass::Local,
         Some(KeySource::Hosted { .. }) => crate::pricing::list_price_for_model(model)
@@ -1228,6 +1233,7 @@ mod tests {
         assert_eq!(price_class("openai", "gpt-9001-future"), PriceClass::Unknown);
         assert_eq!(price_class("custom:my-gateway", "gpt-5"), PriceClass::Unknown);
         assert_eq!(price_class("auto", "auto"), PriceClass::Unknown);
+        assert_eq!(price_class("opencode-go", "claude-haiku-5-5"), PriceClass::Subscription);
     }
 
     // ── The local probe seam ──

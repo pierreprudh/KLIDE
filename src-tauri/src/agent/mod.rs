@@ -56,7 +56,7 @@ mod connector_tools;
 pub(crate) mod conversation_search;
 mod memory_recall;
 pub(crate) mod delivery;
-mod glob_match;
+pub(crate) mod glob_match;
 pub mod goal;
 mod completion;
 mod edit_errors;
@@ -90,6 +90,8 @@ use tool_handlers::{network_invocation, parse_diff_decision, ADVISOR_ERROR_PREFI
 pub mod todo;
 pub mod tools;
 mod opened_prs;
+pub(crate) mod past;
+pub(crate) mod transcript_facts;
 pub mod transcripts;
 pub mod types;
 mod diagnostics;
@@ -291,9 +293,9 @@ struct ProviderTurnRequest {
     /// This run's id, so a subscription CLI can continue the session it opened
     /// for this conversation instead of starting a new one per turn.
     run_id: Option<String>,
-    /// The CLI session this conversation was carried in from, if any
-    /// ([`StartRunRequest::delegate_session`]).
-    delegate_session: Option<String>,
+    /// The CLI session this conversation was carried in from, if any, and how
+    /// often its past changed. `None` for a call that is no turn of it.
+    delegate_session: Option<crate::delegate::CliThread>,
     /// Commands the project has already approved, read once per turn and handed
     /// to a delegate CLI so a headless turn can run what the user already said
     /// yes to. Empty for every provider whose tools Klide dispatches itself.
@@ -862,6 +864,8 @@ async fn run_subagent_to_completion(
     let runs_dir = app_runs_dir(&app)?;
     let request = StartRunRequest {
         conversation_history: None,
+        message_id: None,
+        rewind: vec![],
         run_id: Some(spec.run_id.clone()),
         workspace_root: spec.workspace_root.clone(),
         mode: spec.mode.clone(),
@@ -905,6 +909,7 @@ async fn run_subagent_to_completion(
         check_edits: None,
         goal: None,
         require_completion_verification: None,
+        attended: false,
         delegate_session: None,
         command_allowlist: vec![],
         require_diff_review: spec.require_diff_review,
@@ -1133,22 +1138,6 @@ fn settle_run(
 /// an auto-commit. A no-op when the tree is clean. Best-effort: a git failure
 /// here must not turn a successful run into an error, so results are ignored
 /// and the worst case is the pre-existing "branch has no commit" state.
-/// The newest `ConversationTitled` name recorded in a transcript, if any.
-/// Best-effort like its caller: an unreadable file or line yields `None`.
-fn conversation_title(transcript: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(transcript).ok()?;
-    text.lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .filter_map(|line| {
-            let event = line.get("event")?;
-            (event.get("type")?.as_str()? == "conversation_titled")
-                .then(|| event.get("title")?.as_str().map(str::to_string))
-                .flatten()
-        })
-        .filter(|title| !title.trim().is_empty())
-        .last()
-}
-
 /// klide-bot's GitHub noreply address: a co-author with it gets klide-bot's
 /// avatar in GitHub's author stack, the way Claude's commits show Claude's.
 /// The id is the `klide-bot[bot]` account's (`gh api 'users/klide-bot[bot]'`).
@@ -1197,10 +1186,12 @@ fn commit_worktree_on_done(runs_dir: &Path, summary: &AgentRunSummary) {
     if !dirty {
         return;
     }
-    // The conversation's name, not this turn's prompt: a continuation's
-    // summary title is its newest message ("finish on pls"), which made a
-    // useless commit subject on the branch the operator merges.
-    let title = conversation_title(Path::new(&summary.path)).unwrap_or_else(|| summary.title.clone());
+    // The conversation's name, not this turn's prompt ("finish on pls"), which
+    // made a useless commit subject on the branch the operator merges.
+    let title = read_events(runs_dir, &summary.id)
+        .ok()
+        .and_then(|events| transcript_facts::facts(&events).title)
+        .unwrap_or_else(|| summary.title.clone());
     let subject = format!("klide: {}", title_from_text(&title));
     // A Delegate worker on the CLI's own default model records "default" as
     // its model; the co-author line should name who wrote the code, so fall
@@ -1238,6 +1229,16 @@ fn run_status_wire(status: &AgentRunStatus) -> &'static str {
 
 fn message_id(prefix: &str) -> String {
     format!("{prefix}_{}", run_id())
+}
+
+/// The id a turn's message is recorded under: the one its surface gave it,
+/// unless the Transcript already holds that one (a request sent again by a
+/// host, the phone's copy of the last turn).
+fn user_message_id(wanted: Option<&str>, prior: &[AgentEvent]) -> String {
+    wanted
+        .filter(|id| !id.trim().is_empty())
+        .filter(|id| !prior.iter().any(|e| matches!(e, AgentEvent::UserMessage { message_id, .. } if message_id == id)))
+        .map_or_else(|| message_id("user"), str::to_string)
 }
 
 fn project_name(cwd: &Option<String>) -> Option<String> {
@@ -2200,7 +2201,8 @@ async fn start_run(
         let root = request.workspace_root.clone().ok_or("A workspace is required for imported conversation retrieval.")?;
         let archive_runs = runs_dir.clone();
         let archive_id = id.clone();
-        crate::blocking::run(move || conversation_search::store_history(&archive_runs, std::path::Path::new(&root), &archive_id, history)).await?;
+        let replace = !request.rewind.is_empty();
+        crate::blocking::run(move || conversation_search::store_history(&archive_runs, std::path::Path::new(&root), &archive_id, history, replace)).await?;
     }
     side_questions::enforce(&runs_dir, &id, &mut request)?;
     route_auto(&runs_dir, &id, &mut request).await?;
@@ -2440,6 +2442,7 @@ async fn loop_body(
         .iter()
         .filter(|e| matches!(e, AgentEvent::AssistantMessage { .. }))
         .count();
+    let rewinds = past::rewinds(&prior_events);
     let created_ms = now_ms();
     let event_channel = on_event.clone();
     // A wake turn: no words from the user, started by the panel so the Run
@@ -2481,19 +2484,15 @@ async fn loop_body(
         Ok(())
     };
 
+    let prior_summary = off_the_worker(|| transcripts::read_summary(&runs_dir, &id).ok());
     let mut summary = AgentRunSummary {
         id: id.clone(),
         path: transcript_path(&runs_dir, &id)
             .to_string_lossy()
             .to_string(),
         source: "klide".to_string(),
-        title: if wake {
-            transcripts::read_summary(&runs_dir, &id)
-                .map(|prior| prior.title)
-                .unwrap_or_else(|_| title_from_text(""))
-        } else {
-            title_from_text(&request.initial_text)
-        },
+        // `write_summary` keeps the name the Conversation already has.
+        title: title_from_text(&request.initial_text),
         status: "running".to_string(),
         provider: request.provider.clone(),
         model: request.model.clone(),
@@ -2513,6 +2512,8 @@ async fn loop_body(
         pr_urls: Vec::new(),
         parent_id: request.parent_id.clone(),
     };
+    usage_ledger::carry(&mut summary, prior_summary.as_ref(), &prior_events);
+    let opening_cost = summary.cost_usd;
     write_summary(&runs_dir, &summary)?;
 
     let memory_request = request.clone();
@@ -2638,7 +2639,7 @@ async fn loop_body(
     let mut setup_timing = types::AgentSetupTiming::default();
     let context_clock = diagnostics_enabled.then(std::time::Instant::now);
     let mut opening_context: Vec<serde_json::Value> = Vec::new();
-    let (mut completion, completion_opening) = completion::RunContract::open(&request, &prior_events, wake)?;
+    let (mut completion, completion_opening) = completion::RunContract::open(&request, &past::standing(&prior_events), wake)?;
     if let Some(instruction) = completion_opening {
         opening_context.push(user_provider_message(&instruction, &[]));
     }
@@ -2663,7 +2664,7 @@ async fn loop_body(
     if !wake {
         emit(AgentEvent::UserMessage {
             run_id: id.clone(),
-            message_id: message_id("user"),
+            message_id: user_message_id(request.message_id.as_deref(), &prior_events),
             text: request.initial_text.clone(),
             attachments: request.attachments.clone(),
             ts: now_ms(),
@@ -2846,8 +2847,9 @@ async fn loop_body(
         // Spend ceiling: checked before anything this turn could bill — the
         // compaction summary call included. Stops without one more model call,
         // like the tool-turn limit, so the Run never spends past its last turn.
-        if let Some(cap) = budget::cost_cap_reached(request.run_cost_cap_usd, summary.cost_usd) {
-            let spent = summary.cost_usd.unwrap_or(0.0);
+        let spent = usage_ledger::spent_since(opening_cost, &summary);
+        if let Some(cap) = budget::cost_cap_reached(request.run_cost_cap_usd, spent) {
+            let spent = spent.unwrap_or(0.0);
             emit(AgentEvent::AssistantMessage {
                 run_id: id.clone(),
                 message_id: message_id("assistant"),
@@ -2901,7 +2903,8 @@ async fn loop_body(
             && crate::delegate::lookup(&request.provider).is_none()
             && !crate::providers::is_subscription_provider(&request.provider)
         {
-            let events = read_events(&runs_dir, &id).unwrap_or_default();
+            let transcript = read_events(&runs_dir, &id).unwrap_or_default();
+            let events = past::standing(&transcript);
             if let Some(cut) = compaction::plan_cut(&events, compact_threshold / 4) {
                 let quiet = Channel::new(|_| Ok(()));
                 let call = provider_caller.call(ProviderTurnRequest {
@@ -2959,7 +2962,7 @@ async fn loop_body(
                 // tool messages, including the newest result even when the
                 // next assistant turn has not happened yet.
                 let structured = true;
-                let mut checkpoint = events.clone();
+                let mut checkpoint = events.to_vec();
                 checkpoint.push(marker.clone());
                 let replayed = reconstruct_prior_messages(&checkpoint, structured, values);
                 if let AgentEvent::ContextCompacted { context_tokens, .. } = &mut marker {
@@ -3505,7 +3508,7 @@ async fn loop_body(
                 tools: turn_tools.clone(),
                 workspace_root: request.workspace_root.clone(),
                 run_id: Some(id.clone()),
-                delegate_session: request.delegate_session.clone(),
+                delegate_session: Some(crate::delegate::CliThread { seed: request.delegate_session.clone(), rewinds }),
                 allowed_commands: allowed_commands.clone(),
                 native_permission_mode: request.native_permission_mode.clone(),
                 mcp: mcp.clone(),
@@ -3913,8 +3916,31 @@ async fn loop_body(
                         break;
                     }
                     let checks = report.evidence.len();
-                    emit(AgentEvent::CompletionChecked { run_id:id.clone(), verified:true, summary:format!("{checks} {} passed", if checks == 1 { "check" } else { "checks" }), ts:now_ms() })?;
+                    let mut summary_line = format!("{checks} {} passed", if checks == 1 { "check" } else { "checks" });
+                    if !report.for_person.is_empty() {
+                        summary_line.push_str(&format!(". For you to judge: {}", report.for_person.join(" ")));
+                    }
+                    emit(AgentEvent::CompletionChecked { run_id:id.clone(), verified:true, summary:summary_line, ts:now_ms() })?;
                     completion_report = Some(report);
+                }
+                if completion.unproven() {
+                    emit(AgentEvent::CompletionChecked { run_id:id.clone(), verified:false, summary:completion::NOT_PROVEN.into(), ts:now_ms() })?;
+                }
+                // Nobody watched, and part of the result is a person's call:
+                // the work stays, but the run does not end as a success that
+                // a Mission, a Schedule or a parent would build on.
+                let left = if completion.unproven() { Some(completion::NOT_PROVEN.to_string()) } else {
+                    completion_report.as_ref().filter(|r| !r.for_person.is_empty()).map(|r| r.for_person.join(" "))
+                };
+                if let Some(left) = left.filter(|_| !request.attended) {
+                    let message = format!("Needs your review: {left} The changes are in place.");
+                    emit(AgentEvent::RunResult { run_id:id.clone(), result:serde_json::json!({"status":"error","completion":completion_report,"message":message}), ts:now_ms() })?;
+                    emit(AgentEvent::RunError { run_id:id.clone(), error:AgentError {
+                        code:error_code::COMPLETION_NEEDS_REVIEW.into(), message, detail:None, retryable:false,
+                    }, ts:now_ms() })?;
+                    settle_run(&mut lease, &runs_dir, &summary, message_count, AgentRunStatus::Error)?;
+                    completed = true;
+                    break;
                 }
                 if let Some(task) = naming_task.as_mut().filter(|task| !task.is_finished()) {
                     let _ = tokio::time::timeout(std::time::Duration::from_secs(4), task).await;
@@ -4646,6 +4672,16 @@ pub struct CompactionOutcome {
     pub cost_usd: Option<f64>,
 }
 
+/// Add a call made between Runs to its Conversation's totals. A Conversation
+/// with no summary on this disk has no totals to add to.
+fn bill_between_runs(runs_dir: &Path, run_id: &str, events: &[AgentEvent], usage: &types::AgentUsage) -> Result<(), String> {
+    let Ok(prior) = transcripts::read_summary(runs_dir, run_id) else { return Ok(()) };
+    let mut summary = prior.clone();
+    usage_ledger::carry(&mut summary, Some(&prior), events);
+    usage_ledger::bill(&mut summary, usage);
+    write_summary(runs_dir, &summary)
+}
+
 /// Compact a conversation now — the `/compact` command and the Compact
 /// button. The same cut and the same summary as a Run makes for itself when
 /// it outgrows its window (`compaction.rs`): the older turns fold into notes
@@ -4667,10 +4703,11 @@ pub async fn agent_compact_conversation(
         return Err("Wait for this conversation to finish before compacting it.".into());
     }
     let runs_dir = app_runs_dir(&app)?;
-    let events = {
+    let transcript = {
         let (dir, id) = (runs_dir.clone(), run_id.clone());
         crate::blocking::run(move || Ok(read_events(&dir, &id).unwrap_or_default())).await?
     };
+    let events = past::standing(&transcript);
     if events.is_empty() {
         return Err("No conversation to compact yet".to_string());
     }
@@ -4719,7 +4756,15 @@ pub async fn agent_compact_conversation(
     )
     .await
     .ok();
-    let cost_usd = response.as_ref().and_then(|r| agent_usage_from(r.usage.clone(), &provider, &model)).and_then(|u| u.cost_usd);
+    let usage = response.as_ref().and_then(|r| agent_usage_from(r.usage.clone(), &provider, &model));
+    let cost_usd = usage.as_ref().and_then(|u| u.cost_usd);
+    // The call is paid for whether or not its notes are kept below. A Run that
+    // started meanwhile owns the summary, and is left to write it.
+    if let Some(usage) = usage.filter(|_| !run_is_active(&app, &run_id)) {
+        let (dir, id, events) = (runs_dir.clone(), run_id.clone(), transcript.clone());
+        // Losing the count must not lose the compaction.
+        let _ = crate::blocking::run(move || bill_between_runs(&dir, &id, &events, &usage)).await;
+    }
     let notes = response.map(|r| r.content).unwrap_or_default();
     let stored = compaction::store_folded_results(&events[..cut.start], &mut |call_id, name, content| {
         retained::retain_compacted(&runs_dir, &run_id, call_id, name, content).is_some()
@@ -4731,7 +4776,7 @@ pub async fn agent_compact_conversation(
         cost_usd,
         manual: true,
     };
-    let mut checkpoint = events.clone();
+    let mut checkpoint = events.to_vec();
     checkpoint.push(marker.clone());
     let context_tokens = estimate_prompt_tokens(&reconstruct_prior_messages(
         &checkpoint, structured, Some((runs_dir.as_path(), run_id.as_str())),
@@ -4742,7 +4787,7 @@ pub async fn agent_compact_conversation(
     if let AgentEvent::ContextCompacted { context_tokens: tokens, .. } = &mut marker {
         *tokens = Some(context_tokens);
     }
-    append_event(&runs_dir, &run_id, events.len() as u64, &marker)?;
+    append_event(&runs_dir, &run_id, transcript.len() as u64, &marker)?;
     Ok(CompactionOutcome { summary, kept: cut.kept, context_tokens, cost_usd })
 }
 
@@ -7498,6 +7543,45 @@ mod run_loop_tests {
         assert!((summary.cost_usd.unwrap() - 1.2).abs() < 1e-9);
     }
 
+    /// A Conversation's totals cover all of its messages, a compaction between
+    /// two of them included, while the spending cap stays per Run: $0.80
+    /// already spent does not stop a follow-up capped at $1.
+    #[tokio::test]
+    async fn a_follow_up_adds_to_the_totals_and_gets_its_own_spending_cap() {
+        let (runs_dir, root) = sandbox("usage-carried");
+        std::fs::write(format!("{root}/a.txt"), "hello").unwrap();
+        let usage = |cost| Some(AiUsage { prompt_tokens: Some(100), completion_tokens: Some(10), cost_usd: Some(cost), ..Default::default() });
+        let send = |cost: f64| {
+            let mut read = scripted_turn("Reading.", vec![scripted_tool_call("r", "read_file", serde_json::json!({"path":"a.txt"}))]).unwrap();
+            read.usage = usage(cost);
+            let mut done = scripted_turn("Done.", vec![]).unwrap();
+            done.usage = usage(cost);
+            let mut request = test_request(&root, &[]);
+            request.run_cost_cap_usd = Some(1.0);
+            (request, ScriptedProviderCaller::new(vec![Ok(read), Ok(done)]))
+        };
+        let totals = || {
+            let s = read_summary(&runs_dir, "thread").unwrap();
+            assert_eq!(s.title, "Complete the fixture task.", "a follow-up never renames it");
+            (s.input_tokens, s.output_tokens, (s.cost_usd.unwrap() * 100.0).round() / 100.0, s.status)
+        };
+        let (request, caller) = send(0.40);
+        drive_loop(Arc::new(FakeSupervisor::with_run("thread")), &runs_dir, "thread", request, caller).await;
+        assert_eq!(totals(), (200, 20, 0.80, "done".into()));
+
+        let paid = agent_usage_from(usage(0.05), "mock", "mock-model").unwrap();
+        bill_between_runs(&runs_dir, "thread", &read_events(&runs_dir, "thread").unwrap(), &paid).unwrap();
+        assert_eq!(totals(), (300, 30, 0.85, "done".into()));
+
+        let (mut request, caller) = send(0.40);
+        request.initial_text = "finish on pls".into();
+        drive_loop(Arc::new(FakeSupervisor::with_run("thread")), &runs_dir, "thread", request, caller.clone()).await;
+        let sent = serde_json::to_string(&*caller.seen_messages.lock().unwrap()).unwrap();
+        assert!(sent.contains("finish on pls"));
+        assert_eq!(caller.seen_messages.lock().unwrap().len(), 2, "earlier spending does not reach this Run's cap");
+        assert_eq!(totals(), (500, 50, 1.65, "done".into()));
+    }
+
     #[tokio::test]
     async fn deadline_settles_as_an_error_and_releases_the_run() {
         #[derive(Clone)]
@@ -7640,7 +7724,7 @@ mod run_loop_tests {
     }
 
     #[tokio::test]
-    async fn repeated_malformed_reviews_exhaust_the_call_bound_without_unlocking_execution() {
+    async fn repeated_malformed_reviews_exhaust_the_call_bound_and_never_run_a_refused_check() {
         let id="coverage-format-bound";let (runs_dir,root)=sandbox(id);
         let task="Keep proof.txt containing ready";
         std::fs::write(Path::new(&root).join("proof.txt"),"ready").unwrap();
@@ -7680,6 +7764,64 @@ mod run_loop_tests {
         tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request,caller)).await.unwrap();
         assert_eq!(read_summary(&runs_dir,id).unwrap().status,"error");
         assert!(read_events(&runs_dir,id).unwrap().iter().any(|e|matches!(e,AgentEvent::ToolCallFinished {result,..} if !result.ok && result.content.contains("exhaustiveness"))));
+    }
+
+    /// `/goal Make the first sentence nicer`: a command proves what changed,
+    /// the person judges the rest. Watched it ends done, unwatched it waits.
+    #[tokio::test]
+    async fn a_matter_of_taste_is_done_and_left_to_the_person() {
+        for attended in [true,false] {
+            let id=if attended {"taste-attended"} else {"taste-unattended"};
+            let (runs_dir,root)=sandbox(id);let task="Make the first sentence of a.txt nicer";
+            let review=serde_json::json!({"approved":true,"requirements":[
+                {"source_quote":task,"criterion_ids":["required-check"],"adequate":true,"reason":"The file is there."},
+                {"source_quote":"nicer","criterion_ids":[],"adequate":false,"reason":"Taste.","for_person":"Is the sentence nicer?"},
+            ],"omissions":[]}).to_string();
+            let caller=ScriptedProviderCaller::new(vec![completion_plan(task,"a.txt","test -s a.txt"),scripted_turn(&review,vec![]),
+                scripted_turn("",vec![scripted_tool_call("edit","create_file",serde_json::json!({"path":"a.txt","contents":"nicer"}))]),
+                scripted_turn("Rewrote it.",vec![])]);
+            let mut request=test_request(&root,&[]);request.initial_text=task.into();request.attended=attended;
+            request.require_completion_verification=Some(true);request.auto_approve_commands=Some(true);
+            let sup=Arc::new(FakeSupervisor::with_run(id));sup.with_handle(id,&mut |h|h.trust.set_commands_policy(true));
+            tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request,caller)).await.unwrap();
+            assert_eq!(std::fs::read_to_string(Path::new(&root).join("a.txt")).unwrap(),"nicer");
+            assert_eq!(read_summary(&runs_dir,id).unwrap().status,if attended {"done"} else {"error"});
+            let events=read_events(&runs_dir,id).unwrap();
+            assert!(events.iter().any(|e|matches!(e,AgentEvent::CompletionChecked{verified:true,summary,..} if summary.ends_with("For you to judge: Is the sentence nicer?"))));
+            assert_eq!(events.iter().any(|e|matches!(e,AgentEvent::RunError{error,..} if error.code==error_code::COMPLETION_NEEDS_REVIEW
+                && error.message.contains("Is the sentence nicer?") && !error.retryable)),!attended);
+        }
+    }
+
+    /// Three refused contracts used to leave a run that could never edit. It
+    /// works now, and never says it is proven.
+    #[tokio::test]
+    async fn work_goes_on_unproven_once_every_contract_was_refused() {
+        for attended in [true,false] {
+            let id=if attended {"unproven-attended"} else {"unproven-unattended"};
+            let (runs_dir,root)=sandbox(id);let task="Tidy a.txt";
+            let edit=||scripted_turn("",vec![scripted_tool_call("edit","create_file",serde_json::json!({"path":"a.txt","contents":"tidy"}))]);
+            let mut script=vec![edit()];
+            for attempt in 0..completion::REVIEW_LIMIT {
+                script.push(completion_plan(task,"a.txt",&format!("test -s a.txt # {attempt}")));
+                script.push(scripted_turn(r#"{"approved":false,"requirements":[],"omissions":["Proves nothing."]}"#,vec![]));
+            }
+            script.push(completion_plan(task,"a.txt","test -s a.txt # again"));
+            script.push(edit());script.push(scripted_turn("Tidied.",vec![]));
+            let caller=ScriptedProviderCaller::new(script);
+            let mut request=test_request(&root,&[]);request.initial_text=task.into();request.attended=attended;
+            request.require_completion_verification=Some(true);
+            let sup=Arc::new(FakeSupervisor::with_run(id));
+            tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request,caller.clone())).await.unwrap();
+            let events=read_events(&runs_dir,id).unwrap();
+            let edits:Vec<_>=events.iter().filter_map(|e|match e {AgentEvent::ToolCallFinished{tool_call_id,result,..} if tool_call_id=="edit"=>Some(result.ok),_=>None}).collect();
+            assert_eq!(edits,[false,true],"refused before a contract, open once none can be had");
+            let reviews=caller.seen_messages.lock().unwrap().iter().filter(|m|m[0]["content"]==completion::REVIEW_INSTRUCTION).count();
+            assert_eq!(reviews,completion::REVIEW_LIMIT,"a fourth proposal is not reviewed");
+            assert!(events.iter().any(|e|matches!(e,AgentEvent::CompletionChecked{verified:false,summary,..} if summary==completion::NOT_PROVEN)));
+            assert!(!events.iter().any(|e|matches!(e,AgentEvent::CompletionChecked{verified:true,..})));
+            assert_eq!(read_summary(&runs_dir,id).unwrap().status,if attended {"done"} else {"error"});
+        }
     }
 
     #[tokio::test]
@@ -7753,6 +7895,29 @@ mod run_loop_tests {
         assert!(events.iter().any(|e|matches!(e,AgentEvent::ToolCallFinished{result,..} if result.ok && result.content.contains("clean"))));
         assert!(!events.iter().any(|e|matches!(e,AgentEvent::CompletionChecked{..})));
         assert!(!events.iter().any(|e|matches!(e,AgentEvent::SteeringInjected{..})));
+    }
+
+    /// "change this sentence": the edit goes straight to the person's diff
+    /// policy, with no contract tool in sight and no reviewer call.
+    #[tokio::test]
+    async fn a_conversation_edits_without_a_contract() {
+        let id="conversation-edit";let (runs_dir,root)=sandbox(id);
+        let caller=ScriptedProviderCaller::new(vec![
+            scripted_turn("",vec![scripted_tool_call("edit","create_file",serde_json::json!({"path":"a.txt","contents":"new"}))]),
+            scripted_turn("Changed.",vec![]),
+        ]);
+        let mut request=test_request(&root,&[]);request.initial_text="change this sentence".into();
+        request.require_completion_verification=None;request.require_diff_review=Some(false);
+        admission::admit(admission::RunKind::Manual,&mut request).unwrap();
+        assert!(permission::GateSubject::from_request(&request).permits(completion::TOOL,Some(ToolKind::Completion)).is_err());
+        let sup=Arc::new(FakeSupervisor::with_run(id));
+        tokio::time::timeout(std::time::Duration::from_secs(12),drive_loop(sup,&runs_dir,id,request.clone(),caller.clone())).await.unwrap();
+        assert_eq!(std::fs::read_to_string(Path::new(&root).join("a.txt")).unwrap(),"new");
+        assert_eq!(read_summary(&runs_dir,id).unwrap().status,"done");
+        assert_eq!(caller.seen_messages.lock().unwrap().len(),2,"no coverage review");
+        assert!(!read_events(&runs_dir,id).unwrap().iter().any(|e|matches!(e,AgentEvent::ContextInjected{..})));
+        request.require_completion_verification=Some(true);
+        assert!(permission::GateSubject::from_request(&request).permits(completion::TOOL,Some(ToolKind::Completion)).is_ok());
     }
 
     #[tokio::test]
@@ -8428,6 +8593,14 @@ mod run_loop_tests {
             create("c1", "a.ts", "BROKEN"), done(), create("c2", "b.txt", "x"), done(), create("c3", "c.txt", "x"), done(),
         ], false).await;
         assert_eq!(lines, [back, back, left]);
+
+        // A second check without an answer does not pass for a clean one; a
+        // first one without an answer has nothing to say.
+        let (lines, _) = run("edits-silent", vec![
+            create("c1", "a.ts", "BROKEN"), done(), create("c2", "b.ts", "SILENT"), done(),
+        ], false).await;
+        assert_eq!(lines, [back, "Couldn't check the last edits. Before them, 1 new error left: a.ts:1 — Broken (TS1)"]);
+        assert!(run("edits-mute", vec![create("c1", "a.ts", "SILENT"), done()], false).await.0.is_empty());
     }
 
     #[tokio::test]

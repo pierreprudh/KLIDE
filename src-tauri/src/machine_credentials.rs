@@ -33,6 +33,14 @@ pub fn inventory() -> Vec<AgentCredentials> {
             };
             let state = if id == "vibe" && cfg!(target_os = "linux") {
                 vibe_linux_auth(&path)
+            } else if id == "hermes" {
+                // Its adapter only knows the CLI is installed, which let a
+                // conversation move to a machine where no turn could run.
+                match crate::hermes_settings::has_model_source() {
+                    Ok(true) => "ready",
+                    Ok(false) => "needsLogin",
+                    Err(_) => "unknown",
+                }
             } else {
                 match adapter.check_auth(&path) {
                     Ok((true, _)) => "ready",

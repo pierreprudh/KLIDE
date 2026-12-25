@@ -595,6 +595,7 @@ fn phone_turn(request: &mut StartRunRequest, id: &str, text: &str) {
     request.attachments.clear();
     request.retry = false;
     request.conversation_history = None;
+    (request.message_id, request.rewind) = (None, vec![]);
     if let Some(context) = &mut request.context {
         context.attachments.clear();
         context.lens_items.clear();
@@ -736,6 +737,34 @@ mod tests {
                 seq
             );
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A subscription chat runs here, not in the app: its rewind is written by
+    /// this host's admission, and whoever follows hears it in its place.
+    #[tokio::test]
+    async fn a_hosted_turn_records_the_rewind_it_carries_and_replays_without_it() {
+        let (dir, mut request, _) = fixture("rewind");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let host = RunHost::new(dir.clone(), Arc::new(move |_, seq, event| { let _ = tx.send((seq, event.clone())); }));
+        let runs = dir.join("runs");
+        let script = |text: &str| test_support::ScriptedProviderCaller::new(vec![test_support::scripted_turn(text, vec![])]);
+        (request.initial_text, request.message_id) = ("the typo".into(), Some("first".into()));
+        host.start_with(request.clone(), runs.clone(), script("about the typo")).unwrap();
+        settled(&host).await;
+        let length = read_events(&runs, "conversation").unwrap().len() as u64;
+        while rx.try_recv().is_ok() {}
+        (request.initial_text, request.message_id) = ("fixed".into(), Some("second".into()));
+        request.rewind = vec![types::RemovedMessage { message_id: Some("first".into()), text: None, sent_at: None, removed_at: now_ms() }];
+        let caller = script("about the fix");
+        assert_eq!(host.start_with(request, runs.clone(), caller.clone()).unwrap(), length);
+        settled(&host).await;
+        let sent = serde_json::to_string(&caller.seen_messages.lock().unwrap()[0]).unwrap();
+        assert!(sent.contains("fixed") && !sent.contains("typo"), "{sent}");
+        let (seq, event) = rx.try_recv().unwrap();
+        assert_eq!(seq, length);
+        assert!(matches!(event, AgentEvent::ConversationRewound { .. }));
+        assert_eq!(rx.try_recv().unwrap().0, length + 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -7,6 +7,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { AgentAttachment } from "./agent/types";
+import { holdsBackText } from "./sensitivePaths";
 
 export type EditorSelection = { startLine: number; endLine: number; text: string };
 
@@ -29,8 +30,6 @@ export const EDITOR_MIME = "text/x-klide-editor";
 /** What `@file` allows too. */
 const TEXT_LIMIT = 12_000;
 const MAX_ERRORS = 10;
-/** Named to the chat, but their text leaves only by an explicit ⌘L. */
-const SECRET_FILE = /(^|\/)(\.env[^/]*|\.npmrc|\.netrc|id_[a-z0-9]+|[^/]*\.(pem|key|p8|p12|pfx|jks|keystore)|[^/]*(credentials|secrets?|service[-_]account)[^/]*\.(json|ya?ml|toml))$/i;
 
 let current: EditorContext | null = null;
 /** What a chat may use of it: null when not shared or left out, and without a
@@ -101,7 +100,7 @@ const cut = (text: string) => (text.length > TEXT_LIMIT ? `${text.slice(0, TEXT_
 function selectionAttachment(context: EditorContext, selection: EditorSelection, explicit: boolean): AgentAttachment {
   const { startLine, endLine, text } = selection;
   const where = linesLabel(selection);
-  const secret = !explicit && SECRET_FILE.test(context.path);
+  const secret = !explicit && holdsBackText(context.path);
   const errors = context.read().errors.filter(({ line }) => line >= startLine && line <= endLine);
   return {
     path: placeOf(context.path, selection),
@@ -126,7 +125,7 @@ function errorLines(errors: { line: number; message: string }[]): string[] {
 
 function fileAttachment(context: EditorContext, canReadFiles: boolean): AgentAttachment {
   const { text, errors } = context.read();
-  const secret = SECRET_FILE.test(context.path);
+  const secret = holdsBackText(context.path);
   // An agent reads the file itself; it cannot read unsaved edits, and a model
   // without tools cannot read anything.
   const include = !secret && (context.dirty || !canReadFiles);

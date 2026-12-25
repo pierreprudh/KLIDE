@@ -762,6 +762,11 @@ pub(crate) struct OpenAiCache {
     /// aggregator passing the request to a model whose cache is opt-in —
     /// Claude or Gemini through OpenRouter.
     pub(crate) breakpoints: bool,
+    /// OpenCode Go's `x-opencode-session`: it routes a conversation's requests
+    /// together so they meet their own cache, and refuses one without it. The
+    /// conversation's Run id; only sent to OpenCode Go, along with Klide's own
+    /// user agent, as it asks.
+    pub(crate) session: Option<String>,
 }
 
 impl OpenAiCache {
@@ -774,6 +779,7 @@ impl OpenAiCache {
             key: (provider == "openai").then(|| run_id.map(str::to_string)).flatten(),
             breakpoints: provider == "openrouter"
                 && (model.starts_with("anthropic/") || model.starts_with("google/gemini")),
+            session: (provider == crate::providers::OPENCODE_GO).then(|| crate::providers::opencode_go_session(run_id)),
         }
     }
 }
@@ -890,6 +896,12 @@ impl StreamingProvider for OpenAiAdapter {
             req = req
                 .header("HTTP-Referer", "https://github.com/pierreprudh/KLIDE")
                 .header("X-Title", "Klide");
+        }
+        if self.provider == crate::providers::OPENCODE_GO {
+            req = req.header(reqwest::header::USER_AGENT, crate::providers::KLIDE_AGENT);
+        }
+        if let Some(session) = &self.cache.session {
+            req = req.header(crate::providers::OPENCODE_GO_SESSION, session);
         }
         Ok(req)
     }
@@ -2804,6 +2816,39 @@ mod tests {
     }
 
     #[test]
+    fn opencode_go_gets_klides_name_and_the_conversation_and_no_one_else_does() {
+        let request = |provider: &str| {
+            let adapter = OpenAiAdapter {
+                stop_reason: None,
+                allowed_models: Vec::new(),
+                answered_model: None,
+                provider: provider.to_string(),
+                chat_url: "https://example.test/v1/chat/completions".to_string(),
+                include_tools: true,
+                include_usage_in_stream: true,
+                include_cost_accounting: false,
+                send_attribution: false,
+                auth_header: None,
+                model: "kimi-k3".to_string(),
+                messages: vec![serde_json::json!({ "role": "user", "content": "hi" })],
+                tools: None,
+                key: Some("sk-test".to_string()),
+                reasoning_effort: None,
+                max_output_tokens: None,
+                usage: AiUsage::default(),
+                cache: OpenAiCache::for_turn(provider, "kimi-k3", Some("run-1")),
+            };
+            adapter.build_request(&reqwest::Client::new()).unwrap().build().unwrap()
+        };
+        let go = request("opencode-go");
+        assert_eq!(go.headers().get("x-opencode-session").unwrap(), "run-1");
+        assert_eq!(go.headers().get("user-agent").unwrap(), crate::providers::KLIDE_AGENT);
+        let other = request("moonshot");
+        assert!(other.headers().get("x-opencode-session").is_none());
+        assert!(other.headers().get("user-agent").is_none());
+    }
+
+    #[test]
     fn a_named_auth_header_carries_the_key_instead_of_authorization() {
         let bearer = build_flagged_request(false, false);
         assert_eq!(bearer.headers().get("authorization").unwrap(), "Bearer sk-test");
@@ -3583,6 +3628,10 @@ mod tests {
         assert!(OpenAiCache::for_turn("mistral", "mistral-large", Some("run-1")).key.is_none(), "a strict endpoint never sees the field");
         assert!(OpenAiCache::for_turn("openrouter", "anthropic/claude-opus-5-5", None).breakpoints);
         assert!(!OpenAiCache::for_turn("openrouter", "deepseek/deepseek-v4", None).breakpoints, "automatic caches need no markers");
+        assert_eq!(OpenAiCache::for_turn("opencode-go", "kimi-k3", Some("run-1")).session.as_deref(), Some("run-1"));
+        assert!(OpenAiCache::for_turn("openrouter", "moonshotai/kimi-k3", Some("run-1")).session.is_none());
+        let one_off = || OpenAiCache::for_turn("opencode-go", "kimi-k3", None).session.unwrap();
+        assert!(one_off().starts_with("klide-") && one_off() != one_off(), "Go refuses a request with no session");
 
         let mut messages = vec![
             serde_json::json!({ "role": "system", "content": "You are Kit." }),

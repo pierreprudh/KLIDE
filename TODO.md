@@ -6,6 +6,15 @@ mode, provider, context, skills, rules, diffs, and history. Avoid always-visible
 dashboards, seeded demos, and telemetry panels unless the user explicitly opens
 them.
 
+## OpenCode Go in key sync, 2026-12-24
+
+- [x] OpenCode Go is a hosted provider, so key sync sends its key to a machine
+  behind the secret wall. OpenCode's own `auth.json` is never written there: any
+  command an agent runs could read it.
+- [ ] Dogfood: sync to klide-vps, then OpenCode there on an OpenCode Go model.
+- [ ] A conversation on OpenCode's own `opencode-go/…` model still needs a sign-in
+  there; it could switch to the synced key by itself.
+
 ## Code intelligence — language servers in the editor, 2026-12-22
 
 How it works: `docs/ARCHITECTURE.md` › Code intelligence.
@@ -19,8 +28,7 @@ How it works: `docs/ARCHITECTURE.md` › Code intelligence.
 
 ## Dec 9 architecture leftovers — merged 2026-12-14
 
-The four "Worth" candidates from the Dec 9 review, finished from agent worktrees
-(backups: `archive/arch-*-2026-12-09`).
+The four "Worth" candidates from the Dec 9 review, finished from agent worktrees.
 
 - [ ] Provider menu: Focus (`buildProviderOptions`), Watch CI and the schedule picker still build their own rows; move them onto `useProviderMenu` + `providerMenuOptions` / `providerScheduleOptions`.
 - [x] Provider menu: Foundations › Tidy up moved off the native select onto `useProviderMenu` + `providerMenuOptions` (2026-12-21) — same Local / Subscription / API rows, rows that can't run read quieted, ↗ to Settings › API keys for a keyless hosted provider. A `tidy` surface quiets signed-out CLIs (its menu offers no login).

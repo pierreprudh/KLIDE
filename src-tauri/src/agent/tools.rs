@@ -5,8 +5,9 @@ use super::todo;
 use super::glob_match::wildcard_match;
 use super::permission::GateSubject;
 use super::types::{AgentMode, DiffProposal, ToolResult};
+use crate::sensitive_paths::{git_exclusions, is_sensitive_path};
 use crate::workspace::{
-    is_sensitive_path, Access, Workspace, AGENT_MAX_WRITE_BYTES,
+    Access, Workspace, AGENT_MAX_EDIT_BYTES, AGENT_MAX_WRITE_BYTES,
     USER_MAX_READ_BYTES,
 };
 use std::collections::HashMap;
@@ -2674,7 +2675,7 @@ fn format_command_output(process: &super::process::ProcessHandle) -> Option<Stri
 pub struct CommandPreflight {
     pub external_paths: Vec<String>,
     /// Credential-shaped files the command names (`.env`, `~/.ssh/…`, a
-    /// `.pem`…, by `workspace::is_sensitive_path`) and Keychain reads through
+    /// `.pem`…, by `sensitive_paths`) and Keychain reads through
     /// `security`. The file tools already refuse these; a shell command that
     /// names one always asks, whatever the rung or a project rule says.
     pub credential_paths: Vec<String>,
@@ -2761,7 +2762,7 @@ fn credential_mentions(root: &Path, tokens: &[String], home: Option<&str>, base:
                 base.join(&expanded)
             };
             let path = normalize_command_path(&path);
-            if crate::workspace::is_sensitive_path(root, &path) {
+            if is_sensitive_path(root, &path) {
                 push(path.strip_prefix(root).unwrap_or(&path).to_string_lossy().to_string());
             }
         }
@@ -3310,31 +3311,12 @@ fn get_git_diff(root: &Path, input: &serde_json::Value) -> ToolResult {
 Open it locally yourself if needed; do not send its contents to a model."
             ));
         }
-        args.push("--");
-        args.push(p);
-    } else {
-        args.extend([
-            "--",
-            ".",
-            ":(exclude,glob)**/.env",
-            ":(exclude,glob)**/.env.*",
-            ":(exclude,glob)**/.npmrc",
-            ":(exclude,glob)**/.pypirc",
-            ":(exclude,glob)**/.netrc",
-            ":(exclude,glob)**/.git-credentials",
-            ":(exclude,glob)**/*.pem",
-            ":(exclude,glob)**/*.key",
-            ":(exclude,glob)**/*.p12",
-            ":(exclude,glob)**/*.pfx",
-            ":(exclude,glob)**/*.jks",
-            ":(exclude,glob)**/.ssh/**",
-            ":(exclude,glob)**/.aws/**",
-            ":(exclude,glob)**/.gnupg/**",
-            ":(exclude,glob)**/.azure/**",
-            ":(exclude,glob)**/.kube/**",
-            ":(exclude,glob)**/.config/gcloud/**",
-        ]);
     }
+    // Left out whatever the path is: a folder or a wildcard covers such files
+    // without naming them.
+    let excluded = git_exclusions();
+    args.extend(["--", path.as_deref().unwrap_or(".")]);
+    args.extend(excluded.iter().map(String::as_str));
     match git_output(root, &args) {
         Ok(output) => ok(format!(
             "Git diff{}:\n{}",
@@ -4022,7 +4004,7 @@ fn preview_write_file(
     let rel = ws.display(&full);
     // Agent-tier read: an edit to a credential-shaped file is refused here,
     // before a diff is ever proposed — the diff gate is review, not the guard.
-    let current = ws.read_text(&full, Access::Agent).map_err(err)?;
+    let current = ws.read_for_edit(&full).map_err(err)?;
     // Staleness guard (omp's `#tag`, lite): if the live file no longer hashes
     // to what the model last read, the edit still targets the *current* text
     // (so it's safe to apply), but flag it so the diff reviewer — and the model
@@ -4053,8 +4035,8 @@ fn preview_write_file(
     } else {
         None
     };
-    if new_content.len() as u64 > AGENT_MAX_WRITE_BYTES {
-        return Err(err("Resulting file would be too large".to_string()));
+    if new_content.len() as u64 > AGENT_MAX_EDIT_BYTES {
+        return Err(err(format!("Resulting file would be too large (max {AGENT_MAX_EDIT_BYTES} bytes)")));
     }
     Ok(DiffProposal {
         binary: None,
@@ -4285,6 +4267,40 @@ pub fn clean_context_ids(tool_call_ids: &[String], messages: &mut Vec<serde_json
 mod tests {
     use super::*;
 
+    /// Every path `read_file` refuses stays out of a diff too, asked for as
+    /// the whole project, as a folder, or through a wildcard.
+    #[test]
+    fn a_git_diff_leaves_out_what_the_file_tools_refuse() {
+        let dir = std::env::temp_dir().join(format!("klide-diff-secrets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.canonicalize().unwrap();
+        let cases = crate::sensitive_paths::tests::cases();
+        let git = |args: &[&str]| git_output(&root, args).unwrap();
+        git(&["init", "-q"]);
+        let write = |text: &str| {
+            for path in cases.sensitive.iter().chain(&cases.ordinary) {
+                let file = root.join("app").join(path);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, format!("{text} {path}\n")).unwrap();
+            }
+        };
+        write("before");
+        git(&["add", "-A", "-f"]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]);
+        write("after");
+        for input in [serde_json::json!({}), serde_json::json!({"path": "app"}), serde_json::json!({"path": "app/*"})] {
+            let diff = get_git_diff(&root, &input).content;
+            for path in &cases.sensitive {
+                assert!(!diff.contains(&format!("+after {path}\n")), "{path} left with {input}");
+            }
+            for path in &cases.ordinary {
+                assert!(diff.contains(&format!("+after {path}")), "{path} is missing with {input}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn string_arg_preserves_whitespace() {
         let input = serde_json::json!({ "old_str": "    return x;\n" });
@@ -4402,6 +4418,17 @@ mod tests {
         assert!(!read(serde_json::json!({ "path": "big.ts", "start_line": last + 1 })).ok);
         assert!(!read(serde_json::json!({ "path": "big.ts", "start_line": 9, "end_line": 3 })).ok);
         assert!(!read(serde_json::json!({ "path": ".env", "start_line": 1 })).ok);
+
+        // And edited, with a diff of the change alone.
+        let replace = |path: &str| preview_write_file(&ws, &serde_json::json!({
+            "path": path, "old_str": "const needle = 1;", "new_str": "const needle = 2;"
+        }), "run");
+        let proposal = replace("big.ts").unwrap();
+        assert!(proposal.unified_diff.len() < 200, "{}", proposal.unified_diff);
+        assert!(apply_write(dir.to_str().unwrap(), &proposal).unwrap().ok);
+        assert_eq!(std::fs::read_to_string(dir.join("big.ts")).unwrap(), big.replace("needle = 1", "needle = 2"));
+        std::fs::write(dir.join("huge.ts"), format!("{}{big}", "x".repeat(AGENT_MAX_EDIT_BYTES as usize))).unwrap();
+        assert!(replace("huge.ts").unwrap_err().content.contains("too large"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

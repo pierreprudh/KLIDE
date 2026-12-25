@@ -11,7 +11,7 @@ The full map of the code: stack, repo layout, how the pieces fit, what has shipp
 | Terminal | **xterm.js** + Rust **portable-pty** | Real shell, not a sandbox |
 | Frontend | **React 19 + TypeScript + Vite** | |
 | Local AI | **Ollama** (`localhost:11434`) + **MLX** (`mlx_lm.server` on `:8080`) | Both run the full tool harness; Ollama lists installed models |
-| Online AI | Anthropic, OpenAI, Mistral, xAI, DeepSeek, OpenRouter, Gemini, Vertex AI, Bedrock, Azure OpenAI, Groq, Cerebras, Fireworks, Hugging Face, Vercel AI Gateway, Cloudflare AI Gateway, Moonshot, Kimi For Coding, MiniMax, Z.AI, Xiaomi MiMo, Prime Inference + self-hosted OpenAI-wire endpoints | Keys in macOS Keychain; self-hosted tokens via `${VAR}` refs; account-scoped URLs (Azure resource, AWS region, Cloudflare account, GCP project) fill `${VAR}` from Settings / env |
+| Online AI | Anthropic, OpenAI, Mistral, xAI, DeepSeek, OpenRouter, Gemini, Vertex AI, Bedrock, Azure OpenAI, Groq, Cerebras, Fireworks, Hugging Face, Vercel AI Gateway, Cloudflare AI Gateway, Moonshot, Kimi For Coding, MiniMax, Z.AI, Xiaomi MiMo, Prime Inference, OpenCode Go (its key can be the one OpenCode saved) + self-hosted OpenAI-wire endpoints | Keys in macOS Keychain; self-hosted tokens via `${VAR}` refs; account-scoped URLs (Azure resource, AWS region, Cloudflare account, GCP project) fill `${VAR}` from Settings / env |
 | Documents | **IronCalc** (Rust) recalculates, **ExcelJS** renders | A run writes a real `.xlsx`; Klide opens it in a built-in sheet surface |
 | Auto-install | `npx skills add <owner/repo>` | Skill install + uninstall via Rust commands |
 
@@ -206,6 +206,8 @@ Klide/
 │   │       ├── transcriptReducer.ts  Live Msg[] view of one run's fold (region splice, stable refs)
 │   │       ├── turnDriver.ts      Streaming state machine for one turn
 │   │       ├── runController.ts   The panel's one owner of the turn queue, the live Run attachment and the gate table — no React
+│   │       ├── turnAssembly.ts    Any origin (composer, Focus, retry, edit, card…) into one turn, and what it may take from the composer
+│   │       ├── runRequest.ts      The Settings limits and system prompt every Run starts with
 │   │       ├── conversationSession.ts Atomic live Conversation identity
 │   │       ├── contextBudget.ts   Context-window accounting + auto-compaction threshold
 │   │       ├── autonomyLadder.ts  Mode choices + the Goal policy cycle (review/auto/full)
@@ -370,6 +372,7 @@ Klide/
     │       ├── todo.rs            On-disk agent TODO list + mutation events
     │       ├── types.rs           Agent types (events, diffs, summaries)
     │       ├── opened_prs.rs      Which PRs a conversation opened, read from its transcript
+    │       ├── transcript_facts.rs Title, latest turn and open cards, folded once for every reader
     │       └── transcripts.rs     Transcript persistence (JSONL, durable appends + atomic summaries)
     └── capabilities/
 ```
@@ -729,6 +732,18 @@ notes the model writes from the cached prompt, and rebuild the prompt through
 replay. The `ContextCompacted` marker lands after the turns it keeps and says
 how many (`kept`); `compaction::effective_events` is the one reading of it.
 The panel only renders markers and offers `/compact` (same Rust path).
+
+Retry, Edit and Delete end the past with a `ConversationRewound` event. The
+panel keeps the removed messages' ids (`Conversation.rewind`) until a turn is
+accepted; that turn's request carries them, and `run_host::admit` writes the
+event under the Run's lease, on whichever host runs the turn. An id the
+Transcript does not hold writes nothing. `agent/past.rs::standing` drops the
+removed turns and any compaction written after them (its notes had read them),
+and `effective_events`, search, peek and the phone read through it;
+`src/agent/past.ts` is the panel's copy, held to it by `past.cases.json`. The
+CLI sessions that read the removed turns are forgotten, on disk at admission and
+in each process by the rewind count (`delegate::CliThread`), so the next turn
+takes the cold start that carries the history.
 The trigger reserves the actual schema estimate as well as reply space. A final
 fit check after per-turn context delivery rejects a still-oversized native
 request with `context_window_exceeded`; this remains a heuristic, not exact

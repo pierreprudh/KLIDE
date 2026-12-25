@@ -55,14 +55,16 @@ function TextAction({ label, title, onClick, disabled, tone }: { label: string; 
 
 /** File edit / creation review in Klide's own shape: one rounded group on the
  *  content surface — the file and its count on one line, Reject / Apply on
- *  the right, a subtle chevron that opens the hunks under a hairline. */
+ *  the right, the hunks under a hairline. A chevron folds and opens them. */
 export function InlineDiffReview({ edit, onApply, onApplyAll, onReject, onRevert, onReapply, onOpenInGit, onRequestChanges, onOpenChanges }: Props) {
   // The Git panel's renderer: dual gutters, word highlights, quiet hunk bands.
   const { blocks, added, removed } = useMemo(
     () => diffFromContents(edit.oldContent, edit.newContent),
     [edit.oldContent, edit.newContent]
   );
-  const [expanded, setExpanded] = useState(false);
+  // An edit waiting for an answer shows what it changes; one already on disk
+  // stays folded.
+  const [expanded, setExpanded] = useState(!!onApply);
   const [note, setNote] = useState("");
 
   const requestChanges = () => {
@@ -78,18 +80,19 @@ export function InlineDiffReview({ edit, onApply, onApplyAll, onReject, onRevert
 
   return (
     <div className="ai-qa-card klide-diff-card" data-open={expanded}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 8px 8px 14px", minWidth: 0 }}>
+      {/* In a narrow panel the actions take a line of their own, under the file. */}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 10px", padding: "8px 8px 8px 14px", minWidth: 0 }}>
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
           title={edit.path}
-          style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0, padding: 0, border: "none", background: "transparent", font: "inherit", textAlign: "left", cursor: "default" }}
+          style={{ display: "flex", alignItems: "center", gap: 8, flex: "1 1 auto", minHeight: 28, minWidth: 0, padding: 0, border: "none", background: "transparent", font: "inherit", textAlign: "left", cursor: "default" }}
         >
           <ChevronIcon open={expanded} size={12} style={{ flexShrink: 0, color: "var(--fg-dim)", transition: "transform var(--motion-med) var(--ease-soft)" }} />
           <span style={{ display: "flex", minWidth: 0, fontSize: 13, whiteSpace: "nowrap" }}>
-            <span style={{ color: "var(--fg-dim)", overflow: "hidden", textOverflow: "ellipsis", direction: "rtl", minWidth: 0 }}>{dir}</span>
-            <span style={{ color: "var(--fg-strong)", flexShrink: 0 }}>{name}</span>
+            <span style={{ color: "var(--fg-dim)", overflow: "hidden", textOverflow: "ellipsis", direction: "rtl", minWidth: 0 }}><bdi>{dir}</bdi></span>
+            <span style={{ color: "var(--fg-strong)", overflow: "hidden", textOverflow: "ellipsis", flexShrink: 0, maxWidth: "100%" }}>{name}</span>
           </span>
           {edit.isCreate && <span style={{ flexShrink: 0, fontSize: 12, color: "var(--fg-dim)" }}>new</span>}
           <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 11, display: "flex", gap: 6, fontVariantNumeric: "tabular-nums" }}>
@@ -97,7 +100,7 @@ export function InlineDiffReview({ edit, onApply, onApplyAll, onReject, onRevert
             {removed > 0 && <span style={{ color: "var(--diff-remove)" }}>−{removed}</span>}
           </span>
         </button>
-        <span style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 4 }}>
+        <span style={{ flexShrink: 0, marginLeft: "auto", display: "flex", alignItems: "center", gap: 4 }}>
           {onOpenInGit && <TextAction label="Open in Git" onClick={onOpenInGit} />}
           {onReapply ? (
             <>
@@ -117,15 +120,15 @@ export function InlineDiffReview({ edit, onApply, onApplyAll, onReject, onRevert
       </div>
 
       {expanded && (
-        <div style={{ borderTop: "1px solid var(--border)", display: "grid", gap: 10, padding: "10px 14px 12px" }}>
+        <div style={{ borderTop: "1px solid var(--border)", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, padding: "10px 14px 12px" }}>
           {edit.reason && (
             <div style={{ fontSize: 12, lineHeight: 1.45, color: "var(--fg-subtle)" }}>{edit.reason}</div>
           )}
           <div className="klide-scroll-slim" style={{ maxHeight: 260, overflow: "auto" }}>
-            <DiffView blocks={blocks} limit={Infinity} inset={false} flush />
+            <DiffView blocks={blocks} limit={Infinity} inset={false} flush compact />
           </div>
           {(onRequestChanges || onOpenChanges) && (
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px" }}>
               {onRequestChanges && (
                 <input
                   value={note}

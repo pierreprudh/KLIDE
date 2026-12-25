@@ -1,0 +1,30 @@
+{
+  "standing": [
+    { "name": "nothing removed", "events": ["start", "user:a", "answer", "done"], "stands": [0, 1, 2, 3] },
+    { "name": "the last turn replaced", "events": ["start", "user:a", "answer", "done", "start", "injected", "user:b", "answer", "done", "rewind:b", "start", "user:c"], "stands": [0, 1, 2, 3, 10, 11] },
+    { "name": "the first turn replaced, named in between", "events": ["start", "title", "user:a", "answer", "done", "rewind:a", "start", "user:b"], "stands": [6, 7] },
+    { "name": "two rewinds in a row", "events": ["start", "user:a", "answer", "done", "start", "user:b", "answer", "done", "rewind:b", "rewind:a", "start", "user:c"], "stands": [10, 11] },
+    { "name": "the replacement replaced", "events": ["start", "user:a", "answer", "done", "start", "user:b", "done", "rewind:b", "start", "user:c", "done", "rewind:c", "start", "user:d"], "stands": [0, 1, 2, 3, 12, 13] },
+    { "name": "a compaction before the removed turn stays", "events": ["start", "user:a", "answer", "done", "compact:2", "start", "user:b", "answer", "done", "rewind:b", "start", "user:c"], "stands": [0, 1, 2, 3, 4, 10, 11] },
+    { "name": "a compaction that read the removed turn goes with it", "events": ["start", "user:a", "answer", "done", "start", "user:b", "compact:2", "answer", "done", "rewind:b", "start", "user:c"], "stands": [0, 1, 2, 3, 10, 11] },
+    { "name": "the newer of two compactions goes, the older stays", "events": ["start", "user:a", "done", "compact:0", "start", "user:b", "done", "compact:0", "rewind:b", "start", "user:c"], "stands": [0, 1, 2, 3, 9, 10] },
+    { "name": "a compaction after a rewind", "events": ["start", "user:a", "done", "start", "user:b", "done", "rewind:b", "start", "user:c", "done", "compact:3"], "stands": [0, 1, 2, 7, 8, 9, 10] },
+    { "name": "a message the Transcript does not hold", "events": ["start", "user:a", "answer", "done", "rewind:z", "start", "user:b"], "stands": [0, 1, 2, 3, 5, 6] },
+    { "name": "a turn that ran since stays", "events": ["start", "user:a", "done", "start", "user:b", "done", "start", "injected", "answer", "done", "rewind:b:4", "start", "user:c"], "stands": [0, 1, 2, 6, 7, 8, 9, 11, 12] },
+    { "name": "a compaction in the turn that ran since read the removed one", "events": ["start", "user:a", "done", "start", "user:b", "done", "start", "compact:1", "answer", "done", "rewind:b:4"], "stands": [0, 1, 2, 6, 8, 9] },
+    { "name": "a turn that never settled", "events": ["start", "user:a", "answer", "start", "user:b", "rewind:b", "start", "user:c"], "stands": [0, 1, 2, 6, 7] }
+  ],
+  "rewind": [
+    { "name": "nothing removed", "events": ["start", "user:a", "done"], "removed": [], "rewind": null },
+    { "name": "the earliest of those removed", "events": ["start", "user:a", "done", "start", "user:b", "done", "start", "user:c", "done"], "removed": [{ "messageId": "c", "removedAt": 20 }, { "messageId": "b", "removedAt": 20 }], "rewind": "rewind:b" },
+    { "name": "never sent", "events": ["start", "user:a", "done"], "removed": [{ "messageId": "z", "removedAt": 20 }], "rewind": null },
+    { "name": "never sent, beside one that was", "events": ["start", "user:a", "done", "start", "user:b", "done"], "removed": [{ "messageId": "z", "removedAt": 20 }, { "messageId": "b", "removedAt": 20 }], "rewind": "rewind:b" },
+    { "name": "already recorded", "events": ["start", "user:a", "done", "start", "user:b", "done", "rewind:b"], "removed": [{ "messageId": "b", "removedAt": 20 }], "rewind": null },
+    { "name": "a turn started since stays", "events": ["start", "user:a", "done", "start", "user:b", "done", "start", "answer", "done"], "removed": [{ "messageId": "b", "removedAt": 5 }], "rewind": "rewind:b:3" },
+    { "name": "no id: the same words twice, the second removed", "events": ["start", "user:a:go", "done", "start", "user:b:go", "done"], "removed": [{ "text": "go", "sentAt": 3, "removedAt": 20 }], "rewind": "rewind:b" },
+    { "name": "no id: the same words twice, both removed", "events": ["start", "user:a:go", "done", "start", "user:b:go", "done"], "removed": [{ "text": "go", "sentAt": 0, "removedAt": 20 }, { "text": "go", "sentAt": 3, "removedAt": 20 }], "rewind": "rewind:a" },
+    { "name": "no id: the words of the message that replaced it are not it", "events": ["start", "user:a:go", "done", "rewind:a", "start", "user:b:go", "done"], "removed": [{ "text": "go", "sentAt": 0, "removedAt": 3 }], "rewind": null },
+    { "name": "no id: other words", "events": ["start", "user:a:go", "done"], "removed": [{ "text": "stop", "sentAt": 0, "removedAt": 20 }], "rewind": null },
+    { "name": "no id and no time", "events": ["start", "user:a:go", "done"], "removed": [{ "text": "go", "removedAt": 20 }], "rewind": null }
+  ]
+}

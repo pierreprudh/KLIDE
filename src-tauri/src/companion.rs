@@ -5,6 +5,7 @@ use crate::agent::{
     transcripts::validate_run_id,
     types::{AgentContentBlock, AgentEvent, AgentMode, ToolResult},
 };
+use crate::agent::transcript_facts::{facts, TranscriptFacts};
 use crate::pty_wire::{
     CompanionReply, Request as DaemonRequest, Response as DaemonResponse,
     COMPANION_APPROVAL_REQUIRES_MAC,
@@ -673,7 +674,7 @@ impl Session {
         self.readable(id)?;
         let on_mac = || error(StatusCode::CONFLICT, "Continue this conversation on the Mac.");
         let read = self.transcripts.read(&self.runs_dir, id).map_err(|_| self.gone())?;
-        if !read.summary.agent.as_deref().is_some_and(crate::providers::is_subscription_provider) || on_a_machine(&self.data, id) {
+        if !read.facts.agent.as_deref().is_some_and(crate::providers::is_subscription_provider) || on_a_machine(&self.data, id) {
             return Err(on_mac());
         }
         (self.locate_host)(&self.data, id).ok_or_else(on_mac)
@@ -682,7 +683,7 @@ impl Session {
     /// Where the conversation's latest turn starts: the daemon answers a card
     /// only for the turn it is running.
     fn current_turn(&self, id: &str) -> Result<u64, String> {
-        self.transcripts.read(&self.runs_dir, id)?.turn_start.ok_or_else(|| "The conversation has not started".into())
+        self.transcripts.read(&self.runs_dir, id)?.facts.turn_start.map(|at| at as u64).ok_or_else(|| "The conversation has not started".into())
     }
 
     /// One page of the whole conversation, every turn, from `from`. Streamed
@@ -716,7 +717,7 @@ impl Session {
             visible.push(event.clone());
         }
         // A turn with no end whose lease nobody holds died with its process.
-        let live = !read.ended && run_is_live(&self.data, &self.runs_dir, id);
+        let live = read.facts.end.is_none() && run_is_live(&self.data, &self.runs_dir, id);
         Ok(json!({"events": visible, "next": next, "more": next < length, "live": live}))
     }
 }
@@ -1324,15 +1325,12 @@ pub struct CompanionOffer {
 
 #[cfg(test)]
 fn conversation_title(runs: &Path, id: &str) -> String {
-    conversation_summary(runs, id).title
+    title_of(&facts(&crate::agent::transcripts::read_events(runs, id).unwrap_or_default())).to_owned()
 }
 
-struct Summary {
-    title: String,
-    /// A card the phone can see is asked and not yet answered.
-    open: bool,
-    /// The provider of the latest turn.
-    agent: Option<String>,
+/// The name the phone shows for a conversation the sidebar has not named.
+fn title_of(facts: &TranscriptFacts) -> &str {
+    facts.title.as_deref().unwrap_or("Untitled conversation")
 }
 
 /// A transcript as the phone sees it: every event in its place (`None` where
@@ -1341,12 +1339,9 @@ struct Conversation {
     /// Its file when read: length and modification time.
     stamp: (u64, Option<SystemTime>),
     events: Vec<Option<Value>>,
-    summary: Summary,
-    /// Where the latest turn starts: the daemon answers a card only for the
-    /// turn it is running.
-    turn_start: Option<u64>,
-    /// The latest turn wrote its end.
-    ended: bool,
+    /// Where its latest turn starts and whether it ended, too: the daemon
+    /// answers a card only for the turn it is running.
+    facts: TranscriptFacts,
 }
 
 /// The conversation continues on a Remote machine: a turn started here would
@@ -1380,55 +1375,20 @@ impl Transcripts {
             }
         }
         let events = crate::agent::transcripts::read_events(runs, id)?;
-        let summary = summarize(&events);
-        let turn_start = events.iter().rposition(|event| matches!(event, AgentEvent::RunStarted { .. })).map(|at| at as u64);
-        let ended = events.iter().rev()
-            .take_while(|event| !matches!(event, AgentEvent::RunStarted { .. }))
-            .any(|event| matches!(event, AgentEvent::RunResult { .. } | AgentEvent::RunError { .. }));
-        let read = Arc::new(Conversation { stamp, summary, turn_start, ended, events: events.into_iter().map(public_event).collect() });
+        let facts = facts(&events);
+        // What the person removed keeps its place and shows nothing.
+        let mut standing = vec![false; events.len()];
+        for at in crate::agent::past::standing_indexes(&events) {
+            standing[at] = true;
+        }
+        let events = events.into_iter().zip(standing).map(|(event, stands)| if stands { public_event(event) } else { None }).collect();
+        let read = Arc::new(Conversation { stamp, facts, events });
         let mut kept = self.0.lock().map_err(|_| "Transcripts are unavailable")?;
         if kept.len() >= MAX_CACHED && !kept.contains_key(id) {
             kept.clear();
         }
         kept.insert(id.to_owned(), read.clone());
         Ok(read)
-    }
-}
-
-#[cfg(test)]
-fn conversation_summary(runs: &Path, id: &str) -> Summary {
-    summarize(&crate::agent::transcripts::read_events(runs, id).unwrap_or_default())
-}
-
-/// One read of the transcript: what the phone's list says about it.
-fn summarize(events: &[AgentEvent]) -> Summary {
-    let mut title = None;
-    let mut agent = None;
-    let mut open = std::collections::HashSet::new();
-    for event in events {
-        match event {
-            AgentEvent::RunStarted { provider, .. } => agent = Some(provider.clone()),
-            AgentEvent::ConversationTitled { title: named, .. } if !named.trim().is_empty() => title = Some(named.clone()),
-            // Most transcripts have no title event: the first message's first
-            // line stands in, as the CLIs' own lists do.
-            AgentEvent::UserMessage { text, .. }
-                if title.is_none() && !text.trim().is_empty() => {
-                    title = Some(crate::delegate::clean_title(text.trim()));
-                }
-            AgentEvent::PermissionRequested { request, auto_answered: false, .. } => { open.insert(request.id.clone()); }
-            AgentEvent::DiffProposed { proposal, auto_applied: false, .. } => { open.insert(proposal.id.clone()); }
-            AgentEvent::DiffResolved { proposal_id, .. } => { open.remove(proposal_id); }
-            AgentEvent::UserQuestionRequested { request_id, .. } => { open.insert(request_id.clone()); }
-            AgentEvent::PermissionResolved { request_id, .. } | AgentEvent::UserQuestionResolved { request_id, .. } => {
-                open.remove(request_id);
-            }
-            _ => {}
-        }
-    }
-    Summary {
-        title: title.unwrap_or_else(|| "Untitled conversation".into()),
-        open: !open.is_empty(),
-        agent,
     }
 }
 
@@ -1449,15 +1409,15 @@ fn conversation_list(data: &Path, runs: &Path, transcripts: &Transcripts) -> Res
             // `read` validates the id before it opens anything, so a malformed
             // sidebar row drops out here.
             let read = transcripts.read(runs, id).ok()?;
-            let provider = read.summary.agent.as_deref()?;
+            let provider = read.facts.agent.as_deref()?;
             let agent = agent_id(provider);
             let listed = sidebar.get(id);
-            let title = listed.map(|listed| listed.title.as_str()).filter(|title| !title.is_empty()).unwrap_or(&read.summary.title);
+            let title = listed.map(|listed| listed.title.as_str()).filter(|title| !title.is_empty()).unwrap_or_else(|| title_of(&read.facts));
             let updated = read.stamp.1
                 .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
                 .map_or(0, |since| since.as_millis());
             let held = statuses.get(id);
-            let working = held.is_some_and(|status| status != "idle") || (!read.ended && run_is_live(data, runs, id));
+            let working = held.is_some_and(|status| status != "idle") || (read.facts.end.is_none() && run_is_live(data, runs, id));
             let project = desktop_hosts(data)
                 .iter()
                 .find_map(|dir| kept_request(dir, id))
@@ -1466,7 +1426,7 @@ fn conversation_list(data: &Path, runs: &Path, transcripts: &Transcripts) -> Res
                 .and_then(|root| Path::new(&root).file_name().map(|name| name.to_string_lossy().into_owned()));
             // A turn that ended closed its cards on the phone; only a live one waits.
             Some((updated, json!({
-                "id": id, "title": title, "updated": updated as u64, "working": working, "waiting": working && read.summary.open,
+                "id": id, "title": title, "updated": updated as u64, "working": working, "waiting": working && !read.facts.waiting.is_empty(),
                 "project": project, "agent": {"id": agent, "name": agent_name(agent)},
                 // Who takes the phone's messages: the background host, for a CLI it ran.
                 "reply": held.is_some() && agent != "kit" && !on_a_machine(data, id),

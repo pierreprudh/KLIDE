@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type OnMount } from "@monaco-editor/react";
-import { confirm } from "@tauri-apps/plugin-dialog";
+import { confirmAction } from "../confirmAction";
 import {
   isImagePath,
   writeWorkspaceTextFile,
@@ -199,19 +199,7 @@ export function useEditorTabs(opts: {
   async function closeTab(i: number) {
     const closing = tabs[i];
     if (closing?.dirty && confirmCloseDirty) {
-      // window.confirm is a no-op in Tauri's webview (always falsy) —
-      // use the dialog plugin's native confirm instead.
-      try {
-        const ok = await confirm(
-          `Close ${filename(closing.path)} with unsaved changes?`,
-          { title: "Unsaved changes", kind: "warning" }
-        );
-        if (!ok) return;
-      } catch (e) {
-        console.error("Confirm dialog failed:", e);
-        notify(`Confirm failed: ${e instanceof Error ? e.message : String(e)}`);
-        return;
-      }
+      if (!(await confirmAction("Your changes are not saved.", { title: `Close ${filename(closing.path)}?`, action: "Close" }))) return;
     }
     const next = tabs.filter((_, idx) => idx !== i);
     setTabs(next);
@@ -226,9 +214,9 @@ export function useEditorTabs(opts: {
     if (!active || !workspaceRoot || active.dataUri) return;
     try {
       if (active.externalChanged) {
-        const ok = await confirm(
-          `${filename(active.path)} changed on disk while you were editing. Save anyway and overwrite the disk version?`,
-          { title: "File changed on disk", kind: "warning" }
+        const ok = await confirmAction(
+          "Saving replaces the version on disk with yours.",
+          { title: `${filename(active.path)} changed on disk while you were editing`, action: "Save anyway" }
         );
         if (!ok) return;
       }

@@ -33,6 +33,7 @@ describe("remoteRunBlocked", () => {
   it("needs a CLI on its login installed and signed in", () => {
     expect(remoteRunBlocked(setup({ agents: [{ id: "claude-code", version: "2.1", signedIn: true }] }), "claude-code")).toBeNull();
     expect(remoteRunBlocked(signedOut, "claude-code")).toEqual({ why: "Claude Code isn't signed in there", fix: "signIn" });
+    expect(remoteRunBlocked(setup({ agents: [{ id: "hermes", version: "1", signedIn: false, state: "needsLogin" }] }), "hermes", "default")).toMatchObject({ fix: "signIn", why: expect.stringContaining("no model key") });
     expect(remoteRunBlocked(setup({ agents: [{ id: "codex", version: null, signedIn: false }] }), "codex")?.fix).toBe("install");
     const older = setup({ agents: (["claude-code", "codex", "opencode", "vibe"] as const).map(id => ({ id, version: "2", signedIn: true })) });
     expect(remoteRunBlocked(older, "hermes")?.why).toMatch(/Update the Run host/);

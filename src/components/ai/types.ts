@@ -3,6 +3,7 @@ import type {
   AgentContextPayload as ProjectContextPayload,
   AgentMode,
   ProviderId,
+  RemovedMessage,
 } from "../../agent/types";
 import type { AgentToolCall as ToolCall } from "../../agent/tools";
 import type { RunCompletion } from "../../agent/completion";
@@ -11,12 +12,21 @@ export type Msg =
   | {
       role: "user";
       content: string;
+      /** The id the Transcript records this message under. An Edit, Retry or
+       *  Delete names it, so Rust ends the past there. Absent on messages
+       *  saved before they carried one, and on imported ones. */
+      messageId?: string;
+      /** No Run ever took this message: nothing but this screen knows it. */
+      unsent?: true;
       attachments?: Attachment[];
       projectContext?: ProjectContextPayload;
       queueState?: "queued" | "running";
       queueId?: string;
       /** Set when this turn was dispatched to a named subagent via `@<id>`. */
       subagent?: string;
+      /** The Mode a command fixed for this message (`/interview` only reads),
+       *  whatever the picker says. Sending it again keeps it. */
+      pinnedMode?: AgentMode;
       /** A turn with no words from the user: the panel started it so the Run
        *  reads a message another agent left, once the user let it in. Drawn
        *  as nothing — the received line on the response says why it spoke. */
@@ -157,6 +167,8 @@ export type QueuedTurn = {
   clientId: string;
   text: string;
   mode: AgentMode;
+  /** See `Msg.pinnedMode`. */
+  pinnedMode?: AgentMode;
   provider: ProviderId;
   model: string;
   modelSupportsTools: boolean;
@@ -204,6 +216,12 @@ export type Conversation = {
    *  a short handoff and three recent messages (`carriedHistory.ts`); the
    *  full imported prose is archived locally for search/read tools. */
   carriedHistory?: string | null;
+  /** The message that took `carriedHistory` along. Removing it takes the
+   *  handoff out of the past, so the next one carries it again. */
+  carriedBy?: { from: string; messageId: string } | null;
+  /** What the person removed since the last turn (`agent/past.ts`). The next
+   *  turn's request carries it; Rust ends the past there. */
+  rewind?: RemovedMessage[] | null;
   forkedFrom?: {
     conversationId: string;
     title: string;

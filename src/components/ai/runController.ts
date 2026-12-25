@@ -34,6 +34,7 @@ import type {
   PermissionDecision,
   PermissionRequest,
   ProviderId,
+  RemovedMessage,
   QuestionChoices,
   StartAgentRunInput,
 } from "../../agent/types";
@@ -47,6 +48,7 @@ import {
 import { isAutoProvider, isDelegateProvider, providerName } from "../../agent/providers";
 import { compactionMsg, interruptedMsg } from "../../agent/foldEvents";
 import { pendingGatesFromEvents } from "../../agent/pendingGates";
+import { standingEvents } from "../../agent/past";
 import { errMessage, RunBusyError } from "../../errors";
 import type { ConversationRunActivity } from "./conversationSession";
 import { decideOnLeavingRun, type RunLeaveDecision } from "./leavingRun";
@@ -274,6 +276,9 @@ export type RunControllerHooks = {
   onOpenCliSession?(session: CliSessionRef): void;
   /** A turn's Run failed to start or to finish; the failure is on screen. */
   onTurnFailed?(turn: QueuedTurn, error: unknown): void;
+  /** A turn never reached a Run, and the panel is on another conversation by
+   *  now: the failure has to be written into the stored one. */
+  onTurnUnsent?(turn: QueuedTurn, conversationId: string, text: string): void;
   /** A turn is over and the conversation is idle again. */
   onTurnSettled?(turn: QueuedTurn, outcome: TurnOutcome): void;
   /** The harness refused a card's answer. */
@@ -292,8 +297,14 @@ export type RunControllerDeps = {
     runStarted(activity: ConversationRunActivity, dispatched?: { provider: ProviderId; model: string }): void;
     /** The pair Rust's `run_started` names — the routed one on Auto. */
     originResolved(pair: { provider: ProviderId; model: string }): void;
+    /** The Harness took this turn into the conversation's own Transcript,
+     *  with the removed messages its request carried. */
+    turnAccepted?(turn: QueuedTurn, rewind?: RemovedMessage[]): void;
     runSettled(): void;
   };
+  /** What the person removed since the last accepted turn: the Transcript
+   *  still holds it, and a replay must not bring it back. */
+  removed?(): readonly RemovedMessage[] | undefined;
   /** How a Delegate's turn reaches this surface: through a PTY console (no
    *  Transcript of its own) or headless through the Harness (Focus). */
   delegateStyle: "console" | "headless";
@@ -336,6 +347,41 @@ export type RunController = {
   subscribe(listener: () => void): () => void;
   getState(): RunControllerView;
 };
+
+/** Turns being handed to the harness right now, across every panel. A machine
+ *  can take many seconds to accept one; until then nothing on disk or in Rust
+ *  knows it, and reopening the conversation must not call it lost. */
+const startingTurns = new Set<string>();
+
+class TurnDropped extends Error {}
+
+const UNSENT = "This message was not delivered. Send it again.";
+
+/** Whether the Transcript holds this very message. A machine's clock may run a
+ *  little behind the Mac's, so an earlier one counts when the text matches.
+ *  Unsure means yes: "send it again" must never repeat work that ran. */
+function wasRecorded(message: Msg & { role: "user" }, events: AgentEvent[]): boolean {
+  const sent = message.ts;
+  if (sent === undefined) return true;
+  return events.some((e) => e.type === "user_message" &&
+    (e.ts >= sent || (e.ts >= sent - 120_000 && e.text === message.content)));
+}
+
+/** `msgs` with a turn that never ran settled: no longer "running", and the
+ *  reason under it. Null when the message is not there waiting. */
+export function settleUnsentTurn(msgs: Msg[], queueId: string, text: string = UNSENT): Msg[] | null {
+  const at = msgs.findIndex((m) => m.role === "user" && m.queueId === queueId && !!m.queueState);
+  const user = msgs[at];
+  if (user?.role !== "user") return null;
+  const placeholder = msgs[at + 1];
+  const empty = placeholder?.role === "assistant" && !placeholder.content && !placeholder.thinking && !placeholder.toolCalls?.length;
+  return [
+    ...msgs.slice(0, at),
+    { ...user, queueState: undefined, queueId: undefined, unsent: true },
+    { role: "assistant", content: `⚠ ${text}` },
+    ...msgs.slice(at + (empty ? 2 : 1)),
+  ];
+}
 
 export function createRunController(deps: () => RunControllerDeps): RunController {
   let queue: QueuedTurn[] = [];
@@ -413,11 +459,13 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
     const queued: Msg = {
       role: "user",
       content: turn.text,
+      messageId: turn.clientId,
       attachments: turn.attachments.length ? turn.attachments : undefined,
       projectContext: turn.projectContext,
       queueState: "queued",
       queueId: turn.clientId,
       subagent: turn.subagent,
+      pinnedMode: turn.pinnedMode,
       wake: turn.wake,
       ts: now(),
     };
@@ -511,6 +559,11 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
     // the Run-failed row (with Try again when it is retryable), not as prose.
     // A holder, like `viewBehind`: set from the event handler's closure.
     const runFailure: { failed: Extract<AgentEvent, { type: "run_error" }> | null } = { failed: null };
+    // Whether the harness took the turn. Before that there is no Transcript to
+    // recover it from.
+    let accepted = false;
+    let rewind: RemovedMessage[] | undefined;
+    startingTurns.add(turn.clientId);
     // A user-initiated Stop is delivered as a RunError with code "aborted".
     // Not a harness failure, and not a run worth summarizing.
     let abortedByUser = false;
@@ -589,6 +642,9 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       // Transcript events (deltas, finalized messages, tool cards) belong to
       // the turn driver; everything below is panel behaviour.
       if (event.type === "assistant_message") answered = true;
+      // A subagent's turn is recorded in its own Run's Transcript: what the
+      // conversation still has to hand over waits for one of its own.
+      if (event.type === "run_started" && !turn.subagent) deps().session.turnAccepted?.(turn, rewind);
       if (event.type === "run_started" || event.type === "route_locked") {
         deps().session.originResolved({ provider: event.provider, model: event.model });
       }
@@ -691,8 +747,11 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       // Built per attempt, not once: the Goal policy it carries is read at
       // dispatch, and a turn that waited behind a busy Run takes the rung as
       // it is when its Run actually starts.
-      const startSession = () =>
-        client.startAgentRun({ ...deps().request(turn, { runId, parentId, conversationId }), runId, parentId }, handleEvent);
+      const startSession = () => {
+        const request = deps().request(turn, { runId, parentId, conversationId });
+        rewind = request.rewind;
+        return client.startAgentRun({ ...request, runId, parentId }, handleEvent);
+      };
       // The user message wears `queued` while it waits on a busy Run, and
       // `running` again once its own Run has started.
       const markUser = (queueState: "queued" | "running") => {
@@ -705,9 +764,12 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       let session: AgentRunSession | undefined;
       const busySince = now();
       for (let attempt = 0; ; attempt++) {
-        if (generation !== mine) return;
+        // Left or stopped while waiting for a busy Run: never handed over.
+        if (generation !== mine) throw new TurnDropped(UNSENT);
         try {
           session = await startSession();
+          accepted = true;
+          startingTurns.delete(turn.clientId);
           break;
         } catch (error) {
           // A completion-triggered reply may win the atomic backend guard
@@ -733,11 +795,22 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       }
       if (harnessError) throw harnessError;
     } catch (error) {
-      if (generation !== mine) return;
+      if (generation !== mine) {
+        if (accepted) return;
+        const text = error instanceof TurnDropped ? error.message : deps().failureText(error, turn);
+        if (deps().conversationId() !== conversationId) {
+          deps().hooks.onTurnUnsent?.(turn, conversationId, text);
+          return;
+        }
+        // Stopped, or left and reopened: the message is on this screen.
+        const settled = settleUnsentTurn(transcript.read(), turn.clientId, text);
+        if (settled) commit(settled);
+        return;
+      }
       const located = driver.ensureAssistant();
       const next = [...located.msgs];
       const failedUser = next[userIndex];
-      if (failedUser?.role === "user") next[userIndex] = { ...failedUser, queueState: undefined, queueId: undefined };
+      if (failedUser?.role === "user") next[userIndex] = { ...failedUser, queueState: undefined, queueId: undefined, ...(accepted ? {} : { unsent: true as const }) };
       const failed = runFailure.failed;
       if (failed && error === harnessError) {
         // The Run started and failed: what it did before failing stays on
@@ -752,6 +825,8 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       commit(next);
       deps().hooks.onTurnFailed?.(turn, error);
       harnessError = error instanceof Error ? error : new Error(errMessage(error));
+    } finally {
+      startingTurns.delete(turn.clientId);
     }
     // Cancel the batch timer + render any delta still pending.
     driver.finish();
@@ -781,7 +856,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       // a conversation that looked like it ended on a tool call.
       console.warn(`Klide: turn stopped reaching the view (${behind}) — healing from the transcript.`);
       try {
-        const healed = replayForAdoption(await client.readAgentRunEvents(conversationId), transcript.read());
+        const healed = replayForAdoption(await client.readAgentRunEvents(conversationId), transcript.read(), undefined, deps().removed?.());
         if (healed) commit(healed);
       } catch {
         // A Transcript that cannot be read leaves the view as it stands.
@@ -831,6 +906,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
           isActiveRunStatus(status)
             ? { provider, delegateHeadless: isDelegateProvider(provider) ? true : undefined }
             : undefined,
+          deps().conversationId() === conversationId ? deps().removed?.() : undefined,
         );
         const safe =
           replayed !== null &&
@@ -871,6 +947,22 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
         if (!isActiveRunStatus(status)) return;
         snapshot = { len: 0, terminal: false, events: [] };
       }
+      // A message still marked as running that neither the owner nor the
+      // Transcript knows never became a Run: the app closed, or the start
+      // failed, before it was accepted.
+      if (!isActiveRunStatus(status) && deps().conversationId() === conversationId) {
+        const before = transcript.read();
+        let settled = before;
+        for (const waiting of before) {
+          if (waiting.role !== "user" || waiting.queueState !== "running" || !waiting.queueId) continue;
+          // A subagent's turn is written in its own Run's Transcript, not here.
+          if (waiting.subagent || startingTurns.has(waiting.queueId)) continue;
+          settled = wasRecorded(waiting, snapshot.events)
+            ? settled.map((m) => m === waiting ? { ...waiting, queueState: undefined, queueId: undefined } : m)
+            : settleUnsentTurn(settled, waiting.queueId) ?? settled;
+        }
+        if (settled !== before) transcript.commit(settled);
+      }
       const thisTurnFinished = (value: { len: number; terminal: boolean }) =>
         value.terminal && (fromSeq === null || value.len > fromSeq);
       if (thisTurnFinished(snapshot)) return;
@@ -880,7 +972,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
         // Say so where the answer would have been, or the user message just
         // sits there and reads as a lost conversation. Tail case only — once
         // a later turn is written the fold draws the same line itself.
-        if (hasOpenTurn(snapshot.events)) {
+        if (hasOpenTurn(standingEvents(snapshot.events, deps().removed?.()))) {
           const current = transcript.read();
           const last = current[current.length - 1];
           if (!(last?.role === "system" && last.runInterrupted)) transcript.commit([...current, interruptedMsg()]);

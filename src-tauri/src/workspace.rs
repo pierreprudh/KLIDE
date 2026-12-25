@@ -15,6 +15,7 @@
 //! parent directory instead and never follow the entry itself, so deleting a
 //! symlink removes the link, not what it points to.
 
+use crate::sensitive_paths::is_sensitive_path;
 use std::path::{Component, Path, PathBuf};
 
 /// Who is asking for the operation. The sensitive-path refusal is an *agent*
@@ -33,63 +34,13 @@ pub enum Access {
 /// bound what the webview can survive rendering.
 pub const AGENT_MAX_READ_BYTES: u64 = 220_000;
 pub const AGENT_MAX_WRITE_BYTES: u64 = 220_000;
+/// The largest file an agent may edit. Higher than the two above, which bound
+/// text the model itself reads or writes whole: an edit carries a snippet.
+/// Each one stores the file before and after, in the transcript and in its
+/// checkpoint, which is what this bounds.
+pub const AGENT_MAX_EDIT_BYTES: u64 = 1_000_000;
 pub const USER_MAX_READ_BYTES: u64 = 20_000_000;
 pub const USER_MAX_WRITE_BYTES: u64 = 20_000_000;
-
-/// Paths whose *shape* says "credentials": dotted secret dirs (`.ssh`, `.aws`…),
-/// env files, key/cert extensions, well-known credential filenames. Checked
-/// against the workspace-relative form so a nested `configs/.env.local` is
-/// caught the same as a top-level one.
-pub fn is_sensitive_path(root: &Path, path: &Path) -> bool {
-    let relative = path.strip_prefix(root).unwrap_or(path);
-    let components: Vec<String> = relative
-        .components()
-        .filter_map(|component| component.as_os_str().to_str())
-        .map(|component| component.to_ascii_lowercase())
-        .collect();
-    if components.iter().any(|component| {
-        matches!(
-            component.as_str(),
-            ".ssh" | ".aws" | ".gnupg" | ".azure" | ".kube"
-        )
-    }) {
-        return true;
-    }
-    if components
-        .windows(2)
-        .any(|pair| pair[0] == ".config" && matches!(pair[1].as_str(), "gcloud" | "gh"))
-    {
-        return true;
-    }
-    let Some(name) = components.last() else {
-        return false;
-    };
-    name == ".env"
-        || name.starts_with(".env.")
-        || matches!(
-            name.as_str(),
-            ".npmrc"
-                | ".pypirc"
-                | ".netrc"
-                | ".git-credentials"
-                | "credentials"
-                | "credentials.json"
-                | ".credentials.json"
-                | "auth.json"
-                | "auth-profiles.json"
-                // Vibe's non-secret login-identity cache — names the signed-in
-                // account even though it holds no token.
-                | "whoami_cache.json"
-                // Antigravity's OAuth tokens for remote MCP servers.
-                | "mcp_oauth_tokens.json"
-                | "secrets.json"
-                | "secrets.yaml"
-                | "secrets.yml"
-        )
-        || [".pem", ".key", ".p12", ".pfx", ".jks"]
-            .iter()
-            .any(|suffix| name.ends_with(suffix))
-}
 
 /// Klide's inbox of unreviewed Memory proposals. Pending lessons must not
 /// reach a run until a person keeps them, so a run can't read the store
@@ -408,7 +359,7 @@ Open it locally yourself if needed; do not send its contents to a model.",
     fn max_write_bytes(access: Access) -> u64 {
         match access {
             Access::User => USER_MAX_WRITE_BYTES,
-            Access::Agent => AGENT_MAX_WRITE_BYTES,
+            Access::Agent => AGENT_MAX_EDIT_BYTES,
         }
     }
 
@@ -416,13 +367,22 @@ Open it locally yourself if needed; do not send its contents to a model.",
     /// Callers resolve first (`resolve_existing` / `resolve_abs_read`) — the
     /// two path dialects stay at the seam; the policy lives here.
     pub fn read_text(&self, path: &Path, access: Access) -> Result<String, String> {
+        self.read_capped(path, access, Self::max_read_bytes(access))
+    }
+
+    /// The text of a file an agent is about to edit. For the harness to match
+    /// a snippet against, never to hand to the model whole.
+    pub fn read_for_edit(&self, path: &Path) -> Result<String, String> {
+        self.read_capped(path, Access::Agent, AGENT_MAX_EDIT_BYTES)
+    }
+
+    fn read_capped(&self, path: &Path, access: Access, max: u64) -> Result<String, String> {
         self.guard(path, access)?;
         let metadata =
             std::fs::metadata(path).map_err(|e| format!("Unable to read metadata: {e}"))?;
         if !metadata.is_file() {
             return Err(format!("{} is not a file", self.display(path)));
         }
-        let max = Self::max_read_bytes(access);
         if metadata.len() > max {
             return Err(format!(
                 "{} is too large to read safely ({} bytes, max {})",
@@ -756,7 +716,7 @@ mod tests {
     fn write_text_applies_the_agent_byte_cap() {
         let (dir, ws) = temp_workspace("write-cap");
         let target = dir.canonicalize().unwrap().join("big.txt");
-        let big = "x".repeat(AGENT_MAX_WRITE_BYTES as usize + 1);
+        let big = "x".repeat(AGENT_MAX_EDIT_BYTES as usize + 1);
         let refused = ws.write_text(&target, &big, Access::Agent).unwrap_err();
         assert!(refused.contains("too large"), "got: {refused}");
         assert!(!target.exists());

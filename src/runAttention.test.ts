@@ -30,7 +30,7 @@ vi.mock("./runningConversations", () => ({
 }));
 
 import { playSound } from "./sound";
-import { applyRunAttention, commandLine, finishedUnseenNow, macNotice, markNeedsYou, needsYouNow, needsYouSummary, resetRunAttention, showConversation, watchRunAttention } from "./runAttention";
+import { applyRunAttention, commandLine, macNotice, markNeedsYou, needsYouNow, needsYouSummary, resetRunAttention, showConversation, unseenEndNow, watchRunAttention } from "./runAttention";
 
 const ask = { runId: "convo-1", state: "asking" as const, kind: "permission" as const, requestId: "perm_1", summary: "Run npm test" };
 
@@ -145,9 +145,31 @@ describe("runAttention", () => {
     const stop = watchRunAttention();
     live.delete("convo-1");
     for (const fn of liveListeners) fn();
-    expect(finishedUnseenNow("convo-1")).toBe(true);
+    expect(unseenEndNow("convo-1")).toBe("finished");
     showConversation("convo-1")();
-    expect(finishedUnseenNow("convo-1")).toBe(false);
+    expect(unseenEndNow("convo-1")).toBeUndefined();
+    stop();
+  });
+
+  it("a run that fails while you are elsewhere says failed, and a later success says finished", () => {
+    rust.status = "running";
+    const stop = watchRunAttention();
+    const turn = (outcome: "complete" | "failure") => {
+      live.add("convo-1");
+      for (const fn of liveListeners) fn();
+      for (const fn of outcomeListeners) fn("convo-1", outcome);
+      live.delete("convo-1");
+      for (const fn of liveListeners) fn();
+    };
+    turn("failure");
+    expect(unseenEndNow("convo-1")).toBe("failed");
+    turn("complete");
+    expect(unseenEndNow("convo-1")).toBe("finished");
+    // A failure you watched leaves nothing behind for the next turn.
+    const release = showConversation("convo-1");
+    turn("failure");
+    release();
+    expect(unseenEndNow("convo-1")).toBeUndefined();
     stop();
   });
 
@@ -160,7 +182,7 @@ describe("runAttention", () => {
     try {
       live.delete("convo-1");
       for (const fn of liveListeners) fn();
-      expect(finishedUnseenNow("convo-1")).toBe(false);
+      expect(unseenEndNow("convo-1")).toBeUndefined();
     } finally {
       vi.unstubAllGlobals();
       release();
@@ -175,7 +197,7 @@ describe("runAttention", () => {
     const stop = watchRunAttention();
     live.delete("convo-1");
     for (const fn of liveListeners) fn();
-    expect(finishedUnseenNow("convo-1")).toBe(false);
+    expect(unseenEndNow("convo-1")).toBeUndefined();
     release();
     stop();
   });
@@ -254,6 +276,27 @@ it("posts one macOS notification per ask while Klide is not in front, none while
     applyRunAttention({ ...ask, requestId: "perm_2" });
     expect(macNotes).toHaveLength(2);
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("the conversation you left open behind another app gets a macOS notification, not a toast", () => {
+  vi.stubGlobal("document", { hasFocus: () => false, visibilityState: "visible" });
+  const release = showConversation("convo-1");
+  try {
+    applyRunAttention(diffAsk);
+    applyRunAttention(diffAsk);
+    expect(toasts).toHaveLength(0);
+    expect(macNotes).toHaveLength(1);
+    expect(playSound).toHaveBeenCalledExactlyOnceWith("attention");
+  } finally { release(); vi.unstubAllGlobals(); }
+});
+
+it("opening the conversation takes its toast down, however you get there", () => {
+  applyRunAttention(diffAsk);
+  showConversation("convo-2")();
+  expect(dismissed).toEqual([]);
+  showConversation("convo-1")();
+  expect(dismissed).toEqual([toasts[0].id]);
+  expect(needsYouNow("convo-1")).toBe(true);
 });
 
 it("reads a relayed command as it would be typed, and names the agent", () => {

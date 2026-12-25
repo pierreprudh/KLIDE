@@ -1417,6 +1417,8 @@ export type PixelNatureOptions = {
    * moves, it just never cuts away.
    */
   order?: PixelNatureOrder;
+  /** A manually stepped sequence, independent of the Welcome film timer. */
+  sequence?: readonly PixelNatureSceneId[];
 };
 
 // The scene list lives apart from the engine so Settings can check a stored
@@ -1453,11 +1455,16 @@ export function createPixelNature(canvas: HTMLCanvasElement, opts: PixelNatureOp
   };
   const authored = PIXEL_NATURE_SCENES.map((s) => byId[s.id]);
   const order = opts.order ?? "shuffle";
-  const scenes: Scene[] = order === "fixed" ? authored : order === "shuffle" ? shuffled(authored) : [byId[order]];
-  // One pinned landscape never cuts: its clock runs on unwrapped, and every
-  // scene's entrance (sunrise, moon lift, blooms) is eased to a rest, so
-  // holding it for an hour is the same picture as holding it for a minute.
-  const pinned = scenes.length === 1;
+  const manual = !!opts.sequence?.length;
+  const scenes = manual ? opts.sequence!.map(id => byId[id])
+    : order === "fixed" ? authored : order === "shuffle" ? shuffled(authored) : [byId[order]];
+  // A held landscape keeps animating without advancing to another scene.
+  const pinned = scenes.length === 1 || manual;
+  let step = 0;
+  // Save just the small cell grid, including a partial reveal if the user
+  // immediately goes back. Only the incoming landscape needs a live renderer.
+  let reveal: { from: Uint8ClampedArray; forward: boolean; elapsed: number } | null = null;
+  const revealMs = 720;
   const HOLD = opts.sceneSeconds ?? 8;
   const TRANS = opts.transitionSeconds ?? 1.7;
   const cellCss = opts.cell ?? 13;
@@ -1512,6 +1519,8 @@ export function createPixelNature(canvas: HTMLCanvasElement, opts: PixelNatureOp
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
     const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    if (cols && canvas.width === w && canvas.height === h) return;
+    reveal = null;
     canvas.width = w;
     canvas.height = h;
     // Never finer than 8 CSS px on the big canvas (it would stop reading as
@@ -1526,7 +1535,7 @@ export function createPixelNature(canvas: HTMLCanvasElement, opts: PixelNatureOp
     small.height = rows;
     img = sctx.createImageData(cols, rows);
     makeTile();
-    if (still || raf === 0) draw();
+    draw();
   }
 
   const frameFor = (t: number): Frame => ({ cols, rows, W: cols / rows, t, T: clock, px });
@@ -1534,9 +1543,10 @@ export function createPixelNature(canvas: HTMLCanvasElement, opts: PixelNatureOp
   function draw() {
     if (!cols || !img) return;
     const n = scenes.length;
-    const idx = pinned ? 0 : Math.floor(clock / HOLD) % n;
+    const idx = pinned ? step : Math.floor(clock / HOLD) % n;
     const t = pinned ? clock : clock % HOLD;
     const cur = scenes[idx];
+    const progress = reveal ? reveal.elapsed / revealMs : 1;
     const inTrans = !pinned && t < TRANS && !still;
     const prev = pinned || clock < HOLD ? null : scenes[(idx - 1 + n) % n];
     cur.prepare(frameFor(t));
@@ -1562,6 +1572,16 @@ export function createPixelNature(canvas: HTMLCanvasElement, opts: PixelNatureOp
           }
         }
         const i = (y * cols + x) * 4;
+        if (reveal) {
+          // A soft diagonal wave with a stable, cell-sized stagger. Blend on
+          // the mosaic grid so the texture stays sharp throughout the wipe.
+          const u = (x + .5) / cols;
+          const along = reveal.forward ? u : 1 - u;
+          const delay = .52 * along + .08 * (1 - y / rows) + .09 * hash(x, y, 72);
+          const blend = smooth(clamp01((progress - delay) / .31));
+          const old = reveal.from;
+          c = mix((old[i] << 16) | (old[i + 1] << 8) | old[i + 2], c, blend);
+        }
         data[i] = c >> 16;
         data[i + 1] = (c >> 8) & 255;
         data[i + 2] = c & 255;
@@ -1610,7 +1630,11 @@ export function createPixelNature(canvas: HTMLCanvasElement, opts: PixelNatureOp
     }
     acc += Math.min(100, ts - last);
     last = ts;
-    if (acc < FRAME_MS) return;
+    if (!reveal && acc < FRAME_MS) return;
+    if (reveal) {
+      reveal.elapsed += acc;
+      if (reveal.elapsed >= revealMs) reveal = null;
+    }
     clock += (acc / 1000) * SPEED;
     acc = 0;
     px += (pxTarget - px) * 0.08;
@@ -1630,7 +1654,7 @@ export function createPixelNature(canvas: HTMLCanvasElement, opts: PixelNatureOp
     if (still) {
       // The meadow with every flower open — or, when one landscape is pinned,
       // that landscape once its entrance has settled.
-      const at = scenes.indexOf(meadow);
+      const at = manual ? -1 : scenes.indexOf(meadow);
       clock = (at < 0 ? 0 : HOLD * at) + 6.8;
       draw();
       return;
@@ -1650,7 +1674,16 @@ export function createPixelNature(canvas: HTMLCanvasElement, opts: PixelNatureOp
   return {
     start,
     stop,
+    setStep(next: number) {
+      if (!manual || !scenes[next] || next === step) return;
+      reveal = img && !still && raf ? { from: img.data.slice(), forward: next > step, elapsed: 0 } : null;
+      step = next;
+      clock = still ? 6.8 : 0;
+      acc = 0;
+      if (!reveal) draw();
+    },
     setStill(v: boolean) {
+      reveal = null;
       stop();
       still = v;
       start();

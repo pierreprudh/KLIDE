@@ -226,14 +226,8 @@ fn describe(runs: &Path, checkout: &Path, id: &str, active: bool) -> Option<Remo
         (summary.title, summary.updated_ms)
     } else {
         let events = read_events(runs, id).ok()?;
-        let title = events
-            .iter()
-            .find_map(|event| match event {
-                AgentEvent::UserMessage { text, .. } => Some(text.as_str()),
-                _ => None,
-            })
-            .unwrap_or("Remote conversation");
-        (title.to_string(), events.last()?.ts())
+        let title = transcript_facts::facts(&events).title.unwrap_or_default();
+        (title, events.last()?.ts())
     };
     let title: String = title
         .lines()

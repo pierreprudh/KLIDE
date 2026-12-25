@@ -32,6 +32,7 @@ import {
   type DiffLineComment,
 } from "../diffComments";
 import { notify } from "../toast";
+import { confirmAction } from "../confirmAction";
 import { listLiveDelegateSessions } from "../ipc/delegatePty";
 import {
   checkoutBranchOutcome,
@@ -437,7 +438,8 @@ function FileRow({ file, active, onOpen, onStage, onUnstage, onDiscard, loading 
             disabled={loading}
             onClick={(e) => {
               e.stopPropagation();
-              if (confirm(`Discard changes to ${file.path}?`)) onDiscard(file.path);
+              void confirmAction("Your unstaged changes to this file are lost. This can't be undone.", { title: `Discard changes to ${file.path}?`, action: "Discard" })
+                .then((yes) => { if (yes) onDiscard(file.path); });
             }}
             style={iconButtonStyle}
           >
@@ -1959,7 +1961,7 @@ export function GitReview({ initialPr, workspaceRoot, worktreeName, gitStatus, o
   }
   async function mergePr(n: number) {
     if (!workspaceRoot) return;
-    if (!confirm(`Merge PR #${n}?`)) return;
+    if (!(await confirmAction("It is merged on GitHub now.", { title: `Merge pull request #${n}?`, action: "Merge" }))) return;
     const index = visiblePrs.findIndex((p) => p.number === n);
     if (index >= 0) {
       const leaving = { ...visiblePrs[index], badge: "merged" as const };

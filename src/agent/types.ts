@@ -240,6 +240,7 @@ export type AgentError = {
     | "goal_check_failed"
     | "output_limit"
     | "completion_check_failed"
+    | "completion_needs_review"
     | "provider_unavailable"
     | "context_window_exceeded"
     | "steering_gave_up"
@@ -393,13 +394,17 @@ export type AgentEvent =
   /** `kept`: how many events right before the marker stay in the model's
    *  conversation, after the summary. Absent on older markers (none). */
   | { type: "context_compacted"; runId: string; summary: string; kept?: number; contextTokens?: number; costUsd?: number; manual?: boolean; ts: number }
+  /** A person replaced or deleted `messageId`: the Conversation's past ends
+   *  before that message's turn (`agent/past.ts`). `kept`: how many events
+   *  right before this one stay. */
+  | { type: "conversation_rewound"; runId: string; messageId: string; kept?: number; ts: number }
   /** What the Harness put in front of the model that nobody typed, recorded
    *  so replay rebuilds the cached prompt. Rust reads it; no surface draws it. */
   | { type: "context_injected"; runId: string; role: string; content: string; beforeUser?: boolean; ts: number }
   | { type: "observer_completed"; runId: string; shellId: string; text: string; contextRecorded?: boolean; ts: number }
   | { type: "steering_injected"; runId: string; reason: string; ts: number }
   /** A Work run's finish line: its frozen acceptance checks ran. `summary` is
-   *  the short line ("3 checks passed", "attempt 1 of 3"). */
+   *  the short line ("3 checks passed", "attempt 1 of 3"), or why nothing could be proven. */
   | { type: "completion_checked"; runId: string; verified: boolean; summary: string; ts: number }
   /** An `auto` request settled on this pair. Follows `run_started` (which
    *  already carries the resolved provider/model); `skipped` names each
@@ -477,7 +482,21 @@ export type ConversationHistory = {
   messages: { role: "user" | "assistant"; text: string }[];
 };
 
+/** A user message a person removed (Retry, Edit, Delete) since the last turn. */
+export type RemovedMessage = {
+  /** The Transcript's id of it. Absent on a message saved before they carried
+   *  one: `text` and `sentAt` name that one. */
+  messageId?: string;
+  text?: string;
+  sentAt?: number;
+  removedAt: number;
+};
+
 export type StartAgentRunInput = {
+  /** The id this message is recorded under, so a later Edit can name it. */
+  messageId?: string;
+  /** What the person removed since the last turn: Rust ends the past there. */
+  rewind?: RemovedMessage[];
   /** Resume a failed turn from its recorded progress, without an inbox wake. */
   retry?: boolean;
   /** Stored locally for retrieval; never inserted into provider messages. */
@@ -539,7 +558,7 @@ export type StartAgentRunInput = {
    *  checked against `testAfterEditCommand` before the run may end, and a
    *  failing check buys another round (Rust `agent::goal`, default 3). */
   goal?: { objective: string; maxRounds?: number; checkWithoutWork?: boolean };
-  /** Native Work verifies a frozen completion contract unless explicitly false. */
+  /** Unset, only a `/goal`, a Schedule, a Mission or a sub-agent needs a completion contract. */
   requireCompletionVerification?: boolean;
   /** When this run is a spawned sub-agent, the parent run's id. */
   parentId?: string;

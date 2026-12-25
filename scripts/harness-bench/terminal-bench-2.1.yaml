@@ -1,0 +1,22 @@
+job_name: kit-polyglot-c-py
+n_samples: 1
+n_concurrent_trials: 1
+environment:
+  type: docker
+  # Build the official Dockerfile on the local architecture.
+  force_build: true
+datasets:
+  - name: terminal-bench/terminal-bench-2-1
+    ref: "6"
+    task_names: [terminal-bench/polyglot-c-py]
+agents:
+  - import_path: kit_harbor:KitAgent
+    model_name: anthropic/claude-haiku-4-5-20251001
+  - name: opencode
+    model_name: anthropic/claude-haiku-4-5-20251001
+  - import_path: kit_harbor:HermesAgent
+    model_name: anthropic/claude-haiku-4-5-20251001
+    kwargs:
+      version: v0.23.6
+  - name: claude-code
+    model_name: anthropic/claude-haiku-4-5-20251001

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AgentEvent, DiffProposal, PermissionRequest, StartAgentRunInput } from "../../agent/types";
+import type { AgentEvent, DiffProposal, PermissionRequest, RemovedMessage, StartAgentRunInput } from "../../agent/types";
 import type { AgentRunSession, RunReattachment } from "../../agent/client";
 import {
   createGateTable,
@@ -160,12 +160,12 @@ function fakeClient() {
   };
 }
 
-function harness(opts: { delegateStyle?: "console" | "headless"; initial?: Msg[] } = {}) {
+function harness(opts: { delegateStyle?: "console" | "headless"; initial?: Msg[]; rewind?: RemovedMessage[] } = {}) {
   const backend = fakeClient();
   let msgs: Msg[] = opts.initial ?? [];
   let conversationId = CONVO;
   let clock = 0;
-  const session = { runStarted: vi.fn(), originResolved: vi.fn(), runSettled: vi.fn() };
+  const session = { runStarted: vi.fn(), originResolved: vi.fn(), turnAccepted: vi.fn(), runSettled: vi.fn() };
   const hooks = {
     onOpenCliSession: vi.fn(),
     onTurnQueued: vi.fn(),
@@ -176,6 +176,7 @@ function harness(opts: { delegateStyle?: "console" | "headless"; initial?: Msg[]
     onFileChanged: vi.fn(),
     onAdvisorRequested: vi.fn(),
     onTurnFailed: vi.fn(),
+    onTurnUnsent: vi.fn(),
     onTurnSettled: vi.fn(),
     onGateFailed: vi.fn(),
   } satisfies RunControllerHooks;
@@ -187,7 +188,8 @@ function harness(opts: { delegateStyle?: "console" | "headless"; initial?: Msg[]
     session,
     delegateStyle: opts.delegateStyle ?? "console",
     pricing: null,
-    request: (t) => ({ workspaceRoot: null, mode: t.mode, provider: t.provider, model: t.model, text: t.text, attachments: [] }),
+    request: (t) => ({ workspaceRoot: null, mode: t.mode, provider: t.provider, model: t.model, text: t.text, attachments: [], messageId: t.clientId, rewind: opts.rewind }),
+    removed: () => opts.rewind,
     failureText: (error) => String(error instanceof Error ? error.message : error),
     hooks,
     now: () => clock,
@@ -322,6 +324,100 @@ describe("createRunController — generation retirement", () => {
     expect(h.hooks.onTurnSettled).toHaveBeenCalledWith(expect.objectContaining({ clientId: "a" }), "retired");
     // And the walked-away-from turn's settle does not settle the new thread.
     expect(h.session.runSettled).toHaveBeenCalledTimes(1); // the leave itself
+  });
+
+  /** A start the machine takes its time over; `refuse` ends it. */
+  function slowStart(h: ReturnType<typeof harness>) {
+    let refuse: (error: Error) => void = () => {};
+    vi.mocked(h.backend.client.startAgentRun).mockImplementationOnce(
+      () => new Promise((_, reject) => { refuse = reject; }),
+    );
+    return (message: string) => refuse(new Error(message));
+  }
+
+  it("reports a start that failed after the panel left, without touching the next conversation", async () => {
+    const h = harness();
+    const refuse = slowStart(h);
+    h.controller.send(turn("a"));
+    await flush();
+    h.controller.leave("load");
+    h.moveTo("convo-2", [{ role: "user", content: "other thread" }]);
+    refuse("machine unreachable");
+    await flush();
+    expect(h.hooks.onTurnUnsent).toHaveBeenCalledWith(expect.objectContaining({ clientId: "a" }), CONVO, "machine unreachable");
+    expect(h.msgs()).toEqual([{ role: "user", content: "other thread" }]);
+  });
+
+  it("shows the failure in place when the person came back before it landed", async () => {
+    const h = harness();
+    const refuse = slowStart(h);
+    h.controller.send(turn("a"));
+    await flush();
+    const left = h.msgs().slice(0, 1); // what was saved: no empty placeholder
+    h.controller.leave("load");
+    h.moveTo(CONVO, left);
+    h.backend.backend({ transcript: [started(), finished()] });
+    h.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    expect(h.msgs()[0]).toMatchObject({ queueState: "running" }); // still being handed over
+    refuse("machine unreachable");
+    await flush();
+    expect(h.msgs()).toMatchObject([{ role: "user", content: "a", queueState: undefined }, { role: "assistant", content: "⚠ machine unreachable" }]);
+    expect(h.hooks.onTurnUnsent).not.toHaveBeenCalled();
+  });
+
+  it("settles a message left running by an earlier session when no Run knows it", async () => {
+    const stuck: Msg = { role: "user", content: "What this", queueId: "gone", queueState: "running", ts: 5 };
+    const h = harness({ initial: [{ role: "user", content: "hi" }, { role: "assistant", content: "hello there, longer than the replay" }, stuck] });
+    h.backend.backend({ transcript: [started(), userSaid("hi"), message("hello"), finished()] });
+    h.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    expect(h.msgs()[2]).toMatchObject({ content: "What this", queueState: undefined });
+    expect(h.msgs()[3]).toMatchObject({ role: "assistant", content: expect.stringContaining("not delivered") });
+  });
+
+  it("settles every message left running, past a subagent's", async () => {
+    const running = (content: string, ts: number, subagent?: string): Msg =>
+      ({ role: "user", content, queueId: content, queueState: "running", ts, subagent });
+    const h = harness({ initial: [
+      running("@reviewer look", 5, "reviewer"), { role: "assistant", content: "a subagent answer the replay lacks" },
+      running("ran", 6), running("lost", 100), running("lost too", 101),
+    ] });
+    h.backend.backend({ transcript: [started(), { ...userSaid("ran"), ts: 7 } as AgentEvent] });
+    h.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    const undelivered = { role: "assistant", content: expect.stringContaining("not delivered") };
+    expect(h.msgs().slice(0, 7)).toMatchObject([
+      { queueState: "running" }, { role: "assistant" },
+      { content: "ran", queueState: undefined },
+      { content: "lost", queueState: undefined }, undelivered,
+      { content: "lost too", queueState: undefined }, undelivered,
+    ]);
+  });
+
+  it("never calls a recorded message undelivered, whatever else the screen holds", async () => {
+    // An earlier failed start and a subagent turn: on screen, not in this Transcript.
+    const h = harness({ initial: [
+      { role: "user", content: "never ran" }, { role: "assistant", content: "⚠ machine unreachable, a long line the replay lacks" },
+      { role: "user", content: "@reviewer look", subagent: "reviewer" } as Msg, { role: "assistant", content: "a long subagent answer the replay lacks too" },
+      { role: "user", content: "go", queueId: "q", queueState: "running", ts: 5 },
+    ] });
+    h.backend.backend({ transcript: [started(), { ...userSaid("go"), ts: 6 } as AgentEvent] });
+    h.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    expect(h.msgs()[4]).toMatchObject({ content: "go", queueState: undefined });
+    expect(h.msgs().slice(5).some((m) => m.content.includes("not delivered"))).toBe(false);
+  });
+
+  it("reports a message dropped while it waited behind a busy Run", async () => {
+    const h = harness();
+    h.backend.busyFor(1);
+    h.controller.send(turn("a"));
+    h.controller.leave("load");
+    h.moveTo("convo-2");
+    await flush(10);
+    expect(h.backend.runs).toHaveLength(0);
+    expect(h.hooks.onTurnUnsent).toHaveBeenCalledWith(expect.objectContaining({ clientId: "a" }), CONVO, "This message was not delivered. Send it again.");
   });
 
   it("does not let a retired drain loop free the flag a new drain owns", async () => {
@@ -691,6 +787,57 @@ describe("createRunController — attach", () => {
     await flush(10);
     expect(h.backend.followers).toHaveLength(0);
     expect(h.controller.getState().following).toBe(false);
+  });
+});
+
+describe("createRunController — removed messages", () => {
+  const rewind: RemovedMessage[] = [{ messageId: "old", removedAt: 5 }];
+
+  it("sends them with the message's own id, and says when they are recorded", async () => {
+    const h = harness({ rewind });
+    h.controller.send(turn("new", "the fix"));
+    await flush();
+    expect(h.msgs()[0]).toMatchObject({ role: "user", messageId: "new" });
+    expect(h.backend.last().input).toMatchObject({ messageId: "new", rewind });
+    expect(h.session.turnAccepted).not.toHaveBeenCalled();
+    h.backend.last().emit({ type: "conversation_rewound", runId: CONVO, messageId: "old", ts });
+    h.backend.last().emit(started());
+    expect(h.session.turnAccepted).toHaveBeenCalledWith(expect.objectContaining({ clientId: "new" }), rewind);
+    h.backend.last().emit(message("fixed"));
+    h.backend.last().emit(finished());
+    await flush();
+    expect(h.msgs().map((m) => m.content)).toEqual(["the fix", "fixed"]);
+  });
+
+  it("leaves them pending when the start fails or the turn is a subagent's", async () => {
+    const h = harness({ rewind });
+    (h.backend.client.startAgentRun as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("offline"));
+    h.controller.send(turn("new"));
+    await flush();
+    expect(h.msgs()[0]).toMatchObject({ role: "user", unsent: true });
+    h.controller.send(turn("sub", "review", { subagent: "reviewer" }));
+    await flush();
+    h.backend.last().emit(started());
+    expect(h.session.turnAccepted).not.toHaveBeenCalled();
+  });
+
+  it("does not bring the old exchange back on reattach, before or after the turn that replaces it", async () => {
+    const recorded = [started(), userSaid("old"), message("old answer"), finished()];
+    const deleted = harness({ rewind: [{ messageId: "u-old", removedAt: 5 }] });
+    deleted.backend.backend({ status: null, fromSeq: null, transcript: recorded });
+    deleted.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    expect(deleted.msgs()).toEqual([]);
+
+    const edited = harness({ initial: [{ role: "user", content: "new" }] });
+    edited.backend.backend({ status: null, fromSeq: null, transcript: [
+      ...recorded, { type: "conversation_rewound", runId: CONVO, messageId: "u-old", ts },
+      started(), userSaid("new"), message("new answer"), finished(),
+    ] });
+    edited.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    expect(edited.msgs().map((m) => m.content)).toEqual(["new", "new answer"]);
+    expect(edited.msgs()[0]).toMatchObject({ messageId: "u-new" });
   });
 });
 

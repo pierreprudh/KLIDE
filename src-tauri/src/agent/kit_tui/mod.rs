@@ -878,7 +878,7 @@ impl App {
             AgentEvent::ContextCompacted { .. } => self.commit_note("Context compacted to fit the window", Tone::Dim),
             AgentEvent::CompletionChecked { verified, summary, .. } => {
                 let tone = if verified { Tone::Add } else { Tone::Del };
-                let text = format!("Check {}{}", if verified { "passed" } else { "failed" }, if summary.is_empty() { String::new() } else { format!("  {summary}") });
+                let text = format!("Check {}{}", if verified { "passed" } else if summary == crate::agent::completion::NOT_PROVEN { "missing" } else { "failed" }, if summary.is_empty() { String::new() } else { format!("  {summary}") });
                 self.commit_note(&text, tone);
             }
             AgentEvent::RunResult { result, .. } => {
@@ -1057,8 +1057,8 @@ impl App {
                 // The conversation's first message names it (a summary's
                 // title follows the newest turn).
                 let first = transcripts::read_events(&self.runs, &s.id).ok().and_then(|events| {
-                    events.into_iter().find_map(|e| match e {
-                        AgentEvent::UserMessage { text, .. } => Some(text),
+                    super::past::standing(&events).iter().find_map(|e| match e {
+                        AgentEvent::UserMessage { text, .. } => Some(text.clone()),
                         _ => None,
                     })
                 });
@@ -1084,8 +1084,8 @@ impl App {
         self.hidden.clear();
         self.start_screen();
         self.replaying = true;
-        for event in events {
-            self.agent(event);
+        for event in super::past::standing(&events).iter() {
+            self.agent(event.clone());
         }
         self.flush_stream(true);
         (self.replaying, self.streamed, self.in_fence) = (false, false, false);

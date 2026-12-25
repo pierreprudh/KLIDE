@@ -121,32 +121,28 @@ fn append_event_with(
 }
 
 pub fn write_summary(runs_dir: &Path, summary: &AgentRunSummary) -> Result<(), String> {
-    // Lazy enrichment: the run loop writes summaries throughout a run's
-    // life, but only the *transcript* carries the full event stream that
-    // the Mission Control row needs (file_changed paths, summed usage).
-    // Rather than thread the per-turn counts through the run loop, we
-    // re-walk the transcript here whenever the caller didn't pre-fill
-    // them. The transcript is the source of truth — callers that already
-    // computed values (none today) can pass them in and skip the re-walk.
+    // The Run's usage ledger owns tokens and cost. What only the Transcript
+    // knows — the files touched, the last line, the checks — is read back from
+    // it on every write, so a follow-up's summary covers the whole Conversation.
     let mut summary = summary.clone();
     if let Ok(events) = read_events(runs_dir, &summary.id) {
-        // Stats are additive sums — only fill them when the caller left them
-        // at zero (no caller pre-fills them today).
-        if summary.input_tokens == 0
-            && summary.output_tokens == 0
-            && summary.files_touched == 0
-            && summary.cost_usd.is_none()
-        {
-            let (input, output, files) = summarize_event_stats(&events);
+        let (input, output, files) = summarize_event_stats(&events);
+        summary.files_touched = files;
+        // A summary nobody billed (one rebuilt from its Transcript) still
+        // shows what the Transcript recorded.
+        if summary.input_tokens == 0 && summary.output_tokens == 0 && summary.cost_usd.is_none() {
             summary.input_tokens = input;
             summary.output_tokens = output;
-            summary.files_touched = files;
             summary.cost_usd = crate::model_capabilities::cost_for_run(
                 &summary.provider,
                 &summary.model,
                 input,
                 output,
             );
+        }
+        // Its name, not its newest message: every message restarts the loop.
+        if let Some(title) = super::transcript_facts::facts(&events).title {
+            summary.title = title;
         }
         // last_event tracks the *latest* assistant turn, so recompute it every
         // write — the transcript grows as the run progresses. Klide's own
@@ -1034,6 +1030,10 @@ mod tests {
         assert!(on_disk.contains("\"outputTokens\": 50"));
         assert!(on_disk.contains("\"filesTouched\": 1"));
         assert!(on_disk.contains("\"costUsd\": 0.00105"), "got: {on_disk}");
+        // The files are counted even when the ledger already billed the Run.
+        write_summary(&dir, &AgentRunSummary { input_tokens: 900, cost_usd: Some(0.5), ..summary }).unwrap();
+        let billed = read_summary(&dir, id).unwrap();
+        assert_eq!((billed.input_tokens, billed.output_tokens, billed.files_touched, billed.cost_usd), (900, 0, 1, Some(0.5)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

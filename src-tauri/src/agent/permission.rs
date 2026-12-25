@@ -93,6 +93,10 @@ pub struct GateSubject {
     /// its own, on a Mac, where the app shows the Move card. Admission turns
     /// the Tool off for the kinds of Run no app window owns.
     pub move_offered: bool,
+    /// Whether `set_completion_contract` is open to this Run: only where a
+    /// contract is asked for (`completion::policy`). Left in sight, its own
+    /// description tells the model to register one before editing.
+    pub contract_offered: bool,
 }
 
 impl GateSubject {
@@ -107,6 +111,7 @@ impl GateSubject {
             script_offered: false,
             read_many_offered: false,
             move_offered: false,
+            contract_offered: false,
         }
     }
 
@@ -155,6 +160,7 @@ impl GateSubject {
                 && lineage == RunLineage::Conversation
                 && request.side_question_of.is_none()
                 && request.mode != AgentMode::Chat,
+            contract_offered: super::completion::policy(request) != super::completion::Policy::Off,
         }
     }
 
@@ -169,7 +175,8 @@ impl GateSubject {
         }
         if self.disabled.contains(name) || (name == super::script::RUN_SCRIPT_TOOL && !self.script_offered)
             || (name == super::read_many::READ_MANY_TOOL && !self.read_many_offered)
-            || (name == tools::REQUEST_MOVE_TOOL && !self.move_offered) {
+            || (name == tools::REQUEST_MOVE_TOOL && !self.move_offered)
+            || (name == super::completion::TOOL && !self.contract_offered) {
             return Err(BlockReason::Disabled);
         }
         // consult_advisor is side-effect free, so Plan may escalate too.

@@ -141,7 +141,9 @@ pub(super) async fn start(
         };
         ensure_watch(app, id.clone(), dir, Some(channel), Some(reader), from)?;
         Ok(StartRunResponse { run_id: id })
-    }).await.map_err(|error| format!("Background host: {error}"))
+    }).await.map_err(|error| {
+        if error == crate::pty_client::UPDATED_WHILE_OPEN { error } else { format!("Background host: {error}") }
+    })
 }
 
 fn dispatch_operation(

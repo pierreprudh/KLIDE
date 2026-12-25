@@ -23,6 +23,7 @@ import type { ProviderId } from "../../agent/types";
 import { hostedProviderRows, providerEndpointVars, providerRow } from "../../agent/providerCatalog";
 import { notify } from "../../toast";
 import { errMessage } from "../../errors";
+import { confirmAction } from "../../confirmAction";
 import { ProviderWordmark } from "./providerWordmarks";
 import { fetchAgentRunsCached, peekAgentRunsCache, type Run } from "../../runs";
 import { GhostButton, LinkButton, Panel, PencilIcon, Row, StatusText } from "./controls";
@@ -203,12 +204,13 @@ export function ApiKeyRow({
     }
   }
 
-  function clear() {
+  async function clear() {
     const others = saved.keys.length - (mainKey ? 1 : 0);
     const message = others > 0
-      ? `Remove ${mainKey?.label ?? "the main key"}? ${title} stops working until you pick another saved key.`
-      : `Remove the ${title} key? You'll need to re-enter it to use ${title} again.`;
-    if (!window.confirm(message)) return;
+      ? `${title} stops working until you pick another saved key.`
+      : `You'll need to re-enter it to use ${title} again.`;
+    const which = others > 0 ? mainKey?.label ?? "the main key" : `the ${title} key`;
+    if (!(await confirmAction(message, { title: `Remove ${which}?`, action: "Remove" }))) return;
     void act(async () => {
       if (mainKey) return removeProviderKey(id, mainKey.id);
       // A key from before saved keys existed: clear whichever method holds it.
@@ -220,8 +222,8 @@ export function ApiKeyRow({
     void act(() => setMainProviderKey(id, key.id), "used");
   }
 
-  function removeKey(key: SavedKey) {
-    if (!window.confirm(`Remove ${key.label} from ${title}?`)) return;
+  async function removeKey(key: SavedKey) {
+    if (!(await confirmAction("The saved key is deleted from this Mac.", { title: `Remove ${key.label} from ${title}?`, action: "Remove" }))) return;
     void act(() => removeProviderKey(id, key.id), key.id === saved.main ? "emptied" : null);
   }
 
@@ -242,6 +244,8 @@ export function ApiKeyRow({
       )
     ) : status.source === "env" ? (
       <StatusText tone="warn">From env</StatusText>
+    ) : status.source === "cli" ? (
+      <StatusText tone="ok">From OpenCode</StatusText>
     ) : status.source === "command" ? (
       <StatusText tone="ok">Via {keyCommand?.split(" ")[0] ?? "command"}</StatusText>
     ) : (
@@ -260,6 +264,8 @@ export function ApiKeyRow({
       : `No project is open, and ~/.klide/.env doesn't have ${mainKey?.reference ?? "the variable"}.`
     : status.source === "env"
     ? `Using ${envVar} from the environment. Edit to move it into the Keychain (survives a packaged build).`
+    : status.source === "cli"
+    ? "Using the key OpenCode saved on this Mac. Edit to use another one."
     : status.source === "command"
     ? `No key saved — each request asks \`${keyCommand}\` for a token.`
     : saved.keys.length > 1

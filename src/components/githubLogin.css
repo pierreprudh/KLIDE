@@ -1,0 +1,108 @@
+.klide-github-login {
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 32px clamp(18px, 5vw, 32px) 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--bg-panel);
+  color: var(--fg-strong);
+  box-shadow: 0 24px 80px rgb(0 0 0 / 16%), 0 4px 16px rgb(0 0 0 / 5%);
+  text-align: center;
+}
+.klide-github-login::backdrop { background: rgb(0 0 0 / 20%); backdrop-filter: blur(5px); }
+.klide-github-login header { display: grid; justify-items: center; gap: 16px; }
+.klide-github-login .github-login-mark {
+  width: 40px;
+  height: 40px;
+  background: currentColor;
+  mask: url("/github-invertocat.svg") center / contain no-repeat;
+}
+.klide-github-login h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -.035em;
+  line-height: 1.2;
+}
+.klide-github-login :is(.github-login-close, .github-login-details) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--fg-subtle);
+  font: inherit;
+  font-size: 12px;
+}
+.klide-github-login .github-login-close {
+  position: absolute;
+  inset: 14px 14px auto auto;
+  width: 30px;
+  height: 30px;
+}
+.klide-github-login .github-login-details { align-self: center; padding: 6px 10px; gap: 5px; }
+.klide-github-login :is(.github-login-close, .github-login-details):hover {
+  background: var(--bg-hover);
+  color: var(--fg-strong);
+}
+.klide-github-login .klide-machine-session { flex: none; gap: 14px; margin-top: 8px; }
+.klide-github-login .klide-machine-session-card {
+  grid-template-columns: minmax(0, 1fr);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  gap: 22px;
+}
+.klide-github-login .klide-machine-signin-content { gap: 22px; overflow: visible; max-height: none; }
+.klide-github-login .klide-machine-signin-panel[data-state="verified"] .klide-machine-signin-content { overflow: hidden; }
+.klide-github-login .klide-machine-session-card p {
+  margin: 0 auto;
+  max-width: 32ch;
+  font-size: 14px;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.klide-github-login .klide-machine-browser-signin { gap: 22px; }
+.klide-github-login .klide-machine-code { max-width: none; margin: 0; }
+.klide-github-login .klide-machine-code-character {
+  background: var(--bg);
+  height: clamp(38px, 11vw, 48px);
+  font-size: clamp(17px, 5vw, 22px);
+}
+.klide-github-login .klide-machine-code-actions { width: 100%; gap: 10px; }
+.klide-github-login .klide-machine-code-actions > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 120px;
+  gap: 8px;
+  min-height: 42px;
+  padding-inline: 8px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.klide-github-login .klide-machine-session[data-signin] > .klide-machine-log {
+  flex: none;
+  height: auto;
+  min-height: 0;
+  max-height: 130px;
+  text-align: left;
+  user-select: text;
+}
+.klide-github-login :is(.klide-machine-waiting, .klide-machine-signin-verified) { justify-content: center; }
+.klide-github-login .klide-machine-signin-verified { text-align: left; }
+.klide-github-login .klide-machine-terminal { height: 180px; }
+@media (prefers-reduced-motion: no-preference) {
+  .klide-github-login[open] { animation: github-login-in 180ms ease-out; }
+  .klide-github-login button { transition: background-color 140ms, color 140ms, transform 140ms; }
+  .klide-github-login button:active { transform: scale(.98); }
+}
+@keyframes github-login-in {
+  from { opacity: 0; transform: translateY(5px) scale(.985); }
+}

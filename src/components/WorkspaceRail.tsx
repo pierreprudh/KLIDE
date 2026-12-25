@@ -54,6 +54,7 @@ import {
   SearchIcon,
   SidebarIcon,
   SwitcherIcon,
+  ErrorIcon,
 } from "../icons";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import {
@@ -642,7 +643,7 @@ function FolderCard({
 
 /* ────────────────────────────────────────────────────── conversation row ──
    One line: what is happening at the lead, the name, its age. The lead says
-   waiting on you (amber hand) or working (the panel's own loader), and
+   waiting on you (amber bubble) or working (the panel's own loader), and
    otherwise wears the mark of the agent the conversation began on. Finished
    while you were away is an accent point where the age goes. A row waiting on
    you is bold and takes a second line saying what it waits on. */
@@ -699,13 +700,14 @@ function ConvoRow({
   const mark = railConversationMark(convo, markBy);
   // Title, Machine and status come from the one conversation view
   // (src/conversationView.ts): needs you > running (a live background worker
-  // counts) > finished unseen > idle.
+  // counts) > ended unseen (finished or failed) > idle.
   const view = useConversationView(convo);
   const { machineId } = view;
   const [entranceDelay] = useState(revealDelay);
   const needsYou = view.status === "needs-you";
   const running = view.status === "running";
   const finishedUnseen = view.status === "finished-unseen";
+  const failedUnseen = view.status === "failed-unseen";
   // A name giving way to another — the CLI naming the session a few seconds
   // into the first turn, or a rename — cross-fades at reading speed. The
   // first render is not a change, and an outgoing layer that finished is
@@ -765,7 +767,7 @@ function ConvoRow({
       className="klide-focus-convo-row"
       data-selected={selected || undefined}
       data-open={(open && !selected) || undefined}
-      data-unseen={needsYou || finishedUnseen || undefined}
+      data-unseen={needsYou || finishedUnseen || failedUnseen || undefined}
       data-two-line={detail ? true : undefined}
       data-menu-open={menuAt ? true : undefined}
       /* How the slide finds this row again after the list re-sorts. */
@@ -859,6 +861,10 @@ function ConvoRow({
               ) : finishedUnseen ? (
                 <span className="klide-focus-convo-time klide-focus-convo-done" aria-label="Finished">
                   <span className="klide-focus-convo-done-dot" />
+                </span>
+              ) : failedUnseen ? (
+                <span className="klide-focus-convo-time klide-focus-convo-failed" title="Failed" aria-label="Failed">
+                  <ErrorIcon size={13} />
                 </span>
               ) : pinned && showPin ? (
                 <span className="klide-focus-convo-time klide-focus-convo-pinned" title="Pinned" aria-label="Pinned">

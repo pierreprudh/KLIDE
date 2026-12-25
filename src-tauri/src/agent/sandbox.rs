@@ -259,7 +259,7 @@ impl Sandbox {
         let mut private_reads: Vec<PathBuf> = [".env", ".env.local", ".env.production", ".env.development"]
             .iter().map(|path| root.join(path)).collect();
         if let Some(home) = home {
-            private_reads.extend(SECRET_PATHS.iter().map(|path| home.join(path)));
+            private_reads.extend(crate::sensitive_paths::dirs().chain(SECRET_PATHS.iter().copied()).map(|path| home.join(path)));
         }
         private_reads.extend(crate::delegate::secret_files(env));
         Sandbox { writable, protected, pinned, sockets: Vec::new(), network: false, private_reads }
@@ -280,12 +280,11 @@ impl Sandbox {
 }
 
 /// Credentials under the home directory a contained command may not read,
-/// network open or not. The Delegate CLIs' own logins are not listed here:
-/// their adapters name them ([`crate::delegate::secret_files`]), so a moved
+/// network open or not, beside the folders `sensitive_paths` names. The
+/// Delegate CLIs' own logins are not listed here: their adapters name them ([`crate::delegate::secret_files`]), so a moved
 /// `CODEX_HOME` or `CLAUDE_CONFIG_DIR` is followed.
 const SECRET_PATHS: &[&str] = &[
-    ".ssh", ".aws", ".gnupg", ".azure", ".kube", ".config/gh",
-    ".config/gcloud", ".hermes/.env", ".klide/accounts", ".klide/remote-api", ".npmrc", ".pypirc", ".netrc", ".git-credentials",
+    ".hermes/.env", ".klide/accounts", ".klide/remote-api", ".npmrc", ".pypirc", ".netrc", ".git-credentials",
 ];
 
 /// Where build tools keep what they download and compile, under the home

@@ -94,6 +94,7 @@ mod terminal_resume;
 mod lsp;
 mod search;
 mod secrets;
+mod sensitive_paths;
 mod klide_skill;
 mod services_menu;
 mod skills;
@@ -1381,6 +1382,8 @@ fn app_context() -> tauri::Context<tauri::Wry> {
 pub use agent::command_env::forget_launching_session;
 
 pub fn run() {
+    // Read now: later, an update could already have replaced the file.
+    crate::pty_wire::build_id();
     tauri::Builder::default()
         .manage(PtyState::default())
         .manage(crate::pty_host::SessionHost::default())

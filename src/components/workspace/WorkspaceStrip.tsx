@@ -20,7 +20,7 @@ import { morph } from "../../morph";
 import { SETTINGS, useSetting } from "../../settingsStore";
 import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
 import { setConversationDrag } from "../../conversationDrag";
-import { CheckIcon, CloseIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
+import { CheckIcon, CloseIcon, ErrorIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
 
 /**
  * The Workspace strip — Focus's Workspace style puts every open project
@@ -30,8 +30,8 @@ import { CheckIcon, CloseIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTask
  * - A project shows open while it is on screen (it is the Workspace, or the
  *   split half's conversation belongs to it) and folded otherwise; clicking
  *   its name pins your choice until the strip remounts.
- * - Folded, it is just the folder and its name — plus the mark of any of its
- *   conversations that needs you, so a question elsewhere is never hidden.
+ * - Folded, it is just the folder and its name — plus the bubble when one of its
+ *   conversations needs you, so a question elsewhere is never hidden.
  * - The conversation on screen is not a pill: the canvas card grows up into
  *   the strip to meet it (`.klide-ws-current`), and picking another one slides
  *   that tab across. Every change here goes through `morph`.
@@ -185,6 +185,11 @@ export function fitRuns({ fixed, runs }: StripContent, room: number): StripFit {
   return { cap: Math.floor(lo * 10) / 10, titled };
 }
 
+/** Every title shows and none is squeezed: the strip has room to spare. */
+export function hasRoomToSpare({ runs }: StripContent, { cap, titled }: StripFit): boolean {
+  return cap >= RUN_MAX && titled >= runs.filter((r) => !r.current).length;
+}
+
 type Measured = StripContent & { els: readonly HTMLElement[] };
 
 function readContent(strip: HTMLElement): Measured {
@@ -249,8 +254,7 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
       // while every tab keeps its title and none is squeezed.
       el.dataset.prs = "";
       let next = fitted();
-      const others = content.current?.runs.filter((r) => !r.current).length ?? 0;
-      if (next.cap < RUN_MAX || next.titled < others) {
+      if (content.current && !hasRoomToSpare(content.current, next)) {
         delete el.dataset.prs;
         next = fitted();
       }
@@ -271,6 +275,9 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     if (!el || !content.current || performance.now() < easing.current) return;
     const before = shown.current;
     const next = fitRuns(content.current, el.clientWidth);
+    // The pull request numbers go before any title gives way. They come back
+    // once the edge rests, with the next `fit`.
+    if (el.dataset.prs !== undefined && !hasRoomToSpare(content.current, next)) return fit();
     if (next.cap === before.cap && next.titled === before.titled) return;
     if (next.titled !== before.titled) {
       easing.current = performance.now() + FOLD_MS;
@@ -470,7 +477,7 @@ function stripButtons(strip: HTMLElement): HTMLButtonElement[] {
 }
 
 /** What stands at the head of a tab: the agent's logo, unless the conversation
- *  waits on you, is working, or finished while you were elsewhere. */
+ *  waits on you, is working, or finished or failed while you were elsewhere. */
 function TabMark({ convo, status }: { convo: Conversation; status: ConversationStatus }) {
   switch (status) {
     case "needs-you":
@@ -479,6 +486,8 @@ function TabMark({ convo, status }: { convo: Conversation; status: ConversationS
       return <DotGridLoader size={13} color="var(--accent)" label="Working" />;
     case "finished-unseen":
       return <CheckIcon size={15} />;
+    case "failed-unseen":
+      return <ErrorIcon size={15} />;
     case "idle":
       return <Mark convo={convo} />;
   }
@@ -628,11 +637,10 @@ export function WorkspaceStrip({
               {folded && waiting.length > 0 && (
                 <>
                   <span className="klide-ws-waiting" aria-hidden>
-                    {waiting.map((c) => (
-                      <span key={c.id} className="klide-ws-waiting-mark" title={`${conversationTitle(c)} needs you`}>
-                        <Mark convo={c} size={14} />
-                      </span>
-                    ))}
+                    <span className="klide-ws-waiting-mark" title={waiting.map((c) => `${conversationTitle(c)} needs you`).join("\n")}>
+                      <NeedsYouIcon size={15} />
+                    </span>
+                    {waiting.length > 1 && waiting.length}
                   </span>
                   <span className="visual-sr-only">, {waitingPhrase(waiting.length)}</span>
                 </>
@@ -778,7 +786,7 @@ export function WorkspaceStrip({
                     >
                       {/* The logo's place says what the conversation is doing, so
                           a tab never changes width and one shrunk to its logo
-                          still tells. Same hand and grid as the rail. */}
+                          still tells. Same bubble and grid as the rail. */}
                       <span className="klide-ws-run-mark" aria-hidden data-status={state}>
                         <TabMark convo={c} status={state} />
                       </span>

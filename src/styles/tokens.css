@@ -6792,6 +6792,14 @@ input.klide-rail-search:focus-visible {
   .klide-focus-convo-done-dot { animation: none; }
 }
 
+.klide-focus-convo-failed {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--danger);
+}
+
 .klide-focus-convo-pinned {
   display: grid;
   place-items: center;
@@ -9819,6 +9827,29 @@ button.klide-code-card-body:hover {
   outline: none !important;
 }
 
+/* Why the message cannot go yet, and the way out, on one quiet line. */
+.klide-composer-blocker {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  padding: 0 14px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--fg-subtle);
+}
+.klide-composer-blocker button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 550;
+  color: var(--fg-strong);
+  cursor: default;
+}
+.klide-composer-blocker button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .klide-focus-composer-footer {
   position: relative;
   z-index: 1;
@@ -10675,6 +10706,13 @@ button.klide-code-card-body:hover {
   box-shadow: 0 0 0 0.5px var(--panel-border), 0 1px 2px rgba(28, 28, 28, 0.04);
   /* Clip children (Monaco, xterm) to the rounded corners. */
   isolation: isolate;
+}
+/* A hover or a suggestion list may be wider than the editor. While one is open
+   (Monaco marks it) its pane lies over the panes beside and below, which would
+   otherwise cover what spills out. */
+.klide-workbench-pane:has([monaco-visible-content-widget]) {
+  position: relative;
+  z-index: 1;
 }
 
 /* What a pane holds has no frame of its own: the pane is the frame. */
@@ -12757,7 +12795,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 .klide-ws-waiting {
   display: inline-flex;
+  align-items: center;
   gap: 4px;
+  color: var(--warning);
 }
 .klide-ws-waiting-mark {
   display: inline-flex;
@@ -13115,7 +13155,8 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   font-variant-numeric: tabular-nums;
   color: var(--fg-subtle);
 }
-.klide-ws-strip:not([data-prs]) .klide-ws-run-pr {
+.klide-ws-strip:not([data-prs]) .klide-ws-run-pr,
+.klide-ws-run[data-logo] .klide-ws-run-pr {
   display: none;
 }
 .klide-ws-run-mark[data-status="needs-you"] {
@@ -13123,6 +13164,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 .klide-ws-run-mark[data-status="finished-unseen"] {
   color: var(--success);
+}
+.klide-ws-run-mark[data-status="failed-unseen"] {
+  color: var(--danger);
 }
 
 /* A conversation's tab: the run button plus its ×, which sits over the logo

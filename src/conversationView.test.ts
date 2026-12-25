@@ -12,15 +12,17 @@ import {
 
 describe("conversation status precedence", () => {
   const cases: [string, Parameters<typeof conversationStatus>[0], ConversationStatus][] = [
-    ["nothing going on", { needsYou: false, running: false, liveWorker: false, finishedUnseen: false }, "idle"],
-    ["finished while away", { needsYou: false, running: false, liveWorker: false, finishedUnseen: true }, "finished-unseen"],
-    ["its own run", { needsYou: false, running: true, liveWorker: false, finishedUnseen: false }, "running"],
-    ["only a live background worker", { needsYou: false, running: false, liveWorker: true, finishedUnseen: false }, "running"],
-    ["running outranks finished unseen", { needsYou: false, running: true, liveWorker: false, finishedUnseen: true }, "running"],
-    ["a worker outranks finished unseen", { needsYou: false, running: false, liveWorker: true, finishedUnseen: true }, "running"],
-    ["needs you outranks running", { needsYou: true, running: true, liveWorker: true, finishedUnseen: false }, "needs-you"],
-    ["needs you outranks everything", { needsYou: true, running: true, liveWorker: true, finishedUnseen: true }, "needs-you"],
-    ["needs you alone", { needsYou: true, running: false, liveWorker: false, finishedUnseen: false }, "needs-you"],
+    ["nothing going on", { needsYou: false, running: false, liveWorker: false, unseenEnd: undefined }, "idle"],
+    ["finished while away", { needsYou: false, running: false, liveWorker: false, unseenEnd: "finished" }, "finished-unseen"],
+    ["failed while away", { needsYou: false, running: false, liveWorker: false, unseenEnd: "failed" }, "failed-unseen"],
+    ["a new run outranks an old failure", { needsYou: false, running: true, liveWorker: false, unseenEnd: "failed" }, "running"],
+    ["its own run", { needsYou: false, running: true, liveWorker: false, unseenEnd: undefined }, "running"],
+    ["only a live background worker", { needsYou: false, running: false, liveWorker: true, unseenEnd: undefined }, "running"],
+    ["running outranks finished unseen", { needsYou: false, running: true, liveWorker: false, unseenEnd: "finished" }, "running"],
+    ["a worker outranks finished unseen", { needsYou: false, running: false, liveWorker: true, unseenEnd: "finished" }, "running"],
+    ["needs you outranks running", { needsYou: true, running: true, liveWorker: true, unseenEnd: undefined }, "needs-you"],
+    ["needs you outranks everything", { needsYou: true, running: true, liveWorker: true, unseenEnd: "finished" }, "needs-you"],
+    ["needs you alone", { needsYou: true, running: false, liveWorker: false, unseenEnd: undefined }, "needs-you"],
   ];
   it.each(cases)("%s", (_name, facts, expected) => {
     expect(conversationStatus(facts)).toBe(expected);
@@ -30,6 +32,7 @@ describe("conversation status precedence", () => {
     expect(conversationStatusWord("needs-you")).toBe("needs you");
     expect(conversationStatusWord("running")).toBe("running");
     expect(conversationStatusWord("finished-unseen")).toBe("finished");
+    expect(conversationStatusWord("failed-unseen")).toBe("failed");
     expect(conversationStatusWord("idle")).toBeNull();
   });
 });

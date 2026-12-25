@@ -38,7 +38,10 @@ AiPanel (view) ──startAgentRun()──▶  run_agent_loop()  [Rust, src-taur
   runaway-loop guard, not a task-size limit — the conversation can always be
   continued past it. *(Pi — the cap concept; K — configurability)*
 - **Continuation-aware.** Resuming replays prior turns as faithful structured
-  tool messages so the model keeps its memory across turns. *(K)*
+  tool messages so the model keeps its memory across turns. *(K)* A
+  `conversation_rewound` event (`messageId`, optional `kept`) ends that past
+  before a message the person replaced or deleted; the request asks for it with
+  `rewind`, and `messageId` is the id the new message is recorded under.
 
 ## Modes → tools
 
@@ -70,20 +73,30 @@ artifact locations are checked against explicit paths in the request. Work
 completion independently checks the actual artifacts and executes every
 command under the Run's normal permission and hook policy. Failed evidence
 returns to the model for bounded repair; missing or failed contracts cannot
-produce successful native Work completion. The Transcript records the contract,
+produce a verified native Work completion (see "Judgment" below). The Transcript records the contract,
 verification tool exchanges, repair feedback and final evidence.
 
-A conversation on a local Provider (the registry's `local` group: Ollama, MLX,
-llama.cpp, LM Studio, the Llama app) asks for no contract, even before an edit:
-`/goal` and `klide run --work` still do.
+A person's own conversation asks for no contract, and neither does any Run on a
+local Provider (the registry's `local` group: Ollama, MLX, llama.cpp, LM Studio,
+the Llama app): `/goal` and `klide run --work` still do. The tool is offered only
+to a Run that is asked for one.
+
+**Judgment.** A part no command can decide (is the sentence nicer, which
+sentence was meant) does not block a contract: the reviewer writes a question
+for the person (`for_person`), and at least one other requirement must still be
+proven. The run ends "Verified … For you to judge: …". If every review is spent
+without an accepted contract, the run works without one and ends "Not proven".
+Where nobody watches the end (`attended` is false: Schedules, Missions,
+sub-agents, `klide run`), both settle as an error, `completion_needs_review`,
+with the changes left in place. Neither changes what needs approval.
 
 Before a model-authored contract is frozen, a separate, tool-free request to the
 same Provider and model reviews the public task and the actual checker code.
 It enumerates obligations and rejects missing correctness/exhaustiveness or
 preservation checks, formatting-only substitutes, and assertions that silently
 skip. Approval must be valid structured JSON grounded in real task quotes and
-known criterion ids. A failed, capped, malformed or timed-out review cannot
-unlock execution. Blocking omissions and advisory notes have separate fields;
+known criterion ids. A failed, capped, malformed or timed-out review never
+approves a contract. Blocking omissions and advisory notes have separate fields;
 benign extra metadata does not invalidate an otherwise complete review.
 Malformed or contradictory review output gets one internal repair for the
 unchanged contract. Format repairs do not consume the substantive-review
@@ -99,8 +112,9 @@ How firmly the contract is held depends on who started the Run
 (`completion::Policy`). `klide run --work`, an explicit
 `requireCompletionVerification: true` and a `/goal` finish line are **Always**:
 a contract before any write, command, connector call or dispatch, and no
-success without verification. A person's Work conversation (the field unset)
-is **OnEdit**: commands and reads run without one, a contract is asked for
+success without verification. A person's Work conversation (the field unset) is
+**Off**: they read the edits, and `/goal` asks for proof (decided at admission). A
+Schedule's, a Mission's or a sub-agent's Run is **OnEdit**: commands and reads run without one, a contract is asked for
 before the first file write or dispatch, and only a Run that registered one is
 verified at the finish line — a question ends like any answer. The review
 itself draws nothing in the conversation (the contract's call stays open

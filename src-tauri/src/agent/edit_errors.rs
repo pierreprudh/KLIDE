@@ -105,11 +105,14 @@ impl Gate {
             Ok(Some((edits, new_errors(&folder, touched(entries), &token))))
         })
         .await;
-        let mut fresh = false;
+        let (mut fresh, mut unanswered) = (false, false);
         if let Ok(Some((edits, found))) = answer {
             self.checked = edits;
-            self.left = found.unwrap_or_default();
-            fresh = true;
+            match found {
+                Some(found) => (self.left, fresh) = (found, true),
+                // What the last answer said may or may not still hold.
+                None => unanswered = true,
+            }
         }
         if self.left.is_empty() {
             return Verdict::Finish { remaining: None };
@@ -118,6 +121,12 @@ impl Gate {
             1 => "1 new error".to_string(),
             n => format!("{n} new errors"),
         };
+        if unanswered {
+            let first = &self.left[0];
+            return Verdict::Finish {
+                remaining: Some(format!("Couldn't check the last edits. Before them, {count} left: {first}")),
+            };
+        }
         // Answering again without another edit is the model's answer.
         if fresh && can_fix && self.rounds < MAX_ROUNDS {
             self.rounds += 1;
@@ -158,13 +167,16 @@ fn touched(newest_first: Vec<checkpoints::CheckpointEntry>) -> Vec<Touched> {
 }
 
 /// Tests stand in for the server with a marker file, so the loop's side runs
-/// on machines without Node: a file "has an error" while it says BROKEN.
+/// on machines without Node: a file "has an error" while it says BROKEN, and
+/// one that says SILENT gets no answer.
 #[cfg(test)]
 fn new_errors(root: &Path, touched: Vec<Touched>, _cancel: &CancellationToken) -> Option<Vec<Found>> {
-    root.join(".test-edit-errors").exists().then(|| {
+    let says = |t: &Touched, word: &str| std::fs::read_to_string(root.join(&t.path)).is_ok_and(|text| text.contains(word));
+    let answers = root.join(".test-edit-errors").exists() && !touched.iter().any(|t| says(t, "SILENT"));
+    answers.then(|| {
         touched
             .into_iter()
-            .filter(|t| std::fs::read_to_string(root.join(&t.path)).is_ok_and(|text| text.contains("BROKEN")))
+            .filter(|t| says(t, "BROKEN"))
             .map(|t| Found {
                 problem: Problem { path: t.path, code: "TS1".into(), message: "Broken".into() },
                 line: 1,

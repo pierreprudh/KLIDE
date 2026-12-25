@@ -83,6 +83,23 @@ pub struct HistoryMessage {
     pub text: String,
 }
 
+/// A user message a person removed from their Conversation (Retry, Edit or
+/// Delete), as the surface knows it (`agent::past`).
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovedMessage {
+    /// The Transcript's own id of the message. Absent on one the surface saved
+    /// before messages carried it: `text` and `sent_at` name that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_at: Option<i64>,
+    /// When the person removed it. A turn that started later stays.
+    pub removed_at: i64,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartRunRequest {
@@ -100,6 +117,14 @@ pub struct StartRunRequest {
     pub provider: String,
     pub model: String,
     pub initial_text: String,
+    /// The id the surface gave this message. The Transcript records it under
+    /// the same one, so a later Edit can name it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
+    /// The user messages removed since the last turn. Admission writes where
+    /// the past now ends (`agent::past::rewind`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rewind: Vec<RemovedMessage>,
     /// Explicit operator retry, distinct from an inbox wake with no new mail.
     #[serde(default)]
     pub retry: bool,
@@ -171,11 +196,15 @@ pub struct StartRunRequest {
     /// ordinary turn, which ends when the model stops calling tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<super::goal::GoalSpec>,
-    /// Native Work requires a frozen acceptance contract by default. False
-    /// is an explicit compatibility override for callers retaining legacy
-    /// completion semantics; the CLI always uses verification in Work mode.
+    /// Whether native Work needs a frozen acceptance contract. Unset, a
+    /// person's conversation needs none (`admission::scrub`), and a Schedule's,
+    /// a Mission's or a sub-agent's needs one before it edits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub require_completion_verification: Option<bool>,
+    /// A person is in this conversation and sees how it ends. Set at
+    /// admission, never read from a sender.
+    #[serde(skip)]
+    pub attended: bool,
     /// A Delegate CLI's own session this conversation continues (`claude
     /// --resume <id>`) — set when a CLI conversation was carried into Focus
     /// (`klide://resume`, `open_cli_session`), so the first headless turn
@@ -374,16 +403,15 @@ pub struct AgentRunSummary {
     /// 0 when the provider never reported usage.
     #[serde(default)]
     pub input_tokens: i64,
-    /// Sum of `assistant_message.usage.completionTokens` across the run.
+    /// Completion tokens across the whole Conversation (`usage_ledger`).
     #[serde(default)]
     pub output_tokens: i64,
-    /// Count of unique paths in `file_changed` events. 0 when the run
-    /// didn't touch any files (or the events haven't been written yet —
-    /// see `write_summary` for the lazy-enrich behaviour).
+    /// Count of unique paths in the Transcript's `file_changed` events,
+    /// counted again on every `write_summary`.
     #[serde(default)]
     pub files_touched: u32,
-    /// Estimated run cost in USD, computed from the Provider's price class ×
-    /// token totals (`model_capabilities::cost_for_run`). `None` for local /
+    /// Cost in USD of every call made for the Conversation so far, added up by
+    /// `usage_ledger` (charged amount, else list price). `None` for local /
     /// subscription / passthrough / unknown models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
@@ -635,6 +663,9 @@ pub mod error_code {
     pub const ABORTED: &str = "aborted";
     pub const OUTPUT_LIMIT: &str = "output_limit";
     pub const COMPLETION_CHECK_FAILED: &str = "completion_check_failed";
+    /// The work is there, but part of it only a person can judge, or no check
+    /// was accepted for it, and nobody was watching.
+    pub const COMPLETION_NEEDS_REVIEW: &str = "completion_needs_review";
     pub const GOAL_CHECK_FAILED: &str = "goal_check_failed";
     pub const MAX_TURNS: &str = "max_turns";
     pub const PROVIDER_UNAVAILABLE: &str = "provider_unavailable";
@@ -654,12 +685,13 @@ pub mod error_code {
     /// The set the drift test compares against the frontend mirror. Nothing in
     /// the running app iterates it — it exists so the contract has one home.
     #[allow(dead_code)]
-    pub const ALL: [&str; 12] = [
+    pub const ALL: [&str; 13] = [
         ABORTED,
         MAX_TURNS,
         GOAL_CHECK_FAILED,
         OUTPUT_LIMIT,
         COMPLETION_CHECK_FAILED,
+        COMPLETION_NEEDS_REVIEW,
         PROVIDER_UNAVAILABLE,
         CONTEXT_WINDOW_EXCEEDED,
         STEERING_GAVE_UP,
@@ -701,6 +733,7 @@ impl AgentEvent {
             | AgentEvent::RunResult { ts, .. }
             | AgentEvent::RunError { ts, .. }
             | AgentEvent::ContextCompacted { ts, .. }
+            | AgentEvent::ConversationRewound { ts, .. }
             | AgentEvent::ContextInjected { ts, .. }
             | AgentEvent::UserQuestionRequested { ts, .. }
             | AgentEvent::UserQuestionResolved { ts, .. }
@@ -1003,6 +1036,19 @@ pub enum AgentEvent {
         /// A Compact action between runs, rather than a step of a live Run.
         #[serde(default)]
         manual: bool,
+        ts: i64,
+    },
+    /// A person replaced or deleted `message_id`: the Conversation's past now
+    /// ends before that message's turn. The Transcript keeps what was removed;
+    /// `agent::past::standing` is the one reading of what is left.
+    ConversationRewound {
+        run_id: String,
+        message_id: String,
+        /// How many events right before this one stay: a turn that ran after
+        /// the removal and before it was recorded here. Counted like
+        /// `ContextCompacted::kept`. Absent: none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept: Option<usize>,
         ts: i64,
     },
     /// A message the loop put in front of the model that nobody typed — a

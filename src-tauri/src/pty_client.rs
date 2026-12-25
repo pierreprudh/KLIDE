@@ -87,10 +87,20 @@ pub fn ensure_chat_daemon(data_dir: &Path) -> Result<(), String> {
     ensure(data_dir, true)
 }
 
+/// Said when the app was replaced on disk while it was open.
+pub(crate) const UPDATED_WHILE_OPEN: &str =
+    "Klide was updated while it was open. Quit Klide and open it again to continue.";
+
 fn ensure(data_dir: &Path, strict: bool) -> Result<(), String> {
+    ensure_from(data_dir, strict, crate::pty_wire::replaced_on_disk())
+}
+
+fn ensure_from(data_dir: &Path, strict: bool, replaced: bool) -> Result<(), String> {
     match request(data_dir, &Request::Ping) {
         Ok(Response::Pong { version, protocol, build, .. })
             if compatible(&version, protocol, &build, strict) => return Ok(()),
+        // The host may be the new build's: not this one's to replace.
+        Ok(Response::Pong { .. }) if replaced => return Err(UPDATED_WHILE_OPEN.into()),
         Ok(Response::Pong { version, protocol, .. }) => {
             // An upgrade must never kill work merely to obtain a newer wire.
             match request(data_dir, &Request::LiveRows) {
@@ -108,6 +118,7 @@ fn ensure(data_dir: &Path, strict: bool) -> Result<(), String> {
             // Give it a beat to release the socket before rebinding.
             std::thread::sleep(Duration::from_millis(200));
         }
+        _ if replaced && strict => return Err(UPDATED_WHILE_OPEN.into()),
         _ => {}
     }
     spawn_daemon(data_dir)?;
@@ -120,7 +131,7 @@ fn ensure(data_dir: &Path, strict: bool) -> Result<(), String> {
         }
         delay *= 2;
     }
-    Err("ptyd did not come up".to_string())
+    Err(if replaced { UPDATED_WHILE_OPEN } else { "It did not start. Try again." }.into())
 }
 
 /// Launch `klide ptyd` detached: own process group so a Ctrl-C aimed at a
@@ -240,6 +251,19 @@ mod tests {
             other => panic!("expected pong, got {other:?}"),
         }
         let _ = std::fs::remove_file(crate::pty_daemon::socket_path(&dir));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_app_updated_while_open_says_so_and_launches_nothing() {
+        let dir = std::env::temp_dir().join(format!("klide-ptyc-upd-{}", crate::agent::transcripts::run_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(ensure_from(&dir, true, true).unwrap_err(), UPDATED_WHILE_OPEN);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
+        // A host this build already runs is still used.
+        let dir = start_server("upd");
+        assert_eq!(ensure_from(&dir, true, true), Ok(()));
         let _ = std::fs::remove_dir_all(dir);
     }
 
