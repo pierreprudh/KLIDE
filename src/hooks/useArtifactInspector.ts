@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { confirmAction } from "../confirmAction";
 import type { ArtifactRequest, ArtifactTab } from "../components/ArtifactInspector";
 
 // The Artifact Inspector's docking state machine — tab list, active tab,
@@ -107,8 +108,8 @@ export function useArtifactInspector() {
     }, 300);
   }
 
-  function closeArtifact(): boolean {
-    if (artifactDirty && !window.confirm("Close the Artifact Inspector without saving your changes?")) {
+  async function closeArtifact(): Promise<boolean> {
+    if (artifactDirty && !(await confirmAction("Your changes are not saved.", { title: "Close the Artifact Inspector?", action: "Close" }))) {
       return false;
     }
     dismissArtifactWorkspace();

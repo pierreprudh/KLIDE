@@ -1,4 +1,5 @@
-import { confirm, open } from "@tauri-apps/plugin-dialog";
+import { open } from "@tauri-apps/plugin-dialog";
+import { confirmAction } from "../confirmAction";
 import { invoke } from "@tauri-apps/api/core";
 import { isImagePath, readWorkspaceFileDataUri, listWorkspaceDirBatch } from "../workspaceFs";
 import { isSpreadsheetPath } from "../spreadsheets/paths";
@@ -615,11 +616,9 @@ export function Sidebar({
   async function deleteEntry(path: string, isDirectory: boolean) {
     if (!root) return;
     const name = path.split("/").pop() ?? path;
-    const ok = await confirm(
-      isDirectory
-        ? `Delete folder "${name}" and all its contents?`
-        : `Delete "${name}"?`,
-      { title: "Delete", kind: "warning" }
+    const ok = await confirmAction(
+      isDirectory ? "The folder and everything in it are deleted. This can't be undone." : "This can't be undone.",
+      { title: `Delete "${name}"?`, action: "Delete" }
     );
     if (!ok) return;
     try {

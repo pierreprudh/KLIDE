@@ -86,9 +86,11 @@ pub(super) struct Admitted {
 }
 
 impl Admitted {
-    /// First transcript index belonging to this turn.
+    /// First transcript index belonging to this turn: the rewind admission
+    /// just wrote for it, when there is one.
     pub fn from_seq(&self) -> u64 {
-        self.prior_events.len() as u64
+        let rewound = matches!(self.prior_events.last(), Some(AgentEvent::ConversationRewound { .. }));
+        (self.prior_events.len() - usize::from(rewound)) as u64
     }
 }
 
@@ -129,11 +131,21 @@ pub(super) fn admit(
         return Err(busy(id));
     }
     guard()?;
-    let prior_events = if transcript_path(runs_dir, id).exists() {
+    let mut prior_events = if transcript_path(runs_dir, id).exists() {
         read_events(runs_dir, id)?
     } else {
         Vec::new()
     };
+    if let Some(event) = past::rewind(&prior_events, id, &request.rewind) {
+        // The CLI's own session still holds what was removed: a turn that
+        // resumed it would answer the old past. Forgotten first, so a crash
+        // between the two costs a cold turn, never a wrong one.
+        // What this or another process remembers of it, it drops itself on
+        // seeing one rewind more (`delegate::CliThread`).
+        crate::delegate::run_sessions::forget(id)?;
+        append_event(runs_dir, id, prior_events.len() as u64, &event)?;
+        prior_events.push(event);
+    }
     runs.insert(
         id.to_string(),
         AgentRunHandle {
@@ -170,7 +182,13 @@ pub(super) fn spawn_loop(
     caller: impl AgentProviderCaller,
     after: impl FnOnce(Result<(), String>) + Send + 'static,
 ) {
-    let sequence = Arc::new(Mutex::new(admitted.from_seq()));
+    let from = admitted.from_seq();
+    if let Some(rewound) = admitted.prior_events.get(from as usize) {
+        // Admission made it durable; anyone following hears it in its place.
+        sup.broadcast(&id, from, rewound);
+        let _ = on_event.send(rewound.clone());
+    }
+    let sequence = Arc::new(Mutex::new(admitted.prior_events.len() as u64));
     let backstop = (sup.clone(), runs_dir.clone(), id.clone(), on_event.clone(), sequence.clone());
     tauri::async_runtime::spawn(async move {
         let result = match tauri::async_runtime::spawn(hosted_loop(

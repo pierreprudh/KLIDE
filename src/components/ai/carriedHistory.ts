@@ -1,7 +1,15 @@
 // Imported history stays on disk; only a handoff and three recent messages
 // enter the first prompt. The Harness and Delegate MCP tools retrieve the rest.
 import type { AgentAttachment, ConversationHistory } from "../../agent/types";
+import { delegateLabel, isDelegateId } from "../../delegates";
 import type { Msg } from "./types";
+
+/** Who held a conversation whose messages start another one: what
+ *  `Conversation.carriedHistory` names. The Harness has no Transcript of them
+ *  under the new id, so its first turn carries them. */
+export function carriedFrom(source: string): string {
+  return isDelegateId(source) ? delegateLabel(source) : "Klide";
+}
 
 function clip(text: string, max: number): string {
   if (text.length <= max) return text;

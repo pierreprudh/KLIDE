@@ -733,6 +733,18 @@ notes the model writes from the cached prompt, and rebuild the prompt through
 replay. The `ContextCompacted` marker lands after the turns it keeps and says
 how many (`kept`); `compaction::effective_events` is the one reading of it.
 The panel only renders markers and offers `/compact` (same Rust path).
+
+Retry, Edit and Delete end the past with a `ConversationRewound` event. The
+panel keeps the removed messages' ids (`Conversation.rewind`) until a turn is
+accepted; that turn's request carries them, and `run_host::admit` writes the
+event under the Run's lease, on whichever host runs the turn. An id the
+Transcript does not hold writes nothing. `agent/past.rs::standing` drops the
+removed turns and any compaction written after them (its notes had read them),
+and `effective_events`, search, peek and the phone read through it;
+`src/agent/past.ts` is the panel's copy, held to it by `past.cases.json`. The
+CLI sessions that read the removed turns are forgotten, on disk at admission and
+in each process by the rewind count (`delegate::CliThread`), so the next turn
+takes the cold start that carries the history.
 The trigger reserves the actual schema estimate as well as reply space. A final
 fit check after per-turn context delivery rejects a still-oversized native
 request with `context_window_exceeded`; this remains a heuristic, not exact

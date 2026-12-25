@@ -12,6 +12,7 @@ import { gitBranchDiff, gitWorktreeMerge, type GitBranchDiff } from "../../ipc/g
 import { refreshGitStatus } from "../../gitStatus";
 import { pushToast } from "../../toast";
 import { errMessage } from "../../errors";
+import { confirmAction } from "../../confirmAction";
 import { openGitRepository } from "../../gitNavigation";
 import { DiffView, parseDiffBlocks } from "../diffView";
 import "./missionReportCard.css";
@@ -32,7 +33,7 @@ export function MissionBranchActions({ workspaceRoot, branch, refreshKey }: { wo
   }, [workspaceRoot, branch, refreshKey, merged]);
 
   const merge = async () => {
-    if (!diff || !confirm(`Merge ${branch} into ${diff.baseBranch}?`)) return;
+    if (!diff || !(await confirmAction("The attempt's commits join that branch.", { title: `Merge ${branch} into ${diff.baseBranch}?`, action: "Merge" }))) return;
     setBusy(true);
     try {
       pushToast(await gitWorktreeMerge(workspaceRoot, branch), { tone: "success" });

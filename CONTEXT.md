@@ -400,6 +400,17 @@ _Avoid_: truncated output, cached result
 The append-only JSONL record of a run's agent events on disk. A run can be replayed from it.
 _Avoid_: log, history, chat history
 
+**Rewind**:
+A person's Retry, Edit or Delete, as the Transcript records it: one
+`ConversationRewound` event naming the first message removed. The
+Conversation's past then ends before that message's turn, for replay, search
+and every surface; the Transcript itself keeps what was removed. There is one
+reading of what is left, `agent/past.rs` (`standing`), mirrored for the panel by
+`src/agent/past.ts`. A rewind is always explicit, never inferred from what a
+screen shows, and undoes nothing outside the Conversation: files, the TODO list
+and the cost stay as they are.
+_Avoid_: cut (a compaction's), truncate, undo, restore
+
 **Conversation**:
 The reader-facing shape of a Transcript. There is one owner of the wire format,
 `src/agent/foldEvents.ts`: `createFold` folds an Agent event stream into

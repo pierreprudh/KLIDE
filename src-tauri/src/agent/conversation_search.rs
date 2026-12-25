@@ -160,6 +160,8 @@ pub(super) fn store_history(
     workspace: &Path,
     id: &str,
     history: super::types::ConversationHistory,
+    // The person removed part of what was imported: this is what is left.
+    replace: bool,
 ) -> Result<(), String> {
     let path = archive_path(runs, id)?;
     // A renderer-selected id must not attach a new workspace to another
@@ -187,7 +189,9 @@ pub(super) fn store_history(
     if path.exists() {
         // A retry never replaces the original snapshot with a shorter one.
         load_history(runs, workspace, id, false)?;
-        return Ok(());
+        if !replace {
+            return Ok(());
+        }
     }
     crate::durable::write_atomic_private(&path, &bytes)
 }
@@ -338,7 +342,8 @@ pub(crate) fn prose(events: &[AgentEvent]) -> Vec<(&'static str, String)> {
 
 fn searchable_segments(events: &[AgentEvent]) -> Vec<SearchSegment> {
     let mut segments = Vec::new();
-    for event in events {
+    // What a person removed is not found again.
+    for event in super::past::standing(events).iter() {
         match event {
             AgentEvent::UserMessage { text, .. } if !text.trim().is_empty() => {
                 segments.push(SearchSegment {
@@ -500,7 +505,7 @@ mod tests {
     fn imported_history_is_searchable_and_pages_exact_unicode_without_loss() {
         let (base, workspace, other) = sandbox("archive");
         let runs = base.join("runs");
-        store_history(&runs, &workspace, "imported", imported()).unwrap();
+        store_history(&runs, &workspace, "imported", imported(), false).unwrap();
         let hit = search_history(&runs, &workspace, "imported", "violet widget", 3).unwrap();
         assert_eq!(hit["matches"][0]["message"], 1);
         let mut offset = 0;
@@ -528,6 +533,7 @@ mod tests {
                 source: "other".into(),
                 messages: vec![],
             },
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -537,6 +543,11 @@ mod tests {
                 .len(),
             1
         );
+        // Unless the person removed part of it: what they took out is gone.
+        let mut left = imported();
+        left.messages.truncate(1);
+        store_history(&runs, &workspace, "imported", left, true).unwrap();
+        assert!(read_history(&runs, &workspace, "imported", 2, 0, 100).is_err());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -557,7 +568,7 @@ mod tests {
         use crate::coordination_bridge::{BridgeHooks, BridgeSession};
         let (base, workspace, other) = sandbox("archive-mcp");
         let runs = base.join("runs");
-        store_history(&runs, &workspace, "imported", imported()).unwrap();
+        store_history(&runs, &workspace, "imported", imported(), false).unwrap();
         let hook_runs = runs.clone();
         let hooks = BridgeHooks {
             runs_dir: Some(Box::new(move |_| Ok(hook_runs.clone()))),
@@ -627,7 +638,7 @@ mod tests {
             10,
             None,
         );
-        store_history(&runs, &workspace, "old", imported()).unwrap();
+        store_history(&runs, &workspace, "old", imported(), false).unwrap();
         assert_eq!(
             super::read_history(&runs, &workspace, "old", 3, 0, 100, true).unwrap()["text"],
             "new question"
@@ -659,7 +670,7 @@ mod tests {
             15,
             None,
         );
-        assert!(store_history(&runs, &workspace, "elsewhere", imported()).is_err());
+        assert!(store_history(&runs, &workspace, "elsewhere", imported(), false).is_err());
         // Corrupt archives are an explicit error, never an empty history.
         std::fs::write(archive_path(&runs, "old").unwrap(), b"broken").unwrap();
         assert!(search_history(&runs, &workspace, "old", "violet", 3).is_err());

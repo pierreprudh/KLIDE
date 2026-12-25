@@ -38,7 +38,10 @@ AiPanel (view) ──startAgentRun()──▶  run_agent_loop()  [Rust, src-taur
   runaway-loop guard, not a task-size limit — the conversation can always be
   continued past it. *(Pi — the cap concept; K — configurability)*
 - **Continuation-aware.** Resuming replays prior turns as faithful structured
-  tool messages so the model keeps its memory across turns. *(K)*
+  tool messages so the model keeps its memory across turns. *(K)* A
+  `conversation_rewound` event (`messageId`, optional `kept`) ends that past
+  before a message the person replaced or deleted; the request asks for it with
+  `rewind`, and `messageId` is the id the new message is recorded under.
 
 ## Modes → tools
 

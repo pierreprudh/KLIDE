@@ -1,6 +1,6 @@
 import { subscribeToasts } from "../../toast";
 import { describe, expect, it, vi } from "vitest";
-import type { AgentEvent, DiffProposal, PermissionRequest, StartAgentRunInput } from "../../agent/types";
+import type { AgentEvent, DiffProposal, PermissionRequest, RemovedMessage, StartAgentRunInput } from "../../agent/types";
 import type { AgentRunSession, RunReattachment } from "../../agent/client";
 import {
   createGateTable,
@@ -161,12 +161,12 @@ function fakeClient() {
   };
 }
 
-function harness(opts: { delegateStyle?: "console" | "headless"; initial?: Msg[] } = {}) {
+function harness(opts: { delegateStyle?: "console" | "headless"; initial?: Msg[]; rewind?: RemovedMessage[] } = {}) {
   const backend = fakeClient();
   let msgs: Msg[] = opts.initial ?? [];
   let conversationId = CONVO;
   let clock = 0;
-  const session = { runStarted: vi.fn(), originResolved: vi.fn(), runSettled: vi.fn() };
+  const session = { runStarted: vi.fn(), originResolved: vi.fn(), turnAccepted: vi.fn(), runSettled: vi.fn() };
   const hooks = {
     onOpenCliSession: vi.fn(),
     onTurnQueued: vi.fn(),
@@ -189,7 +189,8 @@ function harness(opts: { delegateStyle?: "console" | "headless"; initial?: Msg[]
     session,
     delegateStyle: opts.delegateStyle ?? "console",
     pricing: null,
-    request: (t) => ({ workspaceRoot: null, mode: t.mode, provider: t.provider, model: t.model, text: t.text, attachments: [] }),
+    request: (t) => ({ workspaceRoot: null, mode: t.mode, provider: t.provider, model: t.model, text: t.text, attachments: [], messageId: t.clientId, rewind: opts.rewind }),
+    removed: () => opts.rewind,
     failureText: (error) => String(error instanceof Error ? error.message : error),
     hooks,
     now: () => clock,
@@ -811,6 +812,57 @@ describe("createRunController — attach", () => {
     await flush(10);
     expect(h.backend.followers).toHaveLength(0);
     expect(h.controller.getState().following).toBe(false);
+  });
+});
+
+describe("createRunController — removed messages", () => {
+  const rewind: RemovedMessage[] = [{ messageId: "old", removedAt: 5 }];
+
+  it("sends them with the message's own id, and says when they are recorded", async () => {
+    const h = harness({ rewind });
+    h.controller.send(turn("new", "the fix"));
+    await flush();
+    expect(h.msgs()[0]).toMatchObject({ role: "user", messageId: "new" });
+    expect(h.backend.last().input).toMatchObject({ messageId: "new", rewind });
+    expect(h.session.turnAccepted).not.toHaveBeenCalled();
+    h.backend.last().emit({ type: "conversation_rewound", runId: CONVO, messageId: "old", ts });
+    h.backend.last().emit(started());
+    expect(h.session.turnAccepted).toHaveBeenCalledWith(expect.objectContaining({ clientId: "new" }), rewind);
+    h.backend.last().emit(message("fixed"));
+    h.backend.last().emit(finished());
+    await flush();
+    expect(h.msgs().map((m) => m.content)).toEqual(["the fix", "fixed"]);
+  });
+
+  it("leaves them pending when the start fails or the turn is a subagent's", async () => {
+    const h = harness({ rewind });
+    (h.backend.client.startAgentRun as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("offline"));
+    h.controller.send(turn("new"));
+    await flush();
+    expect(h.msgs()[0]).toMatchObject({ role: "user", unsent: true });
+    h.controller.send(turn("sub", "review", { subagent: "reviewer" }));
+    await flush();
+    h.backend.last().emit(started());
+    expect(h.session.turnAccepted).not.toHaveBeenCalled();
+  });
+
+  it("does not bring the old exchange back on reattach, before or after the turn that replaces it", async () => {
+    const recorded = [started(), userSaid("old"), message("old answer"), finished()];
+    const deleted = harness({ rewind: [{ messageId: "u-old", removedAt: 5 }] });
+    deleted.backend.backend({ status: null, fromSeq: null, transcript: recorded });
+    deleted.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    expect(deleted.msgs()).toEqual([]);
+
+    const edited = harness({ initial: [{ role: "user", content: "new" }] });
+    edited.backend.backend({ status: null, fromSeq: null, transcript: [
+      ...recorded, { type: "conversation_rewound", runId: CONVO, messageId: "u-old", ts },
+      started(), userSaid("new"), message("new answer"), finished(),
+    ] });
+    edited.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    expect(edited.msgs().map((m) => m.content)).toEqual(["new", "new answer"]);
+    expect(edited.msgs()[0]).toMatchObject({ messageId: "u-new" });
   });
 });
 

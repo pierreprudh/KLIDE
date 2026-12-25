@@ -41,7 +41,6 @@ pub(crate) struct TranscriptFacts {
 
 pub(crate) fn facts(events: &[AgentEvent]) -> TranscriptFacts {
     let mut facts = TranscriptFacts::default();
-    let mut first_message = None;
     for (at, event) in events.iter().enumerate() {
         match event {
             AgentEvent::RunStarted { provider, .. } => {
@@ -60,9 +59,6 @@ pub(crate) fn facts(events: &[AgentEvent]) -> TranscriptFacts {
                 facts.waiting.clear();
             }
             AgentEvent::ConversationTitled { title, .. } if !title.trim().is_empty() => facts.title = Some(title.clone()),
-            AgentEvent::UserMessage { text, .. } if first_message.is_none() && !text.trim().is_empty() => {
-                first_message = Some(crate::delegate::clean_title(text.trim()));
-            }
             AgentEvent::PermissionRequested { request, auto_answered: false, .. } => {
                 facts.waiting.push((request.id.clone(), Waiting::Permission));
             }
@@ -78,7 +74,14 @@ pub(crate) fn facts(events: &[AgentEvent]) -> TranscriptFacts {
             _ => {}
         }
     }
-    facts.title = facts.title.or(first_message);
+    // A message the person replaced no longer names the conversation. The
+    // turn above is read as it ran: a rewind does not undo a Run's state.
+    facts.title = facts.title.or_else(|| {
+        super::past::standing(events).iter().find_map(|event| match event {
+            AgentEvent::UserMessage { text, .. } if !text.trim().is_empty() => Some(crate::delegate::clean_title(text.trim())),
+            _ => None,
+        })
+    });
     facts
 }
 
