@@ -53,7 +53,9 @@ test.beforeEach(async ({ page }) => {
             const file = disk.get(path);
             return [path, { exists: Boolean(file), mtimeMs: file?.mtimeMs ?? 0, size: file?.text.length ?? 0 }];
           }));
-          case "write_text_file": disk.set(args.path, { text: args.content, mtimeMs: Date.now() }); return;
+          case "write_text_file":
+            if (args.lastSeen && args.lastSeen.text !== (disk.get(args.path)?.text ?? null)) throw "changed, so nothing was written.";
+            disk.set(args.path, { text: args.content, mtimeMs: Date.now() }); return;
           case "plugin:dialog|message": {
             w.asked.push(args.title);
             const yes = args.buttons?.OkCancelCustom?.[0];
@@ -68,12 +70,15 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 
-const tabs = (page: Page) => page.getByRole("tablist").getByRole("tab");
 async function openByName(page: Page, name: string) {
+  // The box loads on first use: typing before it is there goes to the editor.
+  const box = page.getByPlaceholder("Search files by name…");
   await page.keyboard.press("Meta+p");
+  await expect(box).toBeFocused();
   await page.keyboard.type(name);
-  await page.waitForTimeout(150);
+  await expect(page.locator(".klide-cmd-input")).toHaveValue(name);
   await page.keyboard.press("Enter");
+  await expect(box).toHaveCount(0);
 }
 
 test("one tab per file, and what you typed survives a change on disk", async ({ page }) => {

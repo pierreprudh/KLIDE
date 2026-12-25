@@ -86,8 +86,12 @@ The invariant that a path resolves inside the workspace, checked before any read
 _Avoid_: sandboxed, path-validated
 
 **Open file**:
-A file with a tab in the editor (`src/openFiles.ts`): its absolute path plus the Workspace it was opened from, where it is read, watched and saved even when another Workspace is open now. Every way to open one names a path and lets the module read it, so a file has one tab however it was reached. Text the person typed is never replaced by the disk; a file that moved on under edits is flagged and saving it asks.
+A file with a tab in the editor (`src/openFiles.ts`): its absolute path plus the Workspace it was opened from, where it is read, watched and saved even when another Workspace is open now. Every way to open one names a path and lets the module read it, so a file has one tab however it was reached. Text the person typed is never replaced by the disk; a file that moved on under edits is flagged, and saving it asks first. Every save is a **Guarded write**.
 _Avoid_: buffer, document (that is a **Document**)
+
+**Guarded write**:
+A write that says what its writer last saw (the exact text, or that no file was there) and lands only while that is still true. Otherwise nothing is written and the writer gets a conflict. The Workspace module owns the one implementation: accepted edits, workbooks and saves from the window all go through it.
+_Avoid_: optimistic lock, safe save, compare-and-swap
 
 ### Agent execution
 

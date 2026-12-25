@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { errMessage } from "./errors";
 
 export type WorkspaceEntry = {
   name: string;
@@ -89,16 +90,40 @@ export function readWorkspaceTextFilesBatch(
   });
 }
 
+/**
+ * Save text. Pass `lastSeen` whenever the file was read first: the exact text
+ * it held, or `null` if there was no file. The write then lands only while
+ * that is still true; otherwise nothing is written and the promise rejects
+ * with a conflict (`isWriteConflict`). Without it, whatever is there is
+ * replaced.
+ */
 export function writeWorkspaceTextFile(
   workspaceRoot: string,
   path: string,
   content: string,
+  lastSeen?: string | null,
 ): Promise<void> {
   return invoke<void>("write_text_file", {
     workspaceRoot,
     path: workspacePath(workspaceRoot, path),
     content,
+    ...(lastSeen === undefined ? {} : { lastSeen: { text: lastSeen } }),
   });
+}
+
+/** `WRITE_CONFLICT` in src-tauri/src/workspace.rs: how every conflict ends. */
+const WRITE_CONFLICT = "so nothing was written.";
+
+/** Whether a guarded write was refused because the file is no longer what the
+ *  writer last saw. The message is a sentence a person can read as it is. */
+export function isWriteConflict(err: unknown): boolean {
+  return errMessage(err).endsWith(WRITE_CONFLICT);
+}
+
+/** What a file holds now, or null when there is none: the `lastSeen` for a save
+ *  the person makes knowing the file moved on. */
+export async function readLastSeen(workspaceRoot: string, path: string): Promise<string | null> {
+  return (await workspacePathExists(workspaceRoot, path)) ? readWorkspaceTextFile(workspaceRoot, path) : null;
 }
 
 /** Read a file as a self-contained `data:<mime>;base64,…` URI — for binary

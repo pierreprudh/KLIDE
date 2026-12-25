@@ -208,6 +208,7 @@ Klide/
 │   │       ├── transcriptReducer.ts  Live Msg[] view of one run's fold (region splice, stable refs)
 │   │       ├── turnDriver.ts      Streaming state machine for one turn
 │   │       ├── runController.ts   The panel's one owner of the turn queue, the live Run attachment and the gate table — no React
+│   │       ├── editNotApplied.ts  The one notice that an accepted edit did not reach its file
 │   │       ├── turnAssembly.ts    Any origin (composer, Focus, retry, edit, card…) into one turn, and what it may take from the composer
 │   │       ├── runRequest.ts      The Settings limits and system prompt every Run starts with
 │   │       ├── conversationSession.ts Atomic live Conversation identity
@@ -306,11 +307,11 @@ Klide/
     │   ├── connector_relay.rs    `klide mcp connectors` — the enabled connectors served to a Delegate CLI as a sibling MCP server (never under `klide`, so no allow rule covers it); answered by the app's pool over the bridge, no token leaves the app
     │   ├── lsp.rs                Language server processes — find, start, frame messages, stop; trusted folders only
     │   ├── search.rs             Find-in-files over a Workspace with ignore policy
-    │   ├── workspace.rs          Workspace module — owns the Workspace-rooted invariant
+    │   ├── workspace.rs          Workspace module — owns the Workspace-rooted invariant and the guarded write
     │   ├── workspace_trust.rs    Trusted folders (~/.klide/trusted-folders.json) — an untrusted folder opens restricted; read by git/cmd.rs
     │   ├── worktree_setup.rs     Per-workspace worktree bootstrap recipe (copy/link/port/script)
     │   ├── memory.rs             Project Memory schema, Markdown I/O, and local retrieval
-    │   ├── spreadsheet.rs        File persistence for the sheet surface — containment, size, conflict checks
+    │   ├── spreadsheet.rs        File persistence for the sheet surface — containment and size, saved through the guarded write
     │   ├── pdf_text.rs           A dropped PDF's text, page by page — refuses scans and passwords by name
     │   ├── attachment_store.rs   Where a dropped PDF is kept — app data `attachments/<sha256>/<name>.pdf`, opened as a document root
     │   ├── favicons.rs          A link's site icon — the site's own `/favicon.ico` or the one its page names, never a third-party service; cached in app data `favicons/<host>.txt` and handed over as a `data:` URI

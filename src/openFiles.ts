@@ -18,6 +18,7 @@ import {
   type FileMetric,
   fileMetrics,
   isImagePath,
+  isWriteConflict,
   readWorkspaceFileDataUri,
   readWorkspaceTextFile,
   readWorkspaceTextFilesBatch,
@@ -54,7 +55,8 @@ export type OpenFilesDeps = {
   readTexts: (root: string, paths: string[]) => Promise<Record<string, string>>;
   readImage: (root: string, path: string) => Promise<string>;
   metrics: (root: string, paths: string[]) => Promise<Record<string, FileMetric>>;
-  write: (root: string, path: string, text: string) => Promise<void>;
+  /** Guarded: rejects with a conflict when the disk is not `lastSeen`. */
+  write: (root: string, path: string, text: string, lastSeen: string | null | undefined) => Promise<void>;
   confirm: typeof confirmAction;
   notify: (message: string) => void;
 };
@@ -93,7 +95,7 @@ export function createOpenFiles(given: Pick<OpenFilesDeps, "notify"> & Partial<O
   const listeners = new Set<() => void>();
   /** Bumped by each save: an older look at the disk no longer counts. */
   const writes = new Map<string, number>();
-  const saving = new Map<string, Promise<void>>();
+  const saving = new Map<string, Promise<boolean>>();
   let looking: Promise<void> = Promise.resolve();
   let lookQueued = false;
 
@@ -175,20 +177,29 @@ export function createOpenFiles(given: Pick<OpenFilesDeps, "notify"> & Partial<O
       if (!yes) return;
     }
     // One write at a time per file, each with the text of that moment.
-    const turn = (saving.get(path) ?? Promise.resolve()).then(() => write(path, ask));
+    const turn = (saving.get(path) ?? Promise.resolve(true)).then(() => write(path, ask));
     saving.set(path, turn);
-    await turn;
+    const landed = await turn;
     if (saving.get(path) === turn) saving.delete(path);
+    if (landed) return;
+    // The file moved on before the watcher saw it. Take a look, which reloads
+    // an unedited tab and flags an edited one, then put the question.
+    await inTurn(() => lookAt([path], { quiet: true, reread: true }));
+    const now = find(path);
+    if (!now?.dirty) return;
+    if (!changedOnDisk(now)) deps.notify(`${nameOf(path)} was not saved: it changed on disk`);
+    else if (ask) await save(path, { ask });
   }
 
-  async function write(path: string, ask: boolean) {
+  /** False when the disk was not what this tab last saw: nothing was written. */
+  async function write(path: string, ask: boolean): Promise<boolean> {
     const file = find(path);
-    if (!file || (!ask && !file.dirty)) return;
+    if (!file || (!ask && !file.dirty)) return true;
     const { root, code } = file;
     const bump = () => writes.set(path, (writes.get(path) ?? 0) + 1);
     bump();
     try {
-      await deps.write(root, path, code);
+      await deps.write(root, path, code, file.missing ? null : file.diskCode);
       // Typed during the write: that text is newer than the disk, so the file
       // stays unsaved, on top of what was just written.
       update(path, (now) => ({
@@ -196,11 +207,13 @@ export function createOpenFiles(given: Pick<OpenFilesDeps, "notify"> & Partial<O
         externalChanged: false, missing: false, diskMtimeMs: undefined, diskSize: undefined,
       }));
     } catch (e) {
+      if (isWriteConflict(e)) return false;
       console.error("Save failed:", e);
       deps.notify(`${ask ? "Save" : "Auto-save"} failed: ${errMessage(e)}`);
     } finally {
       bump();
     }
+    return true;
   }
 
   /** The disk as just read, against what the tab holds. */

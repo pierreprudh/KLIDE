@@ -25,7 +25,12 @@ function disk(files: Record<string, string>) {
         const file = held.get(path);
         return [path, { exists: Boolean(file), mtimeMs: file?.mtimeMs ?? 0, size: file?.text.length ?? 0 }];
       }))),
-    write: vi.fn(async (_root: string, path: string, text: string) => { put(path, text); }),
+    // As Rust does it: only over what the writer last saw.
+    write: vi.fn(async (_root: string, path: string, text: string, lastSeen: string | null | undefined) => {
+      const now = held.get(path)?.text ?? null;
+      if (lastSeen !== undefined && now !== lastSeen && now !== text) throw `${path} changed on disk since it was read, so nothing was written.`;
+      put(path, text);
+    }),
   };
   const put = (path: string, text: string) => void held.set(path, { text, mtimeMs: ++clock });
   return { api, put, drop: (path: string) => void held.delete(path), text: (path: string) => held.get(path)?.text };
@@ -150,6 +155,44 @@ describe("what you typed is never replaced", () => {
     await editing.save(A, { ask: true });
     expect(editing.disk.text(A)).toBe("mine");
     expect(editing.file()).toMatchObject({ dirty: false, externalChanged: false });
+  });
+
+  it("a change the watcher has not seen yet stops a save too", async () => {
+    const editing = editor();
+    await editing.open(ROOT, A);
+    editing.edit(A, "mine");
+    editing.disk.put(A, "theirs");
+    await editing.save(A, { ask: false });
+    expect(editing.disk.text(A)).toBe("theirs");
+    expect(editing.file()).toMatchObject({ code: "mine", dirty: true, externalChanged: true });
+
+    editing.disk.put(A, "theirs again");
+    confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await editing.save(A, { ask: true });
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(editing.disk.text(A)).toBe("theirs again");
+    await editing.save(A, { ask: true });
+    expect(editing.disk.text(A)).toBe("mine");
+  });
+
+  it("⌘S on a tab without edits never puts older text back", async () => {
+    const editing = editor();
+    await editing.open(ROOT, A);
+    editing.disk.put(A, "theirs");
+    await editing.save(A, { ask: true });
+    expect(editing.disk.text(A)).toBe("theirs");
+    expect(editing.file()).toMatchObject({ code: "theirs", dirty: false });
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("saving a file that went away asks, then creates it", async () => {
+    const editing = editor();
+    await editing.open(ROOT, A);
+    editing.disk.drop(A);
+    await editing.check();
+    await editing.save(A, { ask: true });
+    expect(confirm).toHaveBeenCalledWith("Saving creates it again.", { title: "a.ts is no longer on disk", action: "Save" });
+    expect(editing.disk.text(A)).toBe("one");
   });
 
   it("stays flagged when the file is only touched afterwards", async () => {
