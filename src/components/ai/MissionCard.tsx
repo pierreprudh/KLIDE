@@ -41,7 +41,7 @@ import { useMissionGates, type MissionGate } from "./missionGates";
 import { InlineCommandReview, type CommandInterpreter } from "../InlineCommandReview";
 import { InlineDiffReview } from "../InlineDiffReview";
 import { listCheckpoints, revertCheckpoint } from "../../agent/client";
-import { deleteWorkspaceEntry, readWorkspaceTextFile, workspacePathExists, writeWorkspaceTextFile } from "../../workspaceFs";
+import { deleteWorkspaceEntry, isWriteConflict, readWorkspaceTextFile, workspacePathExists, writeWorkspaceTextFile } from "../../workspaceFs";
 import { openGitChange } from "../../gitNavigation";
 import type { CheckpointEntry } from "../../agent/types";
 import { KlideMark, ProviderLogo } from "./icons";
@@ -281,14 +281,23 @@ function useAppliedEdits(runIds: string[], refreshKey: number) {
   return { edits };
 }
 
-/** Would undoing (`"old"`) or reapplying (`"new"`) this edit erase something
- *  written since? `live` is the file now, null when it is gone. */
-export function holdsNewerText(
-  edit: { oldContent: string; newContent: string; isCreate: boolean }, content: "old" | "new", live: string | null,
-): boolean {
-  if (live === null) return false;
-  if (content === "new" && edit.isCreate) return true;
-  return live !== (content === "old" ? edit.newContent : edit.oldContent);
+/** Undo (`"old"`) or put back (`"new"`) an applied edit, only while the file
+ *  still holds the edit's other side: anything newer is somebody's work, and
+ *  stays. A file that is gone has nothing to lose, so it comes back. */
+export async function flipEdit(
+  edit: { workspaceRoot: string; path: string; oldContent: string; newContent: string; isCreate: boolean }, content: "old" | "new",
+): Promise<void> {
+  const { workspaceRoot: root, path } = edit;
+  const newer = () => new Error("it has newer changes, so it was left as it is");
+  const exists = await workspacePathExists(root, path);
+  if (content === "old" && edit.isCreate) {
+    if (!exists) return;
+    if (await readWorkspaceTextFile(root, path) !== edit.newContent) throw newer();
+    return deleteWorkspaceEntry(root, path);
+  }
+  const otherSide = content === "old" ? edit.newContent : edit.isCreate ? null : edit.oldContent;
+  try { await writeWorkspaceTextFile(root, path, content === "old" ? edit.oldContent : edit.newContent, exists ? otherSide : null); }
+  catch (error) { throw isWriteConflict(error) ? newer() : error; }
 }
 
 /** The edits a Revert or an Apply of `target` has to move with it so the file
@@ -333,20 +342,13 @@ export function MissionGateReviews({ workspaceRoot, missionId }: { workspaceRoot
   };
   const titleOf = (taskId: string) => bundle.tasks.find((task) => task.id === taskId)?.title ?? taskId;
   const warn = (error: unknown) => notify(`Couldn't answer — ${errMessage(error)}`, { tone: "warn" });
-  const write = async (edit: AppliedEdit, content: "old" | "new") => {
-    const root = edit.workspaceRoot;
-    const live = await workspacePathExists(root, edit.path) ? await readWorkspaceTextFile(root, edit.path) : null;
-    if (holdsNewerText(edit, content, live)) throw new Error("it has newer changes, so it was left as it is");
-    if (content === "old" && edit.isCreate) await deleteWorkspaceEntry(root, edit.path);
-    else await writeWorkspaceTextFile(root, edit.path, content === "old" ? edit.oldContent : edit.newContent);
-  };
   const isReverted = (edit: AppliedEdit) => toggled[idOf(edit)]?.reverted === true;
   // Each step is recorded as it lands, so a failure part-way leaves the cards
   // saying what the file actually holds.
   const revert = async (edit: AppliedEdit) => {
     for (const step of editChain(edits, edit, isReverted, "revert")) {
       try {
-        if (toggled[idOf(step)]) await write(step, "old");
+        if (toggled[idOf(step)]) await flipEdit(step, "old");
         else await revertCheckpoint(step.runId, step.toolCallId);
         setToggled((prev) => ({ ...prev, [idOf(step)]: { edit: step, reverted: true } }));
       } catch (error) { notify(`Couldn't revert ${step.path} — ${errMessage(error)}`, { tone: "warn" }); return; }
@@ -355,7 +357,7 @@ export function MissionGateReviews({ workspaceRoot, missionId }: { workspaceRoot
   const reapply = async (edit: AppliedEdit) => {
     for (const step of editChain(edits, edit, isReverted, "apply")) {
       try {
-        await write(step, "new");
+        await flipEdit(step, "new");
         setToggled((prev) => ({ ...prev, [idOf(step)]: { edit: step, reverted: false } }));
       } catch (error) { notify(`Couldn't apply ${step.path} — ${errMessage(error)}`, { tone: "warn" }); return; }
     }

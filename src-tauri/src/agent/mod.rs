@@ -111,7 +111,7 @@ use self::run_core::{
 use self::tools::{
     apply_write, clear_run_snapshots, execute_read_only_tool, execute_read_only_tool_with_runs_dir,
     execute_write_tool_preview, find_tool_kind_for_workspace, preflight_command,
-    run_command_capture_in, schemas_for_mode, tool_summary_for_workspace,
+    run_command_capture_in, schemas_for_mode, tool_summary_for_workspace, write_refused,
     NormalizedToolCall, ToolKind,
 };
 #[cfg(test)]
@@ -11600,6 +11600,67 @@ mod diff_gate_tests {
         );
         let _ = std::fs::remove_dir_all(root);
         let _ = std::fs::remove_dir_all(runs_dir);
+    }
+
+    /// The person keeps working while a card waits. Apply must not put the
+    /// older text back over what they saved, and must not claim it did.
+    #[tokio::test]
+    async fn a_save_made_while_an_edit_card_waits_survives_apply() {
+        let root = temp_workspace("moved-on");
+        let file = std::path::Path::new(&root).join("notes.md");
+        std::fs::write(&file, "one\ntwo\n").unwrap();
+        let runs_dir = std::path::Path::new(&root).join("runs");
+        let sup = FakeSupervisor::with_run("diff-run");
+        let cancel = CancellationToken::new();
+        let request = reviewed_request(&root);
+        let ctx = ToolCtx { sup: &sup, id: "diff-run", request: &request, cancel: &cancel, runs_dir: runs_dir.as_path() };
+        let mut events: Vec<AgentEvent> = Vec::new();
+        let mut emit = |event: AgentEvent| -> Result<(), String> {
+            // The card is on screen: this is when the person saves.
+            if matches!(event, AgentEvent::DiffProposed { .. }) {
+                std::fs::write(&file, "one\ntwo\nthree, by hand\n").unwrap();
+            }
+            events.push(event);
+            Ok(())
+        };
+        let edit = |id: &str| NormalizedToolCall {
+            id: id.to_string(),
+            name: "write_file".to_string(),
+            input: serde_json::json!({ "path": "notes.md", "old_str": "two", "new_str": "2" }),
+        };
+        let first = edit("c1");
+        let (outcome, _) = tokio::join!(
+            process_write_tool(&ctx, &first, &mut emit),
+            answer_diff(&sup, "diff-run", r#"{"behavior":"apply"}"#),
+        );
+        let Ok(ToolOutcome::Produced(result)) = outcome else { panic!("the gate must answer") };
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\ntwo\nthree, by hand\n");
+        assert!(!result.ok);
+        assert!(result.content.contains("Not applied: notes.md changed on disk"), "{}", result.content);
+        assert!(result.content.contains("Read it again with read_file"), "{}", result.content);
+        assert!(checkpoints::list_checkpoints_at(&runs_dir, "diff-run").unwrap().is_empty(), "nothing to revert");
+
+        // Redone on the text as it is now, the same edit lands.
+        let second = edit("c2");
+        let (outcome, _) = tokio::join!(
+            process_write_tool(&ctx, &second, &mut emit),
+            answer_diff(&sup, "diff-run", r#"{"behavior":"apply"}"#),
+        );
+        assert!(matches!(outcome, Ok(ToolOutcome::Produced(ref r)) if r.ok));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\n2\nthree, by hand\n");
+
+        // Only the edit that landed counts as one, for every reader.
+        let decisions: Vec<_> = events.iter().filter_map(|event| match event {
+            AgentEvent::DiffResolved { decision, .. } => Some(decision),
+            _ => None,
+        }).collect();
+        assert!(decisions[0]["notApplied"].as_str().unwrap().contains("changed on disk"), "{}", decisions[0]);
+        assert!(decisions[1].get("notApplied").is_none(), "{}", decisions[1]);
+        assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::FileChanged { .. })).count(), 1);
+        let validation = transcripts::summarize_validation(&events);
+        let review = validation.checks.iter().find(|check| check.id == "diff-review").unwrap();
+        assert_eq!(review.evidence.as_deref(), Some("1 applied, 0 rejected"));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[tokio::test]

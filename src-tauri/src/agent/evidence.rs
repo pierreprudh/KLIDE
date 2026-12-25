@@ -318,6 +318,9 @@ fn permission_label(request: &PermissionRequest) -> String {
 }
 
 fn decision_behavior(decision: &serde_json::Value) -> String {
+    if let Some(reason) = decision.get("notApplied").and_then(|r| r.as_str()) {
+        return format!("accepted but not applied: {reason}");
+    }
     match decision.get("behavior").and_then(|b| b.as_str()) {
         Some("allow") => "approved".to_string(),
         Some("apply") => "applied via diff review".to_string(),

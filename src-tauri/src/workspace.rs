@@ -53,6 +53,134 @@ pub fn is_review_store(root: &Path, path: &Path) -> bool {
         .any(|pair| pair[0] == ".klide" && pair[1] == "memory-proposals")
 }
 
+/// What a writer last saw at a path: the promise a guarded write
+/// (`Workspace::write_if_unchanged`) checks before it replaces anything.
+#[derive(Clone, Copy, Debug)]
+pub enum LastSeen<'a> {
+    /// No file was there, so one there now is somebody else's.
+    Absent,
+    /// The file held exactly these bytes.
+    Bytes(&'a [u8]),
+}
+
+/// Why a guarded write was refused: the file is not what the writer last saw.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Conflict {
+    Changed,
+    Missing,
+    Exists,
+}
+
+/// The end of every conflict message, and of nothing else. `isWriteConflict`
+/// (`src/workspaceFs.ts`) recognises a conflict by it across IPC.
+pub const WRITE_CONFLICT: &str = "so nothing was written.";
+
+/// A guarded write that did not happen.
+#[derive(Debug)]
+pub enum WriteError {
+    /// The file moved on. Its content is untouched.
+    Conflict { path: String, conflict: Conflict },
+    /// A guard refused the path or the size, or the disk failed.
+    Failed(String),
+}
+
+impl From<String> for WriteError {
+    fn from(message: String) -> Self {
+        WriteError::Failed(message)
+    }
+}
+
+impl std::fmt::Display for WriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WriteError::Failed(message) => f.write_str(message),
+            WriteError::Conflict { path, conflict } => {
+                let happened = match conflict {
+                    Conflict::Changed => "changed on disk since it was read",
+                    Conflict::Missing => "is no longer there",
+                    Conflict::Exists => "already exists",
+                };
+                write!(f, "{path} {happened}, {WRITE_CONFLICT}")
+            }
+        }
+    }
+}
+
+impl From<WriteError> for String {
+    fn from(error: WriteError) -> Self {
+        error.to_string()
+    }
+}
+
+/// One write at a time in this process, so nothing Klide writes here can land
+/// between a guarded write's comparison and its rename. Another process (a
+/// background run host, another editor) still has that instant.
+static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn write_lock() -> std::sync::MutexGuard<'static, ()> {
+    // The lock protects no data of its own, so a panicked holder left nothing
+    // half-changed behind it.
+    WRITE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn create_parent(path: &Path) -> Result<(), String> {
+    match path.parent() {
+        Some(parent) => {
+            std::fs::create_dir_all(parent).map_err(|e| format!("Unable to create folder: {e}"))
+        }
+        None => Ok(()),
+    }
+}
+
+/// Create `path`, never touching a file that is already there.
+fn create_new(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    let written = file.write_all(contents).and_then(|_| file.sync_all());
+    if written.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    written
+}
+
+/// The length of the file at `path`, once it is known to accept a write: a
+/// rename would replace a read-only file without asking.
+fn writable_length(path: &Path) -> std::io::Result<u64> {
+    let metadata = std::fs::metadata(path)?;
+    if !metadata.is_file() {
+        return Err(std::io::Error::other("not a file"));
+    }
+    std::fs::OpenOptions::new().write(true).open(path)?;
+    Ok(metadata.len())
+}
+
+/// A finished replacement waiting beside the file it is for. Dropping it
+/// removes it; after the rename there is nothing left to remove.
+struct Staged(PathBuf);
+
+impl Staged {
+    /// Starts as a copy, so the replacement keeps the file's permissions (and
+    /// on macOS its Finder tags and other attributes).
+    fn beside(path: &Path, contents: &[u8]) -> std::io::Result<Self> {
+        use std::io::Write;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        let staged = Staged(path.with_file_name(format!(".{}-{stamp}.klide-tmp", std::process::id())));
+        std::fs::copy(path, &staged.0)?;
+        let mut file = std::fs::OpenOptions::new().write(true).truncate(true).open(&staged.0)?;
+        file.write_all(contents)?;
+        file.sync_all()?;
+        Ok(staged)
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 pub struct Workspace {
     /// Canonicalized at construction — `..` segments and symlinks in the
     /// root itself are resolved exactly once.
@@ -396,23 +524,83 @@ Open it locally yourself if needed; do not send its contents to a model.",
     }
 
     /// Write text to a resolved path with the tier's guard and byte cap
-    /// applied, creating parent folders as needed.
+    /// applied, creating parent folders as needed. Replaces whatever is there:
+    /// a writer that has read the file first wants `write_if_unchanged`.
     pub fn write_text(&self, path: &Path, contents: &str, access: Access) -> Result<(), String> {
-        self.guard_write(path, access)?;
-        let max = Self::max_write_bytes(access);
-        if contents.len() as u64 > max {
-            return Err(format!(
-                "Refusing to write {}: contents too large ({} bytes, max {})",
-                self.display(path),
-                contents.len(),
-                max
-            ));
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("Unable to create folder: {e}"))?;
-        }
+        self.admit_write(path, contents.len() as u64, access)?;
+        create_parent(path)?;
+        let _one_at_a_time = write_lock();
         std::fs::write(path, contents)
             .map_err(|e| format!("Unable to write {}: {e}", self.display(path)))
+    }
+
+    /// The guarded write: like `write_text`, but only while the file is still
+    /// what the writer last saw, so text saved since is never erased.
+    pub fn write_if_unchanged(
+        &self,
+        path: &Path,
+        contents: &str,
+        last_seen: LastSeen,
+        access: Access,
+    ) -> Result<(), WriteError> {
+        self.admit_write(path, contents.len() as u64, access)?;
+        self.swap_if_unchanged(path, contents.as_bytes(), last_seen)
+    }
+
+    /// Compare, then swap: the one implementation behind every guarded write.
+    /// Applies no policy, so the caller has guarded the path and the size (a
+    /// workbook has its own cap). The swap is atomic and keeps the file's
+    /// permissions; a file that already holds `contents` is left as it is.
+    pub(crate) fn swap_if_unchanged(
+        &self,
+        path: &Path,
+        contents: &[u8],
+        last_seen: LastSeen,
+    ) -> Result<(), WriteError> {
+        use std::io::ErrorKind;
+        let refuse = |conflict| WriteError::Conflict { path: self.display(path), conflict };
+        let failed = |e: std::io::Error| match e.kind() {
+            ErrorKind::NotFound => refuse(Conflict::Missing),
+            ErrorKind::AlreadyExists => refuse(Conflict::Exists),
+            _ => WriteError::Failed(format!("Unable to write {}: {e}", self.display(path))),
+        };
+        let seen = match last_seen {
+            LastSeen::Bytes(seen) => seen,
+            LastSeen::Absent => {
+                create_parent(path)?;
+                let _one_at_a_time = write_lock();
+                return create_new(path, contents).map_err(failed);
+            }
+        };
+        let _one_at_a_time = write_lock();
+        let length = writable_length(path).map_err(failed)?;
+        if length != seen.len() as u64 && length != contents.len() as u64 {
+            return Err(refuse(Conflict::Changed));
+        }
+        // The replacement is whole on disk before the comparison, so nothing
+        // slow stands between the comparison and the swap.
+        let staged = Staged::beside(path, contents).map_err(failed)?;
+        let live = std::fs::read(path).map_err(failed)?;
+        if live == contents {
+            return Ok(());
+        }
+        if live != seen {
+            return Err(refuse(Conflict::Changed));
+        }
+        std::fs::rename(&staged.0, path).map_err(failed)
+    }
+
+    /// The path guard and the byte cap every write passes first.
+    fn admit_write(&self, path: &Path, bytes: u64, access: Access) -> Result<(), String> {
+        self.guard_write(path, access)?;
+        let max = Self::max_write_bytes(access);
+        if bytes > max {
+            return Err(format!(
+                "Refusing to write {}: contents too large ({bytes} bytes, max {max})",
+                self.display(path),
+            ));
+        }
+        Ok(())
     }
 
     /// Delete a resolved entry with the tier's guard applied. Uses
@@ -767,6 +955,47 @@ mod tests {
         assert!(ws.resolve_new("link/child.txt").is_err());
         assert!(ws.resolve_new("fresh/child.txt").is_ok());
         assert!(!outside.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_guarded_write_keeps_the_file_it_replaces() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, ws) = temp_workspace("guarded-write");
+        let root = dir.canonicalize().unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let swap = |path: &Path, seen: &str, new: &str| {
+            ws.write_if_unchanged(path, new, LastSeen::Bytes(seen.as_bytes()), Access::User)
+        };
+
+        // Its permissions, and the link that leads to it.
+        let script = root.join("run.sh");
+        std::fs::write(&script, "a longer old text").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o750)).unwrap();
+        std::os::unix::fs::symlink(&script, root.join("link.sh")).unwrap();
+        let through_link = ws.resolve_abs_readwrite(root.join("link.sh").to_str().unwrap()).unwrap();
+        swap(&through_link, "a longer old text", "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&script).unwrap(), "new");
+        assert_eq!(mode(&script), 0o750);
+        assert!(root.join("link.sh").symlink_metadata().unwrap().file_type().is_symlink());
+
+        // A read-only file is refused as it always was, not renamed over.
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o440)).unwrap();
+        let refused = swap(&script, "new", "newer").unwrap_err();
+        assert!(matches!(refused, WriteError::Failed(_)), "{refused}");
+        assert_eq!(std::fs::read_to_string(&script).unwrap(), "new");
+
+        // The tier's guards still answer first, and are not a conflict.
+        std::fs::write(root.join(".env"), "A=1").unwrap();
+        let env = ws.write_if_unchanged(&root.join(".env"), "A=2", LastSeen::Bytes(b"A=1"), Access::Agent);
+        assert!(!env.unwrap_err().to_string().ends_with(WRITE_CONFLICT));
+
+        // Refused or done, nothing is left beside the files.
+        assert!(swap(&root.join(".env"), "A=0", "A=2").is_err());
+        let mut names: Vec<_> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name()).collect();
+        names.sort();
+        assert_eq!(names, [".env", "link.sh", "run.sh"]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

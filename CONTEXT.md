@@ -85,6 +85,10 @@ _Avoid_: project, folder, root dir
 The invariant that a path resolves inside the workspace, checked before any read or mutation. Enforced by the Workspace module (`src-tauri/src/workspace.rs`): commands and tools receive a `Workspace` value and resolve paths through it — there is no other sanctioned way to touch the filesystem from a path string.
 _Avoid_: sandboxed, path-validated
 
+**Guarded write**:
+A write that says what its writer last saw (the exact text, or that no file was there) and lands only while that is still true. Otherwise nothing is written and the writer gets a conflict. The Workspace module owns the one implementation: accepted edits, workbooks and saves from the window all go through it.
+_Avoid_: optimistic lock, safe save, compare-and-swap
+
 ### Agent execution
 
 **Run**:

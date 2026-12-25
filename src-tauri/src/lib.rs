@@ -836,17 +836,44 @@ async fn path_exists(workspace_root: String, path: String) -> Result<bool, Strin
     .await
 }
 
+/// What the window last saw at a path it now saves: `{ text }`, or
+/// `{ text: null }` when no file was there.
+#[derive(serde::Deserialize)]
+struct LastSeenText {
+    text: Option<String>,
+}
+
+/// Save text. With `last_seen` the write is guarded: a file that changed since
+/// is left alone, and the error says so.
 #[tauri::command]
-async fn write_text_file(workspace_root: String, path: String, content: String) -> Result<(), String> {
-    blocking::run(move || {
-        let ws = workspace::Workspace::new(&workspace_root)?;
-        let target = ws.resolve_abs_readwrite(&path)?;
-        ws.write_text(&target, &content, workspace::Access::User)?;
-        // The operator's save is news for every live conversation here.
-        coordination::feed::record(&workspace_root, coordination::feed::FeedFact::Saved { path });
-        Ok(())
-    })
-    .await
+async fn write_text_file(
+    workspace_root: String,
+    path: String,
+    content: String,
+    last_seen: Option<LastSeenText>,
+) -> Result<(), String> {
+    blocking::run(move || save_text_file(workspace_root, path, &content, last_seen)).await
+}
+
+fn save_text_file(
+    workspace_root: String,
+    path: String,
+    content: &str,
+    last_seen: Option<LastSeenText>,
+) -> Result<(), String> {
+    use workspace::{Access, LastSeen};
+    let ws = workspace::Workspace::new(&workspace_root)?;
+    let target = ws.resolve_abs_readwrite(&path)?;
+    match &last_seen {
+        None => ws.write_text(&target, content, Access::User)?,
+        Some(seen) => {
+            let seen = seen.text.as_ref().map_or(LastSeen::Absent, |text| LastSeen::Bytes(text.as_bytes()));
+            ws.write_if_unchanged(&target, content, seen, Access::User)?
+        }
+    }
+    // The operator's save is news for every live conversation here.
+    coordination::feed::record(&workspace_root, coordination::feed::FeedFact::Saved { path });
+    Ok(())
 }
 
 #[tauri::command]

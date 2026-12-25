@@ -7,8 +7,9 @@ import type { CheckpointEntry } from "../agent/types";
 import type { ThemeId } from "../theme";
 import { getMonacoThemeId, prepareMonaco } from "../theme";
 import { gitBranchDiff, gitDiff, gitStatus } from "../ipc/git";
-import { readWorkspaceTextFile, writeWorkspaceTextFile } from "../workspaceFs";
+import { isWriteConflict, readLastSeen, readWorkspaceTextFile, writeWorkspaceTextFile } from "../workspaceFs";
 import { notify } from "../toast";
+import { errMessage } from "../errors";
 import { confirmAction } from "../confirmAction";
 import { DiffView, parseDiffBlocks, type FileCount } from "./diffView";
 
@@ -69,7 +70,8 @@ export type ArtifactTab = {
 
 type TabState = {
   view: "file" | "diff";
-  diskCode: string;
+  /** The file as last seen on disk; null once it is known to be gone. */
+  diskCode: string | null;
   draft: string;
   loadedPath: string | null;
   fileLoading: boolean;
@@ -439,12 +441,28 @@ export function ArtifactInspector({
     const draft = state.draft;
     updateTabState(tabKey, { saving: true });
     try {
-      await writeWorkspaceTextFile(workspaceRoot, activePath, draft);
+      await writeWorkspaceTextFile(workspaceRoot, activePath, draft, state.diskCode);
       if (openTabKeysRef.current.has(tabKey)) {
         updateTabState(tabKey, { diskCode: draft });
       }
       notify(`Saved ${activePath}`, { tone: "success" });
     } catch (err) {
+      if (isWriteConflict(err)) {
+        // The draft stays. Having been told, the person's next save is meant
+        // to replace what is there now, so that is what it is checked against.
+        let now: string | null;
+        try { now = await readLastSeen(workspaceRoot, activePath); }
+        catch (error) {
+          notify(`Not saved: ${activePath} changed since you opened it, and its newer version cannot be read (${errMessage(error)}). Your text is still here.`, { tone: "error" });
+          return;
+        }
+        if (openTabKeysRef.current.has(tabKey)) updateTabState(tabKey, { diskCode: now });
+        notify(now === null
+          ? `Not saved: ${activePath} is no longer there. Your text is still here; save again to create it.`
+          : `Not saved: ${activePath} changed since you opened it. Your text is still here; save again to replace the newer version.`,
+          { tone: "warn", duration: 0 });
+        return;
+      }
       notify(`Save failed: ${err instanceof Error ? err.message : String(err)}`, { tone: "error" });
     } finally {
       if (openTabKeysRef.current.has(tabKey)) updateTabState(tabKey, { saving: false });

@@ -255,10 +255,11 @@ pub(crate) fn summarize_validation(events: &[AgentEvent]) -> AgentValidationSumm
             }
             AgentEvent::DiffResolved { decision, .. } => {
                 diff_reviews += 1;
-                if decision.get("behavior").and_then(|b| b.as_str()) == Some("apply") {
-                    applied_diffs += 1;
-                } else {
-                    rejected_diffs += 1;
+                match decision.get("behavior").and_then(|b| b.as_str()) {
+                    // Accepted, but the file had moved on and was left alone.
+                    Some("apply") if decision.get("notApplied").is_some() => {}
+                    Some("apply") => applied_diffs += 1,
+                    _ => rejected_diffs += 1,
                 }
             }
             AgentEvent::FileChanged { path, .. } => {

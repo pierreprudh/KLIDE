@@ -2438,7 +2438,8 @@ where
 /// Write tool (`write_file`, `create_file`): preview the edit as a diff, pass it
 /// through the diff-review gate (or auto-apply when review is off), and on
 /// "apply" write the file, save a checkpoint for rollback, and run the
-/// optional test-after-edit command. A byte-identical re-proposal of an
+/// optional test-after-edit command. A file that changed while its diff waited
+/// is left alone, and the decision and the tool result both say so. A byte-identical re-proposal of an
 /// already-rejected change is auto-declined. Cancelling during review bubbles
 /// up as `Cancelled`.
 /// Parse a resolved diff decision. The channel carries either a bare behavior
@@ -2586,6 +2587,34 @@ Do not propose it again — take a different approach or ask the user what they'
     if auto_applied || diff_decision_via(&decision).as_deref() == Some("auto") {
         decision_obj["via"] = serde_json::json!("auto");
     }
+    // Write before the decision is recorded, so the record can say when an
+    // accepted edit did not land: the file may have moved on while its card
+    // waited, and no reader should count that edit as applied.
+    let applied = (behavior == "apply").then(|| {
+        apply_write(root, &proposal).map(|mut tool_result| {
+            // Save the rollback snapshot. The edit already landed, so a
+            // failed save cannot undo it — but it must not pass silently:
+            // without a checkpoint the edit cannot be reverted, and both
+            // the model and the user (who reads this result) are told so.
+            let entry = checkpoints::CheckpointEntry {
+                binary: proposal.binary.clone(),
+                tool_call_id: proposal.tool_call_id.clone(),
+                path: proposal.path.clone(),
+                old_content: proposal.old_content.clone(),
+                new_content: proposal.new_content.clone(),
+                is_create: proposal.is_create,
+                workspace_root: root.to_string(),
+                ts: now_ms(),
+            };
+            if let Err(e) = checkpoints::save(ctx.runs_dir, ctx.id, &entry) {
+                tool_result.content.push_str(&checkpoint_missing_note(&proposal.path, &e));
+            }
+            tool_result
+        })
+    });
+    if let Some(Err(error)) = &applied {
+        decision_obj["notApplied"] = serde_json::json!(error.to_string());
+    }
     emit(AgentEvent::DiffResolved {
         run_id: ctx.id.to_string(),
         proposal_id: proposal.id.clone(),
@@ -2593,27 +2622,9 @@ Do not propose it again — take a different approach or ask the user what they'
         ts: now_ms(),
     })?;
 
-    if behavior == "apply" {
-        match apply_write(root, &proposal) {
-            Ok(result) => {
-                let mut tool_result = result;
-                // Save the rollback snapshot. The edit already landed, so a
-                // failed save cannot undo it — but it must not pass silently:
-                // without a checkpoint the edit cannot be reverted, and both
-                // the model and the user (who reads this result) are told so.
-                let entry = checkpoints::CheckpointEntry {
-                    binary: proposal.binary.clone(),
-                    tool_call_id: proposal.tool_call_id.clone(),
-                    path: proposal.path.clone(),
-                    old_content: proposal.old_content.clone(),
-                    new_content: proposal.new_content.clone(),
-                    is_create: proposal.is_create,
-                    workspace_root: root.to_string(),
-                    ts: now_ms(),
-                };
-                if let Err(e) = checkpoints::save(ctx.runs_dir, ctx.id, &entry) {
-                    tool_result.content.push_str(&checkpoint_missing_note(&proposal.path, &e));
-                }
+    if let Some(applied) = applied {
+        match applied {
+            Ok(mut tool_result) => {
                 let timeout_secs = ctx.request.bounded_command_timeout();
                 run_test_after_edit(
                     root,
@@ -2632,7 +2643,7 @@ Do not propose it again — take a different approach or ask the user what they'
                 })?;
                 Ok(ToolOutcome::Produced(tool_result))
             }
-            Err(result) => Ok(ToolOutcome::Produced(result)),
+            Err(error) => Ok(ToolOutcome::Produced(write_refused(&proposal, &error))),
         }
     } else {
         // Remember this rejection so a byte-identical re-proposal is

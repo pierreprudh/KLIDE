@@ -386,8 +386,8 @@ mod tests {
         spec["path"] = json!(".git/budget.xlsx");
         // The preview is built; the save is what refuses it, as for text.
         let proposal = prepare(&ws, &spec, "test").unwrap();
-        let refused = apply_write(dir.to_str().unwrap(), &proposal).unwrap_err();
-        assert!(refused.content.contains(".git folder"), "{}", refused.content);
+        let refused = apply_write(dir.to_str().unwrap(), &proposal).unwrap_err().to_string();
+        assert!(refused.contains(".git folder"), "{refused}");
         assert!(!dir.join(".git/budget.xlsx").exists());
     }
     #[test]

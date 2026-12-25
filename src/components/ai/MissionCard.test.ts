@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { parsePlanMissionReceipt, missionRouteHasSameBrand, editChain, holdsNewerText } from "./MissionCard";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { parsePlanMissionReceipt, missionRouteHasSameBrand, editChain, flipEdit } from "./MissionCard";
+
+vi.mock("@tauri-apps/api/core", async (original) => ({ ...(await original<object>()), invoke: vi.fn() }));
 
 describe("parsePlanMissionReceipt", () => {
   it("reads a plan receipt and its route", () => {
@@ -54,16 +57,44 @@ describe("editChain", () => {
   });
 });
 
-describe("holdsNewerText", () => {
-  const edit = { oldContent: "a", newContent: "b", isCreate: false };
-  it("lets an untouched file flip either way", () => {
-    expect(holdsNewerText(edit, "old", "b")).toBe(false);
-    expect(holdsNewerText(edit, "new", "a")).toBe(false);
-    expect(holdsNewerText({ ...edit, isCreate: true }, "new", null)).toBe(false);
+describe("flipEdit", () => {
+  const edit = { workspaceRoot: "/w", path: "a.ts", oldContent: "a", newContent: "b", isCreate: false };
+  const created = { ...edit, oldContent: "", isCreate: true };
+  let disk: string | null;
+  // Rust's side of the four commands, over one file.
+  beforeEach(() => {
+    vi.mocked(invoke).mockReset().mockImplementation(async (command, args) => {
+      const { content, lastSeen } = (args ?? {}) as { content: string; lastSeen?: { text: string | null } };
+      if (command === "path_exists") return disk !== null;
+      if (command === "read_text_file") return disk;
+      if (command === "delete_entry") { disk = null; return; }
+      if (command !== "write_text_file") throw new Error(`unexpected ${command}`);
+      if (lastSeen && lastSeen.text !== disk) throw "a.ts changed on disk since it was read, so nothing was written.";
+      disk = content;
+    });
   });
-  it("keeps a file somebody changed since", () => {
-    expect(holdsNewerText(edit, "old", "b and more")).toBe(true);
-    expect(holdsNewerText(edit, "new", "a and more")).toBe(true);
-    expect(holdsNewerText({ ...edit, isCreate: true }, "new", "theirs")).toBe(true);
+  const flipped = async (which: typeof edit, content: "old" | "new", live: string | null) => {
+    disk = live;
+    await flipEdit(which, content);
+    return disk;
+  };
+
+  it("flips an untouched file either way", async () => {
+    expect(await flipped(edit, "old", "b")).toBe("a");
+    expect(await flipped(edit, "new", "a")).toBe("b");
+    expect(await flipped(created, "new", null)).toBe("b");
+    expect(await flipped(created, "old", "b")).toBeNull();
+  });
+  it("leaves a file somebody changed since, and says why", async () => {
+    for (const [which, content, live] of [
+      [edit, "old", "b and more"], [edit, "new", "a and more"], [created, "new", "theirs"], [created, "old", "b and more"],
+    ] as const) {
+      await expect(flipped(which, content, live)).rejects.toThrow("it has newer changes, so it was left as it is");
+      expect(disk).toBe(live);
+    }
+  });
+  it("brings back a file that is gone, and has nothing to undo for a created one", async () => {
+    expect(await flipped(edit, "old", null)).toBe("a");
+    expect(await flipped(created, "old", null)).toBeNull();
   });
 });

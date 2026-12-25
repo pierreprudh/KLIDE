@@ -482,6 +482,14 @@ Write-capability Tools never write immediately. They create a `DiffProposal`.
 The Harness emits `DiffProposed`, waits for the user, then either applies the
 write or returns a rejection result to the model.
 
+An accepted edit lands only on the text its proposal was prepared from (a
+created file, only where there is still none). If the file moved on while the
+card waited, nothing is written, no checkpoint is saved, and the Tool result
+tells the model to read the file again and redo the edit. `DiffResolved` comes
+after the write: its decision is still `apply`, with `notApplied` holding the
+reason, so no reader counts the edit as applied. The same field reports any
+other write that failed.
+
 Applied writes create checkpoints so the user can roll back one edit, or revert
 all remaining checkpoints for a Run.
 

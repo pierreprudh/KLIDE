@@ -51,6 +51,7 @@ import { pendingGatesFromEvents } from "../../agent/pendingGates";
 import { standingEvents } from "../../agent/past";
 import { errMessage, RunBusyError } from "../../errors";
 import type { ConversationRunActivity } from "./conversationSession";
+import { sayEditNotApplied } from "./editNotApplied";
 import { decideOnLeavingRun, type RunLeaveDecision } from "./leavingRun";
 import {
   hasOpenTurn,
@@ -670,6 +671,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
           break;
         case "diff_resolved":
           gates.settle("diff", event.proposalId);
+          sayEditNotApplied(event);
           break;
         case "user_question_requested":
           gates.arrive({
@@ -1001,6 +1003,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
             deps().hooks.onOpenCliSession?.(open);
           }
         }
+        sayEditNotApplied(event);
         void adopt().then((next) => restoreGates(next.events)).catch(() => {});
         if (event.type === "run_result" || event.type === "run_error") settle();
       });

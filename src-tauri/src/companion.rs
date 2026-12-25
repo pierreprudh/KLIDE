@@ -805,7 +805,7 @@ fn public_event(event: AgentEvent) -> Option<Value> {
         }
         AgentEvent::DiffResolved { proposal_id, decision, .. } => {
             let allowed = decision.get("behavior").and_then(Value::as_str) == Some("apply");
-            Some(json!({"type":"resolved","id":proposal_id,"allowed":allowed}))
+            Some(json!({"type":"resolved","id":proposal_id,"allowed":allowed,"notApplied":decision.get("notApplied")}))
         }
         AgentEvent::PermissionResolved {
             request_id,

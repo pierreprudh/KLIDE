@@ -7,7 +7,7 @@ use super::permission::GateSubject;
 use super::types::{AgentMode, DiffProposal, ToolResult};
 use crate::sensitive_paths::{git_exclusions, is_sensitive_path};
 use crate::workspace::{
-    Access, Workspace, AGENT_MAX_EDIT_BYTES, AGENT_MAX_WRITE_BYTES,
+    Access, Conflict, LastSeen, Workspace, WriteError, AGENT_MAX_EDIT_BYTES, AGENT_MAX_WRITE_BYTES,
     USER_MAX_READ_BYTES,
 };
 use std::collections::HashMap;
@@ -4201,19 +4201,25 @@ fn verify_syntax(path: &str, content: &str) -> Option<String> {
     ))
 }
 
-pub fn apply_write(root: &str, diff: &DiffProposal) -> Result<ToolResult, ToolResult> {
-    let ws = Workspace::new(root).map_err(err)?;
+/// Write an accepted proposal, but only over the text it was prepared from: a
+/// card can wait for hours, and a save made meanwhile is somebody's work.
+pub fn apply_write(root: &str, diff: &DiffProposal) -> Result<ToolResult, WriteError> {
+    let ws = Workspace::new(root)?;
     // Re-validate at apply time: never trust a proposal path blindly. The
     // agent-tier write also re-applies the sensitive-path refusal, so a
     // proposal that skipped preview can't land on a credential file.
-    let full = ws.resolve_new(&diff.path).map_err(err)?;
+    let full = ws.resolve_new(&diff.path)?;
     if let Some(binary) = &diff.binary {
-        ws.guard_write(&full, Access::Agent).map_err(err)?;
-        crate::spreadsheet::save(root, &full.to_string_lossy(), &binary.new_base64, binary.old_base64.as_deref()).map_err(err)?;
+        ws.guard_write(&full, Access::Agent)?;
+        crate::spreadsheet::save(root, &full.to_string_lossy(), &binary.new_base64, binary.old_base64.as_deref())?;
         return Ok(ok(format!("Saved {}. Excel export complete; formulas recalculated and checked. Use inspect_spreadsheet to verify key results. {}", diff.path, diff.reason.as_deref().unwrap_or(""))));
     }
-    ws.write_text(&full, &diff.new_content, Access::Agent)
-        .map_err(err)?;
+    let prepared_from = if diff.is_create {
+        LastSeen::Absent
+    } else {
+        LastSeen::Bytes(diff.old_content.as_bytes())
+    };
+    ws.write_if_unchanged(&full, &diff.new_content, prepared_from, Access::Agent)?;
     // The model just wrote this file, so its current hash is the new one — keep
     // the snapshot fresh so a follow-up edit isn't falsely flagged as stale.
     record_snapshot(&diff.run_id, &diff.path, &diff.new_hash);
@@ -4240,6 +4246,29 @@ pub fn apply_write(root: &str, diff: &DiffProposal) -> Result<ToolResult, ToolRe
     } else {
         Ok(ok(format!("Applied: edited {rel}.{note}{syntax}")))
     }
+}
+
+/// What the model is told when an accepted edit did not land, and after a
+/// conflict, how to redo it on the file as it is now.
+pub fn write_refused(diff: &DiffProposal, error: &WriteError) -> ToolResult {
+    let WriteError::Conflict { conflict, .. } = error else {
+        return err(error.to_string());
+    };
+    let read = if diff.binary.is_some() { "inspect_spreadsheet" } else { "read_file" };
+    let next = match conflict {
+        Conflict::Changed => format!(
+            "The file changed after this edit was prepared, and its newer content was kept. \
+Read it again with {read}, then redo the edit on what it holds now."
+        ),
+        Conflict::Missing => "The file was deleted or moved after this edit was prepared. \
+Find out where it went before you write it again."
+            .to_string(),
+        Conflict::Exists => format!(
+            "Something else created it after this was prepared, and that file was kept. \
+Read it with {read}, then edit it or choose another path."
+        ),
+    };
+    err(format!("Not applied: {error} {next}"))
 }
 
 pub fn clean_context_ids(tool_call_ids: &[String], messages: &mut Vec<serde_json::Value>) {
@@ -4432,6 +4461,121 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    fn proposal(path: &str, old: Option<&str>, new: &str) -> DiffProposal {
+        DiffProposal {
+            binary: None,
+            id: "diff".into(),
+            run_id: "conflict-table".into(),
+            tool_call_id: "call".into(),
+            path: path.into(),
+            old_content: old.unwrap_or_default().into(),
+            new_content: new.into(),
+            old_hash: hash_content(old.unwrap_or_default()),
+            new_hash: hash_content(new),
+            unified_diff: String::new(),
+            is_create: old.is_none(),
+            reason: None,
+        }
+    }
+
+    /// Every way Klide saves over a file it read first, against every way that
+    /// file can have moved on. None may erase what is there.
+    #[test]
+    fn no_writer_replaces_a_file_that_moved_on() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        type Write = fn(&Path, Option<&str>, &str) -> Result<(), String>;
+        fn agent_text(file: &Path, seen: Option<&str>, new: &str) -> Result<(), String> {
+            let diff = proposal(file.file_name().unwrap().to_str().unwrap(), seen, new);
+            apply_write(file.parent().unwrap().to_str().unwrap(), &diff).map(|_| ()).map_err(String::from)
+        }
+        fn agent_workbook(file: &Path, seen: Option<&str>, new: &str) -> Result<(), String> {
+            let mut diff = proposal(file.file_name().unwrap().to_str().unwrap(), seen, new);
+            diff.binary = Some(super::super::types::BinaryWrite {
+                old_base64: seen.map(|text| STANDARD.encode(text)),
+                new_base64: STANDARD.encode(new),
+            });
+            apply_write(file.parent().unwrap().to_str().unwrap(), &diff).map(|_| ()).map_err(String::from)
+        }
+        fn sheet_editor(file: &Path, seen: Option<&str>, new: &str) -> Result<(), String> {
+            let root = file.parent().unwrap().to_str().unwrap();
+            let seen = seen.map(|text| STANDARD.encode(text));
+            crate::spreadsheet::save(root, file.to_str().unwrap(), &STANDARD.encode(new), seen.as_deref())
+                .map_err(String::from)
+        }
+        fn window(file: &Path, seen: Option<&str>, new: &str) -> Result<(), String> {
+            let root = file.parent().unwrap().to_str().unwrap().to_string();
+            let seen = crate::LastSeenText { text: seen.map(str::to_string) };
+            crate::save_text_file(root, file.to_str().unwrap().to_string(), new, Some(seen))
+        }
+        let writers: [(&str, &str, Write); 4] = [
+            ("agent text edit", "notes.md", agent_text),
+            ("agent workbook edit", "budget.xlsx", agent_workbook),
+            ("sheet editor", "budget.sheet.json", sheet_editor),
+            ("save from the window", "notes.txt", window),
+        ];
+        // What the writer last saw, what is there now, and what must be there
+        // after it tried to write "new\n".
+        let cases: [(&str, Option<&str>, Option<&str>, Result<&str, Option<&str>>); 9] = [
+            ("nothing moved", Some("old\n"), Some("old\n"), Ok("new\n")),
+            ("saved since", Some("old\n"), Some("theirs, longer\n"), Err(Some("theirs, longer\n"))),
+            ("saved since, same length", Some("old\n"), Some("OLD\n"), Err(Some("OLD\n"))),
+            ("only the line ending moved", Some("old\n"), Some("old\r\n"), Err(Some("old\r\n"))),
+            ("emptied since", Some("old\n"), Some(""), Err(Some(""))),
+            ("deleted since", Some("old\n"), None, Err(None)),
+            ("already what we write", Some("old\n"), Some("new\n"), Ok("new\n")),
+            ("a new file", None, None, Ok("new\n")),
+            ("created since", None, Some("theirs\n"), Err(Some("theirs\n"))),
+        ];
+        let dir = std::env::temp_dir().join(format!("klide-conflict-table-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        for (writer, name, write) in writers {
+            for (case, seen, live, expected) in cases {
+                let file = dir.join(name);
+                let _ = std::fs::remove_file(&file);
+                if let Some(live) = live {
+                    std::fs::write(&file, live).unwrap();
+                }
+                let result = write(&file, seen, "new\n");
+                let now = std::fs::read_to_string(&file).ok();
+                match expected {
+                    Ok(text) => {
+                        assert!(result.is_ok(), "{writer}, {case}: {result:?}");
+                        assert_eq!(now.as_deref(), Some(text), "{writer}, {case}");
+                    }
+                    Err(text) => {
+                        let refused = result.expect_err(&format!("{writer}, {case}: must be refused"));
+                        assert!(refused.ends_with(crate::workspace::WRITE_CONFLICT), "{writer}, {case}: {refused}");
+                        assert_eq!(now.as_deref(), text, "{writer}, {case}");
+                    }
+                }
+            }
+        }
+        // The window may still write without saying what it saw.
+        std::fs::write(dir.join("notes.txt"), "theirs\n").unwrap();
+        let file = dir.join("notes.txt").to_str().unwrap().to_string();
+        crate::save_text_file(dir.to_str().unwrap().into(), file, "mine\n", None).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("notes.txt")).unwrap(), "mine\n");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The preview reads what the write compares, so bytes a person never sees
+    /// (a BOM, CRLF line endings) neither trip it nor get lost.
+    #[test]
+    fn an_edit_keeps_the_bom_and_line_endings_of_its_file() {
+        let dir = std::env::temp_dir().join(format!("klide-edit-crlf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("win.txt"), "\u{feff}one\r\ntwo\r\nthree").unwrap();
+        let ws = Workspace::new(dir.to_str().unwrap()).unwrap();
+        let input = serde_json::json!({ "path": "win.txt", "old_str": "two", "new_str": "2" });
+        let diff = preview_write_file(&ws, &input, "crlf-run").unwrap();
+        apply_write(dir.to_str().unwrap(), &diff).unwrap();
+        assert_eq!(std::fs::read(dir.join("win.txt")).unwrap(), "\u{feff}one\r\n2\r\nthree".as_bytes());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn agent_write_paths_block_common_secret_paths() {
         let dir =
@@ -4476,8 +4620,8 @@ mod tests {
             reason: None,
         };
         let applied = apply_write(dir.to_str().unwrap(), &diff);
-        let refused = applied.expect_err("applying a write to .env must be refused");
-        assert!(refused.content.contains("blocked"), "{}", refused.content);
+        let refused = applied.expect_err("applying a write to .env must be refused").to_string();
+        assert!(refused.contains("blocked"), "{refused}");
         assert_eq!(
             std::fs::read_to_string(dir.join(".env")).unwrap(),
             "TOKEN=old",
