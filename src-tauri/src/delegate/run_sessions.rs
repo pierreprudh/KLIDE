@@ -118,6 +118,18 @@ pub(crate) fn record(run_id: &str, provider: &str, session: &str) {
     }
 }
 
+/// Drop what every CLI last continued here: the person removed part of the
+/// conversation, and those sessions still hold it. A record that cannot be
+/// removed is an error: resuming it would answer the old past.
+pub(crate) fn forget(run_id: &str) -> Result<(), String> {
+    match path(run_id).map(std::fs::remove_file) {
+        Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("Could not reset this conversation's CLI session: {e}"))
+        }
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

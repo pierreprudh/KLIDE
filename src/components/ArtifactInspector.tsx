@@ -9,6 +9,7 @@ import { getMonacoThemeId, prepareMonaco } from "../theme";
 import { gitBranchDiff, gitDiff, gitStatus } from "../ipc/git";
 import { isWriteConflict, readLastSeen, readWorkspaceTextFile, writeWorkspaceTextFile } from "../workspaceFs";
 import { notify } from "../toast";
+import { errMessage } from "../errors";
 import { confirmAction } from "../confirmAction";
 import { DiffView, parseDiffBlocks, type FileCount } from "./diffView";
 
@@ -449,7 +450,12 @@ export function ArtifactInspector({
       if (isWriteConflict(err)) {
         // The draft stays. Having been told, the person's next save is meant
         // to replace what is there now, so that is what it is checked against.
-        const now = await readLastSeen(workspaceRoot, activePath).catch(() => state.diskCode);
+        let now: string | null;
+        try { now = await readLastSeen(workspaceRoot, activePath); }
+        catch (error) {
+          notify(`Not saved: ${activePath} changed since you opened it, and its newer version cannot be read (${errMessage(error)}). Your text is still here.`, { tone: "error" });
+          return;
+        }
         if (openTabKeysRef.current.has(tabKey)) updateTabState(tabKey, { diskCode: now });
         notify(now === null
           ? `Not saved: ${activePath} is no longer there. Your text is still here; save again to create it.`

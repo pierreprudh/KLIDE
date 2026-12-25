@@ -9,8 +9,9 @@
 // That decoration has to agree with the live run path in AiPanel, and the rule
 // they share is `IS_SILENT_RUN_ERROR`.
 
-import type { AgentEvent, ProviderId } from "../../agent/types";
+import type { AgentEvent, ProviderId, RemovedMessage } from "../../agent/types";
 import { foldAgentEvents, foldedToMsgs, foldedRowToMsgs, settlesTurn } from "../../agent/foldEvents";
+import { standingEvents } from "../../agent/past";
 import type { RunMessage } from "../../runs";
 import type { Conversation, Msg } from "./types";
 
@@ -71,7 +72,8 @@ function extractRunMeta(events: AgentEvent[]): RunMeta | null {
 
 /** Convert a full Klide agent transcript into AiPanel-compatible messages. */
 export function eventsToMsgs(events: AgentEvent[]): Msg[] {
-  return withHistoricalRunEnds(events, foldedToMsgs(foldAgentEvents(events)));
+  const past = standingEvents(events);
+  return withHistoricalRunEnds(past, foldedToMsgs(foldAgentEvents(past)));
 }
 
 /** Keep earlier attempts' errors at their own boundary. The tail error is
@@ -111,6 +113,9 @@ function withHistoricalRunEnds(events: AgentEvent[], msgs: Msg[]): Msg[] {
  * replay carrying *less conversation* than what is on screen, which is how a
  * half-written or truncated read is kept from eating live rows.
  *
+ * `removed` is what the person took out since the last turn: the Transcript
+ * still holds it until the next one is admitted, and it must not come back.
+ *
  * Returns null when the replay has nothing to add.
  */
 /**
@@ -142,10 +147,12 @@ function conversationWeight(msgs: Msg[]): number {
 }
 
 export function replayForAdoption(
-  events: AgentEvent[],
+  recorded: AgentEvent[],
   current: Msg[],
   live?: { provider: ProviderId; delegateHeadless?: true },
+  removed?: readonly RemovedMessage[],
 ): Msg[] | null {
+  const events = standingEvents(recorded, removed);
   const queuedLocal = current.filter(
     (m) => m.role === "user" && m.queueState === "queued",
   );
@@ -251,7 +258,7 @@ export function eventsToConversation(
   // assistant turn to fold, so a resumed panel would otherwise show the user
   // message and nothing else — reading as an empty or hung run. Surface the
   // error as a trailing system line so the resumed view explains itself.
-  const endLine = runEndLine(events);
+  const endLine = runEndLine(standingEvents(events));
   if (endLine) msgs.push(endLine);
 
   // A transcript knows exactly when it started and when it last moved — take

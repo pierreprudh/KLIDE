@@ -22,6 +22,7 @@ import type {
 import type { Msg } from "../components/ai/types";
 import type { RunMessage, RunToolCall } from "../runs";
 import { estimateTokens } from "../components/ai/utils";
+import { standingEvents } from "./past";
 import { OPENROUTER_ROUTER } from "./providers";
 import type { RunCompletion } from "./completion";
 
@@ -106,6 +107,7 @@ export type FoldedRow =
   | {
       kind: "user";
       text: string;
+      messageId?: string;
       attachments?: AgentAttachment[];
       /** The `user_message` event's `ts`, epoch ms. */
       ts?: number;
@@ -474,6 +476,7 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
       rows.push({
         kind: "user",
         text: event.text,
+        messageId: event.messageId,
         attachments: event.attachments?.length ? event.attachments : undefined,
         ts: event.ts,
       });
@@ -778,7 +781,8 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
     }
 
     if (event.type === "diff_proposed") proposalPaths.set(event.proposal.id, event.proposal.path);
-    if (event.type === "diff_resolved" && event.decision.behavior === "apply") {
+    // An accepted edit that never reached the file reviewed nothing in it.
+    if (event.type === "diff_resolved" && event.decision.behavior === "apply" && !event.decision.notApplied) {
       const path = proposalPaths.get(event.proposalId);
       if (path) (event.decision.via === "auto" ? unreviewedFiles : approvedFiles).add(path);
     }
@@ -959,10 +963,11 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
   return { apply, rows: () => rows };
 }
 
-/** Replay pace: drain a whole transcript through the same fold. */
+/** Replay pace: drain a whole transcript through the same fold — what is
+ *  still in the Conversation, that is (`past.ts`). */
 export function foldAgentEvents(events: AgentEvent[]): FoldedRow[] {
   const fold = createFold();
-  for (const event of events) fold.apply(event);
+  for (const event of standingEvents(events)) fold.apply(event);
   return fold.rows();
 }
 
@@ -1116,6 +1121,7 @@ export function foldedRowToMsgs(row: FoldedRow, view: FoldedMsgView = {}): Msg[]
       {
         role: "user",
         content: row.text,
+        messageId: row.messageId,
         attachments: row.attachments,
         ts: row.ts,
       },

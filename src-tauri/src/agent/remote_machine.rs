@@ -566,7 +566,7 @@ fn place_on_host(
     // Admitted as a `RunKind::Remote` by `start_remote`: machine-local
     // fields, stored attachment paths and renderer trust are dropped there.
     if let Some(history) = request.conversation_history.take() {
-        conversation_search::store_history(&runs, &root, &id, history)?;
+        conversation_search::store_history(&runs, &root, &id, history, !request.rewind.is_empty())?;
     }
     Ok((request, runs))
 }

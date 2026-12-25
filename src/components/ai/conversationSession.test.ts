@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, Msg } from "./types";
 import { memoryStorage } from "../../testStorage";
+import { historyBefore, withCarriedHistory } from "./carriedHistory";
 import {
   applyConversationSessionTransition,
   displayedConversationBranch,
@@ -754,9 +755,74 @@ describe("carried history awaiting its first turn", () => {
     localStorage.setItem("klide-conversations", JSON.stringify([saved]));
     const restored = restoreConversationSession({ initialConversationId: saved.id, provider: "opencode", model: "default", workspaceRoot: "/workspace" });
     expect(restored.carriedHistory).toBe("Claude Code");
-    const sent = conversationSessionReducer(restored, { type: "carried-history-consumed" });
+    const sent = conversationSessionReducer(restored, { type: "turn-accepted", messageId: "first" });
     expect(snapshotConversationSession(sent, 6)?.carriedHistory).toBeNull();
     expect(conversationSessionReducer(restored, { type: "fresh-started", conversationId: "n" }).carriedHistory).toBeNull();
     expect(conversationSessionReducer(sent, { type: "resumed", conversation: { ...saved, id: "other", carriedHistory: null } }).carriedHistory).toBeNull();
+  });
+});
+
+describe("what a person removed", () => {
+  const user = (id: string, more: Partial<Extract<Msg, { role: "user" }>> = {}): Msg => ({ role: "user", content: `ask ${id}`, messageId: id, ...more });
+  const reply = (id: string): Msg => ({ role: "assistant", content: `reply ${id}` });
+  const thread = [user("a"), reply("a"), user("b"), reply("b"), user("c"), reply("c")];
+  const remove = (from: ConversationSession, messageIndex: number, at = 50) =>
+    conversationSessionReducer(from, { type: "rewound", messageIndex, at });
+
+  it("waits for the next accepted turn, across a save and a restore", () => {
+    const cut = remove(session({ messages: thread }), 2);
+    expect(cut.messages).toEqual(thread.slice(0, 2));
+    expect(cut.rewind).toEqual([{ messageId: "b", removedAt: 50 }, { messageId: "c", removedAt: 50 }]);
+    // Harness turns replay from the Transcript: nothing to carry.
+    expect(cut.carriedHistory).toBeNull();
+
+    localStorage.setItem("klide-conversations", JSON.stringify([snapshotConversationSession(cut, 60)]));
+    const restored = restoreConversationSession({ initialConversationId: cut.conversationId, provider: "ollama", model: "qwen3", workspaceRoot: "/workspace" });
+    expect(restored.rewind).toEqual(cut.rewind);
+
+    // Something else is removed while the turn that says so is starting.
+    const again = remove(restored, 0, 70);
+    const accepted = conversationSessionReducer(again, { type: "turn-accepted", messageId: "d", rewind: restored.rewind! });
+    expect(accepted.rewind).toEqual([{ messageId: "a", removedAt: 70 }]);
+    expect(conversationSessionReducer(accepted, { type: "turn-accepted", messageId: "e", rewind: accepted.rewind! }).rewind).toBeNull();
+    expect(conversationSessionReducer(cut, { type: "fresh-started", conversationId: "n" }).rewind).toBeNull();
+  });
+
+  it("names a message saved without an id by its words and time, and skips one no Run took", () => {
+    const messages: Msg[] = [{ role: "user", content: "old", ts: 7 }, reply("x"), user("lost", { unsent: true }), reply("y")];
+    expect(remove(session({ messages }), 0).rewind).toEqual([{ text: "old", sentAt: 7, removedAt: 50 }]);
+    const unsent = remove(session({ messages, delegateSession: "cli-1" }), 2);
+    expect(unsent.rewind).toBeUndefined();
+    expect(unsent.delegateSession).toBe("cli-1");
+  });
+
+  it("stops continuing a CLI's own session, and carries what that session held", () => {
+    const cut = remove(session({ messages: thread, provider: "codex", originProvider: "claude-code", delegateSession: "cli-1" }), 4);
+    expect(cut.delegateSession).toBeNull();
+    expect(cut.carriedHistory).toBe("Claude Code");
+  });
+
+  it("carries imported history again once the message that took it is removed", () => {
+    const imported = session({ messages: [user("a"), reply("a"), user("b"), reply("b"), user("c")], carriedHistory: "Codex" });
+    const sent = conversationSessionReducer(imported, { type: "turn-accepted", messageId: "b" });
+    expect(sent.carriedHistory).toBeNull();
+    expect(snapshotConversationSession(sent)?.carriedBy).toEqual({ from: "Codex", messageId: "b" });
+    expect(remove(sent, 4).carriedHistory).toBeNull();
+    const cut = remove(sent, 2);
+    expect(cut.carriedHistory).toBe("Codex");
+    expect(cut.carriedBy).toBeNull();
+  });
+
+  it("leaves a Branch, which carries exactly the messages it kept", () => {
+    const pending = remove(session({ messages: thread, originProvider: "claude-code" }), 4);
+    const branch = conversationSessionReducer(pending, { type: "branched", conversationId: "n", messageIndex: 1, mode: "chat", createdAt: 1 });
+    expect(branch.rewind).toBeNull();
+    expect(branch.carriedHistory).toBe("Claude Code");
+    const turn = withCarriedHistory(historyBefore([...branch.messages, user("next")], "ask next"), "ask next", branch.carriedHistory!);
+    expect(turn.conversationHistory).toEqual({ source: "Claude Code", messages: [{ role: "user", text: "ask a" }, { role: "assistant", text: "reply a" }] });
+    expect(turn.attachments[0].content).toContain("reply a");
+    expect(turn.attachments[0].content).not.toContain("ask b");
+    // A Kit conversation's branch is a new id too.
+    expect(conversationSessionReducer(session(), { type: "branched", conversationId: "n", messageIndex: 0, mode: "chat", createdAt: 1 }).carriedHistory).toBe("Klide");
   });
 });

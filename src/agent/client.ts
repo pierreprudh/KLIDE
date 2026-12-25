@@ -14,6 +14,8 @@ import type {
 } from "./types";
 
 type StartRunRequest = {
+  messageId?: string;
+  rewind?: StartAgentRunInput["rewind"];
   retry?: boolean;
   conversationHistory?: StartAgentRunInput["conversationHistory"];
   runId?: string;
@@ -77,6 +79,8 @@ export function toStartRunRequest(input: StartAgentRunInput): StartRunRequest {
     provider: input.provider,
     model: input.model,
     initialText: input.text,
+    messageId: input.messageId,
+    rewind: input.rewind?.length ? input.rewind : undefined,
     retry: input.retry,
     conversationHistory: input.conversationHistory,
     attachments: input.attachments,

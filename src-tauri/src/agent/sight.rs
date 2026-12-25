@@ -596,6 +596,8 @@ mod tests {
     fn request(attachments: Vec<AgentAttachment>) -> StartRunRequest {
         StartRunRequest {
             conversation_history: None,
+            message_id: None,
+            rewind: vec![],
             side_question_of: None,
             run_id: None,
             workspace_root: Some("/tmp/ws".into()),
