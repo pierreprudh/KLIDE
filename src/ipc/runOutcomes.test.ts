@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runOutcomeLabel, runOutcomesLabel } from "./runOutcomes";
+import { openPr, runOutcomeLabel, runOutcomesLabel } from "./runOutcomes";
 
 describe("runOutcomeLabel", () => {
   it("says what became of the run's PR", () => {
@@ -15,5 +15,14 @@ describe("runOutcomesLabel", () => {
     expect(runOutcomesLabel([pr(9, "open")])).toBe("PR #9 · open");
     expect(runOutcomesLabel([pr(9, "merged"), pr(8, "open"), pr(7, "merged")])).toBe("3 PRs · 1 open, 2 merged");
     expect(runOutcomesLabel([pr(9, "closed"), pr(8, "merged")])).toBe("2 PRs · 1 merged, 1 closed unmerged");
+  });
+});
+
+describe("openPr", () => {
+  const pr = (prNumber: number, state: "open" | "merged" | "closed") => ({ prNumber, prUrl: "u", state });
+  it("names the last touched PR still open, and none once all are settled", () => {
+    expect(openPr([pr(9, "merged"), pr(8, "open"), pr(7, "open")])?.prNumber).toBe(8);
+    expect(openPr([pr(9, "merged"), pr(8, "closed")])).toBeNull();
+    expect(openPr(undefined)).toBeNull();
   });
 });

@@ -60,3 +60,28 @@ export function useRunOutcomes(
   }, [id, cwd, branch, createdMs, recorded]);
   return outcomes;
 }
+
+/** The PRs of several conversations, by id: the Workspace tabs. Read again
+ *  when the list or `version` changes (a run ended) and when the window comes
+ *  back, which is when a PR may have been merged elsewhere. What is known
+ *  stays up while it reads. */
+export function useOutcomesOf(queries: OutcomeQuery[], version: string): Record<string, RunOutcome[]> {
+  const [outcomes, setOutcomes] = useState<Record<string, RunOutcome[]>>({});
+  const key = JSON.stringify(queries);
+  useEffect(() => {
+    const asked = JSON.parse(key) as OutcomeQuery[];
+    if (asked.length === 0) return;
+    let live = true;
+    const read = () => void readRunOutcomes(asked).then(found => { if (live) setOutcomes(found ?? {}); }).catch(() => {});
+    read();
+    window.addEventListener("focus", read);
+    return () => { live = false; window.removeEventListener("focus", read); };
+  }, [key, version]);
+  return outcomes;
+}
+
+/** The PR a tab names: the last touched one still open. A merged or closed one
+ *  asks nothing of you, so it stays in the tooltip. */
+export function openPr(outcomes: RunOutcome[] | undefined): RunOutcome | null {
+  return outcomes?.find(o => o.state === "open") ?? null;
+}
