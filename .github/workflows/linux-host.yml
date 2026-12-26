@@ -4,11 +4,12 @@
 # `host-<id>`, where id = `git ls-tree HEAD -- <scripts/remote-host/source-paths>
 # | git hash-object --stdin` (src-tauri/build.rs computes the same id, and an
 # app installs the helper published for it — machine_install.rs). A main push
-# that leaves those trees alone does not run; one whose source already has all
-# five helpers published skips the build. Main builds are never cancelled. A
-# PR builds only when it touches the host itself — the files below — and on
-# one macOS runner, not two: the free plan runs five macOS jobs at once across
-# the whole repo.
+# that leaves those trees alone does not run; one whose source already has some
+# helpers published builds only the missing ones, so running this workflow
+# again fills a gap (a macOS runner that never came). Each target publishes on
+# its own (host-target.yml). Main builds are never cancelled. A PR builds only
+# when it touches the host itself — the files below — and on one macOS runner,
+# not two: the free plan runs five macOS jobs at once across the whole repo.
 name: Native host binaries
 
 on:
@@ -26,6 +27,7 @@ on:
       - 'tests/remote-*-smoke.py'
       - 'tests/windows-openssh-smoke.ps1'
       - '.github/workflows/linux-host.yml'
+      - '.github/workflows/host-target.yml'
   pull_request:
     paths:
       # The host: PTY daemon and wire, Remote machines, the run host, and
@@ -53,6 +55,7 @@ on:
       - 'tests/remote-*-smoke.py'
       - 'tests/windows-openssh-smoke.ps1'
       - '.github/workflows/linux-host.yml'
+      - '.github/workflows/host-target.yml'
 
 concurrency:
   group: native-host-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
@@ -66,236 +69,49 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       id: ${{ steps.id.outputs.id }}
-      published: ${{ steps.id.outputs.published }}
+      targets: ${{ steps.id.outputs.targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Host source id and published helpers
+      - name: Host source id and the helpers it still needs
         id: id
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          # main publishes all five. A PR checks four, with macOS on Intel:
+          # it runs the same code as Apple Silicon, and hosted Apple-silicon
+          # runners are short enough that a PR's job could wait 15 minutes and
+          # be cancelled. main still builds the arm64 asset on arm64.
+          TARGETS: >-
+            [{"runner":"ubuntu-24.04","asset":"klide-linux-x86_64"},
+             {"runner":"ubuntu-24.04-arm","asset":"klide-linux-aarch64"},
+             {"runner":"windows-2025","asset":"klide-windows-x86_64.exe"},
+             {"runner":"macos-15-intel","asset":"klide-macos-x86_64"},
+             {"runner":"macos-15","asset":"klide-macos-aarch64"}]
         run: |
           mapfile -t paths < <(grep -v -e '^#' -e '^[[:space:]]*$' scripts/remote-host/source-paths)
           id=$(git ls-tree HEAD -- "${paths[@]}" | git hash-object --stdin)
-          echo "id=$id" >> "$GITHUB_OUTPUT"
-          published=false
-          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
-            have=$(gh release view "host-$id" --json assets --jq '[.assets[].name | select(endswith(".sha256"))] | length' 2>/dev/null || echo 0)
-            if [ "$have" -ge 5 ]; then published=true; fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            targets=$(jq -c 'map(select(.runner != "macos-15"))' <<<"$TARGETS")
+          else
+            have=$(gh release view "host-$id" --json assets --jq '[.assets[].name]' 2>/dev/null || echo '[]')
+            targets=$(jq -c --argjson have "$have" 'map(select(.asset + ".sha256" | IN($have[]) | not))' <<<"$TARGETS")
           fi
-          echo "published=$published" >> "$GITHUB_OUTPUT"
-          echo "::notice::Host source $id — published: $published"
+          { echo "id=$id"; echo "targets=$targets"; } >> "$GITHUB_OUTPUT"
+          echo "::notice::Host source $id — to build: $(jq -r 'map(.asset) | join(", ") | if . == "" then "nothing, all published" else . end' <<<"$targets")"
 
-  build:
+  host:
+    name: ${{ matrix.asset }}
     needs: identity
-    if: ${{ needs.identity.outputs.published != 'true' }}
+    if: ${{ needs.identity.outputs.targets != '[]' }}
     strategy:
       fail-fast: false
       matrix:
-        # main publishes all five. A PR checks four, with macOS on Intel:
-        # it runs the same code as Apple Silicon, and hosted Apple-silicon
-        # runners are short enough that a PR's job could wait 15 minutes and
-        # be cancelled. main still builds the arm64 asset on arm64.
-        include: >-
-          ${{ fromJSON(format('[{0}{1}]',
-            '{"runner":"ubuntu-24.04","asset":"klide-linux-x86_64"},
-             {"runner":"ubuntu-24.04-arm","asset":"klide-linux-aarch64"},
-             {"runner":"windows-2025","asset":"klide-windows-x86_64.exe"}',
-            github.event_name != 'pull_request'
-              && ',{"runner":"macos-15","asset":"klide-macos-aarch64"},{"runner":"macos-15-intel","asset":"klide-macos-x86_64"}'
-              || ',{"runner":"macos-15-intel","asset":"klide-macos-x86_64"}')) }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 50
-    env:
-      PYTHONUTF8: "1"
-      KLIDE_HOST_SOURCE: ${{ needs.identity.outputs.id }}
-      PROFILE: ${{ github.event_name == 'pull_request' && 'debug' || 'release' }}
-      CARGO_INCREMENTAL: 0
-      # The tests and a PR's helper need no debug info: a third of the cache.
-      CARGO_PROFILE_DEV_DEBUG: 0
-    steps:
-      # Spotlight indexes the restored cache and every object file while rustc
-      # runs, and slows it by a third or more (measured in ci.yml's job).
-      - name: Turn Spotlight indexing off
-        if: runner.os == 'macOS'
-        run: sudo mdutil -a -i off || true
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - id: toolchain
-        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
-        with:
-          toolchain: stable
-      # Compiled dependencies, as in ci.yml. Swatinem/rust-cache doesn't know
-      # Cargo's current target layout: it restored 0.9 GB and every crate was
-      # compiled again. Written from main, once per lockfile or compiler; PRs
-      # read main's.
-      - id: cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            src-tauri/target
-          key: host-deps-${{ matrix.asset }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
-          restore-keys: host-deps-${{ matrix.asset }}-${{ steps.toolchain.outputs.cachekey }}-
-      - name: Tauri system packages
-        timeout-minutes: 20
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
-            libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev \
-            libxdo-dev pkg-config
-      # The helper and its checks: process, lock and socket behaviour that
-      # differs per target. libtest takes several names in one run, and a
-      # second `cargo test` would compile Klide again.
-      - name: Build console-capable native helper and run its target tests
-        shell: bash
-        run: |
-          mkdir -p dist
-          manifest=src-tauri/Cargo.toml
-          tests=(
-            remote_platform::
-            agent::remote_machine::tests::
-            process_lock::
-            delegate::child::windows_job::
-            pty_daemon::windows_tests::
-            windows_detach::
-            durable::
-            # Keys in memory: only a macOS vault host accepts them.
-            pty_daemon::tests::a_host_that_is_not_the_mac_vault_refuses_keys
-          )
-          target_tests() { cargo test --lib "$@" --features remote-host --manifest-path "$manifest" -- "${tests[@]}"; }
-          if [ "$PROFILE" = debug ]; then
-            # Naming an integration test makes Cargo build target/debug/klide
-            # too, beside the unit tests. None of its own tests match the names.
-            target_tests --test cli_run
-            exit
-          fi
-          # A release build of Klide's own crate is one long single-threaded
-          # step, so the tests (their own target/debug) compile beside it.
-          log="$RUNNER_TEMP/target-tests.log"
-          target_tests > "$log" 2>&1 & checks=$!
-          built=0
-          # SSH installs a single Windows executable, without an MSI that
-          # could install the Visual C++ runtime alongside it.
-          if [ "$RUNNER_OS" = Windows ]; then
-            export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
-            cargo build --release --target x86_64-pc-windows-msvc --bin klide --features remote-host --manifest-path "$manifest" || built=$?
-          else
-            cargo build --release --bin klide --features remote-host --manifest-path "$manifest" || built=$?
-          fi
-          tested=0; wait "$checks" || tested=$?
-          echo "::group::Target tests (exit $tested)"; cat "$log"; echo "::endgroup::"
-          if [ "$built" != 0 ] || [ "$tested" != 0 ]; then exit 1; fi
-          if [ "$RUNNER_OS" = Windows ]; then
-            cp src-tauri/target/x86_64-pc-windows-msvc/release/klide.exe src-tauri/target/release/klide.exe
-          fi
-      - name: Hardened runtime (macOS)
-        # A macOS helper holds synced keys in its Run host's memory
-        # (secret_wall::vault). The hardened runtime refuses library injection
-        # and another process's task port, so a command run as the same user
-        # can't read that memory. Ad-hoc signed: no get-task-allow.
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          binary="src-tauri/target/$PROFILE/klide"
-          codesign -f -s - -o runtime "$binary"
-          codesign -dv "$binary" 2>&1 | tee codesign.txt
-          grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' codesign.txt || { echo "the helper is not signed with the hardened runtime"; exit 1; }
-      - name: Check standalone Windows dependencies
-        if: runner.os == 'Windows' && env.PROFILE == 'release'
-        shell: pwsh
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
-          $dumpbin = & $vswhere -latest -products '*' -find 'VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe' | Select-Object -First 1
-          if (!$dumpbin) { throw 'Cannot inspect native Windows helper dependencies' }
-          $dependencies = & $dumpbin /DEPENDENTS src-tauri/target/release/klide.exe
-          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the Windows helper' }
-          $dependencies
-          if ($dependencies -match '(?i)(VCRUNTIME|MSVCP|CONCRT)[^ ]*\.dll|WebView2Loader\.dll') {
-            throw 'The SSH helper must not depend on an unbundled VC runtime or WebView2 loader DLL'
-          }
-      - name: Native disconnect and replay
-        timeout-minutes: 4
-        shell: bash
-        run: |
-          binary="src-tauri/target/$PROFILE/klide"
-          if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
-          python -u tests/remote-machine-smoke.py "$binary"
-          # Windows installation must be launched by the OpenSSH service,
-          # outside GitHub's job container (which forbids breakaway).
-          if [ "$RUNNER_OS" != Windows ]; then python -u tests/remote-install-smoke.py "$binary"; fi
-      - name: Native Windows over OpenSSH
-        if: runner.os == 'Windows'
-        timeout-minutes: 4
-        shell: pwsh
-        run: ./tests/windows-openssh-smoke.ps1 -Binary "src-tauri/target/$env:PROFILE/klide.exe"
-      - name: Package helper and checksum
-        shell: python
-        env:
-          ASSET: ${{ matrix.asset }}
-        run: |
-          import hashlib, os, pathlib, shutil
-          binary = pathlib.Path('src-tauri/target') / os.environ['PROFILE'] / ('klide.exe' if os.name == 'nt' else 'klide')
-          output = pathlib.Path('host-assets')
-          output.mkdir()
-          asset = output / os.environ['ASSET']
-          shutil.copy2(binary, asset)
-          asset.with_name(asset.name + '.sha256').write_text(hashlib.sha256(asset.read_bytes()).hexdigest() + '  ' + asset.name + '\n')
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: ${{ matrix.asset }}
-          path: host-assets/*
-          retention-days: 7
-      # Dependencies only: Klide's own crate changes on every run.
-      - name: Trim Klide's own artifacts before caching
-        if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          cargo clean --package klide --manifest-path src-tauri/Cargo.toml
-          target=()
-          if [ "$RUNNER_OS" = Windows ]; then target=(--target x86_64-pc-windows-msvc); fi
-          cargo clean --package klide --release "${target[@]}" --manifest-path src-tauri/Cargo.toml
-          rm -f src-tauri/target/release/klide.exe
-      - if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            src-tauri/target
-          key: host-deps-${{ matrix.asset }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
-
-  publish:
-    if: ${{ always() && !cancelled() && github.event_name != 'pull_request' && needs.build.result != 'skipped' }}
-    needs: [identity, build]
-    runs-on: ubuntu-24.04
+        include: ${{ fromJSON(needs.identity.outputs.targets) }}
+    # What the called workflow's publish job may ask for; its build job reads only.
     permissions:
       contents: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          path: host-assets
-          pattern: klide-*
-          merge-multiple: true
-      - name: Publish matching setup helpers
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_COMMIT: ${{ github.sha }}
-          HOST_SOURCE: ${{ needs.identity.outputs.id }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          shopt -s nullglob
-          manifests=(host-assets/*.sha256)
-          if [ ${#manifests[@]} -eq 0 ]; then
-            echo "No verified helpers are available to publish."
-            exit 0
-          fi
-          (cd host-assets && sha256sum --check ./*.sha256)
-          tag="host-${HOST_SOURCE}"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --target "$SOURCE_COMMIT" --prerelease --title "SSH helpers ${HOST_SOURCE:0:7}" --notes "Matching native Klide SSH helpers for host source ${HOST_SOURCE}, first built from ${SOURCE_COMMIT}. Each asset passed native disconnect/replay and installer smoke tests on its target. A missing target is still building or needs its checks rerun."
-          fi
-          gh release upload "$tag" host-assets/* --clobber
+    uses: ./.github/workflows/host-target.yml
+    with:
+      runner: ${{ matrix.runner }}
+      asset: ${{ matrix.asset }}
+      source: ${{ needs.identity.outputs.id }}
