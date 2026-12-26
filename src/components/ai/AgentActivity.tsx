@@ -87,18 +87,24 @@ export function AgentActivity({ msgs, onOpenRun, ...props }: ComponentProps<type
     let revision = 0;
     const refresh = async () => {
       const request = ++revision;
+      const current = () => !disposed && request === revision;
+      let childRuns: CoordinationRunSnapshot[] = [];
       try {
         const snapshot = await readCoordinationSnapshot(workspaceRoot);
-        const childRuns = snapshot.runs.filter((r) => r.registration.parentRunId === selfId);
-        if (!disposed && request === revision) setChildren({ key, runs: childRuns });
-        try {
-          const identities = await fetchRunOrigins(childRuns.map((r) => r.registration.runId));
-          if (!disposed && request === revision) setOrigins(new Map(identities.map((origin) => [origin.runId, origin])));
-        } catch { /* Keep the participants visible if identity lookup fails. */ }
-      } catch { if (!disposed && request === revision) setChildren({ key, runs: [] }); }
+        childRuns = snapshot.runs.filter((r) => r.registration.parentRunId === selfId);
+      } catch { /* The strip stands without its children. */ }
+      if (!current()) return;
+      setChildren({ key, runs: childRuns });
+      // Both reads below serve a child's row only, and the second walks every
+      // agent's log folders: most conversations have no child to look up.
+      if (!childRuns.length) return;
+      try {
+        const identities = await fetchRunOrigins(childRuns.map((r) => r.registration.runId));
+        if (current()) setOrigins(new Map(identities.map((origin) => [origin.runId, origin])));
+      } catch { /* Keep the participants visible if identity lookup fails. */ }
       try {
         const recent = await fetchAgentRunsCached(60, 0, { force: true });
-        if (!disposed && request === revision) setRunRecords(new Map(recent.map((run) => [run.id, run])));
+        if (current()) setRunRecords(new Map(recent.map((run) => [run.id, run])));
       } catch { /* the ledger is a nicety here; the strip stands without it */ }
     };
     void refresh();
