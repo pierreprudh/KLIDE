@@ -160,8 +160,8 @@ bring back to this Mac (#679, #681). Plan: `docs/MACHINE_SWAP.md`.
   none, so Vibe set a repo-local "Mistral Vibe" to commit. Prepared servers
   get this Mac's author (#809); klide-vps set by hand 2026-12-10; still
   unchecked for machines added as a regular account.
-- [ ] Publish each host platform as soon as its own checks pass
-  (`linux-host.yml`). Today `publish` waits for all four: the Linux helper was
+- [x] Publish each host platform as soon as its own checks pass
+  (`host-target.yml`, 2026-12-26). Until then `publish` waited for all: the Linux helper was
   ready 18 min after the #678 merge but published only after macOS Intel ran
   50 min and was cancelled.
 - [ ] A branch dev build fetches the host its PR's CI built for the same
