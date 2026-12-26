@@ -30,6 +30,10 @@ pub(crate) fn conversations_dir(app: &tauri::AppHandle) -> Result<PathBuf, Strin
 pub struct LoadedConversations {
     pub json: String,
     pub skipped: usize,
+    /// SQLite's `data_version` as of this read. It moves only when *another*
+    /// connection (a second Klide) commits; this process's own writes, which
+    /// the renderer already holds, leave it alone.
+    pub version: i64,
 }
 
 #[derive(Deserialize, Debug)]
@@ -336,15 +340,29 @@ fn conversation(
 /// and left in place rather than failing the load: one bad row must not hide
 /// the whole history (the Run transcript still has what was said).
 pub(crate) fn load(dir: &Path) -> Result<LoadedConversations, String> {
+    Ok(load_since(dir, None)?.expect("a load with nothing known always reads"))
+}
+
+/// [`load`], or `None` when no other connection has written since `known`
+/// (the `version` of an earlier load).
+fn load_since(dir: &Path, known: Option<i64>) -> Result<Option<LoadedConversations>, String> {
     with_store(dir, |store| {
         let mut skipped = 0;
         let mut records = Vec::new();
+        let version: i64;
         {
-            // One read transaction keeps metadata and messages at the same revision.
+            // One read transaction keeps metadata and messages at the same
+            // revision, and `data_version`, its first read, names that revision.
             let tx = store
                 .conn
                 .unchecked_transaction()
                 .map_err(|e| e.to_string())?;
+            version = tx
+                .query_row("PRAGMA data_version", [], |r| r.get(0))
+                .map_err(|e| e.to_string())?;
+            if known == Some(version) {
+                return Ok(None);
+            }
             let mut rows = tx
                 .prepare("SELECT id, metadata FROM conversations ORDER BY updated_at DESC, id")
                 .map_err(|e| e.to_string())?;
@@ -365,10 +383,11 @@ pub(crate) fn load(dir: &Path) -> Result<LoadedConversations, String> {
             }
         }
         skipped += std::mem::take(&mut store.unimported);
-        Ok(LoadedConversations {
+        Ok(Some(LoadedConversations {
             json: Value::Array(records).to_string(),
             skipped,
-        })
+            version,
+        }))
     })
 }
 
@@ -400,9 +419,15 @@ pub(crate) fn write(dir: &Path, records: &[ConversationRecord], removed: &[Strin
     Ok(())
 }
 
+/// The whole index, or `null` when `known` (the last load's `version`) is still
+/// the latest any other Klide has written: the answer to nearly every window
+/// focus.
 #[tauri::command]
-pub async fn conversations_load(app: tauri::AppHandle) -> Result<LoadedConversations, String> {
-    crate::blocking::run(move || load(&conversations_dir(&app)?)).await
+pub async fn conversations_load(
+    app: tauri::AppHandle,
+    known: Option<i64>,
+) -> Result<Option<LoadedConversations>, String> {
+    crate::blocking::run(move || load_since(&conversations_dir(&app)?, known)).await
 }
 
 #[tauri::command]
@@ -585,6 +610,27 @@ mod tests {
         write(&dir, &[record("b", 4)], &[]).unwrap();
         assert_eq!(values(&dir).len(), 2);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_reload_is_skipped_until_another_connection_writes() {
+        let dir = temp("since");
+        write(&dir, &[record("mine", 1)], &[]).unwrap();
+        let first = load_since(&dir, None).unwrap().unwrap();
+        assert_eq!(load_since(&dir, Some(first.version)).unwrap(), None);
+        // This process's own save is already in the renderer.
+        write(&dir, &[record("mine", 2)], &[]).unwrap();
+        assert_eq!(load_since(&dir, Some(first.version)).unwrap(), None);
+        // A second Klide has its own connection.
+        let other = Connection::open(dir.join("conversations.sqlite3")).unwrap();
+        put(&other, &record("theirs", 3)).unwrap();
+        // Its save is seen even when this process saved after it.
+        write(&dir, &[record("mine", 4)], &[]).unwrap();
+        let next = load_since(&dir, Some(first.version)).unwrap().unwrap();
+        assert_ne!(next.version, first.version);
+        assert_eq!(values(&dir).len(), 2);
+        assert_eq!(load_since(&dir, Some(next.version)).unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
