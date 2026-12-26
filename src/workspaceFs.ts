@@ -41,7 +41,7 @@ export function listWorkspaceDirBatch(
 
 /**
  * List every file under the workspace root (relative paths, sorted), up to
- * 4000 files and 8 levels deep, skipping well-known non-source directories.
+ * 20,000 files and 8 levels deep, skipping well-known non-source directories.
  * The walk runs entirely in Rust — one IPC call instead of one per directory.
  */
 export function listWorkspaceFiles(workspaceRoot: string): Promise<string[]> {
