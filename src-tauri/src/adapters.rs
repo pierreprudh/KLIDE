@@ -762,12 +762,20 @@ pub(crate) struct OpenAiCache {
     /// aggregator passing the request to a model whose cache is opt-in —
     /// Claude or Gemini through OpenRouter.
     pub(crate) breakpoints: bool,
-    /// OpenCode Go's `x-opencode-session`: it routes a conversation's requests
-    /// together so they meet their own cache, and refuses one without it. The
-    /// conversation's Run id; only sent to OpenCode Go, along with Klide's own
-    /// user agent, as it asks.
-    pub(crate) session: Option<String>,
+    /// The header that keeps a conversation's requests on one upstream, so they
+    /// meet the cache the last one filled, and the id it carries (the
+    /// conversation's Run id). Two aggregators read one:
+    /// - OpenCode Go's `x-opencode-session`, which it refuses to do without; it
+    ///   also asks for Klide's own user agent.
+    /// - OpenRouter's `x-session-id`. Left out, OpenRouter pins an upstream only
+    ///   after it has seen a cache hit, so the first requests of a conversation
+    ///   can each land on a different one and pay for the whole prompt again.
+    pub(crate) session: Option<(&'static str, String)>,
 }
+
+/// OpenRouter's sticky-routing header, and the longest id it takes.
+const OPENROUTER_SESSION: &str = "x-session-id";
+const OPENROUTER_SESSION_MAX: usize = 256;
 
 impl OpenAiCache {
     /// The hints a provider/model pair takes. Everything else gets the
@@ -779,7 +787,17 @@ impl OpenAiCache {
             key: (provider == "openai").then(|| run_id.map(str::to_string)).flatten(),
             breakpoints: provider == "openrouter"
                 && (model.starts_with("anthropic/") || model.starts_with("google/gemini")),
-            session: (provider == crate::providers::OPENCODE_GO).then(|| crate::providers::opencode_go_session(run_id)),
+            session: match provider {
+                crate::providers::OPENCODE_GO => {
+                    Some((crate::providers::OPENCODE_GO_SESSION, crate::providers::opencode_go_session(run_id)))
+                }
+                // A one-off call has no conversation to keep together, and an id
+                // the header can't carry costs a cold cache, not the turn.
+                "openrouter" => run_id
+                    .filter(|id| !id.is_empty() && id.len() <= OPENROUTER_SESSION_MAX && id.bytes().all(|b| b.is_ascii_graphic()))
+                    .map(|id| (OPENROUTER_SESSION, id.to_string())),
+                _ => None,
+            },
         }
     }
 }
@@ -900,8 +918,8 @@ impl StreamingProvider for OpenAiAdapter {
         if self.provider == crate::providers::OPENCODE_GO {
             req = req.header(reqwest::header::USER_AGENT, crate::providers::KLIDE_AGENT);
         }
-        if let Some(session) = &self.cache.session {
-            req = req.header(crate::providers::OPENCODE_GO_SESSION, session);
+        if let Some((header, id)) = &self.cache.session {
+            req = req.header(*header, id);
         }
         Ok(req)
     }
@@ -2843,8 +2861,12 @@ mod tests {
         let go = request("opencode-go");
         assert_eq!(go.headers().get("x-opencode-session").unwrap(), "run-1");
         assert_eq!(go.headers().get("user-agent").unwrap(), crate::providers::KLIDE_AGENT);
+        let router = request("openrouter");
+        assert_eq!(router.headers().get("x-session-id").unwrap(), "run-1");
+        assert!(router.headers().get("x-opencode-session").is_none());
         let other = request("moonshot");
         assert!(other.headers().get("x-opencode-session").is_none());
+        assert!(other.headers().get("x-session-id").is_none());
         assert!(other.headers().get("user-agent").is_none());
     }
 
@@ -3628,9 +3650,15 @@ mod tests {
         assert!(OpenAiCache::for_turn("mistral", "mistral-large", Some("run-1")).key.is_none(), "a strict endpoint never sees the field");
         assert!(OpenAiCache::for_turn("openrouter", "anthropic/claude-opus-5-5", None).breakpoints);
         assert!(!OpenAiCache::for_turn("openrouter", "deepseek/deepseek-v4", None).breakpoints, "automatic caches need no markers");
-        assert_eq!(OpenAiCache::for_turn("opencode-go", "kimi-k3", Some("run-1")).session.as_deref(), Some("run-1"));
-        assert!(OpenAiCache::for_turn("openrouter", "moonshotai/kimi-k3", Some("run-1")).session.is_none());
-        let one_off = || OpenAiCache::for_turn("opencode-go", "kimi-k3", None).session.unwrap();
+        let session = |provider: &str, run: Option<&str>| OpenAiCache::for_turn(provider, "kimi-k3", run).session;
+        assert_eq!(session("opencode-go", Some("run-1")), Some(("x-opencode-session", "run-1".to_string())));
+        assert_eq!(session("openrouter", Some("run-1")), Some(("x-session-id", "run-1".to_string())));
+        assert!(session("openrouter", None).is_none(), "a one-off call is no conversation");
+        for unsendable in ["", "run 1", "run\n1", "ré", "r".repeat(257).as_str()] {
+            assert!(session("openrouter", Some(unsendable)).is_none(), "{unsendable:?} must not fail the turn");
+        }
+        assert!(session("mistral", Some("run-1")).is_none());
+        let one_off = || session("opencode-go", None).unwrap().1;
         assert!(one_off().starts_with("klide-") && one_off() != one_off(), "Go refuses a request with no session");
 
         let mut messages = vec![
