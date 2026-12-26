@@ -110,16 +110,34 @@ jobs:
       PYTHONUTF8: "1"
       KLIDE_HOST_SOURCE: ${{ needs.identity.outputs.id }}
       PROFILE: ${{ github.event_name == 'pull_request' && 'debug' || 'release' }}
+      CARGO_INCREMENTAL: 0
+      # The tests and a PR's helper need no debug info: a third of the cache.
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
+      # Spotlight indexes the restored cache and every object file while rustc
+      # runs, and slows it by a third or more (measured in ci.yml's job).
+      - name: Turn Spotlight indexing off
+        if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off || true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
         with:
           toolchain: stable
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      # Compiled dependencies, as in ci.yml. Swatinem/rust-cache doesn't know
+      # Cargo's current target layout: it restored 0.9 GB and every crate was
+      # compiled again. Written from main, once per lockfile or compiler; PRs
+      # read main's.
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          workspaces: src-tauri
-          key: native-host-${{ env.PROFILE }}
-          cache-on-failure: true
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: host-deps-${{ matrix.asset }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: host-deps-${{ matrix.asset }}-${{ steps.toolchain.outputs.cachekey }}-
       - name: Tauri system packages
         timeout-minutes: 20
         if: runner.os == 'Linux'
@@ -128,21 +146,50 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
             libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev \
             libxdo-dev pkg-config
-      - name: Build console-capable native helper
+      # The helper and its checks: process, lock and socket behaviour that
+      # differs per target. libtest takes several names in one run, and a
+      # second `cargo test` would compile Klide again.
+      - name: Build console-capable native helper and run its target tests
         shell: bash
         run: |
           mkdir -p dist
-          flags=()
-          if [ "$PROFILE" = release ]; then flags+=(--release); fi
+          manifest=src-tauri/Cargo.toml
+          tests=(
+            remote_platform::
+            agent::remote_machine::tests::
+            process_lock::
+            delegate::child::windows_job::
+            pty_daemon::windows_tests::
+            windows_detach::
+            durable::
+            # Keys in memory: only a macOS vault host accepts them.
+            pty_daemon::tests::a_host_that_is_not_the_mac_vault_refuses_keys
+          )
+          target_tests() { cargo test --lib "$@" --features remote-host --manifest-path "$manifest" -- "${tests[@]}"; }
+          if [ "$PROFILE" = debug ]; then
+            # Naming an integration test makes Cargo build target/debug/klide
+            # too, beside the unit tests. None of its own tests match the names.
+            target_tests --test cli_run
+            exit
+          fi
+          # A release build of Klide's own crate is one long single-threaded
+          # step, so the tests (their own target/debug) compile beside it.
+          log="$RUNNER_TEMP/target-tests.log"
+          target_tests > "$log" 2>&1 & checks=$!
+          built=0
           # SSH installs a single Windows executable, without an MSI that
           # could install the Visual C++ runtime alongside it.
-          if [ "$RUNNER_OS" = Windows ] && [ "$PROFILE" = release ]; then
+          if [ "$RUNNER_OS" = Windows ]; then
             export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
-            cargo build --target x86_64-pc-windows-msvc --bin klide --features remote-host --manifest-path src-tauri/Cargo.toml "${flags[@]}"
-            mkdir -p src-tauri/target/release
-            cp src-tauri/target/x86_64-pc-windows-msvc/release/klide.exe src-tauri/target/release/klide.exe
+            cargo build --release --target x86_64-pc-windows-msvc --bin klide --features remote-host --manifest-path "$manifest" || built=$?
           else
-            cargo build --bin klide --features remote-host --manifest-path src-tauri/Cargo.toml "${flags[@]}"
+            cargo build --release --bin klide --features remote-host --manifest-path "$manifest" || built=$?
+          fi
+          tested=0; wait "$checks" || tested=$?
+          echo "::group::Target tests (exit $tested)"; cat "$log"; echo "::endgroup::"
+          if [ "$built" != 0 ] || [ "$tested" != 0 ]; then exit 1; fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp src-tauri/target/x86_64-pc-windows-msvc/release/klide.exe src-tauri/target/release/klide.exe
           fi
       - name: Hardened runtime (macOS)
         # A macOS helper holds synced keys in its Run host's memory
@@ -169,18 +216,6 @@ jobs:
           if ($dependencies -match '(?i)(VCRUNTIME|MSVCP|CONCRT)[^ ]*\.dll|WebView2Loader\.dll') {
             throw 'The SSH helper must not depend on an unbundled VC runtime or WebView2 loader DLL'
           }
-      - name: Target and kernel-lock tests
-        shell: bash
-        run: |
-          cargo test --lib --manifest-path src-tauri/Cargo.toml remote_platform::
-          cargo test --lib --manifest-path src-tauri/Cargo.toml agent::remote_machine::tests::
-          cargo test --lib --manifest-path src-tauri/Cargo.toml process_lock::
-          cargo test --lib --manifest-path src-tauri/Cargo.toml delegate::child::windows_job::
-          cargo test --lib --manifest-path src-tauri/Cargo.toml pty_daemon::windows_tests::
-          cargo test --lib --manifest-path src-tauri/Cargo.toml windows_detach::
-          cargo test --lib --manifest-path src-tauri/Cargo.toml durable::
-          # Keys in memory: only a macOS vault host accepts them.
-          cargo test --lib --manifest-path src-tauri/Cargo.toml pty_daemon::tests::a_host_that_is_not_the_mac_vault_refuses_keys
       - name: Native disconnect and replay
         timeout-minutes: 4
         shell: bash
@@ -213,6 +248,25 @@ jobs:
           name: ${{ matrix.asset }}
           path: host-assets/*
           retention-days: 7
+      # Dependencies only: Klide's own crate changes on every run.
+      - name: Trim Klide's own artifacts before caching
+        if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          cargo clean --package klide --manifest-path src-tauri/Cargo.toml
+          target=()
+          if [ "$RUNNER_OS" = Windows ]; then target=(--target x86_64-pc-windows-msvc); fi
+          cargo clean --package klide --release "${target[@]}" --manifest-path src-tauri/Cargo.toml
+          rm -f src-tauri/target/release/klide.exe
+      - if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: host-deps-${{ matrix.asset }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
 
   publish:
     if: ${{ always() && !cancelled() && github.event_name != 'pull_request' && needs.build.result != 'skipped' }}
