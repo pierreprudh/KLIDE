@@ -13,7 +13,6 @@ import { disabledToolsFor } from "../../agent/tools";
 import type { AgentMode, ProviderId, StartAgentRunInput } from "../../agent/types";
 import type { HarnessSettings } from "../../settingsStore";
 import type { Skill } from "../../skills";
-import { asksForWorkspaceInspection } from "./composerCommands";
 import { contextCeiling, providerHasContextWindowSetting } from "./contextWindow";
 import { eyesSettingOf } from "./sight";
 import { MINIMAL_CHAT_SYSTEM_PROMPT, buildSystemPrompt } from "./system-prompt";
@@ -22,10 +21,6 @@ import { MINIMAL_CHAT_SYSTEM_PROMPT, buildSystemPrompt } from "./system-prompt";
  *  Claude Code and Codex give a goal no practical cap; 200 is a long leash
  *  that still ends a run stuck in a loop. */
 export const GOAL_MIN_TURNS = 200;
-
-const INSPECT_WORKSPACE = `
-
-This user request requires workspace inspection. Before answering, you MUST call list_dir with path "." (or the requested relative directory) and wait for its tool result. Do not answer from memory, do not infer from prior conversation, and do not say you used list_dir unless an actual list_dir tool result appears in this turn. For folder questions, answer only from the tool result's Folders section.`;
 
 const EDITS_APPLY_AT_ONCE = `
 
@@ -41,6 +36,9 @@ export type PromptContext = {
   settings?: HarnessSettings;
 };
 
+/** Nothing here may depend on what the message says: the prompt opens every
+ *  request, so one changed sentence makes the provider read the whole
+ *  conversation again at full price. */
 export function systemPromptFor(
   context: PromptContext,
   turn: {
@@ -48,7 +46,6 @@ export function systemPromptFor(
     provider: ProviderId;
     model: string;
     toolsAvailable: boolean;
-    text: string;
     subagent?: Subagent;
     /** Nobody reviews this Run's edits before they are written. */
     background?: boolean;
@@ -61,7 +58,6 @@ export function systemPromptFor(
     : buildSystemPrompt(workspaceRoot, context.stopAfterRejection, context.skills, mode, toolsAvailable, context.projectRules, settings, model, provider, context.projectRulesFile);
   if (subagent) prompt = buildSubagentSystemPrompt(subagent, prompt);
   if (turn.background && mode === "goal") prompt += EDITS_APPLY_AT_ONCE;
-  if (mode !== "chat" && toolsAvailable && asksForWorkspaceInspection(turn.text)) prompt += INSPECT_WORKSPACE;
   return prompt;
 }
 

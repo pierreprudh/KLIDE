@@ -37,15 +37,16 @@ describe("runSettings", () => {
 
 describe("systemPromptFor", () => {
   const context: PromptContext = { workspaceRoot: "/w", stopAfterRejection: true, skills: [], projectRules: "" };
-  const turn = { ...run, toolsAvailable: true, text: "fix the bug", subagent: resolveSubagent("implementer") };
+  const turn = { ...run, toolsAvailable: true, subagent: resolveSubagent("implementer") };
 
   it("tells a background subagent its edits are not reviewed, and only that one", () => {
     expect(systemPromptFor(context, { ...turn, background: true })).toContain("your edits are written at once");
     expect(systemPromptFor(context, turn)).not.toContain("your edits are written at once");
   });
 
-  it("asks for a real look when the message is about the workspace", () => {
-    expect(systemPromptFor(context, { ...turn, text: "what files are in this folder?" })).toContain("MUST call list_dir");
-    expect(systemPromptFor(context, turn)).not.toContain("MUST call list_dir");
+  it("tells every tool turn to look before it answers about the project's files", () => {
+    for (const model of ["m", "claude-opus-5-5"]) {
+      expect(systemPromptFor(context, { ...turn, subagent: undefined, model })).toMatch(/call list_dir first and answer only from its result|Answer questions about files, folders and git from tools/);
+    }
   });
 });
