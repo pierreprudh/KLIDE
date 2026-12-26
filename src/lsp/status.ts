@@ -6,6 +6,8 @@ import { useSyncExternalStore } from "react";
 export type LanguageStatus =
   | { state: "starting" }
   | { state: "ready"; errors: number; warnings: number }
+  /** Its files went unused for a while; touching one starts it again. */
+  | { state: "paused" }
   /** `reason` is a sentence for a person. */
   | { state: "off"; reason: string };
 
@@ -33,7 +35,15 @@ export function useLanguageStatus(): LanguageStatus | null {
 export function languageStatusLabel(status: LanguageStatus | null): string {
   if (!status) return "";
   if (status.state === "starting") return "starting";
+  if (status.state === "paused") return "paused";
   if (status.state === "off") return "basic";
   const count = (n: number, one: string) => (n === 0 ? "" : `${n} ${one}${n === 1 ? "" : "s"}`);
   return [count(status.errors, "error"), count(status.warnings, "warning")].filter(Boolean).join(", ");
+}
+
+/** What the pointer says about it; `null` when the few words are enough. */
+export function languageStatusHint(status: LanguageStatus | null): string | null {
+  if (status?.state === "off") return status.reason;
+  if (status?.state === "paused") return "Unused for 30 minutes. Click in the file to check it again";
+  return null;
 }

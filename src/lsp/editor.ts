@@ -3,7 +3,9 @@
 //
 // A tab's Monaco model is named by its file (`modelUri`), and that name is
 // what the servers know it by. A server starts with the first tab that needs
-// it and stops a while after the last one closes.
+// it and stops a while after the last one closes, or when nobody has touched
+// its files for longer: a server keeps the whole project in memory (2 GB for
+// rust-analyzer on Klide itself). Touching a file starts it again.
 //
 // Where no server runs (a restricted folder, a project without TypeScript),
 // TypeScript and JavaScript fall back to Monaco's own worker, which sees one
@@ -44,6 +46,8 @@ const MARKERS = "klide-lsp";
 const LANGUAGES = ["typescript", "javascript", "rust"];
 /** A server with no open file is kept this long, for the next one. */
 const IDLE_STOP_MS = 5 * 60_000;
+/** A server whose open files nobody touches is kept this long. */
+const UNUSED_STOP_MS = 30 * 60_000;
 /** A server that keeps dying is left alone after this many restarts. */
 const MAX_RESTARTS = 3;
 /** Files read only to be peeked at, kept open at most. */
@@ -58,11 +62,15 @@ type Session = {
   problem: StartProblem | null;
   ready: boolean;
   busy: boolean;
-  idle: ReturnType<typeof setTimeout> | null;
+  /** The wait before it is stopped, and whether that is the wait for a server
+   *  with no file open. */
+  stopping: { timer: ReturnType<typeof setTimeout>; empty: boolean } | null;
 };
 
 const sessions = new Map<string, Session>();
 const restarts = new Map<string, number>();
+/** Servers stopped for lack of use, by session key, until a file is touched. */
+const paused = new Set<string>();
 /** Which session has a document open, by model URI. */
 const attached = new Map<string, Session>();
 /** Servers that have explained something: from then on, no answer means there
@@ -101,16 +109,17 @@ function languageId(path: string): string {
   return /\.rs$/i.test(path) ? "rust" : "javascript";
 }
 
+const sessionKey = (server: LspServer, folder: string) => `${server}\n${folder}`;
 const inside = (folder: string, path: string) => path.startsWith(`${folder.replace(/\/+$/, "")}/`);
 
 // ---- sessions --------------------------------------------------------------
 
 function sessionFor(folder: string, path: string, server: LspServer): Session {
-  const key = `${server}\n${folder}`;
+  const key = sessionKey(server, folder);
   const existing = sessions.get(key);
   if (existing) return existing;
   const client = new LspClient(server, folder, path, transport);
-  const session: Session = { key, client, problem: null, ready: false, busy: false, idle: null };
+  const session: Session = { key, client, problem: null, ready: false, busy: false, stopping: null };
   sessions.set(key, session);
   client.onDiagnostics = (uri, diagnostics) => {
     const model = monaco.editor.getModel(monaco.Uri.parse(uri));
@@ -144,17 +153,46 @@ function sessionFor(folder: string, path: string, server: LspServer): Session {
   return session;
 }
 
-/** Forget a session and everything on screen that came from it. */
-function dropSession(session: Session) {
-  if (session.idle) clearTimeout(session.idle);
+/** Forget a session and everything on screen that came from it, or keep the
+ *  errors it found last. */
+function dropSession(session: Session, keepErrors = false) {
+  if (session.stopping) clearTimeout(session.stopping.timer);
   if (sessions.get(session.key) === session) sessions.delete(session.key);
   for (const [uri, owner] of [...attached]) {
     if (owner !== session) continue;
     attached.delete(uri);
+    if (keepErrors) continue;
     const model = monaco.editor.getModel(monaco.Uri.parse(uri));
     if (model) monaco.editor.setModelMarkers(model, MARKERS, []);
   }
   session.client.stop();
+}
+
+/** Nobody has used this server's files for a while: give its memory back. */
+function pause(session: Session) {
+  paused.add(session.key);
+  dropSession(session, true);
+  sync();
+}
+
+/** Someone is working in this document: its server starts again if it was
+ *  stopped, and stays. */
+function touch(uri: string) {
+  const session = attached.get(uri);
+  if (session) return stopLater(session);
+  const path = tabPaths.get(uri);
+  const server = path ? serverFor(path) : null;
+  if (server && root && paused.delete(sessionKey(server, root))) sync();
+}
+
+/** Start the wait before a server is stopped over again. */
+function stopLater(session: Session) {
+  if (session.stopping) clearTimeout(session.stopping.timer);
+  const empty = session.client.openCount === 0;
+  const timer = empty
+    ? setTimeout(() => dropSession(session), IDLE_STOP_MS)
+    : setTimeout(() => pause(session), UNUSED_STOP_MS);
+  session.stopping = { timer, empty };
 }
 
 /** Bring the servers in line with the open tabs. Safe to call any time. */
@@ -166,6 +204,7 @@ function sync() {
       const server = serverFor(path);
       // A tab kept from another project stays with the server it had.
       if (!model || !server || attached.has(uri) || !inside(root, absolute)) continue;
+      if (paused.has(sessionKey(server, root))) continue;
       const session = sessionFor(root, absolute, server);
       if (!session.ready) continue;
       attached.set(uri, session);
@@ -173,14 +212,13 @@ function sync() {
     }
   }
   for (const session of sessions.values()) {
-    if (session.client.openCount > 0) {
-      if (session.idle) clearTimeout(session.idle);
-      session.idle = null;
-    } else if (session.ready && !session.idle) {
-      session.idle = setTimeout(() => dropSession(session), IDLE_STOP_MS);
-    }
+    // The first tab opened or the last one closed: the other wait applies.
+    if (session.ready && session.stopping?.empty !== (session.client.openCount === 0)) stopLater(session);
   }
-  silenceWorker([...sessions.values()].some((session) => session.ready && session.client.server === "typescript"));
+  silenceWorker(
+    [...sessions.values()].some((session) => session.ready && session.client.server === "typescript") ||
+      [...paused].some((key) => key.startsWith("typescript")),
+  );
   publishStatus();
 }
 
@@ -204,8 +242,9 @@ function publishStatus() {
   const path = active && tabPaths.get(active);
   const server = path ? serverFor(path) : null;
   if (!enabled || !root || !active || !path || !server) return setLanguageStatus(null);
-  const session = attached.get(active) ?? sessions.get(`${server}\n${root}`);
-  if (!session) return setLanguageStatus(null);
+  const key = sessionKey(server, root);
+  const session = attached.get(active) ?? sessions.get(key);
+  if (!session) return setLanguageStatus(paused.has(key) ? { state: "paused" } : null);
   if (session.problem) {
     const reason =
       session.problem.status === "untrusted"
@@ -226,11 +265,12 @@ function publishStatus() {
 /** The server for a document, once it is up; `null` when there is none. */
 async function clientFor(model: monaco.editor.ITextModel): Promise<LspClient | null> {
   const uri = model.uri.toString();
+  touch(uri);
   const owner = attached.get(uri);
   if (owner) return owner.client;
   const path = tabPaths.get(uri);
   const server = path && serverFor(path);
-  const starting = root && server ? sessions.get(`${server}\n${root}`) : undefined;
+  const starting = root && server ? sessions.get(sessionKey(server, root)) : undefined;
   if (!starting) return null;
   await starting.client.ready;
   return attached.get(uri)?.client ?? null;
@@ -251,12 +291,16 @@ export function setOpenTabs(next: {
   const saved = tabs.filter(
     (before) => before.dirty && next.tabs.some((tab) => tab.path === before.path && !tab.dirty),
   );
-  if (enabled && !next.enabled) for (const session of [...sessions.values()]) dropSession(session);
+  if (enabled && !next.enabled) {
+    for (const session of [...sessions.values()]) dropSession(session);
+    paused.clear();
+  }
   enabled = next.enabled;
   root = next.root;
   setLabelRoot(root);
   tabs = next.tabs;
   tabPaths = new Map(tabs.map((tab) => [modelUri(root, tab.path), tab.path]));
+  const before = active;
   active = next.activePath === null ? null : modelUri(root, next.activePath);
   for (const uri of tabPaths.keys()) peeked.delete(uri);
   for (const model of monaco.editor.getModels()) {
@@ -269,6 +313,7 @@ export function setOpenTabs(next: {
     const uri = modelUri(root, tab.path);
     attached.get(uri)?.client.save(uri);
   }
+  if (active && active !== before) touch(active);
   sync();
 }
 
@@ -287,6 +332,7 @@ export function retryUnavailable() {
 export function resetForTests(next?: LspTransport) {
   for (const session of [...sessions.values()]) dropSession(session);
   restarts.clear();
+  paused.clear();
   peeked.clear();
   tabs = [];
   tabPaths.clear();
@@ -405,6 +451,7 @@ function install() {
   monaco.editor.onDidCreateModel((model) => {
     model.onDidChangeContent((event) => {
       const uri = model.uri.toString();
+      touch(uri);
       attached.get(uri)?.client.change(
         uri,
         event.isFlush
@@ -420,6 +467,16 @@ function install() {
     peeked.delete(model.uri.toString());
   });
   monaco.editor.onDidChangeMarkers(publishStatus);
+  const watch = (editor: monaco.editor.ICodeEditor) => {
+    const used = () => {
+      const model = editor.getModel();
+      if (model) touch(model.uri.toString());
+    };
+    editor.onDidFocusEditorText(used);
+    editor.onDidChangeCursorPosition(used);
+  };
+  monaco.editor.getEditors().forEach(watch);
+  monaco.editor.onDidCreateEditor(watch);
   monaco.editor.registerEditorOpener({
     openCodeEditor: (_source, uri, selection) => openElsewhere(uri, selection),
   });
