@@ -2,8 +2,8 @@ name: klide-bot
 
 # `@klide-bot <question>` in a PR or issue comment: one read-only run of
 # Klide's own agent (`klide run`, docs/KLIDE_RUN.md) answers in the thread,
-# like `@claude`. It never edits, runs commands or pushes. Plan:
-# docs/KLIDE_BOT.md.
+# like `@claude`. It never edits, runs commands or pushes. Where it fits:
+# docs/SOFTWARE_FACTORY.md.
 #
 # Setup: a key — secret OPENROUTER_API_KEY or DEEPSEEK_API_KEY — and a model
 # in the variable KLIDE_BOT_MODEL (falls back to REVIEW_MODEL;
