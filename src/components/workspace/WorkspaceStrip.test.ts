@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Conversation } from "../ai/types";
-import { fitRuns, closeLanding, groupConversations, moveTo, reorderOpen, moveKey, runStatus, stepIndex, waitingPhrase } from "./WorkspaceStrip";
+import { fitRuns, hasRoomToSpare, closeLanding, groupConversations, moveTo, reorderOpen, moveKey, runStatus, stepIndex, waitingPhrase } from "./WorkspaceStrip";
 
 const convo = (id: string, updatedAt: number) => ({ id, updatedAt }) as Conversation;
 
@@ -123,5 +123,15 @@ describe("fitRuns", () => {
       expect(total).toBeLessThanOrEqual(room);
       if (titled < 3) expect(room - total).toBeLessThan(76 - 34);
     }
+  });
+});
+
+describe("room for the pull request numbers", () => {
+  const strip = { fixed: 100, runs: [{ width: 180, current: true }, { width: 180 }, { width: 180 }] };
+  it("is only there while no title is squeezed or hidden", () => {
+    const spare = (room: number) => hasRoomToSpare(strip, fitRuns(strip, room));
+    expect(spare(640)).toBe(true);
+    expect(spare(600)).toBe(false);
+    expect(spare(250)).toBe(false);
   });
 });

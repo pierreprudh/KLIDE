@@ -1,7 +1,8 @@
 // The real App under mocked IPC, seeded into Focus with two projects, so the
 // Workspace style and the Classic ⇄ Workspace switch can be seen without Tauri.
 // ?style=classic|workspace  ?theme=<id>
-// ?states=1 opens five tabs: one works, one waits on you, one finished and one failed unseen.
+// ?states=1 opens five tabs: one works, one waits on you, one finished and one failed unseen;
+// two have an open pull request, one a merged one.
 import ReactDOM from "react-dom/client";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import "@fontsource/monaspace-neon/400.css";
@@ -45,6 +46,10 @@ if (states) {
 mockIPC((command) => {
   if (command === "app_user_info") return { username: "Pierre", hostname: "MacBook-Pro" };
   if (states && command === "agent_run_status") return { status: "running" };
+  if (states && command === "run_outcomes") {
+    const pr = (prNumber: number, state: string) => ({ prNumber, prUrl: `https://github.com/o/r/pull/${prNumber}`, state });
+    return { k1: [pr(936, "open"), pr(930, "merged")], k2: [pr(934, "merged")], c1: [pr(12, "open")] };
+  }
   if (command.includes("listen")) return 1;
   if (/list|custom|models|skills|search|recent|sessions/.test(command)) return [];
   return null;
