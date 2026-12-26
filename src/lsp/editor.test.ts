@@ -64,7 +64,7 @@ const MINUTE = 60_000;
 const file = "/p/main.rs";
 
 const show = (activePath: string | null) =>
-  setOpenTabs({ root: "/p", tabs: activePath ? [{ path: activePath, dirty: false }] : [], activePath, enabled: true, onOpenFile() {} });
+  setOpenTabs({ root: "/p", tabs: activePath ? [{ path: activePath, dirty: false }] : [], activePath, enabled: true, async onOpenFile() {} });
 
 beforeEach(() => {
   vi.useFakeTimers();
