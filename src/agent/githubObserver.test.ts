@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { githubObserverLabel, githubObserverDetail, githubObserverDuration, githubObserverNeedsRefresh, type GithubObserver } from "./githubObserver";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { githubObserverLabel, githubObserverDetail, githubObserverDuration, githubObserverNeedsRefresh, followGithubWatch, type GithubObserver } from "./githubObserver";
 const run = { status: "completed", conclusion: "success", prState: "open" } as GithubObserver;
 it("keeps completed CI fresh until its PR merges or closes", () => {
   expect(githubObserverNeedsRefresh({ ...run, prNumber: 119 })).toBe(true);
@@ -50,5 +50,93 @@ describe("a Delegate CLI's background GitHub watch", () => {
     for (const command of ["gh pr checks --watch", "cd /elsewhere && gh pr checks 1", "gh pr checks 1; gh pr checks 2", "npm test", "gh pr view 3", "gh pr checks 1 -R ../x"]) {
       expect(delegateWatchTarget(command, cwd), command).toBeNull();
     }
+  });
+});
+
+describe("following a watch", () => {
+  const listeners = new Map<string, () => void>();
+  const target = (prefix: string) => ({
+    addEventListener: (type: string, fn: () => void) => listeners.set(prefix + type, fn),
+    removeEventListener: (type: string) => listeners.delete(prefix + type),
+  });
+  const page = { hidden: false, ...target("") };
+  const open = { ...run, prNumber: 119 };
+  const follow = (answer: () => GithubObserver, running = false) => {
+    const read = vi.fn(async () => answer());
+    const onError = vi.fn();
+    const stop = followGithubWatch({ read, onWatch: () => {}, onError, running });
+    return { read, onError, stop };
+  };
+  const after = (seconds: number) => vi.advanceTimersByTimeAsync(seconds * 1000);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    listeners.clear();
+    page.hidden = false;
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("window", target("window:"));
+  });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it("reads running checks every eight seconds, window hidden or not", async () => {
+    page.hidden = true;
+    const { read, stop } = follow(() => ({ ...open, status: "in_progress" }));
+    await after(24);
+    expect(read).toHaveBeenCalledTimes(4);
+    stop();
+    expect(listeners.size).toBe(0);
+  });
+
+  it("reads finished checks once a minute, and not while the window is hidden", async () => {
+    const { read, stop } = follow(() => open);
+    await after(120);
+    expect(read).toHaveBeenCalledTimes(3);
+    page.hidden = true;
+    await after(3600);
+    expect(read).toHaveBeenCalledTimes(3);
+    page.hidden = false;
+    listeners.get("visibilitychange")?.();
+    await after(0);
+    expect(read).toHaveBeenCalledTimes(4);
+    await after(60);
+    expect(read).toHaveBeenCalledTimes(5);
+    stop();
+    await after(600);
+    expect(read).toHaveBeenCalledTimes(5);
+  });
+
+  it("reads on focus even if WebKit claims the window is hidden, at most every fifteen seconds", async () => {
+    page.hidden = true;
+    const { read, stop } = follow(() => open);
+    await after(10);
+    listeners.get("window:focus")?.();
+    await after(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    await after(5);
+    listeners.get("window:focus")?.();
+    listeners.get("window:focus")?.();
+    await after(0);
+    expect(read).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("stops at the merge, and a later focus reads nothing", async () => {
+    let state = "open";
+    const { read } = follow(() => ({ ...open, prState: state }));
+    await after(0);
+    state = "merged";
+    await after(60);
+    expect(read).toHaveBeenCalledTimes(2);
+    await after(600);
+    listeners.get("window:focus")?.();
+    await after(0);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries a failed read three more times", async () => {
+    const { read, onError } = follow(() => { throw new Error("offline"); });
+    await after(300);
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(onError).toHaveBeenCalledTimes(4);
   });
 });

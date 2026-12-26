@@ -21,6 +21,7 @@
 - **Kit reads the errors its edits cause.** Before it says it is done, Klide checks the TypeScript and JavaScript files it changed, and the files that import them. Errors that were not there before go back to Kit to fix, twice at most; the conversation then says what is left. Trusted folders only; it follows Settings › Editor › Code intelligence.
 - **Fixed:** Hermes on another machine. A machine where Hermes has no model key no longer shows as ready, so a conversation is not moved to where it cannot answer. Hermes gets 90 seconds to start, since its first start on a small server can take over 30.
 - **Fixed:** a conversation that fails while you are elsewhere says so, on its tab and in the sidebar. It used to look finished. A folded project shows the needs-you icon when one of its conversations waits, not only the agent's logo.
+- **A GitHub card asks GitHub less often.** Once its checks are done, a card looks for a merge once a minute instead of every 15 seconds, stops while Klide's window is hidden, and looks again as soon as you come back.
 - **Fixed:** in the editor, a hover card or a suggestion list wider than the editor is no longer cut off by the AI panel beside it.
 - **Fixed:** hovering over code while Rust or TypeScript is still reading the project says so, instead of "Loading" and then nothing.
 - **Fixed:** no more "has an edit to review" notification over the conversation it is about, when you come back to Klide from another app. Opening a conversation also takes its notification down.
