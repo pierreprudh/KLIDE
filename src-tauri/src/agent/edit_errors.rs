@@ -535,19 +535,30 @@ mod tests {
         assert_eq!(files, [("a.ts", Some("first")), ("new.ts", None)]);
     }
 
-    /// The project's real TypeScript, in the real sandbox. `KLIDE_TS_PACKAGE`
-    /// names another `typescript` package (7 speaks a different protocol).
-    /// Needs Node and an installed TypeScript, like the feature does.
     #[cfg(unix)]
     #[test]
     fn real_typescript_reports_only_what_the_edit_broke() {
-        let package = std::env::var_os("KLIDE_TS_PACKAGE").map(PathBuf::from)
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../node_modules/typescript"));
+        reports_only_what_the_edit_broke("typescript");
+    }
+
+    /// Many projects still have it, and it answers through another protocol.
+    #[cfg(unix)]
+    #[test]
+    fn real_typescript_5_reports_only_what_the_edit_broke() {
+        reports_only_what_the_edit_broke("klide-typescript-5/node_modules/typescript");
+    }
+
+    /// A real TypeScript from this repo's `node_modules`, in the real sandbox.
+    /// Needs Node and the installed package, like the feature does.
+    #[cfg(unix)]
+    fn reports_only_what_the_edit_broke(package: &str) {
+        let name = package.replace('/', "-");
+        let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../node_modules").join(package);
         let Ok(package) = package.canonicalize() else { return };
         if std::process::Command::new("node").arg("--version").output().is_err() {
             return;
         }
-        let root = std::env::temp_dir().join(format!("klide edit errors-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("klide edit errors-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::create_dir_all(root.join("node_modules")).unwrap();
