@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { listWorkspaceFiles } from "./ai/workspaceFiles";
-import { readWorkspaceTextFile } from "../workspaceFs";
-import { isSpreadsheetPath } from "../spreadsheets/paths";
+import type { OpenFileInTab } from "../hooks/useEditorTabs";
+import { errMessage } from "../errors";
+import { notify } from "../toast";
 import { Z } from "../zLayers";
 import { fileMatchRank } from "../fileSearch";
 import { SearchIcon } from "../icons";
@@ -25,7 +26,7 @@ type FileItem = {
 type Props = {
   workspaceRoot: string | null;
   commands: CommandItem[];
-  onOpenFile: (path: string, content: string) => void;
+  onOpenFile: OpenFileInTab;
   initialQuery?: string;
 };
 
@@ -177,12 +178,13 @@ export function CommandPalette({ workspaceRoot, commands, onOpenFile, initialQue
         const f = fileItems[at] ?? fileItems[0];
         saveRecentFile(f.path);
         void (async () => {
+          if (!workspaceRoot) return;
           try {
-            if (!workspaceRoot) return;
-            const content = isSpreadsheetPath(f.path) ? "" : await readWorkspaceTextFile(workspaceRoot, f.path);
-            onOpenFile(f.path, content);
+            await onOpenFile(f.path);
             window.dispatchEvent(new CustomEvent("command-palette-close"));
-          } catch {}
+          } catch (e) {
+            notify(`Couldn't open ${f.path}: ${errMessage(e)}`, { tone: "error" });
+          }
         })();
       }
     }

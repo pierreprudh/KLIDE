@@ -56,7 +56,7 @@ import {
 type Props = {
   workspaceRoot: string | null;
   /** Open a memory entry's raw markdown as an editor tab. */
-  onOpenInEditor?: (path: string, content: string) => void;
+  onOpenInEditor?: (path: string, root?: string) => Promise<void>;
   /** Open a source file referenced by a memory entry. */
   onOpenTouchedFile?: (path: string) => void;
   /** Bumped when the AI panel writes a new entry, to force a refresh. */
@@ -400,10 +400,11 @@ export function MemoryPanel({
   }
 
   async function openInEditor(entry: MemoryEntry) {
-    if (!onOpenInEditor || !workspaceRoot) return;
+    if (!onOpenInEditor) return;
+    // A worktree shares its main checkout's memory: the note is in that project.
+    const at = entry.path.lastIndexOf(`/${entry.relPath}`);
     try {
-      const content = await readMemory(workspaceRoot, entry.relPath);
-      onOpenInEditor(entry.path, content);
+      await onOpenInEditor(entry.path, at > 0 ? entry.path.slice(0, at) : undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }

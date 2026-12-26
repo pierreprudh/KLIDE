@@ -105,7 +105,8 @@ import {
 } from "./conversationDrag";
 import { CommandPalette } from "./components/lazySurfaces";
 import { SearchPanel } from "./components/SearchPanel";
-import { useEditorTabs } from "./hooks/useEditorTabs";
+import { type OpenFileInTab, useEditorTabs } from "./hooks/useEditorTabs";
+import { changedOnDisk } from "./openFiles";
 import { usePanelLayout, type AiPanelInstance } from "./hooks/usePanelLayout";
 import {
   useSurface,
@@ -137,7 +138,7 @@ import {
   type AiPanelRenderOptions,
   type AiSurface,
 } from "./components/ai/panelHost";
-import { listWorkspaceDir, readWorkspaceTextFile } from "./workspaceFs";
+import { listWorkspaceDir } from "./workspaceFs";
 import { modelLabel } from "./components/ai/ModelPicker";
 import { ProviderLogo } from "./components/ai/icons";
 import { RaceFollowUpBar } from "./components/ai/RaceFollowUpBar";
@@ -809,12 +810,7 @@ function App() {
     setIndexedProject(workspaceRoot);
     registerWorkspaceOpener(workspaceRoot, async (path, line) => {
       if (!workspaceRoot) throw new Error("no project open");
-      if (isSpreadsheetPath(path)) {
-        openSpreadsheet(path);
-        return;
-      }
-      const content = await readWorkspaceTextFile(workspaceRoot, path);
-      openFile(path, content, line ? { line, column: 1 } : undefined);
+      await openFile(path, line ? { line, column: 1 } : undefined);
     });
     return () => registerWorkspaceOpener(null, null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -895,12 +891,7 @@ function App() {
     if (focusBase) exitFocus();
     const relative = absolute.slice(root.length + 1);
     try {
-      if (isSpreadsheetPath(relative)) {
-        openSpreadsheet(relative);
-        return;
-      }
-      const content = await readWorkspaceTextFile(root, relative);
-      openFile(relative, content, line ? { line, column: 1 } : undefined);
+      await openFile(relative, line ? { line, column: 1 } : undefined, root);
     } catch (e) {
       notify(`Couldn't open ${relative}: ${errMessage(e)}`, { tone: "error" });
     }
@@ -1811,19 +1802,18 @@ function App() {
     setSpreadsheet({ path, root });
   }
 
-  function openFile(path: string, content: string, position?: { line: number; column: number }) {
-    if (isSpreadsheetPath(path)) { openSpreadsheet(path); return; }
-    openTextFile(path, content, position);
-  }
+  const openFile: OpenFileInTab = async (path, position, root) => {
+    if (isSpreadsheetPath(path)) openSpreadsheet(path, root);
+    else await openTextFile(path, position, root);
+  };
 
   /** A diff card's arrow in Git Review: leave the view for the workbench the
    *  "Open files in" setting names, and open the file there in a tab. */
   async function openFromGitReview(path: string) {
     if (!workspaceRoot) return;
     try {
-      const content = isSpreadsheetPath(path) ? "" : await readWorkspaceTextFile(workspaceRoot, path);
+      await openFile(path);
       enterWorkbench(openFilesIn);
-      openFile(path, content);
     } catch (e) {
       notify(`Couldn't open ${path}: ${errMessage(e)}`, { tone: "error" });
     }
@@ -1948,7 +1938,7 @@ function App() {
           // click on a rail row would — raised if it is already open.
           openConversationById(conversationId);
         }}
-        onFileWritten={onAgentWrote}
+        onFileWritten={(path) => { if (root) void onAgentWrote(root, path); }}
         // Focus reviews in its own column, so it offers no route into the
         // docked inspector it does not render.
         onReviewChanges={opts?.variant === "focus" ? undefined : (info) => void reviewRunChanges(info)}
@@ -2403,7 +2393,7 @@ function App() {
         return (
           <div key={key} className="editor-frame" style={{ flex: 1, minHeight: 0 }}>
             <TabBar
-              tabs={tabs.map((t) => ({ path: t.path, dirty: t.dirty, externalChanged: t.externalChanged }))}
+              tabs={tabs.map((t) => ({ path: t.path, dirty: t.dirty, externalChanged: changedOnDisk(t) }))}
               activeIdx={activeIdx}
               onSelect={setActiveIdx}
               onClose={closeTab}
@@ -2520,11 +2510,10 @@ function App() {
     if (typeof picked === "string") changeRoot(picked);
   }
 
-  // Return to the welcome screen so a different project can be opened. Clears
-  // open tabs so no stale paths from the old workspace linger, and drops any
-  // full-screen overlay (settings/git/etc.) so the Welcome derivation in
+  // Return to the welcome screen so a different project can be opened. Drops
+  // any full-screen overlay (settings/git/etc.) so the Welcome derivation in
   // resolveSurface actually fires (Settings is the one overlay that would
-  // keep showing without a workspace).
+  // keep showing without a workspace). Open tabs stay: each knows its project.
   function closeFolder() {
     back();
     setWorkspaceRoot(null);
@@ -3872,7 +3861,7 @@ function App() {
       path={active?.path ?? null}
       language={language}
       workspaceRoot={workspaceRoot}
-      fileNotice={active?.externalChanged ? "File changed on disk" : null}
+      fileNotice={active?.missing ? "File no longer on disk" : active?.externalChanged ? "File changed on disk" : null}
       gitStatus={gitStatus}
       terminalVisible={terminalVisible}
       onToggleTerminal={() => setTerminalVisible((v) => !v)}
@@ -4679,7 +4668,7 @@ function App() {
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <TabBar
                         dragsWindow={false}
-                        tabs={tabs.map((t) => ({ path: t.path, dirty: t.dirty, externalChanged: t.externalChanged }))}
+                        tabs={tabs.map((t) => ({ path: t.path, dirty: t.dirty, externalChanged: changedOnDisk(t) }))}
                         activeIdx={activeIdx}
                         onSelect={setActiveIdx}
                         onClose={closeTab}
@@ -4860,12 +4849,10 @@ function App() {
               openOverlay("settings");
             }}
             skills={{ skills, onChange: updateSkills, onReloadFilesystemSkills: reloadFilesystemSkills }}
-            onOpenInEditor={(path: string, content: string) => openFile(path, content)}
+            onOpenInEditor={(path, root) => openFile(path, undefined, root)}
             onOpenTouchedFile={async (path: string) => {
-              if (!workspaceRoot) return;
               try {
-                const content = await readWorkspaceTextFile(workspaceRoot, path);
-                openFile(path, content);
+                await openFile(path);
                 setLibrarySection(null);
               } catch (err) {
                 setFileNotice(err instanceof Error ? err.message : String(err));

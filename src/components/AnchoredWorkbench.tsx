@@ -4,6 +4,8 @@ import { clamp } from "./settings/controls";
 import type { Skill } from "../skills";
 import type { Layout as PanelLayout } from "../panelLayout";
 import type { AiPanelInstance } from "../hooks/usePanelLayout";
+import type { OpenFileInTab } from "../hooks/useEditorTabs";
+import { changedOnDisk } from "../openFiles";
 import type { RenderAiPanel } from "./ai/panelHost";
 import { Sidebar } from "./Sidebar";
 import { TabBar } from "./TabBar";
@@ -22,6 +24,7 @@ type Tab = {
   code: string;
   dirty: boolean;
   externalChanged?: boolean;
+  missing?: boolean;
   diskCode?: string;
   dataUri?: string;
 };
@@ -59,7 +62,7 @@ type Props = {
   onCloseTab: (i: number) => void;
   onChangeCode: (v: string) => void;
   setSearchVisible: (v: boolean) => void;
-  onOpenFile: (p: string, content: string, position?: { line: number; column: number }) => void;
+  onOpenFile: OpenFileInTab;
   onRootChange: (p: string | null) => void;
   onEntryRenamed: (oldPath: string, newPath: string) => void;
   onEntryDeleted: (path: string) => void;
@@ -203,7 +206,7 @@ export function AnchoredWorkbench(props: Props) {
   // Focus's Workspace style.
   const renderTabs = () => (
     <TabBar
-      tabs={tabs.map((t) => ({ path: t.path, dirty: t.dirty, externalChanged: t.externalChanged }))}
+      tabs={tabs.map((t) => ({ path: t.path, dirty: t.dirty, externalChanged: changedOnDisk(t) }))}
       activeIdx={activeIdx}
       onSelect={onSelectTab}
       onClose={onCloseTab}
