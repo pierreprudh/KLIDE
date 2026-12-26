@@ -11,6 +11,10 @@ permissions:
 env:
   # CI never reuses an incremental session; it only makes the cache bigger.
   CARGO_INCREMENTAL: 0
+  # No debug info: less to compile, and the cache is a third of the size. A
+  # panic still names its file and line; only the deeper frames of a
+  # RUST_BACKTRACE lose theirs.
+  CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_TERM_COLOR: always
 
 concurrency:
@@ -42,6 +46,27 @@ jobs:
       - name: Benchmark graders (no inference)
         run: python3 -m unittest discover -s scripts/harness-bench -p 'test_*.py'
 
+  audit:
+    name: Rust advisories
+    # Reads Cargo.lock only, so any system will do. RustSec's own binary,
+    # pinned by hash: building it took 7 minutes on macOS.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install cargo-audit
+        env:
+          VERSION: 0.22.2
+          SHA256: 7fb9497f8594b389e5fce5ef9b92db08432996895b2e0c5a0167a69ed445c428
+        run: |
+          asset="cargo-audit-x86_64-unknown-linux-musl-v$VERSION"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/audit.tgz" \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv$VERSION/$asset.tgz"
+          echo "$SHA256  $RUNNER_TEMP/audit.tgz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/audit.tgz" -C "$RUNNER_TEMP"
+          install -D -m 0755 "$RUNNER_TEMP/$asset/cargo-audit" "$HOME/.cargo/bin/cargo-audit"
+      - run: cargo audit --file src-tauri/Cargo.lock
+
   rust:
     name: Rust tests
     # macOS is the shipped target; the keyring backend is per-platform in
@@ -60,6 +85,10 @@ jobs:
     # Intel is slower, and the first run per runner type has a cold cache.
     timeout-minutes: 45
     steps:
+      # Spotlight indexes the restored cache and every object file while rustc
+      # runs. Without it the same compile took 286 s instead of 473 s.
+      - name: Turn Spotlight indexing off
+        run: sudo mdutil -a -i off || true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - id: toolchain
         uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
@@ -77,27 +106,18 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            ~/.cargo/bin/cargo-audit
             src-tauri/target
-          key: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
-          restore-keys: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-
-      - name: cargo-audit
-        # Restored from the cache; built (7 minutes on Intel) only when missing
-        # or not the pinned version.
-        run: cargo audit --version 2>/dev/null | grep -q ' 0\.22\.2$' || cargo install cargo-audit --version 0.22.2 --locked --force
-      - run: cargo audit --file src-tauri/Cargo.lock
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
+          key: rust-nodebug-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: rust-nodebug-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-
+      # One cargo command: a second one compiles Klide again. Named targets
+      # leave out the doctest pass, which has no tests and took 10 to 30 s.
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib --bins --tests
       # Only the dependencies are worth keeping: Klide's own crate and test
-      # binaries change on every commit.
+      # binaries change on every commit. Cargo removes them itself, wherever its
+      # layout puts them (it moved in 2026, and a list of paths here kept 2.5 GB).
       - name: Trim Klide's own artifacts before caching
         if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          cd src-tauri/target/debug
-          rm -rf incremental examples klide klide.d klide.exe klide.pdb
-          for t in klide klide_lib $(cd ../../tests && ls *.rs | sed 's/\.rs$//'); do
-            rm -rf deps/$t-* deps/lib$t-* deps/lib$t.* .fingerprint/$t-* build/$t-*
-          done
+        run: cargo clean --package klide --manifest-path src-tauri/Cargo.toml
       - if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -105,9 +125,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            ~/.cargo/bin/cargo-audit
             src-tauri/target
-          key: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          key: rust-nodebug-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
 
   # Windows and Linux are not shipped yet; this keeps them compiling and
   # their tests honest so the first real build on each is not an archaeology
@@ -140,8 +159,8 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             src-tauri/target
-          key: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
-          restore-keys: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-
+          key: rust-nodebug-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: rust-nodebug-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-
       - name: Tauri system packages
         if: runner.os == 'Linux'
         run: |
@@ -151,10 +170,11 @@ jobs:
             libxdo-dev pkg-config
       - run: mkdir -p dist
         shell: bash
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --no-run
       # Windows compiles; its tests still assume a Unix host (35 of 1282 fail
       # on `/` paths, `sh` scripts, symlinks — listed in TODO.md). Run them
       # there once that list is worked down.
+      - if: runner.os == 'Windows'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --bins --tests --no-run
       # Ubuntu's AppArmor refuses unprivileged user namespaces by default;
       # lift it so the secret wall test proves the wall (secret_wall.rs).
       - if: runner.os == 'Linux'
@@ -162,18 +182,13 @@ jobs:
       - if: runner.os != 'Windows'
         env:
           KLIDE_REQUIRE_WALL: ${{ runner.os == 'Linux' && '1' || '' }}
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --bins --tests
       # Only the dependencies are worth keeping: Klide's own crate and test
-      # binaries change on every commit.
+      # binaries change on every commit. Cargo removes them itself, wherever its
+      # layout puts them (it moved in 2026, and a list of paths here kept 2.5 GB).
       - name: Trim Klide's own artifacts before caching
         if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          cd src-tauri/target/debug
-          rm -rf incremental examples klide klide.d klide.exe klide.pdb
-          for t in klide klide_lib $(cd ../../tests && ls *.rs | sed 's/\.rs$//'); do
-            rm -rf deps/$t-* deps/lib$t-* deps/lib$t.* .fingerprint/$t-* build/$t-*
-          done
+        run: cargo clean --package klide --manifest-path src-tauri/Cargo.toml
       - if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -182,4 +197,4 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             src-tauri/target
-          key: rust-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          key: rust-nodebug-${{ github.job }}-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
