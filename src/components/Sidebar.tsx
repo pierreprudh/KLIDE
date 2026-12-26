@@ -22,6 +22,7 @@ import { gitStatus } from "../ipc/git";
 type Props = {
   onOpen: OpenFileInTab;
   onRootChange: (root: string | null) => void;
+  /** Absolute paths, like every path in the tree (`joinPath(root, …)`). */
   onEntryRenamed?: (oldPath: string, newPath: string) => void;
   onEntryDeleted?: (path: string) => void;
   onFilePreview?: (path: string) => void;

@@ -139,7 +139,8 @@ export function createOpenFiles(given: Pick<OpenFilesDeps, "notify"> & Partial<O
     update(path, (file) => ({ ...file, code, dirty: true }));
   }
 
-  /** Folder-aware: renaming a folder moves every open file under it. */
+  /** Folder-aware: renaming a folder moves every open file under it. Both
+   *  paths are absolute, as the Explorer keeps every entry, like `file.path`. */
   function renamed(from: string, to: string) {
     set(
       state.files.map((file) =>
@@ -149,6 +150,7 @@ export function createOpenFiles(given: Pick<OpenFilesDeps, "notify"> & Partial<O
     );
   }
 
+  /** A file or a folder, by its absolute path. */
   function deleted(path: string) {
     drop((open) => open === path || open.startsWith(`${path}/`));
   }
