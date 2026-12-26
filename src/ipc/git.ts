@@ -225,6 +225,14 @@ export function gitDiff(workspaceRoot: string, path: string, staged: boolean): P
   return invoke<GitDiff>("git_diff", { workspaceRoot, path, staged });
 }
 
+/** Mirrors `GitDiffs`. */
+export type GitDiffs = { diffs: GitDiff[]; failed: { path: string; error: string }[] };
+
+/** Every diff of one section in a single call, in the order of `paths`. */
+export function gitDiffs(workspaceRoot: string, paths: string[], staged: boolean): Promise<GitDiffs> {
+  return invoke<GitDiffs>("git_diffs", { workspaceRoot, paths, staged });
+}
+
 export function gitBranchDiff(
   workspaceRoot: string,
   branch: string,

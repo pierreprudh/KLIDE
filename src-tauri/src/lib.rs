@@ -1640,6 +1640,7 @@ pub fn run() {
             git::git_unstage,
             git::git_commit,
             git::git_diff,
+            git::git_diffs,
             git::git_branch_diff,
             list_agent_runs,
             read_agent_run,
