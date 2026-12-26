@@ -87,14 +87,14 @@ export function getGitStatus(root: string | null): GitStatus | null {
 }
 
 /** No DOM (tests) reads as visible, so the poll runs. */
-function pageHidden(): boolean {
+export function pageHidden(): boolean {
   return typeof document !== "undefined" && document.hidden;
 }
 
 /** Re-read the moment the window is shown or focused. macOS WebKit can report
  *  a window you are looking at as hidden (main.tsx), so the skipped poll must
  *  not be the only way back — a focus or a visibility flip reads at once. */
-function onPageReturn(read: () => void): () => void {
+export function onPageReturn(read: () => void): () => void {
   const onVisibility = () => { if (!pageHidden()) read(); };
   if (typeof window !== "undefined") window.addEventListener("focus", read);
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
