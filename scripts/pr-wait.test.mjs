@@ -16,9 +16,11 @@ test("the first failure ends the wait while others still run", () => {
   expect(verdict(view([ci(""), ci("FAILURE", "Frontend")]))).toMatchObject({ done: true, ok: false, text: "failed: Frontend" });
 });
 
-test("green needs every check, and a draft needs no review", () => {
+test("green needs every check, and a draft does not wait for its review", () => {
   expect(verdict(view([ci("SUCCESS"), ci("SKIPPED", "publish"), review("SUCCESS")]))).toMatchObject({ done: true, ok: true });
-  expect(verdict(view([ci("SUCCESS")], { isDraft: true }))).toMatchObject({ done: true, ok: true });
+  for (const checks of [[ci("SUCCESS")], [ci("SUCCESS"), review("PENDING")]]) {
+    expect(verdict(view(checks, { isDraft: true }))).toMatchObject({ done: true, ok: true });
+  }
 });
 
 test("the checks of an older commit do not count", () => {

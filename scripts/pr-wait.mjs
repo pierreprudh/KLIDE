@@ -35,8 +35,10 @@ export function verdict(view, sha) {
   }));
   const failed = checks.filter((c) => BAD.has(c.result));
   if (failed.length) return { done: true, ok: false, failed, text: `failed: ${failed.map((c) => c.name).join(", ")}` };
-  const pending = checks.filter((c) => !["SUCCESS", "SKIPPED", "NEUTRAL"].includes(c.result)).map((c) => c.name);
-  // A draft gets no paid review, so nothing to wait for there.
+  // A draft's review stays pending until it is marked ready: not worth waiting for.
+  const pending = checks
+    .filter((c) => !["SUCCESS", "SKIPPED", "NEUTRAL"].includes(c.result) && !(view.isDraft && c.name === REQUIRED))
+    .map((c) => c.name);
   if (!view.isDraft && !checks.some((c) => c.name === REQUIRED)) pending.push(REQUIRED);
   if (!checks.length) return { done: false, text: "no checks registered yet" };
   if (pending.length) return { done: false, text: `waiting for ${pending.join(", ")}` };
