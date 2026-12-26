@@ -10,6 +10,7 @@
 //! app and links into a headless binary.
 
 use crate::delegate::shell_quote;
+use crate::pty_io::{spawn_pty_coalescer, PtyWriter, PTY_EMIT_FRAME, PTY_EMIT_MAX};
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -435,7 +436,7 @@ pub struct SpawnSpec {
 }
 
 struct HostedSession {
-    writer: Box<dyn Write + Send>,
+    writer: PtyWriter,
     master: Box<dyn MasterPty + Send>,
     cwd: Option<String>,
     provider: String,
@@ -548,10 +549,7 @@ impl SessionHost {
         if session.cwd.as_deref() != cwd {
             if let Some(path) = cwd {
                 let cd = format!("cd {}\n", shell_quote(path));
-                session
-                    .writer
-                    .write_all(cd.as_bytes())
-                    .map_err(|e| e.to_string())?;
+                session.writer.try_queue(cd.into_bytes())?;
                 session.cwd = Some(path.to_string());
             }
         }
@@ -619,7 +617,7 @@ impl SessionHost {
 
         let master = pair.master;
         let mut reader = master.try_clone_reader().map_err(|e| e.to_string())?;
-        let writer = master.take_writer().map_err(|e| e.to_string())?;
+        let writer = PtyWriter::spawn(master.take_writer().map_err(|e| e.to_string())?);
         let started_ms = now_ms();
         // Persist scrollback write-through so this session's history survives
         // an app restart (the PTY itself does not — reopening spawns a fresh
@@ -674,12 +672,26 @@ impl SessionHost {
             .then(|| crate::delegate::lookup(&spec.provider))
             .flatten();
         std::thread::spawn(move || {
-            // Rate-limit output events: TUI agents (claude's spinner
-            // especially) redraw constantly, and every chunk crosses an IPC
-            // boundary — an unthrottled session floods the consumer. Sleeping
-            // briefly after each chunk lets bursts pile up in the kernel's PTY
-            // buffer, so the next (large) read drains them as one event. Caps
-            // traffic at ~60 events/s per session; nothing is ever left stuck.
+            // Rate-limit output events without slowing the CLI: TUI agents
+            // (claude's spinner especially) redraw constantly, and every event
+            // crosses an IPC boundary. This thread only reads; the coalescer
+            // emits at most once a frame, so a big redraw arrives whole.
+            //
+            // A batch joins the replay buffer as it is emitted, under the
+            // sequence number it is emitted with: a reattaching terminal paints
+            // history, then drops any live chunk it already saw.
+            let (tx, emitter) = spawn_pty_coalescer({
+                let (sink, session_id) = (sink.clone(), session_id.clone());
+                move |chunk| {
+                    let seq = scrollback.lock().unwrap().push(chunk.as_bytes());
+                    sink.chunk(&session_id, &chunk, seq);
+                    // A flood is held to one full batch a frame (16 MB/s), so
+                    // the daemon's bounded queues outlast a client's hiccup.
+                    if chunk.len() >= PTY_EMIT_MAX {
+                        std::thread::sleep(PTY_EMIT_FRAME);
+                    }
+                }
+            });
             let mut buf = [0u8; 65536];
             let mut matched_external_id = false;
             // A read can end in the middle of a multi-byte character; the
@@ -714,13 +726,13 @@ impl SessionHost {
                         matched_external_id = true;
                     }
                 }
-                // Append to the replay buffer and stamp this chunk's sequence
-                // number atomically, so a reattaching terminal can paint
-                // history then drop any live chunk it already saw.
-                let chunk_seq = scrollback.lock().unwrap().push(chunk.as_bytes());
-                sink.chunk(&session_id, &chunk, chunk_seq);
-                std::thread::sleep(std::time::Duration::from_millis(15));
+                if tx.send(chunk).is_err() {
+                    break;
+                }
             }
+            // Every byte is in the log and on its way before the exit is told.
+            drop(tx);
+            let _ = emitter.join();
             let status = child.wait().ok();
             let outcome = PtyExitOutcome {
                 exit_code: status
@@ -747,18 +759,16 @@ impl SessionHost {
         Ok(())
     }
 
-    /// Write user/terminal input into the session's PTY. Returns `false` when
-    /// no such session is live (the write is dropped, matching the previous
-    /// behavior of silently ignoring writes to dead sessions).
+    /// Queue user/terminal input for the session's PTY; never waits for the CLI
+    /// to read it. Returns `false` when no such session is live (the write is
+    /// dropped, matching the previous behavior of silently ignoring writes to
+    /// dead sessions).
     pub fn write(&self, session_id: &str, data: &str) -> Result<bool, String> {
-        let mut sessions = self.sessions.lock().unwrap();
-        let Some(session) = sessions.get_mut(session_id) else {
+        let sessions = self.sessions.lock().unwrap();
+        let Some(session) = sessions.get(session_id) else {
             return Ok(false);
         };
-        session
-            .writer
-            .write_all(data.as_bytes())
-            .map_err(|e| e.to_string())?;
+        session.writer.try_queue(data.as_bytes().to_vec())?;
         session.updated_ms.store(now_ms(), Ordering::Relaxed);
         Ok(true)
     }
@@ -785,9 +795,9 @@ impl SessionHost {
     /// real exit and does the cleanup, so the session stays listed until the
     /// process actually dies.
     pub fn stop(&self, session_id: &str) {
-        if let Some(mut session) = self.sessions.lock().unwrap().remove(session_id) {
+        if let Some(session) = self.sessions.lock().unwrap().remove(session_id) {
             session.stop_requested.store(true, Ordering::Relaxed);
-            let _ = session.writer.write_all(b"\x03exit\n");
+            let _ = session.writer.try_queue(b"\x03exit\n".to_vec());
         }
     }
 
@@ -996,6 +1006,128 @@ mod tests {
         assert_eq!(sb.buf.len(), SCROLLBACK_CAP);
         assert_eq!(*sb.buf.back().unwrap(), b'b');
         assert_eq!(*sb.buf.front().unwrap(), b'a');
+    }
+
+    // ── Throughput ────────────────────────────────────────────────────────
+
+    /// Every chunk with its sequence number, then the exit.
+    #[cfg(unix)]
+    enum Seen {
+        Chunk(String, u64),
+        Exit,
+    }
+
+    #[cfg(unix)]
+    struct RecordingSink(std::sync::mpsc::Sender<Seen>);
+
+    #[cfg(unix)]
+    impl PtyEventSink for RecordingSink {
+        fn chunk(&self, _: &str, data: &str, seq: u64) {
+            let _ = self.0.send(Seen::Chunk(data.to_string(), seq));
+        }
+        fn exit(&self, _: &str, _: &PtyExitOutcome) {
+            let _ = self.0.send(Seen::Exit);
+        }
+        fn external_id(&self, _: &str, _: &str) {}
+    }
+
+    #[cfg(unix)]
+    fn host_running(command: &str, dir: Option<PathBuf>) -> (SessionHost, std::sync::mpsc::Receiver<Seen>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let host = SessionHost::default();
+        host.spawn(
+            SpawnSpec {
+                session_id: "s".to_string(),
+                provider: "claude-code".to_string(),
+                cwd: None,
+                command: command.to_string(),
+                env: Vec::new(),
+                task: None,
+                model: None,
+                resume_session_id: None,
+                mission_link: None,
+                detect_session_id: false,
+                coord_secret_sha256: None,
+            },
+            dir,
+            Arc::new(RecordingSink(tx)),
+        )
+        .unwrap();
+        (host, rx)
+    }
+
+    /// A CLI resuming a long session prints hundreds of kilobytes at once. It
+    /// used to arrive at 55 KB/s (these 400 KB took 7 s), the CLI blocked
+    /// meanwhile. A terminal attaching in the middle paints the replay and the
+    /// chunks after it, with nothing missing and nothing twice.
+    #[cfg(unix)]
+    #[test]
+    fn a_big_redraw_arrives_at_once_and_a_reattach_joins_it_mid_way() {
+        let dir = temp_scroll_dir("throughput");
+        let lines = 10_000;
+        let (host, seen) = host_running(
+            &format!("stty -opost; i=0; while [ $i -lt {lines} ]; do printf '%039d\\n' $i; i=$((i+1)); done; sleep 1"),
+            Some(dir.clone()),
+        );
+        let wait = std::time::Duration::from_secs(20);
+        let (mut live, mut chunks, mut replay) = (String::new(), 0, None);
+        let started = std::time::Instant::now();
+        let mut printed = None;
+        while let Ok(Seen::Chunk(data, seq)) = seen.recv_timeout(wait) {
+            chunks += 1;
+            assert_eq!(seq, chunks, "one number per emitted batch");
+            live.push_str(&data);
+            match &mut replay {
+                None => {
+                    let snapshot = host.snapshot("s", Some(&dir));
+                    replay = Some((snapshot.data, snapshot.seq));
+                }
+                Some((painted, through)) if seq > *through => painted.push_str(&data),
+                Some(_) => {}
+            }
+            if live.len() >= lines * 40 {
+                printed.get_or_insert_with(|| started.elapsed());
+            }
+        }
+        let expected: String = (0..lines).map(|i| format!("{i:039}\n")).collect();
+        assert!(live.ends_with(&expected), "{} of {} bytes", live.len(), expected.len());
+        assert_eq!(replay.unwrap().0, live);
+        assert!(printed.unwrap() < std::time::Duration::from_secs(4), "took {printed:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Input goes to the CLI in order without the caller waiting for the CLI to
+    /// read it: `delegate_pty_write` runs on the main thread, and a paste into a
+    /// busy CLI used to freeze the window until it read again.
+    #[cfg(unix)]
+    #[test]
+    fn a_paste_into_a_busy_cli_returns_at_once_and_arrives_whole() {
+        let paste = "0123456789abcdef".repeat(2_048);
+        let (host, seen) = host_running(
+            &format!("stty raw -echo; echo ready; sleep 2; head -c {} | cksum; exit 0", paste.len() + 3),
+            None,
+        );
+        let wait = std::time::Duration::from_secs(20);
+        let mut out = String::new();
+        while !out.contains("ready") {
+            let Ok(Seen::Chunk(data, _)) = seen.recv_timeout(wait) else { panic!("no prompt: {out}") };
+            out.push_str(&data);
+        }
+        let started = std::time::Instant::now();
+        assert!(host.write("s", &paste).unwrap());
+        assert!(host.write("s", "end").unwrap());
+        assert!(started.elapsed() < std::time::Duration::from_millis(500), "the paste waited for the CLI");
+        while let Ok(Seen::Chunk(data, _)) = seen.recv_timeout(wait) {
+            out.push_str(&data);
+        }
+        let mut sum = std::process::Command::new("cksum")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        sum.stdin.take().unwrap().write_all(format!("{paste}end").as_bytes()).unwrap();
+        let expected = String::from_utf8(sum.wait_with_output().unwrap().stdout).unwrap();
+        assert!(out.contains(expected.trim()), "expected {expected:?} in {out:?}");
     }
 
     // ── Scrollback persistence ────────────────────────────────────────────
