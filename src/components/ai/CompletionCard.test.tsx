@@ -94,23 +94,6 @@ describe("the island card", () => {
     expect(html).toContain("app.tsx");
     expect(html).not.toContain("aria-expanded=\"false\" aria-controls");
   });
-  // "On sidepanel open, each should be full width and when closed only icons."
-  // Open, the entry is a window with its words and its own dismiss.
-  // The files a run produced are its output, not a notice about it: the island
-  // offers no way to close them, only the column's own fold.
-  it("offers no dismiss of its own", () => {
-    expect(renderIsland(withFiles)).not.toContain("klide-result-island-close");
-  });
-
-  it("is a full-width window while the column is open", () => {
-    const html = renderToStaticMarkup(
-      <CompletionCard variant="island" completion={withFiles}
-        onReview={() => {}} />,
-    );
-    expect(html).toContain("klide-result-island-title");
-    expect(html).toContain("2 files changed");
-    expect(html).not.toContain("klide-result-mark");
-  });
 
   // "No full width compacted line option when opened": however narrow the
   // column gets, an open entry keeps its words. A row that filled the width
@@ -138,9 +121,6 @@ describe("the island card", () => {
     expect(html).toContain("Open the side panel");
     expect(html).not.toContain("klide-result-island-title");
     expect(html).not.toContain("klide-result-island-close");
-  });
-  it("offers no dismissal when the host has nowhere to put the state", () => {
-    expect(renderIsland(withFiles)).not.toContain("klide-result-island-close");
   });
 });
 

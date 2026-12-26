@@ -627,6 +627,7 @@ mod tests {
 
     #[test]
     fn the_stored_choices_default_to_contained_and_offline_and_survive_a_damaged_file() {
+        crate::durable::wait_for_disk_here();
         let path = scratch("setting").join("nested/sandbox.json");
         assert_eq!(stored_at(&path), Stored { commands: true, network: false }, "no file");
         store_at(&path, Stored { commands: false, network: true }).unwrap();

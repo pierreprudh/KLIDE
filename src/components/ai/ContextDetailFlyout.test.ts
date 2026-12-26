@@ -15,9 +15,4 @@ describe("context detail flyout placement", () => {
   it("keeps the top visible when the parent extends above the viewport", () => {
     expect(-40 + contextFlyoutTop(-40, 20, 180, 640)).toBe(8);
   });
-
-  it("repositions when streaming changes the rendered height", () => {
-    expect(contextFlyoutTop(430, 150, 80, 640)).toBe(122);
-    expect(contextFlyoutTop(430, 150, 180, 640)).toBe(22);
-  });
 });

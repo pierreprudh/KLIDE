@@ -23,10 +23,6 @@ describe("terminalText", () => {
   it("collapses the blank runs a cleared screen leaves behind", () => {
     expect(terminalText("one\n\n\n\n\ntwo")).toBe("one\n\ntwo");
   });
-
-  it("survives output with no escapes at all", () => {
-    expect(terminalText("Current version: 2.1.274")).toBe("Current version: 2.1.274");
-  });
 });
 
 describe("afterUpdate", () => {

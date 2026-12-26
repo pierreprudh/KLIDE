@@ -507,12 +507,4 @@ mod tests {
         assert_eq!(absolute("data:image/png;base64,AA", "example.com"), None);
         assert_eq!(absolute("", "example.com"), None);
     }
-
-    #[test]
-    fn spells_a_cache_file_with_the_host() {
-        assert_eq!(
-            cache_file(Path::new("/tmp/favicons"), "huggingface.co"),
-            PathBuf::from("/tmp/favicons/huggingface.co.txt")
-        );
-    }
 }

@@ -607,7 +607,7 @@ fn phone_turn(request: &mut StartRunRequest, id: &str, text: &str) {
 mod tests {
     #[test]
     fn remote_operations_fail_promptly_instead_of_waiting_for_an_absent_mac() {
-        let host = RunHost::new(std::env::temp_dir().join("klide-remote-operation-test"), Arc::new(|_, _, _| {}));
+        let host = RunHost::new(std::env::temp_dir().join(format!("klide-remote-operation-test-{}", std::process::id())), Arc::new(|_, _, _| {}));
         host.remote_runs.lock().unwrap().insert("remote".into());
         let mut reply = host.queue_operation("/remote".into(), "remote".into(), crate::missions::orchestration::Request::Dispatch { mission_id: "mission".into(), task_id: "task".into() });
         assert!(reply.try_recv().unwrap().unwrap_err().contains("cannot dispatch"));
@@ -928,7 +928,7 @@ mod tests {
 
     #[test]
     fn a_phone_message_needs_text_and_a_turn_this_host_started() {
-        let host = RunHost::new(std::env::temp_dir().join("klide-companion-send-test"), Arc::new(|_, _, _| {}));
+        let host = RunHost::new(std::env::temp_dir().join(format!("klide-companion-send-test-{}", std::process::id())), Arc::new(|_, _, _| {}));
         assert!(host.companion_send("chat", "  ").unwrap_err().contains("Write a message"));
         assert!(host.companion_send("chat", "go on").unwrap_err().contains("from the Mac"));
         assert!(host.companion_runs().is_empty());

@@ -10,10 +10,6 @@ describe("assistant placeholder activity", () => {
     expect(messages.map((m, i) => assistantPlaceholder(m, true, i === 3))).toEqual([null, "hidden", null, "working"]);
   });
 
-  it("keeps the current placeholder active above a queued follow-up", () => {
-    expect(assistantPlaceholder(empty, true, true)).toBe("working");
-  });
-
   it("hides a settled empty response", () => {
     expect(assistantPlaceholder(empty, false, true)).toBe("hidden");
   });

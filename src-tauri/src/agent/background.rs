@@ -497,7 +497,7 @@ mod tests {
     #[tokio::test]
     async fn observer_survives_reply_and_retains_output_after_manual_reads() {
         let run = "observer-survives";
-        let shell = spawn_observer(run, ".", "sleep 0.1; printf 'preview ready'; exit 7").unwrap();
+        let shell = spawn_observer(run, ".", "sleep 0.5; printf 'preview ready'; exit 7").unwrap();
         settle_shells(run, false);
         assert!(read(run, &shell.id).unwrap().snapshot.status.is_running());
         until(|| (!completions(run).is_empty()).then_some(())).await;
@@ -585,7 +585,7 @@ mod tests {
     #[tokio::test]
     async fn reads_output_once_and_then_only_what_is_new() {
         let run = "run-read";
-        let shell = spawn(run, ".", "echo one; sleep 0.3; echo two").unwrap();
+        let shell = spawn(run, ".", "echo one; sleep 1; echo two").unwrap();
         let first = until(|| {
             let r = read(run, &shell.id).unwrap();
             r.output.contains("one").then_some(r)
