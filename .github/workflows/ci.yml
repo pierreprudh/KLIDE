@@ -18,6 +18,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request that can't affect Rust (frontend or docs only) skips the
+  # Rust jobs. Skipped jobs leave the run green, which is what `review.yml`
+  # waits for. If this job fails, everything runs; a push to main always runs
+  # everything. The rules and their test: .github/ci/changes.mjs.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.detect.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The merge commit and its parents: enough for the PR's file list.
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github/ci
+      - id: detect
+        run: node .github/ci/changes.mjs
+
   frontend:
     name: Frontend tests and build
     runs-on: ubuntu-latest
@@ -28,6 +48,8 @@ jobs:
         run: python3 tests/remote-prepare-smoke.py
       - name: Night-shift recap contract
         run: bash .github/recap/test.sh
+      - name: Which changes skip Rust
+        run: node --test .github/ci/changes-checks.mjs
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
@@ -44,6 +66,8 @@ jobs:
 
   rust:
     name: Rust tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     # macOS is the shipped target; the keyring backend is per-platform in
     # Cargo.toml, so a Linux/Windows job is a runner-image question, not a
     # build one.
@@ -115,6 +139,8 @@ jobs:
   # `frontendDist` folder to exist.
   rust-other-os:
     name: Rust on ${{ matrix.os }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     strategy:
       fail-fast: false
       matrix:
