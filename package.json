@@ -50,9 +50,10 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^4.6.0",
+    "klide-typescript-5": "file:tests/typescript-5",
     "pixelmatch": "8.0.0",
     "pngjs": "7.0.0",
-    "typescript": "~5.8.3",
+    "typescript": "~7.1.2",
     "vite": "^7.3.8",
     "vitest": "^4.1.12"
   },

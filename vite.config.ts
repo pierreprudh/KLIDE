@@ -60,7 +60,7 @@ export default defineConfig(async () => ({
     // browser-side libraries from Klide's application code.
     rollupOptions: {
       output: {
-        manualChunks(id) {
+        manualChunks(id: string) {
           // Vite's dynamic-import preload helper is a virtual module every lazy
           // chunk imports. Left to Rollup it was hoisted into whichever chunk
           // came first — vendor-monaco — which made every lazy surface pull
