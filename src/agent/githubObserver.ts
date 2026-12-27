@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { onPageReturn, pageHidden } from "../gitStatus";
 export type GithubObserver = {
   runId: number; attempt: number; url: string; status: string; conclusion: string | null;
   headSha: string; repo: string; cwd: string; localRepo: string | null;
@@ -9,6 +10,58 @@ export const readGithubObserver = (runId: string, shellId: string): Promise<Gith
 export function githubObserverNeedsRefresh(watch: GithubObserver): boolean {
   return watch.status !== "completed" || (watch.prNumber !== null && watch.prState !== "merged" && watch.prState !== "closed");
 }
+const RUNNING_POLL_MS = 8_000;
+const RETRY_POLL_MS = 15_000;
+/** Checks that are done only move again with a push or a merge. */
+const SETTLED_POLL_MS = 60_000;
+
+/** Read a watch now, then for as long as it can change. One read is four `gh`
+ *  processes, so once its checks are done the watch is read slowly, not at all
+ *  while the window is hidden, and at once when the person comes back to it.
+ *  Returns the function that stops it. */
+export function followGithubWatch({ read, onWatch, onError, running }: {
+  read: () => Promise<GithubObserver>;
+  onWatch: (watch: GithubObserver) => void;
+  onError: () => void;
+  /** The shell that watches is still alive, whatever GitHub answers. */
+  running: boolean;
+}): () => void {
+  let alive = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let retries = 0;
+  let settled = false;
+  let settledAt = 0;
+  async function refresh() {
+    clearTimeout(timer);
+    settled = false;
+    try {
+      const next = await read();
+      if (!alive) return;
+      onWatch(next);
+      retries = 0;
+      // CI completion is not PR completion: keep the same card fresh until
+      // the PR is merged/closed, even after the shell watcher has exited.
+      if (!running && !githubObserverNeedsRefresh(next)) return;
+      settled = next.status === "completed";
+      settledAt = Date.now();
+      timer = setTimeout(tick, settled ? SETTLED_POLL_MS : RUNNING_POLL_MS);
+    } catch {
+      if (!alive) return;
+      onError();
+      if (running || retries++ < 3) timer = setTimeout(refresh, RETRY_POLL_MS);
+    }
+  }
+  function tick() {
+    if (settled && pageHidden()) timer = setTimeout(tick, SETTLED_POLL_MS);
+    else void refresh();
+  }
+  const stopWake = onPageReturn(() => {
+    if (settled && Date.now() - settledAt >= RETRY_POLL_MS) void refresh();
+  });
+  void refresh();
+  return () => { alive = false; clearTimeout(timer); stopWake(); };
+}
+
 /** Wall-clock span of this attempt's jobs; parallel jobs are not summed. */
 export function githubObserverDuration(watch: GithubObserver): string | null {
   if (watch.status !== "completed" || !watch.jobs.length) return null;
