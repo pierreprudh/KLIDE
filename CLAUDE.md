@@ -37,6 +37,8 @@ npm run tauri dev      # Vite + Rust hot reload
 
 `npx tsc --noEmit` and `cargo check` (in `src-tauri/`) must pass before committing. Don't run `cargo fmt` (the crate isn't fmt-clean).
 
+To wait for a pull request, run `node scripts/pr-wait.mjs <number>` in the background (`--merge` merges it once green) instead of writing a polling loop.
+
 ## Working conventions
 
 - **Two halves.** TypeScript/React in `src/`, Rust in `src-tauri/`; they talk via `invoke()`, `Channel<T>` and `emit`/`listen`. Covered command families go through typed wrappers in `src/ipc/`.
