@@ -3680,10 +3680,19 @@ fn strip_tags(text: &str) -> String {
     decode_html_entities(out.trim())
 }
 
+/// `rest` opens with this tag name (`<style`, `</script`), whatever its case.
+fn opens_with_tag(rest: &str, tag: &str) -> bool {
+    let bytes = rest.as_bytes();
+    bytes.get(..tag.len()).is_some_and(|head| head.eq_ignore_ascii_case(tag.as_bytes()))
+        && !bytes.get(tag.len()).is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'-')
+}
+
 fn strip_html(input: &str) -> String {
     let mut out = String::new();
     let mut in_tag = false;
-    let mut in_script = false;
+    // Inside a script or a stylesheet: the tag that ends it. Each one ends
+    // only at its own closing tag.
+    let mut raw_until: Option<&str> = None;
     let mut skip: usize = 0;
 
     for (i, c) in input.char_indices() {
@@ -3691,21 +3700,19 @@ fn strip_html(input: &str) -> String {
             skip -= 1;
             continue;
         }
-        if in_script {
-            if c == '<' && input[i..].starts_with("</script") {
-                in_script = false;
+        if let Some(close) = raw_until {
+            if c == '<' && opens_with_tag(&input[i..], close) {
+                raw_until = None;
                 in_tag = true;
-                continue;
             }
             continue;
         }
         if c == '<' {
             in_tag = true;
-            if input[i..].to_lowercase().starts_with("<script") {
-                in_script = true;
-            }
-            if input[i..].to_lowercase().starts_with("<style") {
-                in_script = true;
+            if opens_with_tag(&input[i..], "<script") {
+                raw_until = Some("</script");
+            } else if opens_with_tag(&input[i..], "<style") {
+                raw_until = Some("</style");
             }
             continue;
         }
@@ -4628,6 +4635,14 @@ mod tests {
             "the credential file must be untouched"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_page_keeps_its_text_after_a_stylesheet() {
+        let page = "<head><STYLE>a > b { color: red }</Style></head><p>Un été</p>\n\
+                    <script>if (a < b) { '</style>' }</SCRIPT ><p>A &amp; B</p>\n<styled-box>kept</styled-box>";
+        assert_eq!(strip_html(page), "Un été\nA & B\nkept");
+        assert_eq!(strip_html("<style>p{}</style>only text"), "only text");
     }
 
     #[test]
