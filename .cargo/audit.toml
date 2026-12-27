@@ -1,0 +1,12 @@
+# Read by `cargo audit` when it runs from the repository root, as CI does.
+# Each exception names one advisory, says why, and when it can go.
+
+[advisories]
+ignore = [
+  # zbus < 6.9.0 (medium, 2026-12-26): a malformed D-Bus message can cut a
+  # program off from D-Bus. Linux only: the Mac app does not contain zbus. No
+  # update reaches us yet: `keyring` 3, `tauri-plugin-notification` and
+  # `tauri-plugin-opener` still ask for zbus 4 and 5.
+  # Remove once `cargo tree -i zbus --target all` shows only 6.9.0 or later.
+  "RUSTSEC-2026-0724",
+]
