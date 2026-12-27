@@ -2,7 +2,7 @@ import { LinkMark } from "../linkMark";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Observer } from "../../agent/observers";
-import { githubObserverLabel, githubObserverDetail, githubObserverDuration, githubObserverNeedsRefresh, readGithubObserver, type GithubObserver } from "../../agent/githubObserver";
+import { githubObserverLabel, githubObserverDetail, githubObserverDuration, followGithubWatch, readGithubObserver, type GithubObserver } from "../../agent/githubObserver";
 import { openGitPr } from "../../gitNavigation";
 import { openExternal } from "../../externalLink";
 import { notify } from "../../toast";
@@ -48,27 +48,13 @@ export function GithubWatchCard({ cached, read, onRead, running, stopped, restor
   const reader = useRef({ read, onRead });
   reader.current = { read, onRead };
   useEffect(() => {
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout>;
-    let retries = 0;
-    async function refresh() {
-      try {
-        const next = await reader.current.read();
-        if (!alive) return;
-        setWatch(next); setStale(false);
-        reader.current.onRead?.(next);
-        retries = 0;
-        // CI completion is not PR completion: keep the same card fresh until
-        // the PR is merged/closed, even after the shell watcher has exited.
-        if (!stopped && (running || githubObserverNeedsRefresh(next))) timer = setTimeout(refresh, next.status === "completed" ? 15000 : 8000);
-      } catch {
-        if (!alive) return;
-        setStale(true);
-        if (!stopped && (running || retries++ < 3)) timer = setTimeout(refresh, 15000);
-      }
-    }
-    if (!stopped && !restored) void refresh();
-    return () => { alive = false; clearTimeout(timer); };
+    if (stopped || restored) return;
+    return followGithubWatch({
+      read: () => reader.current.read(),
+      onWatch: (next) => { setWatch(next); setStale(false); reader.current.onRead?.(next); },
+      onError: () => setStale(true),
+      running,
+    });
   }, [running, stopped, restored]);
   const label = stopped ? "Watching stopped" : stale ? "Status unavailable" : watch ? githubObserverLabel(watch) : restored ? "Status unavailable" : "Checking GitHub…";
   const prLabel = watch?.prNumber ? `PR #${watch.prNumber}` : fallbackLabel;
