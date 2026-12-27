@@ -58,6 +58,7 @@ mod file_memo;
 mod gateway;
 mod git;
 mod local_servers;
+mod local_onboarding;
 mod local_setup;
 mod mcp_client;
 pub mod mcp_server;
@@ -1747,6 +1748,8 @@ pub fn run() {
             registry_models::ai_llamacpp_discover_models,
             llamacpp_models::ai_llamacpp_setup_info,
             llamacpp_models::ai_llamacpp_select_model,
+            local_onboarding::ai_local_model_options,
+            local_onboarding::ai_test_local_model,
             local_servers::ai_local_server_start,
             local_servers::ai_local_server_stop,
             local_servers::ai_local_server_status,

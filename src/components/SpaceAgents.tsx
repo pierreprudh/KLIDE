@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { SuccessIcon, KeyIcon } from "../icons";
+import { SuccessIcon, KeyIcon, ThisMacIcon } from "../icons";
 import { DELEGATES, isDelegateId, type DelegateId } from "../delegates";
-import { hostedProviderRows, providerRowsIn, providerGroup, providerLabel, isBuiltinProviderId } from "../agent/providerCatalog";
+import { hostedProviderRows, providerGroup, providerLabel, isBuiltinProviderId } from "../agent/providerCatalog";
 import { type ProviderId } from "../agent/types";
 import { CLI_DEFAULT_MODEL, defaultModelForProvider } from "../agent/providers";
 import {
@@ -19,7 +19,7 @@ const delegates = DELEGATES.filter(d => d.supportsAccounts);
 type Connection = { status: SubscriptionStatus; view?: AccountsView };
 
 /** `logins` off: a CLI follows its current login, with no saved one to pick. */
-export function SpaceAgents({ space, change, pick, onReady, logins = true }: { logins?: boolean; space: Space; pick: (update: () => void) => void; onReady: (ready: boolean) => void; change: (fields: Partial<Space>) => void }) {
+export function SpaceAgents({ space, change, pick, onReady, onLocal, logins = true }: { onLocal: () => void; logins?: boolean; space: Space; pick: (update: () => void) => void; onReady: (ready: boolean) => void; change: (fields: Partial<Space>) => void }) {
   const { provider, account, model } = space;
   const [results, setResults] = useState<Partial<Record<DelegateId, Connection>>>({});
   const [login, setLogin] = useState<DelegateId>();
@@ -30,7 +30,6 @@ export function SpaceAgents({ space, change, pick, onReady, logins = true }: { l
   const [saving, setSaving] = useState(false);
   const apiKey = useRef<HTMLInputElement>(null);
   const hosted = provider && providerGroup(provider) === "hosted";
-  const local = provider && providerGroup(provider) === "local";
   const cli = provider && isDelegateId(provider) ? results[provider] : undefined;
 
   useEffect(() => {
@@ -62,9 +61,7 @@ export function SpaceAgents({ space, change, pick, onReady, logins = true }: { l
       const list = await listProviderModels(provider);
       if (!live) return;
       setModels(list);
-      if (local && !list.length) {
-        setError("No models found. Start the server and load a model, then refresh.");
-      } else if ((local && !list.includes(model || "")) || (hosted && !model && list.length)) {
+      if (hosted && !model && list.length) {
         change({ model: list[0] });
       }
     })().catch(e => { if (live) setError(errMessage(e)); });
@@ -73,9 +70,9 @@ export function SpaceAgents({ space, change, pick, onReady, logins = true }: { l
   }, [provider, version]);
 
   useEffect(() => {
-    onReady(!saving && (!provider || (hosted ? !!hasKey && !!model : local ? models.includes(model || "") :
+    onReady(!saving && (!provider || (hosted ? !!hasKey && !!model :
       !!cli?.status.installed && (account ? !!cli.view?.accounts.some(a => a.name === account) : !!cli.status.connected))));
-  }, [provider, cli, account, model, models, hosted, hasKey, local, saving, onReady]);
+  }, [provider, cli, account, model, hosted, hasKey, saving, onReady]);
 
   function select(id: ProviderId) {
     const view = isDelegateId(id) ? results[id]?.view : undefined;
@@ -107,7 +104,7 @@ export function SpaceAgents({ space, change, pick, onReady, logins = true }: { l
     finally { setSaving(false); }
   }
 
-  const modelOptions = Array.from(new Set([...(cli ? [CLI_DEFAULT_MODEL] : []), ...(model && !local ? [model] : []), ...models]));
+  const modelOptions = Array.from(new Set([...(cli ? [CLI_DEFAULT_MODEL] : []), ...(model ? [model] : []), ...models]));
   return <>
     <div className="rows" inert={saving}>
       {delegates.map(({ id, label }) => {
@@ -125,9 +122,10 @@ export function SpaceAgents({ space, change, pick, onReady, logins = true }: { l
             <button type="button" className="minor" onClick={() => setLogin(id)}>{status.installed ? "Sign in" : "Install"}</button>}
         </div>;
       })}
-      <button type="button" className="row" onClick={() => select("ollama")}>
-        <ProviderLogo id="ollama" size={22} /><span className="grow">Local models<small>Use a local server</small></span>
-        {local ? <SuccessIcon className="ok" /> : "Set up"}
+      <button type="button" className="row local-entry" onClick={onLocal}>
+        <span className="local-mark"><ThisMacIcon size={22} /></span>
+        <span className="grow">Local models<small>Run a model on this Mac</small></span>
+        Set up
       </button>
       <button type="button" className="row" onClick={() => select("openrouter")}>
         <KeyIcon size={22} /><span className="grow">API key<small>Use a hosted model</small></span>
@@ -149,9 +147,9 @@ export function SpaceAgents({ space, change, pick, onReady, logins = true }: { l
       <small>{account && !cli.view?.accounts.some(a => a.name === account) ? "Saved login missing. Choose another login." :
         account ? "Opening this space activates this CLI login on your Mac." : "Follows the active login on this Mac."}</small>
     </>}
-    {provider && (hosted || local) && <label className="line">{local ? "Local server" : "Provider"}
-      <SelectMenu label={local ? "Local server" : "Provider"} value={provider} onChange={next => { if (isBuiltinProviderId(next)) select(next); }}
-        options={(local ? providerRowsIn("local") : hostedProviderRows()).map(p => ({ value: p.id, label: p.label }))} />
+    {provider && hosted && <label className="line">Provider
+      <SelectMenu label="Provider" value={provider} onChange={next => { if (isBuiltinProviderId(next)) select(next); }}
+        options={hostedProviderRows().map(p => ({ value: p.id, label: p.label }))} />
     </label>}
     {hosted && hasKey === false && <div>
       <div className="line">

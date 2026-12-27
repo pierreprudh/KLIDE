@@ -196,3 +196,76 @@
   .klide-setup form { gap:18px; padding:0 }
   .klide-setup form[data-step="1"] .row { min-height:55px }
 }
+
+/* One shared frame from Agents to the featured model and the catalog.
+   Each model's name and logo move independently of the changing frame. */
+.klide-setup :is(.local-entry,.local-feature,.local-list) { view-transition-name:setup-local-panel }
+.klide-setup .local-mark { display:grid; place-items:center }
+::view-transition-image-pair(setup-local-panel) { border-radius:20px; overflow:hidden }
+::view-transition-old(setup-local-panel),::view-transition-new(setup-local-panel) { object-position:left top }
+::view-transition-old(setup-local-panel) { animation-duration:90ms; animation-timing-function:ease-out }
+::view-transition-new(setup-local-panel) { animation-duration:245ms; animation-delay:80ms; animation-fill-mode:both }
+.klide-setup .local-logo { display:grid; place-items:center; flex:none; view-transition-class:local-model-logo }
+::view-transition-old(*.local-model-logo),::view-transition-new(*.local-model-logo) { object-fit:contain; object-position:center; animation-duration:280ms }
+.klide-setup form[data-local] { gap:26px; font-family:var(--font-ui); line-height:normal; letter-spacing:-.012em }
+.klide-setup form[data-local] header { margin-bottom:12px }
+.klide-setup .local-body { gap:0; min-width:0; overflow-wrap:anywhere }
+.klide-setup .local-body > * { flex-shrink:0 }
+.klide-setup .local-caption { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 1px 13px; font-size:15px; line-height:20px; font-weight:550; letter-spacing:-.018em }
+.klide-setup .local-panel + .local-caption,.klide-setup small + .local-caption { margin-top:30px }
+.klide-setup .local-caption button { color:var(--accent); font-size:14px; white-space:nowrap; padding:6px; margin:-6px; border-radius:7px; view-transition-name:local-browse }
+.klide-setup .local-panel { border:1px solid var(--border); border-radius:20px; overflow:hidden; background:var(--bg); box-shadow:0 2px 6px #1c1c1c04 }
+.klide-setup .local-feature { padding:24px 23px 0; box-shadow:0 1px 3px #1c1c1c04,0 6px 20px #1c1c1c05 }
+.klide-setup .local-feature > span { display:block; padding-bottom:24px; color:var(--sub) }
+.klide-setup .local-identity { display:flex; align-items:center; gap:16px }
+.klide-setup .local-logo img { width:100%; height:100%; object-fit:contain }
+.klide-setup .local-name { display:block; width:fit-content; font-size:16px; font-weight:550; letter-spacing:-.022em; line-height:1.2 }
+.klide-setup .local-identity .local-name { font-size:22px; font-weight:550; letter-spacing:-.035em }
+.klide-setup .local-identity small { line-height:1.4; font-size:14px; margin-top:6px }
+.klide-setup .local-facts { display:flex; border-top:1px solid var(--border); padding:17px 0 19px; margin-top:22px; font-size:13.5px; line-height:17px; color:var(--sub); font-variant-numeric:tabular-nums }
+.klide-setup .local-facts span+span { border-left:1px solid var(--border); margin-left:18px; padding-left:18px }
+.klide-setup .local-row { width:100%; padding:18px 24px; gap:17px; min-height:84px; position:relative }
+.klide-setup .local-row:focus-visible { outline-offset:-4px; border-radius:12px }
+.klide-setup .local-row+.local-row::before { content:""; position:absolute; top:0; left:62px; right:18px; height:1px; background:var(--border) }
+.klide-setup .local-row[aria-current=true] { background:color-mix(in srgb,var(--accent) 6%,transparent) }
+.klide-setup .local-caption button:hover,.klide-setup .local-row:hover { background:var(--soft) }
+.klide-setup .local-row > svg { color:var(--sub); opacity:.65 }
+.klide-setup .local-row small { line-height:1.4; margin-top:5px; font-size:13.5px }
+.klide-setup .local-list .local-row { min-height:90px; padding:18px; gap:13px }
+.klide-setup .local-list small { font-size:13px }
+.klide-setup .local-meta { display:flex; flex-direction:column; gap:4px; align-items:end; color:var(--sub); font-size:13px; font-weight:400 }
+.klide-setup .local-meta strong { color:var(--success); font-size:12px; font-weight:500 }
+.klide-setup .local-body > small { margin-top:18px; line-height:1.5 }
+.klide-setup :is(.local-details,.local-status) { margin-top:22px; font-size:14px; view-transition-name:local-details }
+.klide-setup .local-status { display:flex; align-items:center; min-height:40px }
+.klide-setup :is(.local-status,.local-ok) { color:var(--success) }
+.klide-setup .local-details summary { display:flex; justify-content:space-between; align-items:center; color:var(--sub); list-style:none; padding:10px 1px }
+.klide-setup .local-details summary::-webkit-details-marker { display:none }
+.klide-setup .local-details[open] summary svg { rotate:180deg }
+.klide-setup .local-details .line { min-height:46px; gap:8px }
+.klide-setup .local-details .klide-select { max-width:60% }
+.klide-setup .local-details .quiet { padding-left:0; color:var(--accent) }
+.klide-setup .local-action { position:relative; overflow:hidden }
+.klide-setup .local-progress { position:absolute; inset:0 auto 0 0; width:0; background:color-mix(in srgb,var(--bg) 17%,transparent) }
+@media(prefers-reduced-motion:no-preference) {
+  .klide-setup .local-progress { transition:width 450ms linear }
+  .klide-setup .local-progress[data-pending] { width:42%; animation:local-pending 1.6s ease-in-out infinite }
+  @keyframes local-pending { from { transform:translateX(-100%) } to { transform:translateX(245%) } }
+}
+.klide-connect-model .local-body { padding:22px 26px; overflow:auto }
+.klide-connect-model .local-body > p { font-size:14px; margin:0 0 18px }
+@media(max-width:500px) {
+  .klide-setup .local-caption { font-size:14px }
+  .klide-setup .local-caption button { font-size:13px }
+  .klide-setup .local-feature { padding:18px 16px 0 }
+  .klide-setup .local-identity { gap:12px }
+  .klide-setup .local-identity small { font-size:13px }
+  .klide-setup .local-facts { font-size:12px }
+  .klide-setup .local-facts span+span { margin-left:10px; padding-left:10px }
+  .klide-setup .local-row { padding:15px 18px; gap:14px }
+  .klide-setup .local-list .local-row { padding:15px 12px; gap:10px }
+  .klide-setup .local-meta strong { font-size:11px }
+  .klide-setup .local-body + .actions .back { padding-inline:12px }
+}
+.klide-setup form[data-local] .back { min-height:52px }
+.klide-connect-model .local-body + .actions .back { min-height:46px }

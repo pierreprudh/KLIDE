@@ -10,6 +10,7 @@ import { morph } from "../morph";
 import type { Space } from "../spaces";
 import { PixelNature } from "./PixelNature";
 import { SelectMenu } from "./SelectMenu";
+import { LocalModelSetup, useLocalChoice } from "./LocalModelSetup";
 import { SpaceAgents } from "./SpaceAgents";
 import "./spaceSetup.css";
 import "./githubLogin.css";
@@ -81,6 +82,8 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
     morph(update);
   };
   const pick = useCallback((update: () => void) => move("pick", update), []);
+  const local = useLocalChoice(space, change, update => move("step", update));
+  const localView = step === 1 && local.active;
   const go = (next: number) => {
     if (next === step) return;
     // The last step opens with its button dimmed: that one must fade.
@@ -104,7 +107,7 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
   const [ready, setReady] = useState(!initial?.provider);
   const [author, setAuthor] = useState<string | undefined>(initial?.author);
   const pane = useRef<HTMLElement>(null);
-  useEffect(() => { pane.current?.scrollTo(0, 0); }, [step]);
+  useEffect(() => { pane.current?.scrollTo(0, 0); }, [step, localView, local.browsing]);
   const chosen = useRef(false);
   const blocked = busy || cloning;
   const remote = source === "GitHub" ? (repo && "https://github.com/" + repo + ".git") : url.trim();
@@ -117,11 +120,14 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !blocked && !signIn && !document.querySelector("dialog[open]")) onCancel();
+      if (event.key === "Escape" && !blocked && !signIn && !document.querySelector("dialog[open]")) {
+        if (localView) local.back();
+        else onCancel();
+      }
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [blocked, signIn, onCancel]);
+  }, [blocked, signIn, onCancel, localView, local.back]);
 
   function pickLogin(login: string) {
     chosen.current = true;
@@ -161,7 +167,7 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
   }
 
   async function next() {
-    if (!canContinue) return;
+    if (localView || !canContinue) return;
     setNotice("");
     if (step === 0 && space.email && !(author ?? username).trim()) {
       setNotice("Enter a name to use with this commit email.");
@@ -190,15 +196,16 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
         <PixelNature className="film" sequence={scenes} step={step} cell={6} />
         <div className="wordmark" aria-label="Klide" role="img" />
         <nav aria-label="Setup progress">{steps.map((text, i) =>
-          <button key={text} data-upcoming={i > step || undefined} disabled={i > step || blocked} aria-current={step === i ? "step" : undefined} onClick={() => go(i)}>
+          <button key={text} data-upcoming={i > step || undefined} disabled={i > step || blocked} aria-current={step === i ? "step" : undefined} onClick={() => localView && i === 1 ? local.back() : go(i)}>
             <span>{i < step ? <CheckIcon size={15} /> : i + 1}</span>{text}
           </button>)}</nav>
       </aside>
       <section className="pane" ref={pane}>
-        <form key={step} data-step={step} onSubmit={e => { e.preventDefault(); void next(); }} inert={blocked}>
-          <header><h1>{[initial ? "Edit your space" : "Create your space", "Connect your agents", "Choose a project"][step]}</h1>
+        <form key={step} data-local={localView || undefined} data-step={step} onSubmit={e => { e.preventDefault(); void next(); }} inert={blocked}>
+          {!localView && <header><h1>{[initial ? "Edit your space" : "Create your space", "Connect your agents", "Choose a project"][step]}</h1>
             <p>{["Keep your accounts and projects together on this Mac.", "Choose one to start. You can add more later.", "Open a folder or clone a repository into " + space.name + "."][step]}</p>
-          </header>
+          </header>}
+          {localView ? <LocalModelSetup local={local} space={space} change={change} onContinue={() => go(2)} /> : <>
           <div className="body">
           {step === 0 && <>
             <label>Space name<div className="field"><UserIcon /><input required pattern=".*\S.*" value={space.name} onChange={e => change({ name: e.target.value })} /></div></label>
@@ -221,7 +228,7 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
               <small>Enter an email to use this author in Git Review. Otherwise Git keeps its defaults.</small>
             </div>
           </>}
-          {step === 1 && <SpaceAgents space={space} change={change} pick={pick} onReady={setReady} />}
+          {step === 1 && <SpaceAgents space={space} change={change} pick={pick} onReady={setReady} onLocal={local.open} />}
           {step === 2 && <>
             <div className="sources" style={{ "--at": sources.indexOf(source) } as CSSProperties}>{sources.map((item, i) => <button type="button" key={item} aria-pressed={source === item}
               onClick={() => { setNotice(""); setSource(item); }}>
@@ -266,6 +273,7 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
           </div>
           {step === 0 && <button className="sub" type="button" onClick={onCancel}>Choose a space</button>}
           {first && !step && <button type="button" className="sub" onClick={onOpenFolder}>Open a folder without setup</button>}
+          </>}
         </form>
       </section>
     </main>

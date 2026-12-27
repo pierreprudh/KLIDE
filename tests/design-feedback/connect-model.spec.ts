@@ -28,6 +28,9 @@ test.beforeEach(async ({ page }) => {
             provider: args.provider, installed: false, connected: false, loginOptions: [],
             installable: args.provider === "claude-code", detail: "Not installed",
           };
+          case "ai_local_model_options": return args.provider === "ollama"
+            ? { running: true, models: ["model-A"] } : { running: false, models: [] };
+          case "ai_test_local_model": return;
           case "ai_provider_key_status": return { hasKey: key && args.provider === "openrouter" };
           case "provider_keys_add": key = true; return { keys: [{ id: "1", label: "Personal" }], main: "1" };
           case "ai_provider_models":
@@ -101,4 +104,23 @@ test("Escape closes one layer at a time", async ({ page }) => {
 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+});
+
+test("local setup can be revisited after skipping onboarding", async ({ page }) => {
+  await skipSetup(page);
+  await page.getByRole("button", { name: "Connect a model" }).click();
+  const entry = page.getByRole("button", { name: /Local models/ });
+  await entry.click();
+  const panel = page.getByRole("dialog", { name: "Local models" });
+  await panel.getByText("Advanced settings").click();
+  await panel.getByRole("combobox", { name: "Local server" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Escape");
+  await entry.click();
+  await panel.getByRole("button", { name: "Test model" }).click();
+  await panel.getByRole("button", { name: "Use this model" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator(".klide-focus-composer-footer")).toContainText(/model-A/i);
 });
