@@ -29,6 +29,7 @@
 - **Fixed:** when Klide is updated while it is open, a new message says to quit and open it again. It used to fail with "ptyd did not come up".
 - **Fixed:** a Hermes conversation answers again after a move between machines, or when it was started in a Hermes terminal. Hermes refused it with "invalid_params". One a terminal owns goes on in a copy Klide owns, so Klide still asks you before an edit; the original stays as it was.
 - **Fixed:** a message that never reached its agent says so. Leaving the conversation while it was being sent hid the error and left the message "running" for good; Klide now tells you, and every message already stuck settles when you open the conversation.
+- **Typing stays quick beside a large project.** The Explorer drew every row again on each key you typed, even while hidden. It now draws only when a file or its git status changed.
 - **Fixed:** Kit can search, read and edit large files. Its search skipped any file over 220 KB and answered "none", as if the text did not exist; it now searches them, says when something was not searched, reads a large file by line range, and edits files up to 1 MB.
 - **Fixed:** editing a message no longer shows it twice, and Retry or Edit leaves the draft and files waiting in the message box alone. A message sent again keeps its own files, its `@subagent` and the mode its command chose.
 - **Fixed:** a first message sent from Focus comes back to the message box when Ollama or MLX does not start; it used to be lost. A retry or an edit that cannot start leaves the conversation as it was.

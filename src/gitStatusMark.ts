@@ -21,6 +21,8 @@
 //                              carries the meaning, the token keeps it
 //                              theme-aware and distinct from D/M)
 
+import type { GitFile } from "./gitTypes";
+
 export type GitStatusMark = {
   /** The single letter a row shows in its status column. */
   label: string;
@@ -73,3 +75,36 @@ export const UNNAMED_GIT_STATUS: GitStatusMark = {
   color: "var(--fg-subtle)",
   title: "Changed",
 };
+
+/**
+ * The mark of every row of a file tree, from one pass over the changed files:
+ * a tree asks for thousands of rows, and looking through the list for each one
+ * cost more than drawing them.
+ *
+ * Paths are git's, relative to the root. A file wears its own status, or `U`
+ * under an untracked folder (git reports the folder, not what is in it). A
+ * folder wears its own, or that of the first changed file beneath it.
+ */
+export function gitTreeMarks(files: readonly GitFile[]): (path: string, isDirectory: boolean) => GitStatusMark | null {
+  const own = new Map<string, string>();
+  const beneath = new Map<string, string>();
+  const untracked = new Set<string>();
+  for (const { path, status } of files) {
+    const name = path.replace(/\/$/, "");
+    if (!own.has(name)) own.set(name, status);
+    if (status === "??" && path.endsWith("/")) untracked.add(name);
+    for (let at = path.indexOf("/"); at !== -1; at = path.indexOf("/", at + 1)) {
+      const folder = path.slice(0, at);
+      if (!beneath.has(folder)) beneath.set(folder, status);
+    }
+  }
+  return (path, isDirectory) => {
+    const status = own.get(path) ?? (isDirectory ? beneath.get(path) : undefined);
+    if (status !== undefined) return gitStatusMark(status);
+    if (isDirectory || untracked.size === 0) return null;
+    for (let at = path.lastIndexOf("/"); at > 0; at = path.lastIndexOf("/", at - 1)) {
+      if (untracked.has(path.slice(0, at))) return gitStatusMarkForLetter("U");
+    }
+    return null;
+  };
+}
