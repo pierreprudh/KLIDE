@@ -193,14 +193,19 @@ export function saveConversations<T>(
 // thread's SQLite rows, at most every `FLUSH_DELAY_MS`. Off-Tauri (tests, preview
 // harnesses) nothing hydrates and the localStorage path below stays in use.
 
+/** The index as read from disk. `version` names this read; it moves only when
+ *  another app instance writes, never on this one's own saves. */
+export type LoadedIndex = { json: string; skipped: number; version: number };
+
 /** Where the disk index reads and writes; injectable so tests can stand in. */
 export type ConversationSink = {
-  load(): Promise<{ json: string; skipped: number }>;
+  /** Null when `known` (an earlier read's version) is still the latest. */
+  load(known?: number): Promise<LoadedIndex | null>;
   write(records: { id: string; json: string }[], removed: string[]): Promise<void>;
 };
 
 const tauriSink: ConversationSink = {
-  load: () => invoke<{ json: string; skipped: number }>("conversations_load"),
+  load: (known) => invoke<LoadedIndex | null>("conversations_load", { known: known ?? null }),
   write: (records, removed) => invoke<void>("conversations_write", { records, removed }),
 };
 
@@ -211,6 +216,8 @@ type DiskIndex = {
   /** Newest first. A record's identity changes exactly when it is re-saved,
    *  which is how a save tells which threads need writing. */
   records: Conversation[];
+  /** The last read this window took in. */
+  version: number;
   dirty: Set<string>;
   removed: Set<string>;
   timer: ReturnType<typeof setTimeout> | null;
@@ -301,9 +308,12 @@ export function refreshConversations(): Promise<boolean> {
   if (index.refreshing) return index.refreshing;
   const refresh = index.flushing.then(async () => {
     try {
-      const loaded = await index.sink.load();
-      const records = healRecords<Conversation>(JSON.parse(loaded.json));
+      // Nearly every focus finds nothing new, and the whole history is tens of
+      // megabytes: ask what changed before reading, parsing and comparing it.
+      const loaded = await index.sink.load(index.version);
       if (disk !== index) return false;
+      if (!loaded) return true;
+      const records = healRecords<Conversation>(JSON.parse(loaded.json));
       // A partially unreadable index must not hide previously readable rows.
       const byId = new Map(
         (loaded.skipped > 0 ? index.records : []).map((record) => [record.id, record]),
@@ -321,6 +331,7 @@ export function refreshConversations(): Promise<boolean> {
           window.dispatchEvent(new CustomEvent(CONVERSATIONS_CHANGED_EVENT));
         }
       }
+      index.version = loaded.version;
       return true;
     } catch {
       // Keep the current history usable; the next focus retries the read.
@@ -360,6 +371,7 @@ export function conversationsOnDisk(): boolean {
 export async function hydrateConversationStore(sink: ConversationSink = tauriSink): Promise<void> {
   if (disk) return;
   const loaded = await sink.load();
+  if (!loaded) throw new Error("The saved conversation index answered nothing.");
   const onDisk = healRecords<Conversation>(JSON.parse(loaded.json));
   const legacy = loadConversations<Conversation>();
   // Per thread, the newer copy wins: a record written to disk by this build
@@ -376,6 +388,7 @@ export async function hydrateConversationStore(sink: ConversationSink = tauriSin
   disk = {
     sink,
     records: all,
+    version: loaded.version,
     dirty: new Set(carried),
     removed: new Set(),
     timer: null,
