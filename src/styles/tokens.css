@@ -53,6 +53,10 @@
      panes do: an 8px gutter, 14px corners. */
   --art-gutter: 8px;
   --art-radius: 14px;
+  /* What sits beside it grows with the window, by whichever side is tighter,
+     so the column keeps its proportion on a small laptop and a large screen. */
+  --art-title: clamp(22px, min(1.95vw, 3vh), 32px);
+  --art-face: clamp(88px, min(8.2vw, 12.8vh), 136px);
   --on-art: #fff;
 
   /* Controls */
@@ -1962,14 +1966,14 @@ textarea.klide-diff-comment-input:focus-visible {
    empty space around it is the design, so nothing here is set large. */
 .ks-stage { padding: var(--art-gutter); padding-right: 0; }
 .ks-pane { position: relative; margin-top: var(--titlebar-h); padding-block: 40px calc(40px + var(--titlebar-h)); box-sizing: border-box; }
-.ks { width: min(384px, 100%); margin: auto; text-align: center; }
-.ks-title { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -0.024em; color: var(--w-fg); }
-.ks-people { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: center; gap: 22px 12px; }
-.ks-person { all: unset; cursor: default; display: flex; flex-direction: column; align-items: center; width: 120px; }
+.ks { width: min(100%, var(--art-face) * 3.75 + 24px); margin: auto; text-align: center; }
+.ks-title { margin: 0; font-size: var(--art-title); line-height: 1.25; font-weight: 600; letter-spacing: -0.024em; color: var(--w-fg); }
+.ks-people { margin-top: calc(var(--art-title) * 1.5); display: flex; flex-wrap: wrap; justify-content: center; gap: 22px 12px; }
+.ks-person { all: unset; cursor: default; display: flex; flex-direction: column; align-items: center; width: calc(var(--art-face) * 1.25); }
 /* No box around a space: the chosen face's own ring (below) is the indicator. */
 .ks-people .ks-person:focus-visible { outline: none !important; }
-.ks-face { position: relative; width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center;
-  margin-bottom: 14px; font-size: 32px; font-weight: 600; letter-spacing: -0.02em;
+.ks-face { position: relative; width: var(--art-face); height: var(--art-face); border-radius: 50%; display: grid; place-items: center;
+  margin-bottom: 14px; font-size: calc(var(--art-face) / 3); font-weight: 600; letter-spacing: -0.02em;
   background: var(--w-glass); border: 1px solid var(--w-border); color: var(--w-fg);
   transition: transform var(--motion-med) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out); }
 .ks-face-img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; }
@@ -1989,10 +1993,11 @@ textarea.klide-diff-comment-input:focus-visible {
 .ks-person[data-on] .ks-face::after, .ks-person:focus-visible .ks-face::after { --ks-sweep: 180deg; transition: --ks-sweep 560ms cubic-bezier(0.55, 0, 0.3, 1); }
 .ks-person[data-on] .ks-face:has(.ks-face-img) { background: var(--w-glass); }
 .ks-person:not([data-on]) .ks-face-img { filter: saturate(0.6); opacity: 0.82; }
-.ks-face-add { background: transparent; border-style: dashed; color: var(--w-dim); }
-.ks-name { font-size: 14px; line-height: 1.4; font-weight: 500; color: var(--w-fg); }
+.ks-face-add { background: transparent; border-style: dashed; border-color: var(--w-border-strong); color: var(--w-dim); }
+.ks-face-add svg { width: 28%; height: 28%; }
+.ks-name { font-size: clamp(13px, var(--art-face) * 0.135, 17px); line-height: 1.4; font-weight: 500; color: var(--w-fg); }
 .ks-person:not([data-on]) .ks-name { color: var(--w-dim); }
-.ks-detail { font-size: 12px; line-height: 1.4; color: var(--w-dim); }
+.ks-detail { font-size: clamp(11.5px, var(--art-face) * 0.115, 14px); line-height: 1.4; color: var(--w-dim); }
 .ks-name, .ks-detail { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Opening a space: everything but the chosen face fades first, then the face
    follows, and the workspace replaces the screen (440 ms in WelcomeScreen). */
@@ -2000,7 +2005,7 @@ textarea.klide-diff-comment-input:focus-visible {
 .ks-pane[data-opening] :is(.ks-title, .ks-foot, .ks-person:not([data-on])) { opacity: 0; }
 .ks-pane[data-opening] .ks-person[data-on] { opacity: 0; transition-delay: 220ms; }
 .ks-foot { position: absolute; inset: auto 0 24px; display: flex; justify-content: center; gap: 4px; }
-.ks-foot button { all: unset; cursor: default; padding: 6px 10px; border-radius: 8px; font-size: 12.5px; color: var(--w-dim); }
+.ks-foot button { all: unset; cursor: default; padding: 6px 10px; border-radius: 8px; font-size: clamp(12.5px, 1vw, 14px); color: var(--w-dim); }
 .ks-foot button:hover { color: var(--w-fg); }
 .ks-foot button:focus-visible { box-shadow: 0 0 0 3px var(--w-ring); }
 
