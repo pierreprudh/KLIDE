@@ -5,6 +5,7 @@ import mobility from "../../src-tauri/src/delegate/mobility.json";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { providerEndpointVars, providerGroup, providerRow } from "../agent/providerCatalog";
 import { DELEGATE_IDS } from "../delegates";
+import { isCustomProvider } from "../customProviders";
 
 export type MachineFactTone = "ok" | "warn" | "bad" | "quiet";
 
@@ -12,6 +13,13 @@ export type MachineFactTone = "ok" | "warn" | "bad" | "quiet";
  *  key sync — Rust `machine_key_sync`. Answers the providers now there. */
 export function machineKeySync(id: string, enabled: boolean): Promise<{ synced: string[] }> {
   return invoke("machine_key_sync", { id, enabled });
+}
+
+/** Set which self-hosted endpoints a machine may use: exactly `endpoints`
+ *  (Rust `machine_endpoints.rs`). Rust confirms each new one in a native
+ *  dialog, and the machine tries it before it is stored. Answers the ids there. */
+export function machineShareEndpoints(id: string, endpoints: string[]): Promise<string[]> {
+  return invoke("machine_share_endpoints", { id, endpoints });
 }
 
 /** GitHub as klide-bot — Rust `machine_github.rs`. The App key lives in this
@@ -37,6 +45,8 @@ export type Machine = {
   checkouts?: Record<string, string>;
   /** Keeps a copy of this Mac's API keys; only `machineKeySync` changes it. */
   syncKeys?: boolean;
+  /** Self-hosted endpoints it may use, id → fingerprint; only `machineShareEndpoints` changes it. */
+  endpoints?: Record<string, string>;
   /** Opens PRs as klide-bot; only `machineGithubBot` changes it. */
   githubBot?: boolean;
 };
@@ -67,9 +77,13 @@ export type MachineStatus = {
     /** Runs, but built from older host source than this app (Rust `machines::HelperVerdict::Behind`). */
     hostBehind?: boolean;
     claude: "ready" | "needsLogin" | "missing" | "unknown";
-    /** Providers whose API key is authorized on the machine. */
+    /** What Kit can run on there: providers whose API key is on the machine,
+     *  and the self-hosted endpoints (`custom:*`) it was given. */
     apiKeys?: string[];
     keySync?: "off" | "inSync" | "pending" | "unavailable" | "unknown";
+    /** The self-hosted endpoints chosen for this machine, and whether it holds them as this Mac has them now. */
+    endpoints?: string[];
+    endpointSync?: "off" | "inSync" | "pending" | "unavailable" | "unknown";
     /** Each of `REMOTE_AGENTS` as the probe found it. */
     agents?: {
       id: string;
@@ -104,14 +118,16 @@ export type MobileDelegate = keyof typeof mobility;
 export const REMOTE_AGENTS = DELEGATE_IDS.filter((id): id is MobileDelegate => Object.prototype.hasOwnProperty.call(mobility, id));
 
 /** What a conversation on a Remote machine may run: one of its CLI agents, or
- *  Kit on a hosted API whose key the machine holds (Rust `remote_machine::validate_request`). */
+ *  Kit on a source the machine holds (Rust `remote_machine::validate_request`). */
 export function isRemoteProvider(provider: string): boolean {
   return (REMOTE_AGENTS as readonly string[]).includes(provider) || isRemoteApiProvider(provider);
 }
 
-/** A hosted API a machine can hold a key for: a plain secret, and a URL that
- *  needs nothing from this Mac (Rust `machine_inference::remote_api_provider`). */
+/** A model source a machine can hold a credential for (Rust
+ *  `machine_inference::remote_source`): a self-hosted endpoint, or a hosted API
+ *  with a plain secret and a URL that needs nothing from this Mac. */
 export function isRemoteApiProvider(provider: string): boolean {
+  if (isCustomProvider(provider)) return /^custom:[a-z0-9-]{1,64}$/.test(provider);
   return providerGroup(provider) === "hosted" && providerEndpointVars(provider).length === 0 && !providerRow(provider)?.keyCommand;
 }
 

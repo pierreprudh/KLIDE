@@ -364,7 +364,7 @@ mod tests {
     #[test]
     fn move_installers_are_scoped_to_the_requested_cli() {
         use crate::remote_platform::HostOs;
-        let machine = crate::machines::Machine { id: "mini".into(), label: None, ssh_host: "dev@machine".into(), checkouts: Default::default(), inference: None, sync_keys: false, github_bot: false, helper_sha256: None, synced_fingerprints: None };
+        let machine = crate::machines::Machine { id: "mini".into(), label: None, ssh_host: "dev@machine".into(), checkouts: Default::default(), inference: None, sync_keys: false, github_bot: false, helper_sha256: None, synced_fingerprints: None, endpoints: Default::default() };
         for (name, binary) in [
             ("installClaude", "claude"), ("installOmp", "omp"), ("installCopilot", "copilot"),
             ("installHermes", "hermes"), ("installAntigravity", "agy"), ("installCodex", "codex"),
@@ -424,7 +424,7 @@ curl() {
 
     #[test]
     fn personal_github_login_is_never_started_on_a_shared_remote_account() {
-        let machine = crate::machines::Machine { id: "mini".into(), label: None, ssh_host: "dev@machine".into(), checkouts: Default::default(), inference: None, sync_keys: false, github_bot: false, helper_sha256: None, synced_fingerprints: None };
+        let machine = crate::machines::Machine { id: "mini".into(), label: None, ssh_host: "dev@machine".into(), checkouts: Default::default(), inference: None, sync_keys: false, github_bot: false, helper_sha256: None, synced_fingerprints: None, endpoints: Default::default() };
         for os in [crate::remote_platform::HostOs::Macos, crate::remote_platform::HostOs::Linux, crate::remote_platform::HostOs::Windows] {
             assert!(script(&SetupAction::GitHub, &machine, None, os).unwrap_err().contains("repository-only"));
         }
@@ -465,7 +465,7 @@ curl() {
             id: "mini".into(),
             label: None,
             ssh_host: "dev@machine".into(),
-            checkouts: Default::default(), inference: None, sync_keys: false, github_bot: false, helper_sha256: None, synced_fingerprints: None,
+            checkouts: Default::default(), inference: None, sync_keys: false, github_bot: false, helper_sha256: None, synced_fingerprints: None, endpoints: Default::default(),
         };
         let login = script(
             &SetupAction::SignIn,

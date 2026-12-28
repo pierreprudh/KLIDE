@@ -138,6 +138,11 @@ jobs:
           # Windows installation must be launched by the OpenSSH service,
           # outside GitHub's job container (which forbids breakaway).
           if [ "$RUNNER_OS" != Windows ]; then python -u tests/remote-install-smoke.py "$binary"; fi
+          # A machine keeps a self-hosted model's address and token behind its
+          # wall, which Ubuntu's AppArmor refuses until a profile allows it. The
+          # runner is thrown away after this job, so lift it for the whole runner.
+          if [ "$RUNNER_OS" = Linux ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
+          if [ "$RUNNER_OS" != Windows ]; then python -u tests/remote-self-hosted-smoke.py "$binary"; fi
       - name: Native Windows over OpenSSH
         if: runner.os == 'Windows'
         timeout-minutes: 4

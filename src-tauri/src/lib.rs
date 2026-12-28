@@ -45,6 +45,7 @@ mod machine_connection;
 mod machine_project;
 mod machine_skills;
 pub mod machine_credentials;
+pub mod machine_endpoints;
 pub mod machine_inference;
 pub mod machine_github;
 pub mod secret_wall;
@@ -1660,6 +1661,7 @@ pub fn run() {
             custom_cli_list,
             machines::machines_list,
             machine_inference::machine_key_sync,
+            machine_endpoints::machine_share_endpoints,
             machine_github::klide_bot_app_settings,
             machine_github::klide_bot_app_choose_key,
             machine_github::klide_bot_app_set_id,

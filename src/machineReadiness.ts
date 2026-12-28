@@ -5,17 +5,23 @@
 // only the frontend has: the machine's last checked status.
 import { providerLabel } from "./agent/providerCatalog";
 import { HARNESS_SOURCE_PREFIX, HERMES_SOURCE_PREFIX, routedSelection } from "./agent/harnessSource";
+import { customProviderSync, isCustomProvider } from "./customProviders";
 import { REMOTE_AGENTS, isRemoteApiProvider, type MachineStatus } from "./ipc/machines";
 
 /** What a run needs from the machine (Rust `machines::RemoteNeed`). */
 export type RemoteNeed =
   /** A CLI agent on its own login: installed and signed in there. */
   | { kind: "agentLogin"; agent: string }
-  /** A CLI agent routed to a hosted API: installed there and that API's key — no login. */
+  /** A CLI agent routed to an API or a self-hosted endpoint: installed there and that source's key — no login. */
   | { kind: "routedAgent"; agent: string; api: string }
-  /** Kit on a hosted API: that API's key there. */
+  /** Kit on a hosted API or a self-hosted endpoint: its key or address there. */
   | { kind: "kit"; api: string }
   | { kind: "unsupported" };
+
+/** A model source by the name the person knows it under. */
+export function sourceLabel(id: string): string {
+  return customProviderSync(id)?.label ?? providerLabel(id) ?? id;
+}
 
 export function remoteNeed(provider: string, model?: string | null): RemoteNeed {
   if ((REMOTE_AGENTS as readonly string[]).includes(provider)) {
@@ -42,7 +48,7 @@ export function remoteRunBlocked(
   model?: string | null,
 ): RemoteBlock | null {
   if (!setup) return null;
-  const label = providerLabel(provider) ?? provider;
+  const label = sourceLabel(provider);
   const need = remoteNeed(provider, model);
   if (need.kind === "unsupported") return { why: `${label} can't run there yet`, fix: "unsupported" };
   if (need.kind !== "kit") {
@@ -69,7 +75,8 @@ export function remoteRunBlocked(
     }
   }
   if (need.kind !== "agentLogin" && setup.apiKeys && !setup.apiKeys.includes(need.api)) {
-    return { why: `Authorize a ${providerLabel(need.api) ?? need.api} key for this machine`, fix: "key" };
+    if (isCustomProvider(need.api)) return { why: `Choose ${sourceLabel(need.api)} for this machine`, fix: "key" };
+    return { why: `Authorize a ${sourceLabel(need.api)} key for this machine`, fix: "key" };
   }
   return null;
 }

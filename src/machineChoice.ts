@@ -1,6 +1,7 @@
 import { providerLabel } from "./agent/providerCatalog";
 import type { MachineStatus } from "./ipc/machines";
-import { remoteNeed, remoteRunBlocked } from "./machineReadiness";
+import { isCustomProvider } from "./customProviders";
+import { remoteNeed, remoteRunBlocked, sourceLabel } from "./machineReadiness";
 import { checkAtDispatch } from "./machineStatus";
 import { moveNetworkError } from "./moveNetwork";
 
@@ -25,7 +26,7 @@ export function machinePickerCaption(status: MachineStatus, provider: string, mo
 export function machineSource(status: MachineStatus, provider: string, model?: string | null) {
   const need = remoteNeed(provider, model);
   if (need.kind === "unsupported") return null;
-  if (need.kind !== "agentLogin") return `${providerLabel(need.api) ?? need.api} API`;
+  if (need.kind !== "agentLogin") return isCustomProvider(need.api) ? `${sourceLabel(need.api)} · Self-hosted` : `${sourceLabel(need.api)} API`;
   const agent = status.setup.agents?.find((a) => a.id === need.agent);
   const source = agent?.accountHint ?? `${providerLabel(provider) ?? provider} · Account unverified`;
   return provider === "codex" && model && model !== "default" && !agent?.models?.length

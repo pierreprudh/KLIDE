@@ -53,8 +53,39 @@ pub fn remote_api_provider(id: &str) -> bool {
     })
 }
 
+/// Everything a machine can hold a credential for: a hosted API's key, or a
+/// self-hosted endpoint (`machine_endpoints.rs`).
+pub fn remote_source(id: &str) -> bool { remote_api_provider(id) || crate::machine_endpoints::is_id(id) }
+
+/// Which part of what a machine holds a push replaces: API keys and
+/// self-hosted endpoints have their own switches, so neither erases the other.
+/// `All` is an app from before endpoints (no scope on the wire), and a removal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Scope { #[default] All, Hosted, Endpoints }
+impl Scope {
+    pub fn is_all(&self) -> bool { *self == Self::All }
+    pub fn owns(self, id: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::Hosted => !id.starts_with(crate::custom_providers::CUSTOM_ID_PREFIX),
+            Self::Endpoints => id.starts_with(crate::custom_providers::CUSTOM_ID_PREFIX),
+        }
+    }
+    /// The part of a machine's manifest this scope is about.
+    pub fn part(self, manifest: &Manifest) -> Manifest {
+        manifest.iter().filter(|(id, _)| self.owns(id)).map(|(id, print)| (id.clone(), print.clone())).collect()
+    }
+}
+
+/// Is this process a Run host (`klide ptyd` / `klide scheduled`)? Only there
+/// does a machine's own credential store answer.
+pub(crate) fn is_run_host() -> bool {
+    matches!(std::env::args().nth(1).as_deref(), Some("ptyd" | "scheduled"))
+}
+
 fn provider_dir(provider: &str) -> Result<String, String> {
-    if !remote_api_provider(provider) { return Err(format!("{provider} keys cannot be authorized on a remote machine")); }
+    if !remote_source(provider) { return Err(format!("{provider} keys cannot be authorized on a remote machine")); }
     Ok(format!(".klide/remote-api/{provider}"))
 }
 
@@ -85,6 +116,17 @@ pub(crate) fn destination_key(path: &Path) -> Result<Option<String>, String> {
 /// The key this machine was given for `provider`, read fresh per request.
 pub fn configured_key_for(provider: &str) -> Result<Option<String>, String> {
     if !remote_api_provider(provider) { return Ok(None); }
+    stored(provider)
+}
+
+/// Whether a run on this machine can use `source`.
+pub fn holds(source: &str) -> Result<bool, String> {
+    if crate::machine_endpoints::is_id(source) { return Ok(crate::machine_endpoints::held(source).is_some()); }
+    Ok(configured_key_for(source)?.is_some())
+}
+
+/// What this machine stores under `provider`: a key, or an endpoint's record.
+pub(crate) fn stored(provider: &str) -> Result<Option<String>, String> {
     // Inside the walled host the folder is covered; read through its handle.
     if let Some(key) = crate::secret_wall::read_key(provider) { return key; }
     let Some(home) = crate::cli::home_dir_path() else { return Ok(None); };
@@ -98,7 +140,14 @@ pub fn configured_key() -> Result<Option<String>, String> { configured_key_for("
 pub fn configured_providers() -> Vec<String> {
     crate::providers::PROVIDERS.iter().map(|entry| entry.id)
         .filter(|id| remote_api_provider(id) && configured_key_for(id).ok().flatten().is_some())
-        .map(String::from).collect()
+        .map(String::from).chain(stored_endpoints()).collect()
+}
+
+/// The self-hosted endpoints stored as files on this machine. What a macOS Run
+/// host holds in memory is added by [`reported_manifest`], as for API keys.
+fn stored_endpoints() -> Vec<String> {
+    let Some(entries) = crate::cli::home_dir_path().and_then(|home| std::fs::read_dir(home.join(".klide/remote-api")).ok()) else { return Vec::new() };
+    entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|id| crate::machine_endpoints::is_id(id)).collect()
 }
 
 fn profile_key(path: &Path) -> Result<Option<String>, String> {
@@ -130,12 +179,22 @@ pub fn fingerprint(key: &str) -> String {
 /// What this machine holds now (host side).
 pub fn manifest() -> Manifest {
     configured_providers().into_iter()
-        .filter_map(|id| configured_key_for(&id).ok().flatten().map(|key| (id, fingerprint(&key))))
+        .filter_map(|id| stored(&id).ok().flatten().map(|key| (id, fingerprint(&key))))
         .collect()
 }
 
 #[derive(Serialize, Deserialize)]
-struct Bundle { version: u32, keys: BTreeMap<String, String> }
+struct Bundle {
+    version: u32,
+    keys: BTreeMap<String, String>,
+    /// Absent for `All`, and ignored by a helper from before endpoints, which
+    /// holds nothing but API keys: "replace the keys" means the same to it.
+    #[serde(default, skip_serializing_if = "Scope::is_all")]
+    scope: Scope,
+    /// Endpoints to try from this machine before anything is stored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    probe: Vec<String>,
+}
 const BUNDLE_VERSION: u32 = 1;
 
 /// `klide ptyd sync-keys`: the bundle on stdin, the manifest on stdout.
@@ -146,10 +205,11 @@ pub fn sync_main() -> i32 {
     let result = serde_json::from_str::<Bundle>(&input).map_err(|_| "The key bundle is not valid".to_string())
         .and_then(|bundle| {
             if bundle.version != BUNDLE_VERSION { return Err("This helper does not understand the key bundle; update it in Settings → Machines".into()); }
-            validate_bundle(&bundle.keys)?;
+            validate_scoped(&bundle.keys, bundle.scope)?;
+            crate::machine_endpoints::try_from_here(&bundle.keys, &bundle.probe)?;
             // macOS: the keys go to the Run host's memory, never to disk.
             #[cfg(target_os = "macos")]
-            { crate::secret_wall::vault::sync(bundle.keys) }
+            { crate::secret_wall::vault::sync(bundle.keys, bundle.scope) }
             #[cfg(not(target_os = "macos"))]
             {
                 let home = crate::cli::home_dir_path().ok_or("No home directory")?;
@@ -158,7 +218,7 @@ pub fn sync_main() -> i32 {
                     crate::secret_wall::check().map_err(|_| crate::secret_wall::REFUSED.to_string())?;
                     crate::secret_wall::ensure_no_unwalled_host(&home.join(".klide/run-host"))?;
                 }
-                apply_sync(&home, &bundle.keys)
+                apply_sync(&home, &bundle.keys, bundle.scope)
             }
         });
     match result {
@@ -167,12 +227,12 @@ pub fn sync_main() -> i32 {
     }
 }
 
-/// Replace the keys under `home` with exactly `keys`. Every value is checked
+/// Replace what `scope` covers under `home` with exactly `keys`. Every value is checked
 /// before anything is written, so an invalid bundle changes nothing; a disk
 /// error midway can leave part of it, which the next check pushes again.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-fn apply_sync(home: &Path, keys: &BTreeMap<String, String>) -> Result<Manifest, String> {
-    validate_bundle(keys)?;
+fn apply_sync(home: &Path, keys: &BTreeMap<String, String>, scope: Scope) -> Result<Manifest, String> {
+    validate_scoped(keys, scope)?;
     let root = home.join(".klide/remote-api");
     private_dir(&home.join(".klide"))?;
     private_dir(&root)?;
@@ -185,18 +245,26 @@ fn apply_sync(home: &Path, keys: &BTreeMap<String, String>) -> Result<Manifest, 
         let entry = entry.map_err(|e| e.to_string())?;
         let name = entry.file_name().to_string_lossy().into_owned();
         // GitHub access has its own switch (`machine_github.rs`).
-        if name == crate::machine_github::DIR { continue; }
+        if name == crate::machine_github::DIR || !scope.owns(&name) { continue; }
         if !keys.contains_key(&name) { std::fs::remove_dir_all(entry.path()).map_err(|e| format!("Could not remove the {name} key: {e}"))?; }
     }
     Ok(manifest_of(keys))
 }
 
+/// [`validate_bundle`], and nothing outside the part `scope` replaces.
+pub(crate) fn validate_scoped(keys: &BTreeMap<String, String>, scope: Scope) -> Result<(), String> {
+    if let Some(id) = keys.keys().find(|id| !scope.owns(id)) { return Err(format!("{id} does not belong in this sync")); }
+    validate_bundle(keys)
+}
+
 /// Every key a bundle carries, checked before anything is stored: a remote
-/// API, and one printable, bounded value. A bad bundle changes nothing.
+/// API or a self-hosted endpoint's record, and one printable, bounded value.
+/// A bad bundle changes nothing.
 pub(crate) fn validate_bundle(keys: &BTreeMap<String, String>) -> Result<(), String> {
     for (provider, key) in keys {
         provider_dir(provider)?;
         if key.trim().is_empty() || key.len() > 16384 || key.chars().any(char::is_control) { return Err(format!("The {provider} key is not valid")); }
+        if crate::machine_endpoints::is_id(provider) { crate::machine_endpoints::parse(provider, key)?; }
     }
     Ok(())
 }
@@ -233,7 +301,7 @@ pub fn should_resync(remote: &Manifest, local: &BTreeMap<String, String>, confir
 
 /// Which machines key sync may send to: Linux behind its wall, a macOS host
 /// whose helper keeps keys in memory, nothing else.
-fn sync_supported(os: crate::remote_platform::HostOs, capabilities: &str) -> Result<(), String> {
+pub(crate) fn sync_supported(os: crate::remote_platform::HostOs, capabilities: &str) -> Result<(), String> {
     use crate::remote_platform::HostOs;
     match os {
         HostOs::Linux => Ok(()),
@@ -285,25 +353,29 @@ pub fn pending(local: &BTreeMap<String, String>, remote: &Manifest) -> Vec<Strin
 /// pushes only the set the person already confirmed, back to a memory host
 /// that lost it ([`resync`]); anything else it reports as `pending`.
 static SYNC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) fn sync_lock() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    SYNC_LOCK.lock().map_err(|_| "Key sync lock unavailable".into())
+}
 
 /// Erase every key Klide put on a machine being removed, under the lock. An
 /// empty bundle carries nothing to harvest, so it needs no pinned helper — a
 /// machine installed before pinning can still be cleaned up and removed.
 pub(crate) fn revoke(ssh_host: &str) -> Result<(), String> {
-    let _held = SYNC_LOCK.lock().map_err(|_| "Key sync lock unavailable")?;
-    push(ssh_host, BTreeMap::new(), None).map(|_| ())
+    let _held = sync_lock()?;
+    push(ssh_host, BTreeMap::new(), None, Scope::All, Vec::new()).map(|_| ())
 }
 
 /// Send the confirmed set again to a memory host that lost it, under the same
 /// lock and to the same pinned helper as the switch. Re-reads the machine
 /// under the lock, so a switch turned off or a set changed meanwhile wins.
-pub(crate) fn resync(id: &str, keys: BTreeMap<String, String>) -> Result<Manifest, String> {
-    let _held = SYNC_LOCK.lock().map_err(|_| "Key sync lock unavailable")?;
+pub(crate) fn resync(id: &str, keys: BTreeMap<String, String>, scope: Scope) -> Result<Manifest, String> {
+    let _held = sync_lock()?;
     let machine = crate::machines::get(id).ok_or("Machine was removed")?;
-    if !machine.sync_keys || machine.synced_fingerprints.as_ref() != Some(&manifest_of(&keys)) {
+    let confirmed = if scope == Scope::Endpoints { Some(&machine.endpoints) } else { machine.synced_fingerprints.as_ref().filter(|_| machine.sync_keys) };
+    if confirmed != Some(&manifest_of(&keys)) {
         return Err("Key sync changed meanwhile; nothing was sent".into());
     }
-    push(&machine.ssh_host, keys, machine.helper_sha256.as_deref())
+    push(&machine.ssh_host, keys, machine.helper_sha256.as_deref(), scope, Vec::new())
 }
 
 /// Exit code and marker the remote side uses when the helper it was about to
@@ -327,17 +399,18 @@ fn verified_sync_command(expected_sha256: &str) -> Result<String, String> {
     ))
 }
 
-/// Push `keys` (the whole set; empty revokes all) to `ssh_host`. A bundle
+/// Push `keys` (all of `scope`; empty revokes it) to `ssh_host`, after the
+/// machine has tried the endpoints in `probe`. A bundle
 /// that holds any key goes only to a helper matching `helper_sha256`, the
 /// fingerprint recorded when Klide installed it; without one it isn't sent.
-pub(crate) fn push(ssh_host: &str, keys: BTreeMap<String, String>, helper_sha256: Option<&str>) -> Result<Manifest, String> {
+pub(crate) fn push(ssh_host: &str, keys: BTreeMap<String, String>, helper_sha256: Option<&str>, scope: Scope, probe: Vec<String>) -> Result<Manifest, String> {
     let command = if keys.is_empty() {
         format!("{} ptyd sync-keys", crate::remote_platform::UNIX_HELPER)
     } else {
         let pinned = helper_sha256.ok_or("This machine's helper isn't pinned yet — reinstall the host on it (Settings → Machines), then sync again")?;
         verified_sync_command(pinned)?
     };
-    let bundle = serde_json::to_vec(&Bundle { version: BUNDLE_VERSION, keys }).map_err(|e| e.to_string())?;
+    let bundle = serde_json::to_vec(&Bundle { version: BUNDLE_VERSION, keys, scope, probe }).map_err(|e| e.to_string())?;
     let out = crate::machine_connection::run_input(ssh_host, &command, bundle).map_err(|error| {
         if error.contains(HELPER_MISMATCH) {
             "The helper on this machine (~/.klide/bin/klide) isn't the one Klide installed — no keys were sent. Reinstall the host, then sync again".to_string()
@@ -399,14 +472,14 @@ pub async fn machine_key_sync(app: tauri::AppHandle, id: String, enabled: bool) 
         if !approved { return Err("Key sync was cancelled; nothing was sent".into()); }
     }
     crate::blocking::run(move || {
-        let _held = SYNC_LOCK.lock().map_err(|_| "Key sync lock unavailable")?;
+        let _held = sync_lock()?;
         // Re-read under the lock: the machine may have been removed or edited
         // while the dialog was open, and keys go only where the person agreed.
         let machine = crate::machines::get(&id).ok_or("Machine was removed; nothing was sent")?;
         if machine.ssh_host != confirmed.ssh_host || machine.helper_sha256 != confirmed.helper_sha256 {
             return Err("This machine changed while you were confirming; nothing was sent. Try again".into());
         }
-        let manifest = push(&machine.ssh_host, keys, machine.helper_sha256.as_deref())?;
+        let manifest = push(&machine.ssh_host, keys, machine.helper_sha256.as_deref(), Scope::Hosted, Vec::new())?;
         crate::machines::set_sync_keys(&machine.id, enabled)?;
         // What the person just confirmed: a memory host that later forgets
         // may get exactly this set back without asking (`should_resync`).
@@ -430,7 +503,7 @@ mod tests {
     fn keys_go_only_to_a_pinned_helper_and_an_empty_bundle_needs_none() {
         let keys: BTreeMap<String, String> = [("openrouter".to_string(), "sk-or".to_string())].into();
         // Refused before any SSH: the host name below is never dialled.
-        assert!(push("nobody@invalid.example", keys, None).unwrap_err().contains("pinned"));
+        assert!(push("nobody@invalid.example", keys, None, Scope::Hosted, Vec::new()).unwrap_err().contains("pinned"));
         let sum = "AB".repeat(32);
         let command = verified_sync_command(&sum).unwrap();
         assert!(command.contains(&"ab".repeat(32)), "compared lowercase, as sha256sum prints");
@@ -452,20 +525,53 @@ mod tests {
         std::fs::create_dir_all(home.join(".klide/remote-api/mistral")).unwrap();
         std::fs::write(home.join(".klide/remote-api/mistral/api-key"), "old").unwrap();
         let keys: BTreeMap<String, String> = [("openrouter".to_string(), "sk-or".to_string()), ("deepseek".to_string(), "sk-ds".to_string())].into();
-        let manifest = apply_sync(&home, &keys).unwrap();
+        let manifest = apply_sync(&home, &keys, Scope::All).unwrap();
         assert_eq!(manifest.keys().collect::<Vec<_>>(), ["deepseek", "openrouter"]);
         assert!(!home.join(".klide/remote-api/mistral").exists(), "a key gone from the Mac is gone here");
         assert_eq!(destination_key(&home.join(".klide/remote-api/openrouter/api-key")).unwrap().as_deref(), Some("sk-or"));
         assert!(pending(&keys, &manifest).is_empty());
         let changed: BTreeMap<String, String> = [("openrouter".to_string(), "sk-new".to_string())].into();
         assert_eq!(pending(&changed, &manifest), ["deepseek", "openrouter"]);
-        assert!(apply_sync(&home, &[("ollama".to_string(), "x".to_string())].into()).is_err());
+        assert!(apply_sync(&home, &[("ollama".to_string(), "x".to_string())].into(), Scope::All).is_err());
         assert!(home.join(".klide/remote-api/deepseek").exists(), "a refused bundle changes nothing");
         std::fs::create_dir_all(home.join(".klide/remote-api/github-app")).unwrap();
-        assert!(apply_sync(&home, &BTreeMap::new()).unwrap().is_empty());
+        assert!(apply_sync(&home, &BTreeMap::new(), Scope::All).unwrap().is_empty());
         let left: Vec<_> = std::fs::read_dir(home.join(".klide/remote-api")).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, ["github-app"], "key sync leaves GitHub access to its own switch");
         std::fs::remove_dir_all(home).unwrap();
+    }
+    #[test]
+    fn api_keys_and_self_hosted_endpoints_replace_only_their_own_part() {
+        let home = std::env::temp_dir().join(format!("klide-scope-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let held = |home: &Path| { let mut names: Vec<_> = std::fs::read_dir(home.join(".klide/remote-api")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect(); names.sort(); names };
+        let key: BTreeMap<String, String> = [("openrouter".to_string(), "sk-or".to_string())].into();
+        let lab: BTreeMap<String, String> = [("custom:lab".to_string(), r#"{"label":"Lab","baseUrl":"https://lab.example/v1","token":"tok"}"#.to_string())].into();
+        apply_sync(&home, &key, Scope::Hosted).unwrap();
+        apply_sync(&home, &lab, Scope::Endpoints).unwrap();
+        assert_eq!(held(&home), ["custom:lab", "openrouter"]);
+        apply_sync(&home, &BTreeMap::new(), Scope::Hosted).unwrap();
+        assert_eq!(held(&home), ["custom:lab"], "turning key sync off keeps the endpoints");
+        apply_sync(&home, &key, Scope::Hosted).unwrap();
+        apply_sync(&home, &BTreeMap::new(), Scope::Endpoints).unwrap();
+        assert_eq!(held(&home), ["openrouter"], "removing the endpoints keeps the keys");
+        assert!(apply_sync(&home, &lab, Scope::Hosted).is_err() && apply_sync(&home, &key, Scope::Endpoints).is_err());
+        assert!(apply_sync(&home, &[("custom:lab".to_string(), "sk-not-a-record".to_string())].into(), Scope::Endpoints).is_err());
+        apply_sync(&home, &lab, Scope::Endpoints).unwrap();
+        apply_sync(&home, &BTreeMap::new(), Scope::All).unwrap();
+        assert!(held(&home).is_empty(), "removing the machine erases both");
+        std::fs::remove_dir_all(home).unwrap();
+    }
+    #[test]
+    fn a_key_bundle_reads_the_same_to_a_helper_from_before_endpoints() {
+        #[derive(Deserialize)]
+        struct Old { version: u32, keys: BTreeMap<String, String> }
+        let keys: BTreeMap<String, String> = [("openrouter".to_string(), "sk-or".to_string())].into();
+        let line = serde_json::to_string(&Bundle { version: BUNDLE_VERSION, keys: keys.clone(), scope: Scope::Hosted, probe: Vec::new() }).unwrap();
+        let old: Old = serde_json::from_str(&line).unwrap();
+        assert!(old.version == BUNDLE_VERSION && old.keys == keys);
+        let back: Bundle = serde_json::from_str(r#"{"version":1,"keys":{}}"#).unwrap();
+        assert!(back.scope.is_all() && back.probe.is_empty(), "an older app replaces everything, as before");
     }
     #[test]
     fn a_bundle_is_checked_whole_and_its_manifest_never_holds_a_key() {

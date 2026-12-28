@@ -140,7 +140,12 @@ pub enum Request {
     /// host holds with exactly `keys`. Refused unless this daemon is the
     /// memory vault; a host older than the variant answers "bad request".
     /// Advertised as `key-memory` in `ptyd capabilities`, not a protocol bump.
-    SetKeys { keys: SecretKeys },
+    /// `scope` says which part `keys` replaces; absent, all of it.
+    SetKeys {
+        keys: SecretKeys,
+        #[serde(default, skip_serializing_if = "crate::machine_inference::Scope::is_all")]
+        scope: crate::machine_inference::Scope,
+    },
     /// The providers the memory vault holds, with fingerprints — never values.
     KeyManifest,
     ChatStart {
@@ -403,12 +408,12 @@ mod tests {
     #[test]
     fn a_key_request_round_trips_and_never_prints_a_key() {
         let keys = SecretKeys([("openrouter".to_string(), "sk-or-secret".to_string())].into());
-        let request = Request::SetKeys { keys: keys.clone() };
+        let request = Request::SetKeys { keys: keys.clone(), scope: Default::default() };
         assert!(!format!("{request:?}").contains("sk-or-secret"));
         assert!(format!("{request:?}").contains("openrouter"));
         let line = serde_json::to_string(&request).unwrap();
         assert_eq!(line, r#"{"type":"set_keys","keys":{"openrouter":"sk-or-secret"}}"#);
-        assert!(matches!(serde_json::from_str::<Request>(&line).unwrap(), Request::SetKeys { keys: back } if back == keys));
+        assert!(matches!(serde_json::from_str::<Request>(&line).unwrap(), Request::SetKeys { keys: back, .. } if back == keys));
         assert_eq!(serde_json::to_string(&Request::KeyManifest).unwrap(), r#"{"type":"key_manifest"}"#);
     }
 
