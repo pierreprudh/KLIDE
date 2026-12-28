@@ -811,7 +811,7 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
     if let Some(local) = &seen.local_endpoints {
         let (word, error) = sync_word(has_capability(capabilities, crate::machine_endpoints::CAPABILITY), local, &crate::machine_inference::Scope::Endpoints.part(&remote));
         status.setup.endpoint_sync = word.into();
-        if let Some(error) = error { status.facts.push(fact("Self-hosted models", error, "warn", None)); }
+        if let Some(error) = error { status.facts.push(fact("Self-hosted sync", error, "warn", None)); }
     }
     // A host older than `remote-api` runs only Claude Code on its login, so
     // keys authorized for it would be unusable until it is updated.
