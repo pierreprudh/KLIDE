@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Cerulean is the main theme.** On a light Mac, Klide opens in Cerulean unless you picked a light theme yourself. Every other theme is still in Settings → Appearance.
+- **Kit, the Klide agent.** Klide's own agent shows its name and its role together in Settings, the empty chat, the scan picker and tooltips. It was called "AI Assistant", "Klide" or "Kit" depending on the screen.
 - **Fixed:** `klide run` no longer crashes when Kit's answer has an accent, an emoji or any other non-English letter.
 - **Fixed:** Kit reads web pages that carry a stylesheet. `web_fetch` dropped everything after the first `<style>` tag, so many pages came back empty.
 - **Fixed:** Retry, Edit and Delete now change what the agent remembers, not only what you see. The replaced or deleted messages still went to the model, came back after a reload, and stayed in a CLI's own session. Branch starts from the messages it shows; it used to start with none. Files an earlier answer changed stay as they are.

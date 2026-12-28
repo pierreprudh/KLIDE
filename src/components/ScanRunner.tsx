@@ -8,6 +8,7 @@ import { remoteRunBlocked } from "../machineReadiness";
 import { recheckMachineStatus, type MachineCheck } from "../machineStatus";
 import { updateMachineHelper } from "../machineHelperUpdate";
 import { MachineIcon, ThisMacIcon } from "../icons";
+import { KIT_NAME, KIT_ROLE } from "../agent/kit";
 import { KlideMark, ProviderLogo } from "./ai/icons";
 import { ModelPicker } from "./ai/ModelPicker";
 import { ScheduleSelect, type ScheduleSelectOption } from "./ScheduleSelect";
@@ -78,7 +79,7 @@ export function ScanRunner({ runOn, machines, fixed, root, machine, provider, mo
     const issue = remoteRunBlocked(setup, a.value, CLI_DEFAULT_MODEL);
     return { ...a, group: "CLI agents", description: issue?.why ?? (remote ? "Signed in on " + (host ? machineLabel(host) : runOn) : "Uses your CLI login"), disabled: !!issue };
   });
-  runners.unshift({ value: "kit", label: "Kit", icon: <KlideMark size={18} />, description: providers.length ? "Choose a provider and model" : "Authorize an API key in Machines", disabled: !providers.length });
+  runners.unshift({ value: "kit", label: KIT_NAME, icon: <KlideMark size={18} />, description: providers.length ? `${KIT_ROLE}, on the model you choose` : "Authorize an API key in Machines", disabled: !providers.length });
   const canEnterId = remote && !cli && providers.some(p => p.value === provider);
   const selected = setup?.agents?.find(a => a.id === provider);
   const needsUpdate = setup?.connection === "connected" && status?.target?.os === "linux" && !setup.scheduleReports;

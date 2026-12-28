@@ -16,7 +16,17 @@ export type ThemeMeta = {
   swatches: string[];
 };
 
+/** Klide's main theme: what a first run on a light Mac opens in. */
+export const MAIN_THEME: ThemeId = "cerulean";
+
 export const THEMES: ThemeMeta[] = [
+  {
+    id: "cerulean",
+    name: "Cerulean",
+    description: "Klide’s own: white canvas, grey sidebar, water blue only where something is highlighted.",
+    isDark: false,
+    swatches: ["#F5F6F7", "#FFFFFF", "#2596BE", "#1C1B18"],
+  },
   {
     id: "klide-light",
     name: "Klide Light",
@@ -58,13 +68,6 @@ export const THEMES: ThemeMeta[] = [
     description: "Clean white workspace with crisp blue UI states.",
     isDark: false,
     swatches: ["#F5F6F7", "#FFFFFF", "#0969DA", "#24292F"],
-  },
-  {
-    id: "cerulean",
-    name: "Cerulean",
-    description: "White canvas, grey sidebar, blue only where something is highlighted.",
-    isDark: false,
-    swatches: ["#F5F6F7", "#FFFFFF", "#2596BE", "#1C1B18"],
   },
   {
     id: "solarized-dark",
@@ -276,7 +279,7 @@ export function normalizeThemeId(value: string | null): ThemeId {
   if (value === "dark") return "cursor-dark";
   return THEMES.some((theme) => theme.id === value)
     ? (value as ThemeId)
-    : "klide-light";
+    : MAIN_THEME;
 }
 
 export function getNextThemeId(id: ThemeId): ThemeId {

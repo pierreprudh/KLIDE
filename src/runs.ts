@@ -5,6 +5,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { readAgentRunEvents } from "./agent/client";
+import { KIT_NAME } from "./agent/kit";
 import { foldAgentEvents, foldedToRunMessages } from "./agent/foldEvents";
 
 import { DELEGATES, isDelegateId, type DelegateId } from "./delegates";
@@ -435,7 +436,7 @@ export const LIFECYCLE_COLOR: Record<RunLifecycleStatus, string> = Object.fromEn
 // runs are the one row that isn't a Delegate.
 export const SOURCE_LABEL: Record<RunSource, string> = {
   ...(Object.fromEntries(DELEGATES.map((d) => [d.id, d.label])) as Record<DelegateId, string>),
-  klide: "Klide",
+  klide: KIT_NAME,
 };
 
 // A subtle per-source tint for the row badge — distinct but never loud.
