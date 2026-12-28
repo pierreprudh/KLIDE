@@ -2435,7 +2435,7 @@ function App() {
             fill
             visible
             showHidden={showHiddenFiles}
-            width={panelLayout.explorer?.w ?? 280}
+            width={panelLayout.explorer?.w ?? 220}
             workspaceRoot={workspaceRoot}
             onOpen={openFile}
             onRootChange={changeRoot}

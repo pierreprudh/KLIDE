@@ -76,16 +76,6 @@ export function mergeAiPanels(
   });
 }
 
-// Local copy of the numeric-setting reader — used only by the one-time
-// legacy-layout migration below. (App keeps its own for editor settings;
-// see candidate #5 for unifying localStorage access.)
-function readNumberSetting(key: string, fallback: number, min: number, max: number): number {
-  const stored = localStorage.getItem(key);
-  if (stored === null) return fallback;
-  const raw = Number(stored);
-  return Number.isFinite(raw) ? Math.min(max, Math.max(min, raw)) : fallback;
-}
-
 /**
  * A layout may only be written back for the workspace it was *hydrated from*.
  *
@@ -140,7 +130,6 @@ export function usePanelLayout(opts: {
   const [workbenchSize, setWorkbenchSize] = useState({ w: 0, h: 0 });
   const [panelLayout, setPanelLayout] = useState<PanelLayout>(() => ({}));
   const [layoutHydratedRoot, setLayoutHydratedRoot] = useState<string | null>(null);
-  const [layoutMigrated, setLayoutMigrated] = useState(false);
   const [aiPanels, setAiPanels] = useState<AiPanelInstance[]>(() => [
     { id: "ai-main", rect: { x: 0, y: 0, w: 360, h: 360 } },
   ]);
@@ -238,8 +227,7 @@ export function usePanelLayout(opts: {
   }
 
   // Load the saved layout for the current workspace (if any), otherwise
-  // build a default. Migrate from the legacy per-key localStorage entries
-  // on first run so users don't lose their existing widths.
+  // build a default.
   useEffect(() => {
     if (!workspaceRoot || workbenchSize.w === 0 || workbenchSize.h === 0) return;
     if (layoutHydratedRoot === workspaceRoot && Object.keys(panelLayout).length > 0) {
@@ -256,53 +244,13 @@ export function usePanelLayout(opts: {
       setLayoutHydratedRoot(workspaceRoot);
       return;
     }
-    if (!layoutMigrated) {
-      setLayoutMigrated(true);
-      const migrated: PanelLayout = {
-        anchored: true,
-        explorer: {
-          x: 0,
-          y: 0,
-          w: readNumberSetting("klide-left-width", 280, 220, 520),
-          h: workbenchSize.h - readNumberSetting("klide-terminal-height", 240, 140, 460) - 6,
-        },
-        git: {
-          x: 0,
-          y: 0,
-          w: readNumberSetting("klide-git-width", 280, 220, 520),
-          h: workbenchSize.h - readNumberSetting("klide-terminal-height", 240, 140, 460) - 6,
-        },
-        ai: [{
-          id: "ai-main",
-          rect: {
-            x: workbenchSize.w - readNumberSetting("klide-ai-width", 380, 300, 620),
-            y: 0,
-            w: readNumberSetting("klide-ai-width", 380, 300, 620),
-            h: workbenchSize.h - readNumberSetting("klide-terminal-height", 240, 140, 460) - 6,
-          },
-        }],
-        terminal: {
-          x: 0,
-          y: workbenchSize.h - readNumberSetting("klide-terminal-height", 240, 140, 460) - 6,
-          w: workbenchSize.w - readNumberSetting("klide-ai-width", 380, 300, 620) - 6,
-          h: readNumberSetting("klide-terminal-height", 240, 140, 460),
-        },
-        workbenchW: workbenchSize.w,
-        workbenchH: workbenchSize.h,
-      };
-      setPanelLayout(migrated);
-      syncAiPanelsFromRects(migrated.ai);
-      savePanelLayout(workspaceRoot, migrated);
-      setLayoutHydratedRoot(workspaceRoot);
-      return;
-    }
     const fresh = defaultPanelLayout(workbenchSize.w, workbenchSize.h);
     setPanelLayout(fresh);
     syncAiPanelsFromRects(fresh.ai);
     savePanelLayout(workspaceRoot, fresh);
     setLayoutHydratedRoot(workspaceRoot);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceRoot, workbenchSize.w, workbenchSize.h, layoutMigrated, layoutHydratedRoot]);
+  }, [workspaceRoot, workbenchSize.w, workbenchSize.h, layoutHydratedRoot]);
 
   // Persist layout on change (debounced via the React batched updates).
   // Stamp the current workbench size so a later re-open at a different size

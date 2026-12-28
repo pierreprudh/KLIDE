@@ -2899,6 +2899,12 @@ textarea.klide-diff-comment-input:focus-visible {
   right: 18px;
 }
 
+/* The name of a button in Monaco's own boxes (Find). It never takes the mouse:
+   near the editor's edge it wraps, grows over its button and ate the click. */
+:root .context-view:has(> .workbench-hover-container) {
+  pointer-events: none;
+}
+
 /* --- Hover and signature: the code first, then what it means. */
 :root .monaco-editor .monaco-resizable-hover > .monaco-hover {
   background: none;
