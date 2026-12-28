@@ -3026,17 +3026,10 @@ fn read_file_lines(ws: &Workspace, path: &str, start: usize, end: Option<usize>)
     }
 }
 
-/// A file's text for a search or a range read, or why it can't be had. The
-/// caller has already passed the workspace guard.
+/// A file's text for a range read, or why it can't be had. The caller has
+/// already passed the workspace guard.
 fn read_scannable(path: &Path) -> Result<String, String> {
-    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    if !meta.is_file() {
-        return Err("not a file".to_string());
-    }
-    if meta.len() > MAX_SCAN_BYTES {
-        return Err(format!("too large ({} bytes, max {MAX_SCAN_BYTES})", meta.len()));
-    }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = crate::search::read_scannable(path, MAX_SCAN_BYTES)?;
     String::from_utf8(bytes).map_err(|_| "not a text file".to_string())
 }
 
@@ -3119,52 +3112,28 @@ fn list_dir(ws: &Workspace, path: &str) -> ToolResult {
     })
 }
 
+/// Folders the agent's searches never enter.
+const IGNORED_DIRS: &[&str] = &[
+    ".git", "node_modules", "target", "dist", "build", ".next", ".turbo", ".cache", "coverage",
+    ".venv", "__pycache__",
+];
+
 fn ignored_dir(name: &str) -> bool {
-    matches!(
-        name,
-        ".git"
-            | "node_modules"
-            | "target"
-            | "dist"
-            | "build"
-            | ".next"
-            | ".turbo"
-            | ".cache"
-            | "coverage"
-            | ".venv"
-            | "__pycache__"
-    )
+    IGNORED_DIRS.contains(&name)
 }
 
-pub(super) fn walk_files(root: &Path, start: &Path, out: &mut Vec<PathBuf>) {
-    if out.len() >= MAX_WALK_FILES {
-        return;
+/// The files an agent may search under `start`, up to `MAX_WALK_FILES`.
+/// Credentials are left out (`sensitive_paths`).
+pub(super) fn walk_files(root: &Path, start: &Path) -> Vec<PathBuf> {
+    crate::search::Walk {
+        ignored: IGNORED_DIRS,
+        max_files: MAX_WALK_FILES,
+        max_depth: usize::MAX,
+        links: false,
+        skip: &|path| is_sensitive_path(root, path),
     }
-    let Ok(entries) = std::fs::read_dir(start) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if out.len() >= MAX_WALK_FILES {
-            return;
-        }
-        let path = entry.path();
-        let Ok(ft) = entry.file_type() else {
-            continue;
-        };
-        if is_sensitive_path(root, &path) {
-            continue;
-        }
-        if ft.is_dir() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if !ignored_dir(&name) {
-                walk_files(root, &path, out);
-            }
-        } else if ft.is_file() && path.starts_with(root) {
-            out.push(path);
-        }
-    }
+    .files(start)
 }
-
 
 fn glob(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
     let pattern = match trimmed_arg(input, "pattern") {
@@ -3179,9 +3148,7 @@ fn glob(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
     if let Err(e) = ws.guard(&start, Access::Agent) {
         return err(e);
     }
-    let mut files = Vec::new();
-    walk_files(ws.root(), &start, &mut files);
-    let mut matches: Vec<String> = files
+    let mut matches: Vec<String> = walk_files(ws.root(), &start)
         .into_iter()
         .filter_map(|path| {
             let rel = ws.display(&path);
@@ -3221,12 +3188,7 @@ fn grep(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
         return err(e);
     }
     let single = start.is_file();
-    let mut files = Vec::new();
-    if single {
-        files.push(start);
-    } else {
-        walk_files(ws.root(), &start, &mut files);
-    }
+    let files = if single { vec![start] } else { walk_files(ws.root(), &start) };
     // "(none)" is read as proof that something does not exist, so whatever
     // was not searched is said.
     let mut notes = Vec::new();
@@ -3236,24 +3198,25 @@ fn grep(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
         ));
     }
     let mut rows = Vec::new();
-    'files: for file in files {
-        let content = match read_scannable(&file) {
-            Ok(content) => content,
+    // One more than is shown, so the cap is said only when it left something out.
+    let found = crate::search::scan(&files, &pattern, max + 1, MAX_SCAN_BYTES, |line| clip_line(line).into_owned());
+    'files: for (at, hits) in found {
+        let file = ws.display(&files[at]);
+        match hits {
+            Ok(hits) => {
+                for hit in hits {
+                    if rows.len() >= max {
+                        notes.push(format!("Stopped at {max} matches; there are more."));
+                        break 'files;
+                    }
+                    rows.push(format!("{file}:{}: {}", hit.line, hit.text));
+                }
+            }
             // Images and other binaries are expected in a folder walk.
             Err(why) if single || why.starts_with("too large") => {
-                notes.push(format!("Not searched: {} is {why}.", ws.display(&file)));
-                continue;
+                notes.push(format!("Not searched: {file} is {why}."));
             }
-            Err(_) => continue,
-        };
-        for (idx, line) in content.lines().enumerate() {
-            if line.contains(&pattern) {
-                if rows.len() >= max {
-                    notes.push(format!("Stopped at {max} matches; there are more."));
-                    break 'files;
-                }
-                rows.push(format!("{}:{}: {}", ws.display(&file), idx + 1, clip_line(line)));
-            }
+            Err(_) => {}
         }
     }
     let mut out = format!(
