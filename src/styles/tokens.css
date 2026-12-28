@@ -11534,7 +11534,7 @@ button.klide-code-card-body:hover {
 }
 @keyframes klide-water-line {
   0%, 100% { opacity: 0.12; transform: scaleX(0.9); }
-  42% { opacity: 0.6; transform: scaleX(1); }
+  42% { opacity: 0.45; transform: scaleX(1); }
 }
 /* The word sits where the figure's controls will, so the foot of the block
    does not jump when the picture lands. It wears the Working row's shimmer
