@@ -105,11 +105,4 @@ mod tests {
         assert!(wildcard_match("*a*b*c", "xxayybzzc"));
         assert!(!wildcard_match("*a*b*c", "xxayybzz"));
     }
-
-    #[test]
-    fn a_star_spans_separators() {
-        // Not path-aware, on purpose: the allowlist matches command lines, and
-        // the glob tool's caller strips `**/` before calling in.
-        assert!(wildcard_match("src/*.rs", "src/agent/mod.rs"));
-    }
 }

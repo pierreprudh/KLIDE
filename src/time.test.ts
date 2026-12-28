@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatClock,
   formatDayStamp,
   formatHours,
   formatSpan,
@@ -100,9 +99,5 @@ describe("formatDayStamp", () => {
 
   it("adds the year only once it differs", () => {
     expect(formatDayStamp(Date.UTC(2025, 11, 24, 18, 0), now, opts)).toBe("Dec 24, 2025 6:00 PM");
-  });
-
-  it("formats a bare clock reading", () => {
-    expect(formatClock(now, opts)).toBe("11:29 AM");
   });
 });

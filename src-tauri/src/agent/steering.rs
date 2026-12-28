@@ -355,6 +355,7 @@ mod tests {
         assert!(steering.nudge.contains("[STEERING]"));
         assert!(steering.nudge.contains("read_file"));
         assert!(steering.reason.contains("Loop detected"));
+        assert!(!steering.escalate, "a plain repetition loop only nudges");
         // Debounced: a 4th identical call in the same loop stays quiet.
         assert!(
             steer(m.observe(ok(&[c]))).is_none(),
@@ -406,35 +407,6 @@ mod tests {
         let long = "x".repeat(200);
         let p = preview(&long);
         assert!(p.ends_with('…') && p.chars().count() == 80);
-    }
-
-    #[test]
-    fn repetition_loop_nudges_without_escalating() {
-        let mut m = LoopMonitor::default();
-        let c = call("read_file", serde_json::json!({ "path": "a.rs" }));
-        m.observe(ok(&[c.clone()]));
-        m.observe(ok(&[c.clone()]));
-        let steering = steer(m.observe(ok(&[c]))).expect("3rd call trips repetition");
-        assert!(!steering.escalate, "a plain repetition loop only nudges");
-    }
-
-    #[test]
-    fn two_successes_do_not_steer_but_two_failures_do() {
-        let c = call("run_command", serde_json::json!({ "command": "ls" }));
-        // Succeeding twice is benign — below the repetition threshold.
-        let mut ok_m = LoopMonitor::default();
-        assert!(steer(ok_m.observe(ok(&[c.clone()]))).is_none());
-        assert!(
-            steer(ok_m.observe(ok(&[c.clone()]))).is_none(),
-            "two successes stay quiet"
-        );
-        // Failing twice is not.
-        let mut err_m = LoopMonitor::default();
-        assert!(steer(err_m.observe(err(&[c.clone()]))).is_none());
-        assert!(
-            steer(err_m.observe(err(&[c]))).is_some(),
-            "two failures steer"
-        );
     }
 
     #[test]

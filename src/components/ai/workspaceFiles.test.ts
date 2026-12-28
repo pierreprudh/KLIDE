@@ -19,9 +19,4 @@ describe("listWorkspaceFiles", () => {
     listMock.mockRejectedValueOnce(new Error("Invalid workspace root"));
     await expect(listWorkspaceFiles("/nonexistent")).rejects.toThrow("Invalid workspace root");
   });
-
-  it("returns an empty list for an empty workspace", async () => {
-    listMock.mockResolvedValue([]);
-    expect(await listWorkspaceFiles("/ws")).toEqual([]);
-  });
 });

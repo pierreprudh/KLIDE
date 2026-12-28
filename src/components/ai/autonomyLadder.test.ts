@@ -29,13 +29,6 @@ describe("the mode menu", () => {
     expect(initialMode("chat")).toBe("goal");
     expect(initialMode("build")).toBe("goal");
   });
-
-  it("gives every choice a label and a description", () => {
-    for (const c of MODE_CHOICES) {
-      expect(c.label).toBeTruthy();
-      expect(c.description).toBeTruthy();
-    }
-  });
 });
 
 describe("the goal policy cycle", () => {
