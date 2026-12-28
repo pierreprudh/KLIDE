@@ -2310,8 +2310,8 @@ export function AiPanel({
     [workspaceRoot, stopAfterRejection, skills, projectRules, projectRulesFile, harnessSettings],
   );
   const systemPromptForDraft = useMemo(
-    () => systemPromptFor(promptContext, { mode: effectiveMode, provider, model, toolsAvailable: toolsAvailableForDraft, text: input }),
-    [promptContext, effectiveMode, provider, model, toolsAvailableForDraft, input],
+    () => systemPromptFor(promptContext, { mode: effectiveMode, provider, model, toolsAvailable: toolsAvailableForDraft }),
+    [promptContext, effectiveMode, provider, model, toolsAvailableForDraft],
   );
 
   useEffect(() => {
@@ -3676,7 +3676,7 @@ export function AiPanel({
     // The same prompt as the draft estimate, plus the turn's own role.
     const systemPrompt = systemPromptFor(promptContext, {
       mode: turn.mode, provider: turn.provider, model: turn.model,
-      toolsAvailable: turn.modelSupportsTools, text: turn.text,
+      toolsAvailable: turn.modelSupportsTools,
       subagent: turn.subagent ? resolveSubagent(turn.subagent) : undefined,
     });
     const reflectionLevel = turn.modelSupportsReflection ? turn.reflectionLevel : undefined;
@@ -4008,7 +4008,7 @@ export function AiPanel({
     setMsgs(msgsRef.current);
     const childModel = def.model ?? model;
     const systemPrompt = systemPromptFor(promptContext, {
-      mode: def.mode, provider, model: childModel, text: task, subagent: def, background: true,
+      mode: def.mode, provider, model: childModel, subagent: def, background: true,
       toolsAvailable: modelSupportsTools && def.mode !== "chat",
     });
     let report = "";
