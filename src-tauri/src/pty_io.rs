@@ -177,11 +177,19 @@ mod tests {
     fn coalescer_emits_a_lone_chunk_without_waiting() {
         let (seen_tx, seen_rx) = std::sync::mpsc::channel::<std::time::Instant>();
         let (tx, handle) = spawn_pty_coalescer(move |_| { let _ = seen_tx.send(std::time::Instant::now()); });
-        std::thread::sleep(std::time::Duration::from_millis(40));
-        let sent = std::time::Instant::now();
-        tx.send("a".into()).unwrap();
-        let at = seen_rx.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
-        assert!(at.duration_since(sent) < std::time::Duration::from_millis(8));
+        // The best of five: a busy machine can delay one, but a coalescer that
+        // held a lone chunk for a frame would delay them all.
+        let fastest = (0..5)
+            .map(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(40));
+                let sent = std::time::Instant::now();
+                tx.send("a".into()).unwrap();
+                let at = seen_rx.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
+                at.duration_since(sent)
+            })
+            .min()
+            .unwrap();
+        assert!(fastest < std::time::Duration::from_millis(8), "{fastest:?}");
         drop(tx);
         handle.join().unwrap();
     }

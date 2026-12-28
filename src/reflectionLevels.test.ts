@@ -51,15 +51,11 @@ describe("reflection levels", () => {
     const wire = ["minimal", "low", "medium", "high", "xhigh"];
 
     it("keeps a level the model publishes", () => {
-      expect(reflectionLevelWithin("max", codex)).toBe("max");
-      expect(reflectionLevelWithin("minimal", wire)).toBe("minimal");
-    });
-
-    it("never downgrades a real `max` into `xhigh`", () => {
       // The regression this guards: `max` was an older Klide name for `xhigh`,
       // so the old normalizer rewrote it unconditionally. On a Codex model
       // that silently runs the task one level weaker than asked.
-      expect(reflectionLevelWithin("max", codex)).not.toBe("xhigh");
+      expect(reflectionLevelWithin("max", codex)).toBe("max");
+      expect(reflectionLevelWithin("minimal", wire)).toBe("minimal");
     });
 
     it("still translates the legacy names where they were only names", () => {

@@ -553,9 +553,17 @@ fn first_host_that_spawns(
 fn first_host_that_claims<'a>(
     app: &'a tauri::AppHandle,
     local: &'a SessionHost,
+    op: impl FnMut(&dyn SessionHosting) -> Result<bool, String>,
+) -> Result<bool, String> {
+    first_claim(both_hosts(app, local), op)
+}
+
+/// The walk itself, over any hosts, so the tests drive this code.
+fn first_claim(
+    hosts: [Box<dyn SessionHosting + '_>; 2],
     mut op: impl FnMut(&dyn SessionHosting) -> Result<bool, String>,
 ) -> Result<bool, String> {
-    for host in both_hosts(app, local) {
+    for host in hosts {
         if op(host.as_ref())? {
             return Ok(true);
         }
@@ -568,9 +576,13 @@ fn first_host_that_claims<'a>(
 fn tell_every_host<'a>(
     app: &'a tauri::AppHandle,
     local: &'a SessionHost,
-    mut op: impl FnMut(&dyn SessionHosting),
+    op: impl FnMut(&dyn SessionHosting),
 ) {
-    for host in both_hosts(app, local) {
+    tell_each(both_hosts(app, local), op);
+}
+
+fn tell_each(hosts: [Box<dyn SessionHosting + '_>; 2], mut op: impl FnMut(&dyn SessionHosting)) {
+    for host in hosts {
         op(host.as_ref());
     }
 }
@@ -2198,37 +2210,21 @@ mod tests {
         }
     }
 
-    /// The same walk `first_host_that_claims` performs, over injected hosts.
-    fn walk_claiming(
-        hosts: &[&dyn SessionHosting],
-        mut op: impl FnMut(&dyn SessionHosting) -> Result<bool, String>,
-    ) -> Result<bool, String> {
-        for h in hosts {
-            if op(*h)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+    /// The local host, then the daemon, each holding one session or none.
+    fn pair(
+        local: Option<&'static str>,
+        daemon: Option<&'static str>,
+        local_fails: bool,
+    ) -> ([Box<dyn SessionHosting>; 2], Arc<Mutex<Vec<String>>>) {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let host = |name, holds, fail| Box::new(FakeHost { name, holds, log: log.clone(), fail });
+        ([host("local", local, local_fails), host("daemon", daemon, false)], log)
     }
 
     #[test]
     fn the_first_host_that_claims_a_session_ends_the_walk() {
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let local = FakeHost {
-            name: "local",
-            holds: Some("a:codex"),
-            log: log.clone(),
-            fail: false,
-        };
-        let daemon = FakeHost {
-            name: "daemon",
-            holds: Some("a:codex"),
-            log: log.clone(),
-            fail: false,
-        };
-
-        let wrote = walk_claiming(&[&local, &daemon], |h| h.write("a:codex", "hi")).unwrap();
-        assert!(wrote);
+        let (hosts, log) = pair(Some("a:codex"), Some("a:codex"), false);
+        assert!(first_claim(hosts, |h| h.write("a:codex", "hi")).unwrap());
         // In-process is asked first and the daemon is never troubled — a session
         // the local host holds is definitively not the daemon's.
         assert_eq!(*log.lock().unwrap(), ["local:write:a:codex"]);
@@ -2238,21 +2234,8 @@ mod tests {
     fn a_session_the_local_host_does_not_hold_falls_through_to_the_daemon() {
         // The regression this shape prevents: keystrokes for a ptyd-hosted
         // session used to be dropped, and the command still returned Ok.
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let local = FakeHost {
-            name: "local",
-            holds: None,
-            log: log.clone(),
-            fail: false,
-        };
-        let daemon = FakeHost {
-            name: "daemon",
-            holds: Some("b:claude-code"),
-            log: log.clone(),
-            fail: false,
-        };
-
-        let wrote = walk_claiming(&[&local, &daemon], |h| h.write("b:claude-code", "hi")).unwrap();
+        let (hosts, log) = pair(None, Some("b:claude-code"), false);
+        let wrote = first_claim(hosts, |h| h.write("b:claude-code", "hi")).unwrap();
         assert!(wrote, "the daemon must get the keystrokes");
         assert_eq!(
             *log.lock().unwrap(),
@@ -2262,41 +2245,17 @@ mod tests {
 
     #[test]
     fn no_host_claiming_is_ok_false_not_an_error() {
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let local = FakeHost {
-            name: "local",
-            holds: None,
-            log: log.clone(),
-            fail: false,
-        };
-        let daemon = FakeHost {
-            name: "daemon",
-            holds: None,
-            log: log.clone(),
-            fail: false,
-        };
         // "Nobody holds this id" is a normal answer — the snapshot path turns it
         // into a read of the shared disk log.
-        assert!(!walk_claiming(&[&local, &daemon], |h| h.write("gone", "hi")).unwrap());
+        let (hosts, log) = pair(None, None, false);
+        assert!(!first_claim(hosts, |h| h.write("gone", "hi")).unwrap());
         assert_eq!(log.lock().unwrap().len(), 2, "both were asked");
     }
 
     #[test]
     fn a_host_error_stops_the_walk_and_propagates() {
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let local = FakeHost {
-            name: "local",
-            holds: None,
-            log: log.clone(),
-            fail: true,
-        };
-        let daemon = FakeHost {
-            name: "daemon",
-            holds: Some("a:codex"),
-            log: log.clone(),
-            fail: false,
-        };
-        let err = walk_claiming(&[&local, &daemon], |h| h.write("a:codex", "hi")).unwrap_err();
+        let (hosts, log) = pair(None, Some("a:codex"), true);
+        let err = first_claim(hosts, |h| h.write("a:codex", "hi")).unwrap_err();
         assert_eq!(err, "local exploded");
         assert_eq!(log.lock().unwrap().len(), 1, "the daemon was not asked");
     }
@@ -2306,32 +2265,17 @@ mod tests {
         // These no-op for an id a host doesn't hold, so there is no ownership
         // question — and skipping the daemon would leave a session it hosts
         // stuck at the old geometry, or unstoppable from the UI.
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let local = FakeHost {
-            name: "local",
-            holds: None,
-            log: log.clone(),
-            fail: false,
-        };
-        let daemon = FakeHost {
-            name: "daemon",
-            holds: Some("a:codex"),
-            log: log.clone(),
-            fail: false,
-        };
-
-        for h in [&local as &dyn SessionHosting, &daemon] {
+        let (hosts, log) = pair(None, Some("a:codex"), false);
+        tell_each(hosts, |h| {
             h.resize("a:codex", 40, 120);
-        }
-        for h in [&local as &dyn SessionHosting, &daemon] {
             h.stop("a:codex");
-        }
+        });
         assert_eq!(
             *log.lock().unwrap(),
             [
                 "local:resize:a:codex",
-                "daemon:resize:a:codex",
                 "local:stop:a:codex",
+                "daemon:resize:a:codex",
                 "daemon:stop:a:codex",
             ]
         );
@@ -2339,8 +2283,7 @@ mod tests {
 
     // ── Spawn routing ────────────────────────────────────────────────────
     // Spawn walks the REAL helpers (`spawn_order` + `first_host_that_spawns`),
-    // driven with fakes — unlike the id-keyed walks above, no re-statement of
-    // the rule is needed, because the helpers take any `SessionHosting`.
+    // driven with fakes: the helpers take any `SessionHosting`.
 
     fn spawn_spec(id: &str) -> SpawnSpec {
         SpawnSpec {

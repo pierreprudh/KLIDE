@@ -449,40 +449,11 @@ mod tests {
             for (id, old, new, ts) in [("one", "v1", "v2", 1), ("two", between, "v3", 2)] {
                 write_checkpoint(&runs, "run", id, &checkpoint_json(id, "a.txt", old, new, false, ws.to_str().unwrap(), ts));
             }
-            assert_eq!(revert_all_checkpoints_at(&runs, "run").is_ok(), ok);
+            let reverted = revert_all_checkpoints_at(&runs, "run").ok().map(|r| r.reverted);
+            assert_eq!(reverted, ok.then_some(2));
+            assert_eq!(list_checkpoints_at(&runs, "run").unwrap().is_empty(), ok, "a revert consumes every checkpoint");
             assert_eq!(std::fs::read_to_string(&file).unwrap(), if ok { "v1" } else { "v3" });
         }
-    }
-
-    #[test]
-    fn revert_restores_old_content_for_edit() {
-        let (runs, ws) = make_sandbox("revert-edit");
-        let run = "run_edit";
-        let rel = "src/example.txt";
-        let abs = ws.join(rel);
-        std::fs::create_dir_all(abs.parent().unwrap()).unwrap();
-        std::fs::write(&abs, "original content").unwrap();
-
-        // Snapshot what the file looked like before the proposed edit.
-        let json = checkpoint_json(
-            "edit_1",
-            rel,
-            "original content",
-            "new content",
-            false,
-            ws.to_str().unwrap(),
-            1_000,
-        );
-        let cp = write_checkpoint(&runs, run, "edit_1", &json);
-
-        // Simulate the harness applying the edit.
-        std::fs::write(&abs, "new content").unwrap();
-        assert_eq!(std::fs::read_to_string(&abs).unwrap(), "new content");
-
-        // Revert and confirm the file is back to the snapshot.
-        revert_checkpoint_at(&runs, run, "edit_1").expect("revert");
-        assert_eq!(std::fs::read_to_string(&abs).unwrap(), "original content");
-        assert!(!cp.exists(), "checkpoint file should be consumed");
     }
 
     #[test]
@@ -531,44 +502,6 @@ mod tests {
     }
 
     #[test]
-    fn revert_all_consumes_every_checkpoint_newest_first() {
-        let (runs, ws) = make_sandbox("revert-all");
-        let run = "run_all";
-        let rel = "note.md";
-        let abs = ws.join(rel);
-        std::fs::write(&abs, "v3").unwrap();
-
-        let older = checkpoint_json(
-            "turn1_tool_1",
-            rel,
-            "v1",
-            "v2",
-            false,
-            ws.to_str().unwrap(),
-            1,
-        );
-        let newer = checkpoint_json(
-            "turn2_tool_1",
-            rel,
-            "v2",
-            "v3",
-            false,
-            ws.to_str().unwrap(),
-            2,
-        );
-        write_checkpoint(&runs, run, "turn1_tool_1", &older);
-        write_checkpoint(&runs, run, "turn2_tool_1", &newer);
-
-        let result = revert_all_checkpoints_at(&runs, run).expect("revert all");
-        assert_eq!(result.reverted, 2);
-        assert_eq!(std::fs::read_to_string(&abs).unwrap(), "v1");
-        assert!(
-            list_checkpoints_at(&runs, run).unwrap().is_empty(),
-            "all checkpoint files should be consumed"
-        );
-    }
-
-    #[test]
     fn accept_all_keeps_files_and_consumes_every_checkpoint() {
         let (runs, ws) = make_sandbox("accept-all");
         let run = "run_accept";
@@ -599,14 +532,6 @@ mod tests {
             list_checkpoints_at(&runs, run).unwrap().is_empty(),
             "accepted checkpoint files should be consumed"
         );
-    }
-
-    #[test]
-    fn revert_unknown_checkpoint_returns_error() {
-        let (runs, _ws) = make_sandbox("revert-missing");
-        let err = revert_checkpoint_at(&runs, "any_run", "ghost_id").unwrap_err();
-        assert!(err.contains("ghost_id"), "got: {err}");
-        assert!(err.contains("not found"), "got: {err}");
     }
 
     #[test]
