@@ -89,6 +89,7 @@ mod pty_frame;
 mod pty_wire;
 pub mod pty_daemon;
 mod pty_host;
+mod pty_io;
 mod pty_spawn;
 mod terminal_resume;
 mod lsp;
