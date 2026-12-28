@@ -157,3 +157,12 @@ test("Find closes with its button, and with Esc wherever the caret is", async ({
   await page.mouse.up();
   await expect(find).toHaveCount(0);
 });
+
+test("a project opened for the first time leaves most of the window to the code", async ({ page }) => {
+  await page.getByText("notes.md", { exact: true }).first().click();
+  const editor = page.locator(".monaco-editor").first();
+  await expect(editor).toBeVisible({ timeout: 15000 });
+  const width = async (part: string) => (await page.locator(part).first().boundingBox())!.width;
+  await expect.poll(() => width(".klide-anchored-side")).toBeLessThanOrEqual(230);
+  await expect.poll(() => width(".monaco-editor")).toBeGreaterThan(550);
+});

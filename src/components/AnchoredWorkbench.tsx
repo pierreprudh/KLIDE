@@ -141,7 +141,7 @@ export function AnchoredWorkbench(props: Props) {
   // transition on those same widths would make the column trail the pointer,
   // so it is switched off for the length of the drag.
   const [resizing, setResizing] = useState(false);
-  const sidePanelWidth = panelLayout.explorer?.w ?? 280;
+  const sidePanelWidth = panelLayout.explorer?.w ?? 220;
   const aiPanel = aiPanels[0];
   const aiPanelWidth = aiPanel?.rect.w ?? 360;
   const terminalHeight = panelLayout.terminal?.h ?? 220;

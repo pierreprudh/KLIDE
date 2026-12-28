@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **More room for your code in a new project.** The Explorer opens at about 220 pixels and the chat at a quarter of the window. The first project opened after a launch got 280 and 380, whatever the window. Widths you set yourself stay.
 - **Fixed:** Find in a file (⌘F) always closes. Its ✕ did nothing when you rested the pointer on it, and Esc did nothing once you had clicked outside the file.
 - **Klide gives memory back when you leave the editor alone.** After 30 minutes without touching a file, the language server behind errors and completion stops (up to 2 GB for a large Rust project). The status bar says “paused”, the last errors stay, and clicking in the file starts it again.
 - **Fixed:** `klide run` no longer crashes when Kit's answer has an accent, an emoji or any other non-English letter.
