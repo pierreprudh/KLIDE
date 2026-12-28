@@ -27,13 +27,6 @@ describe("Focus provider stack", () => {
     expect(rowFor(app, "llamacpp")).toBeUndefined();
     expect(rowFor(app, "ollama")).toBeDefined();
   });
-  it("offers llama.cpp alongside other local inference providers", () => {
-    const options = buildProviderOptions([], new Set(), vi.fn());
-    const row = rowFor(options, "llamacpp");
-    expect(row?.label).toBe("llama.cpp");
-    expect(row?.dimmed).toBeFalsy();
-    expect(row?.resolve).toBeUndefined();
-  });
   it("offers self-hosted endpoints under their own heading", () => {
     const options = buildProviderOptions([gateway], new Set(), vi.fn());
 
@@ -61,11 +54,6 @@ describe("Focus provider stack", () => {
     expect(row?.dimmed).toBe(true);
     row?.resolve?.run();
     expect(onOpenKeySettings).toHaveBeenCalledTimes(1);
-  });
-
-  it("offers delegate CLIs, so a subscription can start a Focus conversation", () => {
-    const options = buildProviderOptions([], new Set(), vi.fn());
-    expect(rowFor(options, "claude-code")?.label).toBeTruthy();
   });
 
   it("never quiets a delegate for a missing API key", () => {

@@ -1086,6 +1086,7 @@ mod tests {
 
     #[test]
     fn watches_and_firings_survive_a_round_trip() {
+        crate::durable::wait_for_disk_here();
         let dir = std::env::temp_dir().join(format!("klide-ci-watch-{}", transcripts::run_id()));
         let template: StartRunRequest = serde_json::from_value(serde_json::json!({
             "workspaceRoot": "/w", "mode": "plan", "provider": "ollama", "model": "m", "initialText": ""

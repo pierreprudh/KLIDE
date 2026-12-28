@@ -1845,7 +1845,7 @@ mod tests {
     /// manifest reads are exercised against a fixture rather than against
     /// whatever the developer's Codex last cached.
     fn codex_home_fixture(name: &str, manifest: &str) -> std::path::PathBuf {
-        let home = std::env::temp_dir().join(format!("klide-models-test-{name}"));
+        let home = std::env::temp_dir().join(format!("klide-models-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let path = crate::delegate::Codex
             .models_cache(&crate::delegate::home::test_env(&home))
@@ -1910,7 +1910,7 @@ mod tests {
     fn a_missing_or_corrupt_manifest_is_silence_not_a_panic() {
         // Codex may never have run on this machine, and the cache is written
         // by another process — a half-written file must not take Klide down.
-        let empty = std::env::temp_dir().join("klide-models-test-absent");
+        let empty = std::env::temp_dir().join(format!("klide-models-test-absent-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&empty);
         assert!(codex_reasoning_levels_in(&empty, "gpt-6-astra").is_none());
         assert!(codex_cached_models_in(&empty).is_none());
@@ -2002,7 +2002,7 @@ mod tests {
     /// catalogue reads run against a fixture rather than the developer's
     /// actual Vibe login.
     fn vibe_cache_fixture(name: &str, catalog: &str) -> std::path::PathBuf {
-        let home = std::env::temp_dir().join(format!("klide-models-test-{name}"));
+        let home = std::env::temp_dir().join(format!("klide-models-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let path = crate::delegate::Vibe
             .models_cache(&crate::delegate::home::test_env(&home))
@@ -2083,7 +2083,7 @@ mod tests {
 
     #[test]
     fn a_missing_or_corrupt_vibe_catalog_is_silence_not_a_panic() {
-        let empty = std::env::temp_dir().join("klide-models-test-vibe-absent");
+        let empty = std::env::temp_dir().join(format!("klide-models-test-vibe-absent-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&empty);
         assert!(vibe_model_context_window_in(&empty.join("model_catalog_cache.json"), "mistral-large-4-0").is_none());
 

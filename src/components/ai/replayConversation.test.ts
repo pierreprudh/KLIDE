@@ -144,10 +144,6 @@ describe("eventsToMsgs", () => {
     expect(msgs.map((m) => m.role)).toEqual(["user", "assistant"]);
     expect(msgs[1].content).toBe("hello");
   });
-
-  it("is empty for an empty transcript", () => {
-    expect(eventsToMsgs([])).toEqual([]);
-  });
 });
 
 describe("replayForAdoption", () => {

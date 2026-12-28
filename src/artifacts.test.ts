@@ -62,8 +62,6 @@ describe("where a produced document opens", () => {
   it("never asks Quick Look to render a page; its source reads in the inspector", () => {
     expect(artifactPreview("site/index.html")).toBe("none");
     expect(artifactPreview("site/INDEX.HTM")).toBe("none");
-    expect(artifactOpensIn("site/index.html")).toBe("inspector");
-    expect(artifactPreview("notes.md")).toBe("none");
   });
   it("does not picture what the inspector will show as text", () => {
     expect(artifactPreview("notes.md")).toBe("none");

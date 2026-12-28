@@ -25,6 +25,7 @@ import {
   loadPanelSession,
   persistConversation,
   refreshConversations,
+  type LoadedIndex,
   renameStoredConversation,
   suggestConversationTitle,
   saveConversations,
@@ -606,12 +607,27 @@ describe("the conversation index on disk", () => {
   function fakeSink(initial: Conversation[] = [], skipped = 0) {
     const files = new Map(initial.map((c) => [c.id, JSON.stringify(c)]));
     const writes: Write[] = [];
+    // As SQLite's `data_version`: moves when someone else changed the files,
+    // never for this sink's own writes.
+    const contents = () => JSON.stringify([...files]);
+    let seen = contents();
+    let revision = 1;
+    const version = () => {
+      if (contents() !== seen) revision++;
+      seen = contents();
+      return revision;
+    };
     const sink: ConversationSink = {
-      load: async () => ({ json: `[${[...files.values()].join(",")}]`, skipped }),
+      load: async (known) => {
+        const now = version();
+        return known === now ? null : { json: `[${[...files.values()].join(",")}]`, skipped, version: now };
+      },
       write: async (records, removed) => {
+        version();
         writes.push({ records, removed });
         for (const r of records) files.set(r.id, r.json);
         for (const id of removed) files.delete(id);
+        seen = contents();
       },
     };
     return { sink, files, writes };
@@ -658,6 +674,41 @@ describe("the conversation index on disk", () => {
     expect(loadConversations<Conversation>().map((c) => c.id)).toEqual(["elsewhere", "here"]);
     expect(updates).toBe(1);
     expect(writes).toEqual([]);
+  });
+
+  it("reads nothing on focus when no other instance wrote, even after its own saves", async () => {
+    const { sink } = fakeSink([conversation({ id: "here" })]);
+    const replies: (LoadedIndex | null)[] = [];
+    const read = sink.load;
+    sink.load = async (known) => {
+      const reply = await read(known);
+      replies.push(reply);
+      return reply;
+    };
+    await hydrateConversationStore(sink);
+    persistConversation(conversation({ id: "mine", updatedAt: 30 }));
+    await flushConversations();
+    let updates = 0;
+    window.addEventListener(CONVERSATIONS_CHANGED_EVENT, () => updates++);
+
+    expect(await refreshConversations()).toBe(true);
+
+    expect(replies).toEqual([expect.objectContaining({ version: 1 }), null]);
+    expect(updates).toBe(0);
+    expect(loadConversations<Conversation>().map((c) => c.id)).toEqual(["mine", "here"]);
+  });
+
+  it("still sees another instance's save when it saved in between", async () => {
+    const { sink, files } = fakeSink([conversation({ id: "here" })]);
+    await hydrateConversationStore(sink);
+    const elsewhere = conversation({ id: "elsewhere", updatedAt: 40 });
+    files.set(elsewhere.id, JSON.stringify(elsewhere));
+    persistConversation(conversation({ id: "mine", updatedAt: 30 }));
+    await flushConversations();
+
+    await refreshConversations();
+
+    expect(loadConversations<Conversation>().map((c) => c.id)).toEqual(["elsewhere", "mine", "here"]);
   });
 
   it("preserves unsaved turns and deletions while reading another instance's history", async () => {
