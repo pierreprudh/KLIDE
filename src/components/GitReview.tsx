@@ -71,7 +71,7 @@ import {
   gitCheckoutBranch,
   gitCommit,
   gitCommitDetails,
-  gitDiff,
+  gitDiffs,
   gitDiscard,
   gitFetch,
   gitLog,
@@ -181,16 +181,20 @@ const DiffViewer = memo(function DiffViewer({ workspaceRoot, open, files, onClos
       return;
     }
     let cancelled = false;
-    void Promise.allSettled(list.map((path) => gitDiff(workspaceRoot, path, staged))).then((results) => {
-      if (cancelled) return;
-      const loaded: LoadedDiff[] = [];
-      const missed: string[] = [];
-      results.forEach((r, i) => (r.status === "fulfilled" ? loaded.push(r.value) : missed.push(list[i])));
-      const firstError = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
-      setDiffs(loaded);
-      setFailed(missed);
-      setError(loaded.length === 0 && firstError ? errMessage(firstError.reason) : null);
-    });
+    gitDiffs(workspaceRoot, list, staged).then(
+      ({ diffs: loaded, failed: missed }) => {
+        if (cancelled) return;
+        setDiffs(loaded);
+        setFailed(missed.map((f) => f.path));
+        setError(loaded.length === 0 && missed.length > 0 ? missed[0].error : null);
+      },
+      (reason) => {
+        if (cancelled) return;
+        setDiffs([]);
+        setFailed(list);
+        setError(errMessage(reason));
+      },
+    );
     return () => {
       cancelled = true;
     };

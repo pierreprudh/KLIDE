@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed:** `klide run` no longer crashes when Kit's answer has an accent, an emoji or any other non-English letter.
+- **Fixed:** Kit reads web pages that carry a stylesheet. `web_fetch` dropped everything after the first `<style>` tag, so many pages came back empty.
 - **Fixed:** Retry, Edit and Delete now change what the agent remembers, not only what you see. The replaced or deleted messages still went to the model, came back after a reload, and stayed in a CLI's own session. Branch starts from the messages it shows; it used to start with none. Files an earlier answer changed stay as they are.
 - **Install Codex and Vibe from Klide.** They now have the same Install button as Claude Code and OpenCode, in setup and in the model pickers: it runs the official installer in a terminal, then the sign-in.
 - **OpenCode Go, for Kit and on your machines.** Kit, Claude Code and Codex can use the models of your OpenCode Go plan, with the key OpenCode already saved or one you paste in Settings › API keys. "Keep a copy of this Mac's API keys" now includes it, so agents on another machine can use the plan without signing in to OpenCode there.
@@ -13,6 +15,7 @@
 - **Fixed: Klide asks again before it discards or merges.** Discarding a worker's branch or a file's changes, merging a branch, a race or a pull request, deleting a skill, removing a key and closing the Artifact Inspector with unsaved text all went ahead without asking. Links to a folder you do not trust now ask too, instead of failing. The buttons say what they do.
 - **Fixed:** signing in to Codex from setup no longer stops at a terminal warning.
 - **Fixed:** a conversation keeps its name after a follow-up. On another machine, in the storage list and in Mission Control it could take the text of your newest message.
+- **Search and quick open find your files.** ⌘P could fill its list with copies from agents' worktrees and miss your own files, and Find in Files skipped any file over 500 KB. Both now leave those copies out, ⌘P lists up to 20,000 files, and searching a project is several times faster, for Kit too.
 - **Fixed:** the phone no longer says a conversation needs you because of a card left open by an interrupted turn.
 - **Fixed:** Mission Control and Stats show what a whole conversation used. Each new message used to replace the tokens and cost with its own, a manual Compact was never counted, and paid runs showed no changed files. A spending cap still applies to one run at a time.
 - **Fixed:** `get_git_diff` no longer shows Kit the changes in files it may not read, such as `secrets.yaml` or `auth.json`, including when it asks for a folder. The file tools, the diff, the command check and the editor's shared context now read one list of credential files, which also covers `.envrc`, `.p8` keys, SSH keys and service account files.
@@ -21,12 +24,16 @@
 - **Kit reads the errors its edits cause.** Before it says it is done, Klide checks the TypeScript and JavaScript files it changed, and the files that import them. Errors that were not there before go back to Kit to fix, twice at most; the conversation then says what is left. Trusted folders only; it follows Settings › Editor › Code intelligence.
 - **Fixed:** Hermes on another machine. A machine where Hermes has no model key no longer shows as ready, so a conversation is not moved to where it cannot answer. Hermes gets 90 seconds to start, since its first start on a small server can take over 30.
 - **Fixed:** a conversation that fails while you are elsewhere says so, on its tab and in the sidebar. It used to look finished. A folded project shows the needs-you icon when one of its conversations waits, not only the agent's logo.
+- **A GitHub card asks GitHub less often.** Once its checks are done, a card looks for a merge once a minute instead of every 15 seconds, stops while Klide's window is hidden, and looks again as soon as you come back.
 - **Fixed:** in the editor, a hover card or a suggestion list wider than the editor is no longer cut off by the AI panel beside it.
+- **Fixed: Git Review opens large changes at once.** A section now asks git once instead of once per file: 200 files open about ten times faster. With about 50 changed files or more, some diffs could be missing because Klide ran out of open files.
+- **Coming back to Klide is lighter.** Each time its window got the focus, Klide read and compared your whole conversation history, tens of megabytes, only to find nothing new. It now reads it again only when another Klide has saved something.
 - **Fixed:** hovering over code while Rust or TypeScript is still reading the project says so, instead of "Loading" and then nothing.
 - **Fixed:** no more "has an edit to review" notification over the conversation it is about, when you come back to Klide from another app. Opening a conversation also takes its notification down.
 - **Fixed:** when Klide is updated while it is open, a new message says to quit and open it again. It used to fail with "ptyd did not come up".
 - **Fixed:** a Hermes conversation answers again after a move between machines, or when it was started in a Hermes terminal. Hermes refused it with "invalid_params". One a terminal owns goes on in a copy Klide owns, so Klide still asks you before an edit; the original stays as it was.
 - **Fixed:** a message that never reached its agent says so. Leaving the conversation while it was being sent hid the error and left the message "running" for good; Klide now tells you, and every message already stuck settles when you open the conversation.
+- **Typing stays quick beside a large project.** The Explorer drew every row again on each key you typed, even while hidden. It now draws only when a file or its git status changed.
 - **Fixed:** Kit can search, read and edit large files. Its search skipped any file over 220 KB and answered "none", as if the text did not exist; it now searches them, says when something was not searched, reads a large file by line range, and edits files up to 1 MB.
 - **Fixed:** editing a message no longer shows it twice, and Retry or Edit leaves the draft and files waiting in the message box alone. A message sent again keeps its own files, its `@subagent` and the mode its command chose.
 - **Fixed:** a first message sent from Focus comes back to the message box when Ollama or MLX does not start; it used to be lost. A retry or an edit that cannot start leaves the conversation as it was.
