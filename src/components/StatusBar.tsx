@@ -9,7 +9,7 @@ import type { GridLayout } from "../gridLayouts";
 import type { GitStatus } from "../gitTypes";
 import { notify } from "../toast";
 import { errMessage } from "../errors";
-import { languageStatusLabel, useLanguageStatus } from "../lsp/status";
+import { languageStatusHint, languageStatusLabel, useLanguageStatus } from "../lsp/status";
 
 type Props = {
   path: string | null;
@@ -223,7 +223,7 @@ export function StatusBar({
         </Tooltip>
       )}
       {language && (
-        <Tooltip label={languageStatus?.state === "off" ? languageStatus.reason : null}>
+        <Tooltip label={languageStatusHint(languageStatus)}>
           <span
             style={{
               whiteSpace: "nowrap",

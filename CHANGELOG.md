@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Klide gives memory back when you leave the editor alone.** After 30 minutes without touching a file, the language server behind errors and completion stops (up to 2 GB for a large Rust project). The status bar says “paused”, the last errors stay, and clicking in the file starts it again.
 - **Fixed:** `klide run` no longer crashes when Kit's answer has an accent, an emoji or any other non-English letter.
 - **Fixed:** Kit reads web pages that carry a stylesheet. `web_fetch` dropped everything after the first `<style>` tag, so many pages came back empty.
 - **Fixed:** Retry, Edit and Delete now change what the agent remembers, not only what you see. The replaced or deleted messages still went to the model, came back after a reload, and stayed in a CLI's own session. Branch starts from the messages it shows; it used to start with none. Files an earlier answer changed stay as they are.
