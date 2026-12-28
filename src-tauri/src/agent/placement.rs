@@ -174,6 +174,7 @@ mod tests {
 
     #[test]
     fn a_move_that_crashes_before_publishing_leaves_the_conversation_here() {
+        crate::durable::wait_for_disk_here();
         let base = directory("move-crash");
         // Crash point: files and history sent, binding not yet written.
         let _lease = lock(&base, "c").unwrap();
@@ -204,6 +205,7 @@ mod tests {
 
     #[test]
     fn a_bring_back_that_crashes_midway_leaves_the_conversation_on_its_machine() {
+        crate::durable::wait_for_disk_here();
         let base = directory("back-crash");
         place(&base, "c", &on("box")).unwrap();
         // Crash point: pending release written, binding not yet removed.

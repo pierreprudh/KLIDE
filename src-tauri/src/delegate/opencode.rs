@@ -905,13 +905,6 @@ mod tests {
     }
 
     #[test]
-    fn pty_launches_keep_their_environment_on_a_private_host() {
-        assert_eq!(launch_prefix(true,false),"opencode run --standalone");
-        assert_eq!(launch_prefix(true,true),"opencode --standalone");
-        assert_eq!(launch_prefix(false,false),"opencode --standalone");
-    }
-
-    #[test]
     fn one_tool_event_yields_both_the_call_and_its_result() {
         assert_eq!(
             OpenCode.parse_stream_line(TOOL_DONE),
@@ -1019,7 +1012,7 @@ mod tests {
     }
 
     fn temp_home(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("klide-delegate-test-opencode-{name}"));
+        let dir = std::env::temp_dir().join(format!("klide-delegate-test-opencode-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

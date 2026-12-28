@@ -91,7 +91,8 @@ mod tests {
 
     #[test]
     fn a_recorded_session_is_read_back_once_and_a_torn_line_is_skipped() {
-        let dir = std::env::temp_dir().join("klide-hosted-sessions-test");
+        crate::durable::wait_for_disk_here();
+        let dir = std::env::temp_dir().join(format!("klide-hosted-sessions-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("hosted_sessions.jsonl");
         use_test_path(Some(path.clone()));

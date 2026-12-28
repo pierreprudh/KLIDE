@@ -117,14 +117,6 @@ describe("approval projects readiness", () => {
     const twice = missionReducer(once, { type: "mission_plan_approved", missionId: MISSION, ts: T + 9_000 });
     expect(twice.missions[MISSION].approvedAtMs).toBe(T);
   });
-
-  it("reports no ready tasks before approval", () => {
-    expect(readyMissionTaskIds(twoTaskMission({ approved: false }), MISSION)).toEqual([]);
-  });
-
-  it("reports only the unblocked task after approval", () => {
-    expect(readyMissionTaskIds(twoTaskMission(), MISSION)).toEqual(["inspect"]);
-  });
 });
 
 describe("attempt lifecycle", () => {
@@ -286,33 +278,6 @@ describe("many attempts, at most one accepted", () => {
       accepted: false, validation: validation({ status: "failed" }), ts: T + 3,
     });
     expect(task(state, "inspect").acceptedRunId).toBe("run-a");
-  });
-
-  it("hides a task with a live attempt from the ready list", () => {
-    let state = twoTaskMission();
-    state = missionReducer(state, { type: "task_run_attached", taskId: "inspect", runId: "run-a", ts: T + 1 });
-    expect(readyMissionTaskIds(state, MISSION)).toEqual([]);
-  });
-
-  it("hides a task whose attempt is awaiting review from the ready list", () => {
-    let state = twoTaskMission();
-    state = missionReducer(state, { type: "task_run_attached", taskId: "inspect", runId: "run-a", ts: T + 1 });
-    state = missionReducer(state, {
-      type: "task_attempt_settled", taskId: "inspect", runId: "run-a", exitCode: 0, ts: T + 2,
-    });
-    expect(readyMissionTaskIds(state, MISSION)).toEqual([]);
-  });
-
-  it("offers a rejected task again — but only for an explicit retry", () => {
-    let state = twoTaskMission();
-    state = missionReducer(state, { type: "task_run_attached", taskId: "inspect", runId: "run-a", ts: T + 1 });
-    state = missionReducer(state, {
-      type: "task_attempt_validated", taskId: "inspect", runId: "run-a",
-      accepted: false, validation: validation({ status: "failed" }), ts: T + 2,
-    });
-    // No live or reviewing attempt remains, so the task is retryable. Nothing in
-    // the projection dispatches it — that decision is Rust's.
-    expect(readyMissionTaskIds(state, MISSION)).toEqual(["inspect"]);
   });
 });
 

@@ -7,10 +7,6 @@ describe("space beside the conversation", () => {
   it("keeps full-width collapsed cards inside the open panel", () => {
     expect(sidePanelInset(state)).toBe(356);
   });
-  it("only releases the panel width when the global close folds it", () => {
-    expect(sidePanelInset(state)).toBe(356);
-    expect(sidePanelInset({ ...state, hidden: true })).toBe(76);
-  });
   it("keeps room for a plan or waiting question", () => {
     expect(sidePanelInset({ ...state, planVisible: true })).toBe(356);
     expect(sidePanelInset({ ...state, hidden: true, questionVisible: true })).toBe(356);

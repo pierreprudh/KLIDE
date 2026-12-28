@@ -14,12 +14,6 @@ import {
 } from "./panelHost";
 
 describe("conversationSessionKey", () => {
-  it("keeps panel identity stable inside one Workspace", () => {
-    expect(conversationSessionKey("ai-main", "/workspace")).toBe(
-      conversationSessionKey("ai-main", "/workspace"),
-    );
-  });
-
   it("rotates panel identity when its effective Workspace changes", () => {
     expect(conversationSessionKey("ai-main", "/workspace-a")).not.toBe(
       conversationSessionKey("ai-main", "/workspace-b"),

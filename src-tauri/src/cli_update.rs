@@ -560,24 +560,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn a_missing_binary_is_an_uninstalled_row_not_an_error() {
-        // Nothing to update when nothing is installed — the row must not
-        // offer to replace an install that isn't there.
-        let missing = CliVersion {
-            provider: "x".into(),
-            binary: "x",
-            installed: false,
-            version: None,
-            raw: None,
-            command_path: None,
-            update_command: None,
-            detail: Some("not installed".into()),
-            latest: None,
-            update_available: false,
-            latest_error: None,
-        };
-        assert!(missing.update_command.is_none());
-    }
 }

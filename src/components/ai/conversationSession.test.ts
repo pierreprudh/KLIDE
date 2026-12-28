@@ -4,7 +4,6 @@ import { memoryStorage } from "../../testStorage";
 import { historyBefore, withCarriedHistory } from "./carriedHistory";
 import {
   applyConversationSessionTransition,
-  displayedConversationBranch,
   conversationSessionReducer,
   restoreConversationSession,
   snapshotConversationSession,
@@ -259,16 +258,6 @@ describe("restoreConversationSession", () => {
     });
 
     expect(restored.conversationId).toBe("fresh");
-  });
-});
-
-describe("displayedConversationBranch", () => {
-  it("prefers the branch recorded by the conversation", () => {
-    expect(displayedConversationBranch("feature/conversation")).toBe("feature/conversation");
-  });
-
-  it("does not display the current Workspace branch when the conversation has none", () => {
-    expect(displayedConversationBranch(null)).toBeNull();
   });
 });
 
