@@ -12,7 +12,7 @@
 // objects/arrays as JSON.
 
 import { useCallback, useSyncExternalStore } from "react";
-import { normalizeThemeId, type ThemeId } from "./theme";
+import { MAIN_THEME, normalizeThemeId, type ThemeId } from "./theme";
 import { providerDefaultModel } from "./agent/providerCatalog";
 import { normalizeNativePermissions } from "./agent/nativePermissions";
 import { isPixelNatureOrder, type PixelNatureOrder } from "./components/pixelNatureScenes";
@@ -271,7 +271,7 @@ export const SETTINGS = {
   } as SettingDef<boolean>,
   lightTheme: {
     key: "klide-light-theme",
-    fallback: () => "klide-light" as ThemeId,
+    fallback: () => MAIN_THEME,
     normalize: (v: ThemeId) => normalizeThemeId(v),
     search: AUTO_THEME_SEARCH,
   } as SettingDef<ThemeId>,

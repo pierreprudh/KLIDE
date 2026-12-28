@@ -1,6 +1,6 @@
 # Klide
 
-The domain language of Klide — a minimalist AI-first IDE. One context for the whole repo: the editor shell, the agent harness, and Mission Control all share these terms. Architecture reviews and design discussions use this vocabulary; when code disagrees with it, the code is what drifts.
+The domain language of Klide — one workspace for your coding agents. One context for the whole repo: the editor shell, the agent harness, and Mission Control all share these terms. Architecture reviews and design discussions use this vocabulary; when code disagrees with it, the code is what drifts.
 
 ## Core product principle: harness and model independence
 
@@ -28,11 +28,9 @@ compatibility or live verification of every combination.
 
 ## Klide UI guidelines
 
-The interface uses the native system font stack (San Francisco on macOS).
-The wordmark uses locally bundled Inter through a separate brand font token.
-Monaspace remains the code font. Preserve the existing light and
-dark themes; the Deep Sea palette exploration was rejected. Logo integration
-is deferred. The reference draft is `BRAND_GUIDELINES.md`.
+Names, logo, wording and artwork are in `BRAND_GUIDELINES.md`; colour, type,
+shape and motion are in `Design.md`. Cerulean is the main theme. This section
+keeps only how settings and grouped panels are laid out.
 
 Settings use rounded, grouped panels, following the Machines page and the
 rounded settings reference approved by the user. This is the default Klide

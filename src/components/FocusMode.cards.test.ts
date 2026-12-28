@@ -50,7 +50,7 @@ describe("resume card mark", () => {
 
   it("wears Klide's own mark when there is nothing else to brand", () => {
     // Klide's logo is a brand mark like any other, so it is worn bare too.
-    expect(resumeMark(null, null)).toMatchObject({ label: "Klide", bare: true });
-    expect(resumeMark("some-unknown-model", null).label).toBe("Klide");
+    expect(resumeMark(null, null)).toMatchObject({ label: "Kit, Klide agent", bare: true });
+    expect(resumeMark("some-unknown-model", null).label).toBe("Kit, Klide agent");
   });
 });

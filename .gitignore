@@ -32,6 +32,7 @@ GOAL_LOOP_DESIGN.md
 # contracts below are the exception: the README links them, so they ship. The
 # two drafts kept for a later implementation ship too, marked as drafts.
 docs/*
+!docs/brand/
 !docs/AGENT_COORDINATION.md
 !docs/WORKSPACE_FEED.md
 !docs/ARCHITECTURE.md
