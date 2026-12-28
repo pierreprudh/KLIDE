@@ -1,6 +1,7 @@
 // Preview: the real Focus start composer with "Where it runs" over its
 // left edge, IPC mocked. ?state=ready|offline  ?menu=1 opens it  ?click=1 picks
 // klide-box  ?pick=1 starts on it  ?theme=dark|klide-light|…
+// ?selfHosted gives this Mac two self-hosted endpoints; "Laptop only" is refused.
 // ?codexPair shows two Linux machines with different Codex readiness.
 //   npx vite --port 1421  →  http://localhost:1421/preview/where-it-runs.html
 import { useState } from "react";
@@ -32,6 +33,7 @@ const eventListeners = new Map<number, { event: string; handler: number }>();
 let connected = false;
 let signedIn = false;
 let apiKeys: string[] = params.has("apiReady") ? ["openrouter"] : [];
+let endpoints: string[] = [];
 let componentsInstalled = false;
 let promptSession: string | null = null;
 let githubPromptStage = 0;
@@ -199,6 +201,15 @@ function emit(event: string, payload: unknown) {
       apiKeys = args.enabled ? ["deepseek", "openrouter"] : [];
       return { synced: apiKeys };
     }
+    if (cmd === "custom_provider_list" && params.has("selfHosted")) return [
+      { id: "custom:lab", label: "Lab", baseUrl: "https://lab.tail1234.ts.net:3004/v1", defaultModel: "qwen3.8-27b" },
+      { id: "custom:laptop", label: "Laptop only", baseUrl: "http://127.0.0.1:8080/v1", defaultModel: "" },
+    ];
+    if (cmd === "machine_share_endpoints") {
+      if ((args.endpoints as string[]).includes("custom:laptop")) throw new Error("Laptop only is at 127.0.0.1, an address only this Mac can reach. Give it a network address, such as its Tailscale name, in Settings → API");
+      endpoints = args.endpoints as string[];
+      return endpoints;
+    }
     if (cmd === "machine_prepare_host") { (window as any).__MACHINE_PREPARED_TARGET__ = args.target; return null; }
     if (cmd === "machine_check") {
       if (params.has("pendingCheck")) return new Promise(() => {});
@@ -223,7 +234,7 @@ function emit(event: string, payload: unknown) {
           { id: "codex", signedIn: false, version: "codex-cli 0.172.0" },
           { id: "opencode", signedIn: false, version: "1.19.6" },
           { id: "vibe", signedIn: true, version: "vibe 3.1.5" },
-        ] : [{ id: "claude-code", version: needsInstall ? null : "2.1.0", signedIn: !needsInstall && (!params.has("needsLogin") || signedIn) }, { id: "codex", version: (window as any).__CODEX_INSTALLED__ ? "codex-cli 0.172.0" : null, signedIn: false }, { id: "opencode", version: null, signedIn: false }], apiKeys, keySync: machine.syncKeys ? "inSync" : "off", wall: params.has("unprotected") && !(window as any).__MACHINE_PROTECTED__ ? "needsSetup" : "ready", credentials: credentialsReady ? "ready" : "needsLogin", connection: params.has("unsupported") ? "unsupported" : reachable ? "connected" : "offline", host: needsInstall && !params.has("hostReady") ? "missing" : "ready", claude: needsInstall ? "missing" : params.has("needsLogin") && !signedIn ? "needsLogin" : "ready", githubScope: params.has("oldBackend") ? undefined : params.has("repoAccess") ? "repository" : "account", github: params.has("missingGh") && !componentsInstalled ? "missing" : (params.has("needsGhLogin") || params.has("missingGh")) && !githubSignedIn ? "needsLogin" : "ready", project: params.has("needsProject") ? "missing" : "ready" },
+        ] : [{ id: "claude-code", version: needsInstall ? null : "2.1.0", signedIn: !needsInstall && (!params.has("needsLogin") || signedIn) }, { id: "codex", version: (window as any).__CODEX_INSTALLED__ ? "codex-cli 0.172.0" : null, signedIn: false }, { id: "opencode", version: null, signedIn: false }], apiKeys: [...endpoints, ...apiKeys], endpoints, endpointSync: endpoints.length ? "inSync" : "off", keySync: machine.syncKeys ? "inSync" : "off", wall: params.has("unprotected") && !(window as any).__MACHINE_PROTECTED__ ? "needsSetup" : "ready", credentials: credentialsReady ? "ready" : "needsLogin", connection: params.has("unsupported") ? "unsupported" : reachable ? "connected" : "offline", host: needsInstall && !params.has("hostReady") ? "missing" : "ready", claude: needsInstall ? "missing" : params.has("needsLogin") && !signedIn ? "needsLogin" : "ready", githubScope: params.has("oldBackend") ? undefined : params.has("repoAccess") ? "repository" : "account", github: params.has("missingGh") && !componentsInstalled ? "missing" : (params.has("needsGhLogin") || params.has("missingGh")) && !githubSignedIn ? "needsLogin" : "ready", project: params.has("needsProject") ? "missing" : "ready" },
       };
     }
     if (cmd.endsWith("list") || cmd.includes("models") || cmd.includes("status")) return [];

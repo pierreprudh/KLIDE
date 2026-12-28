@@ -27,7 +27,7 @@ fn parse_models(body: &[u8]) -> Result<Vec<String>, String> {
     Ok(models)
 }
 
-async fn probe(url: &str, key: Option<String>) -> Result<Connection, String> {
+pub(crate) async fn probe(url: &str, key: Option<String>) -> Result<Connection, String> {
     let started = Instant::now();
     let client = reqwest::Client::builder().timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none()).build().map_err(|_| "Could not create the connection test")?;

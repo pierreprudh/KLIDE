@@ -80,8 +80,10 @@ pub fn list() -> Vec<CustomProvider> {
     serde_json::from_slice(&bytes).unwrap_or_default()
 }
 
-/// Look up a single custom provider by id. `None` when it isn't one.
+/// Look up a single custom provider by id. `None` when it isn't one. A Run
+/// host uses the endpoint it was given before a file an agent could rewrite.
 pub fn get(id: &str) -> Option<CustomProvider> {
+    if let Some(held) = crate::machine_endpoints::held_provider(id) { return Some(held); }
     list().into_iter().find(|p| p.id == id)
 }
 

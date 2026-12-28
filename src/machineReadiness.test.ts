@@ -75,3 +75,14 @@ describe("the Focus picker and Move read one rule", () => {
     expect(option?.dimmed).toBe(false);
   });
 });
+
+describe("a self-hosted endpoint on a machine", () => {
+  const routed = 'harness-source:{"provider":"custom:lab","model":"qwen3"}';
+  it("runs Kit, or a CLI agent routed to it, once the machine holds it", () => {
+    expect(remoteNeed("claude-code", routed)).toEqual({ kind: "routedAgent", agent: "claude-code", api: "custom:lab" });
+    expect(remoteRunBlocked({ apiKeys: ["custom:lab"] }, "custom:lab", "qwen3")).toBeNull();
+  });
+  it("says to choose it for the machine when it isn't there", () => {
+    expect(remoteRunBlocked({ apiKeys: ["openrouter"] }, "custom:lab", "qwen3")).toEqual({ why: "Choose custom:lab for this machine", fix: "key" });
+  });
+});

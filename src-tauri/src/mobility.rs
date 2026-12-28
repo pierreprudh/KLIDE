@@ -40,7 +40,7 @@ pub(crate) fn destination(machine: &str) -> Result<String, String> {
 /// Kit's own request. Kit can read the answer and try again, so what the card
 /// would only fail on later is refused here, with the names to choose from.
 pub(crate) fn request_from_kit(source: Source, provider: &str, machine: &str) -> Result<serde_json::Value, String> {
-    if !crate::machine_inference::remote_api_provider(provider) {
+    if !crate::machine_inference::remote_source(provider) {
         return Err(format!("This conversation runs on {provider}, which only works on this Mac. Nothing has moved. Tell the user to choose a hosted model first, and end this turn."));
     }
     let id = saved_machine(&crate::machines::saved()?, machine)?;

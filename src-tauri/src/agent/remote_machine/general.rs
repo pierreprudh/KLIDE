@@ -248,7 +248,7 @@ mod tests {
             sync_keys: false,
             github_bot: false,
             helper_sha256: None,
-            synced_fingerprints: None,
+            synced_fingerprints: None, endpoints: Default::default(),
         };
         let mut conn = crate::machine_connection::Fake::new(|_| Err("unexpected request".into()));
         conn.git_url = Some(remote.display().to_string());

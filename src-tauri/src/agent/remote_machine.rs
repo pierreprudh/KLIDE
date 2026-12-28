@@ -449,7 +449,8 @@ fn place_on_host(
     start: Option<(&Arc<daemon::RunHost>, Option<u64>)>,
 ) -> Result<(StartRunRequest, PathBuf), String> {
     if let Some(provider) = validate_request(&request)?.api() {
-        if crate::machine_inference::configured_key_for(provider)?.is_none() {
+        if !crate::machine_inference::holds(provider)? {
+            if crate::machine_endpoints::is_id(provider) { return Err("This machine doesn't have that self-hosted model. Choose it for this machine in Settings → Machines".into()); }
             let label = crate::providers::lookup(provider).map_or(provider, |e| e.label);
             return Err(format!("Authorize a {label} API key for this machine in Settings → Machines"));
         }

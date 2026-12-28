@@ -169,7 +169,7 @@ pub fn check() -> Result<(), String> {
 #[cfg(target_os = "macos")]
 pub mod vault {
     //! Keys in the macOS Run host's memory — see the module doc above.
-    use crate::machine_inference::{manifest_of, validate_bundle, Manifest};
+    use crate::machine_inference::{manifest_of, validate_scoped, Manifest, Scope};
     use crate::pty_wire::{Request, Response, SecretKeys};
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
@@ -222,18 +222,20 @@ pub mod vault {
         store.lock().ok()?.get(provider).cloned()
     }
 
-    /// Replace every held key with exactly `keys`, after checking all of
-    /// them: a bad set changes nothing.
-    pub fn set(keys: BTreeMap<String, String>) -> Result<Manifest, String> {
+    /// Replace every held key `scope` covers with exactly `keys`, after
+    /// checking all of them: a bad set changes nothing.
+    pub fn set(keys: BTreeMap<String, String>, scope: Scope) -> Result<Manifest, String> {
         if !is_host() { return Err("This process does not hold keys".into()); }
-        replace(&KEYS, keys)
+        replace(&KEYS, keys, scope)
     }
 
-    fn replace(store: &Mutex<BTreeMap<String, String>>, keys: BTreeMap<String, String>) -> Result<Manifest, String> {
-        validate_bundle(&keys)?;
+    fn replace(store: &Mutex<BTreeMap<String, String>>, keys: BTreeMap<String, String>, scope: Scope) -> Result<Manifest, String> {
+        validate_scoped(&keys, scope)?;
         let keys: BTreeMap<String, String> = keys.into_iter().map(|(id, key)| (id, key.trim().to_string())).collect();
         let manifest = manifest_of(&keys);
-        *store.lock().map_err(|_| "Key memory unavailable")? = keys;
+        let mut held = store.lock().map_err(|_| "Key memory unavailable")?;
+        held.retain(|id, _| !scope.owns(id));
+        held.extend(keys);
         Ok(manifest)
     }
 
@@ -246,14 +248,14 @@ pub mod vault {
 
     /// `ptyd sync-keys` on macOS: start the Run host if it isn't running
     /// (nothing to start for an empty set), then hand it the keys.
-    pub fn sync(keys: BTreeMap<String, String>) -> Result<Manifest, String> {
+    pub fn sync(keys: BTreeMap<String, String>, scope: Scope) -> Result<Manifest, String> {
         let dir = host_dir()?;
         if keys.is_empty() && crate::pty_daemon::connect_socket(&dir).is_err() { return Ok(Manifest::new()); }
         {
             let _lease = crate::process_lock::exclusive(&dir.join("upgrade.lock"))?;
             crate::pty_client::ensure_chat_daemon(&dir)?;
         }
-        answer(ask(&dir, &Request::SetKeys { keys: SecretKeys(keys) })?)
+        answer(ask(&dir, &Request::SetKeys { keys: SecretKeys(keys), scope })?)
     }
 
     /// What the running Run host holds; `None` when none runs.
@@ -325,19 +327,24 @@ pub mod vault {
         fn only_the_vault_holds_keys_and_a_set_replaces_them_whole() {
             // This test process is no vault: it refuses to hold anything.
             assert!(!is_host());
-            assert!(set([("openrouter".to_string(), "sk-or".to_string())].into()).is_err());
+            assert!(set([("openrouter".to_string(), "sk-or".to_string())].into(), Scope::All).is_err());
             assert!(read_key("openrouter").is_none());
             let store = Mutex::new(BTreeMap::new());
-            let manifest = replace(&store, [("openrouter".to_string(), " sk-or ".to_string()), ("deepseek".to_string(), "sk-ds".to_string())].into()).unwrap();
+            let manifest = replace(&store, [("openrouter".to_string(), " sk-or ".to_string()), ("deepseek".to_string(), "sk-ds".to_string())].into(), Scope::All).unwrap();
             assert_eq!(manifest, manifest_in(&store));
             assert!(manifest.values().all(|v| !v.contains("sk-")), "fingerprints only");
             assert_eq!(lookup(&store, "openrouter").as_deref(), Some("sk-or"));
-            assert!(replace(&store, [("openrouter".to_string(), "bad\nkey".to_string())].into()).is_err());
-            assert!(replace(&store, [("ollama".to_string(), "x".to_string())].into()).is_err());
+            assert!(replace(&store, [("openrouter".to_string(), "bad\nkey".to_string())].into(), Scope::All).is_err());
+            assert!(replace(&store, [("ollama".to_string(), "x".to_string())].into(), Scope::All).is_err());
             assert_eq!(manifest_in(&store), manifest, "a bad set changes nothing");
-            replace(&store, [("deepseek".to_string(), "sk-ds".to_string())].into()).unwrap();
+            replace(&store, [("deepseek".to_string(), "sk-ds".to_string())].into(), Scope::All).unwrap();
             assert!(lookup(&store, "openrouter").is_none(), "a key left out is gone");
-            replace(&store, BTreeMap::new()).unwrap();
+            // Endpoints and API keys replace only their own part.
+            let lab = r#"{"label":"Lab","baseUrl":"https://lab.example/v1"}"#.to_string();
+            replace(&store, [("custom:lab".to_string(), lab)].into(), Scope::Endpoints).unwrap();
+            replace(&store, BTreeMap::new(), Scope::Hosted).unwrap();
+            assert_eq!(manifest_in(&store).into_keys().collect::<Vec<_>>(), ["custom:lab"]);
+            replace(&store, BTreeMap::new(), Scope::All).unwrap();
             assert!(manifest_in(&store).is_empty());
         }
 
