@@ -2478,6 +2478,7 @@ dependencies = [
  "ironcalc",
  "keyring",
  "libc",
+ "memchr",
  "pdf-extract",
  "portable-pty",
  "reqwest",
