@@ -183,10 +183,10 @@ test("returning projects show conversations and keep Git accessible in Focus", a
   });
   await openFirstProject(page);
   await expect(page.getByText("Continue where you left off")).toBeVisible();
-  await expect(page.locator(".klide-focus-resume button")).toContainText("Trace the parser");
+  await expect(page.locator(".klide-focus-home-card")).toContainText("Trace the parser");
   await expect(page.getByRole("button", { name: /Explain this repository/ })).toHaveCount(0);
 
-  await page.locator(".klide-focus-resume button").click();
+  await page.locator(".klide-focus-home-card").click();
   await expect(page.getByText("Continue where you left off")).toBeHidden();
   const rail = page.getByRole("complementary");
   await expect(rail.getByRole("button", { name: "Explorer", exact: true })).toHaveCount(0);

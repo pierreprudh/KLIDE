@@ -35,7 +35,7 @@ export const THEMES: ThemeMeta[] = [
     name: "Cerulean Dark",
     description: "Cerulean at night: soft black surfaces, water blue only where something is highlighted.",
     isDark: true,
-    swatches: ["#11110F", "#171715", "#4FB4D8", "#C8C6BE"],
+    swatches: ["#11110F", "#171715", "#4FB4D8", "#DDDBD4"],
   },
   {
     id: "klide-light",
