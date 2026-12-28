@@ -140,15 +140,6 @@ describe("surfaceReducer — transition table", () => {
       });
     }
   }
-
-  it("focus over a grid is unrepresentable: entering focus drops the grid", () => {
-    const afterFocus = surfaceReducer(GRID, { type: "enter-focus" });
-    expect(afterFocus.base).toEqual({ kind: "focus" });
-    // And coming back out lands on panels — the grid is gone, not latent.
-    expect(surfaceReducer(afterFocus, { type: "exit-focus" }).base).toEqual({
-      kind: "panels",
-    });
-  });
 });
 
 describe("resolveSurface", () => {

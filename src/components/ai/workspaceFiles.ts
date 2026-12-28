@@ -1,7 +1,7 @@
 import { listWorkspaceFiles as ipcListWorkspaceFiles } from "../../workspaceFs";
 
 /**
- * Every file under `root` (relative paths, sorted), up to 4000 files, at most
+ * Every file under `root` (relative paths, sorted), up to 20,000 files, at most
  * 8 levels deep, skipping well-known non-source directories.
  *
  * The walk runs entirely in Rust as a single `list_workspace_files` IPC call.

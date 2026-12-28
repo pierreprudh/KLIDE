@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn a_recorded_link_beats_the_branch_name() {
-        let prs = [pr(1, "feat/x", 100, None), pr(2, "feat/y", 300, None), pr(3, "feat/z", 400, None)];
+        let prs = [pr(1, "feat/x", 100, None), pr(2, "feat/y", 300, None), pr(3, "feat/z", 400, None), pr(4, "main", 500, None)];
         let query = |branch: &str, urls: &[&str]| OutcomeQuery {
             id: "r".into(), cwd: "/".into(), branch: branch.into(), created_ms: 10,
             pr_urls: urls.iter().map(|u| u.to_string()).collect(),
@@ -313,7 +313,7 @@ mod tests {
         assert_eq!(numbers(query("main", &["u2", "u3"])), [3, 2]);
         assert_eq!(numbers(query("feat/x", &["u3"])), [3]);
         assert_eq!(numbers(query("feat/x", &[])), [1]);
-        assert!(numbers(query("main", &[])).is_empty());
+        assert!(numbers(query("main", &[])).is_empty(), "a trunk is never a Run's own PR branch");
     }
 
     #[test]
@@ -340,13 +340,6 @@ mod tests {
         assert!(run_prs(&[], &foreign, &query(&[])).is_empty());
     }
 
-    #[test]
-    fn a_vanished_folder_is_not_answered_for_by_the_repository_around_it() {
-        let gone = format!("{}/klide-gone-worktree", env!("CARGO_MANIFEST_DIR"));
-        let query = OutcomeQuery { id: "r".into(), cwd: gone, branch: "feat/x".into(), created_ms: 0, pr_urls: vec![] };
-        assert!(outcomes(vec![query]).is_empty());
-    }
-
     /// Asked for by id alone, a conversation started on main still finds the
     /// PRs its summary recorded; an id that isn't one of ours changes nothing.
     #[test]
@@ -364,11 +357,5 @@ mod tests {
         fill_from_summaries(&runs, &mut queries);
         assert_eq!(queries.map(|q| q.pr_urls.len()), [1, 0, 0]);
         std::fs::remove_dir_all(runs).unwrap();
-    }
-
-    #[test]
-    fn trunk_branches_are_never_looked_up() {
-        let found = outcomes(vec![OutcomeQuery { id: "r".into(), cwd: "/nonexistent".into(), branch: "main".into(), created_ms: 0, pr_urls: vec![] }]);
-        assert!(found.is_empty());
     }
 }

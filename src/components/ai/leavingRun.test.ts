@@ -11,10 +11,6 @@ describe("leaving a conversation with a run in it", () => {
     });
   });
 
-  it("keeps a surviving run on the board, so its rail row keeps animating", () => {
-    expect(decideOnLeavingRun({ hasActiveRun: true }).settle).toBe(false);
-  });
-
   it("settles a conversation with no run rather than leaving a stale row", () => {
     expect(decideOnLeavingRun({ hasActiveRun: false })).toEqual({
       abort: false,

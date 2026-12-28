@@ -2556,6 +2556,7 @@ mod tests {
 
     #[test]
     fn registration_and_state_replay_survive_a_fresh_store_state() {
+        crate::durable::wait_for_disk_here();
         let root = temp_workspace("replay");
         let state = CoordinationStoreState::default();
         register(&state, &root, "run_parent", None);
@@ -3116,6 +3117,7 @@ mod tests {
 
     #[test]
     fn torn_final_line_is_dropped_and_the_journal_stays_writable() {
+        crate::durable::wait_for_disk_here();
         let root = temp_workspace("torn");
         let state = CoordinationStoreState::default();
         register(&state, &root, "run_one", None);
@@ -3301,6 +3303,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn torn_tail_repair_keeps_the_journal_private() {
+        crate::durable::wait_for_disk_here();
         use std::os::unix::fs::PermissionsExt;
         let root = temp_workspace("torn-private");
         let state = CoordinationStoreState::default();

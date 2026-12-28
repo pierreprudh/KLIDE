@@ -53,6 +53,9 @@ export default defineConfig(async () => ({
     // on. `KIDE-worktrees/` siblings are outside the root and were never
     // affected.
     exclude: [...configDefaults.exclude, "**/.claude/worktrees/**", "**/artifacts/**", "**/tests/design-feedback/**"],
+    // The tests that read every source file pass the default 5 s on a machine
+    // where agents are compiling. A test that hangs still fails.
+    testTimeout: 20_000,
   },
   build: {
     // Keep the app shell readable in production output. Monaco's workers stay
@@ -60,7 +63,7 @@ export default defineConfig(async () => ({
     // browser-side libraries from Klide's application code.
     rollupOptions: {
       output: {
-        manualChunks(id) {
+        manualChunks(id: string) {
           // Vite's dynamic-import preload helper is a virtual module every lazy
           // chunk imports. Left to Rollup it was hoisted into whichever chunk
           // came first — vendor-monaco — which made every lazy surface pull

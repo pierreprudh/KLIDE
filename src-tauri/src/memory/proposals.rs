@@ -547,6 +547,7 @@ mod tests {
 
     #[test]
     fn proposals_survive_restart_but_are_not_recalled_until_reviewed() {
+        crate::durable::wait_for_disk_here();
         let (_dir, ws) = fixture();
         let root = ws.root().to_str().unwrap();
         let p = propose(&ws, "native-run", request()).unwrap();

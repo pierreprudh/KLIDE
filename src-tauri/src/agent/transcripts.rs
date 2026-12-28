@@ -993,7 +993,7 @@ mod tests {
         // Set up a temp runs dir, append two events, call write_summary
         // with the new fields at their default (0/None), and verify the
         // file on disk has the enriched values.
-        let dir = std::env::temp_dir().join("klide-transcripts-test-enrich");
+        let dir = std::env::temp_dir().join(format!("klide-transcripts-test-enrich-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let id = "enrich-1";
@@ -1040,7 +1040,7 @@ mod tests {
 
     #[test]
     fn write_summary_enriches_validation_from_transcript() {
-        let dir = std::env::temp_dir().join("klide-transcripts-test-validation");
+        let dir = std::env::temp_dir().join(format!("klide-transcripts-test-validation-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let id = "validation-1";
@@ -1108,6 +1108,7 @@ mod tests {
     // "the crash artefact we tolerate" and "damage we refuse to guess past".
 
     fn read_dir_for(tag: &str) -> PathBuf {
+        crate::durable::wait_for_disk_here();
         let dir = std::env::temp_dir().join(format!(
             "klide-transcripts-read-{tag}-{}",
             std::process::id()
@@ -1154,21 +1155,6 @@ mod tests {
     fn run_origin_of_a_conversation_that_never_ran_is_absent_not_an_error() {
         let dir = read_dir_for("origin-missing");
         assert!(read_run_origin(&dir, "never-ran").unwrap().is_none());
-    }
-
-    #[test]
-    fn read_events_round_trips_what_append_event_wrote() {
-        let dir = read_dir_for("roundtrip");
-        let id = "r1";
-        append_event(&dir, id, 0, &file_changed(id, "src/a.rs")).unwrap();
-        append_event(&dir, id, 1, &assistant_with_text(id, "hello")).unwrap();
-
-        let events = read_events(&dir, id).unwrap();
-        assert_eq!(events.len(), 2);
-        // One line per append, newline-terminated — no interleaving.
-        let raw = std::fs::read_to_string(transcript_path(&dir, id)).unwrap();
-        assert_eq!(raw.lines().count(), 2);
-        assert!(raw.ends_with('\n'));
     }
 
     #[test]

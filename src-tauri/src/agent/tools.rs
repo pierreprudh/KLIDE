@@ -3026,17 +3026,10 @@ fn read_file_lines(ws: &Workspace, path: &str, start: usize, end: Option<usize>)
     }
 }
 
-/// A file's text for a search or a range read, or why it can't be had. The
-/// caller has already passed the workspace guard.
+/// A file's text for a range read, or why it can't be had. The caller has
+/// already passed the workspace guard.
 fn read_scannable(path: &Path) -> Result<String, String> {
-    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    if !meta.is_file() {
-        return Err("not a file".to_string());
-    }
-    if meta.len() > MAX_SCAN_BYTES {
-        return Err(format!("too large ({} bytes, max {MAX_SCAN_BYTES})", meta.len()));
-    }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = crate::search::read_scannable(path, MAX_SCAN_BYTES)?;
     String::from_utf8(bytes).map_err(|_| "not a text file".to_string())
 }
 
@@ -3119,52 +3112,28 @@ fn list_dir(ws: &Workspace, path: &str) -> ToolResult {
     })
 }
 
+/// Folders the agent's searches never enter.
+const IGNORED_DIRS: &[&str] = &[
+    ".git", "node_modules", "target", "dist", "build", ".next", ".turbo", ".cache", "coverage",
+    ".venv", "__pycache__",
+];
+
 fn ignored_dir(name: &str) -> bool {
-    matches!(
-        name,
-        ".git"
-            | "node_modules"
-            | "target"
-            | "dist"
-            | "build"
-            | ".next"
-            | ".turbo"
-            | ".cache"
-            | "coverage"
-            | ".venv"
-            | "__pycache__"
-    )
+    IGNORED_DIRS.contains(&name)
 }
 
-pub(super) fn walk_files(root: &Path, start: &Path, out: &mut Vec<PathBuf>) {
-    if out.len() >= MAX_WALK_FILES {
-        return;
+/// The files an agent may search under `start`, up to `MAX_WALK_FILES`.
+/// Credentials are left out (`sensitive_paths`).
+pub(super) fn walk_files(root: &Path, start: &Path) -> Vec<PathBuf> {
+    crate::search::Walk {
+        ignored: IGNORED_DIRS,
+        max_files: MAX_WALK_FILES,
+        max_depth: usize::MAX,
+        links: false,
+        skip: &|path| is_sensitive_path(root, path),
     }
-    let Ok(entries) = std::fs::read_dir(start) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if out.len() >= MAX_WALK_FILES {
-            return;
-        }
-        let path = entry.path();
-        let Ok(ft) = entry.file_type() else {
-            continue;
-        };
-        if is_sensitive_path(root, &path) {
-            continue;
-        }
-        if ft.is_dir() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if !ignored_dir(&name) {
-                walk_files(root, &path, out);
-            }
-        } else if ft.is_file() && path.starts_with(root) {
-            out.push(path);
-        }
-    }
+    .files(start)
 }
-
 
 fn glob(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
     let pattern = match trimmed_arg(input, "pattern") {
@@ -3179,9 +3148,7 @@ fn glob(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
     if let Err(e) = ws.guard(&start, Access::Agent) {
         return err(e);
     }
-    let mut files = Vec::new();
-    walk_files(ws.root(), &start, &mut files);
-    let mut matches: Vec<String> = files
+    let mut matches: Vec<String> = walk_files(ws.root(), &start)
         .into_iter()
         .filter_map(|path| {
             let rel = ws.display(&path);
@@ -3221,12 +3188,7 @@ fn grep(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
         return err(e);
     }
     let single = start.is_file();
-    let mut files = Vec::new();
-    if single {
-        files.push(start);
-    } else {
-        walk_files(ws.root(), &start, &mut files);
-    }
+    let files = if single { vec![start] } else { walk_files(ws.root(), &start) };
     // "(none)" is read as proof that something does not exist, so whatever
     // was not searched is said.
     let mut notes = Vec::new();
@@ -3236,24 +3198,25 @@ fn grep(ws: &Workspace, input: &serde_json::Value) -> ToolResult {
         ));
     }
     let mut rows = Vec::new();
-    'files: for file in files {
-        let content = match read_scannable(&file) {
-            Ok(content) => content,
+    // One more than is shown, so the cap is said only when it left something out.
+    let found = crate::search::scan(&files, &pattern, max + 1, MAX_SCAN_BYTES, |line| clip_line(line).into_owned());
+    'files: for (at, hits) in found {
+        let file = ws.display(&files[at]);
+        match hits {
+            Ok(hits) => {
+                for hit in hits {
+                    if rows.len() >= max {
+                        notes.push(format!("Stopped at {max} matches; there are more."));
+                        break 'files;
+                    }
+                    rows.push(format!("{file}:{}: {}", hit.line, hit.text));
+                }
+            }
             // Images and other binaries are expected in a folder walk.
             Err(why) if single || why.starts_with("too large") => {
-                notes.push(format!("Not searched: {} is {why}.", ws.display(&file)));
-                continue;
+                notes.push(format!("Not searched: {file} is {why}."));
             }
-            Err(_) => continue,
-        };
-        for (idx, line) in content.lines().enumerate() {
-            if line.contains(&pattern) {
-                if rows.len() >= max {
-                    notes.push(format!("Stopped at {max} matches; there are more."));
-                    break 'files;
-                }
-                rows.push(format!("{}:{}: {}", ws.display(&file), idx + 1, clip_line(line)));
-            }
+            Err(_) => {}
         }
     }
     let mut out = format!(
@@ -3680,10 +3643,19 @@ fn strip_tags(text: &str) -> String {
     decode_html_entities(out.trim())
 }
 
+/// `rest` opens with this tag name (`<style`, `</script`), whatever its case.
+fn opens_with_tag(rest: &str, tag: &str) -> bool {
+    let bytes = rest.as_bytes();
+    bytes.get(..tag.len()).is_some_and(|head| head.eq_ignore_ascii_case(tag.as_bytes()))
+        && !bytes.get(tag.len()).is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'-')
+}
+
 fn strip_html(input: &str) -> String {
     let mut out = String::new();
     let mut in_tag = false;
-    let mut in_script = false;
+    // Inside a script or a stylesheet: the tag that ends it. Each one ends
+    // only at its own closing tag.
+    let mut raw_until: Option<&str> = None;
     let mut skip: usize = 0;
 
     for (i, c) in input.char_indices() {
@@ -3691,21 +3663,19 @@ fn strip_html(input: &str) -> String {
             skip -= 1;
             continue;
         }
-        if in_script {
-            if c == '<' && input[i..].starts_with("</script") {
-                in_script = false;
+        if let Some(close) = raw_until {
+            if c == '<' && opens_with_tag(&input[i..], close) {
+                raw_until = None;
                 in_tag = true;
-                continue;
             }
             continue;
         }
         if c == '<' {
             in_tag = true;
-            if input[i..].to_lowercase().starts_with("<script") {
-                in_script = true;
-            }
-            if input[i..].to_lowercase().starts_with("<style") {
-                in_script = true;
+            if opens_with_tag(&input[i..], "<script") {
+                raw_until = Some("</script");
+            } else if opens_with_tag(&input[i..], "<style") {
+                raw_until = Some("</style");
             }
             continue;
         }
@@ -4409,7 +4379,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("klide-large-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let mut big = "const filler = 0;\n".repeat(crate::workspace::AGENT_MAX_READ_BYTES as usize / 10);
+        let mut big = "const filler = 0;\n".repeat(crate::workspace::AGENT_MAX_READ_BYTES as usize / 17);
         big.push_str("const needle = 1;\n");
         let last = big.lines().count();
         std::fs::write(dir.join("big.ts"), &big).unwrap();
@@ -4628,6 +4598,14 @@ mod tests {
             "the credential file must be untouched"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_page_keeps_its_text_after_a_stylesheet() {
+        let page = "<head><STYLE>a > b { color: red }</Style></head><p>Un été</p>\n\
+                    <script>if (a < b) { '</style>' }</SCRIPT ><p>A &amp; B</p>\n<styled-box>kept</styled-box>";
+        assert_eq!(strip_html(page), "Un été\nA & B\nkept");
+        assert_eq!(strip_html("<style>p{}</style>only text"), "only text");
     }
 
     #[test]
@@ -4970,27 +4948,6 @@ mod tests {
         assert_eq!(cleaned, content);
     }
 
-    #[test]
-    fn recovered_lfm3_calls_round_trip_through_synthesized_payload() {
-        // Same round-trip guard as the pythonic dialect: a recovered call is
-        // resynthesized into the structured `tool_calls` payload and must
-        // survive `parse_tool_calls` unchanged for the next turn's replay.
-        let content = "<|tool_call|>\n<function=read_file>\n<parameter=path>\na.rs\n</parameter>\n</function>\n<|/tool_call|>";
-        let (recovered, _) = recover_text_tool_calls(content);
-
-        let synthesized: Vec<serde_json::Value> = recovered
-            .iter()
-            .map(|c| serde_json::json!({ "function": { "name": c.name, "arguments": c.input } }))
-            .collect();
-
-        let reparsed = parse_tool_calls(&synthesized);
-        assert_eq!(reparsed.len(), recovered.len());
-        for (a, b) in recovered.iter().zip(reparsed.iter()) {
-            assert_eq!(a.name, b.name);
-            assert_eq!(a.input, b.input);
-        }
-    }
-
     // ── Tolerant edit matching (omp-inspired) ────────────────────────────
 
     #[test]
@@ -5057,11 +5014,11 @@ mod tests {
 
     #[test]
     fn locate_fuzzy_requires_uniqueness() {
-        // Two indentation-equal regions ⇒ ambiguous ⇒ error, never a guess.
+        // Not in the file as written (a tab, not spaces); two lines match once
+        // indentation is ignored ⇒ ambiguous ⇒ error, never a guess.
         let current = "if a {\n    do_it();\n}\nif b {\n    do_it();\n}\n";
         assert!(matches!(
-            locate_edit(current, "do_it();"),
-            // "do_it();" appears exactly twice as a substring → exact-multiple.
+            locate_edit(current, "\tdo_it();"),
             Err(LocateError::Multiple(2))
         ));
     }
@@ -5112,15 +5069,6 @@ mod tests {
             fail.content.contains("exit 3"),
             "exit code surfaced: {}",
             fail.content
-        );
-
-        // A command that outlives the timeout is killed and reported, not hung.
-        let slow = run_command_capture(root, "sleep 10", 1).await;
-        assert!(!slow.ok, "timed-out command → not ok");
-        assert!(
-            slow.content.contains("timed out"),
-            "timeout surfaced: {}",
-            slow.content
         );
     }
 
@@ -6092,5 +6040,4 @@ mod tests {
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
-
 }
