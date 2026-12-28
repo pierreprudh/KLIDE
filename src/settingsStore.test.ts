@@ -84,11 +84,11 @@ describe("get/set/subscribe", () => {
   });
 
   it("welcome picture accepts shuffle or one scene, and nothing else", () => {
-    expect(getSetting(SETTINGS.welcomeScene)).toBe("shuffle");
-    setSetting(SETTINGS.welcomeScene, "rain");
-    expect(getSetting(SETTINGS.welcomeScene)).toBe("rain");
+    expect(getSetting(SETTINGS.welcomeScene)).toBe("star-trails");
+    setSetting(SETTINGS.welcomeScene, "signal");
+    expect(getSetting(SETTINGS.welcomeScene)).toBe("signal");
     setSetting(SETTINGS.welcomeScene, "volcano" as never);
-    expect(getSetting(SETTINGS.welcomeScene)).toBe("shuffle");
+    expect(getSetting(SETTINGS.welcomeScene)).toBe("star-trails");
   });
 
   it("notifies subscribers on the same key only", () => {

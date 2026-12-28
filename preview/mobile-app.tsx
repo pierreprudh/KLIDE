@@ -316,7 +316,7 @@ function PairSheet() {
   return (
     <div style={{ flex: 1, position: "relative", background: "#11110F" }}>
       <div style={{ position: "absolute", inset: "0 0 320px" }}>
-        <ScenePlayer className="film" scenes={["blue-hour"]} />
+        <ScenePlayer className="film" scenes={["signal"]} />
       </div>
       <div style={{ position: "absolute", top: 0, left: 0, right: 0 }}>
         <StatusBar color="#FFFFFF" />

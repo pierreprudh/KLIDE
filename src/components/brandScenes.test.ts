@@ -15,7 +15,7 @@ it("ships a picture and a thumbnail for every scene, small enough to load at onc
 it("shows the night picture on dark themes only where there is one", () => {
   expect(sceneSrc("stones", true)).toBe("/scenes/stones-night.webp");
   expect(sceneSrc("stones", false, true)).toBe("/scenes/stones-thumb.webp");
-  expect(sceneSrc("rain", true)).toBe("/scenes/rain.webp");
+  expect(sceneSrc("signal", true)).toBe("/scenes/signal.webp");
 });
 
 it("deals every scene once", () => {

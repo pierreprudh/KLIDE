@@ -17,6 +17,7 @@ input,textarea { outline:none; width:100%; font-weight:400 }
 svg,img { flex-shrink:0 }
 svg[width="1em"] { width:19px; height:19px }
 img { width:24px; height:24px; object-fit:contain }
+.film img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
 .dark .mono { filter:invert(1) }
 .grow { flex:1; min-width:0; text-align:left }
 .line,.top,.bottom { justify-content:space-between }

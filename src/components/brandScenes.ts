@@ -6,35 +6,36 @@
  *  Settings). `night` names the picture dark themes show instead. */
 export type BrandScene = { id: string; label: string; night?: string };
 
-// From the river up to the stars.
+// The two favourites, then from the river up to the stars.
 export const BRAND_SCENES = [
+  { id: "star-trails", label: "Star trails" },
+  { id: "signal", label: "Signal" },
   { id: "stones", label: "Stones", night: "stones-night" },
-  { id: "blue-hour", label: "Blue hour" },
   { id: "swell", label: "Swell" },
-  { id: "rain", label: "Rain" },
-  { id: "garden", label: "Garden" },
+  { id: "raked-garden", label: "Raked garden" },
   { id: "river", label: "River" },
   { id: "delta", label: "Delta" },
   { id: "shoreline", label: "Shoreline" },
-  { id: "tide", label: "Tide" },
   { id: "village", label: "Village" },
   { id: "lights", label: "Lights" },
   { id: "night-wood", label: "Night wood" },
   { id: "horizon", label: "Horizon" },
+  { id: "gateway", label: "Gateway" },
   { id: "beacon", label: "Beacon" },
   { id: "clouds", label: "Clouds" },
   { id: "last-light", label: "Last light" },
   { id: "meteors", label: "Meteors" },
-  { id: "star-trails", label: "Star trails" },
   { id: "comet", label: "Comet" },
   { id: "moon", label: "Moon" },
   { id: "crescent", label: "Crescent" },
-  { id: "orbit", label: "Orbit" },
+  { id: "thread", label: "Thread" },
 ] as const satisfies readonly BrandScene[];
 
 export type BrandSceneId = (typeof BRAND_SCENES)[number]["id"];
-/** Welcome's setting: a new order each launch, or one scene kept. */
+/** Welcome's setting: one scene kept, or a new order each launch. */
 export type WelcomeScene = "shuffle" | BrandSceneId;
+/** What Welcome shows until the person picks another. */
+export const DEFAULT_SCENE: WelcomeScene = "star-trails";
 
 export const isWelcomeScene = (value: unknown): value is WelcomeScene =>
   value === "shuffle" || BRAND_SCENES.some((scene) => scene.id === value);

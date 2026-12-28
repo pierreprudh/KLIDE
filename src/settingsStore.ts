@@ -12,10 +12,10 @@
 // objects/arrays as JSON.
 
 import { useCallback, useSyncExternalStore } from "react";
-import { MAIN_THEME, normalizeThemeId, type ThemeId } from "./theme";
+import { MAIN_DARK_THEME, MAIN_THEME, normalizeThemeId, type ThemeId } from "./theme";
 import { providerDefaultModel } from "./agent/providerCatalog";
 import { normalizeNativePermissions } from "./agent/nativePermissions";
-import { isWelcomeScene, type WelcomeScene } from "./components/brandScenes";
+import { DEFAULT_SCENE, isWelcomeScene, type WelcomeScene } from "./components/brandScenes";
 
 export type HarnessSettings = {
   chatPrompt?: string;
@@ -277,7 +277,7 @@ export const SETTINGS = {
   } as SettingDef<ThemeId>,
   darkTheme: {
     key: "klide-dark-theme",
-    fallback: () => "cursor-dark" as ThemeId,
+    fallback: () => MAIN_DARK_THEME,
     normalize: (v: ThemeId) => normalizeThemeId(v),
     search: AUTO_THEME_SEARCH,
   } as SettingDef<ThemeId>,
@@ -305,15 +305,15 @@ export const SETTINGS = {
       keywords: "paste pasted long text clipboard attachment file card composer log",
     },
   } as SettingDef<boolean>,
-  /** The picture beside Welcome: all of them in a new order each launch, or one kept. */
+  /** The picture beside Welcome: one kept, or all of them in a new order each launch. */
   welcomeScene: {
     key: "klide-welcome-scene",
-    fallback: () => "shuffle" as WelcomeScene,
-    normalize: (v) => (isWelcomeScene(v) ? v : "shuffle"),
+    fallback: () => DEFAULT_SCENE,
+    normalize: (v) => (isWelcomeScene(v) ? v : DEFAULT_SCENE),
     search: {
       label: "Welcome picture",
       section: "appearance",
-      keywords: "welcome picture photo image scene background shuffle stones water river sea beach rain garden forest clouds night stars comet moon planet space",
+      keywords: "welcome picture photo image scene background shuffle stones water river sea beach garden forest clouds night stars comet moon planet space",
     },
   } as SettingDef<WelcomeScene>,
   restoreLastProject: {

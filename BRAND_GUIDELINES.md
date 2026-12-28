@@ -53,16 +53,16 @@ The mark is the ring of six stones. The wordmark is "Klide" in Inter SemiBold wi
 
 ## Colour
 
-Cerulean is the main theme: light-grey chrome, white content, charcoal ink, and water blue `#2596BE` only where something is highlighted. Public images use it. The other themes are choices for the person, not faces of the brand. Values and rules are in Design.md.
+Cerulean is the main theme: light-grey chrome, white content, charcoal ink, and water blue `#2596BE` only where something is highlighted. Its dark side, Cerulean Dark, puts a lighter water blue `#4FB4D8` on soft black. Public images use Cerulean. The other themes are choices for the person, not faces of the brand. Values and rules are in Design.md.
 
 ## Artwork
 
-One place at a time, from the river up to the stars: stones and water, valleys and shores, clouds, then the moon and the edge of a planet. Each picture has one calm subject, a single light and a lot of dark. The set lives in `public/scenes` and is listed in `src/components/brandScenes.ts`.
+One place at a time, from the river up to the stars: stones and water, valleys and shores, clouds, then the moon and the edge of a planet. A door may open onto another sky. Each picture has one calm subject, a single light and a lot of dark. The set lives in `public/scenes` and is listed in `src/components/brandScenes.ts`.
 
 - The six stones in water are the key picture. Use them where Klide shows only one: banners, the first setup step, the website.
-- Setup uses only water. Welcome moves through the whole set, or keeps the one the person picked.
+- Welcome opens on Star trails until the person picks another picture or Shuffle. Setup uses only water. The phone's pairing page shows Signal.
 - Portrait, 3:4. Keep the top and bottom fifth dark and plain enough for white text and the logo.
-- No people, animals, text, brands or recognisable landmarks. Nature carries the mood, not a message.
+- No faces, animals, text, brands or recognisable landmarks. A single distant figure is fine for scale. Nature carries the mood, not a message.
 - Pictures fade slowly into one another and drift a little. They hold still under reduced motion.
 - The pictures are rendered or generated. Never present one as a photograph of a real place.
 - No pixel art, dotted or drawn effects, stock gradients or glossy 3D.

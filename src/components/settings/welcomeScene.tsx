@@ -19,7 +19,7 @@ export function WelcomeSceneCards({ value, onChange }: { value: WelcomeScene; on
     <div style={{ padding: "14px 18px 16px" }}>
       <div className="klide-row-title">Picture</div>
       <div className="klide-row-description" style={{ marginBottom: 12 }}>
-        The picture beside your spaces. Shuffle moves through all of them; pick one to keep it.
+        The picture beside your spaces. Keep one, or let Shuffle move through them all.
       </div>
       <div
         role="radiogroup"

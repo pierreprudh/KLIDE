@@ -246,6 +246,11 @@ themes:
     description: "The main theme. White canvas, grey sidebar, water blue only where something is highlighted."
     isDark: false
     swatches: ["#F5F6F7", "#FFFFFF", "#2596BE", "#1C1B18"]
+  - id: cerulean-dark
+    name: "Cerulean Dark"
+    description: "Cerulean at night, and the dark default. Soft black surfaces, water blue only where something is highlighted."
+    isDark: true
+    swatches: ["#11110F", "#171715", "#4FB4D8", "#C8C6BE"]
   - id: klide-light
     name: "Klide Light"
     description: "Light-grey chrome, white content and a soft sage accent."
@@ -293,7 +298,7 @@ principles:
   - "Charcoal over black. Text is #1c1c1c, not #000. The slight off-black reads as organic, not digital."
   - "Opacity grays over hex grays. Every gray is the same charcoal at a different transparency. Tonal coherence is automatic."
   - "Soft borders and subtle shadows contain rounded groups. Keep dividers fine and spacing generous."
-  - "Selection is a grey lift, not a colour. Picked rows in lists and menus (Explorer, Git Review files, Where it runs) fill with the text colour at ~10% and hover at ~5%, on 8px corners — never the accent. The one exception is Cerulean's rail, where the row you are on is water blue."
+  - "Selection is a grey lift, not a colour. Picked rows in lists and menus (Explorer, Git Review files, Where it runs) fill with the text colour at ~10% and hover at ~5%, on 8px corners — never the accent. The one exception is the rail in Cerulean and Cerulean Dark, where the row you are on is water blue."
   - "The anchored IDE is rounded panes on the chrome: the editor, AI panel and terminal are 14px cards with a fine border and an 8px gutter between them, the Explorer sits straight on the chrome. Open tabs share one soft rounded group and the open file's tab grows into the editor. Code is set at 1.7. The status bar holds state (branch, file, language) and two controls, in one font."
   - "Code intelligence reads as Klide, not Monaco. Suggestions, hovers and signatures are solid paper sheets with 12px corners, a fine border and one soft shadow; rows are inset, with no symbol icons; a match stands out by weight; brackets take the ink of the text; files are named from the open folder; an error is one fine line, not a wave. Errors and warnings use --danger and --warning (EDITOR_SIGNALS in src/theme.ts mirrors the tokens)."
   - "San Francisco for the macOS interface; Inter for the wordmark. Keep the current light and dark themes."

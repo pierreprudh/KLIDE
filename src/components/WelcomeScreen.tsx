@@ -174,7 +174,6 @@ function Chooser({
   return (
     <div className="klide-welcome-pane ks-pane" inert={busy || !!opening} data-opening={opening ? true : undefined}>
       <div className="ks">
-        <div className="ks-mark" role="img" aria-label="Klide" />
         <h1 className="klide-welcome-title ks-title">
           Choose your space
         </h1>

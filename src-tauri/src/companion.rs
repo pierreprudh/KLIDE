@@ -55,8 +55,8 @@ const MAX_ANSWER_BODY: usize = 8192;
 const PAGE: &str = include_str!("../resources/companion/index.html");
 const SCRIPT: &str = include_str!("../resources/companion/companion.js");
 const STYLE: &str = include_str!("../resources/companion/companion.css");
-// The blue-hour picture from Welcome, behind the pairing page.
-const SCENE: &[u8] = include_bytes!("../../public/scenes/blue-hour.webp");
+// The Signal picture from Welcome, behind the pairing page.
+const SCENE: &[u8] = include_bytes!("../../public/scenes/signal.webp");
 const KLIDE_LIGHT: &[u8] = include_bytes!("../../public/klide-logo-light.svg");
 const KLIDE_DARK: &[u8] = include_bytes!("../../public/klide-logo-dark.svg");
 

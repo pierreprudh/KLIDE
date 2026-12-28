@@ -189,7 +189,6 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
     <main className="klide-setup" ref={root}>
       <aside className="art">
         <ScenePlayer className="film" scenes={scenes} step={step} />
-        <div className="wordmark" aria-label="Klide" role="img" />
         <nav aria-label="Setup progress">{steps.map((text, i) =>
           <button key={text} data-upcoming={i > step || undefined} disabled={i > step || blocked} aria-current={step === i ? "step" : undefined} onClick={() => go(i)}>
             <span>{i < step ? <CheckIcon size={15} /> : i + 1}</span>{text}

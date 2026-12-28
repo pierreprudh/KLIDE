@@ -49,6 +49,10 @@
 
   /* Fixed contrast over illustrations in every theme. */
   --art-scrim: #080d19;
+  /* The picture beside Welcome and setup sits in the window like the editor's
+     panes do: an 8px gutter, 14px corners. */
+  --art-gutter: 8px;
+  --art-radius: 14px;
   --on-art: #fff;
 
   /* Controls */
@@ -600,13 +604,77 @@
   --composer-glass-hover: #F5F6F7;
 }
 
+/* Cerulean at night: Midnight's surfaces, with the accent lightened so water
+   blue still reads on black. */
+:root[data-theme="cerulean-dark"] {
+  --settings-sidebar-bg: var(--bg);
+  --bg:           #11110F;
+  --bg-elevated:  #171715;
+  --editor-bg:    #11110F;
+  --bg-hover:     #22221F;
+  --bg-selected:  rgba(79, 180, 216, 0.14);
+
+  --fg-strong:    #F0EFE9;
+  --fg:           #C8C6BE;
+  --fg-subtle:    #8D8B84;
+  --fg-muted:     #8D8B84;
+  --fg-dim:       #65635D;
+
+  --border:        #292824;
+  --border-strong: #36342F;
+
+  --accent:       #4FB4D8;
+  --accent-soft:  rgba(79, 180, 216, 0.14);
+  --accent-hover: #6CC3E2;
+  /* Already 7.5:1 as text on the elevated surface. */
+  --accent-strong: var(--accent);
+
+  --code-comment: #7F7C75;
+  --success:      #688D57;
+  --warning:      #B5832E;
+  --danger:       #CA6159;
+
+  --diff-add:     #3FB950;
+  --diff-remove:  #F85149;
+  --diff-add-bg:     rgba(46, 160, 67, 0.15);
+  --diff-remove-bg:  rgba(248, 81, 73, 0.12);
+  --diff-add-word:   rgba(46, 160, 67, 0.40);
+  --diff-remove-word: rgba(248, 81, 73, 0.38);
+  --bg-panel:     var(--bg-elevated);
+  --modal-scrim:  rgba(0, 0, 0, 0.55);
+
+  --control-primary-bg: #F0EFE9;
+  --control-primary-fg: #11110F;
+
+  --terminal-bg:      #0D0D0C;
+  --terminal-fg:      #ECEAE1;
+  --terminal-muted:   #9A978E;
+  --terminal-border:  #2D2B27;
+  --terminal-hover:   #23211E;
+  --terminal-cursor:  #4FB4D8;
+
+  --panel-glass:      color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+  --panel-border:     color-mix(in srgb, var(--border-strong) 70%, transparent);
+  --panel-highlight:  rgba(255, 255, 255, 0.045);
+  --panel-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.14),
+    0 12px 40px rgba(0, 0, 0, 0.18),
+    0 36px 110px rgba(0, 0, 0, 0.16);
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.35);
+
+  /* The chatbox and everything that opens out of it: neutral, no accent mix. */
+  --composer-glass:       #1B1B18;
+  --composer-border:      #36342F;
+  --composer-glass-hover: #22221F;
+}
+
 /* The one place the rail shows blue: the row you are on. */
-:root[data-theme="cerulean"] .klide-focus-rail {
+:root:is([data-theme="cerulean"], [data-theme="cerulean-dark"]) .klide-focus-rail {
   --rail-fill-active: var(--accent-soft);
 }
 
 /* Hover is not a highlight — the start cards lift on a neutral hairline. */
-:root[data-theme="cerulean"] .klide-focus-home-card:hover {
+:root:is([data-theme="cerulean"], [data-theme="cerulean-dark"]) .klide-focus-home-card:hover {
   border-color: var(--border-strong);
 }
 
@@ -1888,7 +1956,7 @@ textarea.klide-diff-comment-input:focus-visible {
 
 /* The pictures beside Welcome and setup. Each one fades in over the last and
    drifts closer very slowly, then rests. */
-.klide-welcome-card.is-photo { background: var(--art-scrim); border: 0; box-shadow: none; }
+.klide-welcome-card.is-photo { background: var(--art-scrim); border: 0; border-radius: var(--art-radius); box-shadow: none; }
 .klide-scenes { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .klide-scenes img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 @media (prefers-reduced-motion: no-preference) {
@@ -1913,15 +1981,13 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 
 /* ── Choose your space ────────────────────────────────────────────────
-   Film card on the left, spaces on the right: logo, one-line title, circles
+   Film card on the left, spaces on the right: one-line title, circles
    three to a row (a short last row centres under a full one), and a footer
    that sits a little above the film's bottom edge. */
-.ks-stage { padding-left: clamp(20px, 2.4vw, 40px); padding-right: 0; }
-.ks-pane { flex: 1.15 1 0; position: relative; padding-bottom: 12vh; box-sizing: border-box; }
+.ks-stage { padding: var(--art-gutter); padding-right: 0; }
+.ks-pane { position: relative; margin-top: var(--titlebar-h); padding-bottom: 12vh; box-sizing: border-box; }
 .ks { width: min(720px, 100%); margin: 0 auto; padding: clamp(40px, 6vh, 80px) clamp(40px, 4.5vw, 80px); text-align: center; }
-.ks-mark { margin: 0 auto; height: 52px; aspect-ratio: 465 / 209; background: var(--w-fg);
-  -webkit-mask: url(/klide-lockup.png) center / contain no-repeat; mask: url(/klide-lockup.png) center / contain no-repeat; }
-.ks .ks-title { margin-top: 32px; font-size: clamp(40px, 4.4vw, 68px); white-space: nowrap; }
+.ks .ks-title { font-size: clamp(40px, 4.4vw, 68px); white-space: nowrap; }
 .ks-people { margin: 56px auto 0; width: calc(3 * 148px + 2 * 36px); max-width: 100%;
   display: flex; flex-wrap: wrap; justify-content: center; column-gap: 36px; row-gap: 28px; }
 .ks-person { all: unset; cursor: default; display: flex; flex-direction: column; align-items: center; gap: 6px;
@@ -1960,8 +2026,8 @@ textarea.klide-diff-comment-input:focus-visible {
 .ks-people[data-two-rows] .ks-face-add svg { width: 32px; height: 32px; }
 /* Opening a space: everything but the chosen face fades first, then the face
    follows, and the workspace replaces the screen (440 ms in WelcomeScreen). */
-.ks-mark, .ks-title, .ks-person, .ks-foot { transition: opacity 200ms var(--ease-out); }
-.ks-pane[data-opening] :is(.ks-mark, .ks-title, .ks-foot, .ks-person:not([data-on])) { opacity: 0; }
+.ks-title, .ks-person, .ks-foot { transition: opacity 200ms var(--ease-out); }
+.ks-pane[data-opening] :is(.ks-title, .ks-foot, .ks-person:not([data-on])) { opacity: 0; }
 .ks-pane[data-opening] .ks-person[data-on] { opacity: 0; transition-delay: 220ms; }
 .ks-foot { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(clamp(20px, 2.4vw, 40px) + 6vh);
   width: min(calc(3 * 148px + 2 * 36px), calc(100% - 64px)); border-top: 1px solid var(--w-border); padding-top: 14px;
@@ -1992,9 +2058,24 @@ textarea.klide-diff-comment-input:focus-visible {
   .ks-person:hover .ks-face, .ks-person:focus-visible .ks-face { transform: none; }
 }
 
+/* The smallest window still fits three faces to a row, and two rows of them
+   above the foot. */
+@media (min-width: 881px) and (max-width: 1050px) {
+  .ks { padding-inline: 24px; }
+  .ks-people, .ks-people[data-two-rows] { column-gap: 20px; }
+  .ks-person { width: 124px; }
+  .ks-face { width: 112px; height: 112px; font-size: 38px; }
+}
+@media (max-height: 720px) {
+  .ks-pane { padding-bottom: 120px; }
+  .ks { padding-block: 0; }
+  .ks-people { margin-top: 36px; }
+  .ks-people[data-two-rows] { margin-top: 24px; row-gap: 12px; }
+}
+
 @media (max-width: 880px) {
-  .ks-stage { padding: 0 clamp(20px, 5vw, 40px) clamp(20px, 4vh, 40px); }
-  .ks-pane { padding-bottom: 96px; }
+  .ks-stage { padding: var(--art-gutter) var(--art-gutter) 0; }
+  .ks-pane { margin-top: 0; padding-bottom: 96px; }
   .ks .ks-title { white-space: normal; }
 }
 
@@ -3561,6 +3642,7 @@ textarea.klide-diff-comment-input:focus-visible {
 
 :root[data-theme="sage-garden-dark"] .opencode-logo-light,
 :root[data-theme="cursor-dark"] .opencode-logo-light,
+:root[data-theme="cerulean-dark"] .opencode-logo-light,
 :root[data-theme="dark"] .opencode-logo-light,
 :root[data-theme="vscode-dark"] .opencode-logo-light,
 :root[data-theme="solarized-dark"] .opencode-logo-light {
@@ -3579,6 +3661,7 @@ textarea.klide-diff-comment-input:focus-visible {
 
 :root[data-theme="sage-garden-dark"] .provider-logo-img,
 :root[data-theme="cursor-dark"] .provider-logo-img,
+:root[data-theme="cerulean-dark"] .provider-logo-img,
 :root[data-theme="dark"] .provider-logo-img,
 :root[data-theme="vscode-dark"] .provider-logo-img,
 :root[data-theme="solarized-dark"] .provider-logo-img {
@@ -3587,6 +3670,7 @@ textarea.klide-diff-comment-input:focus-visible {
 
 :root[data-theme="sage-garden-dark"] .opencode-logo-dark,
 :root[data-theme="cursor-dark"] .opencode-logo-dark,
+:root[data-theme="cerulean-dark"] .opencode-logo-dark,
 :root[data-theme="dark"] .opencode-logo-dark,
 :root[data-theme="vscode-dark"] .opencode-logo-dark,
 :root[data-theme="solarized-dark"] .opencode-logo-dark {
@@ -3600,6 +3684,7 @@ textarea.klide-diff-comment-input:focus-visible {
 
 :root[data-theme="sage-garden-dark"] .white-logo-img,
 :root[data-theme="cursor-dark"] .white-logo-img,
+:root[data-theme="cerulean-dark"] .white-logo-img,
 :root[data-theme="dark"] .white-logo-img,
 :root[data-theme="vscode-dark"] .white-logo-img,
 :root[data-theme="solarized-dark"] .white-logo-img {
@@ -4026,6 +4111,7 @@ button:focus-visible .menu-leadout {
    does — a #2c7a39 green disappears against near-black. */
 :root[data-theme="dark"] .klide-viz,
 :root[data-theme="cursor-dark"] .klide-viz,
+:root[data-theme="cerulean-dark"] .klide-viz,
 :root[data-theme="vscode-dark"] .klide-viz,
 :root[data-theme="sage-garden-dark"] .klide-viz,
 :root[data-theme="solarized-dark"] .klide-viz {
@@ -6324,7 +6410,7 @@ input.klide-rail-search:focus-visible {
   stroke: rgba(0, 0, 0, 0.16);
 }
 
-:root:is([data-theme="sage-garden-dark"], [data-theme="cursor-dark"], [data-theme="dark"], [data-theme="vscode-dark"], [data-theme="solarized-dark"]) .klide-project-mark-edge {
+:root:is([data-theme="sage-garden-dark"], [data-theme="cursor-dark"], [data-theme="cerulean-dark"], [data-theme="dark"], [data-theme="vscode-dark"], [data-theme="solarized-dark"]) .klide-project-mark-edge {
   stroke: rgba(255, 255, 255, 0.14);
 }
 

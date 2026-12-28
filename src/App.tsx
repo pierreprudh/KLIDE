@@ -3765,18 +3765,17 @@ function App() {
   if (surface.kind === "welcome") {
     return (
       <div
-        // No rail here, so the welcome page keeps the traffic-light band clear
-        // itself — and that band is the window's drag handle. Its surface
-        // matches Welcome content: white in light themes.
-        data-tauri-drag-region
         style={{
           height: "100vh",
           display: "flex",
           flexDirection: "column",
-          paddingTop: "var(--titlebar-h)",
+          position: "relative",
           background: "var(--bg-elevated)",
         }}
       >
+        {/* The picture runs up behind the traffic lights, so the window's drag
+            handle lies over it. The pane beside it starts below this band. */}
+        <div data-tauri-drag-region style={{ position: "absolute", inset: "0 0 auto", height: "var(--titlebar-h)", zIndex: 2 }} />
         <WelcomeScreen
           recentFolders={recentFolders}
           onOpenFolder={openFolderDialog}

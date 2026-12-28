@@ -6,6 +6,7 @@ export type ThemeId =
   | "vscode-dark"
   | "github-light"
   | "cerulean"
+  | "cerulean-dark"
   | "solarized-dark";
 
 export type ThemeMeta = {
@@ -18,6 +19,8 @@ export type ThemeMeta = {
 
 /** Klide's main theme: what a first run on a light Mac opens in. */
 export const MAIN_THEME: ThemeId = "cerulean";
+/** Its dark side: what a first run on a dark Mac opens in. */
+export const MAIN_DARK_THEME: ThemeId = "cerulean-dark";
 
 export const THEMES: ThemeMeta[] = [
   {
@@ -26,6 +29,13 @@ export const THEMES: ThemeMeta[] = [
     description: "Klide’s own: white canvas, grey sidebar, water blue only where something is highlighted.",
     isDark: false,
     swatches: ["#F5F6F7", "#FFFFFF", "#2596BE", "#1C1B18"],
+  },
+  {
+    id: "cerulean-dark",
+    name: "Cerulean Dark",
+    description: "Cerulean at night: soft black surfaces, water blue only where something is highlighted.",
+    isDark: true,
+    swatches: ["#11110F", "#171715", "#4FB4D8", "#C8C6BE"],
   },
   {
     id: "klide-light",
@@ -248,6 +258,26 @@ const TERMINAL_ANSI: Record<ThemeId, TerminalAnsi> = {
     brightCyan: "#3AA5A8",
     brightWhite: "#1C1B18",
   },
+  // Midnight's set with water blue as the ANSI blue, and a greener cyan beside it.
+  "cerulean-dark": {
+    selectionBackground: "#1F4351",
+    black: "#2A2824",
+    red: "#E67C73",
+    green: "#8EC07C",
+    yellow: "#DFA56B",
+    blue: "#4FB4D8",
+    magenta: "#C6A0F6",
+    cyan: "#7CC4BC",
+    white: "#C8C6BE",
+    brightBlack: "#65635D",
+    brightRed: "#F09487",
+    brightGreen: "#A3D295",
+    brightYellow: "#EAB987",
+    brightBlue: "#7FCBE6",
+    brightMagenta: "#D4B8F9",
+    brightCyan: "#98D6CF",
+    brightWhite: "#ECEAE1",
+  },
   // Canonical Solarized palette.
   "solarized-dark": {
     selectionBackground: "#164B55",
@@ -295,6 +325,7 @@ export const MONACO_THEME_IDS: Record<ThemeId, string> = {
   "vscode-dark": "klide-monaco-vscode-dark",
   "github-light": "klide-monaco-github-light",
   cerulean: "klide-monaco-cerulean",
+  "cerulean-dark": "klide-monaco-cerulean-dark",
   "solarized-dark": "klide-monaco-solarized-dark",
 };
 
@@ -348,6 +379,7 @@ export const EDITOR_SIGNALS: Record<ThemeId, { danger: string; warning: string; 
   "vscode-dark": { danger: "#DE746C", warning: "#B5832E", accent: "#007ACC" },
   "github-light": { danger: "#A8514A", warning: "#916925", accent: "#0969DA" },
   cerulean: { danger: "#B5524B", warning: "#946920", accent: "#2596BE" },
+  "cerulean-dark": { danger: "#CA6159", warning: "#B5832E", accent: "#4FB4D8" },
   "solarized-dark": { danger: "#F4756B", warning: "#C79033", accent: "#B58900" },
 };
 
@@ -612,6 +644,32 @@ export function defineKlideMonacoThemes(monaco: MonacoLike) {
         "editorGutter.background": "#FFFFFF",
         "editorIndentGuide.background1": "#E4E7EB",
         "editorIndentGuide.activeBackground1": "#CDD2D8",
+      },
+    },
+    "cerulean-dark": {
+      base: "vs-dark",
+      inherit: true,
+      rules: [
+        { token: "comment", foreground: "65635D", fontStyle: "italic" },
+        { token: "keyword", foreground: "4FB4D8" },
+        { token: "string", foreground: "8EC07C" },
+        { token: "number", foreground: "DFA56B" },
+        { token: "type", foreground: "C6A0F6" },
+        { token: "function", foreground: "93D3EA" },
+        { token: "variable", foreground: "C8C6BE" },
+      ],
+      colors: {
+        "editor.background": "#11110F",
+        "editor.foreground": "#C8C6BE",
+        "editorLineNumber.foreground": "#65635D",
+        "editorLineNumber.activeForeground": "#C8C6BE",
+        "editorCursor.foreground": "#4FB4D8",
+        "editor.selectionBackground": "#1F4351",
+        "editor.inactiveSelectionBackground": "#1A2F38",
+        "editor.lineHighlightBackground": "#171715",
+        "editorGutter.background": "#11110F",
+        "editorIndentGuide.background1": "#292824",
+        "editorIndentGuide.activeBackground1": "#36342F",
       },
     },
     "solarized-dark": {
