@@ -297,50 +297,174 @@ pub(crate) async fn git_diff(
     path: String,
     staged: bool,
 ) -> Result<GitDiff, String> {
+    blocking(move || file_diff(&workspace_root, path, staged)).await
+}
+
+fn file_diff(workspace_root: &str, path: String, staged: bool) -> Result<GitDiff, String> {
+    if is_image(&path) {
+        let image = image_diff::load(workspace_root, &path, staged)?;
+        return Ok(GitDiff { path, diff: String::new(), additions: 0, deletions: 0, image: Some(image) });
+    }
+    let diff = if staged {
+        git_output(workspace_root, &["diff", "--cached", "--", &path])?
+    } else {
+        git_output(workspace_root, &["diff", "--", &path])?
+    };
+    let diff = if diff.trim().is_empty() && !staged && untracked(workspace_root, &[&path])?.contains(&path) {
+        new_file_diff(workspace_root, &path)?
+    } else {
+        diff
+    };
+    Ok(text_diff(path, diff))
+}
+
+fn is_image(path: &str) -> bool {
+    crate::mime_for_path(path).starts_with("image/")
+}
+
+fn text_diff(path: String, diff: String) -> GitDiff {
+    let (additions, deletions) = count_diff_lines(&diff);
+    GitDiff { path, diff, additions, deletions, image: None }
+}
+
+fn new_file_diff(workspace_root: &str, path: &str) -> Result<String, String> {
+    let content = std::fs::read_to_string(std::path::Path::new(workspace_root).join(path))
+        .map_err(|e| format!("Unable to read untracked file: {e}"))?;
+    Ok(synthesize_new_file_diff(path, &content))
+}
+
+/// Which of `paths` git does not track (and does not ignore).
+fn untracked(workspace_root: &str, paths: &[&str]) -> Result<std::collections::HashSet<String>, String> {
+    let mut args = vec!["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--"];
+    args.extend(paths);
+    Ok(git_output(workspace_root, &args)?.split_terminator('\0').map(str::to_string).collect())
+}
+
+/// A section's diffs, and the files whose diff could not be had.
+#[derive(serde::Serialize)]
+pub(crate) struct GitDiffs {
+    diffs: Vec<GitDiff>,
+    failed: Vec<GitDiffFailure>,
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct GitDiffFailure {
+    path: String,
+    error: String,
+}
+
+/// Every diff of one Git Review section, in the order asked for. One process
+/// for the lot: a process per file took over a second for 200 files.
+#[tauri::command]
+pub(crate) async fn git_diffs(
+    workspace_root: String,
+    paths: Vec<String>,
+    staged: bool,
+) -> Result<GitDiffs, String> {
     blocking(move || {
-        if crate::mime_for_path(&path).starts_with("image/") {
-            let image = image_diff::load(&workspace_root, &path, staged)?;
-            return Ok(GitDiff {
-                path,
-                diff: String::new(),
-                additions: 0,
-                deletions: 0,
-                image: Some(image),
-            });
+        let mut together = std::collections::HashMap::new();
+        let text: Vec<&str> = paths.iter().map(String::as_str).filter(|p| !is_image(p)).collect();
+        // Well under the system's limit on a command line's length.
+        for group in text.chunks(400) {
+            together.extend(diffs_together(&workspace_root, group, staged).unwrap_or_default());
         }
-        let diff = if staged {
-            git_output(&workspace_root, &["diff", "--cached", "--", &path])?
-        } else {
-            git_output(&workspace_root, &["diff", "--", &path])?
-        };
-
-        let diff = if diff.trim().is_empty() && !staged {
-            let untracked = git_output(
-                &workspace_root,
-                &["ls-files", "--others", "--exclude-standard", "--", &path],
-            )?;
-            if untracked.lines().any(|line| line == path) {
-                let full_path = std::path::Path::new(&workspace_root).join(&path);
-                let content = std::fs::read_to_string(&full_path)
-                    .map_err(|e| format!("Unable to read untracked file: {e}"))?;
-                synthesize_new_file_diff(&path, &content)
-            } else {
-                diff
+        // Images, and whatever the shared answer leaves out, are asked for one
+        // by one: a few at a time, as each takes a process and its files.
+        let alone: Vec<&String> = paths.iter().filter(|p| !together.contains_key(*p)).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let mut apart: std::collections::HashMap<&String, Result<GitDiff, String>> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..alone.len().min(8))
+                .map(|_| scope.spawn(|| {
+                    let mut done = Vec::new();
+                    while let Some(path) = alone.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                        done.push((*path, file_diff(&workspace_root, path.to_string(), staged)));
+                    }
+                    done
+                }))
+                .collect();
+            workers.into_iter().flat_map(|w| w.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
+        });
+        let mut out = GitDiffs { diffs: Vec::new(), failed: Vec::new() };
+        for path in &paths {
+            match (together.remove(path), apart.remove(path)) {
+                (Some(diff), _) => out.diffs.push(text_diff(path.clone(), diff)),
+                (None, Some(Ok(diff))) => out.diffs.push(diff),
+                (None, Some(Err(error))) => out.failed.push(GitDiffFailure { path: path.clone(), error }),
+                (None, None) => {}
             }
-        } else {
-            diff
-        };
-
-        let (additions, deletions) = count_diff_lines(&diff);
-        Ok(GitDiff {
-            path,
-            diff,
-            additions,
-            deletions,
-            image: None,
-        })
+        }
+        Ok(out)
     })
     .await
+}
+
+/// The diffs of `paths` from one `git diff`, by path. Empty when its files
+/// can't be told apart for certain (a conflict, a diff driver of the person's
+/// own, a file that changed between the two questions).
+fn diffs_together(
+    workspace_root: &str,
+    paths: &[&str],
+    staged: bool,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    let mut out = std::collections::HashMap::new();
+    if paths.len() < 2 {
+        return Ok(out);
+    }
+    // A single file's diff never shows a rename, so this one doesn't either.
+    let ask = |extra: &[&str]| {
+        let mut args = vec!["--literal-pathspecs", "diff", "--no-renames"];
+        if staged {
+            args.push("--cached");
+        }
+        args.extend(extra);
+        args.push("--");
+        args.extend(paths);
+        git_output(workspace_root, &args)
+    };
+    let (names, patch) = std::thread::scope(|scope| {
+        let names = scope.spawn(|| ask(&["--name-only", "-z"]));
+        let patch = ask(&[]);
+        (names.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), patch)
+    });
+    let (names, patch) = (names?, patch?);
+    let names: Vec<&str> = names.split_terminator('\0').collect();
+    let blocks = file_blocks(&patch);
+    let paired = names.len() == blocks.len()
+        && names.iter().zip(&blocks).all(|(name, block)| {
+            // A name git quotes in the header is matched by its place alone.
+            let header = block.lines().next().unwrap_or_default();
+            header.ends_with(name) || header.ends_with('"')
+        });
+    if !paired {
+        return Ok(out);
+    }
+    for (name, block) in names.iter().zip(blocks) {
+        out.insert(name.to_string(), block.to_string());
+    }
+    if !staged {
+        let unchanged: Vec<&str> = paths.iter().copied().filter(|p| !out.contains_key(*p)).collect();
+        if !unchanged.is_empty() {
+            for path in untracked(workspace_root, &unchanged)? {
+                if let Ok(diff) = new_file_diff(workspace_root, &path) {
+                    out.insert(path, diff);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A patch cut at its `diff --git` lines. Every line of a file's content
+/// carries a prefix, so one that opens with `diff --git` is always a header.
+fn file_blocks(patch: &str) -> Vec<&str> {
+    let mut starts: Vec<usize> = patch.match_indices("\ndiff --git ").map(|(at, _)| at + 1).collect();
+    if patch.starts_with("diff --git ") {
+        starts.insert(0, 0);
+    } else if !patch.is_empty() {
+        return Vec::new();
+    }
+    let ends = starts.iter().skip(1).copied().chain([patch.len()]);
+    starts.iter().zip(ends).map(|(&start, end)| &patch[start..end]).collect()
 }
 
 #[tauri::command]
@@ -2000,6 +2124,87 @@ detached
             .await
             .expect("clean diff");
         assert!(clean.diff.trim().is_empty());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// The section's one answer has to say what asking file by file says, for
+    /// every kind of file a working tree can hold.
+    #[tokio::test]
+    async fn git_diffs_answers_as_asking_for_each_file_does() {
+        let (base, repo) = temp_repo("diffs-together");
+        let dir = std::path::PathBuf::from(&repo);
+        let write = |path: &str, text: &str| {
+            let full = dir.join(path);
+            std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+            std::fs::write(full, text).unwrap();
+        };
+        let numbered = |n: usize| (0..n).map(|i| format!("line {i}\n")).collect::<String>();
+        for path in ["a.txt", "dir/b c.txt", "gone.txt", "moved.txt", "star[1].txt", "é.txt", "same.txt", "exec.sh"] {
+            write(path, &numbered(40));
+        }
+        run_git(&repo, &["add", "."]).unwrap();
+        run_git(&repo, &["commit", "-qm", "files"]).unwrap();
+        for path in ["a.txt", "dir/b c.txt", "star[1].txt", "é.txt"] {
+            write(path, &numbered(40).replace("line 7\n", "diff --git a/x b/x\nseven\n"));
+        }
+        std::fs::remove_file(dir.join("gone.txt")).unwrap();
+        std::fs::rename(dir.join("moved.txt"), dir.join("to.txt")).unwrap();
+        write("new é.txt", "fresh\n");
+        write("empty.txt", "");
+        std::fs::write(dir.join("new.png"), [0x89, b'P', b'N', b'G']).unwrap();
+        std::fs::write(dir.join("latin.txt"), [0xe9, b'\n']).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir.join("exec.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let paths: Vec<String> = [
+            "a.txt", "dir/b c.txt", "gone.txt", "moved.txt", "to.txt", "star[1].txt", "é.txt", "same.txt",
+            "exec.sh", "new.png", "new é.txt", "latin.txt", "empty.txt", "not-there.txt",
+        ].map(String::from).to_vec();
+        for staged in [false, true] {
+            if staged {
+                run_git(&repo, &["add", "-A"]).unwrap();
+            }
+            let text: Vec<&str> = paths.iter().map(String::as_str).collect();
+            assert!(diffs_together(&repo, &text, staged).unwrap().len() >= 9, "answered together, staged={staged}");
+            let all = git_diffs(repo.clone(), paths.clone(), staged).await.unwrap();
+            // An untracked file that isn't text can't be shown, and says so.
+            assert_eq!(all.failed.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), if staged { vec![] } else { vec!["latin.txt"] });
+            assert_eq!(all.diffs.len() + all.failed.len(), paths.len());
+            assert!(all.diffs.iter().map(|d| &d.path).eq(paths.iter().filter(|p| staged || *p != "latin.txt")));
+            assert_eq!(all.diffs.iter().filter(|d| d.image.is_some()).map(|d| d.path.as_str()).collect::<Vec<_>>(), ["new.png"]);
+            for diff in all.diffs {
+                let alone = file_diff(&repo, diff.path.clone(), staged).unwrap();
+                assert_eq!(diff.diff, alone.diff, "{} staged={staged}", diff.path);
+                assert_eq!((diff.additions, diff.deletions), (alone.additions, alone.deletions));
+            }
+        }
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// A conflicted file's diff has another shape, so the section falls back to
+    /// asking for each file.
+    #[tokio::test]
+    async fn git_diffs_survives_a_conflict() {
+        let (base, repo) = temp_repo("diffs-conflict");
+        let dir = std::path::PathBuf::from(&repo);
+        for name in ["a.txt", "b.txt"] {
+            std::fs::write(dir.join(name), "base\n").unwrap();
+        }
+        run_git(&repo, &["add", "."]).unwrap();
+        run_git(&repo, &["commit", "-qm", "base"]).unwrap();
+        run_git(&repo, &["checkout", "-qb", "other"]).unwrap();
+        std::fs::write(dir.join("a.txt"), "theirs\n").unwrap();
+        run_git(&repo, &["commit", "-qam", "theirs"]).unwrap();
+        run_git(&repo, &["checkout", "-q", "-"]).unwrap();
+        std::fs::write(dir.join("a.txt"), "ours\n").unwrap();
+        run_git(&repo, &["commit", "-qam", "ours"]).unwrap();
+        let _ = std::process::Command::new("git").args(["-C", &repo, "merge", "-q", "other"]).output().unwrap();
+        std::fs::write(dir.join("b.txt"), "changed\n").unwrap();
+        let all = git_diffs(repo.clone(), vec!["a.txt".into(), "b.txt".into()], false).await.unwrap();
+        assert!(all.diffs[0].diff.starts_with("diff --cc a.txt"), "{}", all.diffs[0].diff);
+        assert!(all.diffs[1].diff.contains("+changed"));
         let _ = std::fs::remove_dir_all(base);
     }
 

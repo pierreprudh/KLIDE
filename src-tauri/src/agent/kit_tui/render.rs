@@ -502,7 +502,8 @@ fn inline(text: &str) -> Vec<Span> {
         }
         // *x* and _x_, not `a * b` nor snake_case.
         let m = rest.chars().next().unwrap_or(' ');
-        let doubled = rest[1..].starts_with(m);
+        // By character, not `rest[1..]`: an accented letter is two bytes long.
+        let doubled = rest.chars().nth(1) == Some(m);
         if (m == '*' || m == '_') && !doubled && !prev.is_some_and(|p| p.is_alphanumeric() || p == m) {
             let body = &rest[1..];
             let close = body.char_indices().find(|(j, c)| {
@@ -919,6 +920,16 @@ mod tests {
         assert!(table(&rows, 10).iter().all(|l| l.width() <= 10));
         let dashes: Vec<String> = ["| Name | Size |", "|---|---|", "| - | - |"].map(String::from).to_vec();
         assert_eq!(table(&dashes, 60).len(), 3);
+    }
+
+    #[test]
+    fn accents_and_emoji_are_drawn_whole() {
+        for text in ["Voilà", "é", "Ça marche : l'été, 日本語 🙂"] {
+            assert_eq!(answer_line(text, &mut false, 80)[0].text(), text);
+        }
+        let l = answer_line("à *très bientôt* é", &mut false, 80);
+        assert_eq!(l[0].text(), "à très bientôt é");
+        assert!(l[0].spans.iter().any(|s| s.italic && s.text == "très bientôt"));
     }
 
     #[test]

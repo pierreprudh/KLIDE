@@ -97,7 +97,11 @@ diff --git a/src/session.ts b/src/session.ts
 };
 let prIndexEmpty = false;
 (window as any).__TAURI_INTERNALS__ = {
-  invoke: async (cmd: string, args?: { path?: string; number?: number }) => {
+  invoke: async (cmd: string, args?: { path?: string; paths?: string[]; number?: number }): Promise<unknown> => {
+    if (cmd === "git_diffs") {
+      const invoke = (window as any).__TAURI_INTERNALS__.invoke;
+      return { diffs: await Promise.all((args?.paths ?? []).map((path) => invoke("git_diff", { path }))), failed: [] };
+    }
     if (cmd === "git_status" && prIndexEmpty) return { ...status, files: status.files.map(file => ({ ...file, staged: false })) };
     if (cmd === "create_pr" && params.has("prError")) {
       prIndexEmpty = true;

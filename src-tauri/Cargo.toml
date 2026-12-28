@@ -36,6 +36,8 @@ toml_edit = "0.25"
 base64 = "0.22"
 getrandom = "0.3"
 sha2 = "0.10"
+# Byte search over whole files (search.rs). Already in the tree under regex.
+memchr = "2"
 # RS256 for the klide-bot GitHub App's JWT (machine_github.rs). Already in the
 # tree under rustls-webpki, so promoting it adds no new crate or C toolchain.
 ring = "0.17"

@@ -295,9 +295,7 @@ fn dependents(root: &Path, edited: &[Document]) -> Vec<Document> {
     let listed = super::tools::git_output(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
         .map(|out| out.split('\0').map(str::to_string).collect::<Vec<_>>())
         .unwrap_or_else(|_| {
-            let mut files = Vec::new();
-            super::tools::walk_files(root, root, &mut files);
-            files.iter().filter_map(|p| Some(p.strip_prefix(root).ok()?.to_string_lossy().into_owned())).collect()
+            super::tools::walk_files(root, root).iter().filter_map(|p| Some(p.strip_prefix(root).ok()?.to_string_lossy().into_owned())).collect()
         });
     listed
         .into_iter()
