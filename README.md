@@ -1,8 +1,6 @@
 <p align="center">
-  <img src=".github/assets/klide-app-icon.png" width="80" alt="" />
+  <img src=".github/assets/klide-banner.jpg" width="100%" alt="Klide" />
 </p>
-
-<h1 align="center">Klide</h1>
 
 <p align="center">
   <strong>One workspace for your coding agents.</strong>
