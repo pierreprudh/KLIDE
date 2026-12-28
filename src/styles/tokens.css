@@ -1907,15 +1907,6 @@ textarea.klide-diff-comment-input:focus-visible {
   overflow-y: auto;
 }
 
-.klide-welcome-title {
-  margin: 0;
-  font-size: clamp(36px, 4.4vw, 52px);
-  line-height: 1.04;
-  font-weight: 600;
-  letter-spacing: -0.04em;
-  color: var(--w-fg);
-}
-
 /* Right stage holds the framed card with padding so it floats inside a
    white/dark gutter, like the reference. */
 .klide-welcome-stage {
@@ -1965,49 +1956,33 @@ textarea.klide-diff-comment-input:focus-visible {
   @keyframes scene-drift { from { transform: scale(1); } to { transform: scale(1.045); } }
 }
 
-/* Inline keycap hint inside a button. */
-.klide-welcome-kbd {
-  margin-left: 2px;
-  padding: 1px 5px;
-  border-radius: 5px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 1.5;
-  letter-spacing: 0.02em;
-  color: currentColor;
-  background: color-mix(in srgb, currentColor 12%, transparent);
-  opacity: 0.7;
-}
-
 /* ── Choose your space ────────────────────────────────────────────────
-   Film card on the left, spaces on the right: one-line title, circles
-   three to a row (a short last row centres under a full one), and a footer
-   that sits a little above the film's bottom edge. */
+   Picture on the left; on the right one small centred column: the mark, a
+   title, the faces three to a row, and two quiet links at the foot. The
+   empty space around it is the design, so nothing here is set large. */
 .ks-stage { padding: var(--art-gutter); padding-right: 0; }
-.ks-pane { position: relative; margin-top: var(--titlebar-h); padding-bottom: 12vh; box-sizing: border-box; }
-.ks { width: min(720px, 100%); margin: 0 auto; padding: clamp(40px, 6vh, 80px) clamp(40px, 4.5vw, 80px); text-align: center; }
-.ks .ks-title { font-size: clamp(40px, 4.4vw, 68px); white-space: nowrap; }
-.ks-people { margin: 56px auto 0; width: calc(3 * 148px + 2 * 36px); max-width: 100%;
-  display: flex; flex-wrap: wrap; justify-content: center; column-gap: 36px; row-gap: 28px; }
-.ks-person { all: unset; cursor: default; display: flex; flex-direction: column; align-items: center; gap: 6px;
-  width: 148px; border-radius: 24px; padding: 8px 0 10px; }
+.ks-pane { position: relative; margin-top: var(--titlebar-h); padding-block: 40px calc(40px + var(--titlebar-h)); box-sizing: border-box; }
+.ks { width: min(324px, 100%); margin: auto; text-align: center; }
+.ks-mark { display: grid; place-items: center; }
+.ks-title { margin: 16px 0 0; font-size: 22px; line-height: 1.25; font-weight: 600; letter-spacing: -0.022em; color: var(--w-fg); }
+.ks-people { margin-top: 32px; display: flex; flex-wrap: wrap; justify-content: center; gap: 22px 12px; }
+.ks-person { all: unset; cursor: default; display: flex; flex-direction: column; align-items: center; width: 100px; }
 /* No box around a space: the chosen face's own ring (below) is the indicator. */
 .ks-people .ks-person:focus-visible { outline: none !important; }
-.ks-face { position: relative; width: 136px; height: 136px; border-radius: 50%; display: grid; place-items: center;
-  margin-bottom: 10px; font-size: 46px; font-weight: 600; letter-spacing: -0.02em;
+.ks-face { position: relative; width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center;
+  margin-bottom: 13px; font-size: 24px; font-weight: 600; letter-spacing: -0.02em;
   background: var(--w-glass); border: 1px solid var(--w-border); color: var(--w-fg);
   transition: transform var(--motion-med) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out); }
 .ks-face-img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; }
 .ks-person:hover .ks-face { background: var(--w-glass-hover); }
-.ks-person:hover .ks-face, .ks-person:focus-visible .ks-face { transform: scale(1.06); }
-.ks-person:active .ks-face { transform: scale(1.02); }
+.ks-person:hover .ks-face, .ks-person:focus-visible .ks-face { transform: scale(1.04); }
+.ks-person:active .ks-face { transform: scale(1.01); }
 .ks-person[data-on] .ks-face { background: var(--w-fg); color: var(--w-primary-fg); border-color: var(--w-fg); }
 /* The chosen face's ring draws itself from the top, down both sides, meeting
    at the bottom: a thin circle (radial) revealed by a conic mask whose angle
    animates — @property makes that angle transitionable. */
 @property --ks-sweep { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-.ks-face::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; pointer-events: none;
+.ks-face::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; pointer-events: none;
   border: 1.5px solid var(--w-fg);
   -webkit-mask: conic-gradient(#000 var(--ks-sweep), transparent 0 calc(360deg - var(--ks-sweep)), #000 0);
   mask: conic-gradient(#000 var(--ks-sweep), transparent 0 calc(360deg - var(--ks-sweep)), #000 0);
@@ -2016,37 +1991,19 @@ textarea.klide-diff-comment-input:focus-visible {
 .ks-person[data-on] .ks-face:has(.ks-face-img) { background: var(--w-glass); }
 .ks-person:not([data-on]) .ks-face-img { filter: saturate(0.6); opacity: 0.82; }
 .ks-face-add { background: transparent; border-style: dashed; color: var(--w-dim); }
-.ks-name { font-size: 17px; font-weight: 500; color: var(--w-fg); }
+.ks-name { font-size: 13px; line-height: 1.4; font-weight: 500; color: var(--w-fg); }
 .ks-person:not([data-on]) .ks-name { color: var(--w-dim); }
-.ks-detail { font-size: 13px; color: var(--w-dim); }
-/* A second row (3+ spaces, "+" underneath): smaller circles so the page still fits. */
-.ks-people[data-two-rows] { margin-top: 40px; width: calc(3 * 128px + 2 * 36px); row-gap: 20px; }
-.ks-people[data-two-rows] .ks-person { width: 128px; padding: 4px 0 6px; }
-.ks-people[data-two-rows] .ks-face { width: 104px; height: 104px; font-size: 36px; margin-bottom: 6px; }
-.ks-people[data-two-rows] .ks-face-add svg { width: 32px; height: 32px; }
+.ks-detail { font-size: 11.5px; line-height: 1.4; color: var(--w-dim); }
+.ks-name, .ks-detail { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Opening a space: everything but the chosen face fades first, then the face
    follows, and the workspace replaces the screen (440 ms in WelcomeScreen). */
-.ks-title, .ks-person, .ks-foot { transition: opacity 200ms var(--ease-out); }
-.ks-pane[data-opening] :is(.ks-title, .ks-foot, .ks-person:not([data-on])) { opacity: 0; }
+.ks-mark, .ks-title, .ks-person, .ks-foot { transition: opacity 200ms var(--ease-out); }
+.ks-pane[data-opening] :is(.ks-mark, .ks-title, .ks-foot, .ks-person:not([data-on])) { opacity: 0; }
 .ks-pane[data-opening] .ks-person[data-on] { opacity: 0; transition-delay: 220ms; }
-.ks-foot { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(clamp(20px, 2.4vw, 40px) + 6vh);
-  width: min(calc(3 * 148px + 2 * 36px), calc(100% - 64px)); border-top: 1px solid var(--w-border); padding-top: 14px;
-  display: flex; align-items: center; justify-content: space-between; }
-.ks-settings { all: unset; cursor: default; margin-left: -14px; display: inline-flex; align-items: center; gap: 8px;
-  padding: 8px 14px; border-radius: 12px; font-size: 14px; color: var(--w-dim); }
-.ks-settings:hover { background: var(--w-glass); color: var(--w-fg); }
-.ks-settings:focus-visible { box-shadow: 0 0 0 3px var(--w-ring); }
-/* Settings and the space editor sit together at the left of the foot: both
-   quiet, one hover, so the pair reads as this screen's chrome. */
-.ks-meta { display: inline-flex; align-items: center; gap: 2px; }
-.ks-edit { all: unset; cursor: default; padding: 8px 14px; border-radius: 12px;
-  font-size: 14px; color: var(--w-dim); }
-.ks-edit:hover { background: var(--w-glass); color: var(--w-fg); }
-.ks-edit:focus-visible { box-shadow: 0 0 0 3px var(--w-ring); }
-.ks-keys { display: inline-flex; align-items: center; gap: 6px; }
-.ks-arrow { border: none; cursor: default; font-family: inherit; color: var(--w-dim);
-  transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
-.ks-arrow:hover { background: var(--w-fg); color: var(--w-primary-fg); opacity: 1; }
+.ks-foot { position: absolute; inset: auto 0 24px; display: flex; justify-content: center; gap: 4px; }
+.ks-foot button { all: unset; cursor: default; padding: 6px 10px; border-radius: 8px; font-size: 12.5px; color: var(--w-dim); }
+.ks-foot button:hover { color: var(--w-fg); }
+.ks-foot button:focus-visible { box-shadow: 0 0 0 3px var(--w-ring); }
 
 /* The setup wizard loads its own spaceSetup.css on demand. */
 .ks-link { all: unset; cursor: default; font-size: 14px; font-weight: 500; color: var(--w-fg); padding: 6px 10px; border-radius: 12px; }
@@ -2058,25 +2015,9 @@ textarea.klide-diff-comment-input:focus-visible {
   .ks-person:hover .ks-face, .ks-person:focus-visible .ks-face { transform: none; }
 }
 
-/* The smallest window still fits three faces to a row, and two rows of them
-   above the foot. */
-@media (min-width: 881px) and (max-width: 1050px) {
-  .ks { padding-inline: 24px; }
-  .ks-people, .ks-people[data-two-rows] { column-gap: 20px; }
-  .ks-person { width: 124px; }
-  .ks-face { width: 112px; height: 112px; font-size: 38px; }
-}
-@media (max-height: 720px) {
-  .ks-pane { padding-bottom: 120px; }
-  .ks { padding-block: 0; }
-  .ks-people { margin-top: 36px; }
-  .ks-people[data-two-rows] { margin-top: 24px; row-gap: 12px; }
-}
-
 @media (max-width: 880px) {
   .ks-stage { padding: var(--art-gutter) var(--art-gutter) 0; }
-  .ks-pane { margin-top: 0; padding-bottom: 96px; }
-  .ks .ks-title { white-space: normal; }
+  .ks-pane { margin-top: 0; padding-block: 40px 72px; }
 }
 
 /* Each content block fades up 10px with a touch of blur. The component

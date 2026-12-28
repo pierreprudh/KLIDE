@@ -6,7 +6,7 @@ import { dealScenes } from "./brandScenes";
 import { SETTINGS, useSetting } from "../settingsStore";
 import { ContextMenu } from "./ContextMenu";
 import { useUserInfo } from "../hooks/useUserInfo";
-import { SettingsIcon } from "../icons";
+import { KlideMark } from "./ai/icons";
 import { loadSpaces, type Space } from "../spaces";
 import { activateSpace, findSpaceProject, folderIsGone } from "../activateSpace";
 import { notify } from "../toast";
@@ -174,9 +174,8 @@ function Chooser({
   return (
     <div className="klide-welcome-pane ks-pane" inert={busy || !!opening} data-opening={opening ? true : undefined}>
       <div className="ks">
-        <h1 className="klide-welcome-title ks-title">
-          Choose your space
-        </h1>
+        <span className="ks-mark" aria-hidden><KlideMark size={30} /></span>
+        <h1 className="ks-title">Choose your space</h1>
 
         <div
           className="ks-people"
@@ -220,7 +219,7 @@ function Chooser({
             onClick={onAdd}
           >
             <span className="ks-face ks-face-add" aria-hidden>
-              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
             </span>
             <span className="ks-name">Add space</span>
             <span className="ks-detail">{" "}</span>
@@ -232,28 +231,18 @@ function Chooser({
       </div>
 
       <footer className="ks-foot">
-        <span className="ks-meta">
-          <button type="button" className="ks-settings" aria-keyshortcuts="Meta+Comma" onClick={onOpenSettings}>
-            <SettingsIcon size={16} />
-            Settings
-          </button>
-          <button
-            type="button"
-            className="ks-edit"
-            aria-haspopup="menu"
-            aria-expanded={pickMenu ? true : undefined}
-            onClick={event => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              setPickMenu({ x: rect.left, y: rect.top - 6 });
-            }}
-          >
-            Edit a space…
-          </button>
-        </span>
-        <span className="ks-keys">
-          <button type="button" className="klide-welcome-kbd ks-arrow" aria-label="Previous space" tabIndex={-1} onClick={() => move(active - 1)}>←</button>
-          <button type="button" className="klide-welcome-kbd ks-arrow" aria-label="Next space" tabIndex={-1} onClick={() => move(active + 1)}>→</button>
-        </span>
+        <button type="button" aria-keyshortcuts="Meta+Comma" onClick={onOpenSettings}>Settings</button>
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={pickMenu ? true : undefined}
+          onClick={event => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            setPickMenu({ x: rect.left, y: rect.top - 6 });
+          }}
+        >
+          Edit a space…
+        </button>
       </footer>
 
       {faceMenu && (
