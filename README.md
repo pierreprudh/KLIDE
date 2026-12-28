@@ -3,21 +3,26 @@
 </p>
 
 <p align="center">
-  <strong>One workspace for your coding agents.</strong>
+  <br />
+  <img src=".github/assets/klide-app-icon.png" width="128" alt="Klide app icon" />
 </p>
+
+<h3 align="center">One workspace for your coding agents.</h3>
 
 <p align="center">
   Run Claude Code, Codex, OpenCode, Vibe, Hermes and Kit, the Klide agent, side by side on your Mac.<br />
-  See which one needs you, review the changes, and merge.<br />
-  Keep your existing subscriptions, or run Kit with a local model or API key in the app and from your shell.
+  See which one needs you, review the changes, and merge.
 </p>
 
 <p align="center">
   <a href="https://github.com/pierreprudh/KLIDE/releases"><strong>Download for Apple Silicon</strong></a>
-  &nbsp; · &nbsp; <a href="#get-started">First task</a>
-  &nbsp; · &nbsp; <a href="#kit-in-your-terminal"><code>klide run</code></a>
-  &nbsp; · &nbsp; <a href="#build-from-source">Build from source</a>
-  &nbsp; · &nbsp; <a href="CHANGELOG.md">What’s new</a>
+</p>
+
+<p align="center">
+  <a href="#get-started">Get started</a>
+  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <a href="#kit-in-your-terminal">Kit in your terminal</a>
+  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <a href="CHANGELOG.md">What’s new</a>
+  <br /><br />
 </p>
 
 <img src=".github/assets/workspace.png" width="100%" alt="Klide Workspace with open projects and conversation tabs, a project sidebar and recent Git commits" />
