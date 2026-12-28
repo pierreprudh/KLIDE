@@ -49,7 +49,7 @@ The mark is the ring of six stones. The wordmark is "Klide" in Inter SemiBold wi
 - Keep one stone's width clear on every side.
 - Smallest size: 16 px for the mark, 20 px high for the lockup. Below that the stones merge.
 - Don't redraw, rotate, stretch or rearrange the stones.
-- As large background artwork the stones may take a material (glass, particles). The logo itself stays flat.
+- In artwork the stones may be real objects. The logo itself stays flat.
 
 ## Colour
 
@@ -57,12 +57,14 @@ Cerulean is the main theme: light-grey chrome, white content, charcoal ink, and 
 
 ## Artwork
 
-One material: fine particles, one light from the upper left, slow water. It comes from the Move card's globe (`src/components/moveArt.tsx`).
+Photographic realism: real stone, real water, real sky. The README banner (a sea of clouds at first light) and the crescent moon over water set the quality to match.
 
-- Ink draws the objects; the accent draws only water.
+- Day is blue with a little gold. Night is deep blue with moonlight.
+- One light, low and behind the subject. Materials behave as they do in life: wet stone is dark, still water mirrors the sky.
+- When the stones appear as objects they keep the exact shapes and arrangement of the mark.
 - Motion is slow and quiet, and holds still under reduced motion.
-- One picture per screen. It never sits behind text that has to be read.
-- No pixel art, stock gradients, or the earlier cloud and moon banners.
+- One picture per screen. It never sits behind text that has to be read. The white logo may sit on it, in a calm area.
+- No pixel art, dotted or drawn effects, stock gradients or glossy 3D.
 
 ## Screenshots
 
