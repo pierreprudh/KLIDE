@@ -49,6 +49,14 @@
 
   /* Fixed contrast over illustrations in every theme. */
   --art-scrim: #080d19;
+  /* The picture beside Welcome and setup sits in the window like the editor's
+     panes do: an 8px gutter, 14px corners. */
+  --art-gutter: 8px;
+  --art-radius: 14px;
+  /* What sits beside it grows with the window, by whichever side is tighter,
+     so the column keeps its proportion on a small laptop and a large screen. */
+  --art-title: clamp(22px, min(1.95vw, 3vh), 32px);
+  --art-face: clamp(88px, min(8.2vw, 12.8vh), 136px);
   --on-art: #fff;
 
   /* Controls */
@@ -600,13 +608,77 @@
   --composer-glass-hover: #F5F6F7;
 }
 
+/* Cerulean at night: Midnight's surfaces, with the accent lightened so water
+   blue still reads on black. */
+:root[data-theme="cerulean-dark"] {
+  --settings-sidebar-bg: var(--bg);
+  --bg:           #11110F;
+  --bg-elevated:  #171715;
+  --editor-bg:    #11110F;
+  --bg-hover:     #22221F;
+  --bg-selected:  rgba(79, 180, 216, 0.14);
+
+  --fg-strong:    #F0EFE9;
+  --fg:           #C8C6BE;
+  --fg-subtle:    #8D8B84;
+  --fg-muted:     #8D8B84;
+  --fg-dim:       #65635D;
+
+  --border:        #292824;
+  --border-strong: #36342F;
+
+  --accent:       #4FB4D8;
+  --accent-soft:  rgba(79, 180, 216, 0.14);
+  --accent-hover: #6CC3E2;
+  /* Already 7.5:1 as text on the elevated surface. */
+  --accent-strong: var(--accent);
+
+  --code-comment: #7F7C75;
+  --success:      #688D57;
+  --warning:      #B5832E;
+  --danger:       #CA6159;
+
+  --diff-add:     #3FB950;
+  --diff-remove:  #F85149;
+  --diff-add-bg:     rgba(46, 160, 67, 0.15);
+  --diff-remove-bg:  rgba(248, 81, 73, 0.12);
+  --diff-add-word:   rgba(46, 160, 67, 0.40);
+  --diff-remove-word: rgba(248, 81, 73, 0.38);
+  --bg-panel:     var(--bg-elevated);
+  --modal-scrim:  rgba(0, 0, 0, 0.55);
+
+  --control-primary-bg: #F0EFE9;
+  --control-primary-fg: #11110F;
+
+  --terminal-bg:      #0D0D0C;
+  --terminal-fg:      #ECEAE1;
+  --terminal-muted:   #9A978E;
+  --terminal-border:  #2D2B27;
+  --terminal-hover:   #23211E;
+  --terminal-cursor:  #4FB4D8;
+
+  --panel-glass:      color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+  --panel-border:     color-mix(in srgb, var(--border-strong) 70%, transparent);
+  --panel-highlight:  rgba(255, 255, 255, 0.045);
+  --panel-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.14),
+    0 12px 40px rgba(0, 0, 0, 0.18),
+    0 36px 110px rgba(0, 0, 0, 0.16);
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.35);
+
+  /* The chatbox and everything that opens out of it: neutral, no accent mix. */
+  --composer-glass:       #1B1B18;
+  --composer-border:      #36342F;
+  --composer-glass-hover: #22221F;
+}
+
 /* The one place the rail shows blue: the row you are on. */
-:root[data-theme="cerulean"] .klide-focus-rail {
+:root:is([data-theme="cerulean"], [data-theme="cerulean-dark"]) .klide-focus-rail {
   --rail-fill-active: var(--accent-soft);
 }
 
 /* Hover is not a highlight — the start cards lift on a neutral hairline. */
-:root[data-theme="cerulean"] .klide-focus-home-card:hover {
+:root:is([data-theme="cerulean"], [data-theme="cerulean-dark"]) .klide-focus-home-card:hover {
   border-color: var(--border-strong);
 }
 
@@ -1760,34 +1832,21 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
-   Welcome screen — a framed big-pixel nature film beside the actions,
-   independent of the app theme (PixelNature.tsx draws it on one canvas).
-   Content fades up in one staggered wave on mount, then stillness. The
-   scope sets its own fixed dark palette, flipped below for light themes. */
+   Welcome screen — a picture beside the actions (ScenePlayer.tsx). The scope
+   sets its own dark palette, flipped below for light themes. */
 .klide-welcome {
+  --w-ring:        color-mix(in srgb, var(--accent) 32%, transparent);
   --w-fg:          #eef2f8;
   --w-dim:         rgba(238, 242, 248, 0.56);
-  --w-faint:       rgba(238, 242, 248, 0.50);
-  --w-ghost:       rgba(238, 242, 248, 0.20);
   --w-glass:       rgba(255, 255, 255, 0.045);
   --w-glass-hover: rgba(255, 255, 255, 0.085);
   --w-border:      rgba(255, 255, 255, 0.10);
-  /* Focus/interactive states use brand sage (lightened to read on dark). */
-  --w-ring:        rgba(122, 160, 100, 0.34);
-  --w-ring-solid:  rgba(122, 160, 100, 0.55);
   /* Values that were once hardcoded white/black so the light-theme override
      below only has to flip this token block, never the rules. */
   --w-border-strong:  rgba(255, 255, 255, 0.18);
   --w-primary-fg:     #0a0d14;
-  --w-primary-hover:  #ffffff;
-  --w-input-focus-bg: rgba(255, 255, 255, 0.06);
-  --w-remove-hover:   rgba(255, 255, 255, 0.10);
-  --w-placeholder-bg: rgba(255, 255, 255, 0.02);
-  /* Gutter follows the active theme's own elevated surface — in every theme,
-     light OR dark — so the welcome never drifts from the rest of the app
-     (VS Code Dark #252526, Solarized #073642, Klide Light #FFFFFF, …). Colour
-     lives inside the framed film card; the gutter is the calm backdrop it
-     floats on, and the near-black card always stays the darkest element. */
+  /* The page is the theme's own elevated surface, light or dark, so Welcome
+     never drifts from the rest of the app. Colour lives in the picture. */
   background: var(--bg-elevated);
   container-type: size;
   isolation: isolate;
@@ -1795,35 +1854,21 @@ textarea.klide-diff-comment-input:focus-visible {
 
 /* Light themes: the welcome chrome (gutter, text, buttons, recent rows)
    flips to dark-on-light so it follows the app's light/dark — including
-   auto-mode, which writes the resolved theme to documentElement.data-theme.
-   The framed film card keeps its own palette in both modes;
-   here it floats on the theme's own background instead of a dark gutter. */
+   auto-mode, which writes the resolved theme to documentElement.data-theme. */
 :root[data-theme="klide-light"] .klide-welcome,
 :root[data-theme="sage-garden"] .klide-welcome,
 :root[data-theme="github-light"] .klide-welcome,
 :root[data-theme="cerulean"] .klide-welcome {
   --w-fg:          #1c1c1c;
   --w-dim:         rgba(28, 28, 28, 0.62);
-  --w-faint:       rgba(28, 28, 28, 0.62);
-  --w-ghost:       rgba(28, 28, 28, 0.14);
   --w-glass:       rgba(20, 22, 30, 0.045);
   --w-glass-hover: rgba(20, 22, 30, 0.08);
   --w-border:      rgba(20, 22, 30, 0.12);
   --w-border-strong:  rgba(20, 22, 30, 0.22);
   --w-primary-fg:     var(--bg);
-  --w-primary-hover:  #000000;
-  --w-input-focus-bg: rgba(20, 22, 30, 0.05);
-  --w-remove-hover:   rgba(20, 22, 30, 0.08);
-  --w-placeholder-bg: rgba(20, 22, 30, 0.03);
-  /* Core brand sage on the off-white — no need to lighten here. */
-  --w-ring:        rgba(90, 123, 76, 0.30);
-  --w-ring-solid:  rgba(90, 123, 76, 0.55);
-  /* Gutter is inherited from the base rule (var(--bg-elevated)) — white content in light
-     themes, with the light-grey chrome providing separation. */
 }
 
-/* Two-pane split: content column on the left, framed film card on the
-   right (mirrors the reference layout). */
+/* Two halves: the picture, then the actions. */
 .klide-welcome--split {
   flex: 1;
   min-height: 0;
@@ -1840,23 +1885,12 @@ textarea.klide-diff-comment-input:focus-visible {
   overflow-y: auto;
 }
 
-.klide-welcome-title {
-  margin: 0;
-  font-size: clamp(36px, 4.4vw, 52px);
-  line-height: 1.04;
-  font-weight: 600;
-  letter-spacing: -0.04em;
-  color: var(--w-fg);
-}
-
-/* Right stage holds the framed card with padding so it floats inside a
-   white/dark gutter, like the reference. */
 .klide-welcome-stage {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
-  padding: clamp(20px, 2.4vw, 40px);
-  padding-left: 0;
+  padding: var(--art-gutter);
+  padding-right: 0;
 }
 
 .klide-welcome-card {
@@ -1864,14 +1898,8 @@ textarea.klide-diff-comment-input:focus-visible {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  border-radius: 22px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background:
-    radial-gradient(70% 56% at 50% 46%, rgba(40, 120, 200, 0.16), transparent 62%),
-    linear-gradient(180deg, #02040a 0%, #04060f 52%, #05080f 100%);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.03),
-    0 18px 50px rgba(0, 0, 0, 0.4);
+  border-radius: var(--art-radius);
+  background: var(--art-scrim);
 }
 
 @media (max-width: 880px) {
@@ -1880,78 +1908,45 @@ textarea.klide-diff-comment-input:focus-visible {
   }
   .klide-welcome-stage {
     flex: 0 0 38vh;
-    padding: 0 clamp(20px, 5vw, 40px) clamp(20px, 4vh, 40px);
-  }
-  .klide-welcome-card {
-    border-radius: 18px;
+    padding: var(--art-gutter) var(--art-gutter) 0;
   }
 }
 
-/* Big-pixel nature film. The card is a plain frame: the canvas paints
-   edge to edge, crisp, no vignette. */
-.klide-welcome-card.is-nature {
-  background: #1b140f;
-  border: 1px solid rgba(28, 28, 28, 0.08);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
-    0 24px 60px -18px rgba(28, 28, 28, 0.35);
-}
-
-.klide-nature-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-  image-rendering: pixelated;
-  pointer-events: none;
-}
-
-/* Inline keycap hint inside a button. */
-.klide-welcome-kbd {
-  margin-left: 2px;
-  padding: 1px 5px;
-  border-radius: 5px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 1.5;
-  letter-spacing: 0.02em;
-  color: currentColor;
-  background: color-mix(in srgb, currentColor 12%, transparent);
-  opacity: 0.7;
+/* The pictures beside Welcome and setup. Each one fades in over the last and
+   drifts closer very slowly, then rests. */
+.klide-scenes { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.klide-scenes img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+@media (prefers-reduced-motion: no-preference) {
+  .klide-scenes img { animation: scene-in 1.8s ease both, scene-drift 22s cubic-bezier(0.3, 0, 0.4, 1) both; }
+  @keyframes scene-in { from { opacity: 0; } }
+  @keyframes scene-drift { from { transform: scale(1); } to { transform: scale(1.045); } }
 }
 
 /* ── Choose your space ────────────────────────────────────────────────
-   Film card on the left, spaces on the right: logo, one-line title, circles
-   three to a row (a short last row centres under a full one), and a footer
-   that sits a little above the film's bottom edge. */
-.ks-stage { padding-left: clamp(20px, 2.4vw, 40px); padding-right: 0; }
-.ks-pane { flex: 1.15 1 0; position: relative; padding-bottom: 12vh; box-sizing: border-box; }
-.ks { width: min(720px, 100%); margin: 0 auto; padding: clamp(40px, 6vh, 80px) clamp(40px, 4.5vw, 80px); text-align: center; }
-.ks-mark { margin: 0 auto; height: 52px; aspect-ratio: 465 / 209; background: var(--w-fg);
-  -webkit-mask: url(/klide-lockup.png) center / contain no-repeat; mask: url(/klide-lockup.png) center / contain no-repeat; }
-.ks .ks-title { margin-top: 32px; font-size: clamp(40px, 4.4vw, 68px); white-space: nowrap; }
-.ks-people { margin: 56px auto 0; width: calc(3 * 148px + 2 * 36px); max-width: 100%;
-  display: flex; flex-wrap: wrap; justify-content: center; column-gap: 36px; row-gap: 28px; }
-.ks-person { all: unset; cursor: default; display: flex; flex-direction: column; align-items: center; gap: 6px;
-  width: 148px; border-radius: 24px; padding: 8px 0 10px; }
+   Picture on the left; on the right one small centred column: a title,
+   the faces three to a row, and two quiet links at the foot. The
+   empty space around it is the design, so nothing here is set large. */
+.ks-pane { position: relative; margin-top: var(--titlebar-h); padding-block: 40px calc(40px + var(--titlebar-h)); box-sizing: border-box; }
+.ks { width: min(100%, var(--art-face) * 3.75 + 24px); margin: auto; text-align: center; }
+.ks-title { margin: 0; font-size: var(--art-title); line-height: 1.25; font-weight: 600; letter-spacing: -0.024em; color: var(--w-fg); }
+.ks-people { margin-top: calc(var(--art-title) * 1.5); display: flex; flex-wrap: wrap; justify-content: center; gap: 22px 12px; }
+.ks-person { all: unset; cursor: default; display: flex; flex-direction: column; align-items: center; width: calc(var(--art-face) * 1.25); }
 /* No box around a space: the chosen face's own ring (below) is the indicator. */
 .ks-people .ks-person:focus-visible { outline: none !important; }
-.ks-face { position: relative; width: 136px; height: 136px; border-radius: 50%; display: grid; place-items: center;
-  margin-bottom: 10px; font-size: 46px; font-weight: 600; letter-spacing: -0.02em;
+.ks-face { position: relative; width: var(--art-face); height: var(--art-face); border-radius: 50%; display: grid; place-items: center;
+  margin-bottom: 14px; font-size: calc(var(--art-face) / 3); font-weight: 600; letter-spacing: -0.02em;
   background: var(--w-glass); border: 1px solid var(--w-border); color: var(--w-fg);
   transition: transform var(--motion-med) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out); }
 .ks-face-img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; }
 .ks-person:hover .ks-face { background: var(--w-glass-hover); }
-.ks-person:hover .ks-face, .ks-person:focus-visible .ks-face { transform: scale(1.06); }
-.ks-person:active .ks-face { transform: scale(1.02); }
+.ks-person:hover .ks-face, .ks-person:focus-visible .ks-face { transform: scale(1.04); }
+.ks-person:active .ks-face { transform: scale(1.01); }
 .ks-person[data-on] .ks-face { background: var(--w-fg); color: var(--w-primary-fg); border-color: var(--w-fg); }
 /* The chosen face's ring draws itself from the top, down both sides, meeting
    at the bottom: a thin circle (radial) revealed by a conic mask whose angle
    animates — @property makes that angle transitionable. */
 @property --ks-sweep { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-.ks-face::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; pointer-events: none;
+.ks-face::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; pointer-events: none;
   border: 1.5px solid var(--w-fg);
   -webkit-mask: conic-gradient(#000 var(--ks-sweep), transparent 0 calc(360deg - var(--ks-sweep)), #000 0);
   mask: conic-gradient(#000 var(--ks-sweep), transparent 0 calc(360deg - var(--ks-sweep)), #000 0);
@@ -1959,43 +1954,23 @@ textarea.klide-diff-comment-input:focus-visible {
 .ks-person[data-on] .ks-face::after, .ks-person:focus-visible .ks-face::after { --ks-sweep: 180deg; transition: --ks-sweep 560ms cubic-bezier(0.55, 0, 0.3, 1); }
 .ks-person[data-on] .ks-face:has(.ks-face-img) { background: var(--w-glass); }
 .ks-person:not([data-on]) .ks-face-img { filter: saturate(0.6); opacity: 0.82; }
-.ks-face-add { background: transparent; border-style: dashed; color: var(--w-dim); }
-.ks-name { font-size: 17px; font-weight: 500; color: var(--w-fg); }
+.ks-face-add { background: transparent; border-style: dashed; border-color: var(--w-border-strong); color: var(--w-dim); }
+.ks-face-add svg { width: 28%; height: 28%; }
+.ks-name { font-size: clamp(13px, var(--art-face) * 0.135, 17px); line-height: 1.4; font-weight: 500; color: var(--w-fg); }
 .ks-person:not([data-on]) .ks-name { color: var(--w-dim); }
-.ks-detail { font-size: 13px; color: var(--w-dim); }
-/* A second row (3+ spaces, "+" underneath): smaller circles so the page still fits. */
-.ks-people[data-two-rows] { margin-top: 40px; width: calc(3 * 128px + 2 * 36px); row-gap: 20px; }
-.ks-people[data-two-rows] .ks-person { width: 128px; padding: 4px 0 6px; }
-.ks-people[data-two-rows] .ks-face { width: 104px; height: 104px; font-size: 36px; margin-bottom: 6px; }
-.ks-people[data-two-rows] .ks-face-add svg { width: 32px; height: 32px; }
+.ks-detail { font-size: clamp(11.5px, var(--art-face) * 0.115, 14px); line-height: 1.4; color: var(--w-dim); }
+.ks-name, .ks-detail { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Opening a space: everything but the chosen face fades first, then the face
    follows, and the workspace replaces the screen (440 ms in WelcomeScreen). */
-.ks-mark, .ks-title, .ks-person, .ks-foot { transition: opacity 200ms var(--ease-out); }
-.ks-pane[data-opening] :is(.ks-mark, .ks-title, .ks-foot, .ks-person:not([data-on])) { opacity: 0; }
+.ks-title, .ks-person, .ks-foot { transition: opacity 200ms var(--ease-out); }
+.ks-pane[data-opening] :is(.ks-title, .ks-foot, .ks-person:not([data-on])) { opacity: 0; }
 .ks-pane[data-opening] .ks-person[data-on] { opacity: 0; transition-delay: 220ms; }
-.ks-foot { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(clamp(20px, 2.4vw, 40px) + 6vh);
-  width: min(calc(3 * 148px + 2 * 36px), calc(100% - 64px)); border-top: 1px solid var(--w-border); padding-top: 14px;
-  display: flex; align-items: center; justify-content: space-between; }
-.ks-settings { all: unset; cursor: default; margin-left: -14px; display: inline-flex; align-items: center; gap: 8px;
-  padding: 8px 14px; border-radius: 12px; font-size: 14px; color: var(--w-dim); }
-.ks-settings:hover { background: var(--w-glass); color: var(--w-fg); }
-.ks-settings:focus-visible { box-shadow: 0 0 0 3px var(--w-ring); }
-/* Settings and the space editor sit together at the left of the foot: both
-   quiet, one hover, so the pair reads as this screen's chrome. */
-.ks-meta { display: inline-flex; align-items: center; gap: 2px; }
-.ks-edit { all: unset; cursor: default; padding: 8px 14px; border-radius: 12px;
-  font-size: 14px; color: var(--w-dim); }
-.ks-edit:hover { background: var(--w-glass); color: var(--w-fg); }
-.ks-edit:focus-visible { box-shadow: 0 0 0 3px var(--w-ring); }
-.ks-keys { display: inline-flex; align-items: center; gap: 6px; }
-.ks-arrow { border: none; cursor: default; font-family: inherit; color: var(--w-dim);
-  transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
-.ks-arrow:hover { background: var(--w-fg); color: var(--w-primary-fg); opacity: 1; }
+.ks-foot { position: absolute; inset: auto 0 24px; display: flex; justify-content: center; gap: 4px; }
+.ks-foot button { all: unset; cursor: default; padding: 6px 10px; border-radius: 8px; font-size: clamp(12.5px, 1vw, 14px); color: var(--w-dim); }
+.ks-foot button:hover { color: var(--w-fg); }
+.ks-foot button:focus-visible { box-shadow: 0 0 0 3px var(--w-ring); }
 
 /* The setup wizard loads its own spaceSetup.css on demand. */
-.ks-link { all: unset; cursor: default; font-size: 14px; font-weight: 500; color: var(--w-fg); padding: 6px 10px; border-radius: 12px; }
-.ks-link:hover { background: var(--w-glass-hover); }
-.ks-link:focus-visible { box-shadow: 0 0 0 3px var(--w-ring); }
 
 @media (prefers-reduced-motion: reduce) {
   .ks-face, .ks-face::after { transition: none; }
@@ -2003,21 +1978,10 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 
 @media (max-width: 880px) {
-  .ks-stage { padding: 0 clamp(20px, 5vw, 40px) clamp(20px, 4vh, 40px); }
-  .ks-pane { padding-bottom: 96px; }
-  .ks .ks-title { white-space: normal; }
+  .ks-pane { margin-top: 0; padding-block: 40px 72px; }
 }
 
-/* Each content block fades up 10px with a touch of blur. The component
-   sets --welcome-delay inline to cascade the wave top-to-bottom. */
-/* Spring-settled rise — the 2026 motion idiom: physics over fixed easing.
-   The linear() curve is a sampled critically-damped spring with a gentle
-   overshoot, so each block lifts and settles rather than gliding to a stop. */
-.klide-welcome-rise {
-  animation: klide-welcome-rise 640ms var(--ease-spring, cubic-bezier(0.16, 1, 0.3, 1)) both;
-  animation-delay: var(--welcome-delay, 0ms);
-}
-
+/* A block fades up a little, with a touch of blur. */
 @keyframes klide-welcome-rise {
   from {
     opacity: 0;
@@ -2028,12 +1992,6 @@ textarea.klide-diff-comment-input:focus-visible {
     opacity: 1;
     transform: translateY(0);
     filter: blur(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .klide-welcome-rise {
-    animation: none;
   }
 }
 
@@ -3577,6 +3535,7 @@ textarea.klide-diff-comment-input:focus-visible {
 
 :root[data-theme="sage-garden-dark"] .opencode-logo-light,
 :root[data-theme="cursor-dark"] .opencode-logo-light,
+:root[data-theme="cerulean-dark"] .opencode-logo-light,
 :root[data-theme="dark"] .opencode-logo-light,
 :root[data-theme="vscode-dark"] .opencode-logo-light,
 :root[data-theme="solarized-dark"] .opencode-logo-light {
@@ -3595,6 +3554,7 @@ textarea.klide-diff-comment-input:focus-visible {
 
 :root[data-theme="sage-garden-dark"] .provider-logo-img,
 :root[data-theme="cursor-dark"] .provider-logo-img,
+:root[data-theme="cerulean-dark"] .provider-logo-img,
 :root[data-theme="dark"] .provider-logo-img,
 :root[data-theme="vscode-dark"] .provider-logo-img,
 :root[data-theme="solarized-dark"] .provider-logo-img {
@@ -3603,6 +3563,7 @@ textarea.klide-diff-comment-input:focus-visible {
 
 :root[data-theme="sage-garden-dark"] .opencode-logo-dark,
 :root[data-theme="cursor-dark"] .opencode-logo-dark,
+:root[data-theme="cerulean-dark"] .opencode-logo-dark,
 :root[data-theme="dark"] .opencode-logo-dark,
 :root[data-theme="vscode-dark"] .opencode-logo-dark,
 :root[data-theme="solarized-dark"] .opencode-logo-dark {
@@ -3616,6 +3577,7 @@ textarea.klide-diff-comment-input:focus-visible {
 
 :root[data-theme="sage-garden-dark"] .white-logo-img,
 :root[data-theme="cursor-dark"] .white-logo-img,
+:root[data-theme="cerulean-dark"] .white-logo-img,
 :root[data-theme="dark"] .white-logo-img,
 :root[data-theme="vscode-dark"] .white-logo-img,
 :root[data-theme="solarized-dark"] .white-logo-img {
@@ -4042,6 +4004,7 @@ button:focus-visible .menu-leadout {
    does — a #2c7a39 green disappears against near-black. */
 :root[data-theme="dark"] .klide-viz,
 :root[data-theme="cursor-dark"] .klide-viz,
+:root[data-theme="cerulean-dark"] .klide-viz,
 :root[data-theme="vscode-dark"] .klide-viz,
 :root[data-theme="sage-garden-dark"] .klide-viz,
 :root[data-theme="solarized-dark"] .klide-viz {
@@ -6340,7 +6303,7 @@ input.klide-rail-search:focus-visible {
   stroke: rgba(0, 0, 0, 0.16);
 }
 
-:root:is([data-theme="sage-garden-dark"], [data-theme="cursor-dark"], [data-theme="dark"], [data-theme="vscode-dark"], [data-theme="solarized-dark"]) .klide-project-mark-edge {
+:root:is([data-theme="sage-garden-dark"], [data-theme="cursor-dark"], [data-theme="cerulean-dark"], [data-theme="dark"], [data-theme="vscode-dark"], [data-theme="solarized-dark"]) .klide-project-mark-edge {
   stroke: rgba(255, 255, 255, 0.14);
 }
 
@@ -11548,32 +11511,30 @@ button.klide-code-card-body:hover {
    beside it; it starts below the mark instead. */
 .inline-visual-page:first-child { margin-top: 30px; }
 
-/* A drawing still arriving: the Welcome film's big pixel at ink weight,
-   bare on the page like the finished picture will be — no frame, no tray.
-   Each cell breathes between near-nothing and a faint tint on a fixed
-   per-cell delay (set inline from markdown.tsx), so a diagonal front keeps
-   crossing the column while the model writes. No spinner, no progress —
-   the block has no idea how far along the fence is. */
+/* A drawing still arriving: a few hairlines, like light on still water, bare
+   on the page like the finished picture will be. Each one rises and fades a
+   little after the one above it (delays set in markdown.tsx). No spinner, no
+   progress: the block has no idea how far along the fence is. */
 .inline-visual-draft {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
   width: 100%;
-  color: var(--fg-dim);
+  aspect-ratio: 5 / 1;
+  padding-block: 14px;
+  box-sizing: border-box;
+  color: var(--fg-subtle);
 }
-.inline-visual-draft-grid {
-  display: grid;
-  grid-template-columns: repeat(40, minmax(0, 1fr));
-  gap: 3px;
-}
-.inline-visual-draft-cell {
-  aspect-ratio: 1;
-  border-radius: 1px;
+.inline-visual-draft span {
+  height: 1px;
   background: currentColor;
-  opacity: 0.07;
-  animation: klide-pixel-draft 2.8s var(--ease-soft) infinite;
-  animation-delay: var(--draft-delay, 0ms);
+  opacity: 0.12;
+  animation: klide-water-line 3.6s var(--ease-soft) infinite;
 }
-@keyframes klide-pixel-draft {
-  0%, 100% { opacity: 0.07; }
-  38% { opacity: 0.34; }
+@keyframes klide-water-line {
+  0%, 100% { opacity: 0.12; transform: scaleX(0.9); }
+  42% { opacity: 0.45; transform: scaleX(1); }
 }
 /* The word sits where the figure's controls will, so the foot of the block
    does not jump when the picture lands. It wears the Working row's shimmer
@@ -11583,7 +11544,7 @@ button.klide-code-card-body:hover {
   font-size: var(--fs-xs);
 }
 @media (prefers-reduced-motion: reduce) {
-  .inline-visual-draft-cell { animation: none; opacity: 0.14; }
+  .inline-visual-draft span { animation: none; opacity: 0.25; }
 }
 /* A piece of a drawing that just landed (`visualStream.ts`): it fades up
    to whatever opacity its author gave it — the keyframe names no end

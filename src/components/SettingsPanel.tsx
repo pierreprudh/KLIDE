@@ -69,7 +69,7 @@ import {
   ThemeSwatch,
   Toggle,
 } from "./settings/controls";
-import { WelcomeFilmCards } from "./settings/welcomeFilm";
+import { WelcomeSceneCards } from "./settings/welcomeScene";
 import { API_KEY_PROVIDERS, ApiKeyIntro, ApiKeyRow, ProviderBalanceBlock } from "./settings/apiKeys";
 import { notify } from "../toast";
 import { playSound } from "../sound";
@@ -422,7 +422,7 @@ export function SettingsPanel({
   const [confirmCloseDirty, onConfirmCloseDirtyChange] = useSetting(SETTINGS.confirmCloseDirty);
   const [showAskerAvatar, onShowAskerAvatarChange] = useSetting(SETTINGS.showAskerAvatar);
   const [pasteLongTextAsFile, onPasteLongTextAsFileChange] = useSetting(SETTINGS.pasteLongTextAsFile);
-  const [welcomeFilm, onWelcomeFilmChange] = useSetting(SETTINGS.welcomeFilm);
+  const [welcomeScene, onWelcomeSceneChange] = useSetting(SETTINGS.welcomeScene);
   const isSectionId = (value: string | null | undefined): value is SectionId =>
     sections.some((section) => section.id === value);
   const toolCatalogs = useToolCatalogs();
@@ -1223,7 +1223,7 @@ export function SettingsPanel({
               </SettingBlock>
               <SettingBlock title="Welcome">
                 <Panel>
-                  <WelcomeFilmCards value={welcomeFilm} onChange={onWelcomeFilmChange} />
+                  <WelcomeSceneCards value={welcomeScene} onChange={onWelcomeSceneChange} />
                 </Panel>
               </SettingBlock>
 

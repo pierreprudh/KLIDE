@@ -37,7 +37,7 @@ function contrast(fg, bg) {
 }
 
 describe("readable rail/tab information", () => {
-  for (const theme of ["klide-light", "sage-garden", "sage-garden-dark", "cursor-dark", "vscode-dark", "github-light", "cerulean", "solarized-dark"]) {
+  for (const theme of ["klide-light", "sage-garden", "sage-garden-dark", "cursor-dark", "vscode-dark", "github-light", "cerulean", "cerulean-dark", "solarized-dark"]) {
     it(`${theme}: secondary text passes on page/raised surfaces, body ink passes on selection`, () => {
       const t = tokens(theme), bg = color(t["--bg"]);
       for (const surface of ["--bg", "--bg-elevated"]) {
@@ -49,7 +49,7 @@ describe("readable rail/tab information", () => {
 });
 
 describe("non-text and status contrast", () => {
-  for (const theme of ["klide-light", "sage-garden", "sage-garden-dark", "cursor-dark", "vscode-dark", "github-light", "cerulean", "solarized-dark"]) {
+  for (const theme of ["klide-light", "sage-garden", "sage-garden-dark", "cursor-dark", "vscode-dark", "github-light", "cerulean", "cerulean-dark", "solarized-dark"]) {
     it(`${theme}: accent (focus ring + icons) >=3:1, status colors and code comments >=4.5:1`, () => {
       const t = tokens(theme), bg = color(t["--bg"]);
       for (const surface of ["--bg", "--bg-elevated"]) {

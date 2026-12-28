@@ -1,11 +1,11 @@
 // Welcome keeps the keyboard chooser. New installations start in setup.
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { PixelNature } from "./PixelNature";
-import { ContextMenu } from "./ContextMenu";
+import { ScenePlayer } from "./ScenePlayer";
+import { dealScenes } from "./brandScenes";
 import { SETTINGS, useSetting } from "../settingsStore";
+import { ContextMenu } from "./ContextMenu";
 import { useUserInfo } from "../hooks/useUserInfo";
-import { SettingsIcon } from "../icons";
 import { loadSpaces, type Space } from "../spaces";
 import { activateSpace, findSpaceProject, folderIsGone } from "../activateSpace";
 import { notify } from "../toast";
@@ -23,13 +23,14 @@ type Props = {
 };
 
 export function WelcomeScreen({ recentFolders, onOpenFolder, onOpenRecent, onOpenSettings }: Props) {
-  const [welcomeFilm] = useSetting(SETTINGS.welcomeFilm);
   const { githubLogin, username } = useUserInfo();
   const [stored] = useState(loadSpaces);
   const fresh = !stored.length && !recentFolders.length;
   const [editing, setEditing] = useState<Space | "new" | null>(fresh ? "new" : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [kept] = useSetting(SETTINGS.welcomeScene);
+  const scenes = useMemo(() => (kept === "shuffle" ? dealScenes() : [kept]), [kept]);
   const spaces: Space[] = stored.length ? stored : [
     { id: "personal", name: "Personal", github: githubLogin, email: "", folders: recentFolders },
   ];
@@ -69,9 +70,9 @@ export function WelcomeScreen({ recentFolders, onOpenFolder, onOpenRecent, onOpe
 
   return (
     <div className="klide-welcome klide-welcome--split">
-      <div className="klide-welcome-stage ks-stage">
-        <div className="klide-welcome-card is-nature">
-          <PixelNature className="klide-nature-canvas" order={welcomeFilm} />
+      <div className="klide-welcome-stage">
+        <div className="klide-welcome-card">
+          <ScenePlayer className="klide-welcome-scenes" scenes={scenes} />
         </div>
       </div>
       <Chooser spaces={spaces} onEnter={enter} busy={busy} error={error}
@@ -172,10 +173,7 @@ function Chooser({
   return (
     <div className="klide-welcome-pane ks-pane" inert={busy || !!opening} data-opening={opening ? true : undefined}>
       <div className="ks">
-        <div className="ks-mark" role="img" aria-label="Klide" />
-        <h1 className="klide-welcome-title ks-title">
-          Choose your space
-        </h1>
+        <h1 className="ks-title">Choose your space</h1>
 
         <div
           className="ks-people"
@@ -219,7 +217,7 @@ function Chooser({
             onClick={onAdd}
           >
             <span className="ks-face ks-face-add" aria-hidden>
-              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
             </span>
             <span className="ks-name">Add space</span>
             <span className="ks-detail">{" "}</span>
@@ -231,28 +229,18 @@ function Chooser({
       </div>
 
       <footer className="ks-foot">
-        <span className="ks-meta">
-          <button type="button" className="ks-settings" aria-keyshortcuts="Meta+Comma" onClick={onOpenSettings}>
-            <SettingsIcon size={16} />
-            Settings
-          </button>
-          <button
-            type="button"
-            className="ks-edit"
-            aria-haspopup="menu"
-            aria-expanded={pickMenu ? true : undefined}
-            onClick={event => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              setPickMenu({ x: rect.left, y: rect.top - 6 });
-            }}
-          >
-            Edit a space…
-          </button>
-        </span>
-        <span className="ks-keys">
-          <button type="button" className="klide-welcome-kbd ks-arrow" aria-label="Previous space" tabIndex={-1} onClick={() => move(active - 1)}>←</button>
-          <button type="button" className="klide-welcome-kbd ks-arrow" aria-label="Next space" tabIndex={-1} onClick={() => move(active + 1)}>→</button>
-        </span>
+        <button type="button" aria-keyshortcuts="Meta+Comma" onClick={onOpenSettings}>Settings</button>
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={pickMenu ? true : undefined}
+          onClick={event => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            setPickMenu({ x: rect.left, y: rect.top - 6 });
+          }}
+        >
+          Edit a space…
+        </button>
       </footer>
 
       {faceMenu && (

@@ -2,9 +2,12 @@
 
 ## Unreleased
 
+- **New pictures on Welcome and in setup.** Twenty-one scenes replace the pixel film, from stones in a river up to clouds, a comet and the edge of a planet. Welcome opens on Star trails; pick another in Settings → Appearance → Welcome, or let Shuffle fade slowly through them all. The phone's pairing page has one too.
 - **More room for your code in a new project.** The Explorer opens at about 220 pixels and the chat at a quarter of the window. The first project opened after a launch got 280 and 380, whatever the window. Widths you set yourself stay.
 - **Fixed:** Find in a file (⌘F) always closes. Its ✕ did nothing when you rested the pointer on it, and Esc did nothing once you had clicked outside the file.
 - **Cerulean is the main theme.** On a light Mac, Klide opens in Cerulean unless you picked a light theme yourself. Every other theme is still in Settings → Appearance.
+- **A bigger picture on Welcome and in setup.** It fills half the window, right up behind the window buttons, with thin margins and tighter corners. Both screens now share one layout, and what sits beside the picture is one small, quiet column.
+- **Cerulean Dark, the new dark default.** Soft black surfaces with a lighter water blue. On a dark Mac, Klide opens in it unless you picked a dark theme yourself. Midnight is still in Settings → Appearance.
 - **Kit, the Klide agent.** Klide's own agent shows its name and its role together in Settings, the empty chat, the scan picker and tooltips. It was called "AI Assistant", "Klide" or "Kit" depending on the screen.
 - **Klide gives memory back when you leave the editor alone.** After 30 minutes without touching a file, the language server behind errors and completion stops (up to 2 GB for a large Rust project). The status bar says “paused”, the last errors stay, and clicking in the file starts it again.
 - **Fixed:** `klide run` no longer crashes when Kit's answer has an accent, an emoji or any other non-English letter.

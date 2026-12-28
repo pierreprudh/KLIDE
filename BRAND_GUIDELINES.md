@@ -53,18 +53,21 @@ The mark is the ring of six stones. The wordmark is "Klide" in Inter SemiBold wi
 
 ## Colour
 
-Cerulean is the main theme: light-grey chrome, white content, charcoal ink, and water blue `#2596BE` only where something is highlighted. Public images use it. The other themes are choices for the person, not faces of the brand. Values and rules are in Design.md.
+Cerulean is the main theme: light-grey chrome, white content, charcoal ink, and water blue `#2596BE` only where something is highlighted. Its dark side, Cerulean Dark, puts a lighter water blue `#4FB4D8` on soft black. Public images use Cerulean. The other themes are choices for the person, not faces of the brand. Values and rules are in Design.md.
 
 ## Artwork
 
-Photographic realism: real stone, real water, real sky. The README banner (a sea of clouds at first light) and the crescent moon over water set the quality to match.
+One place at a time, from the river up to the stars: stones and water, valleys and shores, clouds, then the moon and the edge of a planet. A door may open onto another sky. Each picture has one calm subject, a single light and a lot of dark. The set lives in `public/scenes` and is listed in `src/components/brandScenes.ts`.
 
-- Day is blue with a little gold. Night is deep blue with moonlight.
-- One light, low and behind the subject. Materials behave as they do in life: wet stone is dark, still water mirrors the sky.
-- When the stones appear as objects they keep the exact shapes and arrangement of the mark.
-- Motion is slow and quiet, and holds still under reduced motion.
-- One picture per screen. It never sits behind text that has to be read. The white logo may sit on it, in a calm area.
+- The six stones in water are the key picture. Use them where Klide shows only one: banners, the first setup step, the website.
+- Welcome opens on Star trails until the person picks another picture or Shuffle. Setup uses only water. The phone's pairing page shows Signal.
+- Portrait, 3:4. Keep the top and bottom fifth dark and plain enough for white text and the logo.
+- No faces, animals, text, brands or recognisable landmarks. A single distant figure is fine for scale. Nature carries the mood, not a message.
+- Pictures fade slowly into one another and drift a little. They hold still under reduced motion.
+- The pictures are rendered or generated. Never present one as a photograph of a real place.
 - No pixel art, dotted or drawn effects, stock gradients or glossy 3D.
+
+**Checking a new picture:** look at it at full size. Reject repeated textures, impossible reflections and stray objects. Beside the others it should feel like the same photographer on another morning.
 
 ## Screenshots
 

@@ -8,14 +8,15 @@ import { cloneProject, githubAccounts, githubRepositories, type Repository } fro
 import { errMessage } from "../errors";
 import { morph } from "../morph";
 import type { Space } from "../spaces";
-import { PixelNature } from "./PixelNature";
+import { ScenePlayer } from "./ScenePlayer";
 import { SelectMenu } from "./SelectMenu";
 import { SpaceAgents } from "./SpaceAgents";
 import "./spaceSetup.css";
 import "./githubLogin.css";
 
+/** One picture per step, all of them water. */
+const scenes = ["stones", "swell", "shoreline"] as const;
 const GitHubLogin = lazy(() => import("./settings/MachineSetupSession"));
-const scenes = ["pagoda", "fuji", "karst"] as const;
 const steps = ["Your space", "Agents", "Projects"];
 const sources = ["GitHub", "Local folder", "Clone URL"] as const;
 type Source = typeof sources[number];
@@ -187,8 +188,7 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
   return <>
     <main className="klide-setup" ref={root}>
       <aside className="art">
-        <PixelNature className="film" sequence={scenes} step={step} cell={6} />
-        <div className="wordmark" aria-label="Klide" role="img" />
+        <ScenePlayer className="film" scenes={scenes} step={step} />
         <nav aria-label="Setup progress">{steps.map((text, i) =>
           <button key={text} data-upcoming={i > step || undefined} disabled={i > step || blocked} aria-current={step === i ? "step" : undefined} onClick={() => go(i)}>
             <span>{i < step ? <CheckIcon size={15} /> : i + 1}</span>{text}

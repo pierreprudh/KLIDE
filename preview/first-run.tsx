@@ -6,7 +6,7 @@ import {
   Code, Folder, FolderOpen, GitBranch, GitFork, House, Key, Laptop,
   LockSimple, MagnifyingGlass, Moon, Plus, ShieldCheck, Sun, User, X, ArrowsClockwise,
 } from "@phosphor-icons/react";
-import { PixelNature } from "../src/components/PixelNature";
+import { ScenePlayer } from "../src/components/ScenePlayer";
 import "./first-run.css";
 
 const people = [
@@ -23,7 +23,7 @@ const agents = [
   { name: "API key", logo: "", models: ["OpenRouter", "Anthropic"] },
 ];
 const stages = ["Your space", "Agents", "Projects", "Focus"];
-const scenes = ["pagoda", "fuji", "karst"] as const;
+const scenes = ["stones", "swell", "shoreline"] as const;
 const params = new URLSearchParams(location.search);
 const initial = Math.max(0, Math.min(3, (Number(params.get("step")) || 1) - 1));
 const projectNames = [["atlas", "dotfiles", "pixel-garden", "notes"], ["studio-web", "design-system", "desktop", "docs"]];
@@ -112,7 +112,7 @@ function App() {
   return <main className={dark ? "dark" : ""}>
     {page < 3 ? <>
       <aside className="art">
-        <PixelNature className="film" order={scenes[page]} cell={6} />
+        <ScenePlayer className="film" scenes={scenes} step={page} />
         <div className="wordmark" />
         <nav aria-label="Setup progress">{stages.slice(0, 3).map((text, i) => <button key={text} disabled={i > page || busy} aria-current={page === i ? "step" : undefined} onClick={() => go(i)}>
           <span>{i < page ? <Check weight="bold" size={15} /> : i + 1}</span>{text}
