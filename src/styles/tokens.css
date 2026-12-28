@@ -51,6 +51,10 @@
   --art-scrim: #080d19;
   /* The picture beside Welcome and setup sits in the window like the editor's
      panes do: an 8px gutter, 14px corners. */
+  /* Rows you point at and the row you are on: a grey lift of the text colour,
+     never the accent (Design.md, principles). */
+  --row-hover: color-mix(in srgb, var(--fg-strong) 5%, transparent);
+  --row-selected: color-mix(in srgb, var(--fg-strong) 9%, transparent);
   --art-gutter: 8px;
   --art-radius: 14px;
   /* What sits beside it grows with the window, by whichever side is tighter,
@@ -1254,7 +1258,7 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 .klide-settings-theme-options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   width: 100%;
   gap: 14px 12px;
 }
@@ -5014,9 +5018,7 @@ button:focus-visible .menu-leadout {
 }
 
 .klide-popover-label {
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
   color: var(--fg-subtle);
   font-weight: 600;
 }
@@ -6660,8 +6662,7 @@ input.klide-rail-search:focus-visible {
 .klide-focus-convo-time {
   flex-shrink: 0;
   color: var(--fg-subtle);
-  font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   transition:
     opacity var(--motion-slow) var(--ease-soft),
@@ -8774,247 +8775,75 @@ input.klide-rail-search:focus-visible {
   -webkit-backdrop-filter: blur(26px) saturate(1.18);
 }
 
+/* New task: one quiet column. The title, the composer it asks you to use, and
+   the threads you can pick up again. It hangs from a fixed line instead of
+   centring, so a composer that grows never moves the title above it. */
 .klide-focus-home {
   position: relative;
   flex: 1;
   min-height: 0;
-  overflow: hidden;
-  /* The imprint behind the hero can rise past the card's top on a short
-     window; fade it out there instead of slicing it on the edge. The title
-     starts well below the fade. */
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 56px);
-  mask-image: linear-gradient(to bottom, transparent, #000 56px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 18px 28px 22px;
+  padding: clamp(72px, 23vh, 260px) 28px 32px;
 }
 
-.klide-focus-stage {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 20px 0 24px;
-}
+.klide-focus-home > * { flex-shrink: 0; }
 
-.klide-focus-hero-mark {
-  /* Anchor to the home canvas so the composer can grow independently. */
-  position: absolute;
-  inset-inline: 0;
-  top: 38%;
-  z-index: 0;
-  height: 0;
-  display: grid;
-  place-items: center;
-  overflow: visible;
-  pointer-events: none;
-}
-
-/* Debossed: the mark pressed into the canvas (filter in FocusMode's
-   KlideImprint). Fill, shade and light are the three levers. */
-.klide-focus-imprint {
-  width: 280px;
-  height: 280px;
-  flex-shrink: 0;
-  transform: translateY(-50%);
-  fill: color-mix(in srgb, var(--fg-strong) 2.5%, var(--editor-bg));
-}
-
-.klide-focus-imprint-shade {
-  flood-color: var(--fg-strong);
-  flood-opacity: 0.08;
-}
-
-.klide-focus-imprint-light {
-  flood-color: var(--panel-highlight);
-  flood-opacity: 1;
-}
-
-.klide-focus-stage h1,
-.klide-focus-stage .klide-focus-card-area,
-.klide-focus-home > .klide-focus-composer-dock {
-  position: relative;
-  z-index: 1;
-}
-
-.klide-focus-stage h1 {
-  margin: 64px 0 0;
+.klide-focus-home h1 {
+  margin: 0 0 30px;
   color: var(--fg-strong);
-  font-size: clamp(24px, 2.3vw, 30px);
+  font-size: var(--art-title);
   font-weight: 600;
   letter-spacing: -0.026em;
-  line-height: 1.15;
+  line-height: 1.2;
   text-align: center;
   text-wrap: balance;
 }
 
-.klide-focus-card-area {
-  width: min(800px, 100%);
-  margin-top: 48px;
+.klide-focus-resume {
+  width: min(760px, 100%);
+  margin-top: 36px;
+  padding-inline: 6px;
 }
 
-.klide-focus-card-label {
-  margin: 0 2px 9px;
-  color: var(--fg-subtle);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.035em;
-}
-
-.klide-focus-card-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.klide-focus-home-card {
-  position: relative;
-  min-width: 0;
-  min-height: 112px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-  padding: 14px 15px;
-  overflow: hidden;
-  /* Apple-style glass: a translucent pane that frosts what's behind it, lit
-     from above — a specular top lip, a luminous hairline that fades down the
-     sides, and a long, faint shadow so it floats rather than sits. */
-  border: 1px solid color-mix(in srgb, var(--fg-strong) 7%, transparent);
-  border-radius: 18px;
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--editor-bg) 78%, transparent) 0%,
-      color-mix(in srgb, var(--editor-bg) 52%, transparent) 100%
-    );
-  color: var(--fg-strong);
-  text-align: left;
-  backdrop-filter: blur(24px) saturate(1.6);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
-  box-shadow:
-    inset 0 1px 0 var(--panel-highlight),
-    inset 0 0 0 0.5px color-mix(in srgb, var(--panel-highlight) 60%, transparent),
-    0 1px 2px color-mix(in srgb, var(--fg-strong) 3%, transparent),
-    0 12px 32px -12px color-mix(in srgb, var(--fg-strong) 6%, transparent);
-  animation: klide-focus-card-in 520ms var(--ease-soft) calc(150ms + var(--focus-card-delay, 0ms)) both;
-  transition:
-    transform 260ms var(--ease-out),
-    border-color 200ms var(--ease-out),
-    background 200ms var(--ease-out),
-    box-shadow 260ms var(--ease-out);
-}
-
-/* The sheen: a soft light pooled at the top edge, the way a glass pane
-   catches a window. Under the content (z-index 1 on icon/title/sub). */
-.klide-focus-home-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(
-    120% 70% at 50% -20%,
-    color-mix(in srgb, var(--panel-highlight) 70%, transparent),
-    transparent 60%
-  );
-  pointer-events: none;
-}
-
-.klide-focus-home-card:hover {
-  transform: translateY(-2px);
-  border-color: color-mix(in srgb, var(--fg-strong) 11%, transparent);
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--editor-bg) 88%, transparent) 0%,
-      color-mix(in srgb, var(--editor-bg) 64%, transparent) 100%
-    );
-  box-shadow:
-    inset 0 1px 0 var(--panel-highlight),
-    inset 0 0 0 0.5px color-mix(in srgb, var(--panel-highlight) 60%, transparent),
-    0 1px 2px color-mix(in srgb, var(--fg-strong) 4%, transparent),
-    0 18px 40px -14px color-mix(in srgb, var(--fg-strong) 9%, transparent);
-}
-
-.klide-focus-home-card:active {
-  transform: translateY(0);
-  transition-duration: 100ms;
-}
-
-/* The mark stands bare — a line glyph or a brand logo, flush with the title,
-   no tile behind it. The fixed height keeps every card's title on one line. */
-.klide-focus-home-card-icon {
-  position: relative;
-  z-index: 1;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  margin-bottom: 4px;
-  color: var(--accent);
-}
-
-.klide-focus-home-card-title {
-  position: relative;
-  z-index: 1;
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--fg-strong);
-  font-size: 12.5px;
-  font-weight: 550;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.klide-focus-home-card-sub {
-  position: relative;
-  z-index: 1;
-  display: -webkit-box;
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--fg-subtle);
-  font-size: 11px;
-  line-height: 1.4;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.klide-focus-home-card-arrow {
-  position: absolute;
-  top: 12px;
-  right: 13px;
+.klide-focus-resume h2 {
+  margin: 0 12px 6px;
   color: var(--fg-subtle);
   font-size: 13px;
-  opacity: 0;
-  transform: translate(-3px, 3px);
-  transition: opacity 220ms var(--ease-out), transform 320ms var(--ease-spring);
+  font-weight: 400;
 }
 
-.klide-focus-home-card:hover .klide-focus-home-card-arrow,
-.klide-focus-home-card:focus-visible .klide-focus-home-card-arrow {
-  opacity: 0.72;
-  transform: translate(0, 0);
+.klide-focus-resume button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--fg-strong);
+  font-size: 14px;
+  text-align: left;
+  transition: background var(--motion-fast) var(--ease-out);
 }
 
-/* New projects use lightweight prompt cards. Conversation cards retain
-   their provider marks and their separate resume affordance. */
-.klide-focus-stage:has(.klide-focus-starters) {
-  justify-content: safe center;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-}
+.klide-focus-resume button:hover { background: var(--row-hover); }
 
-.klide-focus-home:has(.klide-focus-starters) .klide-focus-imprint {
-  opacity: .48;
+.klide-focus-resume-mark { display: grid; place-items: center; width: 24px; flex-shrink: 0; }
+
+.klide-focus-resume-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.klide-focus-resume-time { color: var(--fg-subtle); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.klide-focus-card-area {
+  width: min(760px, 100%);
+  margin-top: 36px;
 }
 
 .klide-focus-card-area.klide-focus-starters {
   container-type: inline-size;
-  width: min(760px, 100%);
-  margin-top: 0;
   display: grid;
   grid-template-rows: 1fr;
 }
@@ -9027,56 +8856,40 @@ input.klide-rail-search:focus-visible {
 }
 
 .klide-focus-starters .klide-focus-card-label {
-  margin: 12px 0 24px;
-  text-align: center;
+  margin: 0 18px 12px;
+  color: var(--fg-subtle);
   font-size: 13px;
-  font-weight: 400;
-  letter-spacing: normal;
 }
 
 .klide-focus-starters .klide-focus-card-grid {
+  display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   padding: 4px;
   gap: 12px;
 }
 
-.klide-focus-starters .klide-focus-home-card {
-  padding: 18px;
+.klide-focus-home-card {
+  position: relative;
+  min-width: 0;
+  min-height: 112px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
-  border-color: var(--border);
+  padding: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
   background: var(--editor-bg);
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  transform: none;
-  animation-fill-mode: backwards;
+  color: var(--fg-strong);
+  text-align: left;
+  animation: klide-focus-card-in 520ms var(--ease-soft) calc(150ms + var(--focus-card-delay, 0ms)) backwards;
 }
 
-.klide-focus-starters .klide-focus-home-card::before { content: none; }
-
-.klide-focus-starters .klide-focus-home-card-icon {
-  color: var(--fg);
-  height: 32px;
-  margin: 0 0 10px -2px;
-}
-
-.klide-focus-starters .klide-focus-home-card-icon svg {
-  height: 100%;
-  width: auto;
-}
-
-.klide-focus-starters .klide-focus-home-card-title {
-  white-space: normal;
-  font-size: 14px;
-  font-weight: 500;
-  letter-spacing: -.015em;
-}
-
-.klide-focus-starters .klide-focus-home-card-sub {
-  display: block;
-  font-size: 12px;
-  text-wrap: pretty;
-}
+.klide-focus-home-card-icon { display: flex; align-items: center; height: 32px; margin: 0 0 10px -2px; color: var(--fg); }
+.klide-focus-home-card-icon svg { height: 100%; width: auto; }
+.klide-focus-home-card-title { font-size: 14px; font-weight: 500; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.klide-focus-home-card-sub { color: var(--fg-subtle); font-size: 12px; line-height: 1.4; text-wrap: pretty; }
 
 .klide-focus-starter-check {
   position: absolute;
@@ -10172,6 +9985,12 @@ button.klide-code-card-body:hover {
   }
 }
 
+/* The Git card floats over the canvas. Beside a narrow New task it would sit on
+   the title, so it waits there until there is room; Git stays in the rail. */
+@media (max-width: 1080px), (max-height: 720px) {
+  .klide-focus-shell:has(.klide-focus-home) :is(.klide-focus-git-island, .klide-focus-git-window-actions:not([data-expanded="true"])) { display: none; }
+}
+
 @media (max-width: 1080px) {
   /* No rail width here any more: it is the user's, set by dragging the edge and
      persisted, and an inline width would win over this rule anyway. A narrow
@@ -10179,35 +9998,14 @@ button.klide-code-card-body:hover {
   .klide-focus-home {
     padding-inline: 22px;
   }
-  .klide-focus-card-grid {
-    gap: 8px;
-  }
-  .klide-focus-home-card {
-    min-height: 108px;
-    padding-inline: 12px;
-  }
 }
 
 @media (max-height: 720px) {
-  .klide-focus-home {
-    padding-top: 10px;
-    padding-bottom: 12px;
-  }
-  .klide-focus-stage {
-    padding-top: 8px;
-    padding-bottom: 15px;
-  }
-  .klide-focus-stage h1 {
-    margin-top: 40px;
-  }
-  .klide-focus-card-area {
-    margin-top: 32px;
-  }
-  .klide-focus-home-card {
-    min-height: 98px;
-    padding-top: 11px;
-    padding-bottom: 11px;
-  }
+  .klide-focus-home { padding-top: 64px; padding-bottom: 16px; }
+  .klide-focus-home h1 { margin-bottom: 20px; }
+  .klide-focus-card-area,
+  .klide-focus-resume { margin-top: 24px; }
+  .klide-focus-resume button { min-height: 38px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -10241,7 +10039,6 @@ button.klide-code-card-body:hover {
   .klide-focus-git-window-actions > button,
   .klide-focus-git-size-icon path,
   .klide-focus-git-island-arrow,
-  .klide-focus-home-card-arrow,
   .klide-focus-nav-row,
   .klide-focus-convo-time,
   .klide-focus-convo-more,

@@ -472,7 +472,7 @@ function SectionHeader({ title, count, spaced, onAction, actionLabel, actionIcon
   return (
     <div style={{
       height: 32, marginTop: spaced ? 10 : 4, padding: "0 10px 0 14px", display: "flex", alignItems: "center", gap: 6,
-      color: "var(--fg-subtle)", fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase",
+      color: "var(--fg-subtle)", fontSize: 12.5, fontWeight: 600,
     }}>
       <span style={{ color: "var(--fg)" }}>{title}</span>
       {/* An empty section says its name and nothing else — a "0" is noise. */}
@@ -705,14 +705,13 @@ function PRActionButton({
       title={title}
       onMouseEnter={(e) => {
         if (disabled) return;
-        // Primary is a real button (fill lifts a touch toward the foreground,
-        // hue kept — --accent-hover isn't themed everywhere and would flash the
-        // root sage); ghost is bare text (colour only).
-        if (primary) e.currentTarget.style.background = "color-mix(in srgb, var(--accent) 90%, var(--fg-strong))";
+        // Primary is a real button, ink like every other primary in Klide;
+        // ghost is bare text (colour only).
+        if (primary) e.currentTarget.style.opacity = "0.86";
         else e.currentTarget.style.color = "var(--fg-strong)";
       }}
       onMouseLeave={(e) => {
-        if (primary) e.currentTarget.style.background = "var(--accent)";
+        if (primary) e.currentTarget.style.opacity = "1";
         else e.currentTarget.style.color = "var(--fg-subtle)";
       }}
       style={{
@@ -720,7 +719,7 @@ function PRActionButton({
         padding: primary ? "0 10px" : "0 4px",
         borderRadius: "var(--radius-sm)",
         border: "1px solid transparent",
-        background: primary ? "var(--accent)" : "transparent",
+        background: primary ? "var(--control-primary-bg)" : "transparent",
         color: primary ? "var(--control-primary-fg)" : "var(--fg-subtle)",
         cursor: disabled ? "not-allowed" : "default",
         opacity: disabled ? 0.4 : 1,
@@ -831,8 +830,8 @@ function PRCard({ pr, selected, detail, detailLoading, nowMs, morphIndex, onSele
       className={morphIndex !== undefined ? "klide-pr-morph" : undefined}
       style={{
         ...(morphIndex !== undefined ? { position: "relative", "--morph-i": morphIndex } as React.CSSProperties : null),
-        padding: selected ? 16 : "11px 12px",
-        borderRadius: selected ? "var(--radius-lg)" : "var(--radius-md)",
+        padding: selected ? 16 : "13px 14px",
+        borderRadius: 14,
         border: `1px solid ${border}`,
         // Translucent elevated surface — layered depth without literal frost
         // (backdrop-filter breaks high-z panels in the webview).
@@ -2245,9 +2244,9 @@ export function GitReview({ initialPr, workspaceRoot, worktreeName, gitStatus, o
             <div style={{
               height: 34, padding: "0 10px 0 14px", display: "flex", alignItems: "center", gap: 6, flexShrink: 0,
               borderTop: "1px solid var(--border)",
-              fontSize: 11, color: "var(--fg-subtle)",
+              fontSize: 12.5, color: "var(--fg-subtle)",
             }}>
-              <span style={{ color: "var(--fg)", fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>Stash</span>
+              <span style={{ color: "var(--fg)", fontWeight: 600 }}>Stash</span>
               <span style={{ color: "var(--fg-dim)" }}>{stashes?.length ?? 0}</span>
               <span style={{ flex: 1 }} />
               {stashes && stashes.length > 0 && (

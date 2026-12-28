@@ -5,7 +5,7 @@
 .night-shift-body .scheduled-list-scroll { padding-inline: 8px; }
 .night-shift-body .scheduled-list-row { display: grid; grid-template-columns: 1fr; gap: 6px; border-color: transparent; padding: 11px 10px; }
 .night-shift-body .scheduled-list-row + .scheduled-list-row { margin-top: 2px; }
-.night-shift-body .scheduled-list-row[aria-current] { background: var(--accent-soft); }
+.night-shift-body .scheduled-list-row[aria-current] { background: var(--row-selected); }
 .night-shift-body .scheduled-list-row strong { grid-row: auto; font-size: 13px; font-weight: 500; color: var(--fg-strong); overflow-wrap: anywhere; }
 .night-shift-body .scheduled-list-row-meta { display: flex; justify-content: space-between; gap: 4px; flex-wrap: wrap; white-space: normal; font-variant-numeric: tabular-nums; }
 .night-shift-picker, .scan-picker { display: none; }
@@ -26,7 +26,7 @@
 .scan-identity > svg { flex-shrink: 0; }
 .night-shift-body .scan-previous {
   margin: 12px 10px 8px; padding-top: 18px; border-top: 1px solid var(--border);
-  font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--fg-subtle);
+  font-size: 12.5px; font-weight: 600; color: var(--fg-subtle);
 }
 
 .night-shift-body .scheduled-detail-scroll { padding: 22px clamp(18px, 3cqi, 42px) 32px; }
@@ -138,7 +138,7 @@
 }
 .scan-option small { display: block; font-size: 12px; }
 .scan-option:hover { background: var(--bg-hover); }
-.scan-option:has(:checked) { background: var(--accent-soft); }
+.scan-option:has(:checked) { background: var(--row-hover); }
 .scan-option:has(:checked) > svg { color: var(--accent); }
 .scan-option input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
 .scan-options { border: 1px solid var(--border); border-radius: var(--settings-panel-radius, 20px); padding: 5px; }
@@ -169,7 +169,7 @@
   color: var(--fg-subtle); border-radius: var(--radius-xl); font-size: var(--fs-xs); font-variant-numeric: tabular-nums;
 }
 .scan-history-list button:hover:enabled { background: var(--bg-hover); }
-.scan-history-list button[aria-pressed="true"] { background: var(--accent-soft); }
+.scan-history-list button[aria-pressed="true"] { background: var(--row-selected); }
 .scan-history-list:where(:has(> :nth-child(2):last-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .scan-history-list strong { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: var(--fs-base); font-weight: 500; color: var(--fg-strong); }
 .scan-history-list svg { color: var(--accent-strong); flex-shrink: 0; }

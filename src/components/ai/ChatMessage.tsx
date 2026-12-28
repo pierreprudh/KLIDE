@@ -495,7 +495,7 @@ function BackgroundSubagentReport({
         </SubagentWatchBody>
       )}
       {content.trim() && (
-        <div style={{ marginTop: 4, padding: "8px 11px", fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "1px solid var(--border)", borderLeft: "2px solid var(--accent)", borderRadius: "var(--radius-sm)" }}>
+        <div style={{ marginTop: 4, padding: "8px 11px", fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)" }}>
           {renderMarkdown(content)}
         </div>
       )}
@@ -1068,8 +1068,6 @@ function ToolResultRow({
             color: "var(--fg-subtle)",
             background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))",
             border: "1px solid var(--border)",
-            // An accent left-rail marks output that came back from a subagent.
-            ...(isSubagent ? { borderLeft: "2px solid var(--accent)" } : null),
             borderRadius: "var(--radius-sm)",
           }}
         >

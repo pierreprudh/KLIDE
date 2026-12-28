@@ -118,7 +118,7 @@ export function NightScans(props: NightShiftProps) {
               </label>
               <p>{focus.trim() ? "Klide will start with the area you named." : "Leave blank to start with the most frequently changed code."}</p>
               <footer>
-                <span>Read only · One report per run</span>
+                <span>Read only, one report per run</span>
                 <button ref={opener} className="night-shift-action" data-primary type="submit" disabled={!areas.length}>Choose schedule <ArrowRightIcon size={14} /></button>
               </footer>
             </form>

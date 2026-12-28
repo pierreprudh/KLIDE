@@ -51,7 +51,7 @@
   background: var(--bg-panel);
 }
 .scheduled-pane-heading { height: 36px; padding: 0 14px; display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.scheduled-pane-heading h2, .scheduled-detail h3 { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.scheduled-pane-heading h2, .scheduled-detail h3 { font-size: 12.5px; font-weight: 600; }
 .scheduled-pane-heading > span { color: var(--fg-subtle); font-size: 11px; }
 .scheduled-list-scroll, .scheduled-history-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 6px; }
 .scheduled-list-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 6px; width: 100%; padding: 12px 10px; border: 1px solid var(--border); border-radius: var(--radius-xl); text-align: left; background: transparent; color: var(--fg); }

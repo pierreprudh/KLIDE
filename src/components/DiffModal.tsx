@@ -221,9 +221,9 @@ export function DiffModal({ edit, onApply, onReject }: Props) {
             onClick={onApply}
             style={{
               padding: "6px 16px",
-              border: "1px solid var(--accent)",
+              border: "1px solid var(--control-primary-bg)",
               borderRadius: "var(--radius-sm)",
-              background: "var(--accent)",
+              background: "var(--control-primary-bg)",
               color: "var(--control-primary-fg)",
               fontWeight: 500,
               fontSize: 13,

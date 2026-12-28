@@ -340,11 +340,9 @@ const HistoryRow = memo(function HistoryRow({
 });
 
 const headerCellStyle: React.CSSProperties = {
-  fontSize: 10,
-  fontWeight: 600,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: "var(--fg-dim)",
+  fontSize: 12,
+  fontWeight: 500,
+  color: "var(--fg-subtle)",
 };
 
 const DETAIL_DIFF_LIMIT = 1200;
@@ -499,7 +497,7 @@ function DetailSection({ icon, label, meta }: { icon: ReactNode; label: string; 
   return (
     <div style={{ height: 28, display: "flex", alignItems: "center", gap: 8, padding: "0 16px", borderTop: "1px solid var(--border)", background: "color-mix(in srgb, var(--bg-hover) 45%, transparent)" }}>
       <span style={{ display: "inline-flex", color: "var(--fg-dim)", flexShrink: 0 }}>{icon}</span>
-      <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--fg-dim)" }}>{label}</span>
+      <span style={{ fontSize: 12, fontWeight: 600, color: "var(--fg-subtle)" }}>{label}</span>
       <span style={{ flex: 1 }} />
       {meta}
     </div>

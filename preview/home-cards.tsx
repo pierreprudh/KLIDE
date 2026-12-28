@@ -1,24 +1,15 @@
-// Throwaway page for the Focus start stage's direction cards. Not part of
-// the app: it renders the real HomeCard against the real tokens, in both
-// states the stage has — the three starters on a new project, and resume
-// cards wearing provider marks.
+// The starter prompts of a project's first task, against the real tokens.
 //
 //   npx vite --port 1421      →  http://localhost:1421/preview/home-cards.html
-//   ?theme=dark | klide-light | …
+//   ?theme=cerulean | cerulean-dark | …
 import ReactDOM from "react-dom/client";
 import "@fontsource/atkinson-hyperlegible/400.css";
 import "@fontsource/atkinson-hyperlegible/700.css";
 import "../src/styles/tokens.css";
-import { HomeCard, STARTERS } from "../src/components/FocusMode";
+import { StarterCard, STARTERS } from "../src/components/FocusMode";
 
-const THEME = new URLSearchParams(location.search).get("theme") ?? "dark";
+const THEME = new URLSearchParams(location.search).get("theme") ?? "cerulean";
 document.documentElement.dataset.theme = THEME;
-
-const RESUMES = [
-  { title: "Wire the ptyd reattach", sub: "3 hours ago", model: "claude-sonnet-4-6", provider: "claude-code" },
-  { title: "Explain the routing gate", sub: "yesterday", model: "llama3.1:8b", provider: "ollama" },
-  { title: "Untitled conversation", sub: "4 days ago", model: null, provider: null },
-] as const;
 
 function Page() {
   return (
@@ -29,17 +20,9 @@ function Page() {
             <div className="klide-focus-card-label">Choose a prompt to edit or write your own.</div>
             <div className="klide-focus-card-grid">
               {STARTERS.map((s, i) => (
-                <HomeCard key={s.title} title={s.title} sub={s.sub} icon={s.icon} index={i} onClick={() => {}} />
+                <StarterCard key={s.title} title={s.title} sub={s.sub} icon={s.icon} index={i} onClick={() => {}} />
               ))}
             </div>
-          </div>
-        </div>
-        <div className="klide-focus-card-area" style={{ marginTop: 40 }}>
-          <div className="klide-focus-card-label">Continue where you left off</div>
-          <div className="klide-focus-card-grid">
-            {RESUMES.map((c, i) => (
-              <HomeCard key={c.title} title={c.title} sub={c.sub} model={c.model} provider={c.provider} index={i} onClick={() => {}} />
-            ))}
           </div>
         </div>
       </section>
