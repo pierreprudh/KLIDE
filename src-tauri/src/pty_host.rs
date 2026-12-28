@@ -549,8 +549,12 @@ impl SessionHost {
         if session.cwd.as_deref() != cwd {
             if let Some(path) = cwd {
                 let cd = format!("cd {}\n", shell_quote(path));
-                session.writer.try_queue(cd.into_bytes())?;
-                session.cwd = Some(path.to_string());
+                // As for plain terminals: a full queue only means the cd didn't
+                // go out. The session is running, so this is no start failure.
+                match session.writer.try_queue(cd.into_bytes()) {
+                    Ok(()) => session.cwd = Some(path.to_string()),
+                    Err(error) => eprintln!("[pty] {session_id}: couldn't change the agent's directory: {error}"),
+                }
             }
         }
         Ok(true)
@@ -797,7 +801,7 @@ impl SessionHost {
     pub fn stop(&self, session_id: &str) {
         if let Some(session) = self.sessions.lock().unwrap().remove(session_id) {
             session.stop_requested.store(true, Ordering::Relaxed);
-            let _ = session.writer.try_queue(b"\x03exit\n".to_vec());
+            session.writer.queue_or_wait_aside(b"\x03exit\n".to_vec());
         }
     }
 

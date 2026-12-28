@@ -115,6 +115,15 @@ impl PtyWriter {
             tokio::sync::mpsc::error::TrySendError::Closed(_) => self.closed(),
         })
     }
+
+    /// Queue `bytes` without waiting and without ever dropping them: when the
+    /// queue is full, a thread waits for room. For a stop, which nothing retries.
+    pub(crate) fn queue_or_wait_aside(&self, bytes: Vec<u8>) {
+        if let Err(tokio::sync::mpsc::error::TrySendError::Full(bytes)) = self.queue.try_send(bytes) {
+            let queue = self.queue.clone();
+            std::thread::spawn(move || { let _ = queue.blocking_send(bytes); });
+        }
+    }
 }
 
 #[cfg(test)]
@@ -157,6 +166,31 @@ mod tests {
         while writer.failure().is_none() && std::time::Instant::now() < deadline { tokio::task::yield_now().await; }
         assert!(writer.send(b"pwd\n".to_vec()).await.unwrap_err().contains("pty gone"));
         assert!(writer.try_queue(b"cd /\n".to_vec()).unwrap_err().contains("pty gone"));
+    }
+
+    /// Stopping an agent forgets its session at once, so a stop that found the
+    /// queue full and was dropped would leave the agent running for good.
+    #[test]
+    fn a_stop_gets_through_a_full_queue() {
+        struct Busy { seen: std::sync::mpsc::Sender<Vec<u8>>, reads_again: std::sync::mpsc::Receiver<()> }
+        impl Write for Busy {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.seen.send(bytes.to_vec()).unwrap();
+                let _ = self.reads_again.recv();
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let (tx, seen) = std::sync::mpsc::channel();
+        let (busy, reads_again) = std::sync::mpsc::channel();
+        let writer = PtyWriter::spawn(Box::new(Busy { seen: tx, reads_again }));
+        writer.try_queue(b"typed".to_vec()).unwrap();
+        seen.recv().unwrap();
+        while writer.try_queue(b"typed".to_vec()).is_ok() {}
+        writer.queue_or_wait_aside(b"stop".to_vec());
+        drop(writer);
+        drop(busy);
+        assert_eq!(seen.iter().last().unwrap(), b"stop");
     }
 
     /// The reader is never slowed: a flood is gathered into a few emits, and
