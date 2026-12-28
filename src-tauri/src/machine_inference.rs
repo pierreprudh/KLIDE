@@ -143,7 +143,8 @@ pub fn configured_providers() -> Vec<String> {
         .map(String::from).chain(stored_endpoints()).collect()
 }
 
-/// The self-hosted endpoints stored as files on this machine.
+/// The self-hosted endpoints stored as files on this machine. What a macOS Run
+/// host holds in memory is added by [`reported_manifest`], as for API keys.
 fn stored_endpoints() -> Vec<String> {
     let Some(entries) = crate::cli::home_dir_path().and_then(|home| std::fs::read_dir(home.join(".klide/remote-api")).ok()) else { return Vec::new() };
     entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|id| crate::machine_endpoints::is_id(id)).collect()

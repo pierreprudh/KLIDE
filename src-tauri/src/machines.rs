@@ -249,7 +249,7 @@ pub async fn machine_remove(id: String) -> Result<Vec<Machine>, String> {
         // be reached, say so rather than forget a copy we can no longer erase.
         if let Some(machine) = get(&id).filter(|m| m.sync_keys || !m.endpoints.is_empty()) {
             crate::machine_inference::revoke(&machine.ssh_host)
-                .map_err(|e| format!("Could not remove the API keys on {} ({e}). Connect to it and remove it again, or turn off key sync and its self-hosted models first.", machine.label()))?;
+                .map_err(|e| format!("Could not remove the API keys and self-hosted models on {} ({e}). Connect to it and remove it again, or turn off key sync and its self-hosted models first.", machine.label()))?;
         }
         if let Some(machine) = get(&id).filter(|m| m.github_bot) {
             crate::machine_github::revoke(&machine.ssh_host)
@@ -853,10 +853,12 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
             status.facts.push(fact("Run host", "Not installed or prerequisites missing", "warn", None));
         }
     }
-    let keys: Vec<&str> = status.setup.api_keys.iter().filter_map(|id| crate::providers::lookup(id).map(|e| e.short_label.unwrap_or(e.label)).or_else(|| id.strip_prefix(crate::custom_providers::CUSTOM_ID_PREFIX))).collect();
-    if !keys.is_empty() {
-        let synced = if status.setup.key_sync == "inSync" { " · in sync with this Mac" } else { "" };
-        status.facts.push(fact("API keys", format!("{}{synced}", keys.join(", ")), "ok", None));
+    let synced = |word: &str| if word == "inSync" { " · in sync with this Mac" } else { "" };
+    let keys: Vec<&str> = status.setup.api_keys.iter().filter_map(|id| crate::providers::lookup(id).map(|e| e.short_label.unwrap_or(e.label))).collect();
+    let models: Vec<&str> = status.setup.api_keys.iter().filter_map(|id| id.strip_prefix(crate::custom_providers::CUSTOM_ID_PREFIX)).collect();
+    if !keys.is_empty() { status.facts.push(fact("API keys", format!("{}{}", keys.join(", "), synced(&status.setup.key_sync)), "ok", None)); }
+    if !models.is_empty() { status.facts.push(fact("Self-hosted models", format!("{}{}", models.join(", "), synced(&status.setup.endpoint_sync)), "ok", None)); }
+    if !keys.is_empty() || !models.is_empty() {
         // Fail closed (Linux): with keys there and no wall, every command is
         // refused. A macOS host has no wall to set up, so it is not blocked.
         if status.setup.wall == "needsSetup" {
@@ -1400,6 +1402,9 @@ mod tests {
         assert_eq!((status.setup.key_sync.as_str(), status.setup.endpoint_sync.as_str()), ("inSync", "inSync"));
         assert_eq!(status.setup.api_keys, ["custom:lab", "openrouter"]);
         assert_eq!(status.setup.credentials, "ready");
+        let line = |label: &str| status.facts.iter().find(|f| f.label == label).map(|f| f.value.as_str());
+        assert_eq!(line("Self-hosted models"), Some("lab · in sync with this Mac"));
+        assert!(!line("API keys").unwrap().contains("lab"));
         // Its address changed on this Mac: only the endpoint waits.
         facts.local_endpoints = Some(Ok([("custom:lab".to_string(), lab.replace("lab.example", "new.example"))].into()));
         let status = read_with(&machine, None, &facts);

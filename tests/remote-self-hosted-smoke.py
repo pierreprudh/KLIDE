@@ -130,6 +130,10 @@ def main():
             assert klide("api-status").stdout.split() == [ENDPOINT]
             assert sync("hosted", {}).returncode == 0
             assert klide("api-status").stdout.split() == [ENDPOINT], "turning key sync off keeps it"
+            # What the Mac compares with to say "In sync", also when the record
+            # is only in the Run host's memory (macOS).
+            reported = json.loads(klide("api-manifest").stdout)
+            assert reported == json.loads(added.stdout) and list(reported) == [ENDPOINT], reported
 
             # What an agent's command could do: point the same id elsewhere.
             (home / ".klide/custom_providers.json").write_text(json.dumps([{"id": ENDPOINT, "label": "Lab", "baseUrl": thief.url}]))
