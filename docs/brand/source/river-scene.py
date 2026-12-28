@@ -1,4 +1,4 @@
-"""Renders the river pictures (public/brand, docs/brand/assets/banner-*.jpg).
+"""Renders the stones (public/scenes/stones*.webp, docs/brand/assets/banner-*.jpg).
 
     pip install bpy==5.3.1          # Python 3.13, about 250 MB
     python river-scene.py river-looks.json

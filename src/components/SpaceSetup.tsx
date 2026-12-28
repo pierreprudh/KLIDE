@@ -8,12 +8,14 @@ import { cloneProject, githubAccounts, githubRepositories, type Repository } fro
 import { errMessage } from "../errors";
 import { morph } from "../morph";
 import type { Space } from "../spaces";
-import { BrandPhoto } from "./BrandPhoto";
+import { ScenePlayer } from "./ScenePlayer";
 import { SelectMenu } from "./SelectMenu";
 import { SpaceAgents } from "./SpaceAgents";
 import "./spaceSetup.css";
 import "./githubLogin.css";
 
+/** One picture per step, all of them water. */
+const scenes = ["stones", "swell", "shoreline"] as const;
 const GitHubLogin = lazy(() => import("./settings/MachineSetupSession"));
 const steps = ["Your space", "Agents", "Projects"];
 const sources = ["GitHub", "Local folder", "Clone URL"] as const;
@@ -186,7 +188,7 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
   return <>
     <main className="klide-setup" ref={root}>
       <aside className="art">
-        <BrandPhoto className="film" />
+        <ScenePlayer className="film" scenes={scenes} step={step} />
         <div className="wordmark" aria-label="Klide" role="img" />
         <nav aria-label="Setup progress">{steps.map((text, i) =>
           <button key={text} data-upcoming={i > step || undefined} disabled={i > step || blocked} aria-current={step === i ? "step" : undefined} onClick={() => go(i)}>

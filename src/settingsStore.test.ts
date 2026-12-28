@@ -88,14 +88,12 @@ describe("get/set/subscribe", () => {
     expect(getSetting(def)).toBe(20);
   });
 
-  it("welcome film accepts shuffle, the authored order or one scene, and nothing else", () => {
-    expect(getSetting(SETTINGS.welcomeFilm)).toBe("shuffle");
-    setSetting(SETTINGS.welcomeFilm, "lake");
-    expect(getSetting(SETTINGS.welcomeFilm)).toBe("lake");
-    setSetting(SETTINGS.welcomeFilm, "fixed");
-    expect(getSetting(SETTINGS.welcomeFilm)).toBe("fixed");
-    setSetting(SETTINGS.welcomeFilm, "volcano" as never);
-    expect(getSetting(SETTINGS.welcomeFilm)).toBe("shuffle");
+  it("welcome picture accepts shuffle or one scene, and nothing else", () => {
+    expect(getSetting(SETTINGS.welcomeScene)).toBe("shuffle");
+    setSetting(SETTINGS.welcomeScene, "rain");
+    expect(getSetting(SETTINGS.welcomeScene)).toBe("rain");
+    setSetting(SETTINGS.welcomeScene, "volcano" as never);
+    expect(getSetting(SETTINGS.welcomeScene)).toBe("shuffle");
   });
 
   it("notifies subscribers on the same key only", () => {

@@ -13,7 +13,7 @@ import "@fontsource/monaspace-neon/400.css";
 import "../src/styles/tokens.css";
 import "./mobile-app.css";
 import { KlideMark } from "../src/components/ai/icons";
-import { PixelNature } from "../src/components/PixelNature";
+import { ScenePlayer } from "../src/components/ScenePlayer";
 import { ProviderModelMark, conversationMark } from "../src/modelIdentity";
 import { CheckIcon, ChevronIcon, SendIcon } from "../src/icons";
 import type { ProviderId } from "../src/agent/types";
@@ -316,7 +316,7 @@ function PairSheet() {
   return (
     <div style={{ flex: 1, position: "relative", background: "#11110F" }}>
       <div style={{ position: "absolute", inset: "0 0 320px" }}>
-        <PixelNature className="film" order="moonsea" speed={0.5} />
+        <ScenePlayer className="film" scenes={["blue-hour"]} />
       </div>
       <div style={{ position: "absolute", top: 0, left: 0, right: 0 }}>
         <StatusBar color="#FFFFFF" />

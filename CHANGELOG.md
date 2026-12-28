@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **New pictures on Welcome and in setup.** Seven quiet places replace the pixel film: stones in still water, blue hour, a swell, a black beach, rain, cedars and a garden. They fade slowly into one another, or keep the one you like in Settings → Appearance → Welcome. The phone's pairing page has one too.
 - **Cerulean is the main theme.** On a light Mac, Klide opens in Cerulean unless you picked a light theme yourself. Every other theme is still in Settings → Appearance.
 - **Kit, the Klide agent.** Klide's own agent shows its name and its role together in Settings, the empty chat, the scan picker and tooltips. It was called "AI Assistant", "Klide" or "Kit" depending on the screen.
 - **Fixed:** `klide run` no longer crashes when Kit's answer has an accent, an emoji or any other non-English letter.

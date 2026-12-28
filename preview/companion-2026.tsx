@@ -22,7 +22,7 @@ import "@fontsource/monaspace-neon/400.css";
 import "../src/styles/tokens.css";
 import "./mobile-app.css";
 import { KlideMark } from "../src/components/ai/icons";
-import { PixelNature } from "../src/components/PixelNature";
+import { ScenePlayer } from "../src/components/ScenePlayer";
 import { ProviderModelMark, conversationMark } from "../src/modelIdentity";
 import { CheckIcon, ChevronIcon, GitIcon, MachineIcon, NeedsYouIcon, SearchIcon, SendIcon, ThisMacIcon } from "../src/icons";
 import type { ProviderId } from "../src/agent/types";
@@ -333,7 +333,7 @@ function PairIntro() {
   return (
     <div style={{ flex: 1, position: "relative", background: "#11110F", color: ink, display: "flex", flexDirection: "column" }}>
       <div style={{ position: "absolute", inset: "0 0 300px" }}>
-        <PixelNature className="film" order="moonsea" speed={0.5} />
+        <ScenePlayer className="film" scenes={["blue-hour"]} />
       </div>
       <div style={{ position: "relative" }}>
         <StatusBar color={ink} />
@@ -548,7 +548,7 @@ function LockScreen() {
   return (
     <div data-theme="dark" style={{ flex: 1, position: "relative", display: "flex", flexDirection: "column", color: ink }}>
       <div style={{ position: "absolute", inset: 0 }}>
-        <PixelNature className="film" order="moonsea" speed={0.4} />
+        <ScenePlayer className="film" scenes={["blue-hour"]} />
       </div>
       <div style={{ position: "relative", display: "flex", flexDirection: "column", flex: 1 }}>
         <StatusBar color={ink} island={<Island live />} />

@@ -2,7 +2,7 @@
 //
 // It renders the real WelcomeScreen inside the same full-height wrapper
 // App.tsx gives it, with stub handlers — what this page proves is the visual
-// half: the pixel film filling its card, the narrow-window stack, and the
+// half: the picture filling its card, the narrow-window stack, and the
 // reduced-motion still.
 //
 //   npx vite --port 1421   →  http://localhost:1421/preview/welcome.html

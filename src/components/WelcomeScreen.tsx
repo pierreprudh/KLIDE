@@ -1,7 +1,9 @@
 // Welcome keeps the keyboard chooser. New installations start in setup.
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { BrandPhoto } from "./BrandPhoto";
+import { ScenePlayer } from "./ScenePlayer";
+import { dealScenes } from "./brandScenes";
+import { SETTINGS, useSetting } from "../settingsStore";
 import { ContextMenu } from "./ContextMenu";
 import { useUserInfo } from "../hooks/useUserInfo";
 import { SettingsIcon } from "../icons";
@@ -28,6 +30,8 @@ export function WelcomeScreen({ recentFolders, onOpenFolder, onOpenRecent, onOpe
   const [editing, setEditing] = useState<Space | "new" | null>(fresh ? "new" : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [kept] = useSetting(SETTINGS.welcomeScene);
+  const scenes = useMemo(() => (kept === "shuffle" ? dealScenes() : [kept]), [kept]);
   const spaces: Space[] = stored.length ? stored : [
     { id: "personal", name: "Personal", github: githubLogin, email: "", folders: recentFolders },
   ];
@@ -69,7 +73,7 @@ export function WelcomeScreen({ recentFolders, onOpenFolder, onOpenRecent, onOpe
     <div className="klide-welcome klide-welcome--split">
       <div className="klide-welcome-stage ks-stage">
         <div className="klide-welcome-card is-photo">
-          <BrandPhoto className="klide-welcome-photo" />
+          <ScenePlayer className="klide-welcome-scenes" scenes={scenes} />
         </div>
       </div>
       <Chooser spaces={spaces} onEnter={enter} busy={busy} error={error}

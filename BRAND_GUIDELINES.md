@@ -57,14 +57,17 @@ Cerulean is the main theme: light-grey chrome, white content, charcoal ink, and 
 
 ## Artwork
 
-Photographic realism: real stone, real water, real sky. The README banner (a sea of clouds at first light) and the crescent moon over water set the quality to match.
+Quiet places, seen as a photographer would: one calm subject, natural low light, real materials. The set lives in `public/scenes` and is listed in `src/components/brandScenes.ts`: stones, blue hour, swell, shoreline, rain, cedars, garden.
 
-- Day is blue with a little gold. Night is deep blue with moonlight.
-- One light, low and behind the subject. Materials behave as they do in life: wet stone is dark, still water mirrors the sky.
-- When the stones appear as objects they keep the exact shapes and arrangement of the mark.
-- Motion is slow and quiet, and holds still under reduced motion.
-- One picture per screen. It never sits behind text that has to be read. The white logo may sit on it, in a calm area.
+- The six stones in water are the key picture. Use them where Klide shows only one: banners, the first setup step, the website.
+- Setup uses only water. Welcome moves through the whole set, or keeps the one the person picked.
+- Portrait, 3:4. Keep the top and bottom fifth dark and plain enough for white text and the logo.
+- No people, animals, text, brands or recognisable landmarks. Nature carries the mood, not a message.
+- Pictures fade slowly into one another and drift a little. They hold still under reduced motion.
+- The pictures are rendered or generated. Never present one as a photograph of a real place.
 - No pixel art, dotted or drawn effects, stock gradients or glossy 3D.
+
+**Checking a new picture:** look at it at full size. Reject repeated textures, impossible reflections, glowing outlines and stray objects. Beside the others it should feel like the same photographer on another morning.
 
 ## Screenshots
 

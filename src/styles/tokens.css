@@ -1760,8 +1760,7 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
-   Welcome screen — a framed big-pixel nature film beside the actions,
-   independent of the app theme (PixelNature.tsx draws it on one canvas).
+   Welcome screen — a framed picture beside the actions (ScenePlayer.tsx).
    Content fades up in one staggered wave on mount, then stillness. The
    scope sets its own fixed dark palette, flipped below for light themes. */
 .klide-welcome {
@@ -1887,32 +1886,15 @@ textarea.klide-diff-comment-input:focus-visible {
   }
 }
 
-/* The brand picture: day and night, one over the other. */
+/* The pictures beside Welcome and setup. Each one fades in over the last and
+   drifts closer very slowly, then rests. */
 .klide-welcome-card.is-photo { background: var(--art-scrim); border: 0; box-shadow: none; }
-.klide-photo { position: absolute; inset: 0; pointer-events: none; }
-.klide-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 0.6s ease; }
-.klide-photo img + img, .klide-photo[data-night] img { opacity: 0; }
-.klide-photo[data-night] img + img { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .klide-photo img { transition: none; } }
-
-/* Big-pixel nature film. The card is a plain frame: the canvas paints
-   edge to edge, crisp, no vignette. */
-.klide-welcome-card.is-nature {
-  background: #1b140f;
-  border: 1px solid rgba(28, 28, 28, 0.08);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
-    0 24px 60px -18px rgba(28, 28, 28, 0.35);
-}
-
-.klide-nature-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-  image-rendering: pixelated;
-  pointer-events: none;
+.klide-scenes { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.klide-scenes img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+@media (prefers-reduced-motion: no-preference) {
+  .klide-scenes img { animation: scene-in 1.8s ease both, scene-drift 22s cubic-bezier(0.3, 0, 0.4, 1) both; }
+  @keyframes scene-in { from { opacity: 0; } }
+  @keyframes scene-drift { from { transform: scale(1); } to { transform: scale(1.045); } }
 }
 
 /* Inline keycap hint inside a button. */
