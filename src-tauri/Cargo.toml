@@ -1,7 +1,7 @@
 [package]
 name = "klide"
 version = "0.9.0"
-description = "A local-first agent IDE"
+description = "One workspace for your coding agents"
 authors = ["Pierre Prudh"]
 edition = "2021"
 default-run = "klide"
