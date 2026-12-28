@@ -1,3 +1,4 @@
+// @ts-expect-error node:fs is a nodejs module, and src is typed for the browser
 import { existsSync, statSync } from "node:fs";
 import { expect, it } from "vitest";
 import { BRAND_SCENES, dealScenes, sceneSrc, type BrandScene } from "./brandScenes";
