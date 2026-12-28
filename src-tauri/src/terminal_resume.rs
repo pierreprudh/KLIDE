@@ -270,6 +270,7 @@ mod tests {
 
     #[test]
     fn files_survive_reopening_and_are_consumable_by_tab_id() {
+        crate::durable::wait_for_disk_here();
         let path =
             std::env::temp_dir().join(format!("klide-terminal-resume-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);

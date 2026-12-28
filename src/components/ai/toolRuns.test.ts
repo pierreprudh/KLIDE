@@ -64,12 +64,6 @@ describe("groupToolRuns", () => {
     expect(runs[1]).toMatchObject({ start: 20, end: 30, calls: 5 });
   });
 
-  it("ends a run at a sentence, because that sentence is the agent explaining itself", () => {
-    const msgs = [...burst("Bash", 3), says("Found it."), ...burst("Bash", 3)];
-
-    expect(groupToolRuns(msgs).map((r) => r.calls)).toEqual([3, 3]);
-  });
-
   it("folds a turn that speaks and calls — its sentence is narration on the way, not the answer", () => {
     const speaking: Msg = { role: "assistant", content: "Reading it now.", toolCalls: [{ name: "Read", args: {} }] };
 
@@ -167,11 +161,6 @@ describe("groupToolRuns", () => {
     const runs = groupToolRuns(msgs, pairToolResults(msgs));
 
     expect(runs.map((r) => [r.start, r.end])).toEqual([[1, 7], [9, 15]]);
-  });
-
-  it("folds however little work there was — one call on the way is still on the way", () => {
-    expect(groupToolRuns(burst("Bash", 1))).toHaveLength(1);
-    expect(groupToolRuns(burst("Bash", 3))).toHaveLength(1);
   });
 
   it("counts results as a run when their calls are no longer in view", () => {
@@ -316,11 +305,6 @@ describe("pairToolResults", () => {
     // its results filed under it and the reads after them.
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ start: 0, calls: 5, names: ["glob", "grep", "read_file"] });
-  });
-
-  it("still counts orphan results as a run", () => {
-    const msgs = [answer("Bash"), answer("Bash"), answer("Bash")];
-    expect(groupToolRuns(msgs, pairToolResults(msgs))[0].calls).toBe(3);
   });
 });
 

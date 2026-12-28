@@ -1,0 +1,9 @@
+{
+  "name": "klide-typescript-5",
+  "description": "TypeScript 5 for the Rust test of Kit's error check. In a package of its own, or it would take over the repo's `tsc`.",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "typescript": "~5.8.3"
+  }
+}

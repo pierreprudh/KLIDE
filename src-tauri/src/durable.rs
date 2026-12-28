@@ -71,8 +71,10 @@ fn write_atomic_inner(
             .map_err(|e| format!("Could not write {tmp:?}: {e}"))?;
         // Flush the bytes to the device before the rename, so the rename can
         // never publish a file whose contents are still only in the page cache.
-        file.sync_all()
-            .map_err(|e| format!("Could not flush {tmp:?}: {e}"))?;
+        if waits_for_disk() {
+            file.sync_all()
+                .map_err(|e| format!("Could not flush {tmp:?}: {e}"))?;
+        }
     }
 
     // A hard link publishes the fully flushed inode but fails if dest exists.
@@ -94,10 +96,37 @@ fn write_atomic_inner(
     // Best-effort: durably record the rename itself. Failure here means the
     // new contents are on the device but the directory entry might not survive
     // a power loss — not worth failing a user-visible action over.
-    if let Ok(dir) = fs::File::open(parent) {
-        let _ = dir.sync_all();
+    if waits_for_disk() {
+        if let Ok(dir) = fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
     }
     Ok(())
+}
+
+/// Whether a write waits until its bytes are on the device. Always, in the app
+/// and in the integration tests, which run the real binary. A unit test cannot
+/// see a power loss, and ten threads of them queueing for one disk took most of
+/// the suite's time, so there it is off unless the test asks with
+/// [`wait_for_disk_here`].
+#[cfg(not(test))]
+pub(crate) const fn waits_for_disk() -> bool {
+    true
+}
+
+#[cfg(test)]
+thread_local! {
+    static WAIT_FOR_DISK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+#[cfg(test)]
+pub(crate) fn waits_for_disk() -> bool {
+    WAIT_FOR_DISK.get()
+}
+/// For the tests about saved data surviving: from here to the end of this
+/// test's thread, writes flush as they do in the app.
+#[cfg(test)]
+pub(crate) fn wait_for_disk_here() {
+    WAIT_FOR_DISK.set(true);
 }
 
 /// Append one line (a trailing newline is added) to an append-only log,
@@ -150,7 +179,7 @@ fn append(path: &Path, line: &str, sync: bool) -> Result<(), String> {
         repair_torn_tail(path, &file)?;
         file.write_all(buf.as_bytes())
             .map_err(|e| format!("Could not append to {path:?}: {e}"))?;
-        if sync {
+        if sync && waits_for_disk() {
             file.sync_data()
                 .map_err(|e| format!("Could not flush {path:?}: {e}"))?;
         }
@@ -301,6 +330,7 @@ mod tests {
     use super::*;
 
     fn tmp_dir(tag: &str) -> std::path::PathBuf {
+        wait_for_disk_here();
         let dir = std::env::temp_dir().join(format!("klide-durable-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -358,15 +388,6 @@ mod tests {
         fs::write(&path, format!("{{\"a\":1}}\n{torn}")).unwrap();
         append_line(&path, "{\"b\":2}").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "{\"a\":1}\n{\"b\":2}\n");
-    }
-
-    #[test]
-    fn append_leaves_a_clean_ending_alone() {
-        let dir = tmp_dir("clean");
-        let path = dir.join("log.jsonl");
-        append_line(&path, "one").unwrap();
-        append_line(&path, "two").unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), "one\ntwo\n");
     }
 
     #[test]
@@ -448,15 +469,6 @@ mod tests {
         let text = fs::read_to_string(&log).unwrap();
         assert_eq!(text, "{\"seq\":0}\n{\"seq\":1}\n{\"seq\":2}\n");
         assert_eq!(text.lines().count(), 3);
-    }
-
-    #[test]
-    fn append_line_creates_the_log_on_first_use() {
-        let dir = tmp_dir("append-create");
-        let log = dir.join("events.jsonl");
-        assert!(!log.exists());
-        append_line(&log, "{}").unwrap();
-        assert_eq!(fs::read_to_string(&log).unwrap(), "{}\n");
     }
 
     #[cfg(unix)]

@@ -297,9 +297,7 @@ fn resolve_files(ws: &Workspace, files: &Value) -> Result<Resolved, String> {
     let mut out = match files {
         Value::String(pattern) if !pattern.trim().is_empty() => {
             let pattern = pattern.trim();
-            let mut all = Vec::new();
-            super::tools::walk_files(ws.root(), ws.root(), &mut all);
-            let all: Vec<String> = all.into_iter().map(|p| ws.display(&p)).collect();
+            let all: Vec<String> = super::tools::walk_files(ws.root(), ws.root()).into_iter().map(|p| ws.display(&p)).collect();
             let mut matched: Vec<String> = all
                 .iter()
                 .filter(|rel| wildcard_match(pattern, rel) || wildcard_match(&pattern.replace("**/", ""), rel))

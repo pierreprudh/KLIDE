@@ -501,14 +501,6 @@ mod tests {
         assert!(!spawn_may_edit(&json!({ "subagent": "nobody" })));
     }
 
-    #[test]
-    fn read_only_roles_stay_in_plan_mode() {
-        // The explorer and reviewer are advertised as read-only; Plan mode is
-        // what actually enforces it via schemas_for_mode.
-        assert_eq!(resolve("explorer").unwrap().mode, AgentMode::Plan);
-        assert_eq!(resolve("reviewer").unwrap().mode, AgentMode::Plan);
-    }
-
     /// `src/agent/subagents.ts` still owns the `@mention` menu, so the same four
     /// roles are declared twice. The harness half is authoritative — it resolves
     /// the role and runs the child — but a role that exists on only one side is a

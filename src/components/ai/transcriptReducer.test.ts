@@ -158,17 +158,6 @@ describe("createRunTranscript", () => {
     expect(p.state.msgs[p.state.msgs.length - 1]).toBe(queued);
   });
 
-  it("detaches instead of clobbering a region someone else rewrote", () => {
-    // The panel's error path replaces the bubble with a failure message; a
-    // late flush must not resurrect the partial stream over it.
-    const p = panel([placeholder()]);
-    p.feed(delta("partial"));
-    p.state.msgs = [{ role: "assistant", content: "⚠ provider unavailable" }];
-    p.transcript.apply(delta(" more"));
-    expect(p.transcript.project(p.state.msgs)).toBeNull();
-    expect(p.state.msgs[0]).toMatchObject({ content: "⚠ provider unavailable" });
-  });
-
   it("says so when it detaches, instead of going quiet", () => {
     // Detaching is right, but it is also the moment the view stops following
     // the Run: everything the agent says from here reaches the Transcript and

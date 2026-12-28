@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import { deriveTitle, UNTITLED_CONVERSATION } from "./components/ai/storedConversations";
 import {
   conversationStatus,
-  conversationStatusWord,
   conversationTitle,
   type ConversationStatus,
 } from "./conversationView";
@@ -26,14 +25,6 @@ describe("conversation status precedence", () => {
   ];
   it.each(cases)("%s", (_name, facts, expected) => {
     expect(conversationStatus(facts)).toBe(expected);
-  });
-
-  it("says each status in one word, and idle in none", () => {
-    expect(conversationStatusWord("needs-you")).toBe("needs you");
-    expect(conversationStatusWord("running")).toBe("running");
-    expect(conversationStatusWord("finished-unseen")).toBe("finished");
-    expect(conversationStatusWord("failed-unseen")).toBe("failed");
-    expect(conversationStatusWord("idle")).toBeNull();
   });
 });
 

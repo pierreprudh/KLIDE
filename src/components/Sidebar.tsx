@@ -5,19 +5,14 @@ import { listWorkspaceDirBatch } from "../workspaceFs";
 import { errMessage } from "../errors";
 import { notify } from "../toast";
 import type { OpenFileInTab } from "../hooks/useEditorTabs";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, FocusEvent, KeyboardEvent } from "react";
 import { ContextMenu, MenuItem } from "./ContextMenu";
 import { InlineNameInput } from "./InlineNameInput";
 import { FileTypeIcon } from "./fileMarks";
 import type { GitFile } from "../gitTypes";
-import {
-  type GitStatusMark,
-  gitStatusLetter,
-  gitStatusMark,
-  gitStatusMarkForLetter,
-} from "../gitStatusMark";
-import { gitStatus } from "../ipc/git";
+import { gitStatusLetter, gitTreeMarks } from "../gitStatusMark";
+import { refreshGitStatus, useGitStatus } from "../gitStatus";
 
 type Props = {
   onOpen: OpenFileInTab;
@@ -152,42 +147,18 @@ function parentPath(path: string): string {
   return parts.join("/");
 }
 
-function gitDecoration(
-  root: string,
-  path: string,
-  isDirectory: boolean,
-  gitFiles: GitFile[]
-): GitStatusMark | null {
-  const rel = relativePath(root, path);
-  const exact = gitFiles.find((file) => file.path.replace(/\/$/, "") === rel);
-  if (exact) return gitStatusMark(exact.status);
-
-  if (!isDirectory) {
-    // git reports the untracked *folder*, not the files inside it, so a file
-    // under one has no status of its own — infer the letter.
-    const untrackedParent = gitFiles.find(
-      (file) => file.status === "??" && file.path.endsWith("/") && rel.startsWith(file.path)
-    );
-    return untrackedParent ? gitStatusMarkForLetter("U") : null;
-  }
-
-  // A folder wears the status of the first changed file beneath it.
-  const child = gitFiles.find((file) => file.path.startsWith(`${rel}/`));
-  return child ? gitStatusMark(child.status) : null;
-}
-
+/** The rows of `basePath` that only git still knows: `deleted` files, and the
+ *  folders that went with them. */
 function gitVirtualEntries(
   root: string,
   basePath: string,
   existingNames: Set<string>,
-  gitFiles: GitFile[]
+  deleted: GitFile[]
 ): TreeEntry[] {
   const baseRel = relativePath(root, basePath);
   const virtual = new Map<string, TreeEntry>();
 
-  for (const file of gitFiles) {
-    if (gitStatusLetter(file.status) !== "D" || file.path.includes(" -> ")) continue;
-
+  for (const file of deleted) {
     const parent = parentPath(file.path);
     if (parent === baseRel) {
       const name = file.path.split("/").pop();
@@ -209,6 +180,10 @@ function gitVirtualEntries(
   return Array.from(virtual.values());
 }
 
+function sameEntries(a: TreeEntry[] | undefined, b: TreeEntry[]): boolean {
+  return a?.length === b.length && a.every((e, i) => e.name === b[i].name && e.isDirectory === b[i].isDirectory);
+}
+
 function expandedStoreKey(root: string): string {
   return `klide-expanded-folders:${root}`;
 }
@@ -224,7 +199,25 @@ function loadExpanded(root: string | null): Set<string> {
   }
 }
 
-export function Sidebar({
+const NO_FILES: GitFile[] = [];
+
+/** The file tree. The app around it renders on every keystroke in the editor,
+ *  with new callbacks each time; the tree is held out of that, so it draws
+ *  only when something it shows has changed. */
+export function Sidebar(props: Props) {
+  const latest = useRef(props);
+  latest.current = props;
+  const [calls] = useState(() => ({
+    onOpen: ((...args) => latest.current.onOpen(...args)) as Props["onOpen"],
+    onRootChange: (root: string | null) => latest.current.onRootChange(root),
+    onEntryRenamed: (from: string, to: string) => latest.current.onEntryRenamed?.(from, to),
+    onEntryDeleted: (path: string) => latest.current.onEntryDeleted?.(path),
+    onFilePreview: (path: string) => latest.current.onFilePreview?.(path),
+  }));
+  return <FileTree {...props} {...calls} onFilePreview={props.onFilePreview && calls.onFilePreview} />;
+}
+
+const FileTree = memo(function FileTree({
   onOpen,
   onRootChange,
   onEntryRenamed,
@@ -245,7 +238,12 @@ export function Sidebar({
   const [expanded, setExpanded] = useState<Set<string>>(() => loadExpanded(root));
   const [loadingDirs, setLoadingDirs] = useState<Set<string>>(new Set());
   const [dirErrors, setDirErrors] = useState<Record<string, string>>({});
-  const [gitFiles, setGitFiles] = useState<GitFile[]>([]);
+  const gitFiles = useGitStatus(root)?.files ?? NO_FILES;
+  const gitMark = useMemo(() => gitTreeMarks(gitFiles), [gitFiles]);
+  const deletedFiles = useMemo(
+    () => gitFiles.filter((file) => gitStatusLetter(file.status) === "D" && !file.path.includes(" -> ")),
+    [gitFiles],
+  );
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [fsNotice, setFsNotice] = useState<string | null>(null);
@@ -342,17 +340,6 @@ export function Sidebar({
     setFsNotice(`${prefix}: ${e instanceof Error ? e.message : String(e)}`);
   }
 
-  async function refreshGitStatus(workspaceRoot: string): Promise<GitFile[]> {
-    try {
-      const status = await gitStatus(workspaceRoot);
-      setGitFiles(status.files);
-      return status.files;
-    } catch {
-      setGitFiles([]);
-      return [];
-    }
-  }
-
   async function pickFolder() {
     const picked = await open({ directory: true });
     if (typeof picked !== "string") return;
@@ -361,7 +348,7 @@ export function Sidebar({
     setExpanded(loadExpanded(picked));
     setLoadingDirs(new Set());
     setDirErrors({});
-    refreshGitStatus(picked);
+    void refreshGitStatus(picked);
     onRootChange(picked);
   }
 
@@ -377,7 +364,7 @@ export function Sidebar({
       // One batched IPC call for the root + every expanded directory,
       // instead of one list_dir call per path.
       const allPaths = [root, ...expandedPaths];
-      const [batch, _git] = await Promise.all([
+      const [batch] = await Promise.all([
         listWorkspaceDirBatch(root, allPaths),
         refreshGitStatus(root),
       ]);
@@ -386,7 +373,6 @@ export function Sidebar({
         .map((path) => [path, batch[path]] as const)
         .filter((entry): entry is readonly [string, TreeEntry[]] => entry[1] !== undefined);
       setEntries(next);
-      setGitFiles(_git);
       setChildren(Object.fromEntries(refreshedChildren));
     } catch (e) {
       console.error("Unable to load workspace root:", e);
@@ -399,7 +385,6 @@ export function Sidebar({
       setEntries([]);
       setChildren({});
       setExpanded(new Set());
-      setGitFiles([]);
       return;
     }
 
@@ -428,20 +413,14 @@ export function Sidebar({
         // instead of one list_dir call per path every three seconds.
         const expandedPaths = Array.from(expanded);
         const allPaths = [root, ...expandedPaths];
-        const [batch] = await Promise.all([
-          listWorkspaceDirBatch(root, allPaths),
-          refreshGitStatus(root),
-        ]);
+        const batch = await listWorkspaceDirBatch(root, allPaths);
         if (!cancelled) {
-          setEntries(batch[root] ?? []);
-          setChildren((cur) => ({
-            ...cur,
-            ...Object.fromEntries(
-              expandedPaths
-                .map((path) => [path, batch[path]] as const)
-                .filter((entry): entry is readonly [string, TreeEntry[]] => entry[1] !== undefined)
-            ),
-          }));
+          // Most reads find nothing new, and then nothing is drawn again.
+          setEntries((cur) => (sameEntries(cur, batch[root] ?? []) ? cur : batch[root] ?? []));
+          setChildren((cur) => {
+            const moved = expandedPaths.filter((path) => batch[path] && !sameEntries(cur[path], batch[path]));
+            return moved.length === 0 ? cur : { ...cur, ...Object.fromEntries(moved.map((path) => [path, batch[path]])) };
+          });
         }
       } catch (e) {
         console.error("readDir failed during periodic refresh:", e);
@@ -724,7 +703,7 @@ export function Sidebar({
         ? list
         : [
             ...list,
-            ...gitVirtualEntries(root, basePath, existingNames, gitFiles),
+            ...gitVirtualEntries(root, basePath, existingNames, deletedFiles),
           ];
     if (!showHidden) {
       mergedEntries = mergedEntries.filter((e) => !e.name.startsWith("."));
@@ -772,9 +751,7 @@ export function Sidebar({
         const nested = children[path];
         const isLoading = loadingDirs.has(path);
         const error = dirErrors[path];
-        const decoration = root
-          ? gitDecoration(root, path, isDir, gitFiles)
-          : null;
+        const decoration = root ? gitMark(relativePath(root, path), isDir) : null;
         const isActive = activePath != null && path === activePath;
         return (
           <li key={path}>
@@ -1050,4 +1027,4 @@ export function Sidebar({
       )}
     </aside>
   );
-}
+});

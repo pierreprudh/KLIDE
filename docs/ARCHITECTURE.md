@@ -306,7 +306,7 @@ Klide/
     │   ├── connector_oauth.rs    MCP OAuth for a remote connector — discovery, dynamic registration, PKCE on a loopback redirect, Keychain tokens + refresh; `${KLIDE_OAUTH}` resolves per request
     │   ├── connector_relay.rs    `klide mcp connectors` — the enabled connectors served to a Delegate CLI as a sibling MCP server (never under `klide`, so no allow rule covers it); answered by the app's pool over the bridge, no token leaves the app
     │   ├── lsp.rs                Language server processes — find, start, frame messages, stop; trusted folders only
-    │   ├── search.rs             Find-in-files over a Workspace with ignore policy
+    │   ├── search.rs             The walk behind quick open, find-in-files and the agent's grep/glob, and the scan behind both searches
     │   ├── workspace.rs          Workspace module — owns the Workspace-rooted invariant and the guarded write
     │   ├── workspace_trust.rs    Trusted folders (~/.klide/trusted-folders.json) — an untrusted folder opens restricted; read by git/cmd.rs
     │   ├── worktree_setup.rs     Per-workspace worktree bootstrap recipe (copy/link/port/script)
@@ -329,6 +329,7 @@ Klide/
     │   ├── pty_client.rs         App-side socket transport to ptyd (stubbed off-unix)
     │   ├── pty_wire.rs           Portable ptyd wire vocabulary — Request/Response/Event
     │   ├── pty_frame.rs          UTF-8 framing for PTY reads — a character split across reads stays whole
+    │   ├── pty_io.rs             The two threads beside every PTY: output gathered to one event a frame, input queued
     │   ├── pty_spawn.rs          Pure Delegate spawn-spec assembly — adapter vs custom CLI, one-shot, Mission link, cwd rules, effort + MCP wiring
     │   ├── coordination/         mod.rs: Run coordination journal — registry, states, envelopes, results; one cross-process writer lock, a fold memoised forward · ops.rs: one core per operation (list/send/wait/cancel/read_result), one schema source, one reply text — the two doors only bind the actor
     │   ├── coordination_bridge.rs Loopback door Delegate CLIs use to reach the journal — actor bound from the PTY session, never the caller

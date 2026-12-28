@@ -13,7 +13,10 @@ default-run = "klide"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "klide_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Only what the `klide` binary and the tests link. Tauri's template adds
+# "staticlib" and "cdylib" for iOS and Android apps; Klide builds neither, and
+# the static library alone was 1 GB, written again on every debug build.
+crate-type = ["rlib"]
 
 [features]
 design-parity = []
@@ -36,6 +39,8 @@ toml_edit = "0.25"
 base64 = "0.22"
 getrandom = "0.3"
 sha2 = "0.10"
+# Byte search over whole files (search.rs). Already in the tree under regex.
+memchr = "2"
 # RS256 for the klide-bot GitHub App's JWT (machine_github.rs). Already in the
 # tree under rustls-webpki, so promoting it adds no new crate or C toolchain.
 ring = "0.17"
