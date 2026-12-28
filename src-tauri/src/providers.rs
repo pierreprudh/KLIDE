@@ -1727,7 +1727,7 @@ pub fn provider_key_in(
 ) -> Result<Option<String>, String> {
     // A Remote machine's host has no Keychain: it reads the one key the
     // person authorized for this provider (`machine_inference`), fresh.
-    if matches!(std::env::args().nth(1).as_deref(), Some("ptyd" | "scheduled")) {
+    if crate::machine_inference::is_run_host() {
         if let Some(key) = crate::machine_inference::configured_key_for(id)? { return Ok(Some(key)); }
     }
     let entry = lookup(id).ok_or_else(|| format!("Provider \"{id}\" is not wired yet"))?;
@@ -2325,6 +2325,8 @@ pub(crate) fn resolve_reference(
 /// `Option`, not `Result`. `id` is a raw `custom:` id, not in the static
 /// registry.
 pub fn custom_token(id: &str, scope: Option<&std::path::Path>) -> Option<String> {
+    // On a machine, the token comes with the address it was approved for.
+    if let Some(held) = crate::machine_endpoints::held(id) { return held.token; }
     if let Some(provider) = crate::custom_providers::get(id) {
         return custom_token_for_config(&provider, scope);
     }

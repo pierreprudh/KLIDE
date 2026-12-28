@@ -584,7 +584,7 @@ this Mac. The machine supplies credentials, never a model:
   default. It can also be routed to any authorized API source through the
   destination's model bridge.
 - **Kit** (Klide's own agent) runs on any hosted API whose key the machine
-  holds. The Harness loop already runs inside the remote Run host; only the
+  holds, or a self-hosted model it was given (below). The Harness loop already runs inside the remote Run host; only the
   admission (`remote_machine::validate_request`) and the key lookup changed.
 - **Codex and OpenCode** run there too (`machines::REMOTE_AGENTS`). Settings →
   Machines → Credentials lists each agent with Install / Sign in. Codex
@@ -630,6 +630,31 @@ Bedrock, Cloudflare) yet. OpenCode Go qualifies: when no key was pasted, the
 Mac sends the one OpenCode saved (`providers::cli_held_key`). An agent there
 uses it by picking OpenCode Go as its model source, through the loopback bridge,
 so OpenCode needs no sign-in and its own `auth.json` is never written.
+
+### Self-hosted models
+
+Settings → Machines → Credentials → "Self-hosted models" lets a machine use the
+endpoints saved under Settings → API (`machine_endpoints.rs`), for Kit and for a
+CLI agent routed to one. The model runs wherever its server is; the machine
+only has to reach it, usually over Tailscale.
+
+- **Chosen one by one.** Key sync never sends an endpoint: a model server often
+  belongs to a network the machine is not meant to know. The two sets are
+  pushed and erased separately (`machine_inference::Scope`).
+- **Address and token are one record**, stored where a synced key is: behind the
+  secret wall on Linux, in the Run host's memory on macOS. In a plain file an
+  agent's command could change the address and have the host send the token to
+  another server. The Run host prefers this record to its own
+  `~/.klide/custom_providers.json`.
+- **Tried first.** The machine asks the endpoint for its model list before
+  anything is stored. `tests/remote-self-hosted-smoke.py` runs the whole path
+  with the real helper and a stand-in model server.
+- **An address that means "this Mac"** (`127.0.0.1`, `localhost`, an SSH tunnel)
+  is refused. A model running on the machine itself works through its network
+  name.
+- A change to the address or token on this Mac shows "Update pending" until it
+  is sent, behind the same confirmation. Needs a helper with the `self-hosted`
+  capability.
 
 ### The secret wall
 

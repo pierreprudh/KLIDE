@@ -86,6 +86,11 @@ pub struct Machine {
     /// Settings save never sets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub synced_fingerprints: Option<crate::machine_inference::Manifest>,
+    /// The self-hosted endpoints this machine may use, each with the
+    /// fingerprint of the record the person approved. Only
+    /// `machine_share_endpoints` changes it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub endpoints: crate::machine_inference::Manifest,
 }
 
 impl Machine {
@@ -179,8 +184,8 @@ pub async fn machine_save(machine: Machine, creating: bool) -> Result<Vec<Machin
             let mut machine = machine;
             match (existing, creating) {
                 (Some(_), true) => return Err("A machine with this ID already exists".into()),
-                (Some(index), false) => { machine.sync_keys = store.machines[index].sync_keys; machine.github_bot = store.machines[index].github_bot; machine.helper_sha256 = store.machines[index].helper_sha256.clone(); machine.synced_fingerprints = store.machines[index].synced_fingerprints.clone(); store.machines[index] = machine }
-                (None, true) => { machine.sync_keys = false; machine.github_bot = false; machine.helper_sha256 = None; machine.synced_fingerprints = None; store.machines.push(machine) }
+                (Some(index), false) => { machine.sync_keys = store.machines[index].sync_keys; machine.github_bot = store.machines[index].github_bot; machine.helper_sha256 = store.machines[index].helper_sha256.clone(); machine.synced_fingerprints = store.machines[index].synced_fingerprints.clone(); machine.endpoints = store.machines[index].endpoints.clone(); store.machines[index] = machine }
+                (None, true) => { machine.sync_keys = false; machine.github_bot = false; machine.helper_sha256 = None; machine.synced_fingerprints = None; machine.endpoints.clear(); store.machines.push(machine) }
                 (None, false) => return Err("Machine was removed; reload Settings before saving".into()),
             }
             Ok(())
@@ -219,6 +224,15 @@ pub(crate) fn set_synced_fingerprints(id: &str, fingerprints: Option<crate::mach
     }).map(|_| ())
 }
 
+/// Record the self-hosted endpoints a machine now holds — that field only.
+pub(crate) fn set_endpoints(id: &str, endpoints: crate::machine_inference::Manifest) -> Result<(), String> {
+    let path = store_path().ok_or("Home directory unavailable")?;
+    update_store(&path, |store| {
+        store.machines.iter_mut().find(|m| m.id == id).ok_or("Machine was removed")?.endpoints = endpoints;
+        Ok(())
+    }).map(|_| ())
+}
+
 /// Flip "Opens PRs as klide-bot" in the store — that field only.
 pub(crate) fn set_github_bot(id: &str, enabled: bool) -> Result<(), String> {
     let path = store_path().ok_or("Home directory unavailable")?;
@@ -233,9 +247,9 @@ pub async fn machine_remove(id: String) -> Result<Vec<Machine>, String> {
     crate::blocking::run(move || {
         // Removing a machine takes back the keys Klide put on it. If it can't
         // be reached, say so rather than forget a copy we can no longer erase.
-        if let Some(machine) = get(&id).filter(|m| m.sync_keys) {
+        if let Some(machine) = get(&id).filter(|m| m.sync_keys || !m.endpoints.is_empty()) {
             crate::machine_inference::revoke(&machine.ssh_host)
-                .map_err(|e| format!("Could not remove the API keys on {} ({e}). Connect to it and remove it again, or turn off key sync first.", machine.label()))?;
+                .map_err(|e| format!("Could not remove the API keys and self-hosted models on {} ({e}). Connect to it and remove it again, or turn off key sync and its self-hosted models first.", machine.label()))?;
         }
         if let Some(machine) = get(&id).filter(|m| m.github_bot) {
             crate::machine_github::revoke(&machine.ssh_host)
@@ -366,6 +380,10 @@ pub struct SetupFacts {
     pub api_keys: Vec<String>,
     /// `off` | `inSync` | `pending` (a sync is owed and could not run) | `unavailable` (old helper).
     pub key_sync: String,
+    /// The self-hosted endpoints chosen for this machine, and the same words
+    /// for whether it holds them as this Mac has them now.
+    pub endpoints: Vec<String>,
+    pub endpoint_sync: String,
     /// Whether commands there can't see the keys: `ready` | `needsSetup` | `unknown`.
     pub wall: String,
     /// The machine's clock for scheduled Runs (`machine_clock.rs`):
@@ -526,7 +544,7 @@ pub enum RemoteNeed {
     /// A CLI agent routed to a hosted API: installed there and that API's key.
     /// No login — the CLI never reaches its own account.
     RoutedAgent { agent: String, api: String },
-    /// Kit on a hosted API: that API's key there.
+    /// Kit on a hosted API or a self-hosted endpoint: its key or record there.
     Kit { api: String },
 }
 
@@ -548,6 +566,8 @@ pub fn remote_need(provider: &str, model: &str) -> Result<RemoteNeed, String> {
             Some(source) => RemoteNeed::RoutedAgent { agent: provider.into(), api: source.provider },
             None => RemoteNeed::AgentLogin { agent: provider.into() },
         }
+    } else if crate::machine_endpoints::is_id(provider) {
+        RemoteNeed::Kit { api: provider.into() }
     } else {
         match crate::providers::lookup(provider).filter(|entry| entry.group == crate::providers::ProviderGroup::Hosted) {
             Some(entry) => RemoteNeed::Kit { api: entry.id.to_string() },
@@ -555,7 +575,7 @@ pub fn remote_need(provider: &str, model: &str) -> Result<RemoteNeed, String> {
         }
     };
     if let Some(api) = need.api() {
-        if !crate::machine_inference::remote_api_provider(api) {
+        if !crate::machine_inference::remote_source(api) {
             return Err(format!("{api} can't run on a remote machine yet — choose a hosted API like OpenRouter, Anthropic or DeepSeek"));
         }
     }
@@ -577,11 +597,13 @@ struct Seen {
     elapsed: Duration,
     /// This Mac's keys for the machine, when it syncs them.
     local_keys: Option<Result<BTreeMap<String, String>, String>>,
+    /// This Mac's records of the endpoints chosen for the machine, if any.
+    local_endpoints: Option<Result<BTreeMap<String, String>, String>>,
     /// This Mac's klide-bot key fingerprint, when the machine opens PRs as it.
     mac_bot: Option<String>,
     /// The workspace's `origin`, read only when the Remote checkout is missing.
     origin: Option<String>,
-    /// The manifest a resync just left on the machine.
+    /// The whole manifest, once a resync changed part of it.
     held_manifest: Option<crate::machine_inference::Manifest>,
     /// The klide-bot status a push just left on the machine.
     pushed_bot: Option<crate::machine_github::BotStatus>,
@@ -623,6 +645,7 @@ pub fn check(machine: &Machine, workspace_root: Option<&str>) -> MachineStatus {
         target: Some(reached.target),
         elapsed: reached.elapsed,
         local_keys: machine.sync_keys.then(crate::machine_inference::local_keys),
+        local_endpoints: (!machine.endpoints.is_empty()).then(|| crate::machine_endpoints::local(machine.endpoints.keys())),
         mac_bot: if machine.github_bot { crate::machine_github::mac_app().map(|m| m.fingerprint()) } else { None },
         origin: None,
         held_manifest: None,
@@ -648,7 +671,7 @@ fn base_status(machine: &Machine, checkout: Option<String>) -> MachineStatus {
         project_only: false,
         facts: Vec::new(),
         target: None,
-        setup: SetupFacts { connection: "offline".into(), tailscale_issue: None, host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), wall: "unknown".into(), clock: "unknown".into(), schedule_reports: false, agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
+        setup: SetupFacts { connection: "offline".into(), tailscale_issue: None, host: "unknown".into(), host_behind: false, claude: "unknown".into(), api_keys: Vec::new(), key_sync: if machine.sync_keys { "unknown" } else { "off" }.into(), endpoints: machine.endpoints.keys().cloned().collect(), endpoint_sync: if machine.endpoints.is_empty() { "off" } else { "unknown" }.into(), wall: "unknown".into(), clock: "unknown".into(), schedule_reports: false, agents: Vec::new(), credentials: "unknown".into(), github: "unknown".into(), github_scope: "repository".into(), github_bot: if machine.github_bot { "unknown" } else { "off" }.into(), github_bot_repo: None, project: if checkout.is_some() { "unknown" } else { "notSelected" }.into() },
         checkout,
     }
 }
@@ -709,18 +732,41 @@ fn probe_value<'a>(probe: &'a BTreeMap<String, String>, key: &str) -> Option<&'a
     probe.get(key).map(String::as_str).filter(|v| !v.is_empty())
 }
 
+/// What the machine holds: as a resync left it, else as the probe read it.
+fn manifest(seen: &Seen) -> crate::machine_inference::Manifest {
+    seen.held_manifest.clone().unwrap_or_else(|| probe_value(&seen.probe, "apiManifest").and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default())
+}
+
+/// `inSync` | `pending` | `unavailable` for one part of what this Mac shares
+/// with a machine, and why it could not be read here.
+fn sync_word(can_sync: bool, local: &Result<BTreeMap<String, String>, String>, remote: &crate::machine_inference::Manifest) -> (&'static str, Option<String>) {
+    match local {
+        _ if !can_sync => ("unavailable", None),
+        Ok(records) if crate::machine_inference::pending(records, remote).is_empty() => ("inSync", None),
+        Ok(_) => ("pending", None),
+        Err(error) => ("pending", Some(error.clone())),
+    }
+}
+
 /// The writes a check makes, each behind a confirmation the person already
 /// gave: the key set back to a macOS host whose memory lost it on a restart,
 /// and this Mac's klide-bot key to a machine that holds another (or none).
 fn settle(machine: &Machine, bot_repo: Option<&crate::machine_github::Repo>, seen: &mut Seen) {
     use crate::machine_inference as inference;
     let capabilities = probe_value(&seen.probe, "hostApi").unwrap_or("").to_string();
-    if let Some(Ok(keys)) = &seen.local_keys {
-        let memory_host = seen.target.is_some_and(|t| t.os == crate::remote_platform::HostOs::Macos) && has_capability(&capabilities, inference::MEMORY_CAPABILITY);
-        let remote: inference::Manifest = probe_value(&seen.probe, "apiManifest").and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
-        if has_capability(&capabilities, inference::SYNC_CAPABILITY) && memory_host && inference::should_resync(&remote, keys, machine.synced_fingerprints.as_ref()) {
-            match inference::resync(&machine.id, keys.clone()) {
-                Ok(held) => seen.held_manifest = Some(held),
+    let memory_host = seen.target.is_some_and(|t| t.os == crate::remote_platform::HostOs::Macos) && has_capability(&capabilities, inference::MEMORY_CAPABILITY);
+    if memory_host {
+        use inference::Scope;
+        let parts = [
+            (Scope::Hosted, inference::SYNC_CAPABILITY, seen.local_keys.clone(), machine.synced_fingerprints.clone()),
+            (Scope::Endpoints, crate::machine_endpoints::CAPABILITY, seen.local_endpoints.clone(), Some(machine.endpoints.clone())),
+        ];
+        for (scope, capability, local, confirmed) in parts {
+            let Some(Ok(records)) = local else { continue };
+            let mut remote = manifest(seen);
+            if !has_capability(&capabilities, capability) || !inference::should_resync(&scope.part(&remote), &records, confirmed.as_ref()) { continue; }
+            match inference::resync(&machine.id, records, scope) {
+                Ok(held) => { remote.extend(held); seen.held_manifest = Some(remote); }
                 Err(error) => seen.key_sync_warning = Some(format!("Could not send the keys again: {error}")),
             }
         }
@@ -747,25 +793,25 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
     status.facts.push(fact("Reached", format!("in {} ms", elapsed_ms(seen.elapsed)), "ok", None));
 
     let mut problems: Vec<&str> = Vec::new();
-    status.setup.api_keys = got("apiKeys").map(|v| v.split_whitespace().filter(|p| crate::machine_inference::remote_api_provider(p)).map(String::from).collect()).unwrap_or_default();
+    status.setup.api_keys = got("apiKeys").map(|v| v.split_whitespace().filter(|p| crate::machine_inference::remote_source(p)).map(String::from).collect()).unwrap_or_default();
     status.setup.wall = wall_word(got("wall")).into();
     status.setup.clock = clock_word(got("clock")).into();
     status.setup.schedule_reports = has_capability(capabilities, crate::machine_clock::REPORT_CAPABILITY);
     if let Some(fact) = clock_fact(&status.setup.clock, &machine.ssh_host) { status.facts.push(fact); }
+    let remote = manifest(seen);
+    if let Some(warning) = &seen.key_sync_warning { status.facts.push(fact("Key sync", warning.clone(), "warn", None)); }
+    // A key or an endpoint changed on this Mac shows as "pending" until the
+    // person sends it (`machine_key_sync` / `machine_share_endpoints`, each
+    // behind its own confirmation).
     if let Some(local) = &seen.local_keys {
-        // A key changed on this Mac shows as "pending" until the person sends
-        // it (`machine_key_sync`, behind its own confirmation).
-        if let Some(warning) = &seen.key_sync_warning { status.facts.push(fact("Key sync", warning.clone(), "warn", None)); }
-        let can_sync = has_capability(capabilities, crate::machine_inference::SYNC_CAPABILITY);
-        let remote: crate::machine_inference::Manifest = seen.held_manifest.clone()
-            .unwrap_or_else(|| got("apiManifest").and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default());
-        let differs = local.as_ref().map_or(true, |keys| !crate::machine_inference::pending(keys, &remote).is_empty());
-        status.setup.key_sync = if !can_sync { "unavailable".into() }
-            else if !differs { "inSync".into() }
-            else {
-                if let Err(error) = local { status.facts.push(fact("Key sync", error.clone(), "warn", None)); }
-                "pending".into()
-            };
+        let (word, error) = sync_word(has_capability(capabilities, crate::machine_inference::SYNC_CAPABILITY), local, &crate::machine_inference::Scope::Hosted.part(&remote));
+        status.setup.key_sync = word.into();
+        if let Some(error) = error { status.facts.push(fact("Key sync", error, "warn", None)); }
+    }
+    if let Some(local) = &seen.local_endpoints {
+        let (word, error) = sync_word(has_capability(capabilities, crate::machine_endpoints::CAPABILITY), local, &crate::machine_inference::Scope::Endpoints.part(&remote));
+        status.setup.endpoint_sync = word.into();
+        if let Some(error) = error { status.facts.push(fact("Self-hosted sync", error, "warn", None)); }
     }
     // A host older than `remote-api` runs only Claude Code on its login, so
     // keys authorized for it would be unusable until it is updated.
@@ -807,10 +853,12 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
             status.facts.push(fact("Run host", "Not installed or prerequisites missing", "warn", None));
         }
     }
+    let synced = |word: &str| if word == "inSync" { " · in sync with this Mac" } else { "" };
     let keys: Vec<&str> = status.setup.api_keys.iter().filter_map(|id| crate::providers::lookup(id).map(|e| e.short_label.unwrap_or(e.label))).collect();
-    if !keys.is_empty() {
-        let synced = if status.setup.key_sync == "inSync" { " · in sync with this Mac" } else { "" };
-        status.facts.push(fact("API keys", format!("{}{synced}", keys.join(", ")), "ok", None));
+    let models: Vec<&str> = status.setup.api_keys.iter().filter_map(|id| id.strip_prefix(crate::custom_providers::CUSTOM_ID_PREFIX)).collect();
+    if !keys.is_empty() { status.facts.push(fact("API keys", format!("{}{}", keys.join(", "), synced(&status.setup.key_sync)), "ok", None)); }
+    if !models.is_empty() { status.facts.push(fact("Self-hosted models", format!("{}{}", models.join(", "), synced(&status.setup.endpoint_sync)), "ok", None)); }
+    if !keys.is_empty() || !models.is_empty() {
         // Fail closed (Linux): with keys there and no wall, every command is
         // refused. A macOS host has no wall to set up, so it is not blocked.
         if status.setup.wall == "needsSetup" {
@@ -1004,7 +1052,7 @@ mod tests {
             label: None,
             ssh_host: "klide-box".into(),
             checkouts: BTreeMap::from([("/Users/me/src/app".into(), "/srv/app".into())]),
-            inference: None, sync_keys: false, github_bot: false, helper_sha256: None, synced_fingerprints: None,
+            inference: None, sync_keys: false, github_bot: false, helper_sha256: None, synced_fingerprints: None, endpoints: Default::default(),
         }
     }
 
@@ -1212,7 +1260,7 @@ mod tests {
 
     fn seen(text: &str) -> Seen {
         let target = crate::remote_platform::HostTarget { os: crate::remote_platform::HostOs::Linux, arch: crate::remote_platform::HostArch::X86_64 };
-        Seen { probe: parse_probe(text), target: Some(target), elapsed: Duration::from_millis(7), local_keys: None, mac_bot: None, origin: None, held_manifest: None, pushed_bot: None, key_sync_warning: None, github_bot_warning: None }
+        Seen { probe: parse_probe(text), target: Some(target), elapsed: Duration::from_millis(7), local_keys: None, local_endpoints: None, mac_bot: None, origin: None, held_manifest: None, pushed_bot: None, key_sync_warning: None, github_bot_warning: None }
     }
 
     fn read_with(machine: &Machine, checkout: Option<&str>, seen: &Seen) -> MachineStatus {
@@ -1337,6 +1385,32 @@ mod tests {
         let status = read_with(&machine, None, &facts);
         assert_eq!(status.setup.key_sync, "pending");
         assert!(status.facts.iter().any(|f| f.label == "Key sync" && f.value == "Keychain locked"));
+    }
+
+    #[test]
+    fn self_hosted_endpoints_have_their_own_word_and_make_a_machine_usable() {
+        let print = crate::machine_inference::fingerprint;
+        let lab = r#"{"label":"Lab","baseUrl":"https://lab.example/v1"}"#;
+        let mut machine = box_machine();
+        machine.sync_keys = true;
+        machine.endpoints = [("custom:lab".to_string(), print(lab))].into();
+        let mut facts = seen(&format!("host={}\nhostApi=remote-api key-sync self-hosted\napiKeys=custom:lab openrouter\napiManifest={{\"custom:lab\":\"{}\",\"openrouter\":\"{}\"}}", current_host(), print(lab), print("sk-or")));
+        facts.local_keys = Some(Ok([("openrouter".to_string(), "sk-or".to_string())].into()));
+        facts.local_endpoints = Some(Ok([("custom:lab".to_string(), lab.to_string())].into()));
+        let status = read_with(&machine, None, &facts);
+        // Neither part mistakes the other's entries for a change.
+        assert_eq!((status.setup.key_sync.as_str(), status.setup.endpoint_sync.as_str()), ("inSync", "inSync"));
+        assert_eq!(status.setup.api_keys, ["custom:lab", "openrouter"]);
+        assert_eq!(status.setup.credentials, "ready");
+        let line = |label: &str| status.facts.iter().find(|f| f.label == label).map(|f| f.value.as_str());
+        assert_eq!(line("Self-hosted models"), Some("lab · in sync with this Mac"));
+        assert!(!line("API keys").unwrap().contains("lab"));
+        // Its address changed on this Mac: only the endpoint waits.
+        facts.local_endpoints = Some(Ok([("custom:lab".to_string(), lab.replace("lab.example", "new.example"))].into()));
+        let status = read_with(&machine, None, &facts);
+        assert_eq!((status.setup.key_sync.as_str(), status.setup.endpoint_sync.as_str()), ("inSync", "pending"));
+        facts.probe.insert("hostApi".into(), "remote-api key-sync".into());
+        assert_eq!(read_with(&machine, None, &facts).setup.endpoint_sync, "unavailable");
     }
 
     #[test]
