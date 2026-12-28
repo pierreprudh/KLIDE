@@ -57,7 +57,7 @@ Cerulean is the main theme: light-grey chrome, white content, charcoal ink, and 
 
 ## Artwork
 
-Quiet places, seen as a photographer would: one calm subject, natural low light, real materials. The set lives in `public/scenes` and is listed in `src/components/brandScenes.ts`: stones, blue hour, swell, shoreline, rain, cedars, garden.
+One place at a time, from the river up to the stars: stones and water, valleys and shores, clouds, then the moon and the edge of a planet. Each picture has one calm subject, a single light and a lot of dark. The set lives in `public/scenes` and is listed in `src/components/brandScenes.ts`.
 
 - The six stones in water are the key picture. Use them where Klide shows only one: banners, the first setup step, the website.
 - Setup uses only water. Welcome moves through the whole set, or keeps the one the person picked.
@@ -67,7 +67,7 @@ Quiet places, seen as a photographer would: one calm subject, natural low light,
 - The pictures are rendered or generated. Never present one as a photograph of a real place.
 - No pixel art, dotted or drawn effects, stock gradients or glossy 3D.
 
-**Checking a new picture:** look at it at full size. Reject repeated textures, impossible reflections, glowing outlines and stray objects. Beside the others it should feel like the same photographer on another morning.
+**Checking a new picture:** look at it at full size. Reject repeated textures, impossible reflections and stray objects. Beside the others it should feel like the same photographer on another morning.
 
 ## Screenshots
 

@@ -313,7 +313,7 @@ export const SETTINGS = {
     search: {
       label: "Welcome picture",
       section: "appearance",
-      keywords: "welcome picture photo image scene background stones water swell shoreline beach rain cedars forest garden shuffle",
+      keywords: "welcome picture photo image scene background shuffle stones water river sea beach rain garden forest clouds night stars comet moon planet space",
     },
   } as SettingDef<WelcomeScene>,
   restoreLastProject: {
