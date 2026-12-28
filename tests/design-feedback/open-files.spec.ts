@@ -120,3 +120,40 @@ test("discarding a file's changes asks, and a no keeps them", async ({ page }) =
   await discard.click();
   await expect.poll(() => page.evaluate(() => (window as any).discarded)).toHaveLength(1);
 });
+
+test("Find closes with its button, and with Esc wherever the caret is", async ({ page }) => {
+  await page.getByText("notes.md", { exact: true }).first().click();
+  const line = page.locator(".monaco-editor .view-line").first();
+  await expect(line).toContainText("first line", { timeout: 15000 });
+  const find = page.locator(".monaco-editor .find-widget.visible");
+  const openFind = async () => {
+    await line.click();
+    await page.keyboard.press("Meta+f");
+    await expect(find).toHaveCount(1);
+  };
+
+  await openFind();
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
+
+  await openFind();
+  const box = page.getByPlaceholder(/^Ask anything/);
+  await box.click();
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
+  await expect(box).toBeFocused();
+
+  await openFind();
+  await page.getByText("Explorer", { exact: true }).last().click();
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
+
+  // The button's name comes up after a moment, over the button itself.
+  await openFind();
+  await find.locator(".codicon-widget-close").hover();
+  await page.locator(".workbench-hover-container").waitFor({ state: "attached" });
+  await page.waitForTimeout(300);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(find).toHaveCount(0);
+});
