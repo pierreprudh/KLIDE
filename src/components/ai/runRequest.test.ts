@@ -44,9 +44,17 @@ describe("systemPromptFor", () => {
     expect(systemPromptFor(context, turn)).not.toContain("your edits are written at once");
   });
 
-  it("tells every tool turn to look before it answers about the project's files", () => {
-    for (const model of ["m", "claude-opus-5-5"]) {
-      expect(systemPromptFor(context, { ...turn, subagent: undefined, model })).toMatch(/your first step is always list_dir|Answer questions about files, folders and git from tools/);
+  it("tells Kit to look before it answers about the project's files, in each version of its prompt", () => {
+    const standard = "your first step is always list_dir";
+    const frontier = "Answer questions about files, folders and git from tools";
+    const prompt = (changes: Partial<Parameters<typeof systemPromptFor>[1]>) => systemPromptFor(context, { ...turn, subagent: undefined, ...changes });
+    for (const mode of ["plan", "goal"] as const) {
+      expect(prompt({ mode, model: "m" })).toContain(standard);
+      expect(prompt({ mode, model: "claude-opus-5-5" })).toContain(frontier);
+      expect(prompt({ mode, model: "claude-opus-5-5" })).not.toContain(standard);
+    }
+    for (const without of [{ mode: "chat" }, { toolsAvailable: false }, { provider: "claude-code" }] as const) {
+      expect(prompt({ model: "m", ...without })).not.toContain(standard);
     }
   });
 });
