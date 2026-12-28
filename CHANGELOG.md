@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **More room for your code in a new project.** The Explorer opens at about 220 pixels and the chat at a quarter of the window. The first project opened after a launch got 280 and 380, whatever the window. Widths you set yourself stay.
+- **Fixed:** Find in a file (⌘F) always closes. Its ✕ did nothing when you rested the pointer on it, and Esc did nothing once you had clicked outside the file.
 - **Cerulean is the main theme.** On a light Mac, Klide opens in Cerulean unless you picked a light theme yourself. Every other theme is still in Settings → Appearance.
 - **Kit, the Klide agent.** Klide's own agent shows its name and its role together in Settings, the empty chat, the scan picker and tooltips. It was called "AI Assistant", "Klide" or "Kit" depending on the screen.
 - **Klide gives memory back when you leave the editor alone.** After 30 minutes without touching a file, the language server behind errors and completion stops (up to 2 GB for a large Rust project). The status bar says “paused”, the last errors stay, and clicking in the file starts it again.
