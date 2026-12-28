@@ -46,7 +46,7 @@ describe("systemPromptFor", () => {
 
   it("tells every tool turn to look before it answers about the project's files", () => {
     for (const model of ["m", "claude-opus-5-5"]) {
-      expect(systemPromptFor(context, { ...turn, subagent: undefined, model })).toMatch(/call list_dir first and answer only from its result|Answer questions about files, folders and git from tools/);
+      expect(systemPromptFor(context, { ...turn, subagent: undefined, model })).toMatch(/your first step is always list_dir|Answer questions about files, folders and git from tools/);
     }
   });
 });
