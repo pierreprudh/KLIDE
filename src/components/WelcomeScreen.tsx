@@ -70,8 +70,8 @@ export function WelcomeScreen({ recentFolders, onOpenFolder, onOpenRecent, onOpe
 
   return (
     <div className="klide-welcome klide-welcome--split">
-      <div className="klide-welcome-stage ks-stage">
-        <div className="klide-welcome-card is-photo">
+      <div className="klide-welcome-stage">
+        <div className="klide-welcome-card">
           <ScenePlayer className="klide-welcome-scenes" scenes={scenes} />
         </div>
       </div>

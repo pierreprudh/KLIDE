@@ -1832,33 +1832,21 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
-   Welcome screen — a framed picture beside the actions (ScenePlayer.tsx).
-   Content fades up in one staggered wave on mount, then stillness. The
-   scope sets its own fixed dark palette, flipped below for light themes. */
+   Welcome screen — a picture beside the actions (ScenePlayer.tsx). The scope
+   sets its own dark palette, flipped below for light themes. */
 .klide-welcome {
+  --w-ring:        color-mix(in srgb, var(--accent) 32%, transparent);
   --w-fg:          #eef2f8;
   --w-dim:         rgba(238, 242, 248, 0.56);
-  --w-faint:       rgba(238, 242, 248, 0.50);
-  --w-ghost:       rgba(238, 242, 248, 0.20);
   --w-glass:       rgba(255, 255, 255, 0.045);
   --w-glass-hover: rgba(255, 255, 255, 0.085);
   --w-border:      rgba(255, 255, 255, 0.10);
-  /* Focus/interactive states use brand sage (lightened to read on dark). */
-  --w-ring:        rgba(122, 160, 100, 0.34);
-  --w-ring-solid:  rgba(122, 160, 100, 0.55);
   /* Values that were once hardcoded white/black so the light-theme override
      below only has to flip this token block, never the rules. */
   --w-border-strong:  rgba(255, 255, 255, 0.18);
   --w-primary-fg:     #0a0d14;
-  --w-primary-hover:  #ffffff;
-  --w-input-focus-bg: rgba(255, 255, 255, 0.06);
-  --w-remove-hover:   rgba(255, 255, 255, 0.10);
-  --w-placeholder-bg: rgba(255, 255, 255, 0.02);
-  /* Gutter follows the active theme's own elevated surface — in every theme,
-     light OR dark — so the welcome never drifts from the rest of the app
-     (VS Code Dark #252526, Solarized #073642, Klide Light #FFFFFF, …). Colour
-     lives inside the framed film card; the gutter is the calm backdrop it
-     floats on, and the near-black card always stays the darkest element. */
+  /* The page is the theme's own elevated surface, light or dark, so Welcome
+     never drifts from the rest of the app. Colour lives in the picture. */
   background: var(--bg-elevated);
   container-type: size;
   isolation: isolate;
@@ -1866,35 +1854,21 @@ textarea.klide-diff-comment-input:focus-visible {
 
 /* Light themes: the welcome chrome (gutter, text, buttons, recent rows)
    flips to dark-on-light so it follows the app's light/dark — including
-   auto-mode, which writes the resolved theme to documentElement.data-theme.
-   The framed film card keeps its own palette in both modes;
-   here it floats on the theme's own background instead of a dark gutter. */
+   auto-mode, which writes the resolved theme to documentElement.data-theme. */
 :root[data-theme="klide-light"] .klide-welcome,
 :root[data-theme="sage-garden"] .klide-welcome,
 :root[data-theme="github-light"] .klide-welcome,
 :root[data-theme="cerulean"] .klide-welcome {
   --w-fg:          #1c1c1c;
   --w-dim:         rgba(28, 28, 28, 0.62);
-  --w-faint:       rgba(28, 28, 28, 0.62);
-  --w-ghost:       rgba(28, 28, 28, 0.14);
   --w-glass:       rgba(20, 22, 30, 0.045);
   --w-glass-hover: rgba(20, 22, 30, 0.08);
   --w-border:      rgba(20, 22, 30, 0.12);
   --w-border-strong:  rgba(20, 22, 30, 0.22);
   --w-primary-fg:     var(--bg);
-  --w-primary-hover:  #000000;
-  --w-input-focus-bg: rgba(20, 22, 30, 0.05);
-  --w-remove-hover:   rgba(20, 22, 30, 0.08);
-  --w-placeholder-bg: rgba(20, 22, 30, 0.03);
-  /* Core brand sage on the off-white — no need to lighten here. */
-  --w-ring:        rgba(90, 123, 76, 0.30);
-  --w-ring-solid:  rgba(90, 123, 76, 0.55);
-  /* Gutter is inherited from the base rule (var(--bg-elevated)) — white content in light
-     themes, with the light-grey chrome providing separation. */
 }
 
-/* Two-pane split: content column on the left, framed film card on the
-   right (mirrors the reference layout). */
+/* Two halves: the picture, then the actions. */
 .klide-welcome--split {
   flex: 1;
   min-height: 0;
@@ -1911,14 +1885,12 @@ textarea.klide-diff-comment-input:focus-visible {
   overflow-y: auto;
 }
 
-/* Right stage holds the framed card with padding so it floats inside a
-   white/dark gutter, like the reference. */
 .klide-welcome-stage {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
-  padding: clamp(20px, 2.4vw, 40px);
-  padding-left: 0;
+  padding: var(--art-gutter);
+  padding-right: 0;
 }
 
 .klide-welcome-card {
@@ -1926,14 +1898,8 @@ textarea.klide-diff-comment-input:focus-visible {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  border-radius: 22px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background:
-    radial-gradient(70% 56% at 50% 46%, rgba(40, 120, 200, 0.16), transparent 62%),
-    linear-gradient(180deg, #02040a 0%, #04060f 52%, #05080f 100%);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.03),
-    0 18px 50px rgba(0, 0, 0, 0.4);
+  border-radius: var(--art-radius);
+  background: var(--art-scrim);
 }
 
 @media (max-width: 880px) {
@@ -1942,16 +1908,12 @@ textarea.klide-diff-comment-input:focus-visible {
   }
   .klide-welcome-stage {
     flex: 0 0 38vh;
-    padding: 0 clamp(20px, 5vw, 40px) clamp(20px, 4vh, 40px);
-  }
-  .klide-welcome-card {
-    border-radius: 18px;
+    padding: var(--art-gutter) var(--art-gutter) 0;
   }
 }
 
 /* The pictures beside Welcome and setup. Each one fades in over the last and
    drifts closer very slowly, then rests. */
-.klide-welcome-card.is-photo { background: var(--art-scrim); border: 0; border-radius: var(--art-radius); box-shadow: none; }
 .klide-scenes { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .klide-scenes img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 @media (prefers-reduced-motion: no-preference) {
@@ -1964,7 +1926,6 @@ textarea.klide-diff-comment-input:focus-visible {
    Picture on the left; on the right one small centred column: a title,
    the faces three to a row, and two quiet links at the foot. The
    empty space around it is the design, so nothing here is set large. */
-.ks-stage { padding: var(--art-gutter); padding-right: 0; }
 .ks-pane { position: relative; margin-top: var(--titlebar-h); padding-block: 40px calc(40px + var(--titlebar-h)); box-sizing: border-box; }
 .ks { width: min(100%, var(--art-face) * 3.75 + 24px); margin: auto; text-align: center; }
 .ks-title { margin: 0; font-size: var(--art-title); line-height: 1.25; font-weight: 600; letter-spacing: -0.024em; color: var(--w-fg); }
@@ -2010,9 +1971,6 @@ textarea.klide-diff-comment-input:focus-visible {
 .ks-foot button:focus-visible { box-shadow: 0 0 0 3px var(--w-ring); }
 
 /* The setup wizard loads its own spaceSetup.css on demand. */
-.ks-link { all: unset; cursor: default; font-size: 14px; font-weight: 500; color: var(--w-fg); padding: 6px 10px; border-radius: 12px; }
-.ks-link:hover { background: var(--w-glass-hover); }
-.ks-link:focus-visible { box-shadow: 0 0 0 3px var(--w-ring); }
 
 @media (prefers-reduced-motion: reduce) {
   .ks-face, .ks-face::after { transition: none; }
@@ -2020,20 +1978,10 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 
 @media (max-width: 880px) {
-  .ks-stage { padding: var(--art-gutter) var(--art-gutter) 0; }
   .ks-pane { margin-top: 0; padding-block: 40px 72px; }
 }
 
-/* Each content block fades up 10px with a touch of blur. The component
-   sets --welcome-delay inline to cascade the wave top-to-bottom. */
-/* Spring-settled rise — the 2026 motion idiom: physics over fixed easing.
-   The linear() curve is a sampled critically-damped spring with a gentle
-   overshoot, so each block lifts and settles rather than gliding to a stop. */
-.klide-welcome-rise {
-  animation: klide-welcome-rise 640ms var(--ease-spring, cubic-bezier(0.16, 1, 0.3, 1)) both;
-  animation-delay: var(--welcome-delay, 0ms);
-}
-
+/* A block fades up a little, with a touch of blur. */
 @keyframes klide-welcome-rise {
   from {
     opacity: 0;
@@ -2044,12 +1992,6 @@ textarea.klide-diff-comment-input:focus-visible {
     opacity: 1;
     transform: translateY(0);
     filter: blur(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .klide-welcome-rise {
-    animation: none;
   }
 }
 
@@ -11569,32 +11511,30 @@ button.klide-code-card-body:hover {
    beside it; it starts below the mark instead. */
 .inline-visual-page:first-child { margin-top: 30px; }
 
-/* A drawing still arriving: the Welcome film's big pixel at ink weight,
-   bare on the page like the finished picture will be — no frame, no tray.
-   Each cell breathes between near-nothing and a faint tint on a fixed
-   per-cell delay (set inline from markdown.tsx), so a diagonal front keeps
-   crossing the column while the model writes. No spinner, no progress —
-   the block has no idea how far along the fence is. */
+/* A drawing still arriving: a few hairlines, like light on still water, bare
+   on the page like the finished picture will be. Each one rises and fades a
+   little after the one above it (delays set in markdown.tsx). No spinner, no
+   progress: the block has no idea how far along the fence is. */
 .inline-visual-draft {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
   width: 100%;
-  color: var(--fg-dim);
+  aspect-ratio: 5 / 1;
+  padding-block: 14px;
+  box-sizing: border-box;
+  color: var(--fg-subtle);
 }
-.inline-visual-draft-grid {
-  display: grid;
-  grid-template-columns: repeat(40, minmax(0, 1fr));
-  gap: 3px;
-}
-.inline-visual-draft-cell {
-  aspect-ratio: 1;
-  border-radius: 1px;
+.inline-visual-draft span {
+  height: 1px;
   background: currentColor;
-  opacity: 0.07;
-  animation: klide-pixel-draft 2.8s var(--ease-soft) infinite;
-  animation-delay: var(--draft-delay, 0ms);
+  opacity: 0.12;
+  animation: klide-water-line 3.6s var(--ease-soft) infinite;
 }
-@keyframes klide-pixel-draft {
-  0%, 100% { opacity: 0.07; }
-  38% { opacity: 0.34; }
+@keyframes klide-water-line {
+  0%, 100% { opacity: 0.12; transform: scaleX(0.9); }
+  42% { opacity: 0.6; transform: scaleX(1); }
 }
 /* The word sits where the figure's controls will, so the foot of the block
    does not jump when the picture lands. It wears the Working row's shimmer
@@ -11604,7 +11544,7 @@ button.klide-code-card-body:hover {
   font-size: var(--fs-xs);
 }
 @media (prefers-reduced-motion: reduce) {
-  .inline-visual-draft-cell { animation: none; opacity: 0.14; }
+  .inline-visual-draft span { animation: none; opacity: 0.25; }
 }
 /* A piece of a drawing that just landed (`visualStream.ts`): it fades up
    to whatever opacity its author gave it — the keyframe names no end

@@ -24,7 +24,7 @@ describe("the inline visualizer", () => {
 
   it("holds the picture's place until the drawing's root has arrived", () => {
     const html = renderToStaticMarkup(<>{renderMarkdown("```svg\n<svg viewBox=\"0 0 1", { visuals: true, streaming: true })}</>);
-    expect(html).toContain("inline-visual-draft-grid");
+    expect(html).toContain("Drawing in progress");
     expect(html).toContain(">Drawing<");
     expect(html).not.toContain("&lt;svg");
     expect(html).not.toContain("klide-viz");
@@ -36,13 +36,13 @@ describe("the inline visualizer", () => {
     // serialized), the mosaic is gone, and the foot still says Drawing.
     expect(html).toContain("klide-viz");
     expect(html).toContain("inline-visual-drafting");
-    expect(html).not.toContain("inline-visual-draft-grid");
+    expect(html).not.toContain("Drawing in progress");
     expect(html).toContain(">Drawing<");
   });
 
   it("keeps a page on the mosaic while it streams — its layout would only lurch", () => {
     const html = renderToStaticMarkup(<>{renderMarkdown("```html\n<!doctype html><html><body><div>hi</div><p", { visuals: true, streaming: true })}</>);
-    expect(html).toContain("inline-visual-draft-grid");
+    expect(html).toContain("Drawing in progress");
     expect(html).not.toContain("klide-viz");
   });
 

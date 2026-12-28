@@ -70,7 +70,7 @@ export function settingsPageForSearch(section: SettingsSectionId, label: string)
 const SEARCH_TARGETS: Record<string, string> = {
   "Automatic light/dark theme": "Auto theme",
   "Profile picture in conversations": "Your profile picture",
-  "Welcome film": "Welcome",
+  "Welcome picture": "Welcome",
   "Panel visibility": "Panels",
   "Layout presets": "Presets",
   "Local servers (Ollama / MLX)": "Local Servers",

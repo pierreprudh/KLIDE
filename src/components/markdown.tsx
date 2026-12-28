@@ -474,26 +474,14 @@ function VisualSaveButton({ content }: { content: { current: HTMLDivElement | nu
 
 // A drawing on its way. While the fence is still arriving the source would
 // only scroll past as noise, so the block holds the picture's place instead:
-// a hairline frame the size a drawing tends to be, and a big-pixel mosaic
-// that resolves across it the way the Welcome film does. Nothing is parsed
-// mid-stream — a half-written tag is not a picture — and the mosaic never
-// re-renders: it is drawn once, the delays are fixed, and CSS does the rest.
-const DRAFT_COLS = 40;
-const DRAFT_ROWS = 8;
-const DRAFT_CELLS = Array.from({ length: DRAFT_COLS * DRAFT_ROWS }, (_, i) => {
-  const col = i % DRAFT_COLS;
-  const row = Math.floor(i / DRAFT_COLS);
-  // A diagonal sweep, jittered per cell so it reads as a mosaic settling and
-  // not a wipe. The jitter is a fixed hash, so every render agrees.
-  const jitter = ((col * 7919 + row * 104729) % 23) * 11;
-  return `${(col + row) * 55 + jitter}ms`;
-});
+// a few fine lines, like light on still water, that rise and fade in turn.
+// Nothing is parsed mid-stream (a half-written tag is not a picture) and the
+// lines never re-render: they are drawn once and CSS does the rest.
+const DRAFT_LINES = [34, 58, 82, 100, 74, 48, 26];
 const VisualDraft = memo(function VisualDraft() {
   return (
     <div className="inline-visual-draft" role="img" aria-label="Drawing in progress">
-      <div className="inline-visual-draft-grid" aria-hidden="true">
-        {DRAFT_CELLS.map((delay, i) => <span key={i} className="inline-visual-draft-cell" style={{ "--draft-delay": delay } as CSSProperties} />)}
-      </div>
+      {DRAFT_LINES.map((width, i) => <span key={i} aria-hidden="true" style={{ width: `${width}%`, animationDelay: `${i * 260}ms` }} />)}
     </div>
   );
 });

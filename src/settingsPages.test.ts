@@ -17,9 +17,9 @@ describe("settings subpage destinations", () => {
     expect(defaultSettingsPage("appearance")).toBe("appearance");
     expect(settingsPageForSearch("general", "Auto-save")).toBe("general");
     expect(settingsPageForSearch("general", "Files & tabs")).toBe("general");
-    expect(settingsPageForSearch("appearance", "Welcome film")).toBe("appearance");
+    expect(settingsPageForSearch("appearance", "Welcome picture")).toBe("appearance");
     expect(settingsPageForSearch("appearance", "Profile picture in conversations")).toBe("appearance");
-    expect(settingsSearchTarget("appearance", "Welcome film")).toBe("Welcome");
+    expect(settingsSearchTarget("appearance", "Welcome picture")).toBe("Welcome");
     expect(settingsSearchTarget("appearance", "Profile picture in conversations")).toBe("Your profile picture");
   });
 
