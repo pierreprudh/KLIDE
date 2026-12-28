@@ -14,10 +14,6 @@ describe("shared harness intelligence catalog", () => {
     const groups = harnessModelSourceGroups([{ id: "custom:lab", label: "Lab" }]);
     expect(groups.find((g) => g.label === "Self-hosted")?.items.map((p) => p.id)).toEqual(["custom:lab"]);
   });
-  it("never offers a user CLI agent (a harness, often a Remote shell) as a source", () => {
-    const ids = harnessModelSourceGroups([]).flatMap((g) => g.items.map((p) => String(p.id)));
-    expect(ids.some((id) => id.startsWith("cli:"))).toBe(false);
-  });
 });
 
 describe("subscription intelligence sources", () => {

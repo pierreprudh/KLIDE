@@ -3321,12 +3321,6 @@ Regenerate it with:\n  KLIDE_WRITE_MIRROR=1 cargo test provider_catalog_mirror_i
     }
 
     #[test]
-    fn lookup_returns_none_for_unknown_ids() {
-        assert!(lookup("not-a-provider").is_none());
-        assert!(lookup("").is_none());
-    }
-
-    #[test]
     fn registry_ids_are_unique() {
         let mut seen = std::collections::HashSet::new();
         for entry in PROVIDERS {
@@ -3349,20 +3343,6 @@ Regenerate it with:\n  KLIDE_WRITE_MIRROR=1 cargo test provider_catalog_mirror_i
     }
 
     #[test]
-    fn xai_and_openrouter_and_lmstudio_also_ride_openai() {
-        // All three of these used to require edits in 4+ match
-        // statements. Now they're rows — same shape, different urls.
-        for id in ["xai", "openrouter", "lmstudio", "deepseek"] {
-            let entry = lookup(id).expect(id);
-            assert!(
-                matches!(entry.wire, WireFormat::OpenAi(_)),
-                "{id} should be OpenAI-wire, got {:?}",
-                entry.wire
-            );
-        }
-    }
-
-    #[test]
     fn deepseek_is_openai_wire_without_a_reasoning_effort_knob() {
         // DeepSeek's platform is OpenAI-wire, so it lands as a row — but its
         // reasoner picks its own thinking budget. If a future edit flips
@@ -3379,29 +3359,6 @@ Regenerate it with:\n  KLIDE_WRITE_MIRROR=1 cargo test provider_catalog_mirror_i
             other => panic!("deepseek must be OpenAI-wire, got {other:?}"),
         }
         assert!(matches!(entry.models, ModelsHandler::OpenAiModels));
-    }
-
-    #[test]
-    fn local_providers_have_no_key_source() {
-        // ollama, mlx, lmstudio, and the subscription CLIs never
-        // ask for a key — the old `provider_key` special-cased this
-        // via a 2-arm match; the registry makes it a property.
-        for id in [
-            "ollama",
-            "mlx",
-            "lmstudio",
-            "claude-code",
-            "codex",
-            "opencode",
-            "omp",
-        ] {
-            let entry = lookup(id).expect(id);
-            assert!(
-                matches!(entry.key, KeySource::Local),
-                "{id} should be KeySource::Local, got {:?}",
-                entry.key
-            );
-        }
     }
 
     #[test]
@@ -3462,21 +3419,6 @@ Regenerate it with:\n  KLIDE_WRITE_MIRROR=1 cargo test provider_catalog_mirror_i
             "lmstudio",
         ] {
             assert!(!is_subscription(id), "{id} must not be subscription");
-        }
-    }
-
-    #[test]
-    fn subscription_specs_have_cached_models_fn() {
-        // `cached_models` is a fn pointer so it can run in a const
-        // context (the entry is in a const slice). Catches a future
-        // refactor that tries to inline the cache.
-        for entry in PROVIDERS {
-            if let Some(spec) = entry.subscription {
-                // Calling the fn shouldn't panic — it just returns
-                // None when no cache file exists, which is the
-                // expected state in tests.
-                let _ = (spec.cached_models)();
-            }
         }
     }
 

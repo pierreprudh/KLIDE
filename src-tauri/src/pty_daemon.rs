@@ -1245,8 +1245,14 @@ mod tests {
         // A socket file with no listener behind it (daemon was SIGKILLed).
         drop(HostListener::bind(socket_path(&dir)).unwrap());
         assert!(socket_path(&dir).exists());
+        // A process another test starts at this instant holds a copy of the
+        // listener until it execs, so the socket can outlive the drop.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while HostStream::connect(&socket_path(&dir)).is_ok() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         let listener = bind_socket(&dir);
-        assert!(listener.is_ok(), "stale socket is removed and rebound");
+        assert!(listener.is_ok(), "stale socket is removed and rebound: {:?}", listener.err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

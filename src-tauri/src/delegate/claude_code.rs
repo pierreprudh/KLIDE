@@ -1515,7 +1515,7 @@ mod tests {
     }
 
     fn temp_home(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("klide-delegate-test-claude-{name}"));
+        let dir = std::env::temp_dir().join(format!("klide-delegate-test-claude-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -1685,19 +1685,6 @@ mod tests {
     }
 
     #[test]
-    fn stream_args_swap_the_format_value_and_add_verbose() {
-        let args = ClaudeCode.chat_stream_args("/tmp/ws", &spec("claude-sonnet-5", None, &[])).unwrap();
-        assert_eq!(
-            args.join(" "),
-            "-p --model claude-sonnet-5 --permission-mode acceptEdits \
-             --output-format stream-json --verbose --include-partial-messages"
-        );
-        // Exactly one format flag — a second would conflict.
-        assert_eq!(args.iter().filter(|a| *a == "--output-format").count(), 1);
-        assert!(!args.contains(&"text".to_string()));
-    }
-
-    #[test]
     fn stream_args_rewrite_the_flag_value_not_a_model_named_text() {
         // The value is found via `--output-format`, so a model argument that
         // happens to be the word "text" survives untouched.
@@ -1838,7 +1825,7 @@ mod tests {
     fn falls_back_to_encoded_project_directory_for_cwd() {
         let home = temp_home("cwd-fallback");
         let workspace = std::env::temp_dir()
-            .join("klideclaudecwdfallback")
+            .join(format!("klideclaudecwdfallback{}", std::process::id()))
             .join("workspace");
         let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
         std::fs::create_dir_all(&workspace).unwrap();

@@ -6,5 +6,5 @@ it("identifies Kit and native coding agents independently of model", () => {
   expect(codingAgentMark("openrouter").label).toBe("Kit");
   expect(codingAgentMark("codex").label).toBe("Codex");
   expect(codingAgentMark("claude-code").label).toBe("Claude Code");
-  expect(codingAgentMark(null).label).toBe("Klide agent");
+  expect(codingAgentMark(null).label).toBe("Agent");
 });

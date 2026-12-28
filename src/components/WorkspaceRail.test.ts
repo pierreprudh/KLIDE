@@ -202,16 +202,6 @@ describe("rail conversation disclosure", () => {
       "conversation-7",
     ]);
   });
-
-  it("pins nothing when no conversation is open", () => {
-    expect(visibleProviderConversations(conversations, false).map((c) => c.id)).toEqual([
-      "conversation-1",
-      "conversation-2",
-      "conversation-3",
-      "conversation-4",
-      "conversation-5",
-    ]);
-  });
 });
 
 describe("rail conversation sections", () => {

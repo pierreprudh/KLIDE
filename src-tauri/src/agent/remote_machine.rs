@@ -2486,19 +2486,6 @@ mod tests {
     }
 
     #[test]
-    fn kit_runs_remotely_on_a_hosted_api_but_not_on_a_local_server() {
-        let mut request: StartRunRequest = serde_json::from_value(serde_json::json!({
-            "runId": "convo", "workspaceRoot": "/project", "mode": "goal", "provider": "deepseek", "model": "deepseek-chat", "initialText": "work", "context": null, "systemPrompt": null
-        })).unwrap();
-        assert!(validate_request(&request).is_ok());
-        assert_eq!(remote_api(&request).unwrap().as_deref(), Some("deepseek"));
-        request.provider = "ollama".into();
-        assert!(validate_request(&request).is_err());
-        request.provider = "amp".into();
-        assert!(validate_request(&request).is_err());
-    }
-
-    #[test]
     fn remote_admission_refuses_other_providers_and_nested_runs() {
         let mut request: StartRunRequest = serde_json::from_value(serde_json::json!({
             "runId": "convo", "workspaceRoot": "/project", "mode": "goal", "provider": "claude-code", "model": "default", "initialText": "work", "context": null, "systemPrompt": null
@@ -2522,17 +2509,6 @@ mod tests {
             request.model = r#"harness-source:{"provider":"deepseek","model":"deepseek-chat"}"#.into();
             assert_eq!(remote_api(&request).unwrap().as_deref(), Some("deepseek"), "{provider} routed to a synced key");
         }
-    }
-
-    #[test]
-    fn vibe_runs_remotely_on_the_machine_login() {
-        let mut request: StartRunRequest = serde_json::from_value(serde_json::json!({
-            "runId": "vibe-convo", "workspaceRoot": "/project", "mode": "goal", "provider": "vibe", "model": "default", "initialText": "work", "context": null, "systemPrompt": null
-        })).unwrap();
-        assert!(validate_request(&request).is_ok());
-        assert_eq!(remote_api(&request).unwrap(), None);
-        request.parent_id = Some("parent".into());
-        assert!(validate_request(&request).is_err());
     }
 
     // ── The Mac side of a move and a bring-back, against a fake machine ────

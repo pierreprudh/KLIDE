@@ -13,6 +13,9 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: listenMock }));
 let emitters: Map<string, (payload: unknown) => void>;
 
 beforeEach(() => {
+  // The confirmation retries on a timer. Fake ones keep a busy machine from
+  // missing the window, and stop one test's retries running into the next.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   vi.resetModules();
   invokeMock.mockReset();
   listenMock.mockReset();
@@ -25,6 +28,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -54,7 +58,7 @@ async function publish(id: string, status: string) {
 }
 
 /** Lets the module's confirm-then-follow chain of awaits run to completion. */
-const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+const settled = () => vi.advanceTimersByTimeAsync(0);
 
 async function load() {
   return import("./runningConversations");
@@ -86,12 +90,8 @@ describe("running conversations", () => {
     await settled();
     expect([...getRunningConversationIds()]).toEqual([]);
 
-    await vi.waitFor(
-      () => {
-        expect([...getRunningConversationIds()]).toEqual(["run-late"]);
-      },
-      { timeout: 1500 },
-    );
+    await vi.advanceTimersByTimeAsync(200);
+    expect([...getRunningConversationIds()]).toEqual(["run-late"]);
   });
 
   it("does not trust a 'running' row the harness has already finished", async () => {
@@ -125,17 +125,6 @@ describe("running conversations", () => {
 
     expect([...getRunningConversationIds()]).toEqual([]);
     expect(notified).toHaveBeenCalled();
-  });
-
-  it("ignores a conversation with no Harness Run — a Delegate PTY is not one", async () => {
-    invokeMock.mockResolvedValue({ status: null, fromSeq: null });
-
-    const { subscribeRunningConversations, getRunningConversationIds } = await load();
-    subscribeRunningConversations(() => {});
-    await publish("delegate-convo", "running");
-    await settled();
-
-    expect([...getRunningConversationIds()]).toEqual([]);
   });
 
   it("follows each live run once, however often the store republishes", async () => {

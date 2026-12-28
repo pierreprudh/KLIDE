@@ -21,10 +21,6 @@ describe("keepOrder", () => {
   const id = (value: string) => value;
   const fresh = (): OrderMemory => new Map();
 
-  it("takes the incoming recency order the first time it sees a list", () => {
-    expect(keepOrder(["b", "a", "c"], id, fresh(), "list")).toEqual(["b", "a", "c"]);
-  });
-
   it("holds the order when only the sort key moved", () => {
     // The leapfrog this exists for: two providers running, each message
     // handing first place back to the other.

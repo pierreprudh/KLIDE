@@ -26,6 +26,7 @@ import type { ProviderId } from "../../agent/types";
 import { conversationMark } from "../../modelIdentity";
 import { AgentMark } from "../fileMarks";
 import { codingAgentMark } from "./agentMark";
+import { KIT_LABEL } from "../../agent/kit";
 import { formatElapsed, useElapsed } from "./WorkingRow";
 import { MissionCard, MissionReportCard, parsePlanMissionReceipt } from "./MissionCard";
 import { liftLetteredChoices } from "./QuestionCard";
@@ -394,7 +395,7 @@ const REPORT_MARK = 14;
 const REPORT_TRACK = 44;
 function WorkerReportRow({ report }: { report: NonNullable<Extract<Msg, { role: "system" }>["workerReport"]> }) {
   const worker = report.worker ? (report.worker as ProviderId) : null;
-  const mine = conversationMark(report.model, report.provider, REPORT_MARK) ?? { node: <AgentMark size={11} />, label: "Klide agent" };
+  const mine = conversationMark(report.model, report.provider, REPORT_MARK) ?? { node: <AgentMark size={11} />, label: KIT_LABEL };
   const [hover, setHover] = useState(false);
   const jump = () => {
     if (typeof document === "undefined") return;

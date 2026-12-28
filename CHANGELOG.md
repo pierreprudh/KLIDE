@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Cerulean is the main theme.** On a light Mac, Klide opens in Cerulean unless you picked a light theme yourself. Every other theme is still in Settings → Appearance.
+- **Kit, the Klide agent.** Klide's own agent shows its name and its role together in Settings, the empty chat, the scan picker and tooltips. It was called "AI Assistant", "Klide" or "Kit" depending on the screen.
+- **Klide gives memory back when you leave the editor alone.** After 30 minutes without touching a file, the language server behind errors and completion stops (up to 2 GB for a large Rust project). The status bar says “paused”, the last errors stay, and clicking in the file starts it again.
 - **Fixed:** `klide run` no longer crashes when Kit's answer has an accent, an emoji or any other non-English letter.
 - **Fixed:** Kit reads web pages that carry a stylesheet. `web_fetch` dropped everything after the first `<style>` tag, so many pages came back empty.
 - **Fixed:** Retry, Edit and Delete now change what the agent remembers, not only what you see. The replaced or deleted messages still went to the model, came back after a reload, and stayed in a CLI's own session. Branch starts from the messages it shows; it used to start with none. Files an earlier answer changed stay as they are.
@@ -34,9 +37,11 @@
 - **Fixed:** no more "has an edit to review" notification over the conversation it is about, when you come back to Klide from another app. Opening a conversation also takes its notification down.
 - **Fixed:** when Klide is updated while it is open, a new message says to quit and open it again. It used to fail with "ptyd did not come up".
 - **Fixed:** a Hermes conversation answers again after a move between machines, or when it was started in a Hermes terminal. Hermes refused it with "invalid_params". One a terminal owns goes on in a copy Klide owns, so Klide still asks you before an edit; the original stays as it was.
+- **Fixed:** asking Kit about your files no longer makes it read the whole conversation again. A message like "what is in this folder?" changed the instructions that open every request, so the provider could not reuse what it had already read, on that message and on the next one.
 - **Fixed:** a message that never reached its agent says so. Leaving the conversation while it was being sent hid the error and left the message "running" for good; Klide now tells you, and every message already stuck settles when you open the conversation.
 - **Typing stays quick beside a large project.** The Explorer drew every row again on each key you typed, even while hidden. It now draws only when a file or its git status changed.
 - **Fixed:** Kit can search, read and edit large files. Its search skipped any file over 220 KB and answered "none", as if the text did not exist; it now searches them, says when something was not searched, reads a large file by line range, and edits files up to 1 MB.
+- **OpenRouter forgets less between messages.** Klide now tells OpenRouter which conversation a request belongs to, so it keeps going to the provider that has already read the beginning of it. Text a provider remembers costs less and is answered sooner.
 - **Fixed:** editing a message no longer shows it twice, and Retry or Edit leaves the draft and files waiting in the message box alone. A message sent again keeps its own files, its `@subagent` and the mode its command chose.
 - **Fixed:** a first message sent from Focus comes back to the message box when Ollama or MLX does not start; it used to be lost. A retry or an edit that cannot start leaves the conversation as it was.
 - **Fixed:** a subagent named inside a message, and scheduled runs, respect the tools you turned off in Settings. Such subagents also keep to your spending cap and command timeout.

@@ -503,9 +503,11 @@ mod tests {
         for dir in [&old, &live, &recent, &turn] {
             std::fs::create_dir_all(dir).unwrap();
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        std::fs::create_dir_all(recent.join("x")).unwrap();
-        sweep(&turn, std::time::Duration::from_millis(25), &[live.clone()].into_iter().collect());
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        for dir in [&old, &live, &turn] {
+            std::fs::File::open(dir).unwrap().set_modified(std::time::SystemTime::now() - 2 * day).unwrap();
+        }
+        sweep(&turn, day, &[live.clone()].into_iter().collect());
         assert!(!old.exists(), "finished long ago");
         assert!(live.exists() && recent.exists() && turn.exists());
         let _ = std::fs::remove_dir_all(&base);

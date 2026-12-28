@@ -37,15 +37,24 @@ describe("runSettings", () => {
 
 describe("systemPromptFor", () => {
   const context: PromptContext = { workspaceRoot: "/w", stopAfterRejection: true, skills: [], projectRules: "" };
-  const turn = { ...run, toolsAvailable: true, text: "fix the bug", subagent: resolveSubagent("implementer") };
+  const turn = { ...run, toolsAvailable: true, subagent: resolveSubagent("implementer") };
 
   it("tells a background subagent its edits are not reviewed, and only that one", () => {
     expect(systemPromptFor(context, { ...turn, background: true })).toContain("your edits are written at once");
     expect(systemPromptFor(context, turn)).not.toContain("your edits are written at once");
   });
 
-  it("asks for a real look when the message is about the workspace", () => {
-    expect(systemPromptFor(context, { ...turn, text: "what files are in this folder?" })).toContain("MUST call list_dir");
-    expect(systemPromptFor(context, turn)).not.toContain("MUST call list_dir");
+  it("tells Kit to look before it answers about the project's files, in each version of its prompt", () => {
+    const standard = "your first step is always list_dir";
+    const frontier = "Answer questions about files, folders and git from tools";
+    const prompt = (changes: Partial<Parameters<typeof systemPromptFor>[1]>) => systemPromptFor(context, { ...turn, subagent: undefined, ...changes });
+    for (const mode of ["plan", "goal"] as const) {
+      expect(prompt({ mode, model: "m" })).toContain(standard);
+      expect(prompt({ mode, model: "claude-opus-5-5" })).toContain(frontier);
+      expect(prompt({ mode, model: "claude-opus-5-5" })).not.toContain(standard);
+    }
+    for (const without of [{ mode: "chat" }, { toolsAvailable: false }, { provider: "claude-code" }] as const) {
+      expect(prompt({ model: "m", ...without })).not.toContain(standard);
+    }
   });
 });

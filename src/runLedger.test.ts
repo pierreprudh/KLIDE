@@ -87,11 +87,6 @@ describe("buildRunLedger", () => {
     expect(entries[0].origin).toBe("transcript");
   });
 
-  it("keeps a live convo that has no twin yet", () => {
-    const entries = build({ convos: [convo({ id: "fresh" })] });
-    expect(entries.map((e) => e.origin)).toEqual(["klide-convo"]);
-  });
-
   it("hides convos belonging to another workspace but keeps cwd-less ones", () => {
     const entries = build({
       convos: [

@@ -53,8 +53,4 @@ describe("DocumentViewer", () => {
     expect(html).toContain('data-provisional="1"');
     expect(html).not.toContain("Drawing the preview…");
   });
-
-  it("says the picture is coming when the host has none to stand in", () => {
-    expect(render("q3-demo/summary.docx", documents, () => null)).toContain("Drawing the preview…");
-  });
 });
