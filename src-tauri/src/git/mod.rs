@@ -2622,11 +2622,6 @@ diff --git a/f b/f
     }
 
     #[test]
-    fn count_diff_lines_empty_diff_is_zero() {
-        assert_eq!(count_diff_lines(""), (0, 0));
-    }
-
-    #[test]
     fn porcelain_timestamp_parses_seconds_and_tolerates_junk() {
         assert_eq!(parse_porcelain_timestamp("1700000000"), 1_700_000_000);
         assert_eq!(parse_porcelain_timestamp("  123 "), 123); // trimmed

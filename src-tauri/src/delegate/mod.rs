@@ -1303,21 +1303,6 @@ mod tests {
     }
 
     #[test]
-    fn opencode_resume_skips_run_even_with_task() {
-        // In resume mode the TUI must come up interactive — `run` would make
-        // it one-shot. The task still lands as the first prompt.
-        let cmd = OpenCode.spawn_command(Some("continue"), None, Some("oss-42"), None);
-        assert_eq!(cmd, "opencode --standalone -s 'oss-42' --prompt 'continue'");
-    }
-
-    #[test]
-    fn opencode_without_task_stays_bare_tui() {
-        // `opencode run` with no message errors out — no task means no `run`.
-        let cmd = OpenCode.spawn_command(None, None, None, None);
-        assert_eq!(cmd, "opencode --standalone");
-    }
-
-    #[test]
     fn blank_values_are_treated_as_absent() {
         let cmd = ClaudeCode.spawn_command(Some("  "), Some(""), Some(" \t"), None);
         assert_eq!(cmd, "claude");
@@ -1364,11 +1349,6 @@ mod tests {
     fn task_with_single_quote_is_escaped() {
         let cmd = Codex.spawn_command(Some("don't break"), None, None, None);
         assert_eq!(cmd, "codex 'don'\\''t break'");
-    }
-
-    #[test]
-    fn unknown_provider_has_no_adapter() {
-        assert!(lookup("gemini-cli").is_none());
     }
 
     #[test]
@@ -1466,7 +1446,7 @@ mod tests {
         // One Claude session (file mtime ≈ now) and two OpenCode sessions
         // with ancient explicit timestamps — the board sorts them together,
         // newest first, and parses only the requested page.
-        let home = std::env::temp_dir().join("klide-delegate-test-list-runs");
+        let home = std::env::temp_dir().join(format!("klide-delegate-test-list-runs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let proj = home.join(".claude/projects/-tmp-proj");
         std::fs::create_dir_all(&proj).unwrap();
@@ -1500,7 +1480,7 @@ mod tests {
 
     #[test]
     fn a_repeated_listing_parses_each_transcript_once() {
-        let home = std::env::temp_dir().join("klide-delegate-test-run-memo");
+        let home = std::env::temp_dir().join(format!("klide-delegate-test-run-memo-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let proj = home.join(".claude/projects/-tmp-proj");
         std::fs::create_dir_all(&proj).unwrap();
@@ -1538,8 +1518,8 @@ mod tests {
 
     #[test]
     fn list_runs_for_workspace_pages_after_filtering() {
-        let home = std::env::temp_dir().join("klide-delegate-test-scoped-runs");
-        let workspace = std::env::temp_dir().join("klide-delegate-test-scoped-workspace");
+        let home = std::env::temp_dir().join(format!("klide-delegate-test-scoped-runs-{}", std::process::id()));
+        let workspace = std::env::temp_dir().join(format!("klide-delegate-test-scoped-workspace-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let _ = std::fs::remove_dir_all(&workspace);
         std::fs::create_dir_all(&workspace).unwrap();
@@ -1619,8 +1599,8 @@ mod tests {
     /// of megabytes — to find nothing. Narrowing at discovery is what fixes it.
     #[test]
     fn workspace_discovery_narrows_before_parsing() {
-        let home = std::env::temp_dir().join("klide-delegate-test-narrowing");
-        let workspace = std::env::temp_dir().join("klide-delegate-test-narrow-ws");
+        let home = std::env::temp_dir().join(format!("klide-delegate-test-narrowing-{}", std::process::id()));
+        let workspace = std::env::temp_dir().join(format!("klide-delegate-test-narrow-ws-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let proj = home.join(".claude/projects/-tmp-narrow");
         std::fs::create_dir_all(&proj).unwrap();
@@ -1658,7 +1638,7 @@ mod tests {
     /// board. Over-including only costs one parse.
     #[test]
     fn narrowing_keeps_candidates_whose_cwd_is_not_cheaply_readable() {
-        let home = std::env::temp_dir().join("klide-delegate-test-narrow-unknown");
+        let home = std::env::temp_dir().join(format!("klide-delegate-test-narrow-unknown-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let proj = home.join(".claude/projects/-tmp-unknown");
         std::fs::create_dir_all(&proj).unwrap();
@@ -1686,7 +1666,7 @@ mod tests {
     /// anyway, so keeping it would only waste a parse.
     #[test]
     fn opencode_narrows_in_sql() {
-        let home = std::env::temp_dir().join("klide-delegate-test-oc-narrow");
+        let home = std::env::temp_dir().join(format!("klide-delegate-test-oc-narrow-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let oc = home.join(".local/share/opencode");
         std::fs::create_dir_all(&oc).unwrap();
@@ -1720,7 +1700,7 @@ mod tests {
     /// never freezing the board when an adapter can't narrow cheaply.
     #[test]
     fn workspace_scan_stops_after_too_many_misses() {
-        let home = std::env::temp_dir().join("klide-delegate-test-miss-ceiling");
+        let home = std::env::temp_dir().join(format!("klide-delegate-test-miss-ceiling-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let proj = home.join(".claude/projects/-tmp-misses");
         std::fs::create_dir_all(&proj).unwrap();

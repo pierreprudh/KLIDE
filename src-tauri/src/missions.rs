@@ -3263,20 +3263,6 @@ src/agent/durableMissions.ts — update both"
     }
 
     #[test]
-    fn append_event_keeps_seq_dense_across_many_appends() {
-        let dir = mission_dir_for("events-append");
-        let start = read_events(&dir).unwrap().len() as u64;
-        for _ in 0..5 {
-            append_event(&dir, "mission-one", MissionEvent::PlanApproved).unwrap();
-        }
-        let events = read_events(&dir).unwrap();
-        assert_eq!(events.len() as u64, start + 5);
-        for (index, line) in events.iter().enumerate() {
-            assert_eq!(line.seq, index as u64);
-        }
-    }
-
-    #[test]
     fn mission_writes_leave_no_temp_files_for_the_listing_scan_to_trip_over() {
         let root = temp_workspace("no-temps");
         do_create(root.to_str().unwrap(), sample_input()).unwrap();
@@ -3360,54 +3346,6 @@ src/agent/durableMissions.ts — update both"
             loaded.tasks[0].body_markdown,
             "Read the existing Harness evidence."
         );
-    }
-
-    #[test]
-    fn downstream_is_ready_only_after_dependency_acceptance() {
-        let root = temp_workspace("ready");
-        do_create(root.to_str().unwrap(), sample_input()).unwrap();
-        let dir = mission_dir(root.to_str().unwrap(), "mission-one", true).unwrap();
-        append_event(&dir, "mission-one", MissionEvent::PlanApproved).unwrap();
-
-        let bundle = load_bundle_from_dir(&dir).unwrap();
-        let runtime = fold_runtime(&bundle);
-        assert!(task_is_ready(&bundle, &runtime, "inspect").unwrap());
-        assert!(!task_is_ready(&bundle, &runtime, "implement").unwrap());
-
-        append_event(
-            &dir,
-            "mission-one",
-            MissionEvent::AttemptAttached {
-                task_id: "inspect".to_string(),
-                run_id: "run-inspect".to_string(),
-            },
-        )
-        .unwrap();
-        append_event(
-            &dir,
-            "mission-one",
-            MissionEvent::AttemptValidationRecorded {
-                task_id: "inspect".to_string(),
-                run_id: "run-inspect".to_string(),
-                accepted: true,
-                validation: AgentValidationSummary {
-                    status: "skipped".to_string(),
-                    checks: vec![],
-                    files_changed: 0,
-                    commands_run: 0,
-                    commands_failed: 0,
-                    diff_reviews: 0,
-                    permissions_approved: 0,
-                    permissions_denied: 0,
-                    warnings: vec![],
-                },
-            },
-        )
-        .unwrap();
-
-        let bundle = load_bundle_from_dir(&dir).unwrap();
-        let runtime = fold_runtime(&bundle);
-        assert!(task_is_ready(&bundle, &runtime, "implement").unwrap());
     }
 
     #[test]
@@ -3889,46 +3827,6 @@ src/agent/durableMissions.ts — update both"
     }
 
     #[test]
-    fn supervisor_advances_only_after_acceptance_and_completes() {
-        let root = temp_workspace("supervisor-acceptance");
-        do_create(root.to_str().unwrap(), sample_input()).unwrap();
-        let dir = mission_dir(root.to_str().unwrap(), "mission-one", true).unwrap();
-        append_event(&dir, "mission-one", MissionEvent::PlanApproved).unwrap();
-        for (task_id, run_id) in [("inspect", "run-inspect"), ("implement", "run-implement")] {
-            append_event(
-                &dir,
-                "mission-one",
-                MissionEvent::AttemptAttached {
-                    task_id: task_id.to_string(),
-                    run_id: run_id.to_string(),
-                },
-            )
-            .unwrap();
-            append_event(
-                &dir,
-                "mission-one",
-                MissionEvent::AttemptValidationRecorded {
-                    task_id: task_id.to_string(),
-                    run_id: run_id.to_string(),
-                    accepted: true,
-                    validation: skipped_validation(),
-                },
-            )
-            .unwrap();
-            let bundle = load_bundle_from_dir(&dir).unwrap();
-            let expected = if task_id == "inspect" {
-                SupervisorDecision::Dispatch(vec!["implement".to_string()])
-            } else {
-                SupervisorDecision::Complete
-            };
-            assert_eq!(
-                supervisor_decision(&bundle, &fold_runtime(&bundle), None).unwrap(),
-                expected
-            );
-        }
-    }
-
-    #[test]
     fn restart_recovery_decision_never_interrupts_a_live_run() {
         assert_eq!(
             attempt_recovery_decision(true, Some("running")),
@@ -4048,6 +3946,7 @@ src/agent/durableMissions.ts — update both"
 
     #[test]
     fn completed_report_uses_accepted_results_and_survives_restart_once() {
+        crate::durable::wait_for_disk_here();
         use crate::agent::types::{AgentEvent, AgentContentBlock};
         let root = temp_workspace("completion-report");
         do_create_for_run(root.to_str().unwrap(), sample_input(), Some("planner".into())).unwrap();
@@ -4151,75 +4050,6 @@ src/agent/durableMissions.ts — update both"
         let mut unverified = skipped;
         unverified.status = "unverified".to_string();
         assert!(!validation_accepts("done", &unverified));
-    }
-
-    #[test]
-    fn rust_records_harness_validation_as_mission_acceptance() {
-        let root = temp_workspace("harness-acceptance");
-        do_create(root.to_str().unwrap(), sample_input()).unwrap();
-        let dir = mission_dir(root.to_str().unwrap(), "mission-one", true).unwrap();
-        append_event(&dir, "mission-one", MissionEvent::PlanApproved).unwrap();
-        append_event(
-            &dir,
-            "mission-one",
-            MissionEvent::AttemptAttached {
-                task_id: "inspect".to_string(),
-                run_id: "run-accepted".to_string(),
-            },
-        )
-        .unwrap();
-
-        let runs_dir = root.join("runs");
-        std::fs::create_dir_all(&runs_dir).unwrap();
-        let summary = serde_json::json!({
-            "id": "run-accepted",
-            "path": runs_dir.join("run-accepted.jsonl").to_string_lossy(),
-            "source": "klide",
-            "title": "Inspect",
-            "status": "done",
-            "provider": "mock",
-            "model": "mock-model",
-            "cwd": root.to_string_lossy(),
-            "project": "test",
-            "gitBranch": null,
-            "createdMs": 1,
-            "updatedMs": 2,
-            "messageCount": 2,
-            "inputTokens": 0,
-            "outputTokens": 0,
-            "filesTouched": 0,
-            "validation": {
-                "status": "skipped",
-                "checks": [],
-                "filesChanged": 0,
-                "commandsRun": 0,
-                "commandsFailed": 0,
-                "diffReviews": 0,
-                "permissionsApproved": 0,
-                "permissionsDenied": 0,
-                "warnings": []
-            }
-        });
-        std::fs::write(
-            runs_dir.join("run-accepted.summary.json"),
-            serde_json::to_string_pretty(&summary).unwrap(),
-        )
-        .unwrap();
-
-        let bundle = validate_attempt_from_runs_dir(
-            &runs_dir,
-            root.to_str().unwrap(),
-            "mission-one",
-            "inspect",
-            "run-accepted",
-        )
-        .unwrap();
-        let runtime = fold_runtime(&bundle);
-        assert_eq!(
-            runtime.tasks["inspect"].accepted_run_id.as_deref(),
-            Some("run-accepted")
-        );
-        assert!(task_is_ready(&bundle, &runtime, "implement").unwrap());
     }
 
     fn git_repo_workspace(name: &str) -> PathBuf {

@@ -1130,6 +1130,7 @@ mod tests {
 
     #[test]
     fn saved_trigger_survives_reopen_without_temporary_trust() {
+        crate::durable::wait_for_disk_here();
         let (path, mut request) = setup();
         request.native_permission_mode = Some("full-access".into());
         create(

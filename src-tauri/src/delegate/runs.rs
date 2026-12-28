@@ -537,7 +537,7 @@ mod tests {
 
     #[test]
     fn worktree_label_reads_linked_worktree_pointer() {
-        let dir = std::env::temp_dir().join("klide_wt_test_linked");
+        let dir = std::env::temp_dir().join(format!("klide_wt_test_linked-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -555,14 +555,14 @@ mod tests {
     #[test]
     fn worktree_label_none_for_main_checkout_and_submodule() {
         // Main checkout: .git is a directory.
-        let main = std::env::temp_dir().join("klide_wt_test_main");
+        let main = std::env::temp_dir().join(format!("klide_wt_test_main-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&main);
         std::fs::create_dir_all(main.join(".git")).unwrap();
         assert_eq!(worktree_label(main.to_str().unwrap()), None);
         let _ = std::fs::remove_dir_all(&main);
 
         // Submodule: .git is a file, but points at modules/, not worktrees/.
-        let sub = std::env::temp_dir().join("klide_wt_test_sub");
+        let sub = std::env::temp_dir().join(format!("klide_wt_test_sub-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&sub);
         std::fs::create_dir_all(&sub).unwrap();
         std::fs::write(sub.join(".git"), "gitdir: ../.git/modules/vendor\n").unwrap();

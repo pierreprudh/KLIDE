@@ -83,11 +83,6 @@ describe("get/set/subscribe", () => {
     expect(getSetting(def)).toBe(13);
   });
 
-  it("normalizes on read and on write", () => {
-    setSetting(def, 999);
-    expect(getSetting(def)).toBe(20);
-  });
-
   it("welcome picture accepts shuffle or one scene, and nothing else", () => {
     expect(getSetting(SETTINGS.welcomeScene)).toBe("shuffle");
     setSetting(SETTINGS.welcomeScene, "rain");

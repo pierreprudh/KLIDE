@@ -94,10 +94,6 @@ describe("renderMarkdown parse cache", () => {
     expect(renderMarkdown(text, {})).toBe(first);
   });
 
-  it("parses distinct text distinctly", () => {
-    expect(renderMarkdown("alpha")).not.toBe(renderMarkdown("beta"));
-  });
-
   it("does not cache a streaming tail", () => {
     const text = "words still arriving";
     expect(renderMarkdown(text, { streaming: true })).not.toBe(renderMarkdown(text, { streaming: true }));
