@@ -1009,9 +1009,9 @@ fn spawn_terminal(
     if let Some(shell) = shells.get_mut(&id) {
         if !restore && cwd.is_some() && shell.cwd != cwd {
             let command = format!("cd {}\n", shell_quote(cwd.as_deref().unwrap()));
-            // A full queue or a dead writer only means the cd didn't go out:
-            // the shell itself is running, so this is never a start failure.
-            match shell.writer.try_queue(command.into_bytes()) {
+            // A dead writer only means the cd didn't go out: the shell itself
+            // is running, so this is never a start failure.
+            match shell.writer.send(command.into_bytes()) {
                 Ok(()) => shell.cwd = cwd,
                 Err(error) => eprintln!("[pty] {id}: couldn't change the terminal's directory: {error}"),
             }
@@ -1173,7 +1173,7 @@ pub fn pty_resize(state: State<PtyState>, id: String, rows: u16, cols: u16) -> R
 pub async fn pty_write(state: State<'_, PtyState>, id: String, data: String) -> Result<(), String> {
     let writer = state.shells.lock().unwrap().get(&id).map(|shell| shell.writer.clone());
     match writer {
-        Some(writer) => writer.send(data.into_bytes()).await,
+        Some(writer) => writer.send(data.into_bytes()),
         None => Ok(()),
     }
 }

@@ -60,26 +60,25 @@ pub(crate) fn spawn_pty_coalescer(
     (tx, handle)
 }
 
-/// The sending half of a terminal's writer thread. Writes land in order (one
-/// FIFO queue per terminal); the first write that fails is kept and returned by
-/// the next `send`, so a broken PTY still answers with an error rather than
-/// reading as delivered forever.
+/// The sending half of a terminal's writer thread. Writes land in order, and
+/// `send` never waits: the queue has no limit, because a full one could only
+/// drop what was typed or hold up the window. What waits in it is what someone
+/// typed or pasted, and it goes when the terminal does. The first write that
+/// fails is kept and returned by the next `send`, so a broken PTY still answers
+/// with an error rather than reading as delivered forever.
 #[derive(Clone)]
 pub(crate) struct PtyWriter {
-    queue: tokio::sync::mpsc::Sender<Vec<u8>>,
+    queue: std::sync::mpsc::Sender<Vec<u8>>,
     failed: Arc<Mutex<Option<String>>>,
 }
 
 impl PtyWriter {
-    /// Room for a burst of keystrokes or one big paste split by the renderer.
-    const QUEUE: usize = 256;
-
     pub(crate) fn spawn(mut writer: Box<dyn Write + Send>) -> Self {
-        let (queue, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(Self::QUEUE);
+        let (queue, rx) = std::sync::mpsc::channel::<Vec<u8>>();
         let failed = Arc::new(Mutex::new(None));
         let record = failed.clone();
         std::thread::spawn(move || {
-            while let Some(bytes) = rx.blocking_recv() {
+            for bytes in rx {
                 if let Err(error) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
                     *record.lock().unwrap() = Some(error.to_string());
                     break;
@@ -93,36 +92,13 @@ impl PtyWriter {
         self.failed.lock().unwrap().clone()
     }
 
-    fn closed(&self) -> String {
-        self.failure().unwrap_or_else(|| "Terminal is closing".into())
-    }
-
-    /// Queue `bytes`, waiting while the queue is full.
-    pub(crate) async fn send(&self, bytes: Vec<u8>) -> Result<(), String> {
+    pub(crate) fn send(&self, bytes: Vec<u8>) -> Result<(), String> {
         if let Some(error) = self.failure() {
             return Err(error);
         }
-        self.queue.send(bytes).await.map_err(|_| self.closed())
-    }
-
-    /// Queue `bytes` without waiting; refused when the queue is full.
-    pub(crate) fn try_queue(&self, bytes: Vec<u8>) -> Result<(), String> {
-        if let Some(error) = self.failure() {
-            return Err(error);
-        }
-        self.queue.try_send(bytes).map_err(|error| match error {
-            tokio::sync::mpsc::error::TrySendError::Full(_) => "Terminal input is backed up".into(),
-            tokio::sync::mpsc::error::TrySendError::Closed(_) => self.closed(),
-        })
-    }
-
-    /// Queue `bytes` without waiting and without ever dropping them: when the
-    /// queue is full, a thread waits for room. For a stop, which nothing retries.
-    pub(crate) fn queue_or_wait_aside(&self, bytes: Vec<u8>) {
-        if let Err(tokio::sync::mpsc::error::TrySendError::Full(bytes)) = self.queue.try_send(bytes) {
-            let queue = self.queue.clone();
-            std::thread::spawn(move || { let _ = queue.blocking_send(bytes); });
-        }
+        self.queue
+            .send(bytes)
+            .map_err(|_| self.failure().unwrap_or_else(|| "Terminal is closing".into()))
     }
 }
 
@@ -130,53 +106,24 @@ impl PtyWriter {
 mod tests {
     use super::*;
 
-    /// A `Write` that hands each write to the test, or fails on demand.
-    struct Probe { seen: std::sync::mpsc::Sender<Vec<u8>>, fail: bool }
-    impl Write for Probe {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            if self.fail { return Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "pty gone")); }
-            self.seen.send(bytes.to_vec()).unwrap();
-            Ok(bytes.len())
+    struct Broken;
+    impl Write for Broken {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "pty gone"))
         }
         fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
     }
 
-    /// Keystrokes reach the PTY in the order they were typed, even past the
-    /// queue's capacity: a full queue waits, it never drops or reorders.
-    #[tokio::test]
-    async fn shell_writes_land_in_order_past_the_queue_size() {
-        let (seen, landed) = std::sync::mpsc::channel();
-        let writer = PtyWriter::spawn(Box::new(Probe { seen, fail: false }));
-        let count = PtyWriter::QUEUE * 3;
-        for n in 0..count { writer.send(n.to_string().into_bytes()).await.unwrap(); }
-        let got: Vec<String> = (0..count)
-            .map(|_| String::from_utf8(landed.recv_timeout(std::time::Duration::from_secs(5)).unwrap()).unwrap())
-            .collect();
-        assert_eq!(got, (0..count).map(|n| n.to_string()).collect::<Vec<_>>());
-    }
-
-    /// A write that fails on the writer thread is reported by the next send,
-    /// rather than every later write reading as delivered.
-    #[tokio::test]
-    async fn a_failed_write_is_returned_by_the_next_send() {
-        let (seen, _landed) = std::sync::mpsc::channel();
-        let writer = PtyWriter::spawn(Box::new(Probe { seen, fail: true }));
-        writer.send(b"ls\n".to_vec()).await.unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while writer.failure().is_none() && std::time::Instant::now() < deadline { tokio::task::yield_now().await; }
-        assert!(writer.send(b"pwd\n".to_vec()).await.unwrap_err().contains("pty gone"));
-        assert!(writer.try_queue(b"cd /\n".to_vec()).unwrap_err().contains("pty gone"));
-    }
-
-    /// Stopping an agent forgets its session at once, so a stop that found the
-    /// queue full and was dropped would leave the agent running for good.
+    /// However much is typed at a program that isn't reading, nothing waits,
+    /// nothing is dropped, and it all lands in order. A stop comes last and its
+    /// session is forgotten at once, so nothing could send it again.
     #[test]
-    fn a_stop_gets_through_a_full_queue() {
+    fn input_to_a_busy_program_is_kept_in_order_up_to_the_stop() {
         struct Busy { seen: std::sync::mpsc::Sender<Vec<u8>>, reads_again: std::sync::mpsc::Receiver<()> }
         impl Write for Busy {
             fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-                self.seen.send(bytes.to_vec()).unwrap();
                 let _ = self.reads_again.recv();
+                self.seen.send(bytes.to_vec()).unwrap();
                 Ok(bytes.len())
             }
             fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
@@ -184,13 +131,25 @@ mod tests {
         let (tx, seen) = std::sync::mpsc::channel();
         let (busy, reads_again) = std::sync::mpsc::channel();
         let writer = PtyWriter::spawn(Box::new(Busy { seen: tx, reads_again }));
-        writer.try_queue(b"typed".to_vec()).unwrap();
-        seen.recv().unwrap();
-        while writer.try_queue(b"typed".to_vec()).is_ok() {}
-        writer.queue_or_wait_aside(b"stop".to_vec());
+        let mut sent: Vec<String> = (0..2_000).map(|n| n.to_string()).collect();
+        sent.push("stop".into());
+        for text in &sent { writer.send(text.clone().into_bytes()).unwrap(); }
+        assert!(seen.try_recv().is_err(), "the program read nothing yet");
         drop(writer);
         drop(busy);
-        assert_eq!(seen.iter().last().unwrap(), b"stop");
+        let got: Vec<String> = seen.iter().map(|bytes| String::from_utf8(bytes).unwrap()).collect();
+        assert_eq!(got, sent);
+    }
+
+    /// A write that fails on the writer thread is reported by the next send,
+    /// rather than every later write reading as delivered.
+    #[test]
+    fn a_failed_write_is_returned_by_the_next_send() {
+        let writer = PtyWriter::spawn(Box::new(Broken));
+        writer.send(b"ls\n".to_vec()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while writer.failure().is_none() && std::time::Instant::now() < deadline { std::thread::yield_now(); }
+        assert!(writer.send(b"pwd\n".to_vec()).unwrap_err().contains("pty gone"));
     }
 
     /// The reader is never slowed: a flood is gathered into a few emits, and
