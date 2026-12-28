@@ -6,7 +6,6 @@ import { dealScenes } from "./brandScenes";
 import { SETTINGS, useSetting } from "../settingsStore";
 import { ContextMenu } from "./ContextMenu";
 import { useUserInfo } from "../hooks/useUserInfo";
-import { KlideMark } from "./ai/icons";
 import { loadSpaces, type Space } from "../spaces";
 import { activateSpace, findSpaceProject, folderIsGone } from "../activateSpace";
 import { notify } from "../toast";
@@ -174,7 +173,6 @@ function Chooser({
   return (
     <div className="klide-welcome-pane ks-pane" inert={busy || !!opening} data-opening={opening ? true : undefined}>
       <div className="ks">
-        <span className="ks-mark" aria-hidden><KlideMark size={30} /></span>
         <h1 className="ks-title">Choose your space</h1>
 
         <div

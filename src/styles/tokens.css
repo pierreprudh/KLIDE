@@ -1957,14 +1957,13 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 
 /* ── Choose your space ────────────────────────────────────────────────
-   Picture on the left; on the right one small centred column: the mark, a
-   title, the faces three to a row, and two quiet links at the foot. The
+   Picture on the left; on the right one small centred column: a title,
+   the faces three to a row, and two quiet links at the foot. The
    empty space around it is the design, so nothing here is set large. */
 .ks-stage { padding: var(--art-gutter); padding-right: 0; }
 .ks-pane { position: relative; margin-top: var(--titlebar-h); padding-block: 40px calc(40px + var(--titlebar-h)); box-sizing: border-box; }
 .ks { width: min(384px, 100%); margin: auto; text-align: center; }
-.ks-mark { display: grid; place-items: center; }
-.ks-title { margin: 16px 0 0; font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -0.024em; color: var(--w-fg); }
+.ks-title { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -0.024em; color: var(--w-fg); }
 .ks-people { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: center; gap: 22px 12px; }
 .ks-person { all: unset; cursor: default; display: flex; flex-direction: column; align-items: center; width: 120px; }
 /* No box around a space: the chosen face's own ring (below) is the indicator. */
@@ -1997,8 +1996,8 @@ textarea.klide-diff-comment-input:focus-visible {
 .ks-name, .ks-detail { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Opening a space: everything but the chosen face fades first, then the face
    follows, and the workspace replaces the screen (440 ms in WelcomeScreen). */
-.ks-mark, .ks-title, .ks-person, .ks-foot { transition: opacity 200ms var(--ease-out); }
-.ks-pane[data-opening] :is(.ks-mark, .ks-title, .ks-foot, .ks-person:not([data-on])) { opacity: 0; }
+.ks-title, .ks-person, .ks-foot { transition: opacity 200ms var(--ease-out); }
+.ks-pane[data-opening] :is(.ks-title, .ks-foot, .ks-person:not([data-on])) { opacity: 0; }
 .ks-pane[data-opening] .ks-person[data-on] { opacity: 0; transition-delay: 220ms; }
 .ks-foot { position: absolute; inset: auto 0 24px; display: flex; justify-content: center; gap: 4px; }
 .ks-foot button { all: unset; cursor: default; padding: 6px 10px; border-radius: 8px; font-size: 12.5px; color: var(--w-dim); }
