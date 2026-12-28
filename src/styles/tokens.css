@@ -1887,6 +1887,14 @@ textarea.klide-diff-comment-input:focus-visible {
   }
 }
 
+/* The brand picture: day and night, one over the other. */
+.klide-welcome-card.is-photo { background: var(--art-scrim); border: 0; box-shadow: none; }
+.klide-photo { position: absolute; inset: 0; pointer-events: none; }
+.klide-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 0.6s ease; }
+.klide-photo img + img, .klide-photo[data-night] img { opacity: 0; }
+.klide-photo[data-night] img + img { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .klide-photo img { transition: none; } }
+
 /* Big-pixel nature film. The card is a plain frame: the canvas paints
    edge to edge, crisp, no vignette. */
 .klide-welcome-card.is-nature {

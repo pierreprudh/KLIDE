@@ -1,9 +1,8 @@
 // Welcome keeps the keyboard chooser. New installations start in setup.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { PixelNature } from "./PixelNature";
+import { BrandPhoto } from "./BrandPhoto";
 import { ContextMenu } from "./ContextMenu";
-import { SETTINGS, useSetting } from "../settingsStore";
 import { useUserInfo } from "../hooks/useUserInfo";
 import { SettingsIcon } from "../icons";
 import { loadSpaces, type Space } from "../spaces";
@@ -23,7 +22,6 @@ type Props = {
 };
 
 export function WelcomeScreen({ recentFolders, onOpenFolder, onOpenRecent, onOpenSettings }: Props) {
-  const [welcomeFilm] = useSetting(SETTINGS.welcomeFilm);
   const { githubLogin, username } = useUserInfo();
   const [stored] = useState(loadSpaces);
   const fresh = !stored.length && !recentFolders.length;
@@ -70,8 +68,8 @@ export function WelcomeScreen({ recentFolders, onOpenFolder, onOpenRecent, onOpe
   return (
     <div className="klide-welcome klide-welcome--split">
       <div className="klide-welcome-stage ks-stage">
-        <div className="klide-welcome-card is-nature">
-          <PixelNature className="klide-nature-canvas" order={welcomeFilm} />
+        <div className="klide-welcome-card is-photo">
+          <BrandPhoto className="klide-welcome-photo" />
         </div>
       </div>
       <Chooser spaces={spaces} onEnter={enter} busy={busy} error={error}

@@ -26,6 +26,7 @@
 .klide-setup svg,.klide-setup img { flex-shrink:0 }
 .klide-setup svg[width="1em"] { width:19px; height:19px }
 .klide-setup img { width:24px; height:24px; object-fit:contain }
+.klide-setup .film img { width:100%; height:100%; object-fit:cover }
 .klide-setup .grow { flex:1; min-width:0; text-align:left }
 .klide-setup .line { justify-content:space-between }
 .klide-setup .muted, .klide-setup small, .klide-setup p { color:var(--sub) }
@@ -34,7 +35,7 @@
   position:sticky; top:24px; width:calc(50% - 24px); height:calc(100% - 48px);
   margin:24px 0 24px 24px; border-radius:24px; overflow:hidden; background:var(--art-scrim);
 }
-.klide-setup .film, .klide-setup .art::after { position:absolute; inset:0; width:100%; height:100%; image-rendering:pixelated }
+.klide-setup .film, .klide-setup .art::after { position:absolute; inset:0; width:100%; height:100% }
 .klide-setup .art::after { content:""; background:linear-gradient(180deg,color-mix(in srgb,var(--art-scrim) 50%,transparent),transparent 23%,transparent 68%,color-mix(in srgb,var(--art-scrim) 78%,transparent) 100%); pointer-events:none }
 .klide-setup .wordmark {
   width:98px; height:44px; background:currentColor; mask:url("/klide-lockup.png") center/contain no-repeat;
