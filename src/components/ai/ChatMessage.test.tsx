@@ -341,8 +341,8 @@ describe("a delegation row while the child works", () => {
     expect(delegation(pending)).not.toContain("subagent report");
     const html = delegation(pending);
     expect(html).toContain("Starting…");
-    expect(html).toContain("border-left:1px solid var(--border)");
-    expect(html).not.toContain("border:1px solid var(--border)");
+    expect(html).toContain("border-left:var(--hairline)");
+    expect(html).not.toContain("border:var(--hairline)");
     expect(html).toContain("View activity: Starting…");
   });
 

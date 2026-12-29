@@ -31,7 +31,7 @@ function Exchange({ step, answer }: { step: number; answer: readonly string[] })
   return (
     <div style={{ display: "grid", gap: 14 }}>
       <div style={{ display: "flex", justifyContent: "flex-end" }}>
-        <div className="klide-skeleton" style={bar("38%", d, { height: 34, borderRadius: 14 })} />
+        <div className="klide-skeleton" style={bar("38%", d, { height: 34, borderRadius: "var(--radius-xl)" })} />
       </div>
       <div style={{ display: "grid", gap: 9, paddingLeft: 26, position: "relative" }}>
         <div className="klide-skeleton" style={{ position: "absolute", left: 0, top: -2, width: 16, height: 16, borderRadius: 999 }} />

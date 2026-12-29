@@ -319,7 +319,7 @@ export function AccountControl({
             ))}
 
             {(accounts.length > 0 || unsaved) && (
-              <div style={{ height: 1, background: "var(--border)", margin: "4px 6px" }} />
+              <div style={{ height: 0, borderTop: "var(--hairline-soft)", margin: "4px 6px" }} />
             )}
 
             {draft !== null ? (

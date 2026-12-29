@@ -204,7 +204,7 @@ export function ContextMenu({ x, y, align = "start", placement = "below", fromKe
             <div
               key={i}
               role="separator"
-              style={{ height: 1, background: "var(--border)", margin: "5px 8px" }}
+              style={{ height: 0, borderTop: "var(--hairline-soft)", margin: "5px 8px" }}
             />
           ) : (
             <button

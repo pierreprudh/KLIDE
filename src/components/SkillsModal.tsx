@@ -605,7 +605,7 @@ export function SkillLedeSection({ skill }: { skill: Skill }) {
       </div>
 
       {/* The sample line — what the composer will draw, at its own size. */}
-      <div style={{ marginTop: 12, border: "1px solid var(--border)", borderRadius: 12, background: "var(--bg)", padding: "13px 15px", display: "flex", alignItems: "center", gap: 7, fontSize: 13.5, minWidth: 0 }}>
+      <div style={{ marginTop: 12, border: "var(--hairline)", borderRadius: "var(--radius-lg)", background: "var(--bg)", padding: "13px 15px", display: "flex", alignItems: "center", gap: 7, fontSize: 13.5, minWidth: 0 }}>
         {current.lede ? (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--accent-strong)", whiteSpace: "nowrap" }}>
             {current.label.trim() || defaultLabel(skill.name)}

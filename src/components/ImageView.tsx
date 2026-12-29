@@ -38,7 +38,7 @@ export function ImageView({ src, name }: Props) {
           maxHeight: "100%",
           objectFit: "contain",
           borderRadius: 6,
-          border: "1px solid var(--border)",
+          border: "var(--hairline)",
         }}
       />
     </div>

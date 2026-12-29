@@ -249,7 +249,7 @@ function ScriptBody({ script }: { script: ScriptCommand }) {
   const extra = script.lines.length - SCRIPT_PREVIEW_LINES;
   const shown = open || extra <= 0 ? script.lines : script.lines.slice(0, SCRIPT_PREVIEW_LINES);
   return (
-    <div style={{ flexBasis: "100%", minWidth: 0, borderTop: "1px solid var(--border)", paddingTop: 6 }}>
+    <div style={{ flexBasis: "100%", minWidth: 0, borderTop: "var(--hairline)", paddingTop: 6 }}>
       <pre
         style={{
           margin: 0,
@@ -355,8 +355,8 @@ export function InlineCommandReview({
         gap: 8,
         rowGap: 6,
         padding: "7px 10px",
-        borderRadius: 10,
-        border: "1px solid var(--border)",
+        borderRadius: "var(--radius-lg)",
+        border: "var(--hairline)",
         background: "color-mix(in srgb, var(--bg-elevated) 90%, transparent)",
         backdropFilter: "blur(8px)",
         WebkitBackdropFilter: "blur(8px)",

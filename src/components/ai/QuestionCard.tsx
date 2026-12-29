@@ -446,7 +446,7 @@ export function QuestionCard({
         // quieter here: the head's tile already says who is waiting.
         background: "var(--bg-elevated)",
         border: "1px solid color-mix(in srgb, var(--accent) 16%, var(--border))",
-        borderRadius: 12,
+        borderRadius: "var(--radius-lg)",
         marginBottom: 8,
         overflow: "hidden",
         display: "flex",

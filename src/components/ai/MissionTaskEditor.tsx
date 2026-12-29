@@ -39,7 +39,7 @@ export function MissionTaskEditor({ task, tasks, route, busy, onSave, onRoute, o
     return () => { live = false; };
   }, [provider]);
   const graph = tasks.map((other) => ({ id: other.id, dependencies: other.id === task.id ? dependencies : other.dependencies }));
-  const inputStyle = { width: "100%", boxSizing: "border-box" as const, background: "var(--bg)", color: "var(--fg-strong)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", padding: "6px 8px", font: "inherit", fontSize: 12, lineHeight: 1.45 };
+  const inputStyle = { width: "100%", boxSizing: "border-box" as const, background: "var(--bg)", color: "var(--fg-strong)", border: "var(--hairline)", borderRadius: "var(--radius-sm)", padding: "6px 8px", font: "inherit", fontSize: 12, lineHeight: 1.45 };
   return (
     <form className="mission-task-form" style={{ display: "grid", gap: 12, padding: "14px 16px", fontSize: 12 }} onSubmit={(event) => {
       event.preventDefault();

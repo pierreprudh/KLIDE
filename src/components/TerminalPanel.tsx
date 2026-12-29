@@ -518,11 +518,11 @@ export function TerminalPanel({
                 ? "color-mix(in srgb, var(--accent) 55%, var(--terminal-border))"
                 : "var(--terminal-border)"
             }`
-          : "1px solid transparent",
-        borderLeft: visible ? "1px solid var(--terminal-border)" : "1px solid transparent",
-        borderRight: visible ? "1px solid var(--terminal-border)" : "1px solid transparent",
+          : "var(--line-w) solid transparent",
+        borderLeft: visible ? "var(--line-w) solid var(--terminal-border)" : "var(--line-w) solid transparent",
+        borderRight: visible ? "var(--line-w) solid var(--terminal-border)" : "var(--line-w) solid transparent",
         borderBottom:
-          inset && visible ? "1px solid var(--terminal-border)" : "1px solid transparent",
+          inset && visible ? "var(--line-w) solid var(--terminal-border)" : "var(--line-w) solid transparent",
         transition:
           "height 240ms var(--ease-soft), opacity 180ms var(--ease-out), border-color 180ms var(--ease-out), background 180ms var(--ease-out)",
         display: "flex",

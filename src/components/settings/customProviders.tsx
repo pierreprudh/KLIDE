@@ -147,7 +147,7 @@ export function CustomEndpointRow({
   const otherModels = models?.filter((m) => tasks[m]) ?? [];
 
   return (
-    <div style={{ borderBottom: "1px solid var(--border)" }}>
+    <div style={{ borderBottom: "var(--hairline)" }}>
       <div
         role="button"
         tabIndex={0}
@@ -295,7 +295,7 @@ export function CustomEndpointRow({
                       alignItems: "center",
                       gap: 10,
                       padding: "7px 10px",
-                      border: "1px solid transparent",
+                      border: "var(--line-w) solid transparent",
                       opacity: 0.62,
                     }}
                   >
@@ -470,7 +470,7 @@ export function CustomEndpointsBlock({
           marginTop: endpoints.length > 0 ? 10 : 0,
           justifyContent: "center",
           minHeight: 40,
-          border: "1px solid var(--border)",
+          border: "var(--hairline)",
           borderRadius: "var(--radius-md)",
           background: "var(--bg-hover)",
           color: "var(--fg-strong)",
@@ -650,7 +650,7 @@ export function CliOptionsSection({
   onLoginCommandChange: (value: string) => void;
 }) {
   return (
-    <div style={{ display: "grid", gap: 10, minWidth: 0, padding: "10px 0 0", borderTop: "1px solid var(--border)" }}>
+    <div style={{ display: "grid", gap: 10, minWidth: 0, padding: "10px 0 0", borderTop: "var(--hairline)" }}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, minWidth: 0 }}>
         <CliTextInput
           label="Default model"

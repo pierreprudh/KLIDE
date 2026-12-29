@@ -780,7 +780,7 @@ function QuickSend({ taskId, onSent }: { taskId: string; onSent: () => void }) {
         display: "grid",
         placeItems: "center",
         borderRadius: "var(--radius-sm)",
-        border: "1px solid var(--border)",
+        border: "var(--hairline)",
         color: "var(--accent-strong)",
         background: "var(--accent-soft)",
       }}
@@ -806,7 +806,7 @@ function FilterChip({
         fontSize: 11,
         padding: "3px 9px",
         borderRadius: "var(--radius-sm)",
-        border: active ? "1px solid var(--border-strong)" : "1px solid var(--border)",
+        border: active ? "var(--line-w) solid var(--border-strong)" : "var(--hairline)",
         color: active ? "var(--fg-strong)" : "var(--fg-subtle)",
         background: "transparent",
         transition: "border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)",
@@ -1071,7 +1071,7 @@ function RunEvidenceStrip({ run, hasMemory, outcomes = [] }: { run: Run; hasMemo
         alignItems: "stretch",
         margin: "0 0 16px",
         padding: "14px 16px",
-        border: "1px solid var(--border)",
+        border: "var(--hairline)",
         borderRadius: "var(--radius-xl)",
         background: "color-mix(in srgb, var(--bg-elevated) 72%, var(--bg))",
       }}
@@ -1084,7 +1084,7 @@ function RunEvidenceStrip({ run, hasMemory, outcomes = [] }: { run: Run; hasMemo
           alignItems: "center",
           gap: 10,
           paddingRight: 14,
-          borderRight: "1px solid var(--border)",
+          borderRight: "var(--hairline)",
         }}
       >
         <span style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
@@ -1237,7 +1237,7 @@ function ConversationView({ run, preloaded }: { run: Run; preloaded?: RunMessage
           fontSize: 12,
           color: "var(--fg)",
           background: "var(--bg-hover)",
-          border: "1px solid var(--border)",
+          border: "var(--hairline)",
           borderRadius: "var(--radius-sm)",
           padding: "2px 10px",
           cursor: "default",
@@ -1343,8 +1343,8 @@ function ConversationView({ run, preloaded }: { run: Run; preloaded?: RunMessage
                     lineHeight: 1.6,
                     wordBreak: "break-word",
                     padding: isUser ? "10px 12px" : "12px 14px",
-                    borderRadius: isUser ? "12px 12px 4px 12px" : "12px 12px 12px 4px",
-                    border: "1px solid var(--border)",
+                    borderRadius: isUser ? "var(--radius-lg) var(--radius-lg) 4px var(--radius-lg)" : "var(--radius-lg) var(--radius-lg) var(--radius-lg) 4px",
+                    border: "var(--hairline)",
                     background: isUser
                       ? "var(--bg)"
                       : "color-mix(in srgb, var(--bg-elevated) 88%, var(--bg))",
@@ -1370,7 +1370,7 @@ function ConversationView({ run, preloaded }: { run: Run; preloaded?: RunMessage
                             maxHeight: 340,
                             width: "auto",
                             borderRadius: 8,
-                            border: "1px solid var(--border)",
+                            border: "var(--hairline)",
                             objectFit: "contain",
                             display: "block",
                           }}
@@ -1524,7 +1524,7 @@ function ProcessNoteStack({ notes, defaultOpen }: { notes: string[]; defaultOpen
         onToggle={(e) => setOpen(e.currentTarget.open)}
         style={{
           width: "min(360px, 100%)",
-          border: "1px solid var(--border)",
+          border: "var(--hairline)",
           borderRadius: "var(--radius-sm)",
           background: "transparent",
           color: "var(--fg-dim)",
@@ -1544,7 +1544,7 @@ function ProcessNoteStack({ notes, defaultOpen }: { notes: string[]; defaultOpen
         </summary>
         <div
           style={{
-            borderTop: "1px solid var(--border)",
+            borderTop: "var(--hairline)",
             padding: "7px 10px",
             display: "flex",
             flexDirection: "column",
@@ -1706,7 +1706,7 @@ function ToolDisclosure({ tool }: { tool: RunToolCall }) {
     <details
       style={{
         width: "min(420px, 100%)",
-        border: "1px solid var(--border)",
+        border: "var(--hairline)",
         borderRadius: "var(--radius-sm)",
         background: "transparent",
         color: "var(--fg-dim)",
@@ -1749,7 +1749,7 @@ function ToolDisclosure({ tool }: { tool: RunToolCall }) {
       </summary>
       <div
         style={{
-          borderTop: "1px solid var(--border)",
+          borderTop: "var(--hairline)",
           padding: "7px 9px 8px",
           display: "grid",
           gap: 8,
@@ -1987,7 +1987,7 @@ function RaceAgentRow({
           minWidth: 0,
           height: 26,
           padding: "0 4px 0 7px",
-          border: "1px solid var(--border)",
+          border: "var(--hairline)",
           borderRadius: "var(--radius-sm)",
           background: "var(--bg)",
         }}
@@ -2146,7 +2146,7 @@ function RaceComposer({
       style={{
         margin: "0 8px 10px",
         padding: "9px",
-        border: "1px solid var(--border-strong)",
+        border: "var(--line-w) solid var(--border-strong)",
         borderRadius: "var(--radius-md)",
         background: "var(--bg-elevated)",
         display: "flex",
@@ -2176,7 +2176,7 @@ function RaceComposer({
           fontFamily: "inherit",
           color: "var(--fg-strong)",
           background: "var(--bg)",
-          border: "1px solid var(--border)",
+          border: "var(--hairline)",
           borderRadius: "var(--radius-sm)",
           padding: "7px 9px",
           outline: "none",
@@ -2279,7 +2279,7 @@ function TaskTerminal({ sessionId, theme }: { sessionId: string; theme: ThemeId 
         display: "flex",
         flexDirection: "column",
         background: "color-mix(in srgb, var(--terminal-bg) 96%, var(--bg))",
-        borderTop: "1px solid var(--terminal-border)",
+        borderTop: "var(--line-w) solid var(--terminal-border)",
       }}
     >
       <div ref={ref} style={{ minHeight: 0, padding: 4, height: "min(100%, 520px)" }} />
@@ -2354,7 +2354,7 @@ function ModelSelect({
           fontSize: 12,
           padding: "5px 9px",
           borderRadius: "var(--radius-sm)",
-          border: "1px solid var(--border)",
+          border: "var(--hairline)",
           color: value ? "var(--fg-strong)" : "var(--fg-subtle)",
           background: "var(--bg-elevated)",
           fontFamily: "var(--font-mono)",
@@ -2387,7 +2387,7 @@ function ModelSelect({
             maxHeight: 360,
             overflowY: "auto",
             background: "var(--bg-elevated)",
-            border: "1px solid var(--border)",
+            border: "var(--hairline)",
             borderRadius: "var(--radius-md)",
             boxShadow: "var(--panel-shadow)",
             zIndex: 20,
@@ -2409,7 +2409,7 @@ function ModelSelect({
                       fontSize: 11.5,
                       color: "var(--fg-subtle)",
                       padding: "8px 12px 4px",
-                      borderBottom: "1px solid var(--border)",
+                      borderBottom: "var(--hairline)",
                     }}
                   >
                     {isOpencodeGroup(provider) ? (
@@ -2613,7 +2613,7 @@ function TaskDetail({ task, theme }: { task: TaskSession; theme: ThemeId }) {
                   fontSize: 12,
                   padding: "5px 9px",
                   borderRadius: "var(--radius-sm)",
-                  border: "1px solid var(--border)",
+                  border: "var(--hairline)",
                   color: "var(--fg-dim)",
                   background: "var(--bg-elevated)",
                   fontFamily: "var(--font-mono)",
@@ -2846,7 +2846,7 @@ function RunDetail({
               height: 32,
               padding: "0 9px",
               borderRadius: "var(--radius-sm)",
-              border: "1px solid var(--border-strong)",
+              border: "var(--line-w) solid var(--border-strong)",
               background: "var(--bg)",
               color: "var(--fg-strong)",
               fontSize: 18,
@@ -2871,7 +2871,7 @@ function RunDetail({
             margin: "0 0 12px",
             padding: "8px 10px",
             borderRadius: "var(--radius-sm)",
-            border: "1px solid var(--border)",
+            border: "var(--hairline)",
             background: "var(--bg-elevated)",
             display: "flex",
             flexDirection: "column",
@@ -2964,7 +2964,7 @@ function RunDetail({
             margin: "0 0 12px",
             padding: "8px 10px",
             borderRadius: "var(--radius-sm)",
-            border: "1px solid var(--border)",
+            border: "var(--hairline)",
             background: "var(--bg-elevated)",
             fontSize: 12,
           }}
@@ -3018,7 +3018,7 @@ function RunDetail({
             margin: "0 0 12px",
             padding: "7px 9px",
             borderRadius: "var(--radius-sm)",
-            border: "1px solid var(--border)",
+            border: "var(--hairline)",
             background: "var(--bg-hover)",
             color: "var(--fg-subtle)",
             fontSize: 12,
@@ -3224,7 +3224,7 @@ function RunDetail({
         <div
           style={{
             margin: "0 0 16px",
-            border: "1px solid var(--border)",
+            border: "var(--hairline)",
             borderRadius: "var(--radius-sm)",
             background: "var(--bg-elevated)",
             overflow: "hidden",
@@ -3235,7 +3235,7 @@ function RunDetail({
               <div
                 style={{
                   padding: "9px 10px",
-                  borderBottom: "1px solid var(--border)",
+                  borderBottom: "var(--hairline)",
                   display: "flex",
                   alignItems: "center",
                   gap: 8,
@@ -3283,7 +3283,7 @@ function RunDetail({
                         alignItems: "center",
                         padding: "5px 10px",
                         fontSize: 12,
-                        borderTop: "1px solid color-mix(in srgb, var(--border) 55%, transparent)",
+                        borderTop: "var(--hairline-soft)",
                         borderRight: "none",
                         borderBottom: "none",
                         borderLeft: "none",
@@ -3317,7 +3317,7 @@ function RunDetail({
                 )}
               </div>
               {branchDiff.diff.trim() && (
-                <details style={{ borderTop: "1px solid var(--border)" }}>
+                <details style={{ borderTop: "var(--hairline)" }}>
                   <summary style={{ cursor: "default", padding: "8px 10px", color: "var(--fg-subtle)", fontSize: 12 }}>
                     Raw diff
                   </summary>
@@ -3563,12 +3563,12 @@ function ProjectSwitcher({
           style={{
             position: "absolute", top: "calc(100% + 5px)", right: 0, zIndex: 50,
             minWidth: 180, maxHeight: "min(50vh, 320px)", overflowY: "auto",
-            background: "var(--bg-elevated)", border: "1px solid var(--border-strong)",
+            background: "var(--bg-elevated)", border: "var(--line-w) solid var(--border-strong)",
             borderRadius: 8, boxShadow: "var(--panel-shadow)", padding: 4,
           }}
         >
           <ProjectOption label="All projects" active={value === "all"} onClick={() => pick("all")} />
-          {options.length > 0 && <div aria-hidden style={{ height: 1, background: "var(--border)", margin: "4px 6px" }} />}
+          {options.length > 0 && <div aria-hidden style={{ height: 0, borderTop: "var(--hairline-soft)", margin: "4px 6px" }} />}
           {options.map((o) => (
             <ProjectOption key={o.name} label={o.name} active={value === o.name} muted={!o.hasRuns} onClick={() => pick(o.name)} />
           ))}
@@ -3759,7 +3759,7 @@ function LiveSessionsStrip({
   };
 
   return (
-    <div className="klide-enter-rise" style={{ padding: "14px 8px 12px 16px", borderBottom: "1px solid var(--border)" }}>
+    <div className="klide-enter-rise" style={{ padding: "14px 8px 12px 16px", borderBottom: "var(--hairline)" }}>
       {sessions.length > 0 && (
       <div
         style={{
@@ -4540,10 +4540,10 @@ export function MissionControl({
            than squeezing search or wrapping. */
         .mc-srcscroll { display: flex; align-items: center; gap: 1px; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; scroll-snap-type: x proximity; }
         .mc-srcscroll::-webkit-scrollbar { height: 0; width: 0; display: none; }
-        .mc-src { height: 28px; min-width: 28px; flex-shrink: 0; padding: 0 9px; border: none; background: transparent; border-radius: 10px; cursor: default; display: grid; place-items: center; font-family: inherit; font-size: 12.5px; color: var(--fg-subtle); opacity: 0.42; transition: opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
+        .mc-src { height: 28px; min-width: 28px; flex-shrink: 0; padding: 0 9px; border: none; background: transparent; border-radius: var(--radius-lg); cursor: default; display: grid; place-items: center; font-family: inherit; font-size: 12.5px; color: var(--fg-subtle); opacity: 0.42; transition: opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
         .mc-src:hover { opacity: 1; }
         .mc-src.active { opacity: 1; background: var(--bg-hover); color: var(--fg-strong); }
-        .mc-srcdiv { width: 1px; height: 16px; background: var(--border); margin: 0 4px; flex-shrink: 0; }
+        .mc-srcdiv { width: 0; height: 16px; border-left: var(--hairline); margin: 0 4px; flex-shrink: 0; }
         /* Live-strip hover swap — the row rests as data (relative time) and
            offers its action (Reattach) in the same footprint under the
            pointer. Rows without an action keep the timestamp. */
@@ -4583,7 +4583,7 @@ export function MissionControl({
             placeholder="Search runs…"
             style={{
               width: "100%", height: 32, padding: "0 12px 0 32px",
-              border: "1px solid transparent", borderRadius: "var(--radius-lg)",
+              border: "var(--line-w) solid transparent", borderRadius: "var(--radius-lg)",
               background: "var(--bg-hover)", color: "var(--fg-strong)", font: "inherit", fontSize: 13, outline: "none",
               transition: "border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
             }}
@@ -4821,9 +4821,9 @@ export function MissionControl({
                           style={{
                             position: "relative",
                             zIndex: children.length + 1,
-                            border: "1px solid var(--border)",
+                            border: "var(--hairline)",
                             borderTop:
-                              race && !raceFirst ? "none" : "1px solid var(--border)",
+                              race && !raceFirst ? "none" : "var(--hairline)",
                             borderRadius: race
                               ? raceFirst && raceLast
                                 ? "var(--radius-xl)"
@@ -4902,7 +4902,7 @@ export function MissionControl({
                                         right: 7 + depth * 5,
                                         top: depth * 4,
                                         height: 6,
-                                        border: "1px solid var(--border)",
+                                        border: "var(--hairline)",
                                         borderTop: "none",
                                         borderRadius: "0 0 var(--radius-md) var(--radius-md)",
                                         background: "var(--bg-elevated)",
@@ -4959,8 +4959,8 @@ export function MissionControl({
                                             top: first ? -6 : 0,
                                             height: first ? "calc(50% + 6px)" : "50%",
                                             width: 9,
-                                            borderLeft: "1px solid var(--border)",
-                                            borderBottom: "1px solid var(--border)",
+                                            borderLeft: "var(--hairline)",
+                                            borderBottom: "var(--hairline)",
                                             borderBottomLeftRadius: "var(--radius-sm)",
                                           }}
                                         />
@@ -4974,7 +4974,7 @@ export function MissionControl({
                                               left: 9,
                                               top: first ? -6 : 0,
                                               bottom: -6,
-                                              borderLeft: "1px solid var(--border)",
+                                              borderLeft: "var(--hairline)",
                                             }}
                                           />
                                           <span
@@ -4984,14 +4984,14 @@ export function MissionControl({
                                               left: 9,
                                               top: "50%",
                                               width: 9,
-                                              borderTop: "1px solid var(--border)",
+                                              borderTop: "var(--hairline)",
                                             }}
                                           />
                                         </>
                                       )}
                                       <div
                                         style={{
-                                          border: "1px solid var(--border)",
+                                          border: "var(--hairline)",
                                           borderRadius: "var(--radius-md)",
                                           background: "var(--bg-elevated)",
                                           overflow: "hidden",
@@ -5068,7 +5068,7 @@ export function MissionControl({
               padding: "8px 14px",
               fontSize: 11,
               color: "var(--fg-subtle)",
-              borderTop: "1px solid var(--border)",
+              borderTop: "var(--hairline)",
             }}
           >
             Showing sample data. Local session logs were unavailable in this run.

@@ -25,7 +25,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: 20px;
+  border-radius: var(--radius-2xl);
   background: var(--bg);
   animation: library-in var(--motion-slow) var(--ease-out);
 }
@@ -53,7 +53,7 @@
   letter-spacing: -0.01em;
 }
 .library-title > svg { color: var(--fg-subtle); }
-.library-tabs { height: 32px; border-radius: 10px; }
+.library-tabs { height: 32px; border-radius: var(--radius-lg); }
 .library-tabs .klide-segmented-thumb,
 .library-tabs .klide-segmented-seg { border-radius: 8px; }
 .library-tabs .klide-segmented-seg { min-width: 116px; padding: 0 14px; font-size: 13px; }
@@ -76,7 +76,7 @@
 
 /* ---- rail and list, on chrome ---- */
 .klide-library { background: var(--bg); }
-.klide-library:not([data-embedded]) { border-radius: 20px; }
+.klide-library:not([data-embedded]) { border-radius: var(--radius-2xl); }
 .klide-library .klide-skills-column { border-right: 0; }
 .klide-library .library-rail { width: 196px; }
 .klide-library .library-list { width: 300px; }
@@ -91,8 +91,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid transparent;
-  border-radius: 12px;
+  border: var(--line-w) solid transparent;
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--fg) 5%, transparent);
   color: var(--fg-subtle);
   transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
@@ -130,8 +130,8 @@
 .library-page,
 .klide-library .klide-install-pane {
   margin: 0 10px 10px 0;
-  border: 1px solid var(--border);
-  border-radius: 14px;
+  border: var(--hairline);
+  border-radius: var(--radius-xl);
   background: var(--bg-elevated);
   box-shadow: 0 2px 5px rgb(0 0 0 / 3%);
 }
@@ -166,8 +166,8 @@
 /* Rows in one rounded group, split by hairlines. */
 .library-group {
   margin-top: 10px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
+  border: var(--hairline);
+  border-radius: var(--radius-xl);
   overflow: hidden;
 }
 .library-group > * {
@@ -182,13 +182,13 @@
   font: 12px var(--font-mono);
   text-align: left;
 }
-.library-group > * + * { border-top: 1px solid var(--border); }
+.library-group > * + * { border-top: var(--hairline); }
 .library-group > button:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); text-decoration: none; }
 .library-group > button:focus-visible { outline-offset: -2px !important; }
 
-.klide-library .klide-button { min-height: 34px; border-radius: 12px; }
+.klide-library .klide-button { min-height: 34px; border-radius: var(--radius-lg); }
 .klide-library .klide-button-primary { box-shadow: none; }
-.klide-library .klide-paper { border-radius: 14px; background: var(--bg-elevated); box-shadow: none; }
+.klide-library .klide-paper { border-radius: var(--radius-xl); background: var(--bg-elevated); box-shadow: none; }
 .klide-library .klide-paper-header {
   height: 40px;
   padding: 0 16px;
@@ -196,13 +196,13 @@
   font-size: 12px;
   letter-spacing: 0;
 }
-.klide-library .klide-tool-card { border-radius: 12px; }
+.klide-library .klide-tool-card { border-radius: var(--radius-lg); }
 .klide-library .klide-tool-card[data-checked="true"] { background: var(--bg-hover); border-color: var(--border); }
 .klide-library .klide-tool-card[data-checked="true"] .klide-tool-check { background: var(--control-primary-bg); border-color: transparent; color: var(--control-primary-fg); }
 .klide-library .klide-tool-card :is(.klide-tool-name, .klide-tool-desc) { font-size: 12px; }
 .klide-library .klide-install-pane { padding: 36px 40px 44px; }
 .klide-library .klide-install-form h1 { font-size: 24px; }
-.klide-library .klide-install-field .klide-cmd-input { border-color: var(--border); border-radius: 12px; }
+.klide-library .klide-install-field .klide-cmd-input { border-color: var(--border); border-radius: var(--radius-lg); }
 
 .library-empty { height: 100%; display: grid; place-items: center; padding: 40px; text-align: center; }
 .library-empty > div { max-width: 320px; }

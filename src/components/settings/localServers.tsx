@@ -115,7 +115,7 @@ function ManagedLocalServerRow({ provider }: { provider: string }) {
               height: 28,
               padding: "0 12px",
               borderRadius: "var(--radius-sm)",
-              border: "1px solid var(--border-strong)",
+              border: "var(--line-w) solid var(--border-strong)",
               background: running ? "var(--bg-hover)" : "var(--accent)",
               color: running ? "var(--fg-strong)" : "var(--control-primary-fg)",
               fontSize: 12,

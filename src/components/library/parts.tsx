@@ -143,8 +143,8 @@ export function renderMarkdown(text: string): ReactNode[] {
 export const fieldStyle: CSSProperties = {
   width: "100%",
   background: "var(--bg-elevated)",
-  border: "1px solid var(--border)",
-  borderRadius: 12,
+  border: "var(--hairline)",
+  borderRadius: "var(--radius-lg)",
   color: "var(--fg-strong)",
   font: "inherit",
   fontSize: 13,

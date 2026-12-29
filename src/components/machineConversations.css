@@ -10,7 +10,7 @@
   gap: 8px;
   margin: 0 18px;
   padding: 10px 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--hairline);
   color: var(--fg-subtle);
 }
 .klide-machine-history-bar :is(input, select, button), .klide-machine-history-list button {

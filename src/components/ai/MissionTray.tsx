@@ -150,7 +150,7 @@ export function MissionTray({ rows, reviewing, onReview }: {
   return (
     <div
       className="ai-msg-in klide-subagent-tray"
-      style={{ margin: "0 14px -1px", border: "1px solid var(--composer-border)", borderBottom: "none", borderRadius: "12px 12px 0 0", background: "var(--bg-elevated)", minWidth: 0 }}
+      style={{ margin: "0 14px -1px", border: "var(--hairline-composer)", borderBottom: "none", borderRadius: "var(--radius-lg) var(--radius-lg) 0 0", background: "var(--bg-elevated)", minWidth: 0 }}
     >
       <button
         type="button"

@@ -276,10 +276,10 @@ export function InlineMenu({
           alignItems: "center",
           gap: 6,
           height: 26,
-          border: "1px solid transparent",
+          border: "var(--line-w) solid transparent",
           background: open || hover ? "var(--bg-hover)" : "transparent",
           padding: "0 9px 0 8px",
-          borderRadius: 12,
+          borderRadius: "var(--radius-lg)",
           fontSize: 11,
           fontWeight: 500,
           fontFamily: mono ? "var(--font-mono)" : "inherit",
@@ -361,7 +361,7 @@ export function InlineMenu({
               alignItems: "center",
               gap: 9,
               padding: "10px 12px 9px",
-              borderBottom: "1px solid var(--panel-border)",
+              borderBottom: "var(--hairline-panel)",
               background: "color-mix(in srgb, var(--panel-highlight) 30%, transparent)",
             }}
           >
@@ -373,7 +373,7 @@ export function InlineMenu({
                 height: 26,
                 borderRadius: 8,
                 background: "var(--bg-elevated)",
-                border: "1px solid var(--border)",
+                border: "var(--hairline)",
                 color: "var(--fg-subtle)",
                 flexShrink: 0,
               }}

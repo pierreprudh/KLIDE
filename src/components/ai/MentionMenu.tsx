@@ -56,7 +56,7 @@ export function MentionMenu({
         maxHeight,
         overflowY: "auto",
         background: "var(--bg-elevated)",
-        border: "1px solid var(--border-strong)",
+        border: "var(--line-w) solid var(--border-strong)",
         borderRadius: "var(--radius-md)",
         boxShadow: "0 6px 24px rgba(38, 38, 32, 0.14)",
         padding: 4,

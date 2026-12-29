@@ -120,7 +120,7 @@ export function InlineDiffReview({ edit, onApply, onApplyAll, onReject, onRevert
       </div>
 
       {expanded && (
-        <div style={{ borderTop: "1px solid var(--border)", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, padding: "10px 14px 12px" }}>
+        <div style={{ borderTop: "var(--hairline)", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, padding: "10px 14px 12px" }}>
           {edit.reason && (
             <div style={{ fontSize: 12, lineHeight: 1.45, color: "var(--fg-subtle)" }}>{edit.reason}</div>
           )}

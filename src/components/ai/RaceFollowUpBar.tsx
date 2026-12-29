@@ -39,7 +39,7 @@ export function RaceFollowUpBar({
         gap: 8,
         padding: "7px 9px",
         background: "var(--bg-elevated)",
-        border: "1px solid var(--border-strong)",
+        border: "var(--line-w) solid var(--border-strong)",
         borderRadius: "var(--radius-md)",
       }}
     >

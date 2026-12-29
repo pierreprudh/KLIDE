@@ -405,7 +405,7 @@ export function AnchoredWorkbench(props: Props) {
             width: 460,
             maxHeight: "calc(100% - 28px)",
             background: "var(--bg-elevated)",
-            border: "1px solid var(--panel-border)",
+            border: "var(--hairline-panel)",
             borderRadius: "var(--radius-xl)",
             boxShadow: "var(--panel-shadow)",
             zIndex: 20,

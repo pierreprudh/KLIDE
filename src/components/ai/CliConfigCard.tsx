@@ -65,9 +65,9 @@ export function CliConfigCard({ options, workspaceRoot, onApply, disabled = fals
   return (
     <section
       aria-label="Claude Code settings"
-      style={{ border: "1px solid var(--border)", borderRadius: 12, background: "color-mix(in srgb, var(--bg-elevated) 45%, transparent)", margin: "2px 0 4px", overflow: "hidden" }}
+      style={{ border: "var(--hairline)", borderRadius: "var(--radius-lg)", background: "color-mix(in srgb, var(--bg-elevated) 45%, transparent)", margin: "2px 0 4px", overflow: "hidden" }}
     >
-      <header style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderBottom: "1px solid var(--border)" }}>
+      <header style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderBottom: "var(--hairline)" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ color: "var(--fg-strong)", fontSize: 13, fontWeight: 600 }}>Claude Code settings</div>
           <div style={{ color: "var(--fg-subtle)", fontSize: 12 }}>Changes are confirmed from Claude Code's config</div>
@@ -115,7 +115,7 @@ export function CliConfigCard({ options, workspaceRoot, onApply, disabled = fals
         })}
         {shown.length === 0 && <div style={{ padding: "10px 14px", fontSize: 12, color: "var(--fg-subtle)" }}>No setting matches.</div>}
       </div>
-      <footer style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 14, padding: "10px 14px", borderTop: "1px solid var(--border)" }}>
+      <footer style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 14, padding: "10px 14px", borderTop: "var(--hairline)" }}>
         {count > 0 && (
           <button type="button" onClick={() => setStaged({})} style={textButton("var(--fg-subtle)")}>Reset</button>
         )}

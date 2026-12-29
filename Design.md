@@ -43,7 +43,7 @@ seo:
       answer: "The foundation uses cool light grey (#F5F6F7), white (#FFFFFF) and cool-grey borders (#E4E7EB, #DADEE3 in Cerulean). Charcoal opacity stops provide coherent hover fills and text hierarchies without beige or cream tints."
     - id: "shape-language"
       title: "What is Klide's shape language?"
-      answer: "Related settings use 20px rounded groups and 12px rounded controls, with generous spacing, fine dividers and subtle shadows. Compact utility elements can use the smaller radius tokens. Switches stay pill-shaped. Chevrons are functional dropdown or disclosure affordances; full arrows convey directional navigation."
+      answer: "Corners follow the size of the thing: 12px for windows, dialogs and settings groups, 10px for cards, panes and menus, 8px for buttons and fields, 6px and less for rows and small parts. Nothing is rounder than 12px except the Welcome picture (14px). Switches stay pill-shaped. Chevrons are functional dropdown or disclosure affordances; full arrows convey directional navigation."
     - id: "use-in-project"
       title: "Can I use this DESIGN.md to drive changes in the app?"
       answer: "Yes — this file is the source of truth. To change a color, spacing value, or radius, edit the value here AND in `src/styles/tokens.css`. The tokens.css file is the actual implementation; this file is the human-readable spec. Every variable has a Key in the tokens table below so you can grep for it."
@@ -122,10 +122,10 @@ rounded:
   micro:       4px   # Small marks
   standard:    6px   # Buttons, inputs, navigation
   comfortable: 8px   # Compact cards, dividers
-  card:        12px  # Standard cards, image containers
-  container:   16px  # Footer sections, large panels (rare)
-  settings-panel:   20px  # Rounded settings groups
-  settings-control: 12px  # Settings buttons, inputs and selects
+  card:        10px  # Cards, panes, the message box, menus (--radius-xl)
+  container:   12px  # Windows, dialogs, settings groups (--radius-2xl)
+  settings-panel:   12px  # Settings groups
+  settings-control: 8px   # Settings buttons, inputs and selects
   full:        9999px  # Pill-shaped switches and icon toggles
 
 spacing:
@@ -302,13 +302,13 @@ principles:
   - "Water blue, rarely. The accent (#2596BE) marks the few things that are highlighted, so it is noticed. Buttons are charcoal, and a page at rest has almost no colour."
   - "Charcoal over black. Text is #1c1c1c, not #000. The slight off-black reads as organic, not digital."
   - "Opacity grays over hex grays. Every gray is the same charcoal at a different transparency. Tonal coherence is automatic."
-  - "Crisp edges contain rounded groups: a fine, defined line and one close shadow, never a wide haze. No frost behind text that sits on a plain surface. Keep dividers fine and spacing generous."
+  - "Crisp edges contain rounded groups: a fine, defined line and one close shadow, never a wide haze. Outlines and dividers use --hairline (or -soft, -panel, -composer), which is one real pixel in the two Cerulean themes; corners use the --radius tokens. No frost behind text that sits on a plain surface. Keep dividers fine and spacing generous."
   - "The app opens at 95% (`src/appZoom.ts`). The window buttons don't zoom, so anything level with them divides by --window-zoom."
   - "Readable at that size. No text under 11px (10.4pt; Apple's minimum on the Mac is 10pt), text at 4.5:1 on its surface, and controls that take clicks over at least 20pt: a smaller one adds `.klide-hit`. As text, the accent is --accent-strong. `src/styles/focus-contrast.test.mjs` checks the sizes and the main colours."
   - "Navigation recedes. The rail's names sit a step behind the page's text; the open row and the pointer bring them forward."
   - "Selection is a grey lift, not a colour. Picked rows in lists and menus (Explorer, Git Review files, Where it runs) fill with the text colour at ~10% and hover at ~5%, on 8px corners — never the accent. The one exception is the rail in Cerulean and Cerulean Dark, where the row you are on is water blue."
-  - "The anchored IDE is rounded panes on the chrome: the editor, AI panel and terminal are 14px cards with a fine border and an 8px gutter between them, the Explorer sits straight on the chrome. Open tabs share one soft rounded group and the open file's tab grows into the editor. Code is set at 1.7. The status bar holds state (branch, file, language) and two controls, in one font."
-  - "Code intelligence reads as Klide, not Monaco. Suggestions, hovers and signatures are solid paper sheets with 12px corners, a fine border and one soft shadow; rows are inset, with no symbol icons; a match stands out by weight; brackets take the ink of the text; files are named from the open folder; an error is one fine line, not a wave. Errors and warnings use --danger and --warning (EDITOR_SIGNALS in src/theme.ts mirrors the tokens)."
+  - "The anchored IDE is rounded panes on the chrome: the editor, AI panel and terminal are 10px cards with a fine border and an 8px gutter between them, the Explorer sits straight on the chrome. Open tabs share one soft rounded group and the open file's tab grows into the editor. Code is set at 1.7. The status bar holds state (branch, file, language) and two controls, in one font."
+  - "Code intelligence reads as Klide, not Monaco. Suggestions, hovers and signatures are solid paper sheets with 10px corners, a fine border and one soft shadow; rows are inset, with no symbol icons; a match stands out by weight; brackets take the ink of the text; files are named from the open folder; an error is one fine line, not a wave. Errors and warnings use --danger and --warning (EDITOR_SIGNALS in src/theme.ts mirrors the tokens)."
   - "San Francisco for the macOS interface; Inter for the wordmark. Keep the current light and dark themes."
   - "Monaspace over JetBrains. Code gets a different typeface. Same warmth, but mechanical."
   - "No chips, status dots, side stripes or middle dots. Separate things with space, weight or a quieter ink. The one dot is the rail's mark for a conversation that finished unseen."

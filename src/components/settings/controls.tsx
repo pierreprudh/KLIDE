@@ -385,7 +385,7 @@ export function ThemeSwatch({ colors, size = 26 }: { colors: string[]; size?: nu
         width: size,
         height: size,
         borderRadius: "var(--radius-xs)",
-        border: "1px solid var(--border-strong)",
+        border: "var(--line-w) solid var(--border-strong)",
         overflow: "hidden",
         display: "grid",
         gridTemplateColumns: "1fr 1fr",
@@ -497,7 +497,7 @@ export function Stepper({
         gap: 2,
         padding: 2,
         borderRadius: "var(--radius-md)",
-        border: "1px solid var(--border-strong)",
+        border: "var(--line-w) solid var(--border-strong)",
         background: "color-mix(in srgb, var(--bg-elevated) 88%, transparent)",
       }}
     >
@@ -835,7 +835,7 @@ export function IconButton({
         width: 28,
         height: 28,
         borderRadius: "var(--radius-sm)",
-        border: "1px solid transparent",
+        border: "var(--line-w) solid transparent",
         background: "transparent",
         color: "var(--fg-subtle)",
         cursor: "default",

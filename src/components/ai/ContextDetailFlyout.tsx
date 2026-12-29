@@ -28,7 +28,7 @@ export function ContextDetailFlyout({ top, onRight, children }: {
 
   return (
     <div ref={ref} className="popover-enter" aria-hidden="true"
-      style={{ position: "absolute", top: top - 9, ...(onRight ? { left: "calc(100% + 8px)" } : { right: "calc(100% + 8px)" }), width: 216, maxHeight: "calc(100vh - 16px)", overflowY: "auto", padding: "8px 11px 9px", borderRadius: "var(--radius-lg)", border: "1px solid var(--border-strong)", background: "var(--bg-elevated)", boxShadow: "0 14px 38px rgba(38, 38, 32, 0.18)", pointerEvents: "none", display: "grid", gap: 6, fontSize: 12, lineHeight: 1.25 }}>
+      style={{ position: "absolute", top: top - 9, ...(onRight ? { left: "calc(100% + 8px)" } : { right: "calc(100% + 8px)" }), width: 216, maxHeight: "calc(100vh - 16px)", overflowY: "auto", padding: "8px 11px 9px", borderRadius: "var(--radius-lg)", border: "var(--line-w) solid var(--border-strong)", background: "var(--bg-elevated)", boxShadow: "0 14px 38px rgba(38, 38, 32, 0.18)", pointerEvents: "none", display: "grid", gap: 6, fontSize: 12, lineHeight: 1.25 }}>
       {children}
     </div>
   );

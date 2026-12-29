@@ -248,7 +248,7 @@ export function ActivityHeatmap<T extends { createdMs: number }>({
                     border: key
                       ? key === selectedDay
                         ? "1px solid var(--fg-strong)"
-                        : "1px solid var(--border)"
+                        : "var(--hairline)"
                       : "none",
                     // A quiet ring marks the selected day without resizing the cell.
                     boxShadow:

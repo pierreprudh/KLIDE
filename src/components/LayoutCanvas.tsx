@@ -191,7 +191,7 @@ export function LayoutCanvas({
           height: 230,
           padding: 8,
           borderRadius: "var(--radius-md)",
-          border: "1px solid var(--border)",
+          border: "var(--hairline)",
           background: "var(--bg)",
         }}
       >
@@ -214,7 +214,7 @@ export function LayoutCanvas({
           <div
             style={{
               borderRadius: "var(--radius-sm)",
-              border: "1px solid var(--border-strong)",
+              border: "var(--line-w) solid var(--border-strong)",
               background: "var(--bg-elevated)",
               display: "grid",
               placeItems: "center",

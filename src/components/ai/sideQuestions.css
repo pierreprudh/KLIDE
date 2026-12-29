@@ -62,7 +62,7 @@
   gap: 6px;
   height: 26px;
   padding: 0 10px 0 7px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   color: var(--fg-subtle);
   font: inherit;
   animation: klide-btw-fade var(--motion-med) var(--ease-out);
@@ -124,7 +124,7 @@
   place-items: center;
   width: 26px;
   height: 26px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   color: var(--fg-subtle);
   transition: color var(--motion-fast), background var(--motion-fast);
 }

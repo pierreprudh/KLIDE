@@ -156,7 +156,7 @@ const AuthorAvatar = memo(function AuthorAvatar({ name, email, size }: { name: s
         display: "grid",
         placeItems: "center",
         background: "var(--bg-hover)",
-        border: "1px solid var(--border)",
+        border: "var(--hairline)",
         color: "var(--fg-subtle)",
         fontSize: Math.max(7, size * 0.52),
         fontWeight: 600,
@@ -463,7 +463,7 @@ const CommitMessage = memo(function CommitMessage({ body }: { body: string }) {
     <div style={{ padding: "4px 16px 10px", fontSize: 13, lineHeight: 1.55 }}>
       {rendered}
       {trailers.length > 0 && (
-        <div style={{ marginTop: text ? 8 : 0, paddingTop: text ? 6 : 0, borderTop: text ? "1px solid var(--border)" : "none" }}>
+        <div style={{ marginTop: text ? 8 : 0, paddingTop: text ? 6 : 0, borderTop: text ? "var(--hairline)" : "none" }}>
           {trailers.map((t) => {
             const provider = trailerProvider(t);
             return (
@@ -495,7 +495,7 @@ const DETAIL_PCT_MAX = 85;
  *  tracked; icons only where they aid scanning). */
 function DetailSection({ icon, label, meta }: { icon: ReactNode; label: string; meta?: ReactNode }) {
   return (
-    <div style={{ height: 28, display: "flex", alignItems: "center", gap: 8, padding: "0 16px", borderTop: "1px solid var(--border)", background: "color-mix(in srgb, var(--bg-hover) 45%, transparent)" }}>
+    <div style={{ height: 28, display: "flex", alignItems: "center", gap: 8, padding: "0 16px", borderTop: "var(--hairline)", background: "color-mix(in srgb, var(--bg-hover) 45%, transparent)" }}>
       <span style={{ display: "inline-flex", color: "var(--fg-dim)", flexShrink: 0 }}>{icon}</span>
       <span style={{ fontSize: 12, fontWeight: 600, color: "var(--fg-subtle)" }}>{label}</span>
       <span style={{ flex: 1 }} />
@@ -602,7 +602,7 @@ export function CommitDetailPane({
           : "height var(--motion-slow) var(--ease-soft), opacity var(--motion-med) var(--ease-out)",
         flexShrink: 0, display: "flex", flexDirection: "column", minHeight: 0,
         // A card like the panes above it, under the same 10px gutter.
-        margin: entered ? "0 10px 10px" : "0 10px", border: "1px solid var(--border)", borderRadius: "var(--radius-xl)",
+        margin: entered ? "0 10px 10px" : "0 10px", border: "var(--hairline)", borderRadius: "var(--radius-xl)",
         position: "relative", background: "var(--bg-panel)", overflow: "hidden",
         "--bg-elevated": "var(--bg-panel)",
       } as React.CSSProperties}
@@ -615,7 +615,7 @@ export function CommitDetailPane({
           style={{ position: "absolute", top: -3, left: 0, right: 0, height: 7, cursor: "row-resize", zIndex: 1 }}
         />
       )}
-      <div style={{ height: 36, flexShrink: 0, padding: "0 10px 0 16px", display: "flex", alignItems: "center", gap: 10, borderBottom: collapsed ? "none" : "1px solid var(--border)", fontSize: 12 }}>
+      <div style={{ height: 36, flexShrink: 0, padding: "0 10px 0 16px", display: "flex", alignItems: "center", gap: 10, borderBottom: collapsed ? "none" : "var(--hairline)", fontSize: 12 }}>
         <button
           onClick={copyHash}
           title={hashCopied ? "Copied!" : `Copy full hash\n${detail.hash}`}
@@ -832,7 +832,7 @@ const GitHistoryGraphInner = memo(function GitHistoryGraphInner({ workspaceRoot,
       {/* Column headers */}
       <div
         className="pane-inset-top"
-        style={{ height: 28, flexShrink: 0, display: "flex", alignItems: "center", borderBottom: "1px solid var(--border)", padding: "0 8px 0 0" }}
+        style={{ height: 28, flexShrink: 0, display: "flex", alignItems: "center", borderBottom: "var(--hairline)", padding: "0 8px 0 0" }}
       >
         <span style={{ ...headerCellStyle, width: graphW, paddingLeft: GRAPH_PAD }}>Graph</span>
         {dims.author === "avatar" && <span style={{ width: dims.avatar + 14, flexShrink: 0 }} />}

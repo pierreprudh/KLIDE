@@ -150,6 +150,12 @@
      (modals, menus) that need to lift above other surfaces. */
   --panel-glass:      color-mix(in srgb, var(--bg-elevated) 78%, transparent);
   --panel-border:     color-mix(in srgb, var(--border) 80%, transparent);
+  /* Every outline and divider. A theme can make them finer in one place. */
+  --line-w:             1px;
+  --hairline:           var(--line-w) solid var(--border);
+  --hairline-soft:      var(--line-w) solid color-mix(in srgb, var(--border) 70%, transparent);
+  --hairline-panel:     var(--line-w) solid var(--panel-border);
+  --hairline-composer:  var(--line-w) solid var(--composer-border);
   --panel-highlight:  rgba(255, 255, 255, 0.72);
   --panel-shadow:
     0 1px 1px rgba(28, 28, 28, 0.025),
@@ -229,7 +235,8 @@
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
-  --radius-xl: 12px; /* Design.md rounded.card — standard cards, workbench panes */
+  --radius-xl: 10px;  /* Cards, panes, the message box, menus */
+  --radius-2xl: 12px; /* Windows, dialogs, settings groups: nothing is rounder */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-soft: cubic-bezier(0.32, 0.72, 0, 1);
   /* Sampled spring — lands at 1, overshoots gently to ~1.04, settles. */
@@ -606,7 +613,11 @@
   --terminal-cursor:  #2596BE;
 
   --panel-glass:      color-mix(in srgb, #FFFFFF 88%, transparent);
-  --panel-border:     var(--border);
+  --panel-border:     #C2C8CF;
+  /* One real pixel on a Retina screen, so it is darker than --border. */
+  --line-w:           0.5px;
+  --hairline:         var(--line-w) solid #C2C8CF;
+  --hairline-soft:    var(--line-w) solid #D3D8DD;
   --panel-highlight:  rgba(255, 255, 255, 0.9);
   --panel-shadow:
     0 1px 2px rgba(28, 27, 24, 0.06),
@@ -615,7 +626,7 @@
 
   /* The chatbox and everything that opens out of it: white, no accent mix. */
   --composer-glass:       #FFFFFF;
-  --composer-border:      #D3D8DE;
+  --composer-border:      #B4BBC3;
   --composer-blur:        none;
   --composer-glass-hover: #F5F6F7;
 }
@@ -670,7 +681,10 @@
   --terminal-cursor:  #4FB4D8;
 
   --panel-glass:      color-mix(in srgb, var(--bg-elevated) 70%, transparent);
-  --panel-border:     #3A3833;
+  --panel-border:     #4A4841;
+  --line-w:           0.5px;
+  --hairline:         var(--line-w) solid #45433C;
+  --hairline-soft:    var(--line-w) solid #383630;
   --panel-highlight:  rgba(255, 255, 255, 0.045);
   --panel-shadow:
     0 1px 2px rgba(0, 0, 0, 0.3),
@@ -679,17 +693,30 @@
 
   /* The chatbox and everything that opens out of it: neutral, no accent mix. */
   --composer-glass:       #1B1B18;
-  --composer-border:      #403E38;
+  --composer-border:      #56534B;
   --composer-blur:        none;
   --composer-glass-hover: #22221F;
 }
 
+/* Off Retina a pixel is twice as thick, so it takes the lighter colour back. */
+@media (max-resolution: 1.4dppx) {
+  :root:is([data-theme="cerulean"], [data-theme="cerulean-dark"]) {
+    --line-w:          1px;
+    --hairline:        1px solid var(--border);
+    --hairline-soft:   1px solid var(--border);
+    --panel-border:    var(--border);
+    --composer-border: var(--border);
+  }
+}
 /* The one place the rail shows blue: the row you are on. */
 :root:is([data-theme="cerulean"], [data-theme="cerulean-dark"]) .klide-focus-rail {
   --rail-fill-active: var(--accent-soft);
 }
 
 /* Hover is not a highlight — the start cards lift on a neutral hairline. */
+:root:is([data-theme="cerulean"], [data-theme="cerulean-dark"]) .klide-focus-home-card {
+  border-color: var(--panel-border);
+}
 :root:is([data-theme="cerulean"], [data-theme="cerulean-dark"]) .klide-focus-home-card:hover {
   border-color: var(--border-strong);
 }
@@ -847,7 +874,7 @@ input.klide-bare-filter:focus-visible {
   min-height: 30px;
   padding: 0 12px;
   border-radius: var(--radius-md);
-  border: 1px solid transparent;
+  border: var(--line-w) solid transparent;
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
@@ -899,7 +926,7 @@ input.klide-bare-filter:focus-visible {
   box-sizing: border-box;
   min-height: 32px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border);
+  border: var(--hairline);
   background: color-mix(in srgb, var(--bg) 68%, var(--bg-elevated) 32%);
   color: var(--fg-strong);
   font: inherit;
@@ -963,7 +990,7 @@ select.klide-field {
   align-items: center;
   gap: 6px;
   padding: 2px 0 4px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 48%, transparent);
+  border-bottom: var(--line-w) solid color-mix(in srgb, var(--border-strong) 48%, transparent);
   transition:
     border-color var(--motion-fast) var(--ease-out),
     box-shadow var(--motion-fast) var(--ease-out);
@@ -1021,7 +1048,7 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 
 .klide-diff-comment-icon {
-  border: 1px solid transparent;
+  border: var(--line-w) solid transparent;
   background: transparent;
   color: var(--fg-dim);
   display: inline-grid;
@@ -1037,7 +1064,7 @@ textarea.klide-diff-comment-input:focus-visible {
   display: inline-grid;
   place-items: center;
   padding: 0;
-  border: 1px solid transparent;
+  border: var(--line-w) solid transparent;
   background: transparent;
   color: var(--fg-subtle);
 }
@@ -1060,7 +1087,7 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 
 .klide-surface {
-  border: 1px solid color-mix(in srgb, var(--border-strong) 72%, transparent);
+  border: var(--line-w) solid color-mix(in srgb, var(--border-strong) 72%, transparent);
   border-radius: var(--radius-lg);
   background:
     linear-gradient(
@@ -1083,7 +1110,7 @@ textarea.klide-diff-comment-input:focus-visible {
   gap: 18px;
   margin-bottom: 28px;
   padding-bottom: 24px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  border-bottom: var(--hairline-soft);
 }
 .klide-settings-breadcrumb {
   margin-bottom: 7px;
@@ -1161,7 +1188,7 @@ textarea.klide-diff-comment-input:focus-visible {
 .klide-settings-row {
   min-height: 68px;
   padding: 14px 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 52%, transparent);
+  border-bottom: var(--hairline-soft);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -1224,7 +1251,7 @@ textarea.klide-diff-comment-input:focus-visible {
   max-width: 100%;
   min-height: 38px;
   padding: 0 12px 0 14px;
-  border: 1px solid var(--border);
+  border: var(--hairline);
   border-radius: 8px;
   background: color-mix(in srgb, var(--bg) 38%, var(--bg-elevated));
   transition: border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
@@ -1287,7 +1314,7 @@ textarea.klide-diff-comment-input:focus-visible {
   display: block;
   height: 78px;
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: var(--hairline);
   border-radius: 8px;
   background: var(--preview-surface);
   transition: border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
@@ -1297,7 +1324,7 @@ textarea.klide-diff-comment-input:focus-visible {
 }
 .klide-settings-theme-option[aria-checked="true"] .klide-settings-theme-preview {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 15%, transparent);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 .klide-settings-theme-preview-bar {
   position: absolute;
@@ -1530,7 +1557,7 @@ textarea.klide-diff-comment-input:focus-visible {
   gap: 9px;
   min-height: 34px;
   padding: 7px 10px;
-  border: 1px solid transparent;
+  border: var(--line-w) solid transparent;
   border-radius: 7px;
   background: transparent;
   color: var(--fg-subtle);
@@ -1824,7 +1851,7 @@ textarea::placeholder { color: var(--fg-subtle); }
   height: 24px;
   border-radius: 999px;
   padding: 3px;
-  border: 1px solid var(--border-strong);
+  border: var(--line-w) solid var(--border-strong);
   background: var(--bg-hover);
   display: flex;
   align-items: center;
@@ -1859,7 +1886,7 @@ textarea::placeholder { color: var(--fg-subtle); }
   min-height: 18px;
   padding: 3px 6px;
   border-radius: var(--radius-xs);
-  border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+  border: var(--line-w) solid color-mix(in srgb, var(--border-strong) 70%, transparent);
   color: var(--fg-subtle);
   background: color-mix(in srgb, var(--bg) 78%, var(--bg-elevated));
   font-family: var(--font-mono);
@@ -2147,7 +2174,7 @@ textarea::placeholder { color: var(--fg-subtle); }
   padding: 5px 8px;
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  border: var(--hairline);
   color: var(--fg);
   font-family: var(--font-ui);
   font-size: 11.5px;
@@ -2301,7 +2328,7 @@ textarea::placeholder { color: var(--fg-subtle); }
   position: relative;
   z-index: 4;
   background: var(--panel-glass);
-  border: 1px solid var(--panel-border);
+  border: var(--hairline-panel);
   border-radius: var(--radius-md);
   box-shadow:
     inset 0 1px 0 var(--panel-highlight),
@@ -2379,8 +2406,8 @@ textarea::placeholder { color: var(--fg-subtle); }
    no tint, no blur. Apply is the one filled control; the rest are text. */
 .klide-diff-card {
   margin-bottom: 8px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
+  border: var(--hairline);
+  border-radius: var(--radius-2xl);
   background: var(--bg-elevated);
   overflow: hidden;
   min-width: 0;
@@ -2389,7 +2416,7 @@ textarea::placeholder { color: var(--fg-subtle); }
   height: 28px;
   padding: 0 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--fg-subtle);
   font: inherit;
@@ -2409,7 +2436,7 @@ textarea::placeholder { color: var(--fg-subtle); }
   height: 28px;
   padding: 0 14px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--control-primary-bg);
   color: var(--control-primary-fg);
   font: inherit;
@@ -2426,8 +2453,8 @@ textarea::placeholder { color: var(--fg-subtle); }
   min-width: 0;
   height: 30px;
   padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: var(--hairline);
+  border-radius: var(--radius-lg);
   background: var(--bg);
   color: var(--fg-strong);
   font: inherit;
@@ -2654,7 +2681,7 @@ textarea::placeholder { color: var(--fg-subtle); }
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  border: var(--hairline-soft);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--bg) 92%, transparent);
   box-shadow: inset 0 1px 0 var(--panel-highlight);
@@ -2695,7 +2722,7 @@ textarea::placeholder { color: var(--fg-subtle); }
 :root .monaco-editor .suggest-details::before,
 :root .monaco-editor .suggest-widget::before {
   background: var(--bg-panel);
-  border: 1px solid var(--border);
+  border: var(--hairline);
   border-radius: var(--radius-xl);
   box-shadow: var(--code-sheet-shadow);
 }
@@ -2921,7 +2948,7 @@ textarea::placeholder { color: var(--fg-subtle); }
 /* --- References: a card set into the code. */
 :root .monaco-editor .zone-widget .zone-widget-container.reference-zone-widget {
   box-sizing: border-box;
-  border: 1px solid var(--border) !important;
+  border: var(--hairline) !important;
   border-radius: var(--radius-xl);
   box-shadow: none;
   background: var(--bg-panel);
@@ -3100,7 +3127,7 @@ textarea::placeholder { color: var(--fg-subtle); }
    a calm timeline, not a stack of cards. */
 .klide-think > summary {
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--hairline);
   transition: opacity var(--motion-fast) var(--ease-out);
   /* The line is full width; the label and chevron are the control. */
   pointer-events: none;
@@ -3630,7 +3657,7 @@ textarea::placeholder { color: var(--fg-subtle); }
 .todo-scroll::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--fg-dim) 38%, transparent);
   border-radius: 999px;
-  border: 1px solid transparent;
+  border: var(--line-w) solid transparent;
   background-clip: padding-box;
 }
 .todo-scroll::-webkit-scrollbar-thumb:hover {
@@ -3647,7 +3674,7 @@ textarea::placeholder { color: var(--fg-subtle); }
 .live-scroll::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--fg-dim) 32%, transparent);
   border-radius: 999px;
-  border: 1px solid transparent;
+  border: var(--line-w) solid transparent;
   background-clip: padding-box;
 }
 .live-scroll::-webkit-scrollbar-thumb:hover {
@@ -3684,7 +3711,7 @@ textarea::placeholder { color: var(--fg-subtle); }
    glass from going grey. */
 .menu-glass {
   background: var(--composer-glass);
-  border: 1px solid var(--composer-border);
+  border: var(--hairline-composer);
   border-radius: var(--radius-md);
   /* A glass sheet is lit from above: a hairline of light on the top edge, a
      hairline of shade on the bottom, then the panel shadow for depth. Both
@@ -4068,7 +4095,7 @@ button:focus-visible .menu-leadout {
   padding-block: 40px;
   padding-inline: clamp(20px, 6%, 64px);
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  border: var(--hairline);
   border-radius: var(--radius-md);
   font-size: var(--fs-md);
   line-height: 1.65;
@@ -4153,7 +4180,7 @@ button:focus-visible .menu-leadout {
    feel like a document, not a panel. */
 .klide-paper {
   position: relative;
-  border: 1px solid var(--border);
+  border: var(--hairline);
   border-radius: var(--radius-md);
   background: var(--bg);
   box-shadow:
@@ -4168,7 +4195,7 @@ button:focus-visible .menu-leadout {
   gap: 10px;
   height: 32px;
   padding: 0 14px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--hairline);
   background: color-mix(in srgb, var(--bg-elevated) 65%, transparent);
   color: var(--fg-subtle);
   font-family: var(--font-mono);
@@ -4197,7 +4224,7 @@ button:focus-visible .menu-leadout {
   text-align: left;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
+  border: var(--hairline);
   background: transparent;
   transition:
     background var(--motion-fast) var(--ease-out),
@@ -4219,7 +4246,7 @@ button:focus-visible .menu-leadout {
   width: 14px;
   height: 14px;
   border-radius: var(--radius-xs);
-  border: 1px solid var(--border-strong);
+  border: var(--line-w) solid var(--border-strong);
   background: transparent;
   display: grid;
   place-items: center;
@@ -4377,7 +4404,7 @@ button:focus-visible .menu-leadout {
   text-align: left;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid transparent;
+  border: var(--line-w) solid transparent;
   background: transparent;
   color: var(--fg);
   transition:
@@ -4409,7 +4436,7 @@ button:focus-visible .menu-leadout {
   place-items: center;
   color: var(--fg-subtle);
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  border: var(--hairline);
   border-radius: var(--radius-sm);
   transition:
     color var(--motion-fast) var(--ease-out),
@@ -4455,7 +4482,7 @@ button:focus-visible .menu-leadout {
   text-align: left;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid transparent;
+  border: var(--line-w) solid transparent;
   background: transparent;
   color: var(--fg);
   transition:
@@ -4649,7 +4676,7 @@ button:focus-visible .menu-leadout {
   border-radius: var(--radius-sm);
   color: var(--fg-subtle);
   background: transparent;
-  border: 1px solid transparent;
+  border: var(--line-w) solid transparent;
   transition:
     background var(--motion-fast) var(--ease-out),
     color var(--motion-fast) var(--ease-out),
@@ -4824,7 +4851,7 @@ button:focus-visible .menu-leadout {
 .klide-explorer-row {
   grid-template-columns: 16px 16px 1fr auto;
   /* Reserved so the inline-rename state can show a border without reflow. */
-  border: 1px solid transparent;
+  border: var(--line-w) solid transparent;
   gap: 4px;
   height: 26px;
   padding: 0 8px 0 0;
@@ -5008,7 +5035,7 @@ button:focus-visible .menu-leadout {
   max-width: 360px;
   padding: 10px 12px;
   background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
+  border: var(--line-w) solid var(--border-strong);
   border-radius: var(--radius-md);
   box-shadow:
     inset 0 1px 0 var(--panel-highlight),
@@ -5072,7 +5099,7 @@ button:focus-visible .menu-leadout {
   font-weight: 500;
   color: var(--fg);
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: var(--hairline);
   transition:
     background var(--motion-fast) var(--ease-out),
     border-color var(--motion-fast) var(--ease-out),
@@ -5381,7 +5408,7 @@ button:focus-visible .menu-leadout {
   flex: 1;
   height: 24px;
   padding: 0 8px;
-  border: 1px solid var(--border);
+  border: var(--hairline);
   border-radius: var(--radius-md);
   background: var(--bg);
   color: var(--fg-strong);
@@ -5592,7 +5619,7 @@ button:focus-visible .menu-leadout {
 
 .klide-focus-rail-body::-webkit-scrollbar-thumb {
   background: transparent;
-  border: 1px solid transparent;
+  border: var(--line-w) solid transparent;
   border-radius: 999px;
   background-clip: padding-box;
 }
@@ -5646,9 +5673,9 @@ button:focus-visible .menu-leadout {
   align-items: center;
   gap: 9px;
   padding: 0 10px 0 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elevated);
-  box-shadow: 0 0 0 1px var(--panel-border), var(--panel-shadow);
+  box-shadow: 0 0 0 var(--line-w) var(--panel-border), var(--panel-shadow);
   color: var(--fg-strong);
   font-size: 13px;
   text-align: left;
@@ -5714,7 +5741,7 @@ button:focus-visible .menu-leadout {
   /* No fill: once open, the clip lets go so the menu's shadow shows. */
   animation: klide-folder-menu-morph 520ms cubic-bezier(0.25, 0.8, 0.25, 1);
   border-radius: var(--radius-xl);
-  box-shadow: 0 0 0 1px var(--panel-border), var(--panel-shadow);
+  box-shadow: 0 0 0 var(--line-w) var(--panel-border), var(--panel-shadow);
 }
 
 /* Unfolds from the card's own outline: the clip starts as the 36px card and
@@ -5846,7 +5873,7 @@ button:focus-visible .menu-leadout {
   gap: 2px;
   margin-top: 4px;
   padding-top: 6px;
-  border-top: 1px solid var(--border);
+  border-top: var(--hairline);
 }
 
 .klide-rail-folder-action {
@@ -5871,7 +5898,7 @@ button:focus-visible .menu-leadout {
   gap: 6px;
   margin-top: 4px;
   padding: 8px 2px 2px;
-  border-top: 1px solid var(--border);
+  border-top: var(--hairline);
 }
 
 .klide-rail-folder-clone .klide-focus-brand-search {
@@ -6352,7 +6379,7 @@ input.klide-rail-search:focus-visible {
   position: fixed;
   width: 200px;
   padding: 12px 16px 18px;
-  border-radius: 20px;
+  border-radius: var(--radius-2xl);
   background: var(--bg);
   backdrop-filter: none;
   color: var(--fg-strong);
@@ -6449,7 +6476,7 @@ input.klide-rail-search:focus-visible {
 .klide-rail-section[data-tree] > .klide-rail-list {
   margin-left: calc(var(--rail-row-pad) + var(--rail-icon) / 2);
   padding-left: calc(var(--rail-indent) - 1px);
-  border-left: 1px solid var(--border);
+  border-left: var(--hairline);
 }
 
 
@@ -6674,7 +6701,7 @@ input.klide-rail-search:focus-visible {
 .klide-focus-convo-row[data-selected="true"] {
   color: var(--fg-strong);
   background: var(--rail-fill-active);
-  box-shadow: inset 0 0 0 1px var(--border);
+  box-shadow: inset 0 0 0 var(--line-w) var(--border);
 }
 
 /* Loaded in a panel, but not the one you are looking at. Free mode can hold
@@ -6851,7 +6878,7 @@ input.klide-rail-search:focus-visible {
      list fades into; the row's contents keep the rail's inset. */
   margin: 0 calc(-1 * var(--rail-pad));
   padding: 8px var(--rail-pad) 0;
-  border-top: 1px solid var(--border);
+  border-top: var(--hairline);
 }
 
 .klide-rail-profile {
@@ -6960,8 +6987,8 @@ input.klide-rail-search:focus-visible {
   flex-direction: column;
   overflow: hidden;
   padding: 0;
-  border: 1px solid var(--composer-border);
-  border-radius: 15px;
+  border: var(--hairline-composer);
+  border-radius: var(--radius-xl);
   background: var(--composer-glass);
   color: var(--fg);
   font: inherit;
@@ -7302,7 +7329,7 @@ input.klide-rail-search:focus-visible {
   align-items: center;
   gap: 7px;
   padding: 0 72px 0 10px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--hairline);
 }
 
 .klide-focus-git-island-title {
@@ -7497,8 +7524,9 @@ input.klide-rail-search:focus-visible {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--composer-border);
-  border-radius: 30px;
+  border: var(--hairline-composer);
+  /* Drawn at about half size while closed, so it lands on the card's 10px. */
+  border-radius: 20px;
   background: var(--composer-glass);
   color: var(--fg);
   backdrop-filter: var(--composer-blur);
@@ -7522,7 +7550,7 @@ input.klide-rail-search:focus-visible {
   pointer-events: auto;
   cursor: default;
   transform: translateY(0) scale(1);
-  border-radius: 18px;
+  border-radius: var(--radius-2xl);
   transition:
     transform 520ms cubic-bezier(0.16, 1, 0.3, 1),
     border-radius 520ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -7537,7 +7565,7 @@ input.klide-rail-search:focus-visible {
   align-items: center;
   gap: 10px;
   padding: 0 72px 0 14px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 76%, transparent);
+  border-bottom: var(--hairline-soft);
   background: color-mix(in srgb, var(--panel-highlight) 22%, transparent);
   opacity: 0;
   transform: translateY(-3px);
@@ -7678,8 +7706,8 @@ input.klide-rail-search:focus-visible {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--composer-border);
-  border-radius: 16px;
+  border: var(--hairline-composer);
+  border-radius: var(--radius-2xl);
   background: var(--composer-glass);
   color: var(--fg);
   font-family: var(--font-ui);
@@ -7717,7 +7745,7 @@ input.klide-rail-search:focus-visible {
   align-items: center;
   gap: 10px;
   padding: 12px 12px 12px 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 76%, transparent);
+  border-bottom: var(--hairline-soft);
 }
 
 .klide-cmd-header > svg {
@@ -7757,7 +7785,7 @@ input.klide-rail-search:focus-visible {
   flex-shrink: 0;
   height: 22px;
   padding: 0 7px;
-  border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+  border: var(--line-w) solid color-mix(in srgb, var(--border-strong) 70%, transparent);
   border-radius: 6px;
   background: transparent;
   color: var(--fg-subtle);
@@ -7788,7 +7816,7 @@ input.klide-rail-search:focus-visible {
   right: 8px;
   top: 0;
   z-index: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--menu-row-hover);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border-strong) 45%, transparent);
   pointer-events: none;
@@ -7821,7 +7849,7 @@ input.klide-rail-search:focus-visible {
   align-items: center;
   gap: 10px;
   padding: 0 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   cursor: default;
 }
 
@@ -7905,8 +7933,8 @@ input.klide-rail-search:focus-visible {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--composer-border);
-  border-radius: 16px;
+  border: var(--hairline-composer);
+  border-radius: var(--radius-2xl);
   background: var(--composer-glass);
   color: var(--fg);
   font-family: var(--font-ui);
@@ -7982,7 +8010,7 @@ input.klide-rail-search:focus-visible {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid color-mix(in srgb, var(--border) 76%, transparent);
+  border-right: var(--hairline-soft);
 }
 
 .klide-skills-list {
@@ -8114,7 +8142,7 @@ input.klide-rail-search:focus-visible {
 .klide-install-field .klide-cmd-input {
   min-height: 36px;
   padding: 0 10px;
-  border: 1px solid var(--composer-border);
+  border: var(--hairline-composer);
   border-radius: 8px;
   background: var(--bg-elevated);
   font-size: 13px;
@@ -8122,7 +8150,7 @@ input.klide-rail-search:focus-visible {
 
 .klide-install-field .klide-cmd-input:focus-visible {
   border-color: var(--border-strong);
-  outline: 1px solid var(--border-strong);
+  outline: var(--line-w) solid var(--border-strong);
 }
 
 .klide-install-field [aria-invalid="true"] {
@@ -8190,8 +8218,8 @@ input.klide-rail-search:focus-visible {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--composer-border);
-  border-radius: 18px;
+  border: var(--hairline-composer);
+  border-radius: var(--radius-2xl);
   background: var(--composer-glass);
   color: var(--fg);
   backdrop-filter: var(--composer-blur);
@@ -8208,8 +8236,8 @@ input.klide-rail-search:focus-visible {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--composer-border);
-  border-radius: 16px;
+  border: var(--hairline-composer);
+  border-radius: var(--radius-2xl);
   background: var(--composer-glass);
   color: var(--fg);
   font-family: var(--font-ui);
@@ -8227,7 +8255,7 @@ input.klide-rail-search:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--hairline);
   color: var(--fg-strong);
   font-size: 12.5px;
   font-weight: 600;
@@ -8246,7 +8274,7 @@ input.klide-rail-search:focus-visible {
   align-items: center;
   gap: 10px;
   padding: 0 10px 0 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 76%, transparent);
+  border-bottom: var(--hairline-soft);
   background: color-mix(in srgb, var(--panel-highlight) 22%, transparent);
 }
 
@@ -8322,7 +8350,7 @@ input.klide-rail-search:focus-visible {
   gap: 10px;
   min-width: 0;
   padding: 0 6px 0 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   transition: background 160ms var(--ease-out), opacity 160ms var(--ease-out);
 }
 
@@ -8490,7 +8518,7 @@ input.klide-rail-search:focus-visible {
 .klide-focus-conversation-error button {
   height: 34px;
   padding: 0 13px;
-  border: 1px solid var(--border);
+  border: var(--hairline);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: color-mix(in srgb, var(--panel-glass) 62%, transparent);
@@ -8920,8 +8948,8 @@ input.klide-rail-search:focus-visible {
   /* Apple-style glass: a translucent pane that frosts what's behind it, lit
      from above — a specular top lip, a luminous hairline that fades down the
      sides, and a long, faint shadow so it floats rather than sits. */
-  border: 1px solid color-mix(in srgb, var(--fg-strong) 13%, transparent);
-  border-radius: 18px;
+  border: var(--line-w) solid color-mix(in srgb, var(--fg-strong) 13%, transparent);
+  border-radius: var(--radius-2xl);
   background:
     linear-gradient(
       180deg,
@@ -9309,7 +9337,7 @@ input.klide-rail-search:focus-visible {
   color: inherit;
   background: none;
   border: none;
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   cursor: default;
   transition: color var(--motion-fast);
 }
@@ -9327,7 +9355,7 @@ input.klide-rail-search:focus-visible {
 .ai-inbox-reveal > div > div {
   padding: 10px 0;
   margin: 0 14px;
-  border-top: 1px solid var(--border);
+  border-top: var(--hairline);
   overflow-wrap: anywhere;
   opacity: 0;
   transform: translateY(-5px);
@@ -9536,9 +9564,9 @@ input.klide-rail-search:focus-visible {
   align-items: center;
   gap: 15px;
   padding: 0 16px 1px;
-  border: 1px solid var(--composer-border);
+  border: var(--hairline-composer);
   border-bottom: none;
-  border-radius: 13px 13px 0 0;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   /* Slightly thinner than the chatbox it rises out of, so the two read as one
      piece with the riser catching a little more of what's behind it. */
   background: color-mix(in srgb, var(--composer-glass) 88%, transparent);
@@ -9587,8 +9615,8 @@ input.klide-rail-search:focus-visible {
 .klide-composer-surface {
   position: relative;
   isolation: isolate;
-  border: 1px solid var(--composer-border);
-  border-radius: 15px;
+  border: var(--hairline-composer);
+  border-radius: var(--radius-xl);
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--panel-highlight) 92%, transparent),
     0 1px 2px rgba(28, 28, 28, 0.05),
@@ -9649,8 +9677,8 @@ input.klide-rail-search:focus-visible {
   flex: 1 1 220px;
   min-width: 0;
   max-width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: var(--hairline);
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--fg-strong) 2.5%, transparent);
   overflow: hidden;
 }
@@ -9865,7 +9893,7 @@ button.klide-code-card-body:hover {
   justify-content: space-between;
   gap: 7px;
   padding: 6px 8px;
-  border-top: 1px solid color-mix(in srgb, var(--panel-border) 82%, transparent);
+  border-top: var(--line-w) solid color-mix(in srgb, var(--panel-border) 82%, transparent);
 }
 
 /* A composer in a narrow pane (a side question, a Focus half) gives up words
@@ -10008,7 +10036,7 @@ button.klide-code-card-body:hover {
   align-items: center;
   gap: 4px;
   padding: 1px 1px 5px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--hairline);
   animation: klide-focus-add-content-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -10125,7 +10153,7 @@ button.klide-code-card-body:hover {
   display: grid;
   place-items: center;
   margin-left: 4px;
-  border: 1px solid var(--panel-border);
+  border: var(--hairline-panel);
   border-radius: 50%;
   background: color-mix(in srgb, var(--panel-glass) 86%, transparent);
   color: var(--fg-subtle);
@@ -10338,8 +10366,8 @@ button.klide-code-card-body:hover {
    (run rows, the evidence strip) is raised relative to the card. */
 .mission-control-board,
 .mission-control-detail {
-  border: 1px solid var(--border);
-  border-radius: 20px; /* Design.md rounded groups */
+  border: var(--hairline);
+  border-radius: var(--radius-2xl); /* Design.md rounded groups */
   background: var(--bg-panel);
   overflow: hidden;
   --bg-elevated: var(--bg-panel);
@@ -10367,7 +10395,7 @@ button.klide-code-card-body:hover {
 }
 
 .mission-control-workbench .artifact-inspector {
-  border: 1px solid var(--border);
+  border: var(--hairline);
   border-radius: var(--radius-xl);
   box-shadow: none;
 }
@@ -10400,7 +10428,7 @@ button.klide-code-card-body:hover {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-left: 1px solid color-mix(in srgb, var(--border-strong) 58%, var(--border));
+  border-left: var(--line-w) solid color-mix(in srgb, var(--border-strong) 58%, var(--border));
   background: var(--bg-elevated);
   color: var(--fg);
   box-shadow:
@@ -10436,7 +10464,7 @@ button.klide-code-card-body:hover {
   /* Fully connected to the right edge — same edge-dock language as the
      Artifact Inspector: hairline on the open side only, no radius, soft
      spill shadow onto the canvas. */
-  border-left: 1px solid color-mix(in srgb, var(--border-strong) 58%, var(--border));
+  border-left: var(--line-w) solid color-mix(in srgb, var(--border-strong) 58%, var(--border));
   background: var(--bg-elevated);
   box-shadow:
     inset 1px 0 0 var(--panel-highlight),
@@ -10606,7 +10634,7 @@ button.klide-code-card-body:hover {
      radius: the drawer grows out of the rail. The soft-sheet treatment
      (radius, border, shadow) lives on the free edges only. */
   border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  border: 1px solid var(--panel-border);
+  border: var(--hairline-panel);
   border-left: none;
   background: var(--bg-elevated);
   box-shadow:
@@ -10708,7 +10736,7 @@ button.klide-code-card-body:hover {
   flex: 1;
   background: var(--bg-elevated);
   /* Workspace's card: a hairline and a 1px contact shadow only. */
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   box-shadow: 0 0 0 0.5px var(--panel-border), 0 1px 2px rgba(28, 28, 28, 0.04);
   /* Clip children (Monaco, xterm) to the rounded corners. */
   isolation: isolate;
@@ -10778,7 +10806,7 @@ button.klide-code-card-body:hover {
   height: 34px;
   margin-bottom: 4px;
   padding: 0 3px;
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--fg-subtle) 5%, transparent);
 }
 .klide-etabs-group:empty {
@@ -10792,7 +10820,7 @@ button.klide-code-card-body:hover {
   height: 28px;
   max-width: 200px;
   padding: 0 6px 0 9.5px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   font-size: 12.5px;
   color: var(--fg);
   white-space: nowrap;
@@ -10840,7 +10868,7 @@ button.klide-code-card-body:hover {
   height: auto;
   margin: 3px 0 -4px;
   padding-bottom: 4px;
-  border-radius: 10px 10px 0 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   font-weight: 500;
   color: var(--fg-strong);
   background: var(--editor-bg);
@@ -10853,17 +10881,17 @@ button.klide-code-card-body:hover {
   content: "";
   position: absolute;
   bottom: 0;
-  width: 11px;
-  height: 11px;
+  width: 8px;
+  height: 8px;
   pointer-events: none;
 }
 .klide-etabs-tab.klide-etabs-current::before {
-  left: -11px;
-  background: radial-gradient(circle at 0 0, transparent 10.5px, var(--editor-bg) 11px);
+  left: -8px;
+  background: radial-gradient(circle at 0 0, transparent 7.5px, var(--editor-bg) 8px);
 }
 .klide-etabs-tab.klide-etabs-current::after {
-  right: -11px;
-  background: radial-gradient(circle at 100% 0, transparent 10.5px, var(--editor-bg) 11px);
+  right: -8px;
+  background: radial-gradient(circle at 100% 0, transparent 7.5px, var(--editor-bg) 8px);
 }
 
 /* On the chrome the header's inset highlight reads as a stray line above it. */
@@ -10938,7 +10966,7 @@ button.klide-code-card-body:hover {
   display: flex;
   align-items: center;
   min-width: 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--hairline);
   background: color-mix(in srgb, var(--bg-elevated) 92%, var(--bg));
   box-shadow: inset 0 1px 0 var(--panel-highlight);
 }
@@ -11174,7 +11202,7 @@ button.klide-code-card-body:hover {
   align-items: center;
   gap: 7px;
   padding: 0 10px 0 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--hairline);
   color: var(--fg-subtle);
   background: color-mix(in srgb, var(--bg-elevated) 78%, var(--bg));
   font-size: 11px;
@@ -11199,7 +11227,7 @@ button.klide-code-card-body:hover {
 .artifact-inspector-review-files {
   margin-left: auto;
   padding: 2px 6px;
-  border: 1px solid var(--border);
+  border: var(--hairline);
   border-radius: 999px;
   background: color-mix(in srgb, var(--bg-elevated) 74%, transparent);
   color: var(--fg-dim);
@@ -11358,7 +11386,7 @@ button.klide-code-card-body:hover {
   align-items: center;
   gap: 20px;
   padding: 14px 18px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+  border-bottom: var(--hairline-soft);
   animation: klide-connector-row-in 0.3s var(--ease-out) both;
 }
 
@@ -11445,7 +11473,7 @@ button.klide-code-card-body:hover {
   /* Inset past the glide's own 6px inset, so the highlight frames the text
      instead of touching it. */
   padding: 12px 18px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-bottom: var(--hairline-soft);
   animation: klide-connector-row-in 0.3s var(--ease-out) both;
 }
 
@@ -11599,7 +11627,7 @@ button.klide-code-card-body:hover {
 /* One quiet set of controls, shared by inline figures and the expanded viewer. */
 .inline-visual-actions, .visual-viewer-toolbar {
   display: flex; align-items: center; justify-content: flex-end; gap: 2px;
-  width: fit-content; padding: 3px; border-radius: 11px;
+  width: fit-content; padding: 3px; border-radius: var(--radius-lg);
   color: var(--fg-subtle);
 }
 /* Inline, the controls sit in the figure's own margin with nothing behind
@@ -11646,7 +11674,7 @@ button.klide-code-card-body:hover {
   transform: translate(-50%, 3px); pointer-events: none; opacity: 0;
   padding: 5px 8px; border-radius: 6px; white-space: nowrap;
   font: 11px/1.4 var(--font-ui); background: var(--bg-elevated); color: var(--fg-strong);
-  border: 1px solid var(--border); z-index: 2;
+  border: var(--hairline); z-index: 2;
   transition: opacity 120ms ease, transform 120ms ease;
 }
 .visual-icon-button:hover::after, .visual-icon-button:focus-visible::after {
@@ -11682,7 +11710,7 @@ button.klide-code-card-body:hover {
 .visual-viewer-toolbar {
   position: absolute; top: 18px; right: 24px; margin: 0;
   background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
-  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  border: var(--hairline-soft);
   opacity: 0; transform: translateY(-6px);
   transition: opacity 200ms var(--ease-out) 200ms, transform 260ms var(--ease-out) 200ms;
 }
@@ -11716,7 +11744,7 @@ button.klide-code-card-body:hover {
 .ai-agent-avatar:hover, .ai-agent-avatar[aria-expanded="true"] { transform: translateY(-3px); z-index: 1; }
 .ai-agent-avatar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; z-index: 2; }
 .ai-agent-activity-name { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
-.ai-agent-stats-card { position: fixed; width: min(380px, calc(100vw - 24px)); padding: 12px 14px; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); color: var(--fg); box-shadow: 0 8px 30px #0002; z-index: 1000; font-size: 11px; transform-origin: var(--agent-x) bottom; }
+.ai-agent-stats-card { position: fixed; width: min(380px, calc(100vw - 24px)); padding: 12px 14px; box-sizing: border-box; border: var(--line-w) solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg); color: var(--fg); box-shadow: 0 8px 30px #0002; z-index: 1000; font-size: 11px; transform-origin: var(--agent-x) bottom; }
 .ai-agent-stats-heading { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 .ai-agent-stats-heading strong { overflow: hidden; text-overflow: ellipsis; }
 .ai-agent-stats-heading > span:nth-child(2) { margin-left: auto; color: var(--fg-muted); }
@@ -11782,7 +11810,7 @@ button.klide-code-card-body:hover {
   display: grid;
   place-items: center;
   border-radius: 5px;
-  border: 1px solid var(--border);
+  border: var(--hairline);
   background: color-mix(in srgb, var(--bg) 55%, var(--bg-elevated));
   box-shadow:
     inset 0 1px 0 var(--panel-highlight),
@@ -11928,13 +11956,13 @@ button.klide-code-card-body:hover {
 .github-observer-message-slot { flex-basis:100%; min-width:0; }
 .github-observer-message-slot:empty { display:none; }
 .github-observer-container { container-type:inline-size; width:100%; min-width:0; }
-.github-observer { display:grid; grid-template-columns:max-content minmax(0,1fr) max-content; align-items:center; gap:20px; padding:18px 22px; margin:10px auto; border:1px solid var(--border); border-radius:14px; background:var(--bg-elevated); width:92%; max-width:760px; min-width:0; box-sizing:border-box; }
+.github-observer { display:grid; grid-template-columns:max-content minmax(0,1fr) max-content; align-items:center; gap:20px; padding:18px 22px; margin:10px auto; border:var(--hairline); border-radius:var(--radius-xl); background:var(--bg-elevated); width:92%; max-width:760px; min-width:0; box-sizing:border-box; }
 .github-observer-identity { display:flex; align-items:center; gap:14px; }
 .github-observer-sidebar-slot { display:flex; flex-direction:column; gap:10px; flex-shrink:0; }
 .github-observer-sidebar-slot:empty { display:none; }
 .github-observer-sidebar { pointer-events:auto; margin:0; padding:14px; gap:16px; grid-template-columns:1fr; width:100%; }
 .github-observer-sidebar .github-observer-line { overflow-wrap:anywhere; }
-.github-observer-mark { pointer-events:auto; align-self:flex-end; display:grid; place-items:center; width:44px; height:44px; border:1px solid var(--border); border-radius:14px; background:var(--bg-elevated); cursor: default; }
+.github-observer-mark { pointer-events:auto; align-self:flex-end; display:grid; place-items:center; width:44px; height:44px; border:var(--hairline); border-radius:var(--radius-xl); background:var(--bg-elevated); cursor: default; }
 .github-observer-logo { width:38px; height:38px; flex-shrink:0; }
 .github-observer-pr { align-self:center; white-space:nowrap; font-size:15px; line-height:1.2; font-weight:600; letter-spacing:-.01em; color:var(--fg-strong); }
 .github-observer-content { position:relative; min-width:0; display:flex; align-items:center; justify-self:center; gap:10px; }
@@ -11983,7 +12011,7 @@ button.klide-code-card-body:hover {
 .github-observer-sidebar .github-observer-identity { gap:10px; }
 .github-observer-sidebar .github-observer-pr { font-size:14px; }
 .github-observer-sidebar .github-observer-line { gap:4px; font-size:12px; }
-.github-observer-sidebar .github-observer-actions { display:flex; flex-direction:row; justify-content:space-between; gap:8px; border-top:1px solid var(--border); padding-top:8px; }
+.github-observer-sidebar .github-observer-actions { display:flex; flex-direction:row; justify-content:space-between; gap:8px; border-top:var(--hairline); padding-top:8px; }
 .github-observer-sidebar:has(.github-observer-stop) .github-observer-actions { margin-top:0; }
 .github-observer-sidebar .github-observer-content { justify-self:stretch; gap:10px; }
 .github-observer-sidebar .github-observer-content:has(.github-observer-stop) { margin-bottom:18px; }
@@ -12012,7 +12040,7 @@ button.klide-code-card-body:hover {
 .mission-task-check input { margin:0; accent-color:var(--accent); }
 .mission-task-options { display:flex; align-items:end; flex-wrap:wrap; gap:12px; }
 .mission-task-options .mission-task-check { padding-bottom:7px; }
-.mission-task-worker-heading { display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--fg-subtle); border-top:1px solid var(--border); padding-top:12px; }
+.mission-task-worker-heading { display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--fg-subtle); border-top:var(--hairline); padding-top:12px; }
 .mission-task-worker-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:10px; align-items:start; }
 
 .mission-flow-transfer { animation:mission-flow-transfer 900ms ease-out both; }
@@ -12089,7 +12117,7 @@ button.klide-code-card-body:hover {
   align-items: center;
   gap: 12px;
   min-height: 40px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+  border-top: var(--hairline-soft);
 }
 .klide-key-list-label {
   color: var(--fg-strong);
@@ -12160,7 +12188,7 @@ button.klide-code-card-body:hover {
   width: 12px;
   height: 12px;
   flex: 0 0 12px;
-  border: 1px solid var(--border-strong);
+  border: var(--line-w) solid var(--border-strong);
   border-radius: 50%;
 }
 
@@ -12198,13 +12226,13 @@ button.klide-code-card-body:hover {
   max-width: none;
   margin: 0;
   padding: 12px 18px;
-  border-radius: 20px;
+  border-radius: var(--radius-2xl);
 }
 
 /* Who uses a connector: a softer card centred under its trigger, rows on
    the neutral grey lift (Design.md: selection is a grey lift, not a colour). */
 .klide-audience-menu {
-  border-radius: 16px;
+  border-radius: var(--radius-2xl);
   --inline-menu-pad: 6px;
   --inline-menu-row-pad: 8px 12px;
   --inline-menu-row-radius: 10px;
@@ -12247,8 +12275,8 @@ button.klide-code-card-body:hover {
   align-items: center;
   min-width: 0;
   padding: 12px 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--settings-panel-radius, 20px);
+  border: var(--hairline);
+  border-radius: var(--settings-panel-radius, var(--radius-2xl));
   background: var(--bg-panel);
   box-shadow: 0 2px 5px rgb(0 0 0 / 3%);
   font: inherit;
@@ -12509,7 +12537,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   height: 28px;
   margin: 0 0 4px;
   padding: 0 9px;
-  border: 1px solid var(--border);
+  border: var(--hairline);
   border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--fg-strong);
@@ -12611,7 +12639,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   height: 16px;
   padding: 2px;
   border-radius: 999px;
-  border: 1px solid var(--border-strong);
+  border: var(--line-w) solid var(--border-strong);
   background: var(--bg-hover);
   display: flex;
   align-items: center;
@@ -12681,11 +12709,11 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   z-index: 5;
 }
 ::view-transition-image-pair(*.klide-ws-group) {
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 ::view-transition-image-pair(klide-canvas) {
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   overflow: hidden;
 }
 
@@ -12718,7 +12746,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 .klide-focus-shell[data-style="workspace"] > .klide-focus-main {
   padding-top: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   overflow: hidden;
   background: var(--bg-elevated);
   /* A hairline and a 1px contact shadow only. The panel shadow's long blur
@@ -12759,7 +12787,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   height: 34px;
   margin-bottom: 4px;
   padding: 0 3px;
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--fg-subtle) 5%, transparent);
   transition: background var(--motion-med) var(--ease-out);
 }
@@ -12788,7 +12816,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   gap: 8px;
   height: 28px;
   padding: 0 9px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   font-size: 13px;
   font-weight: 500;
   color: var(--fg-strong);
@@ -12826,7 +12854,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   /* Symmetric, so at its narrowest (min-width = padding + mark) a
      conversation is its logo, centred, and the gap and title are clipped. */
   padding: 0 9.5px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   font-size: 12.5px;
   color: var(--fg);
@@ -12894,7 +12922,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  border-radius: 10px 10px 0 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: var(--bg-elevated);
   /* The card's own hairline traced up and around the tab, so the open
      conversation reads as a cut-out of the card in every theme. The clip
@@ -12904,23 +12932,23 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   clip-path: inset(-2px -12px 1px -12px);
 }
 /* The inverted corners carry the same hairline along their curve, ending
-   on the card's top edge. 11.5px wide so each one also covers the tab's side
+   on the card's top edge. 8.5px wide so each one also covers the tab's side
    line where the curve takes over from it. */
 .klide-ws-shape::before,
 .klide-ws-shape::after {
   content: "";
   position: absolute;
   bottom: 1px;
-  width: 11.5px;
-  height: 11px;
+  width: 8.5px;
+  height: 8px;
 }
 .klide-ws-shape::before {
-  left: -11px;
-  background: radial-gradient(circle at 0 0, transparent 10.25px, var(--panel-border) 10.5px, var(--panel-border) 11px, var(--bg-elevated) 11.25px);
+  left: -8px;
+  background: radial-gradient(circle at 0 0, transparent 7.25px, var(--panel-border) 7.5px, var(--panel-border) 8px, var(--bg-elevated) 8.25px);
 }
 .klide-ws-shape::after {
-  right: -11px;
-  background: radial-gradient(circle at 100% 0, transparent 10.25px, var(--panel-border) 10.5px, var(--panel-border) 11px, var(--bg-elevated) 11.25px);
+  right: -8px;
+  background: radial-gradient(circle at 100% 0, transparent 7.25px, var(--panel-border) 7.5px, var(--panel-border) 8px, var(--bg-elevated) 8.25px);
 }
 
 .klide-ws-icon {
@@ -12930,7 +12958,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   color: var(--fg-dim);
 }
 .klide-ws-add {
@@ -12951,7 +12979,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   display: grid;
   place-items: center;
   padding: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   color: var(--fg-subtle);
   background: transparent;
   opacity: 0;
@@ -12989,7 +13017,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   min-width: 176px;
   padding: 5px;
   background: var(--bg-elevated);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--panel-shadow), 0 0 0 0.5px var(--panel-border);
   user-select: none;
   transform-origin: bottom left;

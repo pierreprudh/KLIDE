@@ -58,7 +58,7 @@ function Participant({ name, mark, status, outcome, stats, children, rows }: {
         {(lines[rowIndex] ?? "").split(METRIC_GAP).map((part, i) => <span key={i}>{part}</span>)}
         {entry.outcome === "done" && <span aria-label="done" style={{ flexShrink: 0, display: "grid", placeItems: "center" }}><StepMark index={0} state="done" /></span>}
         {entry.outcome === "failed" && (
-          <span aria-label="failed" style={{ flexShrink: 0, width: 14, height: 14, borderRadius: "50%", border: "1px solid var(--border-strong)", display: "grid", placeItems: "center", color: "var(--fg-dim)", fontSize: 9, lineHeight: 1 }}>×</span>
+          <span aria-label="failed" style={{ flexShrink: 0, width: 14, height: 14, borderRadius: "50%", border: "var(--line-w) solid var(--border-strong)", display: "grid", placeItems: "center", color: "var(--fg-dim)", fontSize: 9, lineHeight: 1 }}>×</span>
         )}
       </div>
       </div>)}
