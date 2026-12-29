@@ -173,8 +173,6 @@ function GoalLine({ goal, size }: { goal: string; size: number }) {
           color: "var(--fg-dim)",
           fontSize: 11,
           fontWeight: 600,
-          letterSpacing: "0.09em",
-          textTransform: "uppercase",
         }}
       >
         Goal

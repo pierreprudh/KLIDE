@@ -3,7 +3,7 @@
 // rows open in a card beside the menu instead of folding open under it — so
 // twenty-odd API providers never push the other stacks out of reach.
 //
-// The look is the picker's own: uppercase eyebrows with the stack chevron,
+// The look is the picker's own: stack names with a chevron,
 // roomy logo rows, the active row carried by its fill and weight, a quiet row
 // for one that can't run yet, ↗ on a row that leads to Settings.
 //
@@ -284,10 +284,8 @@ export function StackSideMenu({
                 background: open ? "var(--menu-row-hover)" : "transparent",
                 cursor: "default",
                 textAlign: "left",
-                fontSize: 11,
-                fontWeight: 600,
-                letterSpacing: "0.07em",
-                textTransform: "uppercase",
+                fontSize: 12,
+                fontWeight: 500,
                 color: open || holdsSelected ? "var(--fg-strong)" : "var(--fg-dim)",
                 opacity: allQuiet ? 0.5 : 1,
                 transition: "color var(--motion-med) var(--ease-out), background var(--motion-med) var(--ease-out)",

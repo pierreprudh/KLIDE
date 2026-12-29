@@ -4757,7 +4757,6 @@ export function MissionControl({
                         overflow: "hidden",
                         textOverflow: "ellipsis",
                         whiteSpace: "nowrap",
-                        textTransform: "none",
                         letterSpacing: "0.01em",
                         fontWeight: 400,
                         fontSize: 11,

@@ -360,7 +360,7 @@ function StatusBadge({ status }: { status: MissionTaskStatus }) {
   );
 }
 
-// Headline KPI — a large tabular figure over a quiet uppercase label. Used for
+// Headline KPI — a large tabular figure over a quiet label. Used for
 // the two numbers that actually drive an approval decision (budget + time).
 function Kpi({ label, value }: { label: string; value: React.ReactNode }) {
   return (

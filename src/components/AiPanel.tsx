@@ -4321,7 +4321,7 @@ export function AiPanel({
   // composer footer for Focus mode. Keeping a single JSX value ensures the
   // menu state, trigger ref, and provider mutation path never drift.
   const providerControl = (
-    <div style={{ position: "relative", minWidth: 0, textTransform: "none", letterSpacing: 0 }}>
+    <div style={{ position: "relative", minWidth: 0 }}>
       {loginFor ? (
         <DelegateLoginModal
           providerId={loginFor as ProviderId}
@@ -4445,7 +4445,7 @@ export function AiPanel({
       )}
       {variant !== "focus" ? (
       <header
-        style={{ padding: "8px 10px", fontSize: 11, color: "var(--fg-subtle)", letterSpacing: "0.06em", textTransform: "uppercase", fontWeight: 500, borderBottom: "var(--hairline)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, position: "relative", zIndex: 40 }}
+        style={{ padding: "8px 10px", fontSize: 11, color: "var(--fg-subtle)", fontWeight: 500, borderBottom: "var(--hairline)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, position: "relative", zIndex: 40 }}
       >
         {providerControl}
         {isLocalProvider && (serverError || (!serverStarting && !serverRunning)) ? (
@@ -4457,14 +4457,13 @@ export function AiPanel({
               alignItems: "center",
               gap: 5,
               fontSize: 11,
-              letterSpacing: "0.04em",
               color: serverError ? "var(--danger)" : "var(--fg-dim)",
             }}
           >
             {serverError ?? "Stopped"}
           </div>
         ) : null}
-        <div style={{ display: "flex", alignItems: "center", gap: 2, textTransform: "none", letterSpacing: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
           {(() => {
             // What this panel can do with its conversation. A CLI's own
             // terminal session keeps its words in the terminal, not in

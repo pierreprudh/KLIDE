@@ -105,8 +105,6 @@ export function KeyboardShortcuts({ onClose }: { onClose: () => void }) {
                 style={{
                   fontSize: 11,
                   fontWeight: 600,
-                  letterSpacing: "0.08em",
-                  textTransform: "uppercase",
                   color: "var(--fg-subtle)",
                   marginBottom: 6,
                 }}

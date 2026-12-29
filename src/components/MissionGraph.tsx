@@ -11,7 +11,7 @@
 import { useState } from "react";
 import { wouldCreateCycle, type GraphTask } from "../agent/missionGraph";
 import { MissionFlow, type MissionFlowMeta } from "./MissionFlow";
-import { presentMissionCardTone, toneColor } from "../runPresentation";
+import { presentMissionCardTone, sentenceCase, toneColor } from "../runPresentation";
 import type { MissionTaskStatus } from "../agent/missionHarness";
 
 export type MissionGraphMeta = {
@@ -76,8 +76,8 @@ export function MissionGraph({ tasks, meta, editable, savingTaskId, onToggleDepe
       {selectedTask && selectedMeta && (
         <section style={{ minWidth: 0, border: "var(--hairline)", borderRadius: "var(--radius-lg)", background: "var(--bg-elevated)", overflow: "hidden" }}>
           <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 14, padding: "12px 18px", borderBottom: "var(--hairline)" }}>
-            <span style={{ fontSize: "var(--fs-xs)", textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--fg-dim)" }}>{selectedMeta.phase}</span>
-            <span style={{ fontSize: "var(--fs-xs)", textTransform: "uppercase", letterSpacing: "0.05em", color: riskColor(selectedMeta.risk) }}>{selectedMeta.risk ?? "low"}</span>
+            <span style={{ fontSize: "var(--fs-xs)", color: "var(--fg-dim)" }}>{sentenceCase(selectedMeta.phase)}</span>
+            <span style={{ fontSize: "var(--fs-xs)", color: riskColor(selectedMeta.risk) }}>{sentenceCase(selectedMeta.risk ?? "low")} risk</span>
             <span style={{ fontSize: "var(--fs-xs)", fontFamily: "var(--font-mono)", color: toneColor(presentMissionCardTone(selectedMeta.status as MissionTaskStatus)) }}>{selectedMeta.status}</span>
             <button
               onClick={() => setSelected(null)}
