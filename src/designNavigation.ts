@@ -8,7 +8,7 @@
 // seam back to the panel registered before it. Same best-effort contract as
 // settingsNavigation: `openDesignMode` reports whether anything listened.
 
-type DesignOpener = () => void;
+type DesignOpener = (preview?: boolean) => void;
 
 let openers: DesignOpener[] = [];
 
@@ -24,9 +24,9 @@ export function promoteDesignOpener(open: DesignOpener): void {
 }
 
 /** Open Design mode on the most recently used conversation. */
-export function openDesignMode(): boolean {
+export function openDesignMode(preview = false): boolean {
   const open = openers[openers.length - 1];
   if (!open) return false;
-  open();
+  open(preview);
   return true;
 }

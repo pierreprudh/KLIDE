@@ -88,6 +88,50 @@ impl OutOfBandPort {
     }
 }
 
+/// A delegated Work turn uses the same transcript events as Kit. An interactive
+/// PTY has no run loop, so only the desktop host can deliver that request.
+pub(crate) fn preview(
+    sup: &dyn RunSupervisor,
+    session: &crate::coordination_bridge::BridgeSession,
+    input: Value,
+    desktop: Option<&tauri::AppHandle>,
+) -> Result<Value, String> {
+    use super::tools::{self, ToolKind, PREVIEW_OPEN};
+    use tauri::Emitter;
+
+    let id = &session.run_id;
+    let port = super::with_run_handle(sup, id, |handle| {
+        if handle.cancel.is_cancelled() || handle.subject.permits(PREVIEW_OPEN, Some(ToolKind::Preview)).is_err() {
+            return Err("Preview is disabled for this run.");
+        }
+        handle.out_of_band.lock().ok().and_then(|p| p.clone()).ok_or("No live delegate turn.")
+    }).transpose()?;
+    if port.is_none() && desktop.is_none() { return Err("No active conversation.".into()); }
+
+    let call = tools::NormalizedToolCall {
+        id: delegate_card_id("preview")?, name: PREVIEW_OPEN.into(), input,
+    };
+    let result = tools::execute_read_only_tool(&session.workspace_root, &call, id);
+    if let Some(port) = port {
+        let live = super::with_run_handle(sup, id, |h| !h.cancel.is_cancelled() && port.still_installed(h));
+        if live != Some(true) { return Err("Delegate turn ended.".into()); }
+        port.emit(sup, id, AgentEvent::ToolCallStarted {
+            run_id: id.clone(), tool_call_id: call.id.clone(), name: call.name, input: call.input,
+            summary: "Open app preview".into(), capability: Some(ToolKind::Preview.capability().wire().into()), ts: now_ms(),
+        })?;
+        port.emit(sup, id, AgentEvent::ToolCallFinished {
+            run_id: id.clone(), tool_call_id: call.id, result: result.clone(), ts: now_ms(),
+        })?;
+    } else if let Some(app) = desktop.filter(|_| result.ok) {
+        let preview = &result.metadata.as_ref().ok_or("Missing preview request")?["openPreview"];
+        app.emit("klide-delegate-preview", json!({
+            "runId": id, "workspaceRoot": session.workspace_root, "url": preview["url"],
+        })).map_err(|e| e.to_string())?;
+    }
+    if !result.ok { return Err(result.content); }
+    Ok(json!({ "text": result.content }))
+}
+
 /// The answer Claude Code reads, as the text of one block.
 fn allow(input: &Value) -> Value {
     json!({ "text": json!({ "behavior": "allow", "updatedInput": input }).to_string() })

@@ -1,4 +1,55 @@
-# Design mode
+# App preview and Design mode
+
+Press **⌘⇧B**, or the window button at the end of the tab strip, to show the
+project's running app beside a local conversation. The same button hides it.
+The page works like in a browser: the address field follows it, **Fit** offers
+desktop, tablet and phone sizes, and **⋯** opens it in your browser or stops
+its server. Drag the pane's left edge to resize it (double-click to reset);
+**Expand** gives it the conversation's place; press it again, or Esc, to go
+back.
+
+### Finding the app
+
+On macOS, Klide looks for a server whose process runs in this project or
+worktree, down to a package folder like `apps/web`. It must answer with a web
+page, so an API, a debugger or an agent's own server is never taken for the
+app. The app opens by itself. When the project runs more, such as Storybook or
+an admin, each server gets a tab at the top of the pane, named after its page.
+Every tab keeps its page and its own Design review, and a closed tab stays
+closed. With one server there is no tab row. Servers Klide cannot tie to the
+project stay folded under **Other servers on this Mac**. For anything else,
+such as a container, type the address.
+
+If nothing runs yet, or the server stops, the pane keeps looking and opens the
+app as soon as it is back.
+
+### Starting it
+
+**Run** starts the project's dev script. macOS asks you to confirm the first
+time for each project and command. Klide keeps one such server per folder:
+closing the pane or changing conversation leaves it running, **Stop** ends it
+for every conversation there, and quitting Klide stops it. A server you started
+yourself is never touched. If it crashes, the pane shows its last lines.
+
+Klide keeps the last three inactive pages alive, so coming back to a
+conversation finds its page as you left it.
+
+### When an agent shows you the app
+
+Ask Kit, or a local Claude Code, Codex or other CLI conversation, to “show me
+the app” or “preview the settings page”. The `preview_open` tool opens the pane
+with `{}`, or on one page of the running project with
+`{"url":"http://localhost:5173/settings"}`. An agent can never start the
+server: if nothing runs, the pane says who asked and waits for you to press
+**Run**. The tool tells the agent what Klide found running, and that it cannot
+see the page.
+
+Only a live request opens the pane; rereading an old conversation does not.
+CLIs get the tool from Klide's per-session `klide` MCP server, so a CLI that
+cached its tool list needs a new session, and a terminal outside Klide does not
+have it.
+
+## Design mode
 
 Design mode lets you review a local web app beside the conversation changing it.
 It is implemented on `main`; the released app you download may predate it.
@@ -8,7 +59,7 @@ It is implemented on `main`; the released app you download may predate it.
 1. Open a Workspace and a conversation. Press **⌘⇧D**, or choose **View: Design Mode** in the command palette. A completed UI change can also offer **Open in Design** on its result card.
 2. Connect to the project's local HTTP dev server. The canvas offers detected local servers; you can enter the address yourself. If the project has a supported dev command, the empty canvas offers to run it and shows its startup output.
 3. Use **Select** to inspect an element and preview text, spacing, radius, typography or colour changes. Available page tokens appear in the inspector. **Comment** pins feedback on an element; **Use** lets you interact with the page.
-4. Try Fit, 1440, 900 or 390 viewport sizes. Review the collected changes and comments, undo unwanted previews, then send the review to the conversation that opened Design mode.
+4. Try Fit, Desktop (1440), Tablet (900) or Phone (390). Review the collected changes and comments, undo unwanted previews, then send the review to the conversation that opened Design mode.
 5. Kit receives one Work turn describing the review. Source changes go through the conversation's usual execution and review policy. Inspect the resulting diff and reload or use the dev server's hot reload to check it.
 
 Preview changes affect the framed page only. They do not save source files;

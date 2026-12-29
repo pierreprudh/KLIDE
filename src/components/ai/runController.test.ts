@@ -169,6 +169,7 @@ function harness(opts: { delegateStyle?: "console" | "headless"; initial?: Msg[]
   const session = { runStarted: vi.fn(), originResolved: vi.fn(), turnAccepted: vi.fn(), runSettled: vi.fn() };
   const hooks = {
     onOpenCliSession: vi.fn(),
+    onOpenPreview: vi.fn(),
     onTurnQueued: vi.fn(),
     onTurnStarted: vi.fn(),
     onMeasuredPromptTokens: vi.fn(),
@@ -732,6 +733,50 @@ describe("createRunController — leaving", () => {
     h.controller.leave("load");
     expect(h.backend.followers[0].detached).toBe(true);
     expect(h.controller.getState()).toMatchObject({ following: false, activeRunId: null });
+  });
+});
+
+describe("native preview requests", () => {
+  const opening = (id: string): AgentEvent => ({
+    type: "tool_call_started", name: "preview_open", capability: "open_preview", runId: CONVO,
+    toolCallId: id, input: {}, summary: "Open app preview", ts: 1,
+  });
+  const result = (id: string, url: string | null, ok = true): AgentEvent => ({
+    type: "tool_call_finished", runId: CONVO, toolCallId: id, ts: 2,
+    result: { ok, content: "Requested Preview", metadata: { openPreview: { url } } },
+  });
+
+  it("only opens a successful native call in the originating conversation", async () => {
+    const h = harness();
+    h.controller.send(turn("preview", "Show the app", { mode: "goal" }));
+    await flush();
+    const run = h.backend.last();
+    run.emit(started());
+    run.emit(result("unknown", null));
+    run.emit(opening("failed"));
+    run.emit(result("failed", null, false));
+    run.emit(opening("live"));
+    run.emit(result("live", "http://localhost:5173/settings"));
+    run.emit(result("live", null));
+    expect(h.hooks.onOpenPreview.mock.calls).toEqual([["http://localhost:5173/settings"]]);
+    run.emit(finished());
+    await flush();
+  });
+
+  it("resumes a pending request once but never reopens a completed one", async () => {
+    const h = harness();
+    h.backend.backend({ status: "running", fromSeq: 0, transcript: [
+      started(), opening("old"), result("old", null), opening("pending"),
+    ] });
+    h.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    expect(h.hooks.onOpenPreview).not.toHaveBeenCalled();
+    h.backend.followers[0].emit(result("pending", null), 4);
+    h.backend.followers[0].emit(result("pending", null), 4);
+    h.moveTo("other");
+    h.backend.followers[0].emit(opening("later"), 5);
+    h.backend.followers[0].emit(result("later", null), 6);
+    expect(h.hooks.onOpenPreview.mock.calls).toEqual([[null]]);
   });
 });
 

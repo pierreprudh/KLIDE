@@ -153,6 +153,7 @@ import {
 } from "./worktrees";
 import { createListenerScope, listen } from "./tauriEvents";
 import { registerSettingsOpener } from "./settingsNavigation";
+import { PreviewHost } from "./components/design/PreviewHost";
 import { openDesignMode } from "./designNavigation";
 import { registerAttachmentOpener } from "./attachmentNavigation";
 import { attachmentsRoot } from "./ipc/pdf";
@@ -229,6 +230,10 @@ function movesCaret(target: EventTarget | null): boolean {
     (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) &&
     target.value !== ""
   );
+}
+
+function toggleAppPreview() {
+  if (!openDesignMode(true)) notify("Open a conversation first. The preview sits beside it.");
 }
 
 function App() {
@@ -3495,6 +3500,11 @@ function App() {
         return;
       }
       // Physical key, so AZERTY and QWERTY agree.
+      if (mod && e.shiftKey && e.code === "KeyB") {
+        e.preventDefault();
+        toggleAppPreview();
+        return;
+      }
       if (mod && e.shiftKey && e.code === "KeyD") {
         e.preventDefault();
         if (!openDesignMode()) notify("Open a conversation first — Design mode sends its review there.");
@@ -3754,6 +3764,7 @@ function App() {
     { id: "library-skills", label: "Library: Skills", action: () => { setLibrarySection("skills"); setPaletteOpen(false); } },
     { id: "back-to-workbench", label: "View: Back to Workbench", shortcut: "Esc", action: () => { back(); setPaletteOpen(false); } },
     { id: "git-review", label: "View: Git Review", shortcut: "⌘⇧G", action: () => { toggleOverlay("git-review"); setPaletteOpen(false); } },
+    { id: "app-preview", label: "View: App Preview", shortcut: "⌘⇧B", action: () => { setPaletteOpen(false); toggleAppPreview(); } },
     { id: "design-mode", label: "View: Design Mode", shortcut: "⌘⇧D", action: () => { setPaletteOpen(false); if (!openDesignMode()) notify("Open a conversation first — Design mode sends its review there."); } },
     { id: "create-pr", label: "Git: Create Pull Request…", action: () => { setPaletteOpen(false); void (async () => { try { const pr = await createPr(workspaceRoot, "Klide changes", null); setFileNotice(`PR: ${pr}`); } catch(e) { setFileNotice(`PR failed: ${e}`); } })(); } },
     { id: "worktree", label: "Agent: New Run in Worktree", action: () => { setPaletteOpen(false); void newWorktreeRun(); } },
@@ -3822,6 +3833,7 @@ function App() {
 
   const workspaceStrip = !workspaceStyle ? undefined : (
     <WorkspaceStrip
+      onPreview={toggleAppPreview}
       projects={workspaceProjects}
       activeRoot={workspaceRoot}
       primaryId={focusPrimaryConvoId}
@@ -5115,4 +5127,6 @@ function RacePaneHead({
   );
 }
 
-export default App;
+export default function KlideApp() {
+  return <PreviewHost><App /></PreviewHost>;
+}

@@ -52,7 +52,7 @@ Klide/
 │   ├── shortcuts.ts             Keyboard shortcut registry (names + displayed keycaps)
 │   ├── settingsStore.ts         Declarative persisted-settings catalog + useSetting
 │   ├── settingsNavigation.ts    Registered-opener seam — a data module can request a Settings section
-│   ├── designNavigation.ts      Registered-opener seam — palette/⌘⇧D/result card open Design mode on the most recently used conversation
+│   ├── designNavigation.ts      Registered-opener seam — ⌘⇧B/⌘⇧D/palette/result card open the app preview or Design mode on the most recently used conversation
 │   ├── attachmentNavigation.ts  Registered-opener seam — a kept PDF's card opens the document viewer
 │   ├── conversationNavigation.ts Registered-opener seam — a toast can open a conversation (or reattach a live Delegate PTY)
 │   ├── persistedStore.ts        The one persisted-store contract (get/subscribe/mutate) under the run-data stores
@@ -138,7 +138,7 @@ Klide/
 │   │   ├── useMemoryReviewCount.ts How many Memory notes wait for review — the Library row's "3 to review"
 │   │   └── useFailedScheduleCount.ts How many schedules failed — Mission Control's row and Scheduled tab ("1 failed")
 │   ├── components/
-│   │   ├── design/              Design mode — DesignMode.tsx (canvas, inspector, comments, review bar) + designReview.ts (review → Kit task, page tokens → scales)
+│   │   ├── design/              App preview + Design mode — DesignMode.tsx (the pane: page, inspector, comments, review bar), PreviewHost.tsx (keeps the pages alive above conversation switches, one tab per server) + previewTabs.ts (which server gets which tab) + designReview.ts (review → Kit task, page tokens → scales)
 │   │   ├── WorkspaceRail.tsx    The app's one sidebar — folder card, actions, conversations (Sections / Agent), one-line foot; shared by Focus + workbench
 │   │   ├── WhereItRuns.tsx      "Where it runs" — the logic behind Focus's InlineMenu over the start composer: This Mac or a Remote machine (Claude Code in tmux over SSH)
 │   │   ├── ActivityHeatmap.tsx  52-week run activity grid
@@ -271,7 +271,7 @@ Klide/
     │   ├── main.rs               Entry point (also the `klide ptyd` daemon entry)
     │   ├── lib.rs                Command registration + thin Tauri glue, AI chat dispatch, fs ops, app menu
     │   ├── cli.rs                Login-shell binary resolution + subscription-CLI install/auth status
-    │   ├── design_canvas.rs      Design mode's canvas — loopback proxy to a local dev server that injects design_agent.js (the picker) and pipes hot reload; loopback upstreams only
+    │   ├── design_canvas.rs      The app preview — finds the project's own server, runs its dev script, loopback proxy to a local dev server that injects design_agent.js (the picker) and pipes hot reload; loopback upstreams only
     │   ├── deep_link.rs          `klide://` links — new (pre-filled, never sent) / open file:line / project; parsed + path-checked in Rust, queued until the page drains them
     │   ├── services_menu.rs      "Ask Kit" Services Quick Action — installed/removed from Settings, opens `klide://new?prompt=`
     │   ├── klide_skill.rs        The `/klide` skill — SKILL.md in ~/.claude/skills (exact, `$CLAUDE_CODE_SESSION_ID`) + ~/.agents/skills (Codex/OpenCode/omp, newest session in the folder), both opening `klide://resume`

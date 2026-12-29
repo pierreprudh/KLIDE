@@ -1599,6 +1599,7 @@ pub fn run() {
             conversation_export::conversations_export,
             design_canvas::design_canvas_open,
             design_canvas::design_canvas_close,
+            design_canvas::design_canvas_alive,
             design_canvas::design_canvas_candidates,
             design_canvas::design_dev_run,
             design_canvas::design_dev_status,
