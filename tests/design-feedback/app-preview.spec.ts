@@ -67,7 +67,7 @@ test("returning to a conversation restores its live page and viewport", async ({
   await toggle(page).click();
   const active = pane(page);
   await expect(active.frameLocator(frame).getByText("12,486")).toBeVisible();
-  await page.getByRole("navigation", { name: "Open projects" }).getByRole("button", { name: /Claude Code · Anthropic/ }).click();
+  await page.getByRole("navigation", { name: "Open projects" }).getByRole("button", { name: /Claude Code.*Anthropic/ }).click();
   await expect(active).toBeVisible();
   await expect(active.frameLocator(frame).getByText("24,108")).toBeVisible();
   await expect.poll(() => active.locator(frame).evaluate(el => el.clientWidth)).toBe(390);
