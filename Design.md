@@ -40,7 +40,7 @@ seo:
       answer: "Klide uses the native system font stack (San Francisco on macOS) for the UI, locally bundled Inter for the wordmark, and Monaspace Neon for code. The type scale runs 12px (xs) → 24px (xxl) in 6 steps. Use regular copy and restrained medium/semibold emphasis while preserving the existing type scale."
     - id: "opacity-grays"
       title: "Why does Klide derive grays from opacity instead of hex values?"
-      answer: "The foundation uses cool light grey (#F5F6F7), white (#FFFFFF) and cool-grey borders (#E4E7EB, #DADEE3 in Cerulean). Charcoal opacity stops provide coherent hover fills and text hierarchies without beige or cream tints."
+      answer: "The foundation uses cool light grey (#F5F6F7), white (#FFFFFF) and cool-grey borders (#E4E7EB). Charcoal opacity stops provide coherent hover fills and text hierarchies without beige or cream tints."
     - id: "shape-language"
       title: "What is Klide's shape language?"
       answer: "Related settings use 20px rounded groups and 12px rounded controls, with generous spacing, fine dividers and subtle shadows. Compact utility elements can use the smaller radius tokens. Switches stay pill-shaped. Chevrons are functional dropdown or disclosure affordances; full arrows convey directional navigation."
@@ -75,7 +75,7 @@ colors:
                               # where the accent already passes (dark themes, github-light).
   # Status
   success:        "#387E5D"   # Passes 4.5:1 as text
-  warning:        "#80591A"   # Warm amber, not red — dark enough for 4.5:1 as text
+  warning:        "#946920"   # Warm amber, not red — dark enough for 4.5:1 as text
   danger:         "#B5524B"   # Muted brick, not bright red
   # Inset shadow signature (for dark CTAs)
   inset-highlight: "rgba(255, 255, 255, 0.20)"   # Top-edge white line
@@ -250,7 +250,7 @@ themes:
     name: "Cerulean Dark"
     description: "Cerulean at night, and the dark default. Soft black surfaces, water blue only where something is highlighted."
     isDark: true
-    swatches: ["#11110F", "#171715", "#4FB4D8", "#DDDBD4"]
+    swatches: ["#11110F", "#171715", "#4FB4D8", "#C8C6BE"]
   - id: klide-light
     name: "Klide Light"
     description: "Light-grey chrome, white content and a soft sage accent."
@@ -297,15 +297,13 @@ principles:
   - "Water blue, rarely. The accent (#2596BE) marks the few things that are highlighted, so it is noticed. Buttons are charcoal, and a page at rest has almost no colour."
   - "Charcoal over black. Text is #1c1c1c, not #000. The slight off-black reads as organic, not digital."
   - "Opacity grays over hex grays. Every gray is the same charcoal at a different transparency. Tonal coherence is automatic."
-  - "Crisp edges contain rounded groups: a fine, defined line and one close shadow, never a wide haze. No frost behind text that sits on a plain surface. Keep dividers fine and spacing generous."
+  - "Soft borders and subtle shadows contain rounded groups. Keep dividers fine and spacing generous."
   - "Selection is a grey lift, not a colour. Picked rows in lists and menus (Explorer, Git Review files, Where it runs) fill with the text colour at ~10% and hover at ~5%, on 8px corners — never the accent. The one exception is the rail in Cerulean and Cerulean Dark, where the row you are on is water blue."
   - "The anchored IDE is rounded panes on the chrome: the editor, AI panel and terminal are 14px cards with a fine border and an 8px gutter between them, the Explorer sits straight on the chrome. Open tabs share one soft rounded group and the open file's tab grows into the editor. Code is set at 1.7. The status bar holds state (branch, file, language) and two controls, in one font."
   - "Code intelligence reads as Klide, not Monaco. Suggestions, hovers and signatures are solid paper sheets with 12px corners, a fine border and one soft shadow; rows are inset, with no symbol icons; a match stands out by weight; brackets take the ink of the text; files are named from the open folder; an error is one fine line, not a wave. Errors and warnings use --danger and --warning (EDITOR_SIGNALS in src/theme.ts mirrors the tokens)."
   - "San Francisco for the macOS interface; Inter for the wordmark. Keep the current light and dark themes."
   - "Monaspace over JetBrains. Code gets a different typeface. Same warmth, but mechanical."
   - "No chips, status dots, side stripes or middle dots. Separate things with space, weight or a quieter ink. The one dot is the rail's mark for a conversation that finished unseen."
-  - "Readable at the default 90% zoom. No text under 11px (about 10pt, Apple's minimum on the Mac), every text at 4.5:1 on its surface, and every control takes clicks over at least 20pt (`.klide-hit`). As text, the accent is --accent-strong."
-  - "Navigation recedes. The rail's names sit a step behind the page's text; the open row and the pointer bring them forward."
   - "Restrained emphasis. Preserve existing component hierarchy and use stronger weights only where useful."
 
 # ─────────────────────────────────────────────────────────────────────────────
