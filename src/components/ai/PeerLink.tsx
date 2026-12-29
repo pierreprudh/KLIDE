@@ -204,7 +204,7 @@ function PeerLinkItem({
             padding: "8px 10px 9px",
             borderRadius: "var(--radius-md)",
             border: "var(--line-w) solid var(--border-strong)",
-            background: "var(--bg-elevated)",
+            background: "var(--bg-float)",
             boxShadow: "0 10px 26px rgba(38, 38, 32, 0.14)",
             zIndex: Z.popover + 5,
             display: "grid",

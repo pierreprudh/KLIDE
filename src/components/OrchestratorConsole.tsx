@@ -360,7 +360,7 @@ function StatusBadge({ status }: { status: MissionTaskStatus }) {
   );
 }
 
-// Headline KPI — a large tabular figure over a quiet uppercase label. Used for
+// Headline KPI — a large tabular figure over a quiet label. Used for
 // the two numbers that actually drive an approval decision (budget + time).
 function Kpi({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -533,7 +533,7 @@ type ModelListState = { state: "loading" | "ok" | "error"; models: string[] };
 const CHOOSER_MENU: React.CSSProperties = {
   position: "absolute", top: "calc(100% + 5px)", left: 0, zIndex: Z.popover,
   minWidth: 200, maxHeight: "min(56vh, 420px)", overflowY: "auto",
-  background: "var(--bg-elevated)", border: "var(--line-w) solid var(--border-strong)",
+  background: "var(--bg-float)", border: "var(--line-w) solid var(--border-strong)",
   borderRadius: "var(--radius-md)", boxShadow: "var(--panel-shadow)", padding: 4,
 };
 

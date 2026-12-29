@@ -265,7 +265,7 @@ export function CustomEndpointRow({
                     >
                       <EndpointModelName model={m} tone={isDefault ? "var(--accent-strong)" : "var(--fg-strong)"} />
                       {isDefault ? (
-                        <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 600, color: "var(--accent-strong)", letterSpacing: "0.04em", textTransform: "uppercase" }}>
+                        <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 600, color: "var(--accent-strong)" }}>
                           Default
                         </span>
                       ) : hovered ? (

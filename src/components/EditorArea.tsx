@@ -192,9 +192,6 @@ export function EditorArea({
             style={{
               fontSize: 13,
               color: "var(--fg-dim)",
-              fontFamily: "var(--font-mono)",
-              letterSpacing: "0.04em",
-              textTransform: "uppercase",
               marginBottom: 18,
             }}
           >

@@ -253,9 +253,9 @@ themes:
     swatches: ["#F5F6F7", "#FFFFFF", "#2596BE", "#1C1B18"]
   - id: cerulean-dark
     name: "Cerulean Dark"
-    description: "Cerulean at night, and the dark default. Soft black surfaces, water blue only where something is highlighted."
+    description: "Cerulean at night, and the dark default. A black page beside grey chrome, water blue only where something is highlighted."
     isDark: true
-    swatches: ["#11110F", "#1B1B1A", "#4FB4D8", "#DDDBD4"]
+    swatches: ["#1B1B1A", "#11110F", "#4FB4D8", "#DDDBD4"]
   - id: klide-light
     name: "Klide Light"
     description: "Light-grey chrome, white content and a soft sage accent."
@@ -270,17 +270,17 @@ themes:
     name: "Sage Garden Dark"
     description: "Warm near-black under cool light, with the accent back on sage."
     isDark: true
-    swatches: ["#131512", "#191C18", "#8FAA97", "#C3C8C4"]
+    swatches: ["#191C18", "#131512", "#8FAA97", "#C3C8C4"]
   - id: cursor-dark
     name: "Midnight"
-    description: "Soft black surfaces with a blue-violet accent."
+    description: "A black page beside grey chrome, with a blue-violet accent."
     isDark: true
-    swatches: ["#11110F", "#1B1B18", "#8EA2FF", "#C8C6BE"]
+    swatches: ["#171715", "#11110F", "#8EA2FF", "#C8C6BE"]
   - id: vscode-dark
     name: "VS Code Dark"
     description: "Classic editor contrast with familiar blue selection."
     isDark: true
-    swatches: ["#1E1E1E", "#252526", "#007ACC", "#CCCCCC"]
+    swatches: ["#252526", "#1E1E1E", "#007ACC", "#CCCCCC"]
   - id: github-light
     name: "GitHub Light"
     description: "Clean white workspace with crisp blue UI states."
@@ -290,7 +290,7 @@ themes:
     name: "Solarized Dark"
     description: "Muted blue-green terminal energy for long sessions."
     isDark: true
-    swatches: ["#002B36", "#073642", "#B58900", "#93A1A1"]
+    swatches: ["#073642", "#002B36", "#B58900", "#93A1A1"]
 
 # ─────────────────────────────────────────────────────────────────────────────
 # PRINCIPLES
@@ -305,7 +305,8 @@ principles:
   - "Crisp edges contain rounded groups: a fine, defined line and one close shadow, never a wide haze. Outlines and dividers use --hairline (or -soft, -panel, -composer), which is one real pixel in the two Cerulean themes; corners use the --radius tokens. No frost behind text that sits on a plain surface. Keep dividers fine and spacing generous."
   - "The app opens at 95% (`src/appZoom.ts`). The window buttons don't zoom, so anything level with them divides by --window-zoom."
   - "Readable at that size. No text under 11px (10.4pt; Apple's minimum on the Mac is 10pt), text at 4.5:1 on its surface, and controls that take clicks over at least 20pt: a smaller one adds `.klide-hit`. As text, the accent is --accent-strong. `src/styles/focus-contrast.test.mjs` checks the sizes and the main colours."
-  - "Two surfaces, always told apart. The page is lighter than the chrome (#1B1B1A on #11110F in Cerulean Dark), in every theme and with Workspace on or off; the code editor stays as dark as the chrome, so there the outline does the work. Either way it is visible on all four sides."
+  - "Two surfaces, always told apart. The chrome is grey: the sidebar, the tab strip and the space around panes (#F5F6F7 in the light themes, #1B1B1A in Cerulean Dark). The page is pure: white in the light themes, black in the dark ones (#11110F), like the code editor. It is the same in every theme, on every screen, and with Workspace on or off. An outline is visible on all four sides, and what floats over the page (menus, dialogs, tooltips, message boxes) uses --bg-float: white in the light, the lighter shade in the dark."
+  - "Labels are sentence case, in the interface font and with normal letter spacing: section names, table headers, menu groups. Nothing is set in capitals by CSS."
   - "Navigation recedes. The rail's names sit a step behind the page's text; the open row and the pointer bring them forward."
   - "Selection is a grey lift, not a colour. Picked rows in lists and menus (Explorer, Git Review files, Where it runs) fill with the text colour at ~10% and hover at ~5%, on 8px corners — never the accent. The one exception is the rail in Cerulean and Cerulean Dark, where the row you are on is water blue."
   - "The anchored IDE is rounded panes on the chrome: the editor, AI panel and terminal are 10px cards with a fine border and an 8px gutter between them, the Explorer sits straight on the chrome. Open tabs share one soft rounded group and the open file's tab grows into the editor. Code is set at 1.7. The status bar holds state (branch, file, language) and two controls, in one font."

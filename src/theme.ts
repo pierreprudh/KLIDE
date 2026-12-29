@@ -33,9 +33,9 @@ export const THEMES: ThemeMeta[] = [
   {
     id: "cerulean-dark",
     name: "Cerulean Dark",
-    description: "Cerulean at night: soft black surfaces, water blue only where something is highlighted.",
+    description: "Cerulean at night: a black page beside grey chrome, water blue only where something is highlighted.",
     isDark: true,
-    swatches: ["#11110F", "#1B1B1A", "#4FB4D8", "#DDDBD4"],
+    swatches: ["#1B1B1A", "#11110F", "#4FB4D8", "#DDDBD4"],
   },
   {
     id: "klide-light",
@@ -56,21 +56,21 @@ export const THEMES: ThemeMeta[] = [
     name: "Sage Garden Dark",
     description: "Warm near-black under cool light, with the accent back on sage.",
     isDark: true,
-    swatches: ["#131512", "#191C18", "#8FAA97", "#C3C8C4"],
+    swatches: ["#191C18", "#131512", "#8FAA97", "#C3C8C4"],
   },
   {
     id: "cursor-dark",
     name: "Midnight",
-    description: "Soft black surfaces with a blue-violet assistant accent.",
+    description: "A black page beside grey chrome, with a blue-violet assistant accent.",
     isDark: true,
-    swatches: ["#11110F", "#1B1B18", "#8EA2FF", "#C8C6BE"],
+    swatches: ["#171715", "#11110F", "#8EA2FF", "#C8C6BE"],
   },
   {
     id: "vscode-dark",
     name: "VS Code Dark",
     description: "Classic editor contrast with familiar blue selection.",
     isDark: true,
-    swatches: ["#1E1E1E", "#252526", "#007ACC", "#CCCCCC"],
+    swatches: ["#252526", "#1E1E1E", "#007ACC", "#CCCCCC"],
   },
   {
     id: "github-light",
@@ -84,7 +84,7 @@ export const THEMES: ThemeMeta[] = [
     name: "Solarized Dark",
     description: "Muted blue-green terminal energy for long sessions.",
     isDark: true,
-    swatches: ["#002B36", "#073642", "#B58900", "#93A1A1"],
+    swatches: ["#073642", "#002B36", "#B58900", "#93A1A1"],
   },
 ];
 

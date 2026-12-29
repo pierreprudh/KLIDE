@@ -70,7 +70,7 @@ export const ConversationSearchBar = forwardRef<ConversationSearchHandle, Props>
   return <div role="search" aria-label="Search this conversation" className="conversation-search-bar" data-open={open} inert={!open} aria-hidden={!open || undefined}
     style={{ position: "absolute", top: 8, right: insetRight, zIndex: 3, width: 360, maxWidth: `calc(100% - ${insetRight} - 12px)`,
       display: "flex", flexDirection: "column", gap: 8, padding: "6px 8px 6px 12px", boxSizing: "border-box",
-      border: "none", borderRadius: "var(--radius-xl)", background: "var(--bg-elevated)",
+      border: "none", borderRadius: "var(--radius-xl)", background: "var(--bg-float)",
       boxShadow: "0 0 0 var(--line-w) var(--panel-border), var(--panel-shadow)",
       color: "var(--fg)", fontFamily: "var(--font-ui)", fontSize: "var(--fs-base)" }}
     onKeyDown={event => {

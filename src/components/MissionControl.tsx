@@ -1433,7 +1433,7 @@ function ConversationReviewBar({
       <span style={{ color: "var(--fg-subtle)", fontWeight: 500 }}>Review</span>
       <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
         {TurnsGlyph}
-        {turns} messages
+        {turns} {turns === 1 ? "message" : "messages"}
       </span>
       {tools > 0 && (
         <ReviewToggle
@@ -2387,7 +2387,7 @@ function ModelSelect({
             minWidth: 280,
             maxHeight: 360,
             overflowY: "auto",
-            background: "var(--bg-elevated)",
+            background: "var(--bg-float)",
             border: "var(--hairline)",
             borderRadius: "var(--radius-md)",
             boxShadow: "var(--panel-shadow)",
@@ -3564,7 +3564,7 @@ function ProjectSwitcher({
           style={{
             position: "absolute", top: "calc(100% + 5px)", right: 0, zIndex: 50,
             minWidth: 180, maxHeight: "min(50vh, 320px)", overflowY: "auto",
-            background: "var(--bg-elevated)", border: "var(--line-w) solid var(--border-strong)",
+            background: "var(--bg-float)", border: "var(--line-w) solid var(--border-strong)",
             borderRadius: 8, boxShadow: "var(--panel-shadow)", padding: 4,
           }}
         >
@@ -4757,7 +4757,6 @@ export function MissionControl({
                         overflow: "hidden",
                         textOverflow: "ellipsis",
                         whiteSpace: "nowrap",
-                        textTransform: "none",
                         letterSpacing: "0.01em",
                         fontWeight: 400,
                         fontSize: 11,

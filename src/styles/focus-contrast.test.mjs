@@ -78,13 +78,22 @@ describe("text size", () => {
       "styles/tokens.css",
     ]);
   });
+
+  it("sets no label in capitals (Design.md)", () => {
+    const src = new URL("../", import.meta.url);
+    const capitals = readdirSync(src, { recursive: true })
+      .filter(file => /\.(css|tsx?)$/.test(file) && !/\.test\./.test(file))
+      .filter(file => readFileSync(new URL(file, src), "utf8").split("\n")
+        .some(line => /text-?transform:\s*"?(uppercase|capitalize)|font-?variant(-?caps)?:\s*"?[a-z-]*small-caps/i.test(line)));
+    expect(capitals).toEqual([]);
+  });
 });
 
 // One scale for corners and one set of lines (Design.md), so a theme can make
-// them finer in one place. Design mode is left out: it is being reworked.
+// them finer in one place.
 describe("corners and outlines", () => {
   const files = readdirSync(new URL("../", import.meta.url), { recursive: true })
-    .filter(file => /\.(css|tsx)$/.test(file) && !/\.test\.|DesignMode/.test(file));
+    .filter(file => /\.(css|tsx)$/.test(file) && !/\.test\./.test(file));
   const hits = pattern => files.flatMap(file => readFileSync(new URL(`../${file}`, import.meta.url), "utf8")
     .split("\n").filter(line => pattern.test(line)).map(line => `${file}: ${line.trim().slice(0, 80)}`));
 
@@ -123,4 +132,20 @@ it("gives the sidebar and the page the same colours with Workspace on or off", (
     .filter(([, selector]) => /\.klide-focus-(rail|main)(\[[^\]]*\])*\s*(,|\)|$)/.test(selector.trim()))
     .flatMap(([, selector, body]) => (body.match(/(?<![-\w])background: ([^;]+);/) ?? []).slice(1).map(value => `${selector.trim()} ${value}`));
   expect(painted.sort()).toEqual([".klide-focus-main var(--bg-elevated)", ".klide-focus-rail var(--bg)"]);
+});
+
+it("keeps the page pure and the chrome grey, in the dark as in the light", () => {
+  for (const theme of ["klide-light", "sage-garden", "github-light", "cerulean", "sage-garden-dark", "cursor-dark", "vscode-dark", "cerulean-dark", "solarized-dark"]) {
+    const t = tokens(theme);
+    expect(t["--bg-elevated"], `${theme} page matches the code editor`).toBe(t["--editor-bg"]);
+    const page = luminance(color(t["--bg-elevated"])), chrome = luminance(color(t["--bg"]));
+    // Menus, dialogs and message boxes stand out from the page they cover.
+    const float = luminance(color(t["--bg-float"]));
+    if (theme.endsWith("-dark")) {
+      expect(page, `${theme} page is darker than its chrome`).toBeLessThan(chrome);
+      expect(float, `${theme} menus are lighter than the page`).toBeGreaterThanOrEqual(chrome);
+      expect(contrast(color(t["--fg-subtle"]), color(t["--bg-float"])), `${theme} quiet text in a menu`).toBeGreaterThanOrEqual(4.5);
+    }
+    else expect(page, `${theme} page is lighter than its chrome`).toBeGreaterThan(chrome);
+  }
 });

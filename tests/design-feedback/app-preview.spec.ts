@@ -352,3 +352,17 @@ test("closing the preview gives the strip back its place", async ({ page }) => {
   await expect(pane(page)).toHaveCount(0);
   await expect.poll(scrolled).toBe(0);
 });
+
+test("the preview's button is in the band before the preview was ever opened", async ({ page }) => {
+  await page.goto("/preview/workspace-app.html?states=1");
+  await page.locator(".klide-ws-tab > .klide-ws-run").first().click();
+  await expect(toggle(page)).toBeVisible();
+  await expect(pane(page)).toHaveCount(0);
+  const at = await page.evaluate(() => {
+    const box = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+    return { button: box(".klide-preview-toggle"), strip: box(".klide-ws-strip"), card: box(".klide-focus-main") };
+  });
+  expect(at.button.left).toBeGreaterThanOrEqual(at.strip.right - 1);
+  expect(at.button.bottom).toBeLessThanOrEqual(at.strip.bottom);
+  expect(Math.abs(at.card.top - at.strip.bottom)).toBeLessThanOrEqual(1.5);
+});

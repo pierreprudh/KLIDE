@@ -25,7 +25,7 @@ export function ConversationHistory({ conversations, currentId, historyOpen, set
   }, [historyOpen, setHistoryOpen]);
 
   return (
-    <div ref={historyRef} style={{ display: "flex", alignItems: "center", gap: 2, position: "relative", textTransform: "none", letterSpacing: 0 }}>
+    <div ref={historyRef} style={{ display: "flex", alignItems: "center", gap: 2, position: "relative" }}>
       <button
         onClick={() => setHistoryOpen(!historyOpen)}
         title="Conversation history"
