@@ -1,7 +1,8 @@
 // The size of the whole interface, like a browser's page zoom. macOS redraws
 // the page at the new scale, so text and the terminal stay sharp.
 
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
+import { setAppZoom } from "./ipc/appZoom";
 import { getSetting, SETTINGS, setSetting, subscribeSetting } from "./settingsStore";
 
 const STEP = 10;
@@ -16,7 +17,7 @@ export function resetZoom(): void {
 
 async function apply(): Promise<void> {
   const factor = getSetting(SETTINGS.appZoom) / 100;
-  await invoke("set_app_zoom", { factor });
+  await setAppZoom(factor);
   // The window's own buttons don't zoom. tokens.css divides by this to keep
   // the row beside them level.
   document.documentElement.style.setProperty("--window-zoom", String(factor));
