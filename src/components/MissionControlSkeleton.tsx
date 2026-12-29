@@ -81,7 +81,7 @@ function RowCard({ index }: { index: number }) {
     <div style={{ margin: "0 8px 10px" }}>
       <div
         style={{
-          border: "1px solid var(--border)",
+          border: "var(--hairline)",
           borderRadius: "var(--radius-md)",
           background: "var(--bg-elevated)",
           overflow: "hidden",
@@ -231,8 +231,8 @@ function TurnBubble({ user, lines, delay }: { user: boolean; lines: string[]; de
         <div
           style={{
             padding: user ? "10px 12px" : "12px 14px",
-            borderRadius: user ? "12px 12px 4px 12px" : "12px 12px 12px 4px",
-            border: "1px solid var(--border)",
+            borderRadius: user ? "var(--radius-lg) var(--radius-lg) 4px var(--radius-lg)" : "var(--radius-lg) var(--radius-lg) var(--radius-lg) 4px",
+            border: "var(--hairline)",
             background: user
               ? "color-mix(in srgb, var(--accent-soft) 55%, var(--bg-elevated))"
               : "color-mix(in srgb, var(--bg-elevated) 88%, var(--bg))",

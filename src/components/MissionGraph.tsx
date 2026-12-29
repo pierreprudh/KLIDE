@@ -74,8 +74,8 @@ export function MissionGraph({ tasks, meta, editable, savingTaskId, onToggleDepe
       <MissionFlow tasks={tasks} meta={flowMeta} selected={selected} onSelect={setSelected} />
 
       {selectedTask && selectedMeta && (
-        <section style={{ minWidth: 0, border: "1px solid var(--border)", borderRadius: "var(--radius-lg)", background: "var(--bg-elevated)", overflow: "hidden" }}>
-          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 14, padding: "12px 18px", borderBottom: "1px solid var(--border)" }}>
+        <section style={{ minWidth: 0, border: "var(--hairline)", borderRadius: "var(--radius-lg)", background: "var(--bg-elevated)", overflow: "hidden" }}>
+          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 14, padding: "12px 18px", borderBottom: "var(--hairline)" }}>
             <span style={{ fontSize: "var(--fs-xs)", textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--fg-dim)" }}>{selectedMeta.phase}</span>
             <span style={{ fontSize: "var(--fs-xs)", textTransform: "uppercase", letterSpacing: "0.05em", color: riskColor(selectedMeta.risk) }}>{selectedMeta.risk ?? "low"}</span>
             <span style={{ fontSize: "var(--fs-xs)", fontFamily: "var(--font-mono)", color: toneColor(presentMissionCardTone(selectedMeta.status as MissionTaskStatus)) }}>{selectedMeta.status}</span>
@@ -113,7 +113,7 @@ export function MissionGraph({ tasks, meta, editable, savingTaskId, onToggleDepe
 
             {/* Dependencies span the full width so the toggles flow across the
                 panel instead of wrapping inside a narrow column. */}
-            <div style={{ paddingTop: 14, borderTop: "1px solid color-mix(in srgb, var(--border) 70%, transparent)" }}>
+            <div style={{ paddingTop: 14, borderTop: "var(--hairline-soft)" }}>
               <div style={{ fontSize: "var(--fs-xs)", color: "var(--fg-dim)", marginBottom: 9 }}>Depends on</div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 6 }}>
                 {tasks.filter((task) => task.id !== selected).map((task) => {

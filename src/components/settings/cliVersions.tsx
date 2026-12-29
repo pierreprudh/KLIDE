@@ -100,7 +100,7 @@ function OutputStrip({ text }: { text: string }) {
         color: "var(--fg-dim)",
         whiteSpace: "pre-wrap",
         wordBreak: "break-word",
-        borderBottom: "1px solid color-mix(in srgb, var(--border) 78%, transparent)",
+        borderBottom: "var(--hairline-soft)",
       }}
       className="klide-fade-swap"
     >

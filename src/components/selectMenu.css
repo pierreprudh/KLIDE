@@ -6,8 +6,8 @@
   max-width: 64%;
   min-height: 34px;
   padding: 0 11px 0 13px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: var(--hairline);
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--fg-strong);
   font: inherit;
@@ -35,7 +35,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 5px;
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   /* Solid: it opens over form text, which would read through glass. */
   background: var(--bg-elevated);
   backdrop-filter: none;
@@ -47,7 +47,7 @@
   min-height: 34px;
   box-sizing: border-box;
   padding: 6px 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   color: var(--fg-strong);
   font-size: 14px;
   line-height: 1.35;

@@ -101,7 +101,7 @@
   gap: 7px;
   height: 30px;
   padding: 0 10px 0 9px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   color: var(--fg-subtle);
   cursor: default;
   font: inherit;

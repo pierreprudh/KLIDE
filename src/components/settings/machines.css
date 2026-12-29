@@ -1,17 +1,17 @@
 .klide-machines { color: var(--fg); }
 .klide-machine-intro { margin: -6px 0 20px; color: var(--fg-subtle); font-size: 13px; line-height: 1.65; }
-.klide-machine-list, .klide-machine-options, .klide-machine-vpn, .klide-machine-form { border: 1px solid var(--border); border-radius: var(--settings-panel-radius, 20px); background: var(--bg-panel); box-shadow: 0 2px 5px rgb(0 0 0 / 3%); }
+.klide-machine-list, .klide-machine-options, .klide-machine-vpn, .klide-machine-form { border: var(--hairline); border-radius: var(--settings-panel-radius, var(--radius-2xl)); background: var(--bg-panel); box-shadow: 0 2px 5px rgb(0 0 0 / 3%); }
 .klide-machine-list { overflow: hidden; }
 .klide-machines .klide-settings-section { margin-bottom: 36px; }
 .klide-machines .klide-settings-heading { margin-bottom: 18px; font-size: 18px; }
-.klide-machines .klide-button { border-radius: var(--settings-control-radius, 12px); min-height: 36px; padding-inline: 14px; }
+.klide-machines .klide-button { border-radius: var(--settings-control-radius, var(--radius-lg)); min-height: 36px; padding-inline: 14px; }
 .klide-machine-row-actions { display: flex; gap: 8px; align-items: center; }
 .klide-machine-management-actions { display: flex; gap: 8px; padding: 0 26px 20px 74px; }
 .klide-machine-github-bot { padding: 0 26px 16px 74px; }
 .klide-machines .klide-machine-delete-button { display: grid; place-items: center; width: 36px; min-width: 36px; padding: 0; color: var(--fg-subtle); }
 .klide-machines .klide-machine-delete-button:hover { color: var(--danger); }
 .klide-machine-delete-confirm.klide-machine-confirm { margin: 0 26px 20px; }
-.klide-machine-entry { border-top: 1px solid var(--border); }
+.klide-machine-entry { border-top: var(--hairline); }
 .klide-machine-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) minmax(0, auto) auto; align-items: center; gap: 16px; padding: 24px 26px; }
 .klide-machine-local { grid-template-columns: 32px minmax(0, 1fr) auto; }
 .klide-machine-glyph { display: flex; align-items: center; justify-content: center; color: var(--fg-subtle); }
@@ -25,19 +25,19 @@
 .klide-machines [data-tone="bad"] { color: var(--danger); }
 .klide-machines [data-tone="quiet"] { color: var(--fg-subtle); }
 .klide-machine-details { padding: 0 26px 24px 74px; font-size: 12px; }
-.klide-machine-details-body { margin-top: 0; padding-top: 16px; border-top: 1px solid var(--border); }
+.klide-machine-details-body { margin-top: 0; padding-top: 16px; border-top: var(--hairline); }
 .klide-machine-detail-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; color: var(--fg-subtle); }
 .klide-machine-fact { display: grid; grid-template-columns: minmax(100px, .6fr) minmax(0, 1fr); gap: 10px; padding: 8px 0; overflow-wrap: anywhere; }
 .klide-machine-fact > :first-child { color: var(--fg-subtle); }
 .klide-machine-fix { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg); }
 .klide-machine-fix code { min-width: 0; font: 11px var(--font-mono); overflow-wrap: anywhere; }
-.klide-machine-confirm { padding: 16px; margin-top: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 12px; line-height: 1.7; }
+.klide-machine-confirm { padding: 16px; margin-top: 12px; background: var(--bg); border: var(--hairline); border-radius: var(--radius-sm); font-size: 12px; line-height: 1.7; }
 .klide-machine-actions { display: flex; gap: 8px; margin-top: 12px; }
 .klide-machine-message { padding: 0 22px 12px; color: var(--fg-subtle); font-size: 12px; }
 .klide-machine-footnote { margin: 12px 0 0; color: var(--fg-subtle); font-size: 11px; line-height: 1.65; }
 .klide-machine-options { overflow: hidden; }
 .klide-machine-option { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 26px; }
-.klide-machine-option + .klide-machine-option { border-top: 1px solid var(--border); }
+.klide-machine-option + .klide-machine-option { border-top: var(--hairline); }
 .klide-machine-option-icon { color: var(--fg-subtle); display: flex; justify-content: center; }
 .klide-machine-option-icon svg { width: 26px; height: 26px; }
 .klide-machine-option-copy { min-width: 0; }
@@ -47,9 +47,9 @@
 .klide-machine-vpn p { margin-bottom: 0; }
 .klide-machine-form { display: grid; gap: 18px; padding: 26px; font-size: 12px; }
 .klide-machine-form label { min-width: 0; line-height: 1.7; overflow-wrap: anywhere; }
-.klide-machine-form input { border-radius: var(--settings-control-radius, 12px); min-height: 40px; margin-top: 6px; box-sizing: border-box; }
+.klide-machine-form input { border-radius: var(--settings-control-radius, var(--radius-lg)); min-height: 40px; margin-top: 6px; box-sizing: border-box; }
 .klide-machine-form label > span { color: var(--fg-subtle); font-size: 11px; }
-.klide-machine-form-context { display: flex; gap: 10px; align-items: center; font-weight: 600; font-size: 14px; color: var(--fg-strong); padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.klide-machine-form-context { display: flex; gap: 10px; align-items: center; font-weight: 600; font-size: 14px; color: var(--fg-strong); padding-bottom: 16px; border-bottom: var(--hairline); }
 .klide-machine-hint { margin: 0; color: var(--fg-subtle); line-height: 1.7; }
 @media (max-width: 700px) {
   .klide-machine-management-actions { padding: 0 16px 20px 52px; }
@@ -65,7 +65,7 @@
   .klide-machine-option { padding: 24px 18px; grid-template-columns: 32px minmax(0, 1fr); gap: 14px; }
   .klide-machine-option > button { grid-column: 2; justify-self: start; }
 }
-.klide-machine-setup { margin: 0 26px 24px 74px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.7; }
+.klide-machine-setup { margin: 0 26px 24px 74px; padding-top: 20px; border-top: var(--hairline); font-size: 13px; line-height: 1.7; }
 .klide-machines .klide-machine-setup { display: grid; grid-template-columns: 188px minmax(0, 1fr); gap: 24px; }
 .klide-machine-setup p { color: var(--fg-subtle); max-width: 72ch; }
 .klide-machine-steps { display: flex; gap: 16px; list-style: none; padding: 0; margin: 0 0 20px; flex-wrap: wrap; color: var(--fg-subtle); font-size: 12px; }
@@ -73,7 +73,7 @@
 .klide-machine-steps button { padding: 2px 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: default; }
 .klide-machine-steps button:disabled { opacity: .45; cursor: default; }
 .klide-machine-setup .klide-machine-actions { flex-wrap: wrap; }
-.klide-machine-terminal { height: 280px; padding: 12px; margin-top: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--terminal-bg); overflow: hidden; }
+.klide-machine-terminal { height: 280px; padding: 12px; margin-top: 20px; border: var(--hairline); border-radius: var(--radius-lg); background: var(--terminal-bg); overflow: hidden; }
 .klide-machine-project { display: grid; gap: 6px; max-width: 520px; }
 .klide-machine-project :is(input, select) { min-width: 0; width: 100%; box-sizing: border-box; }
 .klide-machine-setup details, .klide-machine-form details { overflow-wrap: anywhere; }
@@ -81,15 +81,15 @@
 .klide-machine-setup details code { font: 11px/1.8 var(--font-mono); }
 @media (max-width: 700px) { .klide-machine-setup { margin: 0 16px 20px; } }
 
-.klide-machine-project select.klide-field { padding: 10px 14px; border-radius: 12px; min-height: 40px; }
-.klide-machine-project input.klide-field { padding: 10px 14px; border-radius: 12px; min-height: 40px; }
+.klide-machine-project select.klide-field { padding: 10px 14px; border-radius: var(--radius-lg); min-height: 40px; }
+.klide-machine-project input.klide-field { padding: 10px 14px; border-radius: var(--radius-lg); min-height: 40px; }
 
 /* Credentials keep account status, actions and key sync in separate groups. */
 .klide-machine-credentials { display: grid; gap: 22px; min-width: 0; container-type: inline-size; }
 .klide-machine-credentials .klide-machine-credentials-heading { display: grid; gap: 6px; margin-bottom: 4px; }
 .klide-machine-credentials p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
-.klide-machine-credential-card { min-width: 0; border: 1px solid var(--border); border-radius: var(--settings-panel-radius, 20px); overflow: hidden; }
-.klide-machine-credential-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.klide-machine-credential-card { min-width: 0; border: var(--hairline); border-radius: var(--settings-panel-radius, var(--radius-2xl)); overflow: hidden; }
+.klide-machine-credential-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: var(--hairline); }
 .klide-machine-credential-title { display: flex; align-items: center; gap: 8px; }
 .klide-machine-credential-heading h4 { margin: 0; font-size: 12px; font-weight: 500; color: var(--fg-strong); }
 .klide-machine-agent-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 76px; gap: 8px 12px; align-items: center; padding: 13px 16px; min-height: 64px; box-sizing: border-box; }
@@ -98,7 +98,7 @@
 .klide-machine-agent-copy strong { color: var(--fg-strong); font-size: 13px; font-weight: 500; }
 .klide-machine-agent-copy > span { color: var(--fg-subtle); font-size: 12px; line-height: 1.5; }
 .klide-machine-agent-row > .klide-button { grid-column: 4; justify-self: end; }
-.klide-machine-agent-row + .klide-machine-agent-row { border-top: 1px solid var(--border); }
+.klide-machine-agent-row + .klide-machine-agent-row { border-top: var(--hairline); }
 .klide-machine-credentials .klide-machine-agent-notice { padding: 0 16px 14px; font-size: 11px; color: var(--fg-subtle); }
 .klide-machine-credential-status { font-size: 11px; line-height: 1.5; color: var(--fg-subtle); }
 .klide-machine-credential-status[data-tone="ok"] { color: var(--success); }
@@ -107,7 +107,7 @@
 .klide-machine-key-consent input { flex-shrink: 0; width: 16px; height: 16px; margin: 0; accent-color: var(--fg-strong); cursor: inherit; }
 .klide-machine-key-consent input:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
 .klide-machine-key-consent:has(input:disabled) { opacity: .5; cursor: default; }
-.klide-machine-key-inventory { display: grid; gap: 8px; width: 100%; box-sizing: border-box; padding-top: 12px; margin-top: 2px; border-top: 1px solid var(--border); font-size: 11px; color: var(--fg-subtle); }
+.klide-machine-key-inventory { display: grid; gap: 8px; width: 100%; box-sizing: border-box; padding-top: 12px; margin-top: 2px; border-top: var(--hairline); font-size: 11px; color: var(--fg-subtle); }
 .klide-machine-key-inventory ul { display: flex; flex-wrap: wrap; justify-self: start; gap: 4px; list-style: none; margin: 0; padding: 0; }
 .klide-machine-key-inventory li { display: flex; align-items: center; position: relative; color: var(--fg); }
 .klide-machine-key-logo { display: flex; pointer-events: none; }
@@ -128,7 +128,7 @@
 
 @media (max-width: 520px) {
   .klide-machines .klide-machine-setup { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .klide-machines .klide-machine-checklist-nav { padding: 0 0 10px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+  .klide-machines .klide-machine-checklist-nav { padding: 0 0 10px; border-bottom: var(--hairline); overflow-x: auto; }
   .klide-machines .klide-machine-checklist { display: flex; height: auto; gap: 6px; }
   .klide-machines .klide-machine-checklist li { flex: 0 0 156px; }
   .klide-machines .klide-machine-checklist-track, .klide-machines .klide-machine-step-marker { display: none; }
@@ -151,7 +151,7 @@
 .klide-machine-agent-row > .klide-button { min-height: 30px; height: 30px; padding-inline: 12px; font-size: 12px; }
 .klide-machine-key-toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; width: 100%; }
 .klide-machine-key-toggle-row .klide-machine-key-consent { flex: 1; justify-content: space-between; flex-direction: row-reverse; font-size: 13px; }
-.klide-machine-key-toggle-row input { appearance: none; position: relative; width: 30px; height: 18px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-hover); transition: background 120ms ease; }
+.klide-machine-key-toggle-row input { appearance: none; position: relative; width: 30px; height: 18px; border-radius: var(--radius-lg); border: var(--hairline); background: var(--bg-hover); transition: background 120ms ease; }
 .klide-machine-key-toggle-row input::before { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--fg-subtle); transition: transform 120ms ease; }
 .klide-machine-key-toggle-row input:checked { background: var(--fg-strong); border-color: var(--fg-strong); }
 .klide-machine-key-toggle-row input:checked::before { transform: translateX(12px); background: var(--bg-panel); }

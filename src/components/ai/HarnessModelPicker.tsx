@@ -290,7 +290,7 @@ export function HarnessModelPicker({ harness = "hermes", model, onChange, disabl
   return <div style={{ flex: fluid ? 1 : "0 1 112px", minWidth: 64, maxWidth: fluid ? undefined : 138 }}>
     <button type="button" ref={menu.triggerRef} disabled={disabled} aria-haspopup="menu" aria-expanded={menu.open}
       title={current ? `${current.provider} · ${current.model}` : model} style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: fluid ? "flex-start" : "flex-end", gap: 5,
-        width: "100%", height: 26, padding: "0 22px 0 8px", borderRadius: 12, border: "1px solid transparent",
+        width: "100%", height: 26, padding: "0 22px 0 8px", borderRadius: "var(--radius-lg)", border: "var(--line-w) solid transparent",
         background: menu.open && !bareHover ? "var(--bg-hover)" : "transparent", boxShadow: "none", color: menu.open ? "var(--fg-strong)" : "var(--fg-subtle)",
         font: "inherit", fontSize: 11, fontWeight: 500, cursor: "default",
         transition: "background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)" }}
@@ -376,7 +376,7 @@ export function HarnessModelPicker({ harness = "hermes", model, onChange, disabl
           title={category === OWN ? ownTitle : sources.find((p) => p.id === source)?.name ?? "Models"}
           caption={category === OWN ? (harness === "hermes" ? (saved ? "Hermes’s configured source" : ownNative ? "Hermes’s own setup" : "Not set up yet") : `${harnessName}’s own models`) : loading ? "Loading models…" : `${models.length} models available`} />
         {category === "Subscription" && <div style={{ padding: 9, fontSize: 11, color: "var(--fg-subtle)" }}>{source === NOUS_SOURCE ? "Uses your Nous Portal allowance. Hermes manages authentication." : harness === "hermes" ? "Uses this subscription through Hermes’s own authentication." : "Uses the harness’s own authentication."}</div>}
-        {!(category === OWN && harness === "hermes" && !saved) && <div style={{ flexShrink: 0, padding: "6px 8px", borderBottom: "1px solid var(--panel-border)" }}>
+        {!(category === OWN && harness === "hermes" && !saved) && <div style={{ flexShrink: 0, padding: "6px 8px", borderBottom: "var(--hairline-panel)" }}>
         <input aria-label="Search or enter model" value={query} placeholder="Filter models…" style={MODEL_FILTER_STYLE}
           onFocus={(e) => { e.currentTarget.style.borderColor = "color-mix(in srgb, var(--accent) 50%, var(--border))"; e.currentTarget.style.background = "var(--bg-elevated)"; }}
           onBlur={(e) => { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.background = "var(--bg)"; }} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && query.trim() && !loading && !error) select(query.trim()); }} />

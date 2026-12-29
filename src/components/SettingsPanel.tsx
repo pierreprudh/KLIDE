@@ -725,7 +725,7 @@ export function SettingsPanel({
         // traffic lights sit on — and it pays for that band in its own padding.
         data-tauri-drag-region
         style={{
-          borderRight: "1px solid color-mix(in srgb, var(--border) 55%, transparent)",
+          borderRight: "var(--hairline-soft)",
           background: "var(--settings-sidebar-bg)",
           padding: "calc(16px + var(--titlebar-h)) 10px 16px",
           display: "flex",
@@ -782,8 +782,8 @@ export function SettingsPanel({
               width: "100%",
               height: 32,
               padding: "0 26px 0 30px",
-              borderRadius: 9,
-              border: "1px solid var(--border)",
+              borderRadius: "var(--radius-md)",
+              border: "var(--hairline)",
               background: "var(--bg-panel)",
               color: "var(--fg-strong)",
               fontSize: 12.5,
@@ -847,8 +847,8 @@ export function SettingsPanel({
                       alignItems: "flex-start",
                       gap: 1,
                       padding: "6px 10px",
-                      borderRadius: 9,
-                      border: "1px solid transparent",
+                      borderRadius: "var(--radius-md)",
+                      border: "var(--line-w) solid transparent",
                       background: "transparent",
                       cursor: "default",
                       textAlign: "left",
@@ -894,7 +894,7 @@ export function SettingsPanel({
                   gap: 9,
                   color: active ? "var(--fg-strong)" : "var(--fg-subtle)",
                   background: active ? "var(--bg-hover)" : "transparent",
-                  borderRadius: 9,
+                  borderRadius: "var(--radius-md)",
                   justifyContent: "flex-start",
                   fontSize: 14,
                   fontWeight: active ? 600 : 400,
@@ -1241,7 +1241,7 @@ export function SettingsPanel({
                         style={{
                           minHeight: 64,
                           padding: "14px 18px",
-                          borderBottom: "1px solid var(--border)",
+                          borderBottom: "var(--hairline)",
                           display: "grid",
                           gridTemplateColumns: "minmax(0, 1fr) auto",
                           alignItems: "center",
@@ -1334,7 +1334,7 @@ export function SettingsPanel({
                       />
                     }
                   />
-                  <div style={{ borderBottom: "1px solid var(--border)" }}>
+                  <div style={{ borderBottom: "var(--hairline)" }}>
                     <LayoutCanvas
                       files={draft.files}
                       ai={draft.ai}
@@ -1455,7 +1455,7 @@ export function SettingsPanel({
                     <div
                       key={group.label}
                       style={{
-                        borderBottom: groupIdx < PROVIDER_GROUPS.length - 1 ? "1px solid var(--border)" : "none",
+                        borderBottom: groupIdx < PROVIDER_GROUPS.length - 1 ? "var(--hairline)" : "none",
                         paddingBottom: 2,
                       }}
                     >
@@ -1790,7 +1790,7 @@ export function SettingsPanel({
                   {/* Tools per mode — one toggle chip per tool. Enabled chips
                       carry the accent tint + check; disabled ones are quiet and
                       hidden from the model entirely. */}
-                  <div style={{ padding: "16px 18px", borderBottom: "1px solid var(--border)" }}>
+                  <div style={{ padding: "16px 18px", borderBottom: "var(--hairline)" }}>
                     <div className="klide-row-title" style={{ marginBottom: 3 }}>Tools per mode</div>
                     <p style={{ margin: "0 0 14px", color: "var(--fg-subtle)", fontSize: 12.5, lineHeight: 1.45 }}>
                       Choose which tools each run mode can call. Disabled tools are hidden from the model entirely.

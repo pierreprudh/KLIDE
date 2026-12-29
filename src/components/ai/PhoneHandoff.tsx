@@ -47,8 +47,8 @@ export function PhoneHandoff({ runId, machineId, machineName, onClose }: {
           padding: "22px 24px 24px",
           display: "grid",
           gap: 18,
-          border: "1px solid var(--border)",
-          borderRadius: 20,
+          border: "var(--hairline)",
+          borderRadius: "var(--radius-2xl)",
           background: "var(--bg-panel)",
           color: "var(--fg)",
         }}
@@ -56,7 +56,7 @@ export function PhoneHandoff({ runId, machineId, machineName, onClose }: {
         <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
           <h2 id="klide-phone-handoff-title" style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Continue on phone</h2>
           <button type="button" className="klide-add-machine-close" aria-label="Close" onClick={onClose}
-            style={{ display: "grid", placeItems: "center", width: 30, height: 30, padding: 0, border: 0, borderRadius: 12, background: "transparent", color: "var(--fg-subtle)" }}>
+            style={{ display: "grid", placeItems: "center", width: 30, height: 30, padding: 0, border: 0, borderRadius: "var(--radius-lg)", background: "transparent", color: "var(--fg-subtle)" }}>
             <CloseIcon size={18} />
           </button>
         </header>
@@ -74,7 +74,7 @@ export function PhoneHandoff({ runId, machineId, machineName, onClose }: {
         </div>
         <footer style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
           <span style={{ fontSize: 12, color: "var(--fg-subtle)" }}>{offer ? "The code works once, for five minutes." : ""}</span>
-          <button type="button" className="klide-button" disabled={!offer && !error} onClick={() => setAsked((n) => n + 1)} style={{ borderRadius: 12 }}>
+          <button type="button" className="klide-button" disabled={!offer && !error} onClick={() => setAsked((n) => n + 1)} style={{ borderRadius: "var(--radius-lg)" }}>
             {error ? "Try again" : "New code"}
           </button>
         </footer>

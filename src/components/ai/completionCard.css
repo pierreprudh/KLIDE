@@ -1,6 +1,6 @@
 .klide-result-entry { display: flex; justify-content: flex-end; margin: 8px 0 14px; }
 .klide-result-command-summary { margin: 0 0 8px; color: var(--fg-subtle); font-size: 11px; font-variant-numeric: tabular-nums; }
-.klide-result-trigger { display: inline-flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--fg-strong); font: inherit; font-size: 12px; cursor: default; }
+.klide-result-trigger { display: inline-flex; align-items: center; gap: 10px; padding: 7px 10px; border: var(--hairline); border-radius: 8px; background: transparent; color: var(--fg-strong); font: inherit; font-size: 12px; cursor: default; }
 /* On the Focus canvas the entry is one of the islands in the right-hand
    column, so it drops the transcript margins, wears the island's glass, and
    takes its own clicks back from the column (which passes them through). */
@@ -12,12 +12,12 @@
    the same 15px corners, and the evidence opens *inside* it — under the plan
    it came from, where the reader is already looking. The column only carries
    geometry, so the card takes its own clicks back. */
-.klide-result-island { pointer-events: auto; display: flex; flex-direction: column; overflow: hidden; padding: 0; border: 1px solid var(--composer-border); border-radius: 15px; background: var(--composer-glass); backdrop-filter: var(--composer-blur); -webkit-backdrop-filter: var(--composer-blur); color: var(--fg-strong); font-size: 12px; line-height: 1.5; }
+.klide-result-island { pointer-events: auto; display: flex; flex-direction: column; overflow: hidden; padding: 0; border: var(--hairline-composer); border-radius: var(--radius-xl); background: var(--composer-glass); backdrop-filter: var(--composer-blur); -webkit-backdrop-filter: var(--composer-blur); color: var(--fg-strong); font-size: 12px; line-height: 1.5; }
 /* The Git island's header, to the pixel: 35px, a 12px title at 550, the count
    in small mono on the right, and a hairline under it that is always there. */
 /* The Git Review recap line: 44px, the count in 13px at 600, the diffstat at
    the far end. */
-.klide-result-island-header { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--border); color: var(--fg-strong); }
+.klide-result-island-header { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 14px 0 16px; border-bottom: var(--hairline); color: var(--fg-strong); }
 /* Attention rides the mark's colour rather than a dot beside it. */
 .klide-result-island-header[data-attention="1"] .klide-result-island-title { color: var(--warning); }
 /* A closed column is icons only, so the entry becomes the same pill the plan
@@ -25,7 +25,7 @@
    hairline. Open, every entry in the column is a full-width window instead —
    that switch is the column's state, not the card's. */
 .klide-result-entry[data-variant="island"][data-folded="1"] { display: flex; justify-content: flex-end; }
-.klide-result-mark { appearance: none; pointer-events: auto; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px 0 9px; border-radius: 10px; border: 1px solid var(--composer-border); background: var(--composer-glass); backdrop-filter: var(--composer-blur); -webkit-backdrop-filter: var(--composer-blur); color: var(--fg-subtle); font: inherit; font-size: 11px; cursor: default; transition: color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out); }
+.klide-result-mark { appearance: none; pointer-events: auto; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px 0 9px; border-radius: var(--radius-lg); border: var(--hairline-composer); background: var(--composer-glass); backdrop-filter: var(--composer-blur); -webkit-backdrop-filter: var(--composer-blur); color: var(--fg-subtle); font: inherit; font-size: 11px; cursor: default; transition: color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out); }
 .klide-result-mark:hover { color: var(--fg-strong); border-color: var(--border-strong); }
 .klide-result-mark:focus-visible { outline: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
 .klide-result-mark .klide-result-meta { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
@@ -64,7 +64,7 @@
    is the exception — the resting state there is one mark, so it waits. */
 .klide-result-island-close:hover { color: var(--fg-strong); }
 .klide-result-island-header:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
-.klide-result-island-rule { height: 1px; background: var(--border); transform: scaleX(0); transform-origin: left; transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1); }
+.klide-result-island-rule { height: 0; border-top: var(--hairline); transform: scaleX(0); transform-origin: left; transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1); }
 .klide-result-island-rule[data-shown="1"] { transform: scaleX(1); }
 /* The recap is the height of what it holds — two rows and a footer is a short
    card, never a panel padded with blank space. A long one stops at a cap and
@@ -98,7 +98,7 @@
 .klide-result-arrow { color: var(--fg-subtle); }
 .klide-result-attention-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--warning); }
 .klide-result-scrim { position: fixed; inset: 0; display: flex; justify-content: flex-end; padding: 12px; box-sizing: border-box; background: rgb(0 0 0 / 6%); }
-.klide-result-drawer { display: flex; flex-direction: column; box-sizing: border-box; width: min(360px, 100%); height: 100%; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elevated); color: var(--fg-strong); font-family: var(--font-ui, 'Atkinson Hyperlegible', sans-serif); font-size: 12px; line-height: 1.5; box-shadow: 0 12px 48px rgb(0 0 0 / 8%); overflow: hidden; animation: klide-result-enter 160ms ease-out; }
+.klide-result-drawer { display: flex; flex-direction: column; box-sizing: border-box; width: min(360px, 100%); height: 100%; border: var(--hairline); border-radius: var(--radius-lg); background: var(--bg-elevated); color: var(--fg-strong); font-family: var(--font-ui, 'Atkinson Hyperlegible', sans-serif); font-size: 12px; line-height: 1.5; box-shadow: 0 12px 48px rgb(0 0 0 / 8%); overflow: hidden; animation: klide-result-enter 160ms ease-out; }
 .klide-result-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 24px 22px 20px; }
 .klide-result-header h2 { margin: 0; font-size: 17px; font-weight: 400; letter-spacing: -.02em; }
 .klide-result-header p { margin: 3px 0 0; color: var(--fg-subtle); font-size: 11px; }
@@ -107,7 +107,7 @@
 .klide-result-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 22px 24px; }
 .klide-result-body section + section { margin-top: 28px; }
 .klide-result-body h3 { display: flex; justify-content: space-between; margin: 0 0 8px; font-size: 11px; color: var(--fg-subtle); font-weight: 400; }
-.klide-result-files > * { position: relative; display: flex; flex-direction: column; align-items: flex-start; width: 100%; box-sizing: border-box; padding: 10px 22px 10px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; text-align: left; }
+.klide-result-files > * { position: relative; display: flex; flex-direction: column; align-items: flex-start; width: 100%; box-sizing: border-box; padding: 10px 22px 10px 0; border: 0; border-bottom: var(--hairline); border-radius: 0; background: transparent; text-align: left; }
 .klide-result-filename { overflow-wrap: anywhere; }
 .klide-result-directory { font-size: 11px; color: var(--fg-subtle); overflow-wrap: anywhere; }
 /* A produced document says how big it is — the one fact that tells a real
@@ -118,7 +118,7 @@
    folder, the size and the arrow all sit on one row and share one baseline.
    The generic file row's absolute size (pinned 11px from the top) is released
    here — it lines up only while a row is one line high. */
-.klide-result-artifacts .klide-result-document-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; column-gap: 10px; width: 100%; box-sizing: border-box; padding: 9px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; text-align: left; }
+.klide-result-artifacts .klide-result-document-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; column-gap: 10px; width: 100%; box-sizing: border-box; padding: 9px 0; border: 0; border-bottom: var(--hairline); border-radius: 0; background: transparent; text-align: left; }
 .klide-result-artifacts .klide-result-document-text { display: grid; gap: 1px; min-width: 0; }
 .klide-result-artifacts .klide-result-size, .klide-result-artifacts .klide-result-open { position: static; right: auto; top: auto; }
 .klide-result-artifacts .klide-result-open { color: var(--fg-subtle); }
@@ -173,7 +173,7 @@
 .klide-result-document[data-previewing="1"] > button { color: var(--fg-strong); }
 .klide-result-app-logo { width: 20px; height: 20px; object-fit: contain; flex-shrink: 0; }
 .klide-result-document-count { margin-left: 7px; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--fg-subtle); }
-.klide-result-thumb { display: block; width: 100%; margin: 2px 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); animation: klide-result-thumb-in 220ms ease-out; }
+.klide-result-thumb { display: block; width: 100%; margin: 2px 0 12px; border: var(--hairline); border-radius: 6px; background: var(--bg); animation: klide-result-thumb-in 220ms ease-out; }
 @keyframes klide-result-thumb-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .klide-result-thumb { animation: none; } }
 .klide-result-files button > :last-child:not(.klide-result-filename):not(.klide-result-directory):not(.klide-result-open) { position: absolute; right: 2px; top: 11px; color: var(--fg-subtle); }
@@ -222,7 +222,7 @@
 .klide-result-status-passed { color: var(--success); }
 .klide-result-status-failed { color: var(--warning); }
 .klide-result-status-unknown, .klide-result-notes p { color: var(--fg-subtle); }
-.klide-result-footer { display: flex; flex-direction: column; gap: 8px; padding: 16px 22px 22px; border-top: 1px solid var(--border); }
+.klide-result-footer { display: flex; flex-direction: column; gap: 8px; padding: 16px 22px 22px; border-top: var(--hairline); }
 .klide-result-footer button { display: flex; justify-content: center; gap: 10px; padding: 9px 12px; border-radius: 7px; border: 0; background: transparent; }
 .klide-result-footer .klide-result-primary { background: var(--control-primary-bg); color: var(--control-primary-fg); }
 .klide-result-trigger:hover, .klide-result-close:hover, .klide-result-files button:hover { background: var(--bg-hover); }

@@ -302,7 +302,7 @@ const splitDuration = (ms: number) => {
 function SegmentedModes({ mode, setMode }: { mode: ModeKey; setMode: (m: ModeKey) => void }) {
   const keys = Object.keys(MODES) as ModeKey[];
   return (
-    <div style={{ display: "inline-flex", padding: 2, gap: 2, background: "var(--bg-hover)", border: "1px solid var(--border)", borderRadius: "var(--radius-md)" }}>
+    <div style={{ display: "inline-flex", padding: 2, gap: 2, background: "var(--bg-hover)", border: "var(--hairline)", borderRadius: "var(--radius-md)" }}>
       {keys.map((k) => {
         const active = mode === k;
         return (
@@ -316,7 +316,7 @@ function SegmentedModes({ mode, setMode }: { mode: ModeKey; setMode: (m: ModeKey
               fontWeight: active ? 600 : 500,
               borderRadius: "var(--radius-sm)",
               background: active ? "var(--bg-elevated)" : "transparent",
-              border: active ? "1px solid var(--border)" : "1px solid transparent",
+              border: active ? "var(--hairline)" : "var(--line-w) solid transparent",
               color: active ? "var(--fg-strong)" : "var(--fg-subtle)",
               transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)",
             }}
@@ -532,14 +532,14 @@ type ModelListState = { state: "loading" | "ok" | "error"; models: string[] };
 const CHOOSER_MENU: React.CSSProperties = {
   position: "absolute", top: "calc(100% + 5px)", left: 0, zIndex: Z.popover,
   minWidth: 200, maxHeight: "min(56vh, 420px)", overflowY: "auto",
-  background: "var(--bg-elevated)", border: "1px solid var(--border-strong)",
+  background: "var(--bg-elevated)", border: "var(--line-w) solid var(--border-strong)",
   borderRadius: "var(--radius-md)", boxShadow: "var(--panel-shadow)", padding: 4,
 };
 
 function chooserTrigger(open: boolean, disabled: boolean): React.CSSProperties {
   return {
     display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0, height: 28, padding: "0 8px",
-    borderRadius: "var(--radius-sm)", border: "1px solid var(--border)",
+    borderRadius: "var(--radius-sm)", border: "var(--hairline)",
     background: open ? "var(--bg-hover)" : "var(--bg-elevated)",
     color: disabled ? "var(--fg-dim)" : "var(--fg)", fontSize: 11,
     opacity: disabled ? 0.6 : 1, cursor: "default",
@@ -770,7 +770,7 @@ function DelegateReviewChanges({ workspaceRoot }: { workspaceRoot: string | null
   }, [workspaceRoot]);
 
   return (
-    <div style={{ width: 248, flexShrink: 0, borderRight: "1px solid var(--border)", display: "flex", flexDirection: "column", minHeight: 0 }}>
+    <div style={{ width: 248, flexShrink: 0, borderRight: "var(--hairline)", display: "flex", flexDirection: "column", minHeight: 0 }}>
       <div style={{ ...eyebrow, padding: "12px 14px 8px" }}>
         Changed files{files ? ` · ${files.length}` : ""}
       </div>
@@ -838,7 +838,7 @@ function DelegateReviewModal({
         style={{ width: "min(820px, 94vw)", height: "min(640px, 88vh)", minHeight: 420, display: "flex", flexDirection: "column", overflow: "hidden" }}
         onClick={(event) => event.stopPropagation()}
       >
-        <div style={{ padding: "16px 18px 14px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "flex-start", gap: 14 }}>
+        <div style={{ padding: "16px 18px 14px", borderBottom: "var(--hairline)", display: "flex", alignItems: "flex-start", gap: 14 }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ ...eyebrow, marginBottom: 5 }}>Delegate review</div>
             <div style={{ fontSize: "var(--fs-md)", fontWeight: 600, color: "var(--fg-strong)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{target.taskTitle}</div>
@@ -862,7 +862,7 @@ function DelegateReviewModal({
             />
           </div>
         </div>
-        <div style={{ padding: 14, borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ padding: 14, borderTop: "var(--hairline)", display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontSize: 11, color: "var(--fg-subtle)", lineHeight: 1.4 }}>
             Process exit is evidence only. Check the changed files and output before accepting.
           </span>
@@ -1296,8 +1296,8 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
             justifyContent: "space-between",
             padding: "14px 0 16px",
             marginBottom: 14,
-            borderTop: "1px solid var(--border)",
-            borderBottom: "1px solid var(--border)",
+            borderTop: "var(--hairline)",
+            borderBottom: "var(--hairline)",
             flexWrap: "wrap",
             gap: "16px 40px",
           }}
@@ -1340,7 +1340,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
         {/* View and mission controls share one toolbar. */}
         {tasks.length > 0 && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
-            <div style={{ display: "inline-flex", padding: 2, gap: 2, background: "var(--bg-hover)", border: "1px solid var(--border)", borderRadius: "var(--radius-md)" }}>
+            <div style={{ display: "inline-flex", padding: 2, gap: 2, background: "var(--bg-hover)", border: "var(--hairline)", borderRadius: "var(--radius-md)" }}>
               {(["board", "graph"] as const).map((view) => {
                 const active = viewMode === view;
                 return (
@@ -1354,7 +1354,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
                       fontWeight: active ? 600 : 500,
                       borderRadius: "var(--radius-sm)",
                       background: active ? "var(--bg-elevated)" : "transparent",
-                      border: active ? "1px solid var(--border)" : "1px solid transparent",
+                      border: active ? "var(--hairline)" : "var(--line-w) solid transparent",
                       color: active ? "var(--fg-strong)" : "var(--fg-subtle)",
                       cursor: "default",
                       transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)",
@@ -1436,7 +1436,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
                             padding: 14,
                             borderRadius: "var(--radius-md)",
                             background: status === "running" ? "color-mix(in srgb, var(--accent-soft) 30%, var(--bg-elevated))" : "var(--bg-elevated)",
-                            border: "1px solid var(--border)",
+                            border: "var(--hairline)",
                           }}
                         >
                           <button
@@ -1467,7 +1467,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
                                 disabled={planApproved}
                                 onChange={(event) => patchPlannedTask(t.taskId, { title: event.target.value })}
                                 aria-label="Task title"
-                                style={{ width: "100%", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--bg)", color: "var(--fg-strong)", padding: "6px 8px", font: "inherit", fontSize: "var(--fs-base)", fontWeight: 500 }}
+                                style={{ width: "100%", border: "var(--hairline)", borderRadius: "var(--radius-sm)", background: "var(--bg)", color: "var(--fg-strong)", padding: "6px 8px", font: "inherit", fontSize: "var(--fs-base)", fontWeight: 500 }}
                               />
                               <textarea
                                 value={t.description ?? ""}
@@ -1476,7 +1476,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
                                 aria-label="Task Markdown"
                                 rows={4}
                                 placeholder="Add Markdown context…"
-                                style={{ width: "100%", resize: "vertical", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--bg)", color: "var(--fg-subtle)", padding: "7px 8px", font: "inherit", fontSize: "var(--fs-xs)", lineHeight: 1.5 }}
+                                style={{ width: "100%", resize: "vertical", border: "var(--hairline)", borderRadius: "var(--radius-sm)", background: "var(--bg)", color: "var(--fg-subtle)", padding: "7px 8px", font: "inherit", fontSize: "var(--fs-xs)", lineHeight: 1.5 }}
                               />
                               <button
                                 className="klide-button klide-button-ghost"
@@ -1526,7 +1526,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
                           )}
                           {/* Footer — worker/model on a hairline shelf. Expanded:
                               the worker becomes a chooser so you can reroute it. */}
-                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 10, paddingTop: 10, borderTop: "1px solid color-mix(in srgb, var(--border) 70%, transparent)" }}>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 10, paddingTop: 10, borderTop: "var(--hairline-soft)" }}>
                             {isOpen && !planApproved ? (
                               <ModelChooser
                                 value={ov}
@@ -1570,7 +1570,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
                                     fontWeight: 500,
                                     padding: "3px 10px 3px 9px",
                                     borderRadius: "var(--radius-sm)",
-                                    border: "1px solid var(--border-strong)",
+                                    border: "var(--line-w) solid var(--border-strong)",
                                     color: "var(--fg-subtle)",
                                   }}
                                 >
@@ -1591,7 +1591,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
                           minHeight: 72,
                           display: "grid",
                           placeItems: "center",
-                          borderTop: "1px solid var(--border)",
+                          borderTop: "var(--hairline)",
                           color: "var(--fg-dim)",
                           fontSize: "var(--fs-xs)",
                         }}

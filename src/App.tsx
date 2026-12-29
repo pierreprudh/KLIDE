@@ -4529,7 +4529,7 @@ function App() {
                       width: 440,
                       maxHeight: "calc(100% - 16px)",
                       background: "var(--bg-elevated)",
-                      border: "1px solid var(--panel-border)",
+                      border: "var(--hairline-panel)",
                       borderRadius: "var(--radius-md)",
                       boxShadow: "var(--panel-shadow)",
                       zIndex: 20,
@@ -4557,7 +4557,7 @@ function App() {
                       width: "min(900px, calc(100% - 16px))",
                       height: "calc(100% - 16px)",
                       background: "var(--bg-elevated)",
-                      border: "1px solid var(--panel-border)",
+                      border: "var(--hairline-panel)",
                       borderRadius: "var(--radius-md)",
                       boxShadow: "var(--panel-shadow)",
                       zIndex: 21,
@@ -5082,7 +5082,7 @@ function RacePaneHead({
         justifyContent: "center",
         gap: 8,
         padding: "0 16px",
-        borderBottom: "1px solid var(--border)",
+        borderBottom: "var(--hairline)",
       }}
     >
       <span style={{ display: "flex", alignItems: "center", opacity: active ? 1 : 0.7 }}>

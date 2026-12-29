@@ -80,6 +80,26 @@ describe("text size", () => {
   });
 });
 
+// One scale for corners and one set of lines (Design.md), so a theme can make
+// them finer in one place. Design mode is left out: it is being reworked.
+describe("corners and outlines", () => {
+  const files = readdirSync(new URL("../", import.meta.url), { recursive: true })
+    .filter(file => /\.(css|tsx)$/.test(file) && !/\.test\.|DesignMode/.test(file));
+  const hits = pattern => files.flatMap(file => readFileSync(new URL(`../${file}`, import.meta.url), "utf8")
+    .split("\n").filter(line => pattern.test(line)).map(line => `${file}: ${line.trim().slice(0, 80)}`));
+
+  it("a corner of 9px or more comes from a --radius token", () => {
+    expect(hits(/border[A-Za-z-]*radius["']?: ?[^;,}]*(?<![\w.-])(?:9|[1-9]\d)(?:px|\b(?!%|\d))/i)
+      // The Git preview while closed, drawn at about half size.
+      .filter(hit => !hit.endsWith("border-radius: 20px;"))).toEqual([]);
+  });
+
+  it("a plain outline comes from a --hairline token", () => {
+    expect(hits(/(?<!-w: +)1px solid var\(--(?:border|panel-border|composer-border)\)/)
+      .filter(hit => !/--hairline/.test(hit))).toEqual([]);
+  });
+});
+
 describe("non-text and status contrast", () => {
   for (const theme of ["klide-light", "sage-garden", "sage-garden-dark", "cursor-dark", "vscode-dark", "github-light", "cerulean", "cerulean-dark", "solarized-dark"]) {
     it(`${theme}: accent (focus ring + icons) >=3:1, status colors and code comments >=4.5:1`, () => {

@@ -298,7 +298,7 @@ export function SubagentWatchBody({ children }: { children: React.ReactNode }) {
       style={{
         margin: "2px 0 4px 13px",
         padding: "2px 0",
-        borderLeft: "1px solid var(--border)",
+        borderLeft: "var(--hairline)",
       }}
     >
       {children}

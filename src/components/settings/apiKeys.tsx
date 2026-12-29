@@ -674,7 +674,7 @@ export const BalanceDonut = memo(function BalanceDonut({
         padding: "10px 4px",
         border: "1px solid",
         borderColor: selected ? "var(--border-strong)" : "transparent",
-        borderRadius: 10,
+        borderRadius: "var(--radius-lg)",
         background: selected ? "var(--bg-hover)" : "transparent",
         cursor: "default",
         transition:
@@ -724,7 +724,7 @@ export const BalanceDonut = memo(function BalanceDonut({
             gap: 5,
             height: 24,
             padding: "0 8px",
-            border: "1px solid var(--border)",
+            border: "var(--hairline)",
             borderRadius: 6,
             background: "transparent",
             color: "var(--fg-subtle)",
@@ -770,7 +770,7 @@ export function TopUpInput({
         height: 30,
         padding: "0 8px",
         gap: 2,
-        border: "1px solid var(--border-strong)",
+        border: "var(--line-w) solid var(--border-strong)",
         borderRadius: 6,
         background: "var(--bg)",
       }}
@@ -951,7 +951,7 @@ export function ProviderBalanceBlock() {
           style={{
             position: "relative",
             marginTop: 16,
-            border: "1px solid color-mix(in srgb, var(--border-strong) 72%, transparent)",
+            border: "var(--line-w) solid color-mix(in srgb, var(--border-strong) 72%, transparent)",
             borderRadius: "var(--radius-lg)",
             background: "var(--bg-elevated)",
             padding: "14px 16px",
@@ -977,7 +977,7 @@ export function ProviderBalanceBlock() {
                 style={{
                   height: 32,
                   padding: "0 16px",
-                  border: "1px solid var(--border-strong)",
+                  border: "var(--line-w) solid var(--border-strong)",
                   borderRadius: 7,
                   background: "var(--bg)",
                   color: "var(--fg-strong)",
@@ -1121,7 +1121,7 @@ export function MethodToggle({
         padding: 2,
         borderRadius: 8,
         background: "var(--bg-hover)",
-        border: "1px solid var(--border)",
+        border: "var(--hairline)",
       }}
     >
       {seg("paste", "Paste")}

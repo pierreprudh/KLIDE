@@ -104,7 +104,7 @@ export function StatusBar({
         // the flex shrink the views above it absorb.
         flexShrink: 0,
         background: "var(--bg)",
-        borderTop: "1px solid var(--border)",
+        borderTop: "var(--hairline)",
         display: "flex",
         alignItems: "center",
         padding: "0 6px 0 12px",

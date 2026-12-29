@@ -364,8 +364,8 @@ export function CheckpointPanel({ runId, onOpenFile, onOpenDiff }: Props) {
                     minHeight: 30,
                     borderTop:
                       idx === 0
-                        ? "1px solid transparent"
-                        : "1px solid color-mix(in srgb, var(--border) 55%, transparent)",
+                        ? "var(--line-w) solid transparent"
+                        : "var(--hairline-soft)",
                     fontSize: 12,
                     animationDelay: `${Math.min(groupIdx * 3 + idx, 10) * 22}ms`,
                   }}

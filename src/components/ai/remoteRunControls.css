@@ -8,8 +8,8 @@
 .klide-remote-changes-trigger { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; padding: 5px 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: default; }
 .klide-remote-changes-trigger:hover, .klide-remote-changes-trigger[aria-expanded="true"] { color: var(--fg); }
 .klide-remote-changes-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 3px; }
-.klide-remote-changes-panel { position: fixed; box-sizing: border-box; max-height: min(520px, 62vh); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-elevated); color: var(--fg); box-shadow: 0 8px 32px rgb(0 0 0 / 10%); font: 12px/1.5 var(--font-ui); outline: none; }
-.klide-remote-changes-panel > header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.klide-remote-changes-panel { position: fixed; box-sizing: border-box; max-height: min(520px, 62vh); display: flex; flex-direction: column; overflow: hidden; border: var(--hairline); border-radius: var(--radius-2xl); background: var(--bg-elevated); color: var(--fg); box-shadow: 0 8px 32px rgb(0 0 0 / 10%); font: 12px/1.5 var(--font-ui); outline: none; }
+.klide-remote-changes-panel > header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: var(--hairline); }
 .klide-remote-changes-panel > header > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .klide-remote-changes-panel > header strong { font-size: 13px; font-weight: 500; }
 .klide-remote-changes-panel > header span { color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -21,7 +21,7 @@
 .klide-remote-changes-empty { padding: 30px 16px; text-align: center; }
 .klide-remote-changes-empty strong { font-weight: 500; }
 .klide-remote-changes-empty p { margin: 5px 0 0; color: var(--fg-subtle); }
-.klide-remote-changes-panel > details { flex: none; border-top: 1px solid var(--border); padding: 10px 16px; color: var(--fg-subtle); }
+.klide-remote-changes-panel > details { flex: none; border-top: var(--hairline); padding: 10px 16px; color: var(--fg-subtle); }
 .klide-remote-changes-panel summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: default; font-size: 11px; }
 .klide-remote-changes-panel summary::-webkit-details-marker { display: none; }
 .klide-remote-changes-panel details[open] summary > svg { transform: rotate(180deg); }

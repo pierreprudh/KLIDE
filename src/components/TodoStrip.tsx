@@ -553,7 +553,7 @@ function TodoRow({
 // webview has a known backdrop-filter bug).
 const glassCard: CSSProperties = {
   background: "var(--bg-elevated)",
-  border: "1px solid color-mix(in srgb, var(--border-strong) 45%, transparent)",
+  border: "var(--line-w) solid color-mix(in srgb, var(--border-strong) 45%, transparent)",
   borderBottom: "none",
 };
 
@@ -578,8 +578,8 @@ const islandWrap: CSSProperties = {
 
 const islandCard: CSSProperties = {
   background: "var(--composer-glass)",
-  border: "1px solid var(--composer-border)",
-  borderRadius: 15,
+  border: "var(--hairline-composer)",
+  borderRadius: "var(--radius-xl)",
   backdropFilter: "var(--composer-blur)",
   WebkitBackdropFilter: "var(--composer-blur)",
 };
@@ -876,7 +876,7 @@ export function TodoStrip({
           display: "grid",
           gridTemplateRows: "auto auto minmax(0, 1fr)",
           overflow: "hidden",
-          borderRadius: island ? 15 : "14px 14px 0 0",
+          borderRadius: island ? "var(--radius-xl)" : "var(--radius-xl) var(--radius-xl) 0 0",
           animation: island ? undefined : "klide-todo-open-in var(--motion-slow) var(--ease-soft)",
         }}
       >

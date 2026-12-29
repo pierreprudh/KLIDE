@@ -26,7 +26,7 @@ export function DiffViewerPanel({ path, original, modified, language = "plaintex
           alignItems: "center",
           justifyContent: "space-between",
           padding: "6px 10px",
-          borderBottom: "1px solid var(--border)",
+          borderBottom: "var(--hairline)",
           gap: 8,
         }}
       >

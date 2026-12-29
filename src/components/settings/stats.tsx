@@ -167,7 +167,7 @@ export function MetricToggle({
       aria-label="Stats metric"
       style={{
         display: "inline-flex",
-        border: "1px solid var(--border-strong)",
+        border: "var(--line-w) solid var(--border-strong)",
         borderRadius: 6,
         overflow: "hidden",
       }}
@@ -241,7 +241,7 @@ function ScaleSwitch({
         display: "grid",
         gridTemplateColumns: "1fr 1fr",
         padding: 2,
-        borderRadius: 9,
+        borderRadius: "var(--radius-md)",
         background: "color-mix(in srgb, var(--fg-strong) 6%, transparent)",
         flexShrink: 0,
       }}
@@ -256,7 +256,7 @@ function ScaleSwitch({
           width: "calc(50% - 2px)",
           borderRadius: 7,
           background: "var(--bg-elevated)",
-          boxShadow: "0 0 0 1px var(--border)",
+          boxShadow: "0 0 0 var(--line-w) var(--border)",
           transform: value === "Week" ? "translateX(100%)" : "none",
           transition: "transform 220ms var(--ease-out)",
         }}
@@ -525,7 +525,7 @@ export function UsageHistogram({
               style={{
                 flex: 1,
                 height: 0,
-                borderTop: f === 0 ? "1px solid var(--border)" : "1px dashed var(--border)",
+                borderTop: f === 0 ? "var(--hairline)" : "1px dashed var(--border)",
               }}
             />
             <span
@@ -621,8 +621,8 @@ export function UsageHistogram({
             gap: 4,
             padding: "9px 11px",
             background: "var(--bg-elevated)",
-            border: "1px solid color-mix(in srgb, var(--fg-strong) 12%, var(--bg-elevated))",
-            borderRadius: 10,
+            border: "var(--line-w) solid color-mix(in srgb, var(--fg-strong) 12%, var(--bg-elevated))",
+            borderRadius: "var(--radius-lg)",
             fontSize: 12.5,
             lineHeight: "17px",
             pointerEvents: "none",
@@ -711,7 +711,7 @@ export function UsageHistogram({
             gap: "2px 20px",
             marginTop: 2,
             paddingTop: 12,
-            borderTop: "1px solid var(--border)",
+            borderTop: "var(--hairline)",
           }}
         >
           {legend.map((g) => (
@@ -944,7 +944,7 @@ export function StatsSkeleton({
               key={gi}
               style={{
                 padding: "14px 18px",
-                borderBottom: gi < 2 ? "1px solid var(--border)" : "none",
+                borderBottom: gi < 2 ? "var(--hairline)" : "none",
               }}
             >
               <div
@@ -1193,7 +1193,7 @@ export function StatsSection() {
                 style={{
                   marginTop: 10,
                   paddingTop: 10,
-                  borderTop: "1px solid var(--border)",
+                  borderTop: "var(--hairline)",
                   display: "flex",
                   alignItems: "baseline",
                   gap: 14,
@@ -1273,7 +1273,7 @@ export function StatsSection() {
                 alignItems: "center",
                 gap: 22,
                 padding: "18px 18px",
-                borderBottom: "1px solid var(--border)",
+                borderBottom: "var(--hairline)",
                 flexWrap: "wrap",
               }}
             >
@@ -1349,7 +1349,7 @@ export function StatsSection() {
                 key={g.key}
                 style={{
                   padding: "14px 18px",
-                  borderBottom: gi < groups.length - 1 ? "1px solid var(--border)" : "none",
+                  borderBottom: gi < groups.length - 1 ? "var(--hairline)" : "none",
                 }}
               >
                 <div

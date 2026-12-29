@@ -18,7 +18,7 @@ export function QrCode({ rows }: { rows: string[] }) {
       width={184}
       height={184}
       shapeRendering="crispEdges"
-      style={{ display: "block", borderRadius: 12, background: "#FFFFFF" }}
+      style={{ display: "block", borderRadius: "var(--radius-lg)", background: "#FFFFFF" }}
     >
       <path d={cells.join("")} fill="#1c1c1c" />
     </svg>

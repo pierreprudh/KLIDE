@@ -234,7 +234,7 @@ export function TabBar(props: Props) {
               // The active tab is the editor's own surface with no outline —
               // the strip's shade around it draws the shape.
               background: isActive ? "var(--editor-bg)" : "transparent",
-              border: "1px solid transparent",
+              border: "var(--line-w) solid transparent",
               borderRadius: "8px 8px 0 0",
               color: isActive ? "var(--fg-strong)" : "var(--fg-subtle)",
               fontSize: 13,

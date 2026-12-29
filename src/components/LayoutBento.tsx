@@ -214,7 +214,7 @@ export function LayoutBento({
             padding: 8,
             borderRadius: "var(--radius-md)",
             background: "var(--bg-elevated)",
-            border: "1px solid var(--border)",
+            border: "var(--hairline)",
             boxShadow: "var(--panel-shadow)",
             // Top tier: above floating panels, popovers, and modals — this
             // status-bar picker should never be occluded by app chrome.
@@ -381,7 +381,7 @@ export function LayoutBento({
             style={{
               margin: "8px 0 0",
               padding: "8px 10px 2px",
-              borderTop: "1px solid var(--border)",
+              borderTop: "var(--hairline)",
               display: "flex",
               gap: 8,
               fontSize: 12,

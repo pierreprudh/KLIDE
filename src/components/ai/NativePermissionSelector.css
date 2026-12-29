@@ -1,7 +1,7 @@
 .klide-native-permission-trigger {
   display: inline-flex; align-items: center; gap: 6px;
   height: 24px; flex-shrink: 0;
-  padding: 0 6px; border: 1px solid transparent; border-radius: 12px;
+  padding: 0 6px; border: var(--line-w) solid transparent; border-radius: var(--radius-lg);
   color: var(--fg-subtle); background: transparent; font: inherit;
   font-size: 11px; cursor: default; white-space: nowrap;
   transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
@@ -14,7 +14,7 @@
 .klide-native-permission-menu {
   position: fixed; width: min(320px, calc(100vw - 16px));
   max-height: min(640px, 75vh); overflow-y: auto; padding: 6px;
-  border: 1px solid var(--panel-border); border-radius: 12px;
+  border: var(--hairline-panel); border-radius: var(--radius-lg);
   background: var(--bg-elevated); color: var(--fg);
   box-shadow: var(--panel-shadow); font: 12px var(--font-ui);
 }

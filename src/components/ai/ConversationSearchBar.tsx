@@ -71,7 +71,7 @@ export const ConversationSearchBar = forwardRef<ConversationSearchHandle, Props>
     style={{ position: "absolute", top: 8, right: insetRight, zIndex: 3, width: 360, maxWidth: `calc(100% - ${insetRight} - 12px)`,
       display: "flex", flexDirection: "column", gap: 8, padding: "6px 8px 6px 12px", boxSizing: "border-box",
       border: "none", borderRadius: "var(--radius-xl)", background: "var(--bg-elevated)",
-      boxShadow: "0 0 0 1px var(--panel-border), var(--panel-shadow)",
+      boxShadow: "0 0 0 var(--line-w) var(--panel-border), var(--panel-shadow)",
       color: "var(--fg)", fontFamily: "var(--font-ui)", fontSize: "var(--fs-base)" }}
     onKeyDown={event => {
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); dismiss(); }

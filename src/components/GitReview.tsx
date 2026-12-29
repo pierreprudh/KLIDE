@@ -131,7 +131,7 @@ const PANE_TRANSITION = "width var(--motion-med) var(--ease-soft)";
  *  radius, no shadow — with a gutter between them that is also the resize
  *  handle. */
 const PANE_CARD = {
-  border: "1px solid var(--border)",
+  border: "var(--hairline)",
   borderRadius: "var(--radius-xl)",
   background: "var(--bg-panel)",
   overflow: "hidden",
@@ -720,7 +720,7 @@ function PRActionButton({
         height: 24,
         padding: primary ? "0 10px" : "0 4px",
         borderRadius: "var(--radius-sm)",
-        border: "1px solid transparent",
+        border: "var(--line-w) solid transparent",
         background: primary ? "var(--control-primary-bg)" : "transparent",
         color: primary ? "var(--control-primary-fg)" : "var(--fg-subtle)",
         cursor: disabled ? "not-allowed" : "default",
@@ -833,7 +833,7 @@ function PRCard({ pr, selected, detail, detailLoading, nowMs, morphIndex, onSele
       style={{
         ...(morphIndex !== undefined ? { position: "relative", "--morph-i": morphIndex } as React.CSSProperties : null),
         padding: selected ? 16 : "13px 14px",
-        borderRadius: 14,
+        borderRadius: "var(--radius-xl)",
         border: `1px solid ${border}`,
         // Translucent elevated surface — layered depth without literal frost
         // (backdrop-filter breaks high-z panels in the webview).
@@ -953,7 +953,7 @@ function CommitNode() {
       style={{
         width: 20, height: 20, borderRadius: "50%", flexShrink: 0,
         display: "grid", placeItems: "center",
-        background: "var(--bg-elevated)", border: "1px solid var(--border)",
+        background: "var(--bg-elevated)", border: "var(--hairline)",
         color: "var(--fg-subtle)",
       }}
     >
@@ -1080,7 +1080,7 @@ function PRMergeReadiness({ detail }: { detail: PullRequestDetails }) {
             <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--fg-subtle)" }}>Checks <ChevronIcon open={checksOpen} size={12} style={{ color: "var(--fg-dim)" }} /></span>
             <PRCheckResult checks={detail.checks} />
           </summary>
-          <div style={{ borderLeft: "1px solid var(--border)", margin: "2px 0 10px 2px", paddingLeft: 10, display: "grid", gap: 7 }}>
+          <div style={{ borderLeft: "var(--hairline)", margin: "2px 0 10px 2px", paddingLeft: 10, display: "grid", gap: 7 }}>
             {reportedChecks.map((check, index) => {
               const state = prCheckPresentation(check.state);
               return (
@@ -1134,7 +1134,7 @@ function PRExpandedDetail({ detail, loading, nowMs }: {
     <div
       onClick={(e) => e.stopPropagation()}
       style={{
-        marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border)",
+        marginTop: 10, paddingTop: 10, borderTop: "var(--hairline)",
         opacity: shown ? 1 : 0,
         transform: shown ? "translateY(0)" : "translateY(4px)",
         transition: "opacity 200ms var(--ease-out), transform 200ms var(--ease-out)",
@@ -1356,7 +1356,7 @@ function PrSkeletonBody({ index }: { index: number }) {
 const PR_SKELETON_CARD: React.CSSProperties = {
   padding: "11px 12px",
   borderRadius: "var(--radius-md)",
-  border: "1px solid var(--border)",
+  border: "var(--hairline)",
   background: "color-mix(in srgb, var(--bg-elevated) 82%, transparent)",
 };
 
@@ -1509,7 +1509,7 @@ function BranchMenu({ branches, tags, defaultBranch, current, onSelect, onClose 
           ref={flip.trackRef}
           data-flip={flip.flip}
           className="klide-flip-track"
-          style={{ position: "relative", display: "flex", gap: 16, padding: "0 10px 0 30px", borderBottom: "1px solid var(--border)", flexShrink: 0 }}
+          style={{ position: "relative", display: "flex", gap: 16, padding: "0 10px 0 30px", borderBottom: "var(--hairline)", flexShrink: 0 }}
         >
           {([
             { id: "branches" as const, label: "Branches", count: rows.length },
@@ -2054,7 +2054,7 @@ export function GitReview({ initialPr, workspaceRoot, worktreeName, gitStatus, o
           className="floating-panel toast-enter"
           style={{
             position: "absolute", bottom: 16, right: 16, zIndex: 50, maxWidth: 340,
-            padding: "9px 13px", fontSize: 12, fontWeight: 500, borderRadius: 10,
+            padding: "9px 13px", fontSize: 12, fontWeight: 500, borderRadius: "var(--radius-lg)",
             display: "flex", alignItems: "center", gap: 8,
             color: actionMessage.kind === "ok" ? "var(--fg-strong)" : "var(--danger)",
           }}
@@ -2131,7 +2131,7 @@ export function GitReview({ initialPr, workspaceRoot, worktreeName, gitStatus, o
               aria-label="Commit message"
               style={{
                 flex: 1, minWidth: 0, height: 32, padding: "0 12px",
-                border: "1px solid transparent", borderRadius: "var(--radius-lg)",
+                border: "var(--line-w) solid transparent", borderRadius: "var(--radius-lg)",
                 background: "var(--bg-hover)", color: "var(--fg-strong)", font: "inherit", fontSize: 13, outline: "none",
                 transition: "border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
               }}
@@ -2246,7 +2246,7 @@ export function GitReview({ initialPr, workspaceRoot, worktreeName, gitStatus, o
           {((stashes && stashes.length > 0) || changedFiles.length > 0) && (
             <div style={{
               height: 34, padding: "0 10px 0 14px", display: "flex", alignItems: "center", gap: 6, flexShrink: 0,
-              borderTop: "1px solid var(--border)",
+              borderTop: "var(--hairline)",
               fontSize: 12.5, color: "var(--fg-subtle)",
             }}>
               <span style={{ color: "var(--fg)", fontWeight: 600 }}>Stash</span>
@@ -2400,7 +2400,7 @@ export function GitReview({ initialPr, workspaceRoot, worktreeName, gitStatus, o
               </label>
               {prComposerError && <div role="alert" style={{ fontSize: 12, lineHeight: 1.5, color: "var(--danger)" }}>{prComposerError}</div>}
             </div>
-            <footer style={{ display: "flex", justifyContent: "flex-end", gap: 8, padding: "12px 16px", borderTop: "1px solid var(--border)" }}>
+            <footer style={{ display: "flex", justifyContent: "flex-end", gap: 8, padding: "12px 16px", borderTop: "var(--hairline)" }}>
               <button type="button" className="klide-button klide-button-ghost" disabled={actionLoading !== null} onClick={() => setPrComposer(null)} style={{ minHeight: 32, padding: "0 12px" }}>Cancel</button>
               <button type="submit" className="klide-button klide-button-primary" disabled={!prComposer.title.trim() || stagedFiles.length === 0 || actionLoading !== null} style={{ minHeight: 32, padding: "0 16px" }}>{actionLoading !== null ? "Creating…" : "Create PR"}</button>
             </footer>
@@ -2469,7 +2469,7 @@ function TopAction({ onClick, disabled, busy, motion, title, iconOnly, children 
         height: 32, padding: "0 10px",
         borderRadius: "var(--radius-sm)", cursor: "default",
         background: "transparent", color: "var(--fg)",
-        border: "1px solid var(--border)", fontWeight: 500, fontSize: 12,
+        border: "var(--hairline)", fontWeight: 500, fontSize: 12,
         boxShadow: "inset 0 1px 0 var(--panel-highlight)",
         transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)",
       }}

@@ -1,6 +1,6 @@
 /* Night shift uses the settings group and control sizes from Design.md. */
 .scheduled-dialog[data-scan] {
-  border-radius: var(--settings-panel-radius, 20px);
+  border-radius: var(--settings-panel-radius, var(--radius-2xl));
   background: var(--bg);
   border-color: var(--border);
 }
@@ -16,13 +16,13 @@
 .scan-instructions {
   margin: 0; padding: 14px; max-height: 28vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
   font-size: var(--fs-xs); line-height: 1.65; user-select: text; color: var(--fg);
-  border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--bg-elevated);
+  border: var(--hairline); border-radius: var(--radius-xl); background: var(--bg-elevated);
 }
 .scheduled-dialog[data-scan] .scheduled-task-timing { margin: 18px 0; }
 .scheduled-dialog[data-scan] .scheduled-task-timing legend { margin-bottom: 8px; font-weight: 500; }
 .scheduled-dialog[data-scan] .scheduled-task-advanced > .scheduled-task-group, .scan-runner {
   margin-top: 12px; padding: 2px 14px; background: var(--bg-elevated);
-  border: 1px solid var(--border); border-radius: var(--settings-panel-radius, 20px);
+  border: var(--hairline); border-radius: var(--settings-panel-radius, var(--radius-2xl));
 }
 .scan-runner .scheduled-task-row { min-height: 46px; }
 .scan-runner .scheduled-select-trigger { height: 32px; padding: 0 6px; margin-right: -6px; }
@@ -34,7 +34,7 @@
 .scan-text-action { display: block; font-size: var(--fs-xs); color: var(--accent-strong); font-weight: 500; }
 .scan-runner .scan-text-action { margin-top: 3px; }
 .scan-runner .scheduled-task-row:has(.scan-text-action) { padding-block: 9px; }
-.scan-runner .scheduled-task-row input { padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
+.scan-runner .scheduled-task-row input { padding: 7px 9px; border: var(--hairline); border-radius: var(--radius-lg); background: var(--bg); }
 .scan-machine-note {
   display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
   padding: 8px 2px 0; color: var(--fg-subtle); font-size: var(--fs-xs); overflow-wrap: anywhere;

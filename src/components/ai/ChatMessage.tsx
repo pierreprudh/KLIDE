@@ -132,7 +132,7 @@ export function ThinkingBlock({
         style={{
           margin: "8px 0 6px",
           paddingLeft: 12,
-          borderLeft: "1px solid var(--border)",
+          borderLeft: "var(--hairline)",
           fontSize: 12,
           lineHeight: 1.6,
           color: "var(--fg-subtle)",
@@ -279,7 +279,7 @@ function SubagentCallRow({ args, childRunId, settled, receipt, declined, setupFa
         {worker && <span style={{ fontSize: 12, color: "var(--fg-subtle)" }}>{subagent}</span>}
         <WorkerCancelButton key={childRunId} runId={live && !setupFailed && !declined ? childRunId : undefined} active={isWatchable(activity)} />
       </div>
-      <div style={{ margin: "10px 0 0 7px", padding: "1px 0 2px 18px", borderLeft: "1px solid var(--border)", minWidth: 0 }}>
+      <div style={{ margin: "10px 0 0 7px", padding: "1px 0 2px 18px", borderLeft: "var(--hairline)", minWidth: 0 }}>
         {task && <div style={{ fontSize: 13, color: "var(--fg)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: opened ? "normal" : "nowrap", overflowWrap: "anywhere" }}>{task}</div>}
         <SubagentWatchLine
           activity={activity}
@@ -495,7 +495,7 @@ function BackgroundSubagentReport({
         </SubagentWatchBody>
       )}
       {content.trim() && (
-        <div style={{ marginTop: 4, padding: "8px 11px", fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)" }}>
+        <div style={{ marginTop: 4, padding: "8px 11px", fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "var(--hairline)", borderRadius: "var(--radius-sm)" }}>
           {renderMarkdown(content)}
         </div>
       )}
@@ -610,7 +610,7 @@ function CoordinationLine({
         {trailing && <span style={{ ...COMPACT_MONO, color: "var(--fg-dim)", flexShrink: 0 }}>{trailing}</span>}
       </summary>
       {folds && (
-        <div style={{ margin: "3px 0 3px 13px", padding: "6px 10px", fontSize: 12, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", whiteSpace: "pre-wrap" }}>
+        <div style={{ margin: "3px 0 3px 13px", padding: "6px 10px", fontSize: 12, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "var(--hairline)", borderRadius: "var(--radius-sm)", whiteSpace: "pre-wrap" }}>
           {body}
         </div>
       )}
@@ -818,7 +818,7 @@ function ToolCallDisclosure({ name, args }: { name: string; args: unknown }) {
             fontFamily: "var(--font-mono)",
             color: "var(--fg-subtle)",
             background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))",
-            border: "1px solid var(--border)",
+            border: "var(--hairline)",
             borderRadius: "var(--radius-sm)",
             overflowX: "auto",
             // A command is one long line — wrap it. JSON keeps its shape and
@@ -872,7 +872,7 @@ export function ToolRunRow({
         // line matches that mark so the two centre on the same line.
         margin: 0,
         padding: "0 0 6px",
-        borderBottom: "1px solid var(--border)",
+        borderBottom: "var(--hairline)",
       }}
     >
       <button
@@ -1067,7 +1067,7 @@ function ToolResultRow({
             lineHeight: 1.55,
             color: "var(--fg-subtle)",
             background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))",
-            border: "1px solid var(--border)",
+            border: "var(--hairline)",
             borderRadius: "var(--radius-sm)",
           }}
         >
@@ -1177,7 +1177,7 @@ const COMPACT_MONO = { fontFamily: "var(--font-mono)", fontSize: 11.5 } as const
 
 // A thin hairline used to fill the gutter of the full-width (manual) layout.
 function Hairline() {
-  return <span aria-hidden style={{ flex: 1, height: 1, background: "var(--border)", minWidth: 12 }} />;
+  return <span aria-hidden style={{ flex: 1, height: 0, borderTop: "var(--hairline-soft)", minWidth: 12 }} />;
 }
 
 function compactSummaryCard(summary: string, centered: boolean) {
@@ -1190,7 +1190,7 @@ function compactSummaryCard(summary: string, centered: boolean) {
         lineHeight: 1.55,
         color: "var(--fg-subtle)",
         background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))",
-        border: "1px solid var(--border)",
+        border: "var(--hairline)",
         borderRadius: "var(--radius-sm)",
       }}
     >
