@@ -81,10 +81,10 @@ describe("text size", () => {
 });
 
 // One scale for corners and one set of lines (Design.md), so a theme can make
-// them finer in one place. Design mode is left out: it is being reworked.
+// them finer in one place.
 describe("corners and outlines", () => {
   const files = readdirSync(new URL("../", import.meta.url), { recursive: true })
-    .filter(file => /\.(css|tsx)$/.test(file) && !/\.test\.|DesignMode/.test(file));
+    .filter(file => /\.(css|tsx)$/.test(file) && !/\.test\./.test(file));
   const hits = pattern => files.flatMap(file => readFileSync(new URL(`../${file}`, import.meta.url), "utf8")
     .split("\n").filter(line => pattern.test(line)).map(line => `${file}: ${line.trim().slice(0, 80)}`));
 

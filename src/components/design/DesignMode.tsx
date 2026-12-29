@@ -690,7 +690,7 @@ function ReviewBar({ items, epoch, open, setOpen, undo, resolve, send, agent, hi
             })}
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "flex-end", gap: 8, padding: 10, borderTop: `1px solid ${open && items.length ? "var(--panel-border)" : "transparent"}`, transition: `border-color 260ms ${EASE}` }}>
+        <div style={{ display: "flex", alignItems: "flex-end", gap: 8, padding: 10, borderTop: `var(--line-w) solid ${open && items.length ? "var(--panel-border)" : "transparent"}`, transition: `border-color 260ms ${EASE}` }}>
           <textarea value={extra} onChange={e => setExtra(e.target.value)} rows={1} placeholder={summary ? `Anything else for ${agent}?` : hint} aria-label={`Message for ${agent}`}
             onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); } }}
             style={{ flex: 1, resize: "none", border: 0, outline: "none", boxShadow: "none", background: "transparent", color: "var(--fg)", font: "inherit", fontSize: "var(--fs-md)", padding: "6px 4px", lineHeight: 1.4 }} />
@@ -805,7 +805,7 @@ function Steps({ tokens, current, onPick }: { tokens: { name: string; value: str
 function Swatches({ tokens, current, onPick }: { tokens: { name: string; value: string; rgb: string }[]; current: string; onPick: (t: { name: string }) => void }) {
   return <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
     {tokens.map(t => <button key={t.name} title={t.name} aria-label={t.name} onClick={() => onPick(t)}
-      style={{ width: 24, height: 24, borderRadius: 999, background: t.value, border: "1px solid var(--panel-border)", boxShadow: t.rgb === current ? "0 0 0 2px var(--bg-elevated), 0 0 0 3.5px var(--accent)" : "none", cursor: "default", padding: 0, transition: `box-shadow 160ms ${EASE}` }} />)}
+      style={{ width: 24, height: 24, borderRadius: 999, background: t.value, border: "var(--hairline-panel)", boxShadow: t.rgb === current ? "0 0 0 2px var(--bg-elevated), 0 0 0 3.5px var(--accent)" : "none", cursor: "default", padding: 0, transition: `box-shadow 160ms ${EASE}` }} />)}
   </div>;
 }
 /** One ring that glides from element to element and fades when it has none. */

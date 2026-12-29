@@ -7489,14 +7489,12 @@ input.klide-rail-search:focus-visible {
 }
 
 .klide-focus-git-island-hash {
-  width: 46px;
+  /* As wide as the hash: a short one is 7 characters or more, as Git needs. */
   flex-shrink: 0;
-  overflow: hidden;
+  margin-left: 8px;
   color: var(--fg-dim);
   font-family: var(--font-mono);
   font-size: 11px;
-  text-align: right;
-  text-overflow: clip;
   white-space: nowrap;
 }
 
@@ -7665,13 +7663,11 @@ input.klide-rail-search:focus-visible {
 }
 
 .klide-focus-git-preview-row > code {
-  width: 52px;
   flex-shrink: 0;
-  overflow: hidden;
+  margin-left: 8px;
   color: var(--fg-dim);
   font-family: var(--font-mono);
   font-size: 11px;
-  text-align: right;
 }
 
 .klide-focus-git-preview-empty {

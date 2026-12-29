@@ -56,6 +56,8 @@ Download the Apple Silicon build from [GitHub Releases](https://github.com/pierr
 
 > **First launch on macOS** — The build is ad-hoc signed and isn’t Apple-notarized. If macOS blocks it, verify that you downloaded it from this repository before choosing **System Settings → Privacy & Security → Open Anyway**.
 
+<img src=".github/assets/welcome.webp" width="100%" alt="Klide’s Welcome window with a photograph of star trails beside Choose your space, a Personal space and Add space" />
+
 1. Create a **Personal** or **Work** space. Open a local folder or clone a repository.
 2. Pick an agent in **Focus**. Sign in to a supported coding CLI, or choose **Kit** with a hosted API or [local model](#local-inference).
 3. Switch to **Plan** in the composer and try this on a project you know.
@@ -81,7 +83,7 @@ Reproducing a Linux-only CI failure? Add an [SSH host](docs/REMOTE_MACHINES.md#u
 
 Moves happen between turns. Klide transfers the transcript, tracked edits and new files, leaving ignored files behind. Kit replays the transcript. Claude Code, Codex, Vibe and OpenCode 2 can resume their own sessions when available. OpenCode needs session export and import on both machines. Moves to Windows hosts aren’t supported.
 
-**[iPhone preview](docs/COMPANION.md)** · For Claude Code, use **Continue on phone** on a remote host or pair your Mac in **Settings → Phone**. Review changes and reply from Safari over Tailscale. The host must stay online. The preview supports one pairing per machine.
+**[iPhone preview](docs/COMPANION.md).** For Claude Code, use **Continue on phone** on a remote host or pair your Mac in **Settings → Phone**. Review changes and reply from Safari over Tailscale. The host must stay online. The preview supports one pairing per machine.
 
 ## Run a code review overnight
 
@@ -95,7 +97,7 @@ This example flags two views that subscribe to the same events. **Discuss in new
 
 **Library → Foundations** keeps decisions across conversations. Review a proposed convention against the files that prompted it, edit the note and choose **Keep** or **Dismiss**.
 
-<img src=".github/assets/foundations.png" width="100%" alt="Foundations review inbox with a proposed fast-forward merge convention, its source file and Keep and Dismiss controls" />
+<img src=".github/assets/foundations.png" width="100%" alt="Foundations review inbox with a proposed convention about fast-forwarding branches, its goal and decisions, and Keep and Dismiss buttons" />
 
 Use **Make it a rule** to promote a convention into `AGENTS.md`. **Tidy up** suggests notes to merge, update or retire. You decide which changes to apply.
 
@@ -197,7 +199,7 @@ models on CPU. Memory figures estimate fit, not speed; other apps reduce availab
 
 </details>
 
-[Provider benchmark](scripts/local-inference/results/REPORT.md) · [Context-saving benchmark](scripts/harness-bench/CONTEXT_RUNGS_RESULTS.md)
+[Provider benchmark](scripts/local-inference/results/REPORT.md)&emsp;[Context-saving benchmark](scripts/harness-bench/CONTEXT_RUNGS_RESULTS.md)
 
 ## Trust and architecture
 
@@ -207,7 +209,7 @@ models on CPU. Memory figures estimate fit, not speed; other apps reduce availab
 
 The React and TypeScript interface talks to a Rust backend through Tauri. Rust manages tools, permissions, Git and terminal sessions. SQLite indexes conversations, and append-only JSONL transcripts let Klide replay a run.
 
-[Permission and sandbox details](docs/HARNESS_CONTRACT.md#command-containment) · [Conversation storage](docs/CONVERSATION_STORE.md) · [Agent coordination](docs/AGENT_COORDINATION.md) · [Project memory](docs/MEMORY_ENGINE.md)
+[Permission and sandbox details](docs/HARNESS_CONTRACT.md#command-containment)&emsp;[Conversation storage](docs/CONVERSATION_STORE.md)&emsp;[Agent coordination](docs/AGENT_COORDINATION.md)&emsp;[Project memory](docs/MEMORY_ENGINE.md)
 
 ## Build from source
 
@@ -265,7 +267,7 @@ npm run build
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-[Architecture](docs/ARCHITECTURE.md) · [Release checklist](docs/RELEASE_CHECKLIST.md) · [Changelog](CHANGELOG.md)
+[Architecture](docs/ARCHITECTURE.md)&emsp;[Release checklist](docs/RELEASE_CHECKLIST.md)&emsp;[Changelog](CHANGELOG.md)
 
 ## Acknowledgments
 

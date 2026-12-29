@@ -1433,7 +1433,7 @@ function ConversationReviewBar({
       <span style={{ color: "var(--fg-subtle)", fontWeight: 500 }}>Review</span>
       <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
         {TurnsGlyph}
-        {turns} messages
+        {turns} {turns === 1 ? "message" : "messages"}
       </span>
       {tools > 0 && (
         <ReviewToggle

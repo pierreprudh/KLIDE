@@ -3,18 +3,21 @@
 // ?style=classic|workspace  ?theme=<id>
 // ?states=1 opens five tabs: one works, one waits on you, one finished and one failed unseen;
 // two have an open pull request, one a merged one.
+// ?readme shows the made-up projects of the README pictures (readmeScene.ts); ?group=projects|agent sorts the sidebar.
 import { StrictMode } from "react";
 import ReactDOM from "react-dom/client";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import "@fontsource/monaspace-neon/400.css";
 import "../src/styles/tokens.css";
+import { COMPANION, KLIDE, README_RUNS, readmeCommand, SITE as README_SITE } from "./readmeScene";
 
 const params = new URLSearchParams(location.search);
 const agentPreview = params.get("preview") === "agent";
+const readme = params.has("readme");
 const HOME = "/Users/pierre.prudhomme/Code";
-const KIDE = params.get("preview") === "localhost" ? `${HOME}/Fieldwork` : `${HOME}/KIDE`, SITE = `${HOME}/klide-site`, COMP = `${HOME}/klide-companion`;
+const KIDE = readme ? KLIDE : params.get("preview") === "localhost" ? `${HOME}/Fieldwork` : `${HOME}/KIDE`, SITE = readme ? README_SITE : `${HOME}/klide-site`, COMP = readme ? COMPANION : `${HOME}/klide-companion`;
 const now = Date.now(), m = 60e3, h = 60 * m;
-const RUNS = [
+const RUNS = readme ? README_RUNS : [
   ["k1", KIDE, "Workspace view", agentPreview ? "anthropic" : "claude-code", "claude-opus-4-6", 1 * m],
   ["k2", KIDE, "Vibe thinking levels", "codex", "gpt-5.4", 4 * m],
   ["k3", KIDE, "Usage stats", "anthropic", "claude-sonnet-4-6", 1 * h],
@@ -36,6 +39,8 @@ localStorage.setItem("klide-conversations", JSON.stringify(RUNS.map(([id, cwd, t
   id, title, cwd, provider, model, msgs: msgsFor(title), createdAt: now - ago - h, updatedAt: now - ago,
 }))));
 localStorage.setItem("klide.recentFolders", JSON.stringify([KIDE, SITE, COMP]));
+if (readme) { localStorage.setItem("klide.provider", "claude-code"); localStorage.setItem("klide.model.claude-code", "claude-opus-5-5"); }
+if (params.has("group")) localStorage.setItem("klide-rail-conversation-view", params.get("group")!);
 localStorage.setItem("klide.lastRoot", KIDE);
 localStorage.setItem("klide-restore-project", "true");
 localStorage.setItem("klide-focus-mode", "true");
@@ -57,6 +62,8 @@ const sample = location.origin + "/preview/preview-sample.html";
 window.addEventListener("fixture-server-offline", () => { online = false; });
 window.addEventListener("fixture-server-online", () => { online = true; });
 mockIPC((command, args) => {
+  const scene = readme ? readmeCommand(command, args as Record<string, unknown>) : undefined;
+  if (scene !== undefined) return scene;
   if (agentPreview && (args as { runId?: string })?.runId === "k1") {
     if (command === "agent_run_status") return { status: "running", fromSeq: 0 };
     if (command === "agent_read_run") return [];
