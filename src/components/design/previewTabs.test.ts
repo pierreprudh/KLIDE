@@ -44,7 +44,11 @@ describe("preview tabs", () => {
     expect(book).toMatchObject({ active: 1, tabs: [{ id: 1, pinned: BOOK }], closed: ["5173"] });
     expect(closeTab(book, 1)).toBe(book);
     expect(withServers(book, [APP, BOOK])).toBe(book);
-    expect(ask(book, { url: APP, fromAgent: true }).tabs).toHaveLength(2);
+    // An agent asking for the app gets its own tab back, so by hand there is no second one.
+    const asked = ask(book, { url: APP, fromAgent: true });
+    expect(asked.tabs.map(tabLabel)).toEqual(["localhost:6006", "localhost:5173"]);
+    expect(withApp(asked)).toBe(asked);
+    expect(withServers(asked, [APP, BOOK])).toBe(asked);
     expect(withApp(book)).toMatchObject({ active: 2, tabs: [{ id: 2 }, { id: 1 }] });
     expect(withApp(both)).toBe(both);
   });

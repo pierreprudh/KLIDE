@@ -243,14 +243,17 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     delete el.dataset.fitting;
   };
 
+  /** More to the right than there is room for: the strip fades out there. */
+  const edge = () => {
+    const el = ref.current;
+    el?.toggleAttribute("data-more", el.scrollWidth - el.clientWidth - el.scrollLeft > 1);
+  };
+
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(fit, [layoutKey, railCollapsed]);
+  useLayoutEffect(() => { fit(); edge(); }, [layoutKey, railCollapsed]);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    // More to the right than there is room for: the strip fades out there.
-    const edge = () => el.toggleAttribute("data-more", el.scrollWidth - el.clientWidth - el.scrollLeft > 1);
-    edge();
     el.addEventListener("scroll", edge, { passive: true });
     el.addEventListener("transitionend", edge);
     let settle = 0;

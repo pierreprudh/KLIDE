@@ -62,6 +62,7 @@ test("returning to a conversation restores its live page and viewport", async ({
   await app.getByText("Page views").click();
   await page.getByRole("combobox", { name: "Viewport" }).click();
   await page.getByRole("option", { name: /Phone/ }).click();
+  await expect.poll(() => pane(page).locator(frame).evaluate(el => el.clientWidth), "the size was chosen").toBe(390);
   await page.getByText("Vibe thinking levels", { exact: true }).first().click();
   await expect(pane(page)).toHaveCount(0);
   await toggle(page).click();
@@ -257,4 +258,30 @@ test("the preview and the conversation move as one", async ({ page }) => {
     const drift = seen.slice(3).map(s => Math.abs(s.pane - s.card - 8));
     expect(Math.max(...drift)).toBeLessThan(25);
   }
+});
+
+test("expanding a preview that is still coming in glides too", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(demo);
+  await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible();
+  await toggle(page).click();
+  await expect(pane(page)).toHaveCount(0);
+  const widths = await page.evaluate(() => new Promise<number[]>(done => {
+    const seen: number[] = [], pane = document.querySelector(".klide-preview-pane")!;
+    document.querySelector<HTMLElement>(".klide-preview-toggle")!.click();
+    setTimeout(() => {
+      seen.push(Math.round(pane.getBoundingClientRect().width));
+      pane.querySelector<HTMLElement>('[aria-label="Expand"]')!.click();
+      const from = performance.now();
+      const look = () => {
+        seen.push(Math.round(pane.getBoundingClientRect().width));
+        if (performance.now() - from < 700) requestAnimationFrame(look); else done(seen);
+      };
+      requestAnimationFrame(look);
+    }, 250);
+  }));
+  // Late into the first move, the second still starts from its own beginning.
+  const from = widths[0], to = widths[widths.length - 1];
+  expect(to).toBeGreaterThan(from + 200);
+  expect(widths[3] - from).toBeLessThan((to - from) * 0.6);
 });

@@ -72,7 +72,7 @@ type Props = {
   pinned?: string;
   /** Hidden under the tab on screen, with its page still alive. */
   behind?: boolean;
-  /** The tab row, when there is more than one page to show. */
+  /** The tabs above the card, one for each server. */
   tabs?: ReactNode;
   expanded?: boolean;
   /** Another conversation's app gives this one its place, or takes it. */

@@ -15,7 +15,7 @@ export type PreviewTab = {
   /** What it was last asked to show. */
   request?: PreviewRequest;
 };
-export type PreviewTabs = { tabs: PreviewTab[]; active: number; /** Ports the user closed. */ closed: string[] };
+export type PreviewTabs = { tabs: PreviewTab[]; active: number; /** Ports the user closed. */ closed: string[]; /** The app's own port, while its tab is closed. */ app?: string | null };
 
 export const ONE_TAB: PreviewTabs = { tabs: [{ id: 0 }], active: 0, closed: [] };
 
@@ -35,8 +35,9 @@ export function ask(state: PreviewTabs, request: PreviewRequest): PreviewTabs {
   const port = portOf(request.url);
   const tab = state.tabs.find(t => shows(t) === port) ?? (state.tabs[0].url || state.tabs[0].pinned ? undefined : state.tabs[0]);
   if (tab) return { ...edit(state, tab.id, { request }), active: tab.id };
-  const tabs = added(state.tabs, { pinned: request.url, request });
-  return { tabs, active: tabs[tabs.length - 1].id, closed: state.closed.filter(p => p !== port) };
+  // The app's own server gets the app's own tab back, not a second one beside it.
+  const tabs = added(state.tabs, port === state.app ? { url: request.url, request } : { pinned: request.url, request });
+  return { ...state, tabs, active: tabs[tabs.length - 1].id, closed: state.closed.filter(p => p !== port) };
 }
 
 /** The project's servers right now. A new one gets a tab; one that went away
@@ -66,6 +67,7 @@ export function closeTab(state: PreviewTabs, id: number): PreviewTabs {
   if (at < 0 || state.tabs.length < 2) return state;
   const port = shows(state.tabs[at]);
   return {
+    app: state.tabs[at].pinned ? state.app : port,
     tabs: state.tabs.filter(t => t.id !== id),
     active: state.active === id ? (state.tabs[at - 1] ?? state.tabs[1]).id : state.active,
     closed: port ? [...state.closed, port] : state.closed,
