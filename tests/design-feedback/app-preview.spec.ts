@@ -285,3 +285,33 @@ test("expanding a preview that is still coming in glides too", async ({ page }) 
   expect(to).toBeGreaterThan(from + 200);
   expect(widths[3] - from).toBeLessThan((to - from) * 0.6);
 });
+
+test("the open tab joins the card cleanly at its corners", async ({ page }) => {
+  await page.goto(demo + "&states=1");
+  await expect(pane(page)).toBeVisible();
+  const strip = page.getByRole("navigation", { name: "Open projects" });
+  const corners = () => page.locator(".klide-focus-main").evaluate(el => [getComputedStyle(el).borderTopLeftRadius, getComputedStyle(el).borderTopRightRadius]);
+  await expect.poll(corners).toEqual(["10px", "10px"]);
+  // Scrolled until the open tab stands on the corner, the corner is square.
+  await strip.evaluate(el => { el.scrollLeft += el.querySelector("[aria-current=page]")!.getBoundingClientRect().left - el.getBoundingClientRect().left - 2; });
+  await expect.poll(corners).toEqual(["0px", "10px"]);
+  await strip.evaluate(el => { el.scrollLeft = 0; });
+  await expect.poll(corners).toEqual(["10px", "10px"]);
+});
+
+test("the open tab is always whole in the strip", async ({ page }) => {
+  await page.setViewportSize({ width: 1080, height: 800 });
+  await page.goto(demo + "&states=1");
+  await expect(pane(page)).toBeVisible();
+  const strip = page.getByRole("navigation", { name: "Open projects" });
+  const inside = () => strip.evaluate(el => {
+    const box = el.getBoundingClientRect(), tab = el.querySelector("[aria-current=page]")!.getBoundingClientRect();
+    return tab.left >= box.left && tab.right <= box.right;
+  });
+  for (const title of ["Release notes", "Build a responsive overview", "Usage stats"]) {
+    await page.locator(".klide-focus-rail").getByText(title).first().click();
+    if (!await pane(page).count()) await toggle(page).click();
+    await expect(pane(page)).toBeVisible();
+    await expect.poll(inside, title).toBe(true);
+  }
+});

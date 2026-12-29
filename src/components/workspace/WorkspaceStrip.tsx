@@ -110,6 +110,8 @@ const CURRENT_EXTRA = 40;
 /** What it always gets: beside a preview the strip is narrow, and the names of
  *  other projects scroll before the open conversation loses its own. */
 const CURRENT_MIN = 132;
+/** The foot of the open tab and the round of the card, side by side. */
+const CORNER = 18;
 
 /** What the strip holds, measured once: everything that keeps its width, and
  *  each conversation's natural width, first in line for a title first. */
@@ -243,14 +245,41 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     delete el.dataset.fitting;
   };
 
-  /** More to the right than there is room for: the strip fades out there. */
+  /** Where the strip meets its ends. More to the right than there is room for: it
+   *  fades out there. The open tab at a corner of the card: that corner is square,
+   *  or the tab's foot would hang over the round of it. */
   const edge = () => {
     const el = ref.current;
-    el?.toggleAttribute("data-more", el.scrollWidth - el.clientWidth - el.scrollLeft > 1);
+    if (!el) return;
+    const box = el.getBoundingClientRect(), tab = el.querySelector(".klide-ws-current")?.getBoundingClientRect();
+    const over = (x: number) => !!tab && tab.left - CORNER < x && tab.right + CORNER > x;
+    el.parentElement?.toggleAttribute("data-square-left", over(box.left));
+    el.parentElement?.toggleAttribute("data-square-right", over(box.right));
+    el.toggleAttribute("data-more", el.scrollWidth - el.clientWidth - el.scrollLeft > 1 && !over(box.right));
+  };
+
+  /** Bring the open tab whole into the strip, with the "+" beside it. */
+  const reveal = () => {
+    const el = ref.current;
+    const tab = el?.querySelector(".klide-ws-current")?.getBoundingClientRect();
+    if (!el || !tab) return;
+    const box = el.getBoundingClientRect();
+    const left = tab.left - CORNER - box.left, right = tab.right + 2 * CORNER - box.right;
+    const by = left < 0 ? left : Math.min(Math.max(right, 0), left);
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (Math.abs(by) > 1) el.scrollBy({ left: by, behavior: still ? "auto" : "smooth" });
   };
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { fit(); edge(); }, [layoutKey, railCollapsed]);
+  // Another tab opened: now, and once the widths have settled.
+  const openTab = layoutKey.split("\n", 1)[0];
+  useEffect(() => {
+    reveal();
+    const settled = window.setTimeout(reveal, FOLD_MS + 20);
+    return () => window.clearTimeout(settled);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openTab]);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -260,7 +289,7 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     let given: Animation | undefined;
     const ro = new ResizeObserver(() => {
       window.clearTimeout(settle);
-      settle = window.setTimeout(() => { fit(); edge(); }, 120);
+      settle = window.setTimeout(() => { fit(); edge(); reveal(); }, 120);
       edge();
       // A sidebar fold was fitted when it began. The preview takes its room, or
       // gives it back, without a word to the strip: that is fitted here.

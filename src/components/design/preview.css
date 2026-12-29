@@ -3,7 +3,11 @@
    card has its tabs right above it. */
 .klide-focus-shell[data-style="workspace"] > .klide-focus-main {
   margin-right: var(--preview-gutter, 0px);
+  transition: border-radius var(--motion-med) var(--ease-out);
 }
+/* The open tab stands on a corner of the card (WorkspaceStrip). */
+.klide-focus-shell[data-square-left] > .klide-focus-main { border-top-left-radius: 0; }
+.klide-focus-shell[data-square-right] > .klide-focus-main { border-top-right-radius: 0; }
 .klide-focus-shell[data-style="workspace"]:has(> .klide-preview-toggle) > .klide-ws-strip {
   /* The strip's button keeps the end of the band to itself. */
   margin-right: max(36px, var(--preview-gutter, 0px));
@@ -11,7 +15,7 @@
 /* The card and the pane share an edge and one beat, the rail's: the pane comes
    in from the window's side exactly as fast as the card makes room. */
 [data-preview-glide] .klide-focus-shell[data-style="workspace"] > .klide-focus-main {
-  transition: margin-right var(--rail-fold) var(--rail-fold-ease);
+  transition: margin-right var(--rail-fold) var(--rail-fold-ease), border-radius var(--motion-med) var(--ease-out);
 }
 [data-preview-glide] .klide-focus-shell[data-style="workspace"] > .klide-ws-strip {
   transition: margin-left var(--rail-fold) var(--rail-fold-ease), margin-right var(--rail-fold) var(--rail-fold-ease);

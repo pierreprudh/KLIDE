@@ -37,7 +37,10 @@ export function PreviewHost({ children }: { children: ReactNode }) {
   }, [update]);
   // Expanded, it has the conversation's place, and the strip shows that.
   const wide = sessions.some(s => s.open && s.binding && s.expanded);
-  useLayoutEffect(() => { document.documentElement.toggleAttribute("data-preview-wide", wide); }, [wide]);
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-preview-wide", wide);
+    return () => document.documentElement.removeAttribute("data-preview-wide");
+  }, [wide]);
   return <Sessions.Provider value={state}>
     <Beside.Provider value={beside}>{children}</Beside.Provider>
     {sessions.flatMap(({ key, binding, pages, open: wanted, ...session }) => {
