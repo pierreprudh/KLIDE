@@ -394,7 +394,7 @@ test("local setup morphs within Agents and restores the previous login and model
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const entry = page.getByRole("button", { name: /Local models/ });
   const landscape = await page.locator(".art .film").elementHandle();
-  for (const back of ["Back", "Escape"]) {
+  for (const back of ["Back", "Escape", "Your space"]) {
     await expect(entry).toHaveCSS("view-transition-name", "setup-local-panel");
     await entry.click();
     await expect(page.getByRole("region", { name: "Local model settings" })).toHaveCSS("view-transition-name", "setup-local-panel");
@@ -402,7 +402,13 @@ test("local setup morphs within Agents and restores the previous login and model
     await expect(entry).toHaveCount(0);
     expect(await landscape?.evaluate(el => el.isConnected)).toBe(true);
     if (back === "Back") await page.getByRole("button", { name: "Back" }).click();
-    else await page.keyboard.press("Escape");
+    else if (back === "Escape") await page.keyboard.press("Escape");
+    else {
+      await page.getByRole("button", { name: "Browse all" }).click();
+      await expect(page.getByRole("heading", { name: "Choose a model" })).toBeVisible();
+      await page.getByRole("button", { name: /Your space/ }).click();
+      await page.getByRole("button", { name: "Continue" }).click();
+    }
     await expect(page.getByRole("combobox", { name: "Login" })).toContainText("Office");
     await expect(page.getByRole("combobox", { name: "Default model" })).toContainText("model-B");
   }

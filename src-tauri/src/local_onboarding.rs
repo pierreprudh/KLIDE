@@ -80,10 +80,8 @@ pub(crate) async fn ai_local_model_options(provider: String) -> Result<LocalOpti
         Err(_) => return Err("The local server did not respond. Refresh to try again.".into()),
     };
     if provider == "llamacpp" {
-        // A managed run requires the exact selected alias, even for an external server.
-        let selected = tokio::task::spawn_blocking(crate::llamacpp_models::launch_model)
-            .await
-            .map_err(|e| e.to_string())?;
+        // launch_model only resolves the configured or recommended alias. It never starts a server.
+        let selected = crate::blocking::run(|| Ok(crate::llamacpp_models::launch_model())).await?;
         if running && !models.contains(&selected) {
             return Err(format!(
                 "A different model is running on port 8081. Stop it and refresh to use {selected}."
@@ -91,9 +89,7 @@ pub(crate) async fn ai_local_model_options(provider: String) -> Result<LocalOpti
         }
         models = vec![selected];
     } else if provider == "mlx" && !running {
-        models = tokio::task::spawn_blocking(crate::models::mlx_installed_models)
-            .await
-            .map_err(|e| e.to_string())?;
+        models = crate::blocking::run(|| Ok(crate::models::mlx_installed_models())).await?;
     }
     Ok(LocalOptions { running, models })
 }
@@ -129,10 +125,16 @@ pub(crate) async fn ai_test_local_model(provider: String, model: String) -> Resu
     let response = client()?
         .post(url)
         .json(&body)
-        .timeout(Duration::from_secs(45))
+        .timeout(Duration::from_secs(90))
         .send()
         .await
-        .map_err(|_| "No reply. Check the server and try again.")?;
+        .map_err(|error| {
+            if error.is_timeout() {
+                "The model may still be loading. Wait a moment and try again."
+            } else {
+                "No reply. Check the server and try again."
+            }
+        })?;
     if !response.status().is_success() {
         return Err(format!(
             "The server couldn't run this model ({}). Check compatibility or choose another model.",

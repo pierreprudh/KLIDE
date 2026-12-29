@@ -89,7 +89,10 @@ export default function SpaceSetup({ initial, first, username, busy, error, onCa
     if (next === step) return;
     // The last step opens with its button dimmed: that one must fade.
     root.current?.toggleAttribute("data-solid", next < 2 && step < 2);
-    move("step", () => setStep(next));
+    move("step", () => {
+      if (localView && next === 0) local.leave();
+      setStep(next);
+    });
   };
   const [logins, setLogins] = useState<string[]>([]);
   const [signIn, setSignIn] = useState(false);

@@ -119,6 +119,9 @@ test("local setup can be revisited after skipping onboarding", async ({ page }) 
   await expect(panel).toBeVisible();
   await page.keyboard.press("Escape");
   await entry.click();
+  await expect(panel).toBeVisible();
+  await page.mouse.click(5, 5);
+  await entry.click();
   await panel.getByRole("button", { name: "Test model" }).click();
   await panel.getByRole("button", { name: "Use this model" }).click();
   await expect(panel).toHaveCount(0);

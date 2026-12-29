@@ -40,7 +40,7 @@ export default function ConnectModelDialog({ onClose, onConnected }: {
 
   return createPortal(
     // Under the popover tier, so this window's own menus open above it.
-    <div className="klide-connect-scrim" style={{ zIndex: Z.popover - 1 }} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="klide-connect-scrim" style={{ zIndex: Z.popover - 1 }} onMouseDown={(event) => { if (event.target === event.currentTarget) { if (local.active) local.back(); else onClose(); } }}>
     <div ref={dialog} className="klide-connect-model" role="dialog" aria-modal="true" aria-labelledby="klide-connect-model-title" tabIndex={-1}>
       <header>
         <h2 id="klide-connect-model-title">{local.active ? local.title : "Connect a model"}</h2>

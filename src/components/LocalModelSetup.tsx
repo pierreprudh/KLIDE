@@ -105,6 +105,10 @@ export function useLocalChoice(space: Space, change: Change, move: (update: () =
       previous.current = { provider, model, account };
       move(() => change({ provider: "ollama", model: undefined, account: undefined }));
     },
+    leave() {
+      setBrowsing(false);
+      change(previous.current);
+    },
     back() { move(() => browsing ? setBrowsing(false) : change(previous.current)); },
   };
 }
