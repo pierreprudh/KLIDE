@@ -6,6 +6,7 @@ import {
   localModelOptions, readLlamaSetupInfo, readLocalSetupProgress, startLocalProvider,
   selectLlamaModel, testLocalModel, type LlamaSetupInfo, type LocalModelOptions,
 } from "../ipc/aiProviders";
+import { GAP } from "../gap";
 import { morph } from "../morph";
 import { modelBrand, MistralLogo } from "../modelBrand";
 import { KlideMark, ProviderLogo } from "./ai/icons";
@@ -72,7 +73,7 @@ function ModelIdentity({ choice, featured, browsing }: { choice: Choice; feature
     </span>
     <span className="grow">
       <span className="local-name" style={{ viewTransitionName: "local-name-" + index }}>{name}</span>
-      <small>{description}{browsing && details?.memoryGb ? " · " + details.memoryGb + " GB RAM" : ""}</small>
+      <small>{description}{browsing && details?.memoryGb ? GAP + details.memoryGb + " GB RAM" : ""}</small>
     </span>
   </>;
 }
@@ -131,7 +132,7 @@ export function LocalModelSetup({ space, change, local, dialog, onContinue, fini
   const installed = choices.filter(c => c.installed && c !== current);
   const recommendation = choices.find(c => c.recommended && c !== current);
   const machine = info?.machine;
-  const hardware = [machine?.chip, machine?.memoryGb && machine.memoryGb + " GB unified memory"].filter(Boolean).join(" · ");
+  const hardware = [machine?.chip, machine?.memoryGb && machine.memoryGb + " GB unified memory"].filter(Boolean).join(GAP);
 
   function reset() {
     setPassed(false);
