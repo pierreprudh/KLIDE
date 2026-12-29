@@ -322,3 +322,19 @@ test("the open tab is always whole in the strip", async ({ page }) => {
     await expect.poll(inside, title).toBe(true);
   }
 });
+
+test("the strip scrolls no further than the open tab needs", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 800 });
+  await page.goto("/preview/workspace-app.html?states=1");
+  const strip = page.getByRole("navigation", { name: "Open projects" });
+  const scrolled = () => strip.evaluate(el => el.scrollLeft);
+  await expect(strip.locator("[aria-current=page]")).toBeVisible();
+  await page.waitForTimeout(700); // The widths have settled.
+  expect(await scrolled()).toBe(0);
+  // Scrolled away by hand it stays there, until the strip changes size.
+  await strip.evaluate(el => { el.scrollLeft = 100; });
+  await page.waitForTimeout(300);
+  expect(await scrolled()).toBe(100);
+  await page.setViewportSize({ width: 780, height: 800 });
+  await expect.poll(scrolled).toBe(0);
+});

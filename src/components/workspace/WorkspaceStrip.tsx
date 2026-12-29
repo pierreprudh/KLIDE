@@ -181,6 +181,7 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
   const shown = useRef<StripFit>({ cap: RUN_MAX, titled: 0 });
   /** Until when a change of widths is easing, and must not be cut short. */
   const easing = useRef(0);
+  const gliding = useRef(0);
 
   const apply = (el: HTMLElement, next: StripFit) => {
     shown.current = next;
@@ -258,26 +259,33 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     el.toggleAttribute("data-more", el.scrollWidth - el.clientWidth - el.scrollLeft > 1 && !over(box.right));
   };
 
-  /** Bring the open tab whole into the strip, with the "+" beside it. */
-  const reveal = () => {
-    const el = ref.current;
-    const tab = el?.querySelector(".klide-ws-current")?.getBoundingClientRect();
-    if (!el || !tab) return;
-    const box = el.getBoundingClientRect();
-    const left = tab.left - CORNER - box.left, right = tab.right + 2 * CORNER - box.right;
-    const by = left < 0 ? left : Math.min(Math.max(right, 0), left);
+  /** Bring the open tab whole into the strip, with the "+" beside it, no further
+   *  from `from` than that takes. The widths ease meanwhile, so the place to
+   *  stop is read again each frame. */
+  const reveal = (from: number) => {
+    const start = performance.now(), begin = ref.current?.scrollLeft ?? 0;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (Math.abs(by) > 1) el.scrollBy({ left: by, behavior: still ? "auto" : "smooth" });
+    const step = () => {
+      const el = ref.current;
+      const tab = el?.querySelector(".klide-ws-current")?.getBoundingClientRect();
+      if (!el || !tab) return;
+      const at = el.scrollLeft - el.getBoundingClientRect().left;
+      const least = tab.right + at + 2 * CORNER - el.clientWidth, most = tab.left + at - CORNER;
+      const to = Math.max(0, Math.min(Math.max(from, least), most));
+      const t = Math.min(1, (performance.now() - start) / FOLD_MS);
+      el.scrollLeft = still ? to : begin + (to - begin) * (1 - (1 - t) ** 4);
+      if (t < 1) gliding.current = requestAnimationFrame(step);
+    };
+    cancelAnimationFrame(gliding.current);
+    gliding.current = requestAnimationFrame(step);
   };
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { fit(); edge(); }, [layoutKey, railCollapsed]);
-  // Another tab opened: now, and once the widths have settled.
   const openTab = layoutKey.split("\n", 1)[0];
   useEffect(() => {
-    reveal();
-    const settled = window.setTimeout(reveal, FOLD_MS + 20);
-    return () => window.clearTimeout(settled);
+    reveal(ref.current?.scrollLeft ?? 0);
+    return () => cancelAnimationFrame(gliding.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openTab]);
   useEffect(() => {
@@ -289,7 +297,7 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     let given: Animation | undefined;
     const ro = new ResizeObserver(() => {
       window.clearTimeout(settle);
-      settle = window.setTimeout(() => { fit(); edge(); reveal(); }, 120);
+      settle = window.setTimeout(() => { fit(); edge(); reveal(0); }, 120);
       edge();
       // A sidebar fold was fitted when it began. The preview takes its room, or
       // gives it back, without a word to the strip: that is fitted here.
