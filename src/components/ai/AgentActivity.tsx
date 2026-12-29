@@ -165,7 +165,7 @@ export function AgentActivity({ msgs, onOpenRun, ...props }: ComponentProps<type
       mark={<ProviderLogo id={name === "Codex" ? "codex" : "claude-code"} size={16} />}
       status="via shell" stats={() => {
         const count = msgs.reduce((total, msg) => total + (msg.role === "assistant" ? (msg.toolCalls ?? []).filter((call) => shellAgentsOf([{ role: "assistant", content: "", toolCalls: [call] }]).includes(name)).length : 0), 0);
-        return `${count} ${count === 1 ? "request" : "requests"} · Usage unavailable`;
+        return `${count} ${count === 1 ? "request" : "requests"}, usage unavailable`;
       }} />)}
     {eyes.map((e) => <Participant key={`eyes:${e.provider}/${e.model}`} name={eyesName(e)}
       mark={conversationMark(e.model, (e.provider || null) as ProviderId | null, 16)?.node ?? <AgentMark size={16} />}

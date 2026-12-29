@@ -3,6 +3,7 @@
 // <workspace>/.klide/worktree.json).
 
 import { normalizeProjectPath } from "./projectPaths";
+import { GAP } from "./gap";
 
 /** Mirror of Rust's `WorktreeInfo` (git_worktree_add / git_worktree_list). */
 export type WorktreeInfo = {
@@ -36,7 +37,7 @@ export function worktreeSetupSummary(wt: WorktreeInfo): string {
   if (wt.linked && wt.linked.length > 0) parts.push(`linked ${wt.linked.join(", ")}`);
   if (wt.port != null) parts.push(`port ${wt.port}`);
   if (wt.scriptStarted) parts.push("setup running…");
-  return parts.length > 0 ? ` · ${parts.join(" · ")}` : "";
+  return parts.length > 0 ? `${GAP}${parts.join(GAP)}` : "";
 }
 
 /** Short display name for a worktree checkout path. */

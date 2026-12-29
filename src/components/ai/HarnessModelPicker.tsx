@@ -19,6 +19,7 @@ import { ProviderLogo } from "./icons";
 import { Z } from "../../zLayers";
 import { errMessage } from "../../errors";
 import { openSettingsSection } from "../../settingsNavigation";
+import { GAP as TEXT_GAP } from "../../gap";
 
 const PREFIX = "hermes-source:";
 const CATEGORIES = ["API", "Local", "Self-hosted", "Subscription"];
@@ -289,7 +290,7 @@ export function HarnessModelPicker({ harness = "hermes", model, onChange, disabl
   const heightEase = `height ${GLIDE_MS}ms ${EASE}`;
   return <div style={{ flex: fluid ? 1 : "0 1 112px", minWidth: 64, maxWidth: fluid ? undefined : 138 }}>
     <button type="button" ref={menu.triggerRef} disabled={disabled} aria-haspopup="menu" aria-expanded={menu.open}
-      title={current ? `${current.provider} · ${current.model}` : model} style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: fluid ? "flex-start" : "flex-end", gap: 5,
+      title={current ? `${current.provider}, ${current.model}` : model} style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: fluid ? "flex-start" : "flex-end", gap: 5,
         width: "100%", height: 26, padding: "0 22px 0 8px", borderRadius: "var(--radius-lg)", border: "var(--line-w) solid transparent",
         background: menu.open && !bareHover ? "var(--bg-hover)" : "transparent", boxShadow: "none", color: menu.open ? "var(--fg-strong)" : "var(--fg-subtle)",
         font: "inherit", fontSize: 11, fontWeight: 500, cursor: "default",
@@ -387,7 +388,7 @@ export function HarnessModelPicker({ harness = "hermes", model, onChange, disabl
           style={{ ...style, display: "flex", flexDirection: "column", alignItems: "stretch", gap: 2, background: model === "default" ? "var(--menu-row-active)" : undefined }}
           onClick={() => { onChange("default"); menu.close(); menu.triggerRef.current?.focus(); }}>
           <span style={{ display: "flex", alignItems: "center", gap: 8 }}><ProviderLogo id="hermes" size={16} /><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ownNative.model}</span></span>
-          <span style={{ fontSize: 11, color: "var(--fg-dim)", whiteSpace: "normal", lineHeight: 1.3 }}>{describeOwnSetup(ownNative)} · change it in Settings</span>
+          <span style={{ fontSize: 11, color: "var(--fg-dim)", whiteSpace: "normal", lineHeight: 1.3 }}>{describeOwnSetup(ownNative)}{TEXT_GAP}change it in Settings</span>
         </button>}
         {category === OWN && harness === "hermes" && !saved && !ownNative && <div style={{ padding: 9, fontSize: 12, color: "var(--fg-subtle)" }}>Hermes isn’t set up yet. Run `hermes setup` in a terminal, or give it a Klide source.<button type="button" style={style} onClick={() => { menu.close(); openSettingsSection("subscription"); }}>Open Settings ↗</button></div>}
         {loading && <div style={{ padding: 9, fontSize: 12 }}>Loading models…</div>}

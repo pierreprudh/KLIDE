@@ -684,7 +684,7 @@ export function WorkspaceStrip({
                         dragging.current = null;
                         setSlot(null);
                       }}
-                      title={[title, label, ...status].filter(Boolean).join(" · ") + (current ? "" : " — ⌘-click to open beside")}
+                      title={[title, label, ...status].filter(Boolean).join(", ") + (current ? "" : " — ⌘-click to open beside")}
                       style={vt(current ? "ws-current" : transitionName("ws-run", c.id))}
                       onClick={(e) => {
                         // A tab switch swaps in place, like a browser tab: no

@@ -225,7 +225,7 @@ export function InlineMenu({
           aria-label={`${label} — ${display}`}
           aria-haspopup="listbox"
           aria-expanded={open}
-          title={`${label} · ${display}`}
+          title={`${label}, ${display}`}
           style={{
             width: 28,
             height: 28,

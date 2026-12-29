@@ -109,7 +109,7 @@ describe("modePeekText", () => {
   const base = { requireDiffReview: true, autoApproveCommands: false, nativePermission: undefined, liveTerminal: false };
 
   it("a native provider reports the rung", () => {
-    expect(modePeekText({ ...base, provider: "anthropic", providerLabel: "Anthropic", effectiveMode: "plan" })).toBe("plan mode · read-only");
+    expect(modePeekText({ ...base, provider: "anthropic", providerLabel: "Anthropic", effectiveMode: "plan" })).toBe("plan mode, read-only");
   });
 
   it("a delegate reports its native permission, not the rung", () => {

@@ -19,6 +19,7 @@ import {
   type RunSource,
 } from "../../runs";
 import { Panel, SettingBlock } from "./controls";
+import { GAP } from "../../gap";
 
 export type StatsMetric = "conversations" | "tokens" | "cost";
 
@@ -1086,7 +1087,7 @@ export function StatsSection() {
           key,
           label: isKlide
             ? r.provider
-              ? `Klide · ${prettyProvider(r.provider)}`
+              ? `Klide${GAP}${prettyProvider(r.provider)}`
               : "Klide"
             : SOURCE_LABEL[r.source],
           // Base colour; the render reassigns via assignGroupColors so neutral
@@ -1380,17 +1381,12 @@ export function StatsSection() {
                     <PreciseNumber value={g.conversations} suffix="conversations" />
                     {g.tokens > 0 && (
                       <>
-                        <span aria-hidden>·</span>
                         <PreciseNumber value={g.inputTokens} suffix="in" />
-                        <span aria-hidden>·</span>
                         <PreciseNumber value={g.outputTokens} suffix="out" />
                       </>
                     )}
                     {g.cost > 0 && (
-                      <>
-                        <span aria-hidden>·</span>
-                        <span style={{ color: "var(--fg-strong)" }}>{formatUsd(g.cost)}</span>
-                      </>
+                      <span style={{ color: "var(--fg-strong)" }}>{formatUsd(g.cost)}</span>
                     )}
                   </span>
                 </div>

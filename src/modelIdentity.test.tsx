@@ -94,7 +94,7 @@ describe("conversationMark", () => {
 
   it("leads with the CLI for a delegate thread, whatever it ran", () => {
     expect(conversationMark("opencode-go/kimi-k3", "opencode", 24)?.label).toBe(
-      "OpenCode · Kimi",
+      "OpenCode\u2003Kimi",
     );
   });
 
@@ -108,13 +108,13 @@ describe("a delegate whose catalogue is one house", () => {
   it("names its maker even when the run pinned no model", () => {
     // `default` is "no --model flag, let the CLI choose" — an ordinary way to
     // run one, and it names no model. The maker is still knowable from the CLI.
-    expect(conversationMark("default", "claude-code", 22)?.label).toBe("Claude Code · Anthropic");
-    expect(conversationMark(null, "codex", 22)?.label).toBe("Codex · OpenAI");
+    expect(conversationMark("default", "claude-code", 22)?.label).toBe("Claude Code\u2003Anthropic");
+    expect(conversationMark(null, "codex", 22)?.label).toBe("Codex\u2003OpenAI");
   });
 
   it("still prefers what the turn actually recorded", () => {
     expect(conversationMark("claude-opus-5", "claude-code", 22)?.label).toBe(
-      "Claude Code · Anthropic",
+      "Claude Code\u2003Anthropic",
     );
   });
 
@@ -122,7 +122,7 @@ describe("a delegate whose catalogue is one house", () => {
     // OpenCode's catalogue is other makers' models: with no model id there is
     // no maker to name, and inventing one would be a claim about the run.
     expect(conversationMark("default", "opencode", 22)?.label).toBe("OpenCode");
-    expect(conversationMark("kimi-k2", "opencode", 22)?.label).toBe("OpenCode · Kimi");
+    expect(conversationMark("kimi-k2", "opencode", 22)?.label).toBe("OpenCode\u2003Kimi");
   });
 });
 
@@ -155,14 +155,14 @@ describe("a single slot, at rail size", () => {
     const routed = 'harness-source:{"provider":"deepseek","model":"deepseek-v4.1-flash"}';
     expect(drawn(routed, "codex", 15)).toBe(drawn("deepseek-v4.1-flash", "deepseek", 15));
     expect(drawn(routed, "codex", 15)).not.toBe(drawn("default", "codex", 15));
-    expect(conversationMark(routed, "codex", 15)?.label).toBe("Codex · DeepSeek");
+    expect(conversationMark(routed, "codex", 15)?.label).toBe("Codex\u2003DeepSeek");
   });
 
   it("wears the source Provider when the routed model names no maker", () => {
     const routed = 'harness-source:{"provider":"ollama","model":"pierreprudh/klide-8b:latest"}';
     expect(drawn(routed, "claude-code", 15)).toBe(drawn("", "ollama", 15));
     expect(drawn(routed, "claude-code", 15)).not.toBe(drawn("default", "claude-code", 15));
-    expect(conversationMark(routed, "claude-code", 15)?.label).toBe("Claude Code · Ollama");
+    expect(conversationMark(routed, "claude-code", 15)?.label).toBe("Claude Code\u2003Ollama");
     // At pair size the CLI leads and the source rides its corner — not the house.
     const pair = drawn(routed, "claude-code", 24);
     expect(pair).toContain("claude-code-logo.png");

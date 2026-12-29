@@ -27,6 +27,7 @@ import { resolveModelLogo } from "../../modelIdentity";
 import { Z } from "../../zLayers";
 import { isFavModel, toggleFavModel, subscribeFavModels } from "../../favModels";
 import { useCustomProviders } from "../../hooks/useCustomProviders";
+import { GAP } from "../../gap";
 
 /** Per-model metadata for the picker badges, from `ai_provider_model_meta`.
  *  Only OpenAI-wire aggregators (OpenRouter) populate it; others return []. */
@@ -576,7 +577,7 @@ function StandardModelPicker({
                 const noTools = rowMeta?.supportsTools === false;
                 const priceStr =
                   rowMeta?.inputPerMillion != null && rowMeta?.outputPerMillion != null
-                    ? `$${trimPrice(rowMeta.inputPerMillion)} · $${trimPrice(rowMeta.outputPerMillion)}`
+                    ? `$${trimPrice(rowMeta.inputPerMillion)}${GAP}$${trimPrice(rowMeta.outputPerMillion)}`
                     : null;
                 // The vendor-prefixed id is worth showing when the label strips
                 // it ("anthropic/claude-…" → "claude-…"); the metadata cluster
@@ -750,7 +751,7 @@ function ListHeading({ children, columns, withColumns = false }: { children: str
       {withColumns && (
         <>
           <span style={{ gridColumn: 3, textAlign: "center" }}>Context</span>
-          <span style={{ gridColumn: 4, textAlign: "right" }} title="Price per 1M tokens — input · output">$ / 1M in · out</span>
+          <span style={{ gridColumn: 4, textAlign: "right" }} title="Price per 1M tokens — input, output">$ / 1M in{GAP}out</span>
         </>
       )}
     </div>

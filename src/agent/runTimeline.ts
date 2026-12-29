@@ -1,4 +1,5 @@
 import type { AgentEvent } from "./types";
+import { GAP } from "../gap";
 
 export type TimelineSpan = {
   id: string;
@@ -105,7 +106,7 @@ export function buildRunTimeline(events: AgentEvent[], active: boolean, now: num
         add(`question:${event.requestId}`, { id: `question:${index}`, label: "Waiting for answer", kind: "wait", start: event.ts, status: "running", detail: event.question }); break;
       case "user_question_resolved":
         finish(`question:${event.requestId}`, event.ts,
-          event.via === "companion" ? `${event.answer} · Answered from iPhone` : event.answer);
+          event.via === "companion" ? `${event.answer}${GAP}Answered from iPhone` : event.answer);
         break;
       case "subagent_requested":
         add(`worker:${event.requestId}`, { id: `worker:${index}`, label: event.worker ?? event.subagent, model: event.model, provider: event.worker, kind: "worker", start: event.ts, status: "running", detail: event.task }); break;

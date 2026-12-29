@@ -358,7 +358,7 @@ button.round:active { transform: scale(.95); }
 .worked ul { padding: 4px 0 2px; list-style: none; }
 .worked li { padding: 3px 0; font-size: .8125rem; line-height: 1.4; overflow-wrap: anywhere; }
 .worked li[data-failed] { color: var(--fg-subtle); }
-.worked li[data-failed]::after { content: " · failed"; }
+.worked li[data-failed]::after { content: "\2003" "failed"; }
 
 /* ── cards ────────────────────────────────────────────────────────────── */
 /* A request lives where it was asked, then becomes the record of itself. */

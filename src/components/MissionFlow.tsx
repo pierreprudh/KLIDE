@@ -318,11 +318,10 @@ export function MissionFlow({ tasks, meta, selected, onSelect, draggable = true 
                 <span style={{ fontSize: 13, fontWeight: status === "running" || status === "ready" ? 600 : 500, lineHeight: 1.3, color: "var(--fg-strong)", overflow: "hidden", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2 }}>
                   {m?.title ?? node.id}
                 </span>
-                <span style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3, fontSize: 11.5, lineHeight: 1.4, color: "var(--fg-subtle)", overflow: "hidden", whiteSpace: "nowrap", minWidth: 0 }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 3, fontSize: 11.5, lineHeight: 1.4, color: "var(--fg-subtle)", overflow: "hidden", whiteSpace: "nowrap", minWidth: 0 }}>
                   {!quietWord && (
                     <span style={{ fontFamily: "var(--font-mono)", color: toneColor(tone) }}>{status}</span>
                   )}
-                  {!quietWord && m?.caption && <span style={{ color: "var(--fg-dim)" }}> · </span>}
                   {m?.caption}
                 </span>
               </span>

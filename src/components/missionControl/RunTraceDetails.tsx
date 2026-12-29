@@ -5,6 +5,7 @@ import { makerMark, modelBrandColor } from "../../modelIdentity";
 import { isKnownProvider } from "../../agent/providers";
 import type { AgentEvent } from "../../agent/types";
 import { buildContextTrace, buildUsageTrace, type ContextTraceItem } from "../../agent/runTraceDetails";
+import { GAP } from "../../gap";
 
 function count(value?: number) { return value === undefined ? "—" : value.toLocaleString(); }
 function shortCount(value?: number) { return value === undefined ? "—" : value >= 1000 ? `${parseFloat((value / 1000).toFixed(1))}k` : value.toLocaleString(); }
@@ -45,7 +46,7 @@ export function RunContextTrace({ events, start }: { events: AgentEvent[]; start
   if (!items.length) return <div className="trace-details-empty"><DocumentIcon size={22} /><strong>No context data recorded</strong><p>This run has no context snapshots, injections, compaction events, or reported input tokens.</p></div>;
   return <div className="trace-details">
     <DetailMetrics values={[["Latest input", shortCount(latestInput?.size)], ["Supplied estimate", shortCount(latestSnapshot?.size)], ["Sources", snapshots.length ? String(sourceCount) : "—"], ["Compactions", String(items.filter(item => item.kind === "compaction").length)]]} />
-    {inputs.length > 0 && <Trend label="Reported input per response" values={inputs.map(item => ({ label: item.label.replace("Model input · ", ""), value: item.size! }))} format={value => `${count(value)} tokens`} />}
+    {inputs.length > 0 && <Trend label="Reported input per response" values={inputs.map(item => ({ label: item.label.replace(`Model input${GAP}`, ""), value: item.size! }))} format={value => `${count(value)} tokens`} />}
     <p className="trace-detail-note">Open an event to inspect its recorded content. Supplied context and compaction sizes are estimates; reported model input also includes history and tool results.{latestInput?.window ? ` Recorded context window: ${count(latestInput.window)} tokens.` : ""}</p>
     <ol className="trace-context-list" aria-label="Context events">
       {items.map(item => <li key={item.id}><details>
@@ -75,7 +76,7 @@ export function RunUsageTrace({ events, start }: { events: AgentEvent[]; start: 
         const knownProvider = row.provider && isKnownProvider(row.provider) ? row.provider : undefined;
         const mark = makerMark(row.model, knownProvider, 15) ?? (row.kind === "compaction" ? <CompactIcon size={15} /> : <AiIcon size={15} />);
         return <tr key={row.id} style={{ "--trace-row-color": color } as CSSProperties}>
-          <th scope="row"><span className="trace-usage-identity">{mark}<span>{row.label}<small title={row.model}>{row.model ?? (row.kind === "compaction" ? "Model not recorded" : "Unknown model")} · {offset(row.ts, start)}</small></span></span></th>
+          <th scope="row"><span className="trace-usage-identity">{mark}<span>{row.label}<small title={row.model}>{row.model ?? (row.kind === "compaction" ? "Model not recorded" : "Unknown model")}{GAP}{offset(row.ts, start)}</small></span></span></th>
           <td><span className="trace-token-values"><span title="Input tokens">{count(row.input)}</span><span title="Output tokens">{count(row.output)}</span></span><span className="trace-token-bar" aria-hidden="true"><span className="trace-token-input" style={{ width: `${(row.input ?? 0) / maxTokens * 100}%` }} /><span className="trace-token-output" style={{ width: `${(row.output ?? 0) / maxTokens * 100}%` }} /></span></td>
           <td title={`Cache writes: ${count(row.cacheWrite)}`}>{count(row.cacheRead)}{row.cacheWrite !== undefined && <small className="trace-cache-write">{count(row.cacheWrite)} written</small>}</td>
           <td>{dollars(row.cost)}</td><td>{dollars(row.cumulativeCost)}</td>

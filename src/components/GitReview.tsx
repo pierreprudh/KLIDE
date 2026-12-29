@@ -100,6 +100,7 @@ import { renderMarkdown } from "./markdown";
 import { KlideMark, ProviderLogo } from "./ai/icons";
 import { ChevronIcon, SearchIcon } from "../icons";
 import { useFlipIndicator } from "../hooks/useFlipIndicator";
+import { GAP } from "../gap";
 
 type Props = {
   initialPr?: GitDestination | null;
@@ -772,9 +773,9 @@ function PRHero({ pr, canCheckout, canMerge, onOpen, onCheckout, onMerge }: {
         </div>
         {canMerge && <PRActionButton title="Merge pull request" onClick={() => onMerge(pr.number)} primary>Merge</PRActionButton>}
       </div>
-      <div style={{ display: "flex", gap: 6, marginTop: 7, fontSize: 11, color: "var(--fg-dim)" }}>
+      <div style={{ display: "flex", gap: 12, marginTop: 7, fontSize: 11, color: "var(--fg-dim)" }}>
         <span>{pr.changedFiles} {pr.changedFiles === 1 ? "file" : "files"}</span>
-        {pr.comments > 0 && <><span aria-hidden>·</span><span>{pr.comments} {pr.comments === 1 ? "comment" : "comments"}</span></>}
+        {pr.comments > 0 && <span>{pr.comments} {pr.comments === 1 ? "comment" : "comments"}</span>}
       </div>
     </div>
   );
@@ -1028,7 +1029,7 @@ function PRCheckResult({ checks, showCount = true }: Pick<PullRequest, "checks">
   return (
     <span style={{ display: "inline-flex", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "baseline", columnGap: 8, rowGap: 2 }}>
       {showCount && status.total > 0 && <span title={`${status.passed} of ${status.total} checks passed`} style={{ color: "var(--fg-subtle)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{status.passed}/{status.total}</span>}
-      {status.summary.split(" · ").map(label => (
+      {status.summary.split(GAP).map(label => (
         <span key={label} style={{ color: readinessColor(status.tone), fontWeight: status.tone === "muted" ? 400 : 500, whiteSpace: "nowrap" }}>{label}</span>
       ))}
     </span>

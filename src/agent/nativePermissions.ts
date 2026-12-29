@@ -1,5 +1,6 @@
 import catalog from "./nativePermissionModes.json";
 import { isDelegateId } from "../delegates";
+import { GAP } from "../gap";
 
 export type NativePermissionMode = { id: string; label: string; description: string };
 
@@ -41,7 +42,7 @@ export function nativePermissionModes(provider: string): NativePermissionMode[] 
   const modes = provider === "claude-code"
     ? native.flatMap(mode => mode.id === "acceptEdits" ? [mode, FULL_AUTO_MODE] : [mode])
     : native;
-  return [{ id: "", label: `Default · ${DEFAULTS[provider]}`, description: provider === "amp"
+  return [{ id: "", label: `Default${GAP}${DEFAULTS[provider]}`, description: provider === "amp"
     ? "Amp manages its own native permissions. This integration has no per-turn permission override."
     : "Use KLIDE’s existing launch settings for this agent. No global agent settings are changed." }, ...modes];
 }

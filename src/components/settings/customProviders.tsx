@@ -28,6 +28,7 @@ import type { KeyStatus } from "./apiKeys";
 import { SelfHostedEndpointDialog } from "./selfHostedEndpointDialog";
 import { TailscaleIcon } from "../../icons";
 import { isTailscaleEndpoint } from "./tailscaleEndpoint";
+import { GAP } from "../../gap";
 
 /** The words a non-chat model's row ends on. */
 const TASK_WORD: Record<string, string> = { embedding: "Embedding", ocr: "OCR" };
@@ -943,7 +944,7 @@ export function CustomCliAgentsBlock({
                   <div className="klide-row-title">{agent.label}</div>
                   <div className="klide-row-description" style={{ fontFamily: "var(--font-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {agent.commandTemplate}
-                    {agent.defaultModel ? ` · ${agent.defaultModel}` : ""}
+                    {agent.defaultModel ? `${GAP}${agent.defaultModel}` : ""}
                   </div>
                 </div>
               </div>

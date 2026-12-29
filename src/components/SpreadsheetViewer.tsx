@@ -6,6 +6,7 @@ import { blankWorkbook, cellInput, columnName, evaluator, exportXlsx, MAX_COLUMN
 import { readWorkbookFile, saveWorkbookFile, workbookFileVersion } from "../spreadsheets/files";
 import { isNativeWorkbook } from "../spreadsheets/paths";
 import "./spreadsheetViewer.css";
+import { GAP } from "../gap";
 
 type Props = { workspaceRoot: string; path: string; onClose: () => void; onOpenExternal: (path: string) => void; onAddToChat?: (reference: string) => void };
 type CellState = { value: ExcelJS.CellValue; style: Partial<ExcelJS.Style> };
@@ -250,7 +251,7 @@ export function SpreadsheetViewer({ workspaceRoot, path, onClose, onOpenExternal
           {filePath && <button disabled={busy} onClick={() => dirty ? setPendingExit("reload") : void reload()}>Reload</button>}
           <button className="klide-sheet-copy" onClick={() => {
             if (!sheet || !cell || !calculate) return;
-            const reference = `Spreadsheet in workspace ${workspaceRoot}: ${filePath || "Unsaved workbook"} · '${sheet.name}'!${cell.address}\n${cellInput(cell)}${cell.formula ? ` → ${calculate.display(sheet, cell)}` : ""}${dirty ? "\nThese edits have not been saved to disk yet." : ""}`;
+            const reference = `Spreadsheet in workspace ${workspaceRoot}: ${filePath || "Unsaved workbook"}, '${sheet.name}'!${cell.address}\n${cellInput(cell)}${cell.formula ? ` → ${calculate.display(sheet, cell)}` : ""}${dirty ? "\nThese edits have not been saved to disk yet." : ""}`;
             if (onAddToChat) { onAddToChat(reference); setStatus("Cell added to conversation draft"); return; }
             void navigator.clipboard.writeText(reference).then(() => setStatus("Cell reference copied for chat"), e => setError(errorText(e)));
           }}>{onAddToChat ? "Add to chat" : "Copy for chat"}</button>
@@ -290,7 +291,7 @@ export function SpreadsheetViewer({ workspaceRoot, path, onClose, onOpenExternal
                     const style: CSSProperties = { fontWeight: target?.font?.bold ? 650 : undefined, fontStyle: target?.font?.italic ? "italic" : undefined,
                       backgroundColor: fill ? `#${fill.slice(-6)}` : undefined, color: color ? `#${color.slice(-6)}` : fill ? "#202522" : undefined,
                       textAlign: target?.alignment?.horizontal === "center" ? "center" : target && typeof calculate.value(sheet, target) === "number" ? "right" : "left" };
-                    return <div role="gridcell" id={`sheet-cell-${sheetId}-${row}-${col}`} aria-colindex={col + 1} aria-selected={selected.row === row && selected.col === col} data-address={`${columnName(col)}${row}`} key={col} style={style} title={target?.isMerged ? "Merged cell · edit in Excel" : target ? cellInput(target) : ""} data-formula={!!target?.formula || undefined} data-error={display.startsWith("#") || undefined}
+                    return <div role="gridcell" id={`sheet-cell-${sheetId}-${row}-${col}`} aria-colindex={col + 1} aria-selected={selected.row === row && selected.col === col} data-address={`${columnName(col)}${row}`} key={col} style={style} title={target?.isMerged ? "Merged cell, edit in Excel" : target ? cellInput(target) : ""} data-formula={!!target?.formula || undefined} data-error={display.startsWith("#") || undefined}
                       onClick={() => { select(row, col); grid.current?.focus(); }} onDoubleClick={() => formulaInput.current?.focus()}>{display}</div>;
                   })}
                 </div>;
@@ -307,7 +308,7 @@ export function SpreadsheetViewer({ workspaceRoot, path, onClose, onOpenExternal
             const added = book.addWorksheet(`Sheet ${n}`); setSheetId(added.id); setSelected({ row: 1, col: 1 }); setDraft(""); setScrollTop(0); scroller.current?.scrollTo(0, 0); changed();
           }}>+</button></div>
           {native && <button disabled={busy} onClick={() => setSheetName(sheet?.name ?? "")}>Rename</button>}
-          <span role="status">{status || `${sheet?.actualRowCount ?? 0} rows · ${sheet?.actualColumnCount ?? 0} columns`}</span>
+          <span role="status">{status || `${sheet?.actualRowCount ?? 0} rows${GAP}${sheet?.actualColumnCount ?? 0} columns`}</span>
           <button disabled={rows >= MAX_ROWS || busy} onClick={() => setExtraRows(rows + 100)} title="Show 100 more rows">+ Rows</button>
         </footer>
         {sheetName !== null && <form className="klide-sheet-save" onSubmit={event => {

@@ -9294,8 +9294,6 @@ input.klide-rail-search:focus-visible {
   overflow-wrap: anywhere;
   text-align: center;
 }
-.ai-coordination-preview::before { content: "· "; }
-.ai-inbox-delivery .ai-coordination-preview::before { content: none; }
 .ai-coordination-preview {
   font-size: 12px;
   color: var(--fg-dim);

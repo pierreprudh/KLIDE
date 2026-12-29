@@ -48,6 +48,7 @@ import {
   renderMarkdown,
   type NavItem,
 } from "./library/parts";
+import { GAP } from "../gap";
 
 // Project Memory as the Library's Foundations tab — the same body as Skills:
 // the sections on the left, the searchable list beside them, and the page. Saved notes group by kind; proposals wait under
@@ -659,7 +660,7 @@ function MemoryDetail({
         <span>{KIND_ONE[entry.kind] ?? entry.kind}</span>
         <span>Written {relativeMemoryTime(entry.createdAtMs)}</span>
         {(entry.provider || entry.model) && (
-          <span>{[entry.provider, entry.model].filter(Boolean).join(" · ")}</span>
+          <span>{[entry.provider, entry.model].filter(Boolean).join(GAP)}</span>
         )}
         {entry.runId && (
           <button
@@ -1010,7 +1011,7 @@ function TidyReview({
               {entry && summaryOf(entry) && (
                 <div style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)" }}>{summaryOf(entry)}</div>
               )}
-              {entry && <div style={{ marginTop: 6, fontSize: 12, color: "var(--fg-subtle)" }}>{KIND_ONE[entry.kind] ?? entry.kind} · {relativeMemoryTime(entry.createdAtMs)}{entry.ruleActive ? ` · a rule in ${entry.promotedTo ?? "the rules file"}` : ""}</div>}
+              {entry && <div style={{ marginTop: 6, fontSize: 12, color: "var(--fg-subtle)" }}>{KIND_ONE[entry.kind] ?? entry.kind}{GAP}{relativeMemoryTime(entry.createdAtMs)}{entry.ruleActive ? `${GAP}a rule in ${entry.promotedTo ?? "the rules file"}` : ""}</div>}
             </div>
           ))}
         </div>

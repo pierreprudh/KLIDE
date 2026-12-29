@@ -136,10 +136,10 @@ function blockFor(
   if (deps.length === 0) return null;
   const title = (id: string) => (titleById[id] ?? tasksById[id]?.title ?? id).slice(0, 24);
   const failed = deps.find((id) => statusById[id] === "failed");
-  if (failed) return { reason: `blocked · ${title(failed)} failed`, tone: "danger" };
+  if (failed) return { reason: `blocked, ${title(failed)} failed`, tone: "danger" };
   const interrupted = deps.find((id) => statusById[id] === "interrupted");
-  if (interrupted) return { reason: `blocked · ${title(interrupted)} interrupted`, tone: "warning" };
+  if (interrupted) return { reason: `blocked, ${title(interrupted)} interrupted`, tone: "warning" };
   const first = deps[0];
-  if (missionLive && !live) return { reason: `queued · after ${title(first)}`, tone: "quiet" };
+  if (missionLive && !live) return { reason: `queued, after ${title(first)}`, tone: "quiet" };
   return { reason: `after ${title(first)}`, tone: "quiet" };
 }

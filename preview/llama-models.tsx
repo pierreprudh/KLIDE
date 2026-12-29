@@ -35,7 +35,7 @@ function Preview() {
     <Row leading={<ProviderLogo id="mlx" size={24} />} title="MLX (Apple Silicon)" description="Server is not running. Start it to enable chat."
       control={<StatusText tone="idle">Stopped</StatusText>} />
     <section aria-label="Local model recommendations">
-    <Row leading={<ProviderLogo id="llamacpp" size={24} />} title="llama.cpp" description="Apple M5 · 16 GB RAM"
+    <Row leading={<ProviderLogo id="llamacpp" size={24} />} title="llama.cpp" description="Apple M5&emsp;16 GB RAM"
       control={<StatusText tone="idle">Installed</StatusText>} />
     <div className="klide-llama-body">
     <LlamaModelCards info={info} value={model} onChange={setModel} disabled={false} />

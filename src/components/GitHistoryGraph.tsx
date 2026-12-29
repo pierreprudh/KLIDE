@@ -19,6 +19,7 @@ import { parseDiffBlocks, DiffView, FileStatusIcon } from "./diffView";
 import { renderMarkdown } from "./markdown";
 import { ProviderLogo, type BrandKey } from "./ai/icons";
 import type { ProviderId } from "../agent/types";
+import { GAP } from "../gap";
 
 const GRAPH_PAD = 8;
 const MAX_GRAPH_LANES = 10;
@@ -295,7 +296,7 @@ const HistoryRow = memo(function HistoryRow({
   return (
     <div
       onClick={() => onSelect(c.hash)}
-      title={`${c.shortHash} · ${c.author}\n${c.subject}`}
+      title={`${c.shortHash}, ${c.author}\n${c.subject}`}
       style={{
         height: dims.rowH,
         display: "flex",
@@ -611,7 +612,7 @@ export function CommitDetailPane({
         <div
           onPointerDown={startDrag}
           onDoubleClick={() => onResize(DETAIL_PCT_DEFAULT)}
-          title="Drag to resize · double-click to reset"
+          title="Drag to resize, double-click to reset"
           style={{ position: "absolute", top: -3, left: 0, right: 0, height: 7, cursor: "row-resize", zIndex: 1 }}
         />
       )}
@@ -661,9 +662,7 @@ export function CommitDetailPane({
         <div style={{ padding: "12px 16px 6px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 12, color: "var(--fg-subtle)" }}>
           <AuthorAvatar name={detail.author} email={detail.authorEmail} size={28} />
           <span title={detail.authorEmail} style={{ color: "var(--fg-strong)", fontWeight: 600, fontSize: 15 }}>{detail.author}</span>
-          <span style={{ color: "var(--fg-dim)" }}>·</span>
           <span>{fullDateFmt.format(detail.timestamp * 1000)}</span>
-          {detail.refs.length > 0 && <span style={{ color: "var(--fg-dim)" }}>·</span>}
           <RefLabels refs={detail.refs} />
         </div>
         {detail.body && <CommitMessage body={detail.body} />}
@@ -673,14 +672,14 @@ export function CommitDetailPane({
               <ProviderLogo id={agentCredit.provider} size={12} />
             </span>
             <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-subtle)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              Co-authored with {agentCredit.label} · {agentCredit.branch}
+              Co-authored with {agentCredit.label}{GAP}{agentCredit.branch}
             </span>
           </div>
         )}
         <div style={{ height: detail.body ? 4 : 8 }} />
         <DetailSection
           icon={sectionIcon.files}
-          label={`Files · ${detail.files.length}`}
+          label={`Files${GAP}${detail.files.length}`}
         />
         <div style={{ padding: "6px 16px 10px" }}>
           {detail.files.map((f) => (

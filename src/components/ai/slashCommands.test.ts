@@ -85,11 +85,11 @@ describe("slashKeyAction", () => {
 
 describe("currentModeText", () => {
   it("reads the Goal policy only when the mode is goal", () => {
-    expect(currentModeText({ effectiveMode: "chat", requireDiffReview: false, autoApproveCommands: true })).toBe("no tools · this model can't call any");
-    expect(currentModeText({ effectiveMode: "plan", requireDiffReview: false, autoApproveCommands: false })).toBe("plan mode · read-only");
+    expect(currentModeText({ effectiveMode: "chat", requireDiffReview: false, autoApproveCommands: true })).toBe("no tools, this model can't call any");
+    expect(currentModeText({ effectiveMode: "plan", requireDiffReview: false, autoApproveCommands: false })).toBe("plan mode, read-only");
     expect(currentModeText({ effectiveMode: "goal", requireDiffReview: true, autoApproveCommands: false })).toBe("reviewing every edit");
     expect(currentModeText({ effectiveMode: "goal", requireDiffReview: false, autoApproveCommands: false })).toBe("auto-accept edits on");
-    expect(currentModeText({ effectiveMode: "goal", requireDiffReview: false, autoApproveCommands: true })).toBe("full auto · commands run without asking");
+    expect(currentModeText({ effectiveMode: "goal", requireDiffReview: false, autoApproveCommands: true })).toBe("full auto, commands run without asking");
   });
 });
 

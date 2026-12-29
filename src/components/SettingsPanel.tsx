@@ -104,6 +104,7 @@ import {
   SunIcon,
   TerminalIcon,
 } from "./settings/icons";
+import { GAP } from "../gap";
 
 // The section vocabulary lives in the settings store so SettingDefs can name
 // their section without importing this component.
@@ -1267,7 +1268,7 @@ export function SettingsPanel({
                             ) : null}
                             {active ? (
                               <span style={{ color: "var(--accent-strong)", fontSize: 11 }}>
-                                · Active
+                               {GAP}Active
                               </span>
                             ) : null}
                           </div>
@@ -2378,7 +2379,7 @@ function DelegateDaemonRow() {
       : !status.reachable
         ? "Daemon not running — it starts with the next delegate session."
         : status.liveSessions > 0
-          ? `Daemon running · ${status.liveSessions} live session${status.liveSessions === 1 ? "" : "s"}`
+          ? `Daemon running, ${status.liveSessions} live session${status.liveSessions === 1 ? "" : "s"}`
           : "Daemon running";
 
   return (

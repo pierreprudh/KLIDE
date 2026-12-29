@@ -538,7 +538,7 @@ pub(crate) async fn ollama_account_status() -> Result<OllamaAccountStatus, Strin
         return Ok(not_signed_in(true, "Not signed in to ollama.com."));
     };
     let detail = match &plan {
-        Some(p) => format!("Signed in as {account} · {p} plan"),
+        Some(p) => format!("Signed in as {account}, {p} plan"),
         None => format!("Signed in as {account}"),
     };
     Ok(OllamaAccountStatus {

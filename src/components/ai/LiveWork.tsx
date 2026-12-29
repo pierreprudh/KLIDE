@@ -48,7 +48,7 @@ export function LiveWork({ msgs, start, end, pairing }: { msgs: Msg[]; start: nu
             <div
               key={`work-${i}`}
               className={live ? "klide-live-work is-live" : "klide-live-work"}
-              title={live ? undefined : `${step.calls} tool call${step.calls === 1 ? "" : "s"} · ${step.names.join(", ")}`}
+              title={live ? undefined : `${step.calls} tool call${step.calls === 1 ? "" : "s"}, ${step.names.join(", ")}`}
               style={{
                 display: "flex",
                 alignItems: "center",

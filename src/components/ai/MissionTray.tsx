@@ -19,6 +19,7 @@ import { formatSpan } from "../../time";
 import { TaskMark, type TaskMarkState } from "./SubagentTray";
 import { childTranscriptRows, subagentActivity, watchSubagentRun } from "./subagentWatch";
 import "./subagentTray.css";
+import { GAP } from "../../gap";
 
 export type MissionTrayRow = {
   taskId: string;
@@ -208,7 +209,7 @@ function MissionWorkerLine({ row, reviewing, onReview }: {
     if (gates.permission) detail = "Waiting for command approval";
     else if (gates.diff) detail = "Waiting for edit review";
     else if (gates.question) detail = "Waiting for your answer";
-    else if (step) detail = [step.name, step.detail].filter(Boolean).join(" · ");
+    else if (step) detail = [step.name, step.detail].filter(Boolean).join(GAP);
     else if (events.length === 0) detail = "No worker activity reported yet";
   } else if (row.status === "review") {
     detail = "Waiting for your review";

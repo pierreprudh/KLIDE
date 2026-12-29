@@ -24,6 +24,7 @@ import { getKlideConvos } from "./klideConvos";
 import { errMessage } from "./errors";
 import { delegateLabel, isDelegateId } from "./delegates";
 import { playSound } from "./sound";
+import { GAP } from "./gap";
 
 export type RunAttention =
   | { runId: string; parentId?: string; state: "asking"; kind: "permission" | "question" | "diff"; requestId: string; summary: string; externalPaths?: string[] }
@@ -262,7 +263,7 @@ export function macNotice(
     : kind === "question" ? `${agent} has a question` : `${agent} has an edit to review`;
   const subtitle = clip(conversation.split("\n")[0], 60);
   let body = kind === "permission" ? commandLine(summary ?? "") : (summary ?? "").replace(/\s+/g, " ").trim();
-  if (outside) body = body ? `${body} · outside its folder` : "Outside its folder";
+  if (outside) body = body ? `${body}${GAP}outside its folder` : "Outside its folder";
   return { title, subtitle, body: clip(body, 140) };
 }
 
@@ -284,7 +285,7 @@ export function commandLine(summary: string): string {
   // The tail of the path, enough to tell one checkout from another
   // (KIDE-scope/src-tauri/src), never the home-folder prefix.
   const where = dir?.replace(/\/+$/, "").split("/").filter(Boolean).slice(-3).join("/");
-  return where ? `${text} · in ${where}` : text;
+  return where ? `${text}${GAP}in ${where}` : text;
 }
 
 function clip(text: string, max: number): string {

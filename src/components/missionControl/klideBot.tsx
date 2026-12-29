@@ -23,6 +23,7 @@ import { canLookIntoMention, lookIntoMention } from "../../klideBotNavigation";
 import { notify } from "../../toast";
 import { AskIcon, BellIcon, ChevronIcon, ReviewIcon } from "../../icons";
 import type { ReactNode } from "react";
+import { GAP } from "../../gap";
 
 /** The list selection that means "klide-bot", never a schedule id. */
 export const KLIDE_BOT_ID = "__klide-bot__";
@@ -135,7 +136,7 @@ export function KlideBotDetail({ bot }: { bot: KlideBot }) {
         <span className="klide-bot-hero-mark" aria-hidden="true"><KlideMark size={30} /></span>
         <div className="klide-bot-hero-text">
           <strong>klide-bot</strong>
-          <span>{s ? `${s.repo} · posts as ${s.appIdentity ? "klide-bot[bot]" : "GitHub Actions"}` : "GitHub"}</span>
+          <span>{s ? `${s.repo}${GAP}posts as ${s.appIdentity ? "klide-bot[bot]" : "GitHub Actions"}` : "GitHub"}</span>
         </div>
         <span className="klide-bot-hero-status" data-failed={status === "Needs a key" || undefined}>{status}</span>
       </header>
@@ -209,7 +210,7 @@ export function KlideBotMentions({ bot }: { bot: KlideBot }) {
       </button>)}
     </div>
     <div className="bot-mentions-toolbar">
-      <span>Last 30 days{bot.mentions.checkedAt ? ` · Checked ${new Date(bot.mentions.checkedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : ""}</span>
+      <span>Last 30 days{bot.mentions.checkedAt ? `${GAP}Checked ${new Date(bot.mentions.checkedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : ""}</span>
       <button type="button" disabled={loading} onClick={bot.mentions.refresh}>{loading ? "Checking…" : "Refresh"}</button>
     </div>
     {error ? <p className="scheduled-error" role="alert">Couldn't load bot activity: {error}</p> : null}

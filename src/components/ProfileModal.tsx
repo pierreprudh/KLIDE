@@ -15,6 +15,7 @@ import {
   type ToolUsage,
 } from "../ipc/usage";
 import "./profileMenu.css";
+import { GAP } from "../gap";
 
 /** The CLIs the menu lists, in order. */
 const CLIS = DELEGATES.filter((d) => d.supportsAccounts).map((d) => ({
@@ -244,7 +245,7 @@ function UsageLines({
     return <div className="profile-usage-note">{usage.error}</div>;
   }
   const spend = usage.spend
-    ? `${usage.spend.costUsd !== null ? `$${usage.spend.costUsd.toFixed(2)} · ` : ""}${humanTokens(usage.spend.tokens)} tokens`
+    ? `${usage.spend.costUsd !== null ? `$${usage.spend.costUsd.toFixed(2)}${GAP}` : ""}${humanTokens(usage.spend.tokens)} tokens`
     : null;
   if (collapsed) {
     // Folded into the account's own row: only the 5-hour session window, the
@@ -253,7 +254,7 @@ function UsageLines({
     return (
       <div className="profile-usage-compact">
         {session && (
-          <span className="profile-usage-compact-item" title={`Session · ${resetLabel(session)}`}>
+          <span className="profile-usage-compact-item" title={`Session, ${resetLabel(session)}`}>
             <Bar percent={clamp(session.percent)} morph="bar" />
             <span className="profile-usage-value" data-morph="value">{Math.round(clamp(session.percent))}%</span>
           </span>

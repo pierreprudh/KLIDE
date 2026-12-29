@@ -1,6 +1,7 @@
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from "react";
 import type { Conversation } from "./types";
 import { relativeTime } from "./utils";
+import { GAP } from "../../gap";
 
 type Props = {
   conversations: Conversation[];
@@ -79,7 +80,7 @@ export function ConversationHistory({ conversations, currentId, historyOpen, set
                     title={c.model ? `${c.model}` : undefined}
                     style={{ fontSize: 11, color: "var(--fg-subtle)", marginTop: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
                   >
-                    {relativeTime(c.updatedAt)}{c.model ? ` · ${c.model}` : ""}
+                    {relativeTime(c.updatedAt)}{c.model ? `${GAP}${c.model}` : ""}
                   </div>
                 </div>
                 <button
