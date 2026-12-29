@@ -436,7 +436,7 @@ export const SETTINGS = {
    *  ⌘0), so it carries no Settings row. */
   appZoom: {
     key: "klide-app-zoom",
-    fallback: () => 90,
+    fallback: () => 95,
     normalize: clamp(70, 150),
   } as SettingDef<number>,
   /** The sidebar's width, in px. Direct manipulation only — you set it by

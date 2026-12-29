@@ -1311,7 +1311,7 @@ fn build_app_menu<R: tauri::Runtime>(
         .item(&MenuItemBuilder::with_id("toggle-search", "Toggle Search Panel").build(handle)?)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("zoom-reset", "Actual Size")
+            &MenuItemBuilder::with_id("zoom-reset", "Default Size")
                 .accelerator("CmdOrCtrl+0")
                 .build(handle)?,
         )

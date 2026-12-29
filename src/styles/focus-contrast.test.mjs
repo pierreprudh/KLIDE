@@ -62,7 +62,7 @@ describe("the faintest text", () => {
 });
 
 describe("text size", () => {
-  it("never goes under 11px, about 10pt at the default zoom (Apple's minimum on the Mac)", () => {
+  it("never goes under 11px, over 10pt at the default zoom (Apple's minimum on the Mac)", () => {
     const src = new URL("../", import.meta.url);
     const small = readdirSync(src, { recursive: true })
       .filter(file => /\.(css|tsx)$/.test(file) && !/\.test\./.test(file))
