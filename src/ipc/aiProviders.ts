@@ -293,3 +293,11 @@ export type SubscriptionStatus = {
 export function readSubscriptionStatus(provider: string): Promise<SubscriptionStatus> {
   return invoke<SubscriptionStatus>("ai_subscription_status", { provider });
 }
+
+export type LocalModelOptions = { running: boolean; models: string[] };
+export function localModelOptions(provider: string): Promise<LocalModelOptions> {
+  return invoke("ai_local_model_options", { provider });
+}
+export function testLocalModel(provider: string, model: string): Promise<void> {
+  return invoke("ai_test_local_model", { provider, model });
+}
