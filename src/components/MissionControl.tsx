@@ -278,7 +278,7 @@ function RoutineBadge({ run }: { run: Pick<Run, "title"> }) {
         flexShrink: 0,
         color: "var(--fg-subtle)",
         fontFamily: "var(--font-mono)",
-        fontSize: 9,
+        fontSize: 11,
         lineHeight: 1,
       }}
     >
@@ -330,7 +330,7 @@ function ModelProviderBadge({ model }: { model: string | null }) {
   return (
     <span
       style={{
-        fontSize: 9,
+        fontSize: 11,
         fontWeight: 600,
         fontFamily: "var(--font-mono)",
         letterSpacing: "0.04em",
@@ -593,7 +593,7 @@ function RunRow({
                 // For a live run the last event IS the current activity — colour
                 // it accent so it reads as "now", not "last did". Finished runs
                 // keep the quiet muted treatment.
-                color: run.status === "running" ? "var(--accent)" : "var(--fg-muted)",
+                color: run.status === "running" ? "var(--accent-strong)" : "var(--fg-muted)",
                 lineHeight: 1.3,
                 overflow: "hidden",
                 minWidth: 0,
@@ -781,7 +781,7 @@ function QuickSend({ taskId, onSent }: { taskId: string; onSent: () => void }) {
         placeItems: "center",
         borderRadius: "var(--radius-sm)",
         border: "1px solid var(--border)",
-        color: "var(--accent)",
+        color: "var(--accent-strong)",
         background: "var(--accent-soft)",
       }}
     >
@@ -1529,7 +1529,7 @@ function ProcessNoteStack({ notes, defaultOpen }: { notes: string[]; defaultOpen
           background: "transparent",
           color: "var(--fg-dim)",
           fontFamily: "var(--font-mono)",
-          fontSize: 10,
+          fontSize: 11,
         }}
       >
         <summary
@@ -1657,7 +1657,7 @@ function ToolDetailBlock({ label, value }: { label: string; value: string }) {
           overflowWrap: "anywhere",
           color: "var(--fg-subtle)",
           fontFamily: "var(--font-mono)",
-          fontSize: 10,
+          fontSize: 11,
           lineHeight: 1.45,
         }}
       >
@@ -1711,7 +1711,7 @@ function ToolDisclosure({ tool }: { tool: RunToolCall }) {
         background: "transparent",
         color: "var(--fg-dim)",
         fontFamily: "var(--font-mono)",
-        fontSize: 10,
+        fontSize: 11,
       }}
     >
       <summary
@@ -1781,7 +1781,7 @@ function ToolCard({ name, summary }: { name: string; summary?: string }) {
         width: "fit-content",
         margin: "4px 0",
         fontFamily: "var(--font-mono)",
-        fontSize: 10,
+        fontSize: 11,
         lineHeight: 1.3,
         color: "var(--fg-dim)",
       }}
@@ -2374,7 +2374,7 @@ function ModelSelect({
         >
           {label}
         </span>
-        <span style={{ color: "var(--fg-subtle)", fontSize: 10 }}>▾</span>
+        <span style={{ color: "var(--fg-subtle)", fontSize: 11 }}>▾</span>
       </button>
       {open && (
         <div
@@ -3595,7 +3595,7 @@ function ProjectOption({ label, active, muted, onClick }: { label: string; activ
       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", opacity: muted ? 0.5 : 1 }}>{label}</span>
       {/* Workspaces with no runs yet read quieter, with a hint, so an empty
           board after selecting one isn't a surprise. */}
-      {muted && <span style={{ fontSize: 10, fontFamily: "var(--font-mono)", color: "var(--fg-dim)", flexShrink: 0 }}>no runs</span>}
+      {muted && <span style={{ fontSize: 11, fontFamily: "var(--font-mono)", color: "var(--fg-dim)", flexShrink: 0 }}>no runs</span>}
       {active && (
         <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="var(--accent)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M11.5 4l-5.5 6L2.5 7" /></svg>
       )}
@@ -4547,7 +4547,7 @@ export function MissionControl({
         /* Live-strip hover swap — the row rests as data (relative time) and
            offers its action (Reattach) in the same footprint under the
            pointer. Rows without an action keep the timestamp. */
-        .live-act { display: none; color: var(--accent); font-weight: 500; }
+        .live-act { display: none; color: var(--accent-strong); font-weight: 500; }
         .live-row.has-act:hover .live-act { display: inline; }
         .live-row.has-act:hover .live-rest { display: none; }
         @media (prefers-reduced-motion: reduce) {
@@ -4759,7 +4759,7 @@ export function MissionControl({
                         textTransform: "none",
                         letterSpacing: "0.01em",
                         fontWeight: 400,
-                        fontSize: 10.5,
+                        fontSize: 11,
                         color: "var(--fg-dim)",
                       }}
                     >
@@ -4805,7 +4805,7 @@ export function MissionControl({
                                 alignItems: "center",
                                 gap: 5,
                                 padding: "0 3px 4px",
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontFamily: "var(--font-mono)",
                                 color: "var(--fg-dim)",
                               }}

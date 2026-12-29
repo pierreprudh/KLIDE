@@ -95,7 +95,7 @@ export function DiffModal({ edit, onApply, onReject }: Props) {
           <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             <span
               style={{
-                fontSize: 10,
+                fontSize: 11,
                 color: "var(--fg-subtle)",
                 letterSpacing: "0.06em",
                 textTransform: "uppercase",

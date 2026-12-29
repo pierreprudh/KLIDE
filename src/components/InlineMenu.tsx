@@ -235,7 +235,7 @@ export function InlineMenu({
             border: "none",
             borderRadius: "50%",
             background: open || hover ? "var(--bg-hover)" : "transparent",
-            color: "var(--accent)",
+            color: "var(--accent-strong)",
             cursor: "default",
             transition:
               "background var(--motion-fast) var(--ease-out), color var(--motion-med) var(--ease-out)",
@@ -391,7 +391,7 @@ export function InlineMenu({
               >
                 {header.title}
               </div>
-              <div style={{ fontSize: 10, color: "var(--fg-dim)", marginTop: 1 }}>
+              <div style={{ fontSize: 11, color: "var(--fg-dim)", marginTop: 1 }}>
                 {header.caption}
               </div>
             </div>
@@ -489,7 +489,7 @@ export function InlineMenu({
                       style={{
                         marginTop: 2,
                         marginLeft: hasIcons ? 26 : 0,
-                        fontSize: 10,
+                        fontSize: 11,
                         color: "var(--fg-dim)",
                         overflow: "hidden",
                         textOverflow: "ellipsis",

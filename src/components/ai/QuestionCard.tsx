@@ -330,7 +330,7 @@ function ButtonKeys({ keys }: { keys: string[] }) {
             background: "color-mix(in srgb, var(--control-primary-fg) 14%, transparent)",
             color: "color-mix(in srgb, var(--control-primary-fg) 82%, transparent)",
             fontFamily: "var(--font-mono)",
-            fontSize: 10,
+            fontSize: 11,
             lineHeight: 1,
           }}
         >
@@ -465,7 +465,7 @@ export function QuestionCard({
             display: "grid",
             placeItems: "center",
             borderRadius: 6,
-            color: "var(--accent)",
+            color: "var(--accent-strong)",
             background: "color-mix(in srgb, var(--accent) 12%, transparent)",
             border: "1px solid color-mix(in srgb, var(--accent) 22%, transparent)",
           }}

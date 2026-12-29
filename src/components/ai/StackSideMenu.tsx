@@ -284,7 +284,7 @@ export function StackSideMenu({
                 background: open ? "var(--menu-row-hover)" : "transparent",
                 cursor: "default",
                 textAlign: "left",
-                fontSize: 9.5,
+                fontSize: 11,
                 fontWeight: 600,
                 letterSpacing: "0.07em",
                 textTransform: "uppercase",

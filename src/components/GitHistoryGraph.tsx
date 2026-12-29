@@ -251,12 +251,12 @@ const RefLabels = memo(function RefLabels({ refs }: { refs: string[] }) {
           title={part.kind === "tag" ? `tag ${part.name}` : part.name}
           style={{
             fontFamily: "var(--font-mono)",
-            fontSize: 10.5,
+            fontSize: 11,
             flexShrink: 0,
             fontWeight: part.kind === "head" ? 700 : 600,
             fontStyle: part.kind === "tag" ? "italic" : undefined,
             color:
-              part.kind === "head" ? "var(--accent)"
+              part.kind === "head" ? "var(--accent-strong)"
               : part.kind === "local" ? "var(--fg-strong)"
               : "var(--fg-subtle)",
           }}
@@ -619,7 +619,7 @@ export function CommitDetailPane({
         <button
           onClick={copyHash}
           title={hashCopied ? "Copied!" : `Copy full hash\n${detail.hash}`}
-          style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0, border: "none", background: "transparent", padding: "2px 4px", margin: "0 0 0 -4px", borderRadius: "var(--radius-xs)", cursor: "default", fontFamily: "var(--font-mono)", fontSize: 11, color: hashCopied ? "var(--accent)" : "var(--fg-subtle)" }}
+          style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0, border: "none", background: "transparent", padding: "2px 4px", margin: "0 0 0 -4px", borderRadius: "var(--radius-xs)", cursor: "default", fontFamily: "var(--font-mono)", fontSize: 11, color: hashCopied ? "var(--accent-strong)" : "var(--fg-subtle)" }}
           onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
           onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
         >
@@ -689,7 +689,7 @@ export function CommitDetailPane({
               <span style={{ fontFamily: "var(--font-mono)", color: "var(--fg)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
                 {f.path}
               </span>
-              <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, flexShrink: 0 }}>
+              <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, flexShrink: 0 }}>
                 <span style={{ color: "var(--diff-add)" }}>+{f.additions}</span>{" "}
                 <span style={{ color: "var(--diff-remove)" }}>−{f.deletions}</span>
               </span>
@@ -702,7 +702,7 @@ export function CommitDetailPane({
               icon={sectionIcon.diff}
               label="Diff"
               meta={
-                <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5 }}>
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: 11 }}>
                   <span style={{ color: "var(--diff-add)" }}>+{detail.additions}</span>{" "}
                   <span style={{ color: "var(--diff-remove)" }}>−{detail.deletions}</span>
                 </span>

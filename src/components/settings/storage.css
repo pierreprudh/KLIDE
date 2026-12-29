@@ -28,8 +28,8 @@
 .storage-forget:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .storage-run-copy { min-width: 0; }
 .storage-run-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; line-height: 1.4; font-weight: 400; color: var(--fg-strong); }
-.storage-run-detail { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-top: 3px; color: var(--fg-subtle); font-size: 10.5px; line-height: 1.4; }
-.storage-run-size { color: var(--fg-subtle); text-align: right; white-space: nowrap; font-size: 10.5px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.storage-run-detail { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-top: 3px; color: var(--fg-subtle); font-size: 11px; line-height: 1.4; }
+.storage-run-size { color: var(--fg-subtle); text-align: right; white-space: nowrap; font-size: 11px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .storage-delete { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: none; border-radius: 5px; color: var(--fg-subtle); background: transparent; cursor: default; transition: color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out); }
 .storage-delete:hover:not(:disabled) { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
 .storage-delete:focus-visible { color: var(--danger); outline: 2px solid var(--focus-ring); outline-offset: 2px; }

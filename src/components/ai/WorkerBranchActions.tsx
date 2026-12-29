@@ -78,7 +78,7 @@ export function WorkerBranchActions({ workspaceRoot, branch: named, path: namedP
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 6 }}>
       {!discardOnly && (
-        <button type="button" disabled={busy} onClick={() => void merge()} style={{ ...action, color: "var(--accent)" }} title={`Merge ${branch} into the main checkout`}>
+        <button type="button" disabled={busy} onClick={() => void merge()} style={{ ...action, color: "var(--accent-strong)" }} title={`Merge ${branch} into the main checkout`}>
           Merge
         </button>
       )}

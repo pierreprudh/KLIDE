@@ -203,7 +203,7 @@ function WordAction({
   className?: string;
   onClick: () => void;
 }) {
-  const fg = tone === "accent" ? "var(--accent)" : "var(--fg-subtle)";
+  const fg = tone === "accent" ? "var(--accent-strong)" : "var(--fg-subtle)";
   const hoverFg = tone === "accent" ? "var(--accent-hover)" : tone === "danger" ? "var(--diff-remove)" : "var(--fg-strong)";
   return (
     <button
@@ -393,17 +393,17 @@ export function InlineCommandReview({
             // connector's name, set apart from the tool by space, not a dot.
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6, verticalAlign: "bottom", marginRight: 7 }}>
               <ConnectorMark connector={connector} size={13} />
-              {connector !== "github" && peer && <span style={{ color: "var(--accent)", fontWeight: 500 }}>{peer}</span>}
+              {connector !== "github" && peer && <span style={{ color: "var(--accent-strong)", fontWeight: 500 }}>{peer}</span>}
             </span>
           )}
           {kind === "message" && peer && (
-            <span style={{ display: "inline-flex", verticalAlign: "bottom", alignItems: "center", gap: 6, marginRight: 7, color: "var(--accent)", fontWeight: 500 }}>
+            <span style={{ display: "inline-flex", verticalAlign: "bottom", alignItems: "center", gap: 6, marginRight: 7, color: "var(--accent-strong)", fontWeight: 500 }}>
               {peer !== "operator" && <span role="img" aria-label={sender.label} title={sender.label} style={{ display: "inline-flex" }}>{sender.node}</span>}
               @{peer}
             </span>
           )}
           {kind === "worker" && peer && (
-            <span style={{ color: "var(--accent)", fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 6, verticalAlign: "bottom" }}>
+            <span style={{ color: "var(--accent-strong)", fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 6, verticalAlign: "bottom" }}>
               {worker && <ProviderLogo id={worker} size={14} />}
               <span>{peer} →</span>
             </span>

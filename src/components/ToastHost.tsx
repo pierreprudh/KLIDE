@@ -161,7 +161,7 @@ function ToastCard({
         borderRadius: 999,
         border: "none",
         background: WASH,
-        color: button.primary ? "var(--accent)" : "var(--fg-strong)",
+        color: button.primary ? "var(--accent-strong)" : "var(--fg-strong)",
         fontSize: 12,
         transition: "transform 160ms var(--ease-out)",
       }}

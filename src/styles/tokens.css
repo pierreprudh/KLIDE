@@ -132,9 +132,9 @@
   --lane-8: #808C9A;  /* slate        */
 
   /* Code syntax (theme-agnostic mid-tones; block surface uses --bg-elevated) */
-  --code-keyword: #7A5AF5;
-  --code-string:  #2F9E64;
-  --code-number:  #C2772E;
+  --code-keyword: #6D4AEE;
+  --code-string:  #237A4C;
+  --code-number:  #9A5B1E;
   --code-comment: rgba(28, 28, 28, 0.62);
 
   /* Terminal — same family as the canvas, slightly cooler for contrast */
@@ -305,7 +305,7 @@
   --control-primary-bg: #1A1F2E;
   --control-primary-fg: #FFFFFF;
 
-  --success:      #5F7765;
+  --success:      #5E7664;
   --warning:      #8A6C27;
   --danger:       #A85B52;
 
@@ -566,7 +566,7 @@
   --fg:           rgba(28, 27, 24, 0.93);
   --fg-subtle:    #5A5852;
   --fg-muted:     #5A5852;
-  --fg-dim:       rgba(28, 27, 24, 0.50);
+  --fg-dim:       rgba(28, 27, 24, 0.64);
 
   --border:        #DADEE3;
   --border-strong: rgba(28, 27, 24, 0.30);
@@ -581,7 +581,7 @@
   --control-primary-fg: #FFFFFF;
 
   --success:      #387E5D;
-  --warning:      #946920;
+  --warning:      #80591A;
   --danger:       #B5524B;
 
   --diff-add:     #1A7F37;
@@ -632,7 +632,7 @@
   --fg:           #DDDBD4;
   --fg-subtle:    #A2A098;
   --fg-muted:     #A2A098;
-  --fg-dim:       #78766F;
+  --fg-dim:       #8A8880;
 
   --border:        #302F2A;
   --border-strong: #47453F;
@@ -643,9 +643,9 @@
   /* Already 7.5:1 as text on the elevated surface. */
   --accent-strong: var(--accent);
 
-  --code-comment: #7F7C75;
+  --code-comment: #85827A;
   --success:      #688D57;
-  --warning:      #B5832E;
+  --warning:      #C08E38;
   --danger:       #CA6159;
 
   --diff-add:     #3FB950;
@@ -1662,7 +1662,7 @@ textarea.klide-diff-comment-input:focus-visible {
   gap: 6px;
   cursor: default;
   user-select: none;
-  opacity: 0.5;
+  opacity: 0.85;
   transition: opacity 0.18s var(--ease-out);
 }
 .klide-disclosure > summary::-webkit-details-marker {
@@ -1791,6 +1791,31 @@ textarea.klide-diff-comment-input:focus-visible {
   font-size: 12.5px;
   line-height: 1.42;
 }
+
+/* The same three code hues, lifted for dark surfaces. */
+:root[data-theme$="-dark"] {
+  --code-keyword: #A896FF;
+  --code-string:  #62BE8B;
+  --code-number:  #DB9D60;
+}
+
+/* WebKit draws placeholders in a grey too pale to read. */
+input::placeholder,
+textarea::placeholder { color: var(--fg-subtle); }
+
+/* A small control keeps its look and takes clicks 4px further out, so it is
+   never under macOS's 20pt minimum. */
+.klide-hit { position: relative; }
+.klide-hit::after,
+.klide-composer-blocker button::after,
+.klide-etabs-close::after,
+.klide-focus-convo-more::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+.klide-composer-blocker button,
+.klide-etabs-close { position: relative; }
 
 .klide-switch {
   width: 42px;
@@ -4452,7 +4477,7 @@ button:focus-visible .menu-leadout {
 }
 
 .klide-profile-recent-meta {
-  font-size: 10.5;
+  font-size: 11;
   font-family: var(--font-mono);
   color: var(--fg-dim);
   margin-top: 2px;
@@ -4464,7 +4489,7 @@ button:focus-visible .menu-leadout {
 
 .klide-profile-recent-time {
   flex-shrink: 0;
-  font-size: 10.5;
+  font-size: 11;
   font-family: var(--font-mono);
   color: var(--fg-dim);
   letter-spacing: 0.02em;
@@ -4756,7 +4781,6 @@ button:focus-visible .menu-leadout {
    the point, and brought up by the row's hover or selection. */
 .klide-changed-file-folder {
   padding-left: 8px;
-  opacity: 0.55;
   transition: opacity var(--motion-fast) var(--ease-out);
 }
 .klide-file-row:hover .klide-changed-file-folder,
@@ -4773,7 +4797,7 @@ button:focus-visible .menu-leadout {
   display: grid;
   place-items: center;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 1;
   letter-spacing: 0.02em;
@@ -5015,7 +5039,7 @@ button:focus-visible .menu-leadout {
 .klide-popover-path {
   display: block;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--fg-dim);
   letter-spacing: 0.02em;
   word-break: break-all;
@@ -5101,6 +5125,9 @@ button:focus-visible .menu-leadout {
    start `--rail-step` (icon + gap) after that — conversation titles, nav
    labels and section words all share that column. */
 .klide-focus-rail {
+  /* The rail is how you got here, not what you are doing: its names sit a step
+     behind the page's text. Hover and the open row still come forward. */
+  --fg: color-mix(in srgb, var(--fg-strong) 78%, var(--bg));
   --rail-pad: 8px;
   --rail-row-pad: 10px;
   --rail-row-h: 30px;
@@ -6861,7 +6888,7 @@ input.klide-rail-search:focus-visible {
   /* Initials at 10px need 4.5:1; the accent alone reads ~3.8:1 on its own
      soft fill, so it is deepened toward the text colour. */
   color: color-mix(in srgb, var(--accent) 55%, var(--fg-strong));
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.01em;
 }
 
@@ -6896,7 +6923,7 @@ input.klide-rail-search:focus-visible {
   overflow: hidden;
   /* Small text: --fg-dim is ~2.5:1 here, below the 4.5:1 text minimum. */
   color: var(--fg-subtle);
-  font-size: 10.5px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -7295,7 +7322,7 @@ input.klide-rail-search:focus-visible {
   overflow: hidden;
   border-radius: 50%;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-strong);
   font-size: 7px;
   font-weight: 650;
   letter-spacing: 0.01em;
@@ -7313,7 +7340,7 @@ input.klide-rail-search:focus-visible {
 .klide-focus-git-preview-header > .klide-focus-git-profile-picture {
   width: 24px;
   height: 24px;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .klide-focus-git-island-meta {
@@ -7322,7 +7349,7 @@ input.klide-rail-search:focus-visible {
   overflow: hidden;
   color: var(--fg-dim);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7424,7 +7451,7 @@ input.klide-rail-search:focus-visible {
   flex: 1;
   overflow: hidden;
   color: var(--fg-subtle);
-  font-size: 10.5px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -7439,7 +7466,7 @@ input.klide-rail-search:focus-visible {
   overflow: hidden;
   color: var(--fg-dim);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   text-align: right;
   text-overflow: clip;
   white-space: nowrap;
@@ -7450,7 +7477,7 @@ input.klide-rail-search:focus-visible {
   display: grid;
   place-items: center;
   color: var(--fg-dim);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 /* Intermediate Git preview — a clean window occupying roughly the top-right
@@ -7544,7 +7571,7 @@ input.klide-rail-search:focus-visible {
   overflow: hidden;
   color: var(--fg-dim);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -7603,7 +7630,7 @@ input.klide-rail-search:focus-visible {
 .klide-focus-git-preview-copy small {
   overflow: hidden;
   color: var(--fg-dim);
-  font-size: 9.5px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -7614,7 +7641,7 @@ input.klide-rail-search:focus-visible {
   overflow: hidden;
   color: var(--fg-dim);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   text-align: right;
 }
 
@@ -7721,7 +7748,7 @@ input.klide-rail-search:focus-visible {
   flex-shrink: 0;
   color: var(--fg-dim);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .klide-cmd-esc {
@@ -7733,7 +7760,7 @@ input.klide-rail-search:focus-visible {
   background: transparent;
   color: var(--fg-subtle);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   cursor: default;
   transition: color 150ms var(--ease-out), background 150ms var(--ease-out);
 }
@@ -7825,7 +7852,7 @@ input.klide-rail-search:focus-visible {
   overflow: hidden;
   color: var(--fg-dim);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   text-overflow: ellipsis;
 }
 
@@ -8242,7 +8269,7 @@ input.klide-rail-search:focus-visible {
   overflow: hidden;
   color: var(--fg-dim);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -8333,7 +8360,7 @@ input.klide-rail-search:focus-visible {
 
 .klide-worktrees-copy > span > em {
   color: var(--fg-dim);
-  font-size: 10px;
+  font-size: 11px;
   font-style: normal;
 }
 
@@ -8341,7 +8368,7 @@ input.klide-rail-search:focus-visible {
   overflow: hidden;
   color: var(--fg-dim);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -8961,7 +8988,7 @@ input.klide-rail-search:focus-visible {
   display: flex;
   align-items: center;
   margin-bottom: 4px;
-  color: var(--accent);
+  color: var(--accent-strong);
 }
 
 .klide-focus-home-card-title {
@@ -9336,7 +9363,7 @@ input.klide-rail-search:focus-visible {
   overflow: hidden;
   color: var(--fg-subtle);
   font-family: var(--font-ui);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 400;
   line-height: 1.2;
   letter-spacing: normal;
@@ -9367,7 +9394,7 @@ input.klide-rail-search:focus-visible {
   overflow: hidden;
   color: var(--fg-subtle);
   font-family: var(--font-ui);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 400;
   line-height: 1.2;
   text-overflow: ellipsis;
@@ -9395,7 +9422,7 @@ input.klide-rail-search:focus-visible {
   gap: 5px;
   color: var(--fg-subtle);
   font-family: var(--font-ui);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.2;
   white-space: nowrap;
   opacity: 0.7;
@@ -9420,7 +9447,7 @@ input.klide-rail-search:focus-visible {
   background: none;
   color: var(--accent-strong);
   font-family: var(--font-ui);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 400;
   line-height: 1.2;
   text-overflow: ellipsis;
@@ -9478,7 +9505,7 @@ input.klide-rail-search:focus-visible {
   background: none;
   color: var(--fg-subtle);
   font: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 400;
   line-height: 1.2;
   cursor: default;
@@ -9775,7 +9802,7 @@ button.klide-code-card-body:hover {
   padding: 12px 14px 0;
   font-size: 11.5px;
   letter-spacing: 0.01em;
-  color: var(--accent);
+  color: var(--accent-strong);
   pointer-events: none;
 }
 
@@ -9947,7 +9974,7 @@ button.klide-code-card-body:hover {
   display: block;
   margin-top: 1px;
   color: var(--fg-dim);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 400;
 }
 
@@ -9963,7 +9990,7 @@ button.klide-code-card-body:hover {
 .klide-focus-add-menu-caption {
   padding: 3px 9px 2px;
   color: var(--fg-dim);
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.01em;
 }
 
@@ -10051,7 +10078,7 @@ button.klide-code-card-body:hover {
   background: transparent;
   color: var(--fg-subtle);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -10990,7 +11017,7 @@ button.klide-code-card-body:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: -0.01em;
 }
 
@@ -11055,7 +11082,7 @@ button.klide-code-card-body:hover {
   background: transparent;
   color: var(--fg-subtle);
   font: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   cursor: default;
   transition:
@@ -11070,7 +11097,7 @@ button.klide-code-card-body:hover {
 }
 
 .artifact-inspector-button[data-active="true"] {
-  color: var(--accent);
+  color: var(--accent-strong);
 }
 
 .artifact-inspector-button[data-tone="primary"] {
@@ -11148,7 +11175,7 @@ button.klide-code-card-body:hover {
   border-bottom: 1px solid var(--border);
   color: var(--fg-subtle);
   background: color-mix(in srgb, var(--bg-elevated) 78%, var(--bg));
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .artifact-inspector-review-branch {
@@ -11760,7 +11787,7 @@ button.klide-code-card-body:hover {
     inset 0 -1px 0 color-mix(in srgb, var(--border-strong) 55%, transparent);
   color: var(--fg-subtle);
   font-family: var(--font-ui);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1;
   transition: color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
 }
@@ -11768,7 +11795,7 @@ button.klide-code-card-body:hover {
   width: 18px;
   height: 18px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 11px;
 }
 .klide-choice-row:hover .klide-choice-key,
 .klide-choice-row:focus-visible .klide-choice-key,
@@ -11854,7 +11881,7 @@ button.klide-code-card-body:hover {
    keeps its line. `text-decoration` cannot animate, so the rule is a 1px
    gradient that wipes in from the left. */
 .klide-path-link {
-  color: var(--accent);
+  color: var(--accent-strong);
   cursor: default;
   text-decoration: none;
   outline: none;
@@ -11910,7 +11937,7 @@ button.klide-code-card-body:hover {
 .github-observer-pr { align-self:center; white-space:nowrap; font-size:15px; line-height:1.2; font-weight:600; letter-spacing:-.01em; color:var(--fg-strong); }
 .github-observer-content { position:relative; min-width:0; display:flex; align-items:center; justify-self:center; gap:10px; }
 .github-observer-indicator { width:18px; height:18px; box-sizing:border-box; border:1.5px solid var(--fg-dim); border-radius:50%; flex-shrink:0; display:grid; place-items:center; font-size:12px; line-height:1; }
-.github-observer-passed .github-observer-indicator { color:var(--accent); border-color:var(--accent); }
+.github-observer-passed .github-observer-indicator { color:var(--accent-strong); border-color:var(--accent); }
 .github-observer-failed .github-observer-indicator { color:var(--danger); border-color:var(--danger); }
 .github-observer-line { position:relative; display:flex; flex-direction:column; gap:4px; font-size:13px; line-height:1.3; color:var(--fg); min-width:0; }
 .github-observer-line > span { min-width:0; overflow-wrap:anywhere; }
@@ -11919,7 +11946,7 @@ button.klide-code-card-body:hover {
 .github-observer-state { color:var(--fg-subtle); font-size:12px; font-weight:400; }
 .github-observer-state:empty { display:none; }
 .github-observer-passed .github-observer-status,
-.github-observer-passed .github-observer-state { color:var(--accent); }
+.github-observer-passed .github-observer-state { color:var(--accent-strong); }
 .github-observer-failed .github-observer-status,
 .github-observer-failed .github-observer-state { color:var(--danger); }
 .github-observer-actions { display:flex; flex-direction:column; align-items:flex-start; gap:6px; }
@@ -11963,7 +11990,7 @@ button.klide-code-card-body:hover {
    under the pointer; a changed one stays accent. */
 .cli-config-name { color: var(--fg-subtle); transition: color var(--motion-fast) ease-out; }
 .cli-config-row:hover .cli-config-name { color: var(--fg-strong); }
-.cli-config-name[data-changed] { color: var(--accent); }
+.cli-config-name[data-changed] { color: var(--accent-strong); }
 /* Side panel: the check sits in the logo's 28px column so status text lines
    up under "PR #n", and the hover arrow takes no width, so both actions reach
    the divider's ends. */
@@ -11978,7 +12005,7 @@ button.klide-code-card-body:hover {
 .mission-task-form textarea { resize:vertical; min-height:54px; }
 .mission-task-form input:focus-visible, .mission-task-form textarea:focus-visible,
 .mission-task-form select:focus-visible { outline:1px solid var(--accent); outline-offset:1px; }
-.mission-task-hint { font-size:10.5px; color:var(--fg-dim); font-weight:400; }
+.mission-task-hint { font-size:11px; color:var(--fg-dim); font-weight:400; }
 .mission-task-check { display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--fg-subtle); }
 .mission-task-check input { margin:0; accent-color:var(--accent); }
 .mission-task-options { display:flex; align-items:end; flex-wrap:wrap; gap:12px; }

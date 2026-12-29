@@ -61,7 +61,7 @@ export type StateTone = "active" | "attention" | "ready" | "settled" | "quiet" |
 export type StatePresentation = { word: StateWord; tone: StateTone };
 
 const TONE_COLOR: Record<StateTone, string> = {
-  active: "var(--accent)",
+  active: "var(--accent-strong)",
   // Amber: the agent is stuck on you. Matches the AI panel's context meter.
   attention: "var(--warning)",
   ready: "var(--success)",

@@ -191,7 +191,7 @@ export function SearchPanel({ workspaceRoot, visible, onClose, onOpenFile }: Pro
               >
                 <span
                   style={{
-                    color: "var(--accent)",
+                    color: "var(--accent-strong)",
                     fontWeight: 500,
                     overflow: "hidden",
                     textOverflow: "ellipsis",

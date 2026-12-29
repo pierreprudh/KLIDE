@@ -322,7 +322,7 @@ export function ChoiceCards<T extends string>({
               textAlign: "left",
             }}
           >
-            <span style={{ color: active ? "var(--accent)" : "var(--fg-subtle)" }}>
+            <span style={{ color: active ? "var(--accent-strong)" : "var(--fg-subtle)" }}>
               {option.icon}
             </span>
             <span style={{ minWidth: 0 }}>
@@ -597,7 +597,7 @@ export function SizePicker({
               borderRadius: "var(--radius-sm)",
               border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
               background: active ? "var(--accent-soft)" : "transparent",
-              color: active ? "var(--accent)" : "var(--fg)",
+              color: active ? "var(--accent-strong)" : "var(--fg)",
               fontSize: 13,
             }}
           >

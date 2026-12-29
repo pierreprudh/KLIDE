@@ -104,7 +104,7 @@ export function SkillTokenLede({
         font: "inherit",
         fontSize: geom.fontSize,
         lineHeight: 1,
-        color: "var(--accent)",
+        color: "var(--accent-strong)",
         whiteSpace: "nowrap",
         cursor: "default",
         opacity: hidden ? 0 : hover ? 0.68 : 1,

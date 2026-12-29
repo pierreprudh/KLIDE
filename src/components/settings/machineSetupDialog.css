@@ -31,7 +31,7 @@
 .klide-machine-github-logo { display: block; width: 18px; height: 18px; background: currentColor; -webkit-mask: url('/github-invertocat.svg') center / contain no-repeat; mask: url('/github-invertocat.svg') center / contain no-repeat; }
 .klide-machine-checklist-copy { display: grid; gap: 3px; min-width: 0; }
 .klide-machine-checklist-copy strong { font-size: 12px; font-weight: 500; }
-.klide-machine-checklist-copy > span { font-size: 10px; line-height: 1.4; color: var(--fg-subtle); }
+.klide-machine-checklist-copy > span { font-size: 11px; line-height: 1.4; color: var(--fg-subtle); }
 .klide-machine-checklist-state { display: grid; place-items: center; color: var(--success); }
 .klide-machine-checklist .klide-machine-spinner { width: 11px; height: 11px; flex-basis: 11px; }
 .klide-machine-pending-dot { width: 7px; height: 7px; border: 1px solid var(--border); border-radius: 50%; }

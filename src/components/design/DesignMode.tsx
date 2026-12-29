@@ -372,7 +372,7 @@ function ReviewBar({ items, epoch, open, setOpen, undo, resolve, send, hint, ins
               const stale = i.epoch !== epoch;
               return (
                 <div key={i.id} className="klide-design-row" style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 8px", borderRadius: 10, opacity: done ? 0.5 : 1 }}>
-                  <span style={{ width: 18, textAlign: "center", color: i.kind === "comment" ? "var(--accent)" : "var(--fg-dim)", fontSize: "var(--fs-xs)", fontWeight: 700 }}>{i.kind === "comment" ? i.n : "–"}</span>
+                  <span style={{ width: 18, textAlign: "center", color: i.kind === "comment" ? "var(--accent-strong)" : "var(--fg-dim)", fontSize: "var(--fs-xs)", fontWeight: 700 }}>{i.kind === "comment" ? i.n : "–"}</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textDecoration: done ? "line-through" : undefined }}>
                       {i.kind === "edit" ? `${i.label} ${i.from || "—"} → ${i.to}` : i.text}

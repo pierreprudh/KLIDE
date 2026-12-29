@@ -197,6 +197,7 @@ export function DetailAction({ label, onClick, danger = false, children }: { lab
 export function Toggle({ on, onClick, label, disabled = false }: { on: boolean; onClick: () => void; label: string; disabled?: boolean }) {
   return (
     <button
+      className="klide-hit"
       role="switch"
       aria-checked={on}
       aria-label={label}

@@ -238,7 +238,7 @@ const DiffCodeRow = memo(function DiffCodeRow({
     textAlign: "right",
     paddingRight: 8,
     userSelect: "none",
-    fontSize: 10.5,
+    fontSize: 11,
     color: "var(--fg-dim)",
     cursor: onGutterClick ? "default" : undefined,
   };
@@ -435,7 +435,7 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
       // A card's opening band with no context text (a new file) says nothing.
       if (rows.length === 0 && !block.text) return;
       rows.push(
-        <div key={i} style={{ display: "grid", gridTemplateColumns: compact ? COMPACT_COLUMNS : ROW_COLUMNS, minHeight: 20, lineHeight: "20px", color: "var(--fg-dim)", background: "color-mix(in srgb, var(--bg-hover) 70%, transparent)", fontSize: 10.5 }}>
+        <div key={i} style={{ display: "grid", gridTemplateColumns: compact ? COMPACT_COLUMNS : ROW_COLUMNS, minHeight: 20, lineHeight: "20px", color: "var(--fg-dim)", background: "color-mix(in srgb, var(--bg-hover) 70%, transparent)", fontSize: 11 }}>
           <span />
           <span style={{ gridColumn: compact ? "span 1" : "span 2", textAlign: "center", userSelect: "none", letterSpacing: "2px", borderRight: "1px solid var(--border)" }}>···</span>
           <span />
@@ -550,7 +550,7 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
                 </span>
                 <span style={{ flex: 1 }} />
                 {counts && !image && (
-                  <span style={{ fontSize: 10.5, flexShrink: 0 }}>
+                  <span style={{ fontSize: 11, flexShrink: 0 }}>
                     <span style={{ color: "var(--diff-add)" }}>+{counts.additions}</span>{" "}
                     <span style={{ color: "var(--diff-remove)" }}>−{counts.deletions}</span>
                   </span>
@@ -588,7 +588,7 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
           <button
             type="button"
             onClick={() => setShowFullDiff(true)}
-            style={{ border: "none", background: "transparent", color: "var(--accent)", cursor: "default", font: "inherit", padding: 0 }}
+            style={{ border: "none", background: "transparent", color: "var(--accent-strong)", cursor: "default", font: "inherit", padding: 0 }}
           >
             Show full diff
           </button>

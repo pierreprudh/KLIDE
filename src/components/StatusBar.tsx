@@ -178,7 +178,7 @@ export function StatusBar({
             onClick={onOpenRuns}
             aria-label={`${needsYouCount} run${needsYouCount === 1 ? "" : "s"} need${needsYouCount === 1 ? "s" : ""} your attention`}
             className="klide-status-chip-btn"
-            style={{ color: "var(--accent)" }}
+            style={{ color: "var(--accent-strong)" }}
           >
             Needs you · {needsYouCount}
           </button>
@@ -214,7 +214,7 @@ export function StatusBar({
             className="klide-status-chip-btn"
           >
             {foldedEditor.agentFile && (
-              <span aria-hidden style={{ display: "inline-flex", color: "var(--accent)" }}>
+              <span aria-hidden style={{ display: "inline-flex", color: "var(--accent-strong)" }}>
                 <AgentMark size={10} />
               </span>
             )}

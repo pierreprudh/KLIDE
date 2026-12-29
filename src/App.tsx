@@ -5105,7 +5105,7 @@ function RacePaneHead({
       <span
         style={{
           fontSize: 11.5,
-          color: running ? "var(--accent)" : "var(--fg-dim)",
+          color: running ? "var(--accent-strong)" : "var(--fg-dim)",
           whiteSpace: "nowrap",
         }}
       >

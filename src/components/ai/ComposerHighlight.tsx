@@ -98,7 +98,7 @@ export function ComposerHighlight({
     >
       {spans.map((span, i) =>
         span.skill ? (
-          <span key={i} style={{ color: "var(--accent)" }}>
+          <span key={i} style={{ color: "var(--accent-strong)" }}>
             {span.text}
             {/* The mark sits in a box of no width, so it can draw into the
                 empty line beside it without moving one glyph of the text the

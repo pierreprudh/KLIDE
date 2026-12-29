@@ -103,7 +103,7 @@ export function KeyboardShortcuts({ onClose }: { onClose: () => void }) {
             <section key={group.title} style={{ marginTop: 14, minWidth: 0 }}>
               <div
                 style={{
-                  fontSize: 10.5,
+                  fontSize: 11,
                   fontWeight: 600,
                   letterSpacing: "0.08em",
                   textTransform: "uppercase",

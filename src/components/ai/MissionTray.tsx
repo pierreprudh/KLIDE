@@ -337,7 +337,7 @@ function RowTime({ row, state }: { row: MissionTrayRow; state: ReturnType<typeof
   const now = useSecondClock(live !== undefined);
   const style = { fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-dim)", whiteSpace: "nowrap" as const, fontVariantNumeric: "tabular-nums" as const, minWidth: 44, textAlign: "right" as const };
   if (live !== undefined) return <span style={style}>{clock(now - live)}</span>;
-  if (state === "review") return <span style={{ ...style, color: "var(--accent)" }}>Review</span>;
+  if (state === "review") return <span style={{ ...style, color: "var(--accent-strong)" }}>Review</span>;
   if (state === "failed") return <span style={{ ...style, color: "var(--danger)" }}>Stopped</span>;
   if (state === "interrupted") return <span style={{ ...style, color: "var(--danger)" }}>Stopped</span>;
   if (state === "done" && row.startedMs && row.settledMs) return <span style={style}>{formatSpan(row.settledMs - row.startedMs)}</span>;

@@ -75,7 +75,7 @@ colors:
                               # where the accent already passes (dark themes, github-light).
   # Status
   success:        "#387E5D"   # Passes 4.5:1 as text
-  warning:        "#946920"   # Warm amber, not red — dark enough for 4.5:1 as text
+  warning:        "#80591A"   # Warm amber, not red — dark enough for 4.5:1 as text
   danger:         "#B5524B"   # Muted brick, not bright red
   # Inset shadow signature (for dark CTAs)
   inset-highlight: "rgba(255, 255, 255, 0.20)"   # Top-edge white line
@@ -304,6 +304,8 @@ principles:
   - "San Francisco for the macOS interface; Inter for the wordmark. Keep the current light and dark themes."
   - "Monaspace over JetBrains. Code gets a different typeface. Same warmth, but mechanical."
   - "No chips, status dots, side stripes or middle dots. Separate things with space, weight or a quieter ink. The one dot is the rail's mark for a conversation that finished unseen."
+  - "Readable at the default 90% zoom. No text under 11px (about 10pt, Apple's minimum on the Mac), every text at 4.5:1 on its surface, and every control takes clicks over at least 20pt (`.klide-hit`). As text, the accent is --accent-strong."
+  - "Navigation recedes. The rail's names sit a step behind the page's text; the open row and the pointer bring them forward."
   - "Restrained emphasis. Preserve existing component hierarchy and use stronger weights only where useful."
 
 # ─────────────────────────────────────────────────────────────────────────────

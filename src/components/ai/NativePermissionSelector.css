@@ -28,7 +28,7 @@
 }
 .klide-native-permission-option:hover, .klide-native-permission-option:focus-visible { background: var(--menu-row-hover); }
 .klide-native-permission-option[aria-checked="true"] { background: var(--menu-row-active); }
-.klide-native-permission-option > span:last-child { width: 12px; flex-shrink: 0; color: var(--accent); }
+.klide-native-permission-option > span:last-child { width: 12px; flex-shrink: 0; color: var(--accent-strong); }
 .klide-native-permission-option-content { display: flex; align-items: flex-start; gap: 9px; }
 .klide-native-permission-option-content > img { margin-top: 1px; }
 .klide-native-permission-option strong { display: block; font-weight: 500; }

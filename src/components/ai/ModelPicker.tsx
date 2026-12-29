@@ -653,7 +653,7 @@ function StandardModelPicker({
                       {isStored && (
                         <span
                           title="Saved locally but not currently reported by the provider"
-                          style={{ fontSize: 10, color: "var(--warning)", fontWeight: 600, flexShrink: 0 }}
+                          style={{ fontSize: 11, color: "var(--warning)", fontWeight: 600, flexShrink: 0 }}
                         >
                           Stored
                         </span>
@@ -661,7 +661,7 @@ function StandardModelPicker({
                       {noTools && (
                         <span
                           title="No tool calling — chat only (agent/goal mode unavailable)"
-                          style={{ flexShrink: 0, color: "var(--warning)", fontWeight: 600, fontSize: 10 }}
+                          style={{ flexShrink: 0, color: "var(--warning)", fontWeight: 600, fontSize: 11 }}
                         >
                           Chat only
                         </span>
@@ -699,7 +699,7 @@ function StandardModelPicker({
                         width: 22,
                         height: 22,
                         borderRadius: 6,
-                        color: fav ? "var(--accent)" : "var(--fg-dim)",
+                        color: fav ? "var(--accent-strong)" : "var(--fg-dim)",
                         opacity: focused || (fav && !sectioned) ? 1 : 0,
                         transition: "opacity 120ms ease, color 120ms ease",
                       }}

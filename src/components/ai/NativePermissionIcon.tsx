@@ -11,8 +11,8 @@ const VIBE_MODE_ICONS: Readonly<Record<string, string>> = {
 // Claude Code's native status-line symbols. KLIDE's empty selection launches
 // Claude with acceptEdits, so it wears that mode's double arrow too.
 const CLAUDE_MODE_MARKS: Readonly<Record<string, { symbol: string; color: string }>> = {
-  "": { symbol: "⏵⏵", color: "var(--accent)" },
-  acceptEdits: { symbol: "⏵⏵", color: "var(--accent)" },
+  "": { symbol: "⏵⏵", color: "var(--accent-strong)" },
+  acceptEdits: { symbol: "⏵⏵", color: "var(--accent-strong)" },
   manual: { symbol: "⏸︎", color: "var(--fg-dim)" },
   default: { symbol: "⏸︎", color: "var(--fg-dim)" },
   plan: { symbol: "⏸︎", color: "var(--fg-subtle)" },

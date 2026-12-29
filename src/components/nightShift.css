@@ -139,7 +139,7 @@
 .scan-option small { display: block; font-size: 12px; }
 .scan-option:hover { background: var(--bg-hover); }
 .scan-option:has(:checked) { background: var(--row-hover); }
-.scan-option:has(:checked) > svg { color: var(--accent); }
+.scan-option:has(:checked) > svg { color: var(--accent-strong); }
 .scan-option input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
 .scan-options { border: 1px solid var(--border); border-radius: var(--settings-panel-radius, 20px); padding: 5px; }
 .scan-option + .scan-option { position: relative; }

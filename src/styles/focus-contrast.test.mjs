@@ -8,8 +8,10 @@ function declarations(block) {
 }
 const defaults = declarations(css.match(/:root\s*\{([\s\S]*?)\n\}/)[1]);
 function tokens(theme) {
-  const block = css.match(new RegExp(`:root\\[data-theme="${theme}"\\][^{]*\\{([^}]+)\\}`));
-  const merged = { ...defaults, ...declarations(block?.[1] ?? "") };
+  // A theme can have more than one block (Cerulean does): read them all, but
+  // not the rules that only use the theme to reach a component.
+  const blocks = css.matchAll(new RegExp(`:root\\[data-theme="${theme}"\\](?:,[^{]*)?\\s*\\{([^}]+)\\}`, "g"));
+  const merged = { ...defaults, ...declarations([...blocks].map(b => b[1]).join("\n")) };
   // A theme may point one token at another (`--accent-strong: var(--accent)`);
   // resolve one level so contrast checks read the real value.
   for (const [key, value] of Object.entries(merged)) {
@@ -46,6 +48,25 @@ describe("readable rail/tab information", () => {
       expect(contrast(color(t["--fg"]), composite(color(t["--bg-selected"]), bg))).toBeGreaterThanOrEqual(4.5);
     });
   }
+});
+
+describe("the faintest text", () => {
+  for (const theme of ["cerulean", "cerulean-dark"]) {
+    it(`${theme}: --fg-dim passes as text`, () => {
+      const t = tokens(theme), bg = color(t["--bg"]);
+      for (const surface of ["--bg", "--bg-elevated"]) {
+        expect(contrast(color(t["--fg-dim"]), composite(color(t[surface]), bg)), `${theme} ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  }
+});
+
+describe("text size", () => {
+  it("never goes under 11px, about 10pt at the default zoom (Apple's minimum on the Mac)", () => {
+    // 7px: the initials inside the 18px profile picture, a mark beside the name.
+    const small = css.match(/font-size: (?:\d|10)(?:\.\d+)?px/g) ?? [];
+    expect(small).toEqual(["font-size: 7px"]);
+  });
 });
 
 describe("non-text and status contrast", () => {

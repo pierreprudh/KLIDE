@@ -855,7 +855,7 @@ export function SettingsPanel({
                     }}
                   >
                     <span style={{ fontSize: 13, color: "var(--fg-strong)" }}>{entry.label}</span>
-                    <span style={{ fontSize: 10.5, color: "var(--fg-dim)", letterSpacing: "0.02em" }}>
+                    <span style={{ fontSize: 11, color: "var(--fg-dim)", letterSpacing: "0.02em" }}>
                       {sectionLabel}
                     </span>
                   </button>
@@ -1266,7 +1266,7 @@ export function SettingsPanel({
                               </span>
                             ) : null}
                             {active ? (
-                              <span style={{ color: "var(--accent)", fontSize: 11 }}>
+                              <span style={{ color: "var(--accent-strong)", fontSize: 11 }}>
                                 · Active
                               </span>
                             ) : null}
@@ -1480,7 +1480,7 @@ export function SettingsPanel({
                                 padding: "0 9px",
                                 border: `1px solid ${isActive ? "color-mix(in srgb, var(--accent) 42%, var(--border))" : "transparent"}`,
                                 background: isActive ? "var(--accent-soft)" : "var(--bg-hover)",
-                                color: isActive ? "var(--accent)" : !p.available ? "var(--fg-dim)" : "var(--fg-strong)",
+                                color: isActive ? "var(--accent-strong)" : !p.available ? "var(--fg-dim)" : "var(--fg-strong)",
                                 cursor: p.available ? "default" : "not-allowed",
                                 opacity: p.available ? 1 : 0.46,
                                 fontSize: 12.5,

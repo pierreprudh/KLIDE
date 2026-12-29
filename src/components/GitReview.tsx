@@ -487,7 +487,7 @@ function SectionHeader({ title, count, spaced, onAction, actionLabel, actionIcon
           style={{
             height: 22, padding: actionIcon ? "0 5px" : "2px 7px",
             display: "inline-flex", alignItems: "center", gap: hover && actionIcon ? 5 : 0,
-            fontSize: 10, borderRadius: "var(--radius-xs)", border: "none", cursor: "default",
+            fontSize: 11, borderRadius: "var(--radius-xs)", border: "none", cursor: "default",
             background: hover ? "var(--bg-hover)" : "transparent",
             color: hover ? "var(--fg-strong)" : "var(--fg-subtle)",
             fontWeight: 500, letterSpacing: "0.03em",
@@ -511,7 +511,7 @@ function SectionHeader({ title, count, spaced, onAction, actionLabel, actionIcon
 
 const PR_STATUS: Record<PullRequest["badge"], { color: string; label: string }> = {
   open: { color: "var(--success)", label: "Open" },
-  merged: { color: "var(--accent)", label: "Merged" },
+  merged: { color: "var(--accent-strong)", label: "Merged" },
   closed: { color: "var(--danger)", label: "Closed" },
   draft: { color: "var(--fg-subtle)", label: "Draft" },
 };
@@ -637,6 +637,7 @@ function PRGithubLink({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
+      className="klide-hit"
       title="Open on GitHub"
       onClick={(e) => { e.stopPropagation(); onClick(); }}
       onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; }}
@@ -661,6 +662,7 @@ function PRCheckoutLink({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
+      className="klide-hit"
       title="Check out branch locally"
       onClick={(e) => { e.stopPropagation(); onClick(); }}
       onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; }}
@@ -770,7 +772,7 @@ function PRHero({ pr, canCheckout, canMerge, onOpen, onCheckout, onMerge }: {
         </div>
         {canMerge && <PRActionButton title="Merge pull request" onClick={() => onMerge(pr.number)} primary>Merge</PRActionButton>}
       </div>
-      <div style={{ display: "flex", gap: 6, marginTop: 7, fontSize: 10.5, color: "var(--fg-dim)" }}>
+      <div style={{ display: "flex", gap: 6, marginTop: 7, fontSize: 11, color: "var(--fg-dim)" }}>
         <span>{pr.changedFiles} {pr.changedFiles === 1 ? "file" : "files"}</span>
         {pr.comments > 0 && <><span aria-hidden>·</span><span>{pr.comments} {pr.comments === 1 ? "comment" : "comments"}</span></>}
       </div>
@@ -1525,7 +1527,7 @@ function BranchMenu({ branches, tags, defaultBranch, current, onSelect, onClose 
                 ref={(el) => { tabEls.current.set(o.id, el); setFlipRef(el); }}
               >
                 {o.label}
-                {o.count > 0 && <span style={{ fontSize: 10.5, color: "var(--fg-dim)", fontFamily: "var(--font-mono)" }}>{o.count}</span>}
+                {o.count > 0 && <span style={{ fontSize: 11, color: "var(--fg-dim)", fontFamily: "var(--font-mono)" }}>{o.count}</span>}
               </button>
             );
           })}
@@ -1581,7 +1583,7 @@ function BranchMenu({ branches, tags, defaultBranch, current, onSelect, onClose 
                     {d.leaf}
                   </span>
                 </span>
-                <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 10.5, flexShrink: 0 }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 11, flexShrink: 0 }}>
                   {b.ahead > 0 && <span style={{ color: "var(--fg-dim)", fontFamily: "var(--font-mono)" }}>↑{b.ahead}</span>}
                   {b.behind > 0 && <span style={{ color: "var(--fg-dim)", fontFamily: "var(--font-mono)" }}>↓{b.behind}</span>}
                   {b.isDefault && <span style={{ color: "var(--fg-dim)" }}>default</span>}
@@ -1610,7 +1612,7 @@ function BranchMenu({ branches, tags, defaultBranch, current, onSelect, onClose 
               }}>
                 {t.name}
               </span>
-              <span style={{ fontSize: 10.5, color: "var(--fg-dim)", flexShrink: 0 }}>
+              <span style={{ fontSize: 11, color: "var(--fg-dim)", flexShrink: 0 }}>
                 {relativeTimeLong(t.timestamp * 1000, Date.now())}
               </span>
             </button>
@@ -2080,6 +2082,7 @@ export function GitReview({ initialPr, workspaceRoot, worktreeName, gitStatus, o
                 border: "none", background: "transparent", padding: 0, font: "inherit", cursor: "default",
                 display: "inline-flex", alignItems: "center", gap: 5,
               }}
+              className="klide-hit"
               title="Switch branch"
             >
               <BranchLabel branch={log?.branch ?? reviewStatus?.branch ?? "—"} ahead={log?.ahead ?? 0} behind={log?.behind ?? 0} />
@@ -2250,10 +2253,10 @@ export function GitReview({ initialPr, workspaceRoot, worktreeName, gitStatus, o
               <span style={{ color: "var(--fg-dim)" }}>{stashes?.length ?? 0}</span>
               <span style={{ flex: 1 }} />
               {stashes && stashes.length > 0 && (
-                <button onClick={() => void stashPop()} style={ghostLinkStyle} title="Pop the latest stash">Pop</button>
+                <button onClick={() => void stashPop()} className="klide-hit" style={ghostLinkStyle} title="Pop the latest stash">Pop</button>
               )}
               {changedFiles.length > 0 && (
-                <button onClick={() => void stashPush()} style={ghostLinkStyle} title="Stash all working changes">Stash</button>
+                <button onClick={() => void stashPush()} className="klide-hit" style={ghostLinkStyle} title="Stash all working changes">Stash</button>
               )}
             </div>
           )}
