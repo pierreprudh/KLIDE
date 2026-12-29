@@ -72,13 +72,13 @@ const GAP = 6;
 const SIDE_WIDTH = 236;
 const SIDE_ROW: CSSProperties = { width: "100%", display: "flex", alignItems: "center", gap: 6, padding: "7px 9px", border: "none",
   borderRadius: "var(--radius-sm)", color: "var(--fg-strong)", cursor: "default", font: "inherit", fontSize: 12, fontWeight: 500, textAlign: "left" };
-/** A stack's eyebrow, as the provider picker draws it: small caps, a chevron
- *  that leans toward the open card, strong when open or holding the choice. */
+/** A stack's eyebrow, as the provider picker draws it: a chevron that leans toward the
+ *  open card, strong when open or holding the choice. */
 function Eyebrow({ label, open, held, quiet, ...rest }: { label: string; open: boolean; held: boolean; quiet?: boolean } & ButtonHTMLAttributes<HTMLButtonElement> & Record<`data-${string}`, unknown>) {
   return <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={open} className="stack-side-heading" {...rest}
     style={{ width: "100%", display: "flex", alignItems: "center", gap: 5, padding: "7px 9px", border: "none", borderRadius: "var(--radius-sm)",
       background: open ? "var(--menu-row-hover)" : "transparent", cursor: "default", textAlign: "left", font: "inherit",
-      fontSize: 11, fontWeight: 600, letterSpacing: "0.07em", textTransform: "uppercase",
+      fontSize: 12, fontWeight: 500,
       color: open || held ? "var(--fg-strong)" : "var(--fg-dim)", opacity: quiet ? 0.5 : 1,
       transition: "color var(--motion-med) var(--ease-out), background var(--motion-med) var(--ease-out)" }}>
     <span style={{ flex: 1, minWidth: 0 }}>{label}</span>
@@ -263,7 +263,7 @@ export function HarnessModelPicker({ harness = "hermes", model, onChange, disabl
   }, [models, query, source, favTick]);
   const favoriteCount = source ? filteredModels.filter((id) => isFavModel(source, id)).length : 0;
   const sectioned = !query.trim() && favoriteCount > 0 && favoriteCount < filteredModels.length;
-  const sectionStyle = { padding: "7px 9px 3px", fontSize: 11, fontWeight: 600, letterSpacing: "0.07em", textTransform: "uppercase" as const, color: "var(--fg-dim)" };
+  const sectionStyle = { padding: "7px 9px 3px", fontSize: 11, fontWeight: 600, color: "var(--fg-dim)" };
   // The side card's row fill eases at the medium beat, not the fast one.
   const style: CSSProperties = { ...MODEL_ROW_STYLE, transition: `background var(--motion-med) var(--ease-out), color var(--motion-med) var(--ease-out)` };
   const select = (id: string) => {

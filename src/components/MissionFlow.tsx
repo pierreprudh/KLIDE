@@ -278,7 +278,7 @@ export function MissionFlow({ tasks, meta, selected, onSelect, draggable = true 
             }}
           >
             <div style={{ height: PHASE_H - 4, width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <span style={{ fontSize: 11, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--fg-dim)", paddingLeft: 2 }}>
+              <span style={{ fontSize: 11, textTransform: "capitalize", color: "var(--fg-dim)", paddingLeft: 2 }}>
                 {phaseShown.has(node.id) ? m?.phase : ""}
               </span>
 

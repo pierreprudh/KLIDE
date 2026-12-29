@@ -311,8 +311,6 @@ export function LayoutBento({
                 marginTop: 12,
                 marginBottom: 6,
                 fontSize: 11,
-                letterSpacing: 0.4,
-                textTransform: "uppercase",
                 color: "var(--fg-subtle)",
                 fontFamily: "var(--font-ui)",
               }}

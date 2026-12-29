@@ -303,10 +303,7 @@ export function CheckpointPanel({ runId, onOpenFile, onOpenDiff }: Props) {
                 alignItems: "center",
                 gap: 7,
                 fontSize: 11,
-                letterSpacing: "0.06em",
-                textTransform: "uppercase",
                 color: "var(--fg-subtle)",
-                fontFamily: "var(--font-mono)",
               }}
             >
               <span className="klide-checkpoint-caret">{CaretGlyph}</span>

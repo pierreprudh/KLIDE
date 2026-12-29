@@ -97,8 +97,6 @@ export function DiffModal({ edit, onApply, onReject }: Props) {
               style={{
                 fontSize: 11,
                 color: "var(--fg-subtle)",
-                letterSpacing: "0.06em",
-                textTransform: "uppercase",
                 fontWeight: 500,
               }}
             >

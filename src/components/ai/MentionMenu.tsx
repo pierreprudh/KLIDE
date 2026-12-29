@@ -9,8 +9,6 @@ const heading = {
   padding: "4px 8px 2px",
   fontSize: 11,
   fontWeight: 600,
-  letterSpacing: "0.04em",
-  textTransform: "uppercase",
   color: "var(--fg-dim)",
   userSelect: "none",
 } as const;

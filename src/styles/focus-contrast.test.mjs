@@ -78,6 +78,14 @@ describe("text size", () => {
       "styles/tokens.css",
     ]);
   });
+
+  it("sets no label in capitals (Design.md)", () => {
+    const src = new URL("../", import.meta.url);
+    const capitals = readdirSync(src, { recursive: true })
+      .filter(file => /\.(css|tsx?)$/.test(file) && !/\.test\./.test(file))
+      .filter(file => /text-?transform: ?"?uppercase|small-caps/i.test(readFileSync(new URL(file, src), "utf8")));
+    expect(capitals).toEqual([]);
+  });
 });
 
 // One scale for corners and one set of lines (Design.md), so a theme can make

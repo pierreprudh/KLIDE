@@ -720,7 +720,7 @@ function StandardModelPicker({
   );
 }
 
-/** Quiet uppercase divider between the favorites block and the rest, in the
+/** Quiet divider between the favorites block and the rest, in the
  *  same key as the provider caption. Only rendered while browsing. */
 /** Numbers in a column: right-aligned, same width per digit, so prices line up. */
 const META_CELL = {

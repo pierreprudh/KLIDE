@@ -76,8 +76,8 @@ export function MissionGraph({ tasks, meta, editable, savingTaskId, onToggleDepe
       {selectedTask && selectedMeta && (
         <section style={{ minWidth: 0, border: "var(--hairline)", borderRadius: "var(--radius-lg)", background: "var(--bg-elevated)", overflow: "hidden" }}>
           <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 14, padding: "12px 18px", borderBottom: "var(--hairline)" }}>
-            <span style={{ fontSize: "var(--fs-xs)", textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--fg-dim)" }}>{selectedMeta.phase}</span>
-            <span style={{ fontSize: "var(--fs-xs)", textTransform: "uppercase", letterSpacing: "0.05em", color: riskColor(selectedMeta.risk) }}>{selectedMeta.risk ?? "low"}</span>
+            <span style={{ fontSize: "var(--fs-xs)", textTransform: "capitalize", color: "var(--fg-dim)" }}>{selectedMeta.phase}</span>
+            <span style={{ fontSize: "var(--fs-xs)", color: riskColor(selectedMeta.risk) }}><span style={{ textTransform: "capitalize" }}>{selectedMeta.risk ?? "low"}</span> risk</span>
             <span style={{ fontSize: "var(--fs-xs)", fontFamily: "var(--font-mono)", color: toneColor(presentMissionCardTone(selectedMeta.status as MissionTaskStatus)) }}>{selectedMeta.status}</span>
             <button
               onClick={() => setSelected(null)}

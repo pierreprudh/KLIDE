@@ -176,9 +176,6 @@ function BlockAction({
       style={{
         fontSize: 11,
         fontWeight: 600,
-        letterSpacing: "0.08em",
-        textTransform: "uppercase",
-        fontFamily: "var(--font-mono)",
         color: active ? "var(--accent-strong)" : "var(--fg-dim)",
         padding: "2px 7px",
         borderRadius: "var(--radius-xs)",
@@ -1017,12 +1014,8 @@ function renderProse(text: string, keyBase: string, options?: MarkdownOptions): 
                   key={ci}
                   style={{
                     ...cellStyle(ci),
-                    fontSize: 11,
                     fontWeight: 600,
-                    letterSpacing: "0.07em",
-                    textTransform: "uppercase",
                     color: "var(--fg-subtle)",
-                    fontFamily: "var(--font-mono)",
                     borderBottom: "var(--hairline)",
                   }}
                 >
