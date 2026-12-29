@@ -248,7 +248,7 @@
   transform: translateX(-50%);
   border-radius: var(--radius-xl);
   border: var(--hairline-panel);
-  background: var(--bg-elevated);
+  background: var(--bg-float);
   box-shadow: var(--shadow-raised);
   line-height: 1.45;
   animation: klide-preview-fade 220ms var(--ease-out);

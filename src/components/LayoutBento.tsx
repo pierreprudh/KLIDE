@@ -214,7 +214,7 @@ export function LayoutBento({
             width: 264,
             padding: 8,
             borderRadius: "var(--radius-md)",
-            background: "var(--bg-elevated)",
+            background: "var(--bg-float)",
             border: "var(--hairline)",
             boxShadow: "var(--panel-shadow)",
             // Top tier: above floating panels, popovers, and modals — this

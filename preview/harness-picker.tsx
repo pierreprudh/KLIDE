@@ -10,7 +10,7 @@ import { HarnessModelPicker } from "../src/components/ai/HarnessModelPicker";
 
 const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = params.get("theme") ?? "klide-light";
-document.body.style.background = "var(--bg)";
+document.getElementById("root")!.style.background = "var(--bg-elevated)";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 (window as any).__TAURI_INTERNALS__ = { transformCallback: () => 0, invoke: async (cmd: string, args: any) => {
   if (cmd === "harness_source_support") return { supported: !String(args?.provider).startsWith("codex"), reason: "Needs a bridge" };

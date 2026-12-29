@@ -4521,7 +4521,7 @@ export function AiPanel({
                       padding: 5,
                       borderRadius: "var(--radius-md)",
                       border: "var(--line-w) solid var(--border-strong)",
-                      background: "var(--bg-elevated)",
+                      background: "var(--bg-float)",
                       boxShadow: "0 14px 34px rgba(38, 38, 32, 0.16)",
                       zIndex: Z.popover,
                     }}
@@ -5653,7 +5653,7 @@ export function AiPanel({
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                   </button>
                   {modeOpen && modeMenuPos && createPortal(
-                    <div ref={modeMenuRef} role="menu" aria-label="Add context and mode" className="popover-enter" style={{ position: "fixed", left: modeMenuPos.left, bottom: modeMenuPos.bottom, width: 238, maxHeight: `calc(100vh - ${modeMenuPos.bottom + 8}px)`, overflowY: "auto", padding: 5, borderRadius: "var(--radius-md)", border: "var(--hairline)", background: "var(--bg-elevated)", boxShadow: "0 18px 44px rgba(0, 0, 0, 0.28)", zIndex: Z.popover }}>
+                    <div ref={modeMenuRef} role="menu" aria-label="Add context and mode" className="popover-enter" style={{ position: "fixed", left: modeMenuPos.left, bottom: modeMenuPos.bottom, width: 238, maxHeight: `calc(100vh - ${modeMenuPos.bottom + 8}px)`, overflowY: "auto", padding: 5, borderRadius: "var(--radius-md)", border: "var(--hairline)", background: "var(--bg-float)", boxShadow: "0 18px 44px rgba(0, 0, 0, 0.28)", zIndex: Z.popover }}>
                       <button type="button" role="menuitem" onClick={addFileMention} title="Add a file to the conversation context"
                         style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: "var(--fg)", font: "inherit", fontSize: 13, cursor: "default" }}
                         onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
@@ -5782,7 +5782,7 @@ export function AiPanel({
                     )}
 	                  </button>
                   {reflectionOpen && reflectionMenuPos && createPortal(
-	                    <div ref={reflectionMenuRef} role="menu" aria-label={vibeThinking ? "Thinking" : "Reflection level"} className={vibeThinking ? "popover-enter klide-vibe-thinking-menu" : "popover-enter"} style={{ position: "fixed", left: reflectionMenuPos.left, bottom: reflectionMenuPos.bottom, width: 166, padding: 4, borderRadius: "var(--radius-md)", border: "var(--line-w) solid var(--border-strong)", background: "var(--bg-elevated)", boxShadow: "0 10px 26px rgba(38, 38, 32, 0.14)", zIndex: Z.popover + 5 }}>
+	                    <div ref={reflectionMenuRef} role="menu" aria-label={vibeThinking ? "Thinking" : "Reflection level"} className={vibeThinking ? "popover-enter klide-vibe-thinking-menu" : "popover-enter"} style={{ position: "fixed", left: reflectionMenuPos.left, bottom: reflectionMenuPos.bottom, width: 166, padding: 4, borderRadius: "var(--radius-md)", border: "var(--line-w) solid var(--border-strong)", background: "var(--bg-float)", boxShadow: "0 10px 26px rgba(38, 38, 32, 0.14)", zIndex: Z.popover + 5 }}>
                       {reflectionOptions.map((option) => {
                         const active = option.value === displayedReflectionLevel;
                         return (
@@ -5869,7 +5869,7 @@ export function AiPanel({
                     // reaching the ring.
                     onClick={(e) => e.stopPropagation()}
                     onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
-                    style={{ position: "fixed", left: contextTooltipPos.left, bottom: contextTooltipPos.bottom, width: contextTooltipPos.width, maxWidth: "calc(100vw - 16px)", padding: contextTooltipPos.compact ? "10px 10px 9px" : "12px 12px 11px", borderRadius: "var(--radius-lg)", border: "var(--line-w) solid var(--border-strong)", background: "var(--bg-elevated)", boxShadow: "0 14px 38px rgba(38, 38, 32, 0.18)", color: "var(--fg)", textAlign: "left", cursor: "default", zIndex: Z.tooltip }}>
+                    style={{ position: "fixed", left: contextTooltipPos.left, bottom: contextTooltipPos.bottom, width: contextTooltipPos.width, maxWidth: "calc(100vw - 16px)", padding: contextTooltipPos.compact ? "10px 10px 9px" : "12px 12px 11px", borderRadius: "var(--radius-lg)", border: "var(--line-w) solid var(--border-strong)", background: "var(--bg-float)", boxShadow: "0 14px 38px rgba(38, 38, 32, 0.18)", color: "var(--fg)", textAlign: "left", cursor: "default", zIndex: Z.tooltip }}>
                     <div style={{ display: "flex", alignItems: contextTooltipPos.compact ? "start" : "baseline", justifyContent: "space-between", gap: 12, marginBottom: 9 }}>
                       <span style={{ color: "var(--fg-strong)", fontSize: 13, fontWeight: 600 }}>Context window</span>
                       <span style={{ color: "var(--fg-subtle)", fontSize: contextTooltipPos.compact ? 11.5 : 13, fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", textAlign: "right", lineHeight: 1.25 }}><TweenedNumber value={contextUsed} format={formatContextTokens} /> / {formatContextTokens(effectiveContextLimit)} (<TweenedNumber value={contextRatio * 100} format={formatPercentWhole} />%)</span>

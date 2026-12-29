@@ -200,8 +200,8 @@ function ToastCard({
         zIndex: place.z,
         pointerEvents: interactive ? "auto" : "none",
         background: tucked
-          ? "color-mix(in srgb, var(--fg) 5%, var(--bg-elevated))"
-          : "var(--bg-elevated)",
+          ? "color-mix(in srgb, var(--fg) 5%, var(--bg-float))"
+          : "var(--bg-float)",
         boxShadow: tucked
           ? `0 0 0 1px ${WASH}`
           : "0 0 0 var(--line-w) var(--panel-border), var(--panel-shadow)",

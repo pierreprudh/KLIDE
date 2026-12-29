@@ -1,7 +1,7 @@
 .klide-move-scrim { position: fixed; inset: 0; display: grid; place-items: center; background: var(--modal-scrim); animation: klide-move-fade 160ms ease-out; }
 /* One group: an inset stage for the art, the conversation, then the choice
    or the steps. The stage's radius sits inside the card's (20 − 8 = 12). */
-.klide-move-card { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; max-height: calc(100vh - 32px); overflow-y: auto; width: min(420px, calc(100vw - 40px)); box-sizing: border-box; padding: 8px; color: var(--fg); background: var(--bg-panel); border: var(--hairline); border-radius: var(--radius-2xl); box-shadow: var(--panel-shadow); font-size: 13px; line-height: 1.5; animation: klide-move-in 180ms ease-out; }
+.klide-move-card { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; max-height: calc(100vh - 32px); overflow-y: auto; width: min(420px, calc(100vw - 40px)); box-sizing: border-box; padding: 8px; color: var(--fg); background: var(--bg-float); border: var(--hairline); border-radius: var(--radius-2xl); box-shadow: var(--panel-shadow); font-size: 13px; line-height: 1.5; animation: klide-move-in 180ms ease-out; }
 .klide-move-stage { position: relative; height: 236px; overflow: hidden; border-radius: var(--radius-lg); background: var(--bg); }
 .klide-move-steps .klide-machine-session { margin: 0; min-width: 0; }
 .klide-move-steps .klide-machine-log { flex: none; height: clamp(100px, 18vh, 156px); }
@@ -45,7 +45,7 @@ button.klide-move-scope:hover { background: none; color: var(--fg-strong); }
 .klide-move-steps li[data-step="now"] { opacity: 1; color: var(--fg-strong); animation: klide-move-breathe 1.6s ease-in-out infinite; }
 .klide-move-track { position: relative; height: 2px; border-radius: 2px; background: var(--border); overflow: hidden; }
 .klide-move-track > span { position: absolute; inset: 0; background: var(--fg-strong); transform-origin: left; transition: transform 700ms cubic-bezier(0.2, 0.7, 0.2, 1); }
-[data-state="moving"] .klide-move-track::after { content: ""; position: absolute; inset: 0; width: 24%; background: var(--bg-panel); opacity: 0.55; animation: klide-move-sweep 1.4s ease-in-out infinite; }
+[data-state="moving"] .klide-move-track::after { content: ""; position: absolute; inset: 0; width: 24%; background: var(--bg-float); opacity: 0.55; animation: klide-move-sweep 1.4s ease-in-out infinite; }
 .klide-move-steps .klide-move-actions { padding: 10px 0 0; margin: 0 -8px; animation: klide-move-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 /* The footer's morph: height glides, the new content rises in softly. */
 .klide-move-morph { overflow: hidden; margin: 0 -8px -8px; padding: 0 8px 8px; box-sizing: content-box; transition: height 420ms cubic-bezier(0.2, 0.8, 0.2, 1); }

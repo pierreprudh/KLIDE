@@ -49,7 +49,7 @@ export function PhoneHandoff({ runId, machineId, machineName, onClose }: {
           gap: 18,
           border: "var(--hairline)",
           borderRadius: "var(--radius-2xl)",
-          background: "var(--bg-panel)",
+          background: "var(--bg-float)",
           color: "var(--fg)",
         }}
       >
