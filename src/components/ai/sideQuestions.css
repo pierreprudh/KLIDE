@@ -117,7 +117,7 @@
 }
 /* In Focus the pane is the same canvas as the conversation, split by a line. */
 .klide-btw-pane.on-canvas { background: transparent; }
-.klide-btw-pane.on-canvas > .klide-btw-heading { background: color-mix(in srgb, var(--panel-glass) 24%, transparent); }
+.klide-btw-pane.on-canvas > .klide-btw-heading { background: var(--bg-elevated); }
 .klide-btw-heading { justify-content: space-between; padding: 0 12px 0 20px; color: var(--fg-strong); font-weight: 500; }
 .klide-btw-heading button {
   display: grid;

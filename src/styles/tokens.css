@@ -278,16 +278,6 @@
   --composer-border: var(--panel-border);
 }
 
-/* Light-theme content is white, with light-grey navigation chrome. */
-:root:not([data-theme]) :is(.klide-focus-main, .klide-focus-ai-surface, .klide-btw-pane.on-canvas > .klide-btw-heading),
-:root:is([data-theme="klide-light"], [data-theme="sage-garden"], [data-theme="github-light"], [data-theme="cerulean"]) :is(.klide-focus-main, .klide-focus-ai-surface, .klide-btw-pane.on-canvas > .klide-btw-heading) {
-  background: var(--bg-elevated);
-}
-:root:not([data-theme]) .klide-focus-rail,
-:root:is([data-theme="klide-light"], [data-theme="sage-garden"], [data-theme="github-light"], [data-theme="cerulean"]) .klide-focus-rail {
-  background: var(--bg);
-}
-
 /* Sage Garden shares the grey/white surfaces, with cool ink and muted sage. */
 :root[data-theme="sage-garden"] {
   --bg:           #F5F6F7;
@@ -5150,7 +5140,7 @@ button:focus-visible .menu-leadout {
   background: var(--bg);
 }
 
-/* The rail is a flat lifted panel — one hairline on its inner edge, no blur,
+/* The rail is flat on the window — one hairline on its inner edge, no blur,
    no drop shadow (Design.md: borders, not shadows, for containment).
    Everything inside sits on one column grid: a row's icon box is
    `--rail-icon` wide at `--rail-row-pad` from the row edge, and its words
@@ -5196,7 +5186,9 @@ button:focus-visible .menu-leadout {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--bg-elevated);
+  /* The window's own surface, in every theme and in both Focus styles: the
+     page beside it is the lighter of the two (Design.md). */
+  background: var(--bg);
   animation: klide-focus-rail-in 480ms var(--ease-soft) both;
   transition: width var(--rail-fold) var(--rail-fold-ease);
 }
@@ -6966,6 +6958,7 @@ input.klide-rail-search:focus-visible {
 .klide-focus-main {
   position: relative;
   z-index: 1;
+  background: var(--bg-elevated);
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -12731,12 +12724,6 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 
 /* The rail, integrated: no hairline, the window's surface. */
-/* The rail paints the shell's own surface rather than going transparent:
-   what shows through a transparent rail is the page behind it, which is not
-   the same grey as the strip and the gutters around the card. */
-.klide-focus-rail[data-variant="workspace"] {
-  background: var(--bg) !important;
-}
 .klide-focus-rail[data-variant="workspace"] .klide-rail-inner {
   background: transparent;
 }
@@ -12752,7 +12739,6 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   padding-top: 0;
   border-radius: var(--radius-xl);
   overflow: hidden;
-  background: var(--bg-elevated);
   /* A hairline and a 1px contact shadow only. The panel shadow's long blur
      pooled in the 8px gutter under the card and greyed it darker than the
      rail beside it, so the window's grey read as two colours. */
