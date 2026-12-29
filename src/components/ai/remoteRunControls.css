@@ -25,7 +25,7 @@
 .klide-remote-changes-panel summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: default; font-size: 11px; }
 .klide-remote-changes-panel summary::-webkit-details-marker { display: none; }
 .klide-remote-changes-panel details[open] summary > svg { transform: rotate(180deg); }
-.klide-remote-changes-panel > details code { display: block; margin-top: 8px; overflow-wrap: anywhere; font-size: 10px; }
+.klide-remote-changes-panel > details code { display: block; margin-top: 8px; overflow-wrap: anywhere; font-size: 11px; }
 @media (max-width: 520px) { .klide-remote-controls { gap: 8px; } .klide-remote-controls-machine > span:first-of-type { max-width: 110px; } }
 .klide-remote-changes-diff { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 0 12px; }
 .klide-remote-changes-count { font-variant-numeric: tabular-nums; }

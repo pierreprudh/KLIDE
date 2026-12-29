@@ -152,7 +152,7 @@ function CountLabel({ done, total }: { done: number; total: number }) {
     <span
       style={{
         color: "var(--fg-subtle)",
-        fontSize: 10.5,
+        fontSize: 11,
         fontWeight: 500,
         fontFamily: "var(--font-mono)",
         fontVariantNumeric: "tabular-nums",
@@ -171,7 +171,7 @@ function GoalLine({ goal, size }: { goal: string; size: number }) {
         style={{
           flex: "none",
           color: "var(--fg-dim)",
-          fontSize: 9.5,
+          fontSize: 11,
           fontWeight: 600,
           letterSpacing: "0.09em",
           textTransform: "uppercase",
@@ -396,7 +396,7 @@ function MomentLine({ moment, index, planStart }: { moment: TodoMoment; index: n
       <span
         style={{
           fontFamily: "var(--font-mono)",
-          fontSize: 10.5,
+          fontSize: 11,
           lineHeight: "17px",
           color: "var(--fg-dim)",
           fontVariantNumeric: "tabular-nums",
@@ -509,7 +509,7 @@ function TodoRow({
         <span
           style={{
             fontFamily: "var(--font-mono)",
-            fontSize: 10.5,
+            fontSize: 11,
             color: "var(--fg-dim)",
             fontVariantNumeric: "tabular-nums",
             whiteSpace: "nowrap",

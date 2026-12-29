@@ -31,6 +31,9 @@ export type ShortcutId =
   | "find-in-file"
   | "toggle-terminal"
   | "toggle-sidebar"
+  | "zoom-in"
+  | "zoom-out"
+  | "zoom-reset"
   | "settings"
   | "profile"
   | "cheatsheet"
@@ -70,6 +73,9 @@ export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
   "find-in-file": { keys: ["⌘", "F"], label: "Find in file (editor)" },
   "toggle-terminal": { keys: ["⌘", "`"], label: "Toggle terminal" },
   "toggle-sidebar": { keys: ["⌘", "B"], label: "Fold / unfold the sidebar" },
+  "zoom-in": { keys: ["⌘", "="], label: "Make everything larger" },
+  "zoom-out": { keys: ["⌘", "−"], label: "Make everything smaller" },
+  "zoom-reset": { keys: ["⌘", "0"], label: "Back to the usual size" },
   settings: { keys: ["⌘", ","], label: "Settings" },
   profile: { keys: ["⌘", "."], label: "Profile" },
   cheatsheet: { keys: ["⌘", "/"], label: "Keyboard shortcuts" },
@@ -113,7 +119,7 @@ export const SHORTCUT_GROUPS: { title: string; ids: ShortcutId[] }[] = [
   },
   {
     title: "Panels & views",
-    ids: ["toggle-sidebar", "toggle-terminal", "settings", "profile", "cheatsheet"],
+    ids: ["toggle-sidebar", "toggle-terminal", "zoom-in", "zoom-out", "zoom-reset", "settings", "profile", "cheatsheet"],
   },
   {
     title: "AI panel",

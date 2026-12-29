@@ -338,7 +338,7 @@ const AskerMark = memo(function AskerMark({
         border: "1px solid var(--border)",
         color: "var(--fg-subtle)",
         fontFamily: "var(--font-ui)",
-        fontSize: 9,
+        fontSize: 11,
         fontWeight: 600,
         letterSpacing: "0.01em",
         userSelect: "none",
@@ -4396,7 +4396,7 @@ export function AiPanel({
         panelId={sidePanelId} onOpen={() => openSideQuestion()} />}
       {fileDragOver && canAttachFiles && (
         <div aria-hidden="true" style={{ position: "absolute", inset: 0, zIndex: 45, pointerEvents: "none", display: "grid", placeItems: "center", background: "color-mix(in srgb, var(--accent-soft) 55%, transparent)", border: "2px dashed var(--accent)", borderRadius: "inherit" }}>
-          <div style={{ fontSize: 13, fontWeight: 500, color: "var(--accent)", background: "var(--bg-elevated)", padding: "6px 12px", borderRadius: "var(--radius-md)", border: "1px solid var(--border)" }}>{photoGate.dropHint}</div>
+          <div style={{ fontSize: 13, fontWeight: 500, color: "var(--accent-strong)", background: "var(--bg-elevated)", padding: "6px 12px", borderRadius: "var(--radius-md)", border: "1px solid var(--border)" }}>{photoGate.dropHint}</div>
         </div>
       )}
       {variant !== "focus" ? (
@@ -4412,7 +4412,7 @@ export function AiPanel({
               display: "flex",
               alignItems: "center",
               gap: 5,
-              fontSize: 9.5,
+              fontSize: 11,
               letterSpacing: "0.04em",
               color: serverError ? "var(--danger)" : "var(--fg-dim)",
             }}
@@ -4441,7 +4441,7 @@ export function AiPanel({
                 onMouseEnter={(e) => { if (!opts.disabled) e.currentTarget.style.background = "var(--bg-hover)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
               >
-                <span style={{ ...menuActionIconStyle, color: opts.busy ? "var(--accent)" : "currentColor" }}>{opts.icon}</span>
+                <span style={{ ...menuActionIconStyle, color: opts.busy ? "var(--accent-strong)" : "currentColor" }}>{opts.icon}</span>
                 <span style={{ flex: 1 }}>{opts.label}</span>
               </button>
             );
@@ -4767,7 +4767,7 @@ export function AiPanel({
                   <div
                     key={gi}
                     title={`${a.path} — kept in this run's transcript, not in local history`}
-                    style={{ width: 92, height: 92, display: "grid", placeContent: "center", justifyItems: "center", gap: 5, padding: 8, border: "1px solid var(--border)", borderRadius: 10, background: "var(--bg-elevated)", color: "var(--fg-subtle)", fontSize: 10.5, lineHeight: 1.3, textAlign: "center", overflow: "hidden", flexShrink: 0 }}
+                    style={{ width: 92, height: 92, display: "grid", placeContent: "center", justifyItems: "center", gap: 5, padding: 8, border: "1px solid var(--border)", borderRadius: 10, background: "var(--bg-elevated)", color: "var(--fg-subtle)", fontSize: 11, lineHeight: 1.3, textAlign: "center", overflow: "hidden", flexShrink: 0 }}
                   >
                     <FileTypeIcon name={a.path} size={18} />
                     <span style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -4797,7 +4797,7 @@ export function AiPanel({
               )}
               <div className="ai-msg-in" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", margin: "14px 0 12px", opacity: dimmed ? 0.4 : undefined, transition: "opacity var(--motion-med) var(--ease-out)" }}>
                 {m.subagent && (
-                  <div style={{ marginBottom: 4, paddingRight: askerGutter + 2, fontFamily: "var(--font-mono)", fontSize: 11, fontWeight: 500, letterSpacing: "0.01em", color: "var(--accent)", userSelect: "none" }}>
+                  <div style={{ marginBottom: 4, paddingRight: askerGutter + 2, fontFamily: "var(--font-mono)", fontSize: 11, fontWeight: 500, letterSpacing: "0.01em", color: "var(--accent-strong)", userSelect: "none" }}>
                     @{m.subagent}
                   </div>
                 )}
@@ -4879,7 +4879,7 @@ export function AiPanel({
                   <div
                     className="klide-msg-meta"
                     title={m.tokenInfo ? (m.tokenInfo.exact ? "Exact count from the model's tokenizer" : "Estimate — this provider has no tokenizer endpoint") : undefined}
-                    style={{ marginTop: 3, paddingRight: askerGutter, display: "flex", gap: 12, fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--fg-dim)", letterSpacing: "0.02em", userSelect: "none" }}
+                    style={{ marginTop: 3, paddingRight: askerGutter, display: "flex", gap: 12, fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-dim)", letterSpacing: "0.02em", userSelect: "none" }}
                   >
                     {m.ts !== undefined && <span>{formatClock(m.ts)}</span>}
                     {m.tokenInfo && <span>{m.tokenInfo.exact ? "" : "~"}{m.tokenInfo.count.toLocaleString()} tokens</span>}
@@ -5220,7 +5220,7 @@ export function AiPanel({
               gap: 4,
               padding: 4,
               borderRadius: 6,
-              color: streaming ? "var(--accent)" : "var(--fg-subtle)",
+              color: streaming ? "var(--accent-strong)" : "var(--fg-subtle)",
               cursor: "default",
               opacity: 0.7,
               transition: "opacity var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), bottom var(--motion-med) var(--ease-out), left 420ms cubic-bezier(0.32, 0.72, 0, 1)",
@@ -5755,7 +5755,7 @@ export function AiPanel({
 	                              <span style={{ display: "grid", gap: 1, minWidth: 0 }}>
 	                              <span style={{ fontSize: 12, fontWeight: vibeThinking && active ? 600 : 500 }}>{option.label}</span>
 	                              {option.value === undefined && (
-	                                <span style={{ fontSize: 10.5, color: "var(--fg-dim)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{option.desc}</span>
+	                                <span style={{ fontSize: 11, color: "var(--fg-dim)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{option.desc}</span>
 	                              )}
 	                              </span>
 	                            </span>
@@ -5914,7 +5914,7 @@ export function AiPanel({
                       );
                     })()}
                     <div style={{ height: 1, background: "var(--border)", margin: "10px 0 8px" }} />
-                    <div style={{ display: "grid", gap: 4, color: "var(--fg-dim)", fontSize: 10.5, lineHeight: 1.35 }}>
+                    <div style={{ display: "grid", gap: 4, color: "var(--fg-dim)", fontSize: 11, lineHeight: 1.35 }}>
                       <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
                         <span>Prompt + draft</span>
                         <span style={{ fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}><TweenedNumber value={budget.promptUsed} format={formatWholeTokens} /></span>

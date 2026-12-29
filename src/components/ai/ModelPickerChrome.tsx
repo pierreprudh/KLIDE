@@ -19,7 +19,7 @@ export function ModelPickerHeader({ icon, title, caption }: { icon?: ReactNode; 
       background: "var(--bg-elevated)", border: "1px solid var(--border)", flexShrink: 0 }}>{icon}</span>}
     <div style={{ flex: 1, minWidth: 0 }}>
       <div style={{ fontSize: 12, fontWeight: 600, color: "var(--fg-strong)", letterSpacing: "-0.005em" }}>{title}</div>
-      <div style={{ fontSize: 10, color: "var(--fg-dim)", marginTop: 1 }}>{caption}</div>
+      <div style={{ fontSize: 11, color: "var(--fg-dim)", marginTop: 1 }}>{caption}</div>
     </div>
   </div>;
 }

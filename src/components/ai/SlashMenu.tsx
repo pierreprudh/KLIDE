@@ -55,7 +55,7 @@ export function SlashMenu({
         return (
         <Fragment key={cmd.name}>
         {cmd.group && matches[idx - 1]?.group !== cmd.group && (
-          <div style={{ padding: "6px 8px 3px", color: "var(--fg-dim)", fontSize: 10 }}>{cmd.group}</div>
+          <div style={{ padding: "6px 8px 3px", color: "var(--fg-dim)", fontSize: 11 }}>{cmd.group}</div>
         )}
         <div
           role="option"
@@ -75,7 +75,7 @@ export function SlashMenu({
           }}
         >
           {lede ? (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--accent)", fontSize: 12, fontWeight: 500, whiteSpace: "nowrap" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--accent-strong)", fontSize: 12, fontWeight: 500, whiteSpace: "nowrap" }}>
               {lede.label}
               {lede.mark && <SkillMarkGlyph mark={lede.mark} size={13} />}
             </span>

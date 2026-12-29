@@ -212,7 +212,7 @@ function PeerLinkItem({
             color: "var(--fg)",
           }}
         >
-          <div style={{ fontSize: 10.5, lineHeight: 1.3, color: "var(--fg-dim)" }}>Agent conversation</div>
+          <div style={{ fontSize: 11, lineHeight: 1.3, color: "var(--fg-dim)" }}>Agent conversation</div>
           {/* This thread first, then the peer. Only the peer is a link — the
               card is already inside this one. */}
           <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, fontSize: 12, lineHeight: 1.35, color: "var(--fg-subtle)" }}>
@@ -229,7 +229,7 @@ function PeerLinkItem({
               onClick={() => void toggleExchange()}
               aria-expanded={false}
               title="Show what was exchanged"
-              style={{ display: "flex", alignItems: "stretch", gap: 9, padding: 0, border: 0, background: "transparent", color: "var(--fg-dim)", font: "inherit", fontSize: 10.5, lineHeight: 1.3, textAlign: "left", cursor: "default", minHeight: 16 }}
+              style={{ display: "flex", alignItems: "stretch", gap: 9, padding: 0, border: 0, background: "transparent", color: "var(--fg-dim)", font: "inherit", fontSize: 11, lineHeight: 1.3, textAlign: "left", cursor: "default", minHeight: 16 }}
               onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-subtle)"; }}
               onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-dim)"; }}
             >

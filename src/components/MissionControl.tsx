@@ -236,11 +236,8 @@ function boardReasonChipStyle(tone: RunBoardReasonTone): React.CSSProperties {
     alignItems: "center",
     gap: 4,
     height: 16,
-    padding: "0 3px",
-    borderRadius: "var(--radius-xs)",
     color: fg,
-    fontFamily: "var(--font-mono)",
-    fontSize: 10,
+    fontSize: 11.5,
     fontWeight: 500,
     lineHeight: 1,
     flexShrink: 0,
@@ -281,7 +278,7 @@ function RoutineBadge({ run }: { run: Pick<Run, "title"> }) {
         flexShrink: 0,
         color: "var(--fg-subtle)",
         fontFamily: "var(--font-mono)",
-        fontSize: 9,
+        fontSize: 11,
         lineHeight: 1,
       }}
     >
@@ -333,7 +330,7 @@ function ModelProviderBadge({ model }: { model: string | null }) {
   return (
     <span
       style={{
-        fontSize: 9,
+        fontSize: 11,
         fontWeight: 600,
         fontFamily: "var(--font-mono)",
         letterSpacing: "0.04em",
@@ -528,7 +525,7 @@ function RunRow({
         padding: compact ? "6px 10px" : "8px 10px",
         borderRadius: "var(--radius-sm)",
         background: selected
-          ? "var(--bg-selected)"
+          ? "var(--row-selected)"
           : hovered
           ? "var(--bg-hover)"
           : dismissAction
@@ -557,13 +554,9 @@ function RunRow({
           {run.kind === "task" && (
             <span
               style={{
-                fontSize: 9,
-                fontWeight: 600,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase",
-                color: "var(--accent)",
+                fontSize: 11,
+                color: "var(--fg-subtle)",
                 flexShrink: 0,
-                fontFamily: "var(--font-mono)",
               }}
             >
               Task
@@ -585,7 +578,7 @@ function RunRow({
           </span>
           {run.archived && (
             <span style={{ fontSize: 11, color: "var(--fg-subtle)", flexShrink: 0 }}>
-              · archived
+              Archived
             </span>
           )}
         </span>
@@ -600,7 +593,7 @@ function RunRow({
                 // For a live run the last event IS the current activity — colour
                 // it accent so it reads as "now", not "last did". Finished runs
                 // keep the quiet muted treatment.
-                color: run.status === "running" ? "var(--accent)" : "var(--fg-muted)",
+                color: run.status === "running" ? "var(--accent-strong)" : "var(--fg-muted)",
                 lineHeight: 1.3,
                 overflow: "hidden",
                 minWidth: 0,
@@ -613,9 +606,8 @@ function RunRow({
           ) : null}
           <span
             style={{
-              fontSize: 11,
+              fontSize: 11.5,
               color: "var(--fg-subtle)",
-              fontFamily: "var(--font-mono)",
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
@@ -633,24 +625,24 @@ function RunRow({
               <>
                 {modelProvider(run.model)}
                 {modelShortName(run.model) ? (
-                  <span style={{ marginLeft: 5, fontSize: 10 }}>{modelShortName(run.model)}</span>
+                  <span style={{ marginLeft: 3, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{modelShortName(run.model)}</span>
                 ) : null}
               </>
             ) : run.source === "claude-code" ? (
               <>
                 <AnthropicMark size={11} />
                 {SOURCE_LABEL[run.source]}
-                {run.model ? <span style={{ marginLeft: 5, fontSize: 10 }}>{runModelLabel(run)}</span> : null}
+                {run.model ? <span style={{ marginLeft: 3, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{runModelLabel(run)}</span> : null}
               </>
             ) : run.source === "klide" && run.provider ? (
               <>
                 {runAgentLabel(run)}
-                {run.model ? <span style={{ marginLeft: 5, fontSize: 10 }}>{runModelLabel(run)}</span> : null}
+                {run.model ? <span style={{ marginLeft: 3, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{runModelLabel(run)}</span> : null}
               </>
             ) : (
               <>
                 {SOURCE_LABEL[run.source]}
-                {run.model ? <span style={{ marginLeft: 5, fontSize: 10 }}>{runModelLabel(run)}</span> : null}
+                {run.model ? <span style={{ marginLeft: 3, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{runModelLabel(run)}</span> : null}
               </>
             )}
             {/* Row stays minimal: status + provider + model. Branch, cost,
@@ -705,10 +697,7 @@ function RunRow({
             ? "color-mix(in srgb, var(--danger) 18%, var(--bg-elevated))"
             : "var(--bg-hover)",
           color: dismissAction.danger ? "var(--danger)" : "var(--fg-muted)",
-          fontSize: 9,
-          fontFamily: "var(--font-mono)",
-          textTransform: "uppercase",
-          letterSpacing: "0.05em",
+          fontSize: 11,
           cursor: "default",
           opacity: Math.min(1, Math.abs(dragX) / actionWidth),
           pointerEvents: swipeOpen || dragX <= -24 ? "auto" : "none",
@@ -792,7 +781,7 @@ function QuickSend({ taskId, onSent }: { taskId: string; onSent: () => void }) {
         placeItems: "center",
         borderRadius: "var(--radius-sm)",
         border: "1px solid var(--border)",
-        color: "var(--accent)",
+        color: "var(--accent-strong)",
         background: "var(--accent-soft)",
       }}
     >
@@ -1540,7 +1529,7 @@ function ProcessNoteStack({ notes, defaultOpen }: { notes: string[]; defaultOpen
           background: "transparent",
           color: "var(--fg-dim)",
           fontFamily: "var(--font-mono)",
-          fontSize: 10,
+          fontSize: 11,
         }}
       >
         <summary
@@ -1655,10 +1644,8 @@ function ToolDetailBlock({ label, value }: { label: string; value: string }) {
     <div style={{ display: "grid", gap: 3 }}>
       <div
         style={{
-          color: "var(--fg-dim)",
-          textTransform: "uppercase",
-          letterSpacing: "0.08em",
-          fontSize: 9,
+          color: "var(--fg-subtle)",
+          fontSize: 11,
         }}
       >
         {label}
@@ -1670,7 +1657,7 @@ function ToolDetailBlock({ label, value }: { label: string; value: string }) {
           overflowWrap: "anywhere",
           color: "var(--fg-subtle)",
           fontFamily: "var(--font-mono)",
-          fontSize: 10,
+          fontSize: 11,
           lineHeight: 1.45,
         }}
       >
@@ -1724,7 +1711,7 @@ function ToolDisclosure({ tool }: { tool: RunToolCall }) {
         background: "transparent",
         color: "var(--fg-dim)",
         fontFamily: "var(--font-mono)",
-        fontSize: 10,
+        fontSize: 11,
       }}
     >
       <summary
@@ -1794,7 +1781,7 @@ function ToolCard({ name, summary }: { name: string; summary?: string }) {
         width: "fit-content",
         margin: "4px 0",
         fontFamily: "var(--font-mono)",
-        fontSize: 10,
+        fontSize: 11,
         lineHeight: 1.3,
         color: "var(--fg-dim)",
       }}
@@ -2387,7 +2374,7 @@ function ModelSelect({
         >
           {label}
         </span>
-        <span style={{ color: "var(--fg-subtle)", fontSize: 10 }}>▾</span>
+        <span style={{ color: "var(--fg-subtle)", fontSize: 11 }}>▾</span>
       </button>
       {open && (
         <div
@@ -2419,12 +2406,9 @@ function ModelSelect({
                       display: "flex",
                       alignItems: "center",
                       gap: 6,
-                      fontSize: 10,
-                      letterSpacing: "0.06em",
-                      textTransform: "uppercase",
-                      color: "var(--fg-dim)",
+                      fontSize: 11.5,
+                      color: "var(--fg-subtle)",
                       padding: "8px 12px 4px",
-                      fontFamily: "var(--font-mono)",
                       borderBottom: "1px solid var(--border)",
                     }}
                   >
@@ -2462,8 +2446,8 @@ function ModelSelect({
                         textAlign: "left",
                         fontSize: 12,
                         padding: "7px 12px",
-                        color: isSelected ? "var(--accent)" : "var(--fg)",
-                        background: isSelected ? "var(--bg-selected)" : "transparent",
+                        color: isSelected ? "var(--fg-strong)" : "var(--fg)",
+                        background: isSelected ? "var(--row-selected)" : "transparent",
                         border: "none",
                         cursor: "default",
                         fontFamily: "var(--font-mono)",
@@ -2559,11 +2543,8 @@ function TaskDetail({ task, theme }: { task: TaskSession; theme: ThemeId }) {
                 display: "flex",
                 alignItems: "center",
                 gap: 6,
-                fontSize: 11,
-                letterSpacing: "0.04em",
-                textTransform: "uppercase",
+                fontSize: 12,
                 color: STATUS_COLOR[task.status],
-                fontFamily: "var(--font-mono)",
               }}
             >
               {STATUS_LABEL[task.status]}
@@ -2620,11 +2601,8 @@ function TaskDetail({ task, theme }: { task: TaskSession; theme: ThemeId }) {
           >
             <span
               style={{
-                fontSize: 10,
-                letterSpacing: "0.06em",
-                textTransform: "uppercase",
+                fontSize: 12,
                 color: "var(--fg-subtle)",
-                fontFamily: "var(--font-mono)",
               }}
             >
               Model
@@ -3617,7 +3595,7 @@ function ProjectOption({ label, active, muted, onClick }: { label: string; activ
       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", opacity: muted ? 0.5 : 1 }}>{label}</span>
       {/* Workspaces with no runs yet read quieter, with a hint, so an empty
           board after selecting one isn't a surprise. */}
-      {muted && <span style={{ fontSize: 10, fontFamily: "var(--font-mono)", color: "var(--fg-dim)", flexShrink: 0 }}>no runs</span>}
+      {muted && <span style={{ fontSize: 11, fontFamily: "var(--font-mono)", color: "var(--fg-dim)", flexShrink: 0 }}>no runs</span>}
       {active && (
         <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="var(--accent)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M11.5 4l-5.5 6L2.5 7" /></svg>
       )}
@@ -3790,10 +3768,8 @@ function LiveSessionsStrip({
           gap: 7,
           marginBottom: 6,
           paddingRight: 8,
-          fontSize: 10.5,
+          fontSize: 12.5,
           fontWeight: 600,
-          letterSpacing: "0.06em",
-          textTransform: "uppercase",
           color: "var(--fg-subtle)",
         }}
       >
@@ -3884,11 +3860,9 @@ function LiveSessionsStrip({
               marginTop: sessions.length > 0 ? 10 : 0,
               marginBottom: 6,
               paddingRight: 8,
-              fontSize: 10.5,
+              fontSize: 12.5,
               fontWeight: 600,
-              letterSpacing: "0.06em",
-              textTransform: "uppercase",
-              color: "var(--fg-dim)",
+              color: "var(--fg-subtle)",
             }}
           >
             Recent
@@ -4573,7 +4547,7 @@ export function MissionControl({
         /* Live-strip hover swap — the row rests as data (relative time) and
            offers its action (Reattach) in the same footprint under the
            pointer. Rows without an action keep the timestamp. */
-        .live-act { display: none; color: var(--accent); font-weight: 500; }
+        .live-act { display: none; color: var(--accent-strong); font-weight: 500; }
         .live-row.has-act:hover .live-act { display: inline; }
         .live-row.has-act:hover .live-rest { display: none; }
         @media (prefers-reduced-motion: reduce) {
@@ -4624,7 +4598,7 @@ export function MissionControl({
             aria-pressed={showArchived}
             title={showArchived ? "Hide archived sessions" : "Show archived sessions"}
             className="mc-iconbtn"
-            style={showArchived ? { color: "var(--accent)", background: "var(--accent-soft)" } : undefined}
+            style={showArchived ? { color: "var(--fg-strong)", background: "var(--row-selected)" } : undefined}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <rect x="3" y="4" width="18" height="4" rx="1" />
@@ -4757,18 +4731,16 @@ export function MissionControl({
                 <div key={section} style={{ marginBottom: 14 }}>
                   <div
                     className="mc-sec-head"
-                    // Git Review's section label: UI face, bold caps, the
-                    // name in body colour and the count dim beside it.
+                    // Git Review's section label: the name in body colour and
+                    // the count dim beside it.
                     style={{
                       display: "flex",
                       alignItems: "center",
                       gap: 6,
                       height: 28,
                       padding: "0 10px",
-                      fontSize: 11,
-                      fontWeight: 700,
-                      letterSpacing: "0.04em",
-                      textTransform: "uppercase",
+                      fontSize: 12.5,
+                      fontWeight: 600,
                       color: "var(--fg)",
                     }}
                   >
@@ -4787,7 +4759,7 @@ export function MissionControl({
                         textTransform: "none",
                         letterSpacing: "0.01em",
                         fontWeight: 400,
-                        fontSize: 10.5,
+                        fontSize: 11,
                         color: "var(--fg-dim)",
                       }}
                     >
@@ -4833,7 +4805,7 @@ export function MissionControl({
                                 alignItems: "center",
                                 gap: 5,
                                 padding: "0 3px 4px",
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontFamily: "var(--font-mono)",
                                 color: "var(--fg-dim)",
                               }}

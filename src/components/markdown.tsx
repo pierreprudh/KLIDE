@@ -139,7 +139,7 @@ function BlockShell({ lang, actions, children }: { lang: string; actions: ReactN
       >
         <span
           style={{
-            fontSize: 9,
+            fontSize: 11,
             fontWeight: 600,
             textTransform: "lowercase",
             color: "var(--fg-dim)",
@@ -170,15 +170,16 @@ function BlockAction({
 }) {
   return (
     <button
+      className="klide-hit"
       onClick={onClick}
       title={title}
       style={{
-        fontSize: 9,
+        fontSize: 11,
         fontWeight: 600,
         letterSpacing: "0.08em",
         textTransform: "uppercase",
         fontFamily: "var(--font-mono)",
-        color: active ? "var(--accent)" : "var(--fg-dim)",
+        color: active ? "var(--accent-strong)" : "var(--fg-dim)",
         padding: "2px 7px",
         borderRadius: "var(--radius-xs)",
         background: "transparent",
@@ -355,7 +356,7 @@ export const VisualSurface = memo(function VisualSurface({ visual, scope, growin
           style={{
             marginTop: 10,
             fontFamily: "var(--font-mono)",
-            fontSize: 9,
+            fontSize: 11,
             letterSpacing: "0.04em",
             color: "var(--fg-dim)",
           }}
@@ -607,7 +608,7 @@ function ExternalLink({
         void openExternal(href);
       }}
       style={{
-        color: "var(--accent)",
+        color: "var(--accent-strong)",
         textDecoration: "underline",
         textDecorationColor: "color-mix(in srgb, var(--accent) 35%, transparent)",
         textUnderlineOffset: 2,
@@ -919,7 +920,7 @@ function renderProse(text: string, keyBase: string, options?: MarkdownOptions): 
                 display: "grid",
                 placeItems: "center",
                 color: "var(--bg)",
-                fontSize: 9,
+                fontSize: 11,
                 fontWeight: 700,
                 lineHeight: 1,
               }}
@@ -1016,7 +1017,7 @@ function renderProse(text: string, keyBase: string, options?: MarkdownOptions): 
                   key={ci}
                   style={{
                     ...cellStyle(ci),
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: 600,
                     letterSpacing: "0.07em",
                     textTransform: "uppercase",

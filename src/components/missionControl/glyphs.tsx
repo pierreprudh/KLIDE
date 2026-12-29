@@ -318,7 +318,7 @@ export function IconActionButton({
           placeItems: "center",
           border: "none",
           padding: 0,
-          color: accent ? "var(--accent)" : "var(--fg-subtle)",
+          color: accent ? "var(--accent-strong)" : "var(--fg-subtle)",
           background: "transparent",
           opacity: disabled ? 0.45 : 1,
           cursor: "default",

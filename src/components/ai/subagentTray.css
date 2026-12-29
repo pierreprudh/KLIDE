@@ -226,7 +226,7 @@
 }
 
 .klide-mission-review-icon[data-accept] {
-  color: var(--accent);
+  color: var(--accent-strong);
 }
 
 .klide-mission-review-icon:hover:not(:disabled) {

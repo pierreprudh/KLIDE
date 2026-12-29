@@ -313,7 +313,7 @@ export function AccountControl({
                 {busy === acc.name ? (
                   <span style={{ fontSize: 11, color: "var(--fg-dim)", flexShrink: 0 }}>switching…</span>
                 ) : acc.active ? (
-                  <span style={{ fontSize: 10.5, color: "var(--fg-subtle)", flexShrink: 0 }}>active</span>
+                  <span style={{ fontSize: 11, color: "var(--fg-subtle)", flexShrink: 0 }}>active</span>
                 ) : null}
               </button>
             ))}
@@ -364,7 +364,7 @@ export function AccountControl({
             )}
 
             {claudeNote && draft !== null && (
-              <div style={{ padding: "2px 12px 6px", fontSize: 10.5, color: "var(--fg-subtle)", lineHeight: 1.4 }}>
+              <div style={{ padding: "2px 12px 6px", fontSize: 11, color: "var(--fg-subtle)", lineHeight: 1.4 }}>
                 Reads Claude Code's keychain — you may see a one-time macOS prompt.
               </div>
             )}

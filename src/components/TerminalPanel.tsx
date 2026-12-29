@@ -213,7 +213,7 @@ function TerminalTabButton({
       {status && (
         <span title={status} style={{
           maxWidth: 190, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-          fontSize: 10, paddingInline: 4, color: "var(--terminal-fg)",
+          fontSize: 11, paddingInline: 4, color: "var(--terminal-fg)",
         }}>· {status}</span>
       )}
       <button

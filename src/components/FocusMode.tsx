@@ -1972,7 +1972,7 @@ function KlideImprint() {
         <filter id="klide-focus-imprint-filter" x="-5%" y="-5%" width="110%" height="110%">
           {/* Inner shadow: the shape minus itself shifted down and blurred
               leaves the top inside edge — the lip the light can't reach. */}
-          <feGaussianBlur in="SourceAlpha" stdDeviation="11" result="blur" />
+          <feGaussianBlur in="SourceAlpha" stdDeviation="7" result="blur" />
           <feOffset in="blur" dy="7" result="shifted" />
           <feComposite in="SourceAlpha" in2="shifted" operator="out" result="topEdge" />
           <feFlood className="klide-focus-imprint-shade" result="shade" />

@@ -301,7 +301,7 @@ export function CheckpointPanel({ runId, onOpenFile, onOpenDiff }: Props) {
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 7,
-                fontSize: 10,
+                fontSize: 11,
                 letterSpacing: "0.06em",
                 textTransform: "uppercase",
                 color: "var(--fg-subtle)",
@@ -414,7 +414,7 @@ export function CheckpointPanel({ runId, onOpenFile, onOpenDiff }: Props) {
                     <span
                       className="klide-checkpoint-time"
                       data-hidden={rowBusy}
-                      style={{ fontSize: 10, color: "var(--fg-dim)", whiteSpace: "nowrap" }}
+                      style={{ fontSize: 11, color: "var(--fg-dim)", whiteSpace: "nowrap" }}
                     >
                       {relativeTime(entry.ts)}
                     </span>

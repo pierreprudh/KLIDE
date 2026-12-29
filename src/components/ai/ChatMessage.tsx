@@ -469,7 +469,7 @@ function BackgroundSubagentReport({
   );
   return (
     <div className="klide-worker" style={{ margin: "4px 0 8px" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: "var(--font-mono)", fontSize: 11, fontWeight: 500, letterSpacing: "0.01em", color: "var(--accent)", marginBottom: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: "var(--font-mono)", fontSize: 11, fontWeight: 500, letterSpacing: "0.01em", color: "var(--accent-strong)", marginBottom: 4 }}>
         <span>@{role}</span>
         <WorkerCancelButton key={runId} runId={runId} active={pending && isWatchable(watch.activity)} />
         {/* Without a run id to watch there is still something to say. */}
@@ -495,7 +495,7 @@ function BackgroundSubagentReport({
         </SubagentWatchBody>
       )}
       {content.trim() && (
-        <div style={{ marginTop: 4, padding: "8px 11px", fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "1px solid var(--border)", borderLeft: "2px solid var(--accent)", borderRadius: "var(--radius-sm)" }}>
+        <div style={{ marginTop: 4, padding: "8px 11px", fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)" }}>
           {renderMarkdown(content)}
         </div>
       )}
@@ -591,7 +591,7 @@ function CoordinationLine({
         {peer && (
           <span
             title={peerId}
-            style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, maxWidth: "40%", fontFamily: "var(--font-mono)", fontSize: 11.5, fontWeight: 500, color: "var(--accent)" }}
+            style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, maxWidth: "40%", fontFamily: "var(--font-mono)", fontSize: 11.5, fontWeight: 500, color: "var(--accent-strong)" }}
           >
             {mark && <span aria-hidden="true" style={{ display: "inline-flex", flexShrink: 0 }}>{mark.node}</span>}
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>@{peer}</span>
@@ -1035,7 +1035,7 @@ function ToolResultRow({
           <span
             style={{
               fontFamily: "var(--font-mono)",
-              fontSize: 10.5,
+              fontSize: 11,
               color: "var(--fg-dim)",
               flexShrink: 0,
             }}
@@ -1048,7 +1048,7 @@ function ToolResultRow({
             title={`Run by ${providerName(observedBy as ProviderId)} under its own permissions — not reviewed by Klide`}
             style={{
               fontFamily: "var(--font-mono)",
-              fontSize: 10.5,
+              fontSize: 11,
               color: "var(--fg-dim)",
               flexShrink: 0,
               whiteSpace: "nowrap",
@@ -1068,8 +1068,6 @@ function ToolResultRow({
             color: "var(--fg-subtle)",
             background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))",
             border: "1px solid var(--border)",
-            // An accent left-rail marks output that came back from a subagent.
-            ...(isSubagent ? { borderLeft: "2px solid var(--accent)" } : null),
             borderRadius: "var(--radius-sm)",
           }}
         >

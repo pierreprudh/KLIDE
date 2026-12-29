@@ -309,7 +309,7 @@ export function LayoutBento({
               style={{
                 marginTop: 12,
                 marginBottom: 6,
-                fontSize: 9,
+                fontSize: 11,
                 letterSpacing: 0.4,
                 textTransform: "uppercase",
                 color: "var(--fg-subtle)",
@@ -368,7 +368,7 @@ export function LayoutBento({
                       {grid.name}
                       {isActive ? " · active" : ""}
                     </span>
-                    <span style={{ display: "block", fontSize: 9, color: "var(--fg-subtle)" }}>
+                    <span style={{ display: "block", fontSize: 11, color: "var(--fg-subtle)" }}>
                       {grid.areas.length} block{grid.areas.length === 1 ? "" : "s"}
                     </span>
                   </span>

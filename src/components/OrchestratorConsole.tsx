@@ -416,7 +416,7 @@ function TaskReadout({ total, ready }: { total: number; ready: number }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <span style={{ fontSize: "var(--fs-xs)", color: "var(--fg-subtle)" }}>
-        <span style={{ ...mono, fontSize: "var(--fs-md)", color: ready > 0 ? "var(--accent)" : "var(--fg-strong)" }}>{ready}</span>
+        <span style={{ ...mono, fontSize: "var(--fs-md)", color: ready > 0 ? "var(--accent-strong)" : "var(--fg-strong)" }}>{ready}</span>
         <span style={{ opacity: 0.7 }}> of {total} ready</span>
       </span>
       <div style={{ display: "flex", gap: 5, width: 148 }} aria-hidden>
@@ -501,7 +501,7 @@ function ModelOption({ model, active, fav, onPick, onToggleFav }: { model: strin
         title={fav ? "Unfavorite" : "Favorite"}
         aria-label={fav ? "Unfavorite" : "Favorite"}
         aria-pressed={fav}
-        style={{ flexShrink: 0, width: 26, height: 26, display: "grid", placeItems: "center", borderRadius: "var(--radius-sm)", background: "transparent", color: fav ? "var(--accent)" : "var(--fg-subtle)" }}
+        style={{ flexShrink: 0, width: 26, height: 26, display: "grid", placeItems: "center", borderRadius: "var(--radius-sm)", background: "transparent", color: fav ? "var(--accent-strong)" : "var(--fg-subtle)" }}
         onMouseEnter={(e) => { if (!fav) e.currentTarget.style.color = "var(--accent)"; }}
         onMouseLeave={(e) => { if (!fav) e.currentTarget.style.color = "var(--fg-subtle)"; }}
       >
@@ -638,7 +638,7 @@ function ModelChooser({
             )}
             {groups.map((g) => (
               <div key={g.label} style={{ marginBottom: 2 }}>
-                <div style={{ ...eyebrow, fontSize: 9.5, padding: "6px 9px 4px" }}>{g.label}</div>
+                <div style={{ ...eyebrow, fontSize: 11, padding: "6px 9px 4px" }}>{g.label}</div>
                 {g.items.map((it) => {
                   const on = active === it.id;
                   const chosen = value?.provider === it.id;
@@ -646,7 +646,7 @@ function ModelChooser({
                     <button key={it.id} role="menuitem" onMouseEnter={() => showProvider(it.id)} onClick={() => showProvider(it.id)} style={leftItem(on)}>
                       <span style={{ display: "inline-flex", flexShrink: 0 }}><ProviderLogo id={it.id} size={14} /></span>
                       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.name}</span>
-                      {chosen && <span style={{ display: "inline-flex", color: "var(--accent)", flexShrink: 0 }}><IconCheck size={10} /></span>}
+                      {chosen && <span style={{ display: "inline-flex", color: "var(--accent-strong)", flexShrink: 0 }}><IconCheck size={10} /></span>}
                       <span style={{ display: "inline-flex", color: "var(--fg-dim)", flexShrink: 0 }}><IconChevron size={8} /></span>
                     </button>
                   );
@@ -665,14 +665,14 @@ function ModelChooser({
                 </div>
               ) : (
                 <>
-                  {entry.state === "error" && <div style={{ padding: "6px 9px 2px", fontSize: 10.5, color: "var(--warning)" }}>Couldn't list models — showing default.</div>}
+                  {entry.state === "error" && <div style={{ padding: "6px 9px 2px", fontSize: 11, color: "var(--warning)" }}>Couldn't list models — showing default.</div>}
                   {favs.length > 0 && (
                     <div style={{ marginBottom: 2 }}>
-                      <div style={{ ...eyebrow, fontSize: 9.5, padding: "6px 9px 4px", display: "flex", alignItems: "center", gap: 5, color: "var(--accent)" }}><IconStar filled size={9} /> Favorites</div>
+                      <div style={{ ...eyebrow, fontSize: 11, padding: "6px 9px 4px", display: "flex", alignItems: "center", gap: 5, color: "var(--accent-strong)" }}><IconStar filled size={9} /> Favorites</div>
                       {favs.map(opt)}
                     </div>
                   )}
-                  {favs.length > 0 && rest.length > 0 && <div style={{ ...eyebrow, fontSize: 9.5, padding: "6px 9px 4px" }}>Models</div>}
+                  {favs.length > 0 && rest.length > 0 && <div style={{ ...eyebrow, fontSize: 11, padding: "6px 9px 4px" }}>Models</div>}
                   {rest.map(opt)}
                 </>
               )}
@@ -1246,7 +1246,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
         .klide-orch-run {
           transition: border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out);
         }
-        .klide-orch-run:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong)) !important; color: var(--accent) !important; background: var(--accent-soft) !important; }
+        .klide-orch-run:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong)) !important; color: var(--accent-strong) !important; background: var(--accent-soft) !important; }
         .klide-orch-kpi-value { transition: transform var(--motion-med) var(--ease-out); }
         .klide-orch-kpi:hover .klide-orch-kpi-value { transform: scale(1.14); }
         /* macOS Dock magnification — the hovered segment swells and lights sage;
@@ -1534,7 +1534,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
                                 auto
                               />
                             ) : (
-                              <span style={{ fontSize: 11, color: ov ? "var(--accent)" : "var(--fg-subtle)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{effWorker}</span>
+                              <span style={{ fontSize: 11, color: ov ? "var(--accent-strong)" : "var(--fg-subtle)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{effWorker}</span>
                             )}
                             <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                               {status === "review" && lastAttempt && durableSpec?.dispatch && (

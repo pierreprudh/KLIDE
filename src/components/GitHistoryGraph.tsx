@@ -251,12 +251,12 @@ const RefLabels = memo(function RefLabels({ refs }: { refs: string[] }) {
           title={part.kind === "tag" ? `tag ${part.name}` : part.name}
           style={{
             fontFamily: "var(--font-mono)",
-            fontSize: 10.5,
+            fontSize: 11,
             flexShrink: 0,
             fontWeight: part.kind === "head" ? 700 : 600,
             fontStyle: part.kind === "tag" ? "italic" : undefined,
             color:
-              part.kind === "head" ? "var(--accent)"
+              part.kind === "head" ? "var(--accent-strong)"
               : part.kind === "local" ? "var(--fg-strong)"
               : "var(--fg-subtle)",
           }}
@@ -340,11 +340,9 @@ const HistoryRow = memo(function HistoryRow({
 });
 
 const headerCellStyle: React.CSSProperties = {
-  fontSize: 10,
-  fontWeight: 600,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: "var(--fg-dim)",
+  fontSize: 12,
+  fontWeight: 500,
+  color: "var(--fg-subtle)",
 };
 
 const DETAIL_DIFF_LIMIT = 1200;
@@ -499,7 +497,7 @@ function DetailSection({ icon, label, meta }: { icon: ReactNode; label: string; 
   return (
     <div style={{ height: 28, display: "flex", alignItems: "center", gap: 8, padding: "0 16px", borderTop: "1px solid var(--border)", background: "color-mix(in srgb, var(--bg-hover) 45%, transparent)" }}>
       <span style={{ display: "inline-flex", color: "var(--fg-dim)", flexShrink: 0 }}>{icon}</span>
-      <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--fg-dim)" }}>{label}</span>
+      <span style={{ fontSize: 12, fontWeight: 600, color: "var(--fg-subtle)" }}>{label}</span>
       <span style={{ flex: 1 }} />
       {meta}
     </div>
@@ -621,7 +619,7 @@ export function CommitDetailPane({
         <button
           onClick={copyHash}
           title={hashCopied ? "Copied!" : `Copy full hash\n${detail.hash}`}
-          style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0, border: "none", background: "transparent", padding: "2px 4px", margin: "0 0 0 -4px", borderRadius: "var(--radius-xs)", cursor: "default", fontFamily: "var(--font-mono)", fontSize: 11, color: hashCopied ? "var(--accent)" : "var(--fg-subtle)" }}
+          style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0, border: "none", background: "transparent", padding: "2px 4px", margin: "0 0 0 -4px", borderRadius: "var(--radius-xs)", cursor: "default", fontFamily: "var(--font-mono)", fontSize: 11, color: hashCopied ? "var(--accent-strong)" : "var(--fg-subtle)" }}
           onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
           onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
         >
@@ -691,7 +689,7 @@ export function CommitDetailPane({
               <span style={{ fontFamily: "var(--font-mono)", color: "var(--fg)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
                 {f.path}
               </span>
-              <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, flexShrink: 0 }}>
+              <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, flexShrink: 0 }}>
                 <span style={{ color: "var(--diff-add)" }}>+{f.additions}</span>{" "}
                 <span style={{ color: "var(--diff-remove)" }}>−{f.deletions}</span>
               </span>
@@ -704,7 +702,7 @@ export function CommitDetailPane({
               icon={sectionIcon.diff}
               label="Diff"
               meta={
-                <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5 }}>
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: 11 }}>
                   <span style={{ color: "var(--diff-add)" }}>+{detail.additions}</span>{" "}
                   <span style={{ color: "var(--diff-remove)" }}>−{detail.deletions}</span>
                 </span>

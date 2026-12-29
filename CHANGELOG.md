@@ -7,6 +7,9 @@
 - **Fixed:** Find in a file (⌘F) always closes. Its ✕ did nothing when you rested the pointer on it, and Esc did nothing once you had clicked outside the file.
 - **Cerulean is the main theme.** On a light Mac, Klide opens in Cerulean unless you picked a light theme yourself. Every other theme is still in Settings → Appearance.
 - **A bigger picture on Welcome and in setup.** It fills half the window, right up behind the window buttons, with thin margins and tighter corners. Both screens now share one layout, and what sits beside the picture is one small, quiet column.
+- **A little more room.** The whole app now opens at 90%, so more fits on screen. Zoom In, Zoom Out and Actual Size are in the View menu (⌘=, ⌘− and ⌘0), and Klide remembers your choice.
+- **Easier to read.** Small labels are larger, pale greys are darker, and small buttons take clicks a little further out, following Apple's and the W3C's guidelines. The sidebar is a touch quieter, so your work stands out.
+- **Crisper everywhere.** In Cerulean and Cerulean Dark, text is darker, lines are better defined, and wide soft shadows are now short and close. Selected rows are grey, main buttons are black (white in dark themes), and labels no longer use small capitals.
 - **Cerulean Dark, the new dark default.** Soft black surfaces with a lighter water blue. On a dark Mac, Klide opens in it unless you picked a dark theme yourself. Midnight is still in Settings → Appearance.
 - **Kit, the Klide agent.** Klide's own agent shows its name and its role together in Settings, the empty chat, the scan picker and tooltips. It was called "AI Assistant", "Klide" or "Kit" depending on the screen.
 - **Klide gives memory back when you leave the editor alone.** After 30 minutes without touching a file, the language server behind errors and completion stops (up to 2 GB for a large Rust project). The status bar says “paused”, the last errors stay, and clicking in the file starts it again.

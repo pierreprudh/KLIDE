@@ -141,8 +141,8 @@ export function LayoutCanvas({
         }}
       >
         <div style={{ textAlign: "center", padding: 4 }}>
-          <div style={{ color: "var(--accent)", fontSize: 12 }}>{title}</div>
-          <div style={{ color: "var(--fg-subtle)", fontSize: 10, marginTop: 2 }}>
+          <div style={{ color: "var(--accent-strong)", fontSize: 12 }}>{title}</div>
+          <div style={{ color: "var(--fg-subtle)", fontSize: 11, marginTop: 2 }}>
             {sizeLabel(config.size)}
           </div>
         </div>

@@ -63,7 +63,7 @@ function EndpointModelName({ model, tone }: { model: string; tone: string }) {
           {name}
         </span>
         {tag && (
-          <span style={{ flexShrink: 0, fontSize: 10.5, color: "var(--fg-subtle)", fontFamily: "var(--font-mono, monospace)" }}>
+          <span style={{ flexShrink: 0, fontSize: 11, color: "var(--fg-subtle)", fontFamily: "var(--font-mono, monospace)" }}>
             {tag}
           </span>
         )}
@@ -232,7 +232,7 @@ export function CustomEndpointRow({
                   Models{" "}
                   <span style={{ fontWeight: 400, color: "var(--fg-subtle)" }}>{chatModels.length}</span>
                 </span>
-                <span style={{ fontSize: 10.5, color: "var(--fg-subtle)" }}>click to set default</span>
+                <span style={{ fontSize: 11, color: "var(--fg-subtle)" }}>click to set default</span>
               </div>
               <div style={{ display: "grid", gap: 2 }}>
                 {chatModels.map((m, i) => {
@@ -262,13 +262,13 @@ export function CustomEndpointRow({
                         transition: "background 0.12s ease, border-color 0.12s ease",
                       }}
                     >
-                      <EndpointModelName model={m} tone={isDefault ? "var(--accent)" : "var(--fg-strong)"} />
+                      <EndpointModelName model={m} tone={isDefault ? "var(--accent-strong)" : "var(--fg-strong)"} />
                       {isDefault ? (
-                        <span style={{ flexShrink: 0, fontSize: 10.5, fontWeight: 600, color: "var(--accent)", letterSpacing: "0.04em", textTransform: "uppercase" }}>
+                        <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 600, color: "var(--accent-strong)", letterSpacing: "0.04em", textTransform: "uppercase" }}>
                           Default
                         </span>
                       ) : hovered ? (
-                        <span style={{ flexShrink: 0, fontSize: 10.5, color: "var(--fg-subtle)" }}>
+                        <span style={{ flexShrink: 0, fontSize: 11, color: "var(--fg-subtle)" }}>
                           Set default
                         </span>
                       ) : null}
@@ -300,7 +300,7 @@ export function CustomEndpointRow({
                     }}
                   >
                     <EndpointModelName model={m} tone="var(--fg-dim)" />
-                    <span style={{ flexShrink: 0, fontSize: 10.5, color: "var(--fg-subtle)" }}>
+                    <span style={{ flexShrink: 0, fontSize: 11, color: "var(--fg-subtle)" }}>
                       {TASK_WORD[tasks[m]] ?? tasks[m]}
                     </span>
                   </div>
@@ -518,7 +518,7 @@ export const cliControlBaseStyle: CSSProperties = {
 export function CliDialogHeader({ editing }: { editing: boolean }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-      <span style={{ display: "grid", placeItems: "center", width: 28, height: 28, borderRadius: "var(--radius-md)", color: "var(--accent)", background: "var(--accent-soft)", flexShrink: 0 }}>
+      <span style={{ display: "grid", placeItems: "center", width: 28, height: 28, borderRadius: "var(--radius-md)", color: "var(--accent-strong)", background: "var(--accent-soft)", flexShrink: 0 }}>
         <ProviderLogo id={"cli:custom" as ProviderId} size={24} />
       </span>
       <div style={{ minWidth: 0 }}>
@@ -626,7 +626,7 @@ export function CliTextarea({
 
 export function CliPlaceholderChips() {
   return (
-    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", color: "var(--fg-dim)", fontSize: 10.5 }}>
+    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", color: "var(--fg-dim)", fontSize: 11 }}>
       <code>{"{task}"}</code>
       <code>{"{model}"}</code>
       <code>{"{resume}"}</code>
