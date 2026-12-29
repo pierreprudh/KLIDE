@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { ask, closeTab, ONE_TAB, tabLabel, withPage, withServers } from "./previewTabs";
+
+const APP = "http://localhost:5173/", BOOK = "http://localhost:6006/";
+const open = withPage(ONE_TAB, 0, APP + "inbox", "Fieldwork");
+const both = withServers(open, [APP, BOOK]);
+
+describe("preview tabs", () => {
+  it("has one tab per server, whichever way its address is written", () => {
+    expect(both.tabs.map(tabLabel)).toEqual(["Fieldwork", "localhost:6006"]);
+    expect(both.active).toBe(0);
+    expect(withServers(both, ["http://127.0.0.1:5173/", BOOK])).toBe(both);
+  });
+
+  it("drops a tab nobody opened when its server goes, and keeps one that shows a page", () => {
+    expect(withServers(both, [APP]).tabs).toHaveLength(1);
+    expect(withServers(withPage(both, 1, BOOK, "Storybook"), [APP]).tabs).toHaveLength(2);
+  });
+
+  it("shows an agent's page on the tab of its server, or opens one", () => {
+    const settings = { url: APP + "settings", fromAgent: true };
+    expect(ask(ONE_TAB, settings)).toMatchObject({ active: 0, tabs: [{ request: settings }] });
+    expect(ask({ ...both, active: 1 }, settings)).toMatchObject({ active: 0, tabs: [{ request: settings }, {}] });
+    expect(ask(open, { url: BOOK, fromAgent: true })).toMatchObject({ active: 1, tabs: [{}, { pinned: BOOK }] });
+    expect(ask(both, { url: null, fromAgent: true })).toMatchObject({ active: 0, tabs: [{ request: { url: null } }, {}] });
+  });
+
+  it("keeps a closed tab closed until an agent asks for it", () => {
+    const closed = closeTab({ ...both, active: 1 }, 1);
+    expect(closed).toMatchObject({ active: 0, tabs: [{ id: 0 }], closed: ["6006"] });
+    expect(withServers(closed, [APP, BOOK]).tabs).toHaveLength(1);
+    expect(ask(closed, { url: BOOK, fromAgent: true })).toMatchObject({ active: 1, closed: [] });
+    expect(closeTab(both, 0)).toBe(both);
+  });
+});

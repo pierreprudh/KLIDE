@@ -1,0 +1,259 @@
+/* The app preview: your running app as a second card beside the conversation. */
+.klide-focus-shell[data-style="workspace"] > .klide-focus-main {
+  margin-right: var(--preview-gutter, 0px);
+}
+.klide-preview-pane {
+  position: fixed;
+  top: 8px;
+  bottom: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: var(--fs-base);
+  /* The conversation card's own edge, so the two read as a pair. */
+  box-shadow: 0 0 0 .5px var(--panel-border), 0 1px 2px rgba(28, 28, 28, .04);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(24px);
+  transition: transform 320ms var(--ease-soft), opacity 200ms var(--ease-soft);
+}
+.klide-preview-pane[data-open] { opacity: 1; pointer-events: auto; transform: none; }
+/* Another tab of the same pane: under the one on screen, its page still alive. */
+.klide-preview-pane[data-behind] { pointer-events: none; box-shadow: none; }
+/* Level with the conversation card, and clear of the window buttons. */
+.klide-preview-pane[data-under-tabs] { top: calc(var(--tab-band-h) - 1px); }
+
+/* More than one page to show: a tab each, cut out of the card like the
+   conversation's own tab in the strip above. */
+.klide-preview-tabs {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 4;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 6px 8px 0;
+  display: flex;
+  background: var(--bg);
+  box-shadow: inset 0 -0.5px 0 var(--panel-border);
+  animation: klide-preview-fade 200ms var(--ease-out);
+}
+@keyframes klide-preview-fade { from { opacity: 0; } }
+.klide-preview-tab { position: relative; flex: 0 1 auto; min-width: 48px; max-width: 200px; display: flex; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.klide-preview-tab > [role="tab"] {
+  flex: 1;
+  min-width: 0;
+  padding: 0 26px 1px 12px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--fg-subtle);
+  font: inherit;
+  transition: color var(--motion-fast) var(--ease-out);
+}
+.klide-preview-tab > [role="tab"]:only-child { padding-right: 12px; }
+.klide-preview-tab > [role="tab"] > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.klide-preview-tab:hover > [role="tab"], .klide-preview-tab[data-on] > [role="tab"] { color: var(--fg-strong); }
+.klide-preview-tab[data-on] { background: var(--bg-elevated); box-shadow: 0 0 0 .5px var(--panel-border); clip-path: inset(-2px -2px 0); }
+.klide-preview-tab-close {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  translate: 0 -50%;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-subtle);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+.klide-preview-tab:hover > .klide-preview-tab-close, .klide-preview-tab-close:focus-visible { opacity: 1; }
+.klide-preview-tab-close:hover { background: var(--row-hover); color: var(--fg-strong); }
+
+.klide-preview-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-bottom: var(--hairline-soft);
+  background: var(--bg-elevated);
+}
+.klide-preview-bar > * { flex: none; }
+.klide-preview-address.klide-preview-address {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  margin-right: 6px;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-lg);
+  background: var(--row-hover);
+  transition: background var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
+}
+.klide-preview-address:focus-within { background: var(--bg-elevated); box-shadow: 0 0 0 1px var(--panel-border), 0 0 0 3px var(--accent-soft); }
+.klide-preview-address input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--fg-subtle);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.klide-preview-address input:focus { color: var(--fg-strong); }
+.klide-preview-address input::placeholder { color: var(--fg-dim); }
+.klide-preview-tools { display: flex; gap: 2px; }
+.klide-preview-bar .klide-select.klide-select {
+  gap: 5px;
+  max-width: none;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  font-size: var(--fs-base);
+  color: var(--fg-subtle);
+}
+.klide-preview-bar .klide-select em { display: none; }
+.klide-preview-bar .klide-select:hover { color: var(--fg-strong); }
+
+/* One line under the bar while a page is on its way. It waits a moment, so a
+   quick local load shows nothing at all. */
+.klide-preview-progress {
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 1.5px;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out);
+}
+.klide-preview-progress[data-on] { opacity: 1; transition-delay: 350ms; }
+.klide-preview-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  border-radius: 9999px;
+  background: var(--accent);
+  animation: klide-preview-travel 1.5s var(--ease-soft) infinite;
+}
+@keyframes klide-preview-travel { from { transform: translateX(-100%); } to { transform: translateX(335%); } }
+
+.klide-preview-stage { position: absolute; inset: 0; box-sizing: border-box; display: grid; place-items: center; }
+.klide-preview-stage[data-framed] { background: var(--bg); }
+
+.klide-preview-grip { position: absolute; inset: 0 auto 0 0; width: 8px; z-index: 6; cursor: col-resize; touch-action: none; }
+.klide-preview-grip::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 18px);
+  left: 2px;
+  width: 3px;
+  height: 36px;
+  border-radius: 9999px;
+  background: var(--fg-dim);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+.klide-preview-grip:is(:hover, :active, :focus-visible)::after { opacity: .7; }
+
+/* No page yet. */
+.klide-preview-empty {
+  box-sizing: border-box;
+  width: min(380px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  line-height: 1.5;
+  color: var(--fg-subtle);
+  animation: klide-design-in 260ms var(--ease-soft);
+}
+/* What normally passes in a blink appears only if it does not. */
+.klide-preview-empty[data-late] { animation-delay: 500ms; animation-fill-mode: backwards; }
+.klide-preview-empty b { color: var(--fg-strong); font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
+.klide-preview-empty p { margin: 0; text-wrap: balance; overflow-wrap: anywhere; }
+.klide-preview-empty code { font-family: var(--font-mono); font-size: var(--fs-xs); }
+.klide-preview-empty > code { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.klide-preview-empty > .klide-button { margin-top: 12px; box-shadow: none; }
+.klide-preview-empty > .klide-button + .klide-button { margin-top: 2px; }
+.klide-preview-empty .klide-button code { opacity: .8; font-weight: 400; }
+.klide-preview-empty pre {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 180px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--radius-lg);
+  background: var(--row-hover);
+  color: var(--fg);
+  font: var(--fs-xs)/1.6 var(--font-mono);
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.klide-preview-servers { display: flex; flex-direction: column; gap: 2px; min-width: 200px; margin-top: 8px; }
+.klide-preview-others { margin-top: 18px; display: flex; flex-direction: column; align-items: center; font-size: var(--fs-xs); }
+.klide-preview-others > button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border: 0; background: transparent; color: var(--fg-subtle); font: inherit; }
+.klide-preview-others > button:hover { color: var(--fg-strong); }
+
+.klide-preview-notice {
+  position: absolute;
+  left: 50%;
+  z-index: 4;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 8px 8px 8px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transform: translateX(-50%);
+  border-radius: var(--radius-xl);
+  border: var(--hairline-panel);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-raised);
+  line-height: 1.45;
+}
+.klide-preview-notice b { display: block; font-weight: 500; color: var(--fg-strong); }
+.klide-preview-notice span { color: var(--fg-subtle); overflow-wrap: anywhere; }
+
+/* Design mode's own parts. Picked is a grey lift, like every list in the app. */
+.klide-design-soft, .klide-design-row { transition: background-color 160ms var(--ease-soft), color 160ms var(--ease-soft), opacity 200ms var(--ease-soft); }
+.klide-design-row { animation: klide-design-in 260ms var(--ease-soft) both; }
+.klide-design-soft { background: transparent; }
+.klide-design-soft:hover, .klide-design-row:hover { background: var(--row-hover); }
+.klide-design-soft.on { background: var(--row-selected); }
+.klide-preview-pane input[type="number"] { appearance: textfield; }
+.klide-preview-pane input[type="number"]::-webkit-inner-spin-button { appearance: none; margin: 0; }
+@keyframes klide-design-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes klide-design-pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+
+/* The strip's button keeps the end of the band to itself. */
+.klide-focus-shell[data-style="workspace"]:has(> .klide-preview-toggle) > .klide-ws-strip { margin-right: 36px; }
+.klide-preview-toggle.klide-preview-toggle { position: absolute; z-index: 3; top: calc(var(--tab-band-h) - 36px); right: 8px; }
+.klide-preview-toggle[aria-pressed="true"] { background: var(--row-selected); color: var(--fg-strong); }
+
+@media (prefers-reduced-motion: reduce) {
+  .klide-preview-pane, .klide-preview-tabs, .klide-preview-empty, .klide-design-row { transition: none; animation: none; }
+  .klide-preview-progress::after { width: 100%; animation: none; opacity: .5; }
+}

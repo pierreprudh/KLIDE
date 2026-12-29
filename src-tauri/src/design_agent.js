@@ -7,7 +7,8 @@
   if (window.top === window || window.__klideDesign) return;
   window.__klideDesign = true;
   const TOKEN = "__KLIDE_TOKEN__";
-  let tool = "select";
+  // The page works as usual until Klide asks for a design tool.
+  let tool = "use";
   const ids = new WeakMap();
   const byId = new Map();
   let nextId = 1;
@@ -98,6 +99,8 @@
   document.addEventListener("scroll", () => { post({ type: "scrolling" }); sendRects(); }, true);
   window.addEventListener("resize", sendRects);
   document.addEventListener("keydown", (e) => {
+    // Klide's own shortcut for this pane: it must also work from inside it.
+    if (e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && e.code === "KeyB") { e.preventDefault(); post({ type: "hide" }); return; }
     if (editable(e.target) && tool === "use") return;
     if (["Escape", "v", "c", "u"].includes(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
       if (editable(e.target)) return;
@@ -122,7 +125,13 @@
     }
   });
 
-  const ready = () => { setTool(tool); post({ type: "ready", url: location.href, title: document.title, tokens: tokens() }); };
+  // A client-side router changes the address and title without loading a page.
+  // Looking now and then leaves the app's own history functions untouched.
+  const page = () => ({ url: location.href, title: document.title });
+  let last = page();
+  setInterval(() => { const now = page(); if (now.url !== last.url || now.title !== last.title) { last = now; post({ type: "route", ...now }); } }, 400);
+
+  const ready = () => { setTool(tool); post({ type: "ready", ...page(), tokens: tokens() }); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready, { once: true });
   else ready();
   window.addEventListener("load", () => post({ type: "tokens", tokens: tokens() }), { once: true });

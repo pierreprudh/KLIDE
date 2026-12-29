@@ -473,6 +473,13 @@ export const SETTINGS = {
     fallback: () => "classic",
     normalize: (value: unknown) => (value === "workspace" ? "workspace" : "classic"),
   } as SettingDef<"classic" | "workspace">,
+  /** How wide the app preview is, in px, once its edge was dragged. 0 follows
+   *  the window. One width for every conversation, like any other panel. */
+  previewWidth: {
+    key: "klide.previewWidth",
+    fallback: () => 0,
+    normalize: (value: unknown) => (typeof value === "number" && value >= 320 ? Math.round(value) : 0),
+  } as SettingDef<number>,
   /** The projects open in the Workspace strip, in strip order. The open
    *  project always joins it (App.tsx); closing a group removes it here and
    *  nowhere else — recents and history are untouched. */

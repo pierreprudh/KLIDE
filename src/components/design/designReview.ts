@@ -120,3 +120,14 @@ export function devCommand(packageJson: string, files: string[]): string | null 
   const pm = has("pnpm-lock.yaml") ? "pnpm" : has("yarn.lock") ? "yarn" : has("bun.lockb") || has("bun.lock") ? "bun" : "npm";
   return pm === "yarn" ? `yarn ${script}` : `${pm} run ${script}`;
 }
+
+/** A remembered port can belong to a different project after a restart. */
+export function projectPreviewUrl(project: string[], remembered: string): string | null {
+  if (remembered) {
+    try {
+      const url = new URL(remembered.includes("://") ? remembered : `http://${remembered}`);
+      if (project.some(candidate => new URL(candidate).origin === url.origin)) return url.href;
+    } catch { /* Invalid old preferences cannot block discovery. */ }
+  }
+  return project[0] ?? null;
+}

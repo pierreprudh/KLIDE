@@ -199,6 +199,8 @@ pub enum ToolKind {
     // polling it must not re-prompt. Goal-mode only, like the Command that
     // could have produced one.
     BackgroundShell,
+    // Requests a local UI action without running a command or reading a page.
+    Preview,
     // A connector (an MCP server the user enabled) tool the server marks
     // read-only, or the local lookup of what a connector offers. Runs without
     // a prompt in Plan and Goal, like a workspace read. Never a registry entry:
@@ -222,6 +224,7 @@ pub enum ToolCapability {
     CoordinateAgents,
     Network,
     ManageBackgroundShell,
+    OpenPreview,
     ReadConnector,
     UseConnector,
 }
@@ -239,6 +242,7 @@ impl ToolKind {
             ToolKind::Command => ToolCapability::RunCommand,
             ToolKind::Pause => ToolCapability::PauseForUser,
             ToolKind::Coordination => ToolCapability::CoordinateAgents,
+            ToolKind::Preview => ToolCapability::OpenPreview,
             ToolKind::BackgroundShell => ToolCapability::ManageBackgroundShell,
             ToolKind::ConnectorRead => ToolCapability::ReadConnector,
             ToolKind::Connector => ToolCapability::UseConnector,
@@ -283,6 +287,7 @@ pub fn tool_capability_label(capability: ToolCapability) -> &'static str {
         ToolCapability::PauseForUser => "pause for user",
         ToolCapability::CoordinateAgents => "coordinate agents",
         ToolCapability::Network => "network",
+        ToolCapability::OpenPreview => "open app preview",
         ToolCapability::ManageBackgroundShell => "manage background shell",
         ToolCapability::ReadConnector => "read connector",
         ToolCapability::UseConnector => "use connector",
@@ -306,6 +311,7 @@ impl ToolCapability {
             ToolCapability::PauseForUser => "pause_for_user",
             ToolCapability::CoordinateAgents => "coordinate_agents",
             ToolCapability::Network => "network",
+            ToolCapability::OpenPreview => "open_preview",
             ToolCapability::ManageBackgroundShell => "manage_background_shell",
             ToolCapability::ReadConnector => "read_connector",
             ToolCapability::UseConnector => "use_connector",
@@ -496,6 +502,34 @@ fn iso_date(ms: i64) -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if m <= 2 { y + 1 } else { y };
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02} UTC", rem / 3600, (rem % 3600) / 60)
+}
+
+pub const PREVIEW_OPEN: &str = "preview_open";
+
+fn run_preview_open(ws: &Workspace, input: &serde_json::Value, _: &str, _: Option<&Path>) -> ToolResult {
+    let Some(args) = input.as_object() else { return err("preview_open expects an object.".into()) };
+    if args.keys().any(|key| key != "url") {
+        return err("preview_open takes only url. Leave it out to show the project's server.".into());
+    }
+    let requested = match args.get("url") {
+        Some(serde_json::Value::String(url)) => Some(url.as_str()),
+        None | Some(serde_json::Value::Null) => None,
+        _ => return err("url must be a local HTTP address.".into()),
+    };
+    let root = ws.root().to_string_lossy();
+    let url = match crate::design_canvas::preview_target(&root, requested) {
+        Ok(url) => url,
+        Err(message) => return err(message),
+    };
+    let state = match &url {
+        Some(url) => format!("It shows {url}."),
+        None => crate::design_canvas::preview_state(&root),
+    };
+    ToolResult {
+        ok: true,
+        content: format!("Opened the app preview beside this conversation. {state} You cannot see the page from here, so do not claim how it looks."),
+        metadata: Some(serde_json::json!({ "openPreview": { "url": url } })),
+    }
 }
 
 /// `open_cli_session` — continue one Delegate session in a new Klide
@@ -1387,6 +1421,14 @@ fn build_registry() -> Vec<ToolEntry> {
             run_read: None,
             run_write_preview: Some(preview_create_skill),
             summary: default_summary,
+        },
+        ToolEntry {
+            kind: ToolKind::Preview,
+            schema: schema(PREVIEW_OPEN, "Show this project's running web app in Klide, beside the conversation. Use it when the user asks to see, open or preview the app, and after a visible change they will want to check. {} shows the project's dev server; url opens one page of it. If no server is running, the pane offers the user a Run button. This opens a pane for the user: it does not start anything, and you do not get to see the page.",
+                serde_json::json!({ "url": { "type": "string", "description": "A page on the project's own running server, for example http://localhost:5173/settings." } }), &[]),
+            run_read: Some(run_preview_open),
+            run_write_preview: None,
+            summary: |_| "Open app preview".to_string(),
         },
         // `run_command` does not execute here — the loop dispatches on
         // `kind == ToolKind::Command`, emits a permission request, and only
@@ -5961,6 +6003,7 @@ mod tests {
             ToolCapability::CoordinateAgents,
             ToolCapability::Network,
             ToolCapability::ManageBackgroundShell,
+            ToolCapability::OpenPreview,
         ];
         let mut wires: Vec<&str> = all.iter().map(|c| c.wire()).collect();
         wires.sort_unstable();
@@ -5983,6 +6026,31 @@ mod tests {
             ToolCapability::ManageBackgroundShell.wire(),
             "manage_background_shell"
         );
+    }
+
+    #[test]
+    fn preview_open_is_a_work_only_ui_request() {
+        assert_eq!(find_builtin_tool_kind(PREVIEW_OPEN), Some(ToolKind::Preview));
+        for mode in [AgentMode::Chat, AgentMode::Plan, AgentMode::Goal] {
+            assert_eq!(tool_catalog(&mode).iter().any(|e| e.name == PREVIEW_OPEN && e.capability == "open_preview"),
+                mode == AgentMode::Goal);
+        }
+        let ws = Workspace::new(std::env::temp_dir().to_str().unwrap()).unwrap();
+        let run = |input| run_preview_open(&ws, &input, "run", None);
+        let result = run(serde_json::json!({}));
+        assert!(result.ok);
+        assert_eq!(result.metadata.unwrap()["openPreview"], serde_json::json!({"url":null}));
+        for invalid in [
+            serde_json::json!({"startIfNeeded":true}),
+            serde_json::json!({"url":"https://example.com"}),
+            serde_json::json!({"url":"http://192.168.1.1:8080"}),
+            serde_json::json!({"url":"file:///tmp/index.html"}),
+            serde_json::json!({"url":true}),
+            serde_json::json!({"command":"npm run dev"}),
+        ] {
+            let result = run(invalid);
+            assert!(!result.ok && result.metadata.is_none());
+        }
     }
 
     #[test]

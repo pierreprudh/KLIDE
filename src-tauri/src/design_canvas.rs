@@ -14,10 +14,12 @@
 //! and the listener binds 127.0.0.1 on a free port. Plain HTTP/1.1 only:
 //! development servers do not need more.
 
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 const AGENT: &str = include_str!("design_agent.js");
@@ -26,7 +28,7 @@ const MAX_HEAD: usize = 64 * 1024;
 const MAX_HTML: usize = 16 * 1024 * 1024;
 
 /// Ports dev servers usually take, probed when Design mode opens.
-const COMMON_PORTS: &[u16] = &[5173, 5174, 3000, 3001, 1420, 4321, 4200, 8080, 8000, 5000];
+const COMMON_PORTS: &[u16] = &[5173, 5174, 3000, 3001, 1420, 4321, 4200, 8080, 8000];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Upstream {
@@ -42,7 +44,8 @@ struct Canvas {
     stop: Arc<AtomicBool>,
 }
 
-static CANVAS: Mutex<Option<Canvas>> = Mutex::new(None);
+// A mounted view owns one token. A delayed cleanup can only close its own proxy.
+static CANVASES: LazyLock<Mutex<HashMap<String, Canvas>>> = LazyLock::new(Default::default);
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,7 +64,7 @@ fn parse_url(url: &str) -> Result<(Upstream, String), String> {
     let rest = url
         .trim()
         .strip_prefix("http://")
-        .ok_or("Design mode opens http:// dev servers only")?;
+        .ok_or("Preview opens http:// addresses only")?;
     let (authority, path) = match rest.find('/') {
         Some(i) => (&rest[..i], rest[i..].to_string()),
         None => (rest, "/".to_string()),
@@ -74,7 +77,7 @@ fn parse_url(url: &str) -> Result<(Upstream, String), String> {
     };
     let bare = host.trim_start_matches('[').trim_end_matches(']');
     if !matches!(bare, "localhost" | "127.0.0.1" | "::1") {
-        return Err("Design mode only opens servers on this machine (localhost)".into());
+        return Err("Preview only opens servers on this machine (localhost)".into());
     }
     let addr = (
         if bare == "localhost" {
@@ -141,18 +144,23 @@ fn stop_canvas(canvas: Canvas) {
 }
 
 /// Open (or reuse) the canvas for `url`; returns the proxied page address.
-pub fn open(url: &str) -> Result<CanvasInfo, String> {
-    let (upstream, path) = parse_url(url)?;
-    TcpStream::connect_timeout(&upstream.addr, Duration::from_millis(800))
-        .map_err(|_| format!("Nothing is answering at {url} — is the dev server running?"))?;
-    let mut slot = CANVAS.lock().map_err(|_| "canvas lock poisoned")?;
-    if slot.as_ref().map(|c| &c.upstream) != Some(&upstream) {
-        if let Some(old) = slot.take() {
-            stop_canvas(old);
+pub fn open(url: &str, previous: Option<&str>) -> Result<CanvasInfo, String> {
+    let (mut upstream, path) = parse_url(url)?;
+    if !reachable(upstream.addr) {
+        // Vite can bind localhost exclusively on IPv6.
+        upstream.addr.set_ip(std::net::Ipv6Addr::LOCALHOST.into());
+        if upstream.host.split(':').next() != Some("localhost") || !reachable(upstream.addr) {
+            return Err(format!("Nothing answers at {url}"));
         }
-        *slot = Some(start(upstream)?);
     }
-    let c = slot.as_ref().expect("canvas just set");
+    let mut canvases = CANVASES.lock().map_err(|_| "canvas lock poisoned")?;
+    let c = match previous.and_then(|id| canvases.get(id)) {
+        Some(c) if c.upstream == upstream => c,
+        _ => {
+            let new = start(upstream)?;
+            canvases.entry(new.token.clone()).or_insert(new)
+        }
+    };
     let origin = format!("http://127.0.0.1:{}", c.port);
     Ok(CanvasInfo {
         url: format!("{origin}{path}"),
@@ -161,27 +169,231 @@ pub fn open(url: &str) -> Result<CanvasInfo, String> {
     })
 }
 
-pub fn close() {
-    if let Ok(mut slot) = CANVAS.lock() {
-        if let Some(old) = slot.take() {
-            stop_canvas(old);
-        }
+pub fn close(token: &str) {
+    if let Some(canvas) = CANVASES.lock().ok().and_then(|mut all| all.remove(token)) {
+        stop_canvas(canvas);
     }
 }
 
-/// Common dev-server ports that accept a connection right now.
-pub fn candidates() -> Vec<String> {
-    COMMON_PORTS
+fn reachable(addr: SocketAddr) -> bool {
+    TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
+}
+
+#[derive(serde::Serialize, Default)]
+pub struct Candidates {
+    project: Vec<String>,
+    other: Vec<String>,
+}
+
+/// True when `dir` is part of the project at `root`: the folder itself, or one
+/// inside it that no other checkout claims. A server of a monorepo runs from
+/// `apps/web`, and an agent's worktree under `.claude/worktrees` is another
+/// project even though its path starts with this one.
+#[cfg(any(target_os = "macos", test))]
+fn belongs_to(root: &Path, dir: &Path) -> bool {
+    for folder in dir.ancestors() {
+        if folder == root {
+            return true;
+        }
+        if folder.join(".git").exists() {
+            return false;
+        }
+    }
+    false
+}
+
+/// Agents work in the project folder and some of them listen there too
+/// (OpenCode serves its own web page). None of them is the project's app.
+#[cfg(any(target_os = "macos", test))]
+fn is_agent_process(command: &str) -> bool {
+    command == "klide" || crate::delegate::catalog().iter().any(|d| d.binary == command)
+}
+
+/// One process as `lsof -F` prints it: `p` opens it, `c` names its command and
+/// each `n` is one of its sockets or folders.
+#[cfg(any(target_os = "macos", test))]
+fn lsof_records(output: &str) -> Vec<(u32, String, Vec<String>)> {
+    let mut found: Vec<(u32, String, Vec<String>)> = vec![];
+    for line in output.lines() {
+        let Some(kind) = line.chars().next() else { continue };
+        let value = &line[kind.len_utf8()..];
+        match (kind, found.last_mut()) {
+            ('p', _) => found.extend(value.parse().ok().map(|pid| (pid, String::new(), vec![]))),
+            ('c', Some(last)) => last.1 = value.to_string(),
+            ('n', Some(last)) => last.2.push(value.to_string()),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// A port and the process that listens on it.
+type Listener = (u16, u32);
+
+/// Ports this project's own processes listen on, whoever started them. A server
+/// started outside Klide leaves no record, so it is matched by the folder it
+/// runs in. Anything that cannot be matched needs an explicit choice.
+#[cfg(target_os = "macos")]
+fn project_listeners(workspace: &str) -> Vec<Listener> {
+    let lsof = |args: &[&str]| {
+        std::process::Command::new("/usr/sbin/lsof")
+            .args(args)
+            .output()
+            .map(|out| lsof_records(&String::from_utf8_lossy(&out.stdout)))
+            .unwrap_or_default()
+    };
+    let Ok(root) = std::fs::canonicalize(workspace) else { return vec![] };
+    let mut listeners = HashMap::<u32, Vec<u16>>::new();
+    for (pid, command, sockets) in lsof(&["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn"]) {
+        if pid == std::process::id() || is_agent_process(&command) {
+            continue;
+        }
+        let ports: Vec<u16> = sockets
+            .iter()
+            .filter_map(|name| name.rsplit_once(':'))
+            .filter(|(host, _)| matches!(*host, "127.0.0.1" | "[::1]" | "*"))
+            .filter_map(|(_, port)| port.parse().ok())
+            .collect();
+        if !ports.is_empty() {
+            listeners.insert(pid, ports);
+        }
+    }
+    if listeners.is_empty() {
+        return vec![];
+    }
+    let ids = listeners.keys().map(u32::to_string).collect::<Vec<_>>().join(",");
+    let mut found: Vec<Listener> = lsof(&["-nP", "-a", "-p", &ids, "-d", "cwd", "-Fpn"])
+        .into_iter()
+        .filter(|(_, _, dirs)| dirs.iter().any(|dir| belongs_to(&root, Path::new(dir))))
+        .flat_map(|(pid, _, _)| listeners.remove(&pid).unwrap_or_default().into_iter().map(move |port| (port, pid)))
+        .collect();
+    found.sort_unstable();
+    found.dedup_by_key(|(port, _)| *port);
+    found
+}
+
+#[cfg(not(target_os = "macos"))]
+fn project_listeners(_: &str) -> Vec<Listener> { vec![] }
+
+fn project_ports(workspace: &str) -> Vec<u16> {
+    project_listeners(workspace).into_iter().map(|(port, _)| port).collect()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Answer {
+    Page,
+    /// Perhaps the app: a 404 page at `/` is an app with a base path, or an API.
+    Maybe,
+    /// It took the request and has not answered, as a dev server does while it
+    /// compiles the first page.
+    Busy,
+    No,
+}
+
+/// What a port says to `GET /`. A project also listens for debuggers, databases
+/// and its own API.
+fn probe(port: u16) -> Answer {
+    let ask = || -> io::Result<Head> {
+        let mut stream = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300))
+            .or_else(|_| TcpStream::connect_timeout(&(std::net::Ipv6Addr::LOCALHOST, port).into(), Duration::from_millis(300)))?;
+        stream.set_read_timeout(Some(Duration::from_millis(700)))?;
+        write!(stream, "GET / HTTP/1.1\r\nHost: localhost:{port}\r\nAccept: text/html\r\nConnection: close\r\n\r\n")?;
+        read_head(&mut stream).map(|(head, _)| head)
+    };
+    match ask() {
+        Ok(head) => {
+            let status = head.first.strip_prefix("HTTP/").and_then(|line| line.split_whitespace().nth(1)).unwrap_or_default();
+            let html = head.get("content-type").is_some_and(|kind| kind.contains("text/html"));
+            match status {
+                "" => Answer::No,
+                "404" if html => Answer::Maybe,
+                _ if html || status.starts_with('3') => Answer::Page,
+                _ => Answer::No,
+            }
+        }
+        Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => Answer::Busy,
+        Err(_) => Answer::No,
+    }
+}
+
+/// What each listener answered. The open pane looks again every few seconds, and
+/// a server must not fill its log with Klide's visits: a page stays a page for
+/// as long as its process lives, anything else is asked again after a minute.
+static ANSWERS: LazyLock<Mutex<HashMap<Listener, (Answer, std::time::Instant)>>> = LazyLock::new(Default::default);
+
+/// The ports that serve a page. One that may be the app counts only when no
+/// other surely is.
+fn page_servers(listeners: &[Listener]) -> Vec<u16> {
+    let known = |listener: &Listener| {
+        let answers = ANSWERS.lock().ok()?;
+        let (answer, at) = answers.get(listener)?;
+        (*answer == Answer::Page || at.elapsed() < Duration::from_secs(60)).then_some(*answer)
+    };
+    let checks: Vec<_> = listeners
         .iter()
-        .filter(|p| {
-            TcpStream::connect_timeout(
-                &SocketAddr::from(([127, 0, 0, 1], **p)),
-                Duration::from_millis(120),
-            )
-            .is_ok()
-        })
-        .map(|p| format!("http://localhost:{p}/"))
-        .collect()
+        .map(|listener| (*listener, known(listener).ok_or(listener.0).map_err(|port| std::thread::spawn(move || probe(port)))))
+        .collect();
+    let (mut pages, mut maybe) = (vec![], vec![]);
+    for (listener, check) in checks {
+        let answer = check.unwrap_or_else(|asked| {
+            let answer = asked.join().unwrap_or(Answer::No);
+            if let (true, Ok(mut answers)) = (answer != Answer::Busy, ANSWERS.lock()) {
+                answers.insert(listener, (answer, std::time::Instant::now()));
+            }
+            answer
+        });
+        match answer {
+            Answer::Page => pages.push(listener.0),
+            Answer::Maybe | Answer::Busy => maybe.push(listener.0),
+            Answer::No => {}
+        }
+    }
+    if pages.is_empty() { maybe } else { pages }
+}
+
+/// What `preview_open` tells the agent about the project's server, so it does
+/// not have to guess what the pane shows.
+pub(crate) fn preview_state(workspace: &str) -> String {
+    if dev_status(workspace).running {
+        return "The project's dev server is running from Klide.".into();
+    }
+    match page_servers(&project_listeners(workspace)).as_slice() {
+        [] => "No dev server is running for this project yet. The pane offers the user a Run button, and shows the app by itself once a server is up.".into(),
+        [port] => format!("It shows the project's server on http://localhost:{port}/."),
+        ports => format!("Several of the project's servers are running (ports {}), each on its own tab. Pass url to choose one.",
+            ports.iter().map(u16::to_string).collect::<Vec<_>>().join(", ")),
+    }
+}
+
+/// An agent may name only a server of its own project. The address field stays
+/// free, for containers and forwarded ports.
+pub(crate) fn preview_target(workspace: &str, requested: Option<&str>) -> Result<Option<String>, String> {
+    let Some(raw) = requested else { return Ok(None) };
+    let raw = raw.trim();
+    if raw.is_empty() || raw.len() > 4096 || raw.chars().any(char::is_control) {
+        return Err("url must be a local HTTP address. Leave it out to show the project's server.".into());
+    }
+    let url = if raw.contains("://") { raw.to_owned() } else { format!("http://{raw}") };
+    let (upstream, _) = parse_url(&url)?;
+    let managed = dev_status(workspace);
+    let managed_port = managed.url.as_deref().and_then(|u| parse_url(u).ok()).map(|(up, _)| up.addr.port());
+    let port = upstream.addr.port();
+    if !(managed.running && managed_port == Some(port)) && !project_ports(workspace).contains(&port) {
+        return Err("No server of this project listens there. Leave url out to show the project's server, or ask the user to type the address.".into());
+    }
+    Ok(Some(url))
+}
+
+fn candidates(workspace: &str) -> Candidates {
+    let address = |port: &u16| format!("http://localhost:{port}/");
+    let mine = project_listeners(workspace);
+    let other = COMMON_PORTS.iter().filter(|port| !mine.iter().any(|(own, _)| own == *port)).filter(|port| {
+        reachable(([127, 0, 0, 1], **port).into()) || reachable((std::net::Ipv6Addr::LOCALHOST, **port).into())
+    });
+    Candidates {
+        other: other.map(address).collect(),
+        project: page_servers(&mine).iter().map(address).collect(),
+    }
 }
 
 // ── HTTP ────────────────────────────────────────────────────────────────────
@@ -410,7 +622,11 @@ struct DevServer {
     url: Arc<Mutex<Option<String>>>,
 }
 
-static DEV: Mutex<Option<DevServer>> = Mutex::new(None);
+// Managed servers survive tab switches. Worktrees have distinct canonical paths.
+static SERVERS: LazyLock<Mutex<HashMap<PathBuf, DevServer>>> = LazyLock::new(Default::default);
+fn workspace_key(workspace: &str) -> PathBuf {
+    std::fs::canonicalize(workspace).unwrap_or_else(|_| PathBuf::from(workspace))
+}
 const TAIL: usize = 8 * 1024;
 
 #[derive(serde::Serialize, Default)]
@@ -491,7 +707,13 @@ pub fn run_dev(workspace: &str, command: &str) -> Result<(), String> {
         return Err("The project folder is not available".into());
     }
     let command = validate_dev_command(command)?;
-    stop_dev();
+    let key = workspace_key(workspace);
+    let mut servers = SERVERS.lock().map_err(|_| "dev lock poisoned")?;
+    if let Some(dev) = servers.get_mut(&key) {
+        if dev.child.try_wait().map_err(|e| e.to_string())?.is_none() {
+            return Err("A dev server is already running for this folder.".into());
+        }
+    }
     let shell = std::env::var("SHELL")
         .ok()
         .filter(|s| !s.is_empty())
@@ -555,7 +777,7 @@ pub fn run_dev(workspace: &str, command: &str) -> Result<(), String> {
             }
         });
     }
-    *DEV.lock().map_err(|_| "dev lock poisoned")? = Some(DevServer {
+    servers.insert(key, DevServer {
         child,
         command: command.to_string(),
         tail,
@@ -564,11 +786,11 @@ pub fn run_dev(workspace: &str, command: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn dev_status() -> DevStatus {
-    let Ok(mut slot) = DEV.lock() else {
+pub fn dev_status(workspace: &str) -> DevStatus {
+    let Ok(mut slot) = SERVERS.lock() else {
         return DevStatus::default();
     };
-    let Some(dev) = slot.as_mut() else {
+    let Some(dev) = slot.get_mut(&workspace_key(workspace)) else {
         return DevStatus::default();
     };
     let exit = dev.child.try_wait().ok().flatten();
@@ -581,34 +803,52 @@ pub fn dev_status() -> DevStatus {
     }
 }
 
-/// Stop the server Design mode started, if any. Called on Stop, when Design
-/// mode goes away, and at app exit.
-pub fn stop_dev() {
-    let taken = DEV.lock().ok().and_then(|mut slot| slot.take());
+fn stop_workspace(workspace: &str) {
+    let taken = SERVERS.lock().ok().and_then(|mut all| all.remove(&workspace_key(workspace)));
     if let Some(mut dev) = taken {
-        kill_group(&mut dev.child);
+        if !matches!(dev.child.try_wait(), Ok(Some(_))) { kill_group(&mut dev.child); }
+    }
+}
+
+/// App exit only. A panel must never stop another worktree's server.
+pub fn stop_dev() {
+    if let Ok(mut servers) = SERVERS.lock() {
+        for (_, mut dev) in servers.drain() {
+            if !matches!(dev.child.try_wait(), Ok(Some(_))) { kill_group(&mut dev.child); }
+        }
     }
 }
 
 // ── commands ────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub async fn design_canvas_open(url: String) -> Result<CanvasInfo, String> {
-    crate::blocking::run(move || open(&url)).await
+pub async fn design_canvas_open(url: String, previous: Option<String>) -> Result<CanvasInfo, String> {
+    crate::blocking::run(move || open(&url, previous.as_deref())).await
+}
+
+// Probe the existing upstream only. No HTTP request or page reload.
+fn canvas_alive(token: &str) -> bool {
+    let addr = CANVASES.lock().ok().and_then(|all| all.get(token).map(|c| c.upstream.addr));
+    addr.is_some_and(reachable)
 }
 
 #[tauri::command]
-pub async fn design_canvas_close() -> Result<(), String> {
-    crate::blocking::run(|| {
-        close();
+pub async fn design_canvas_alive(token: String) -> Result<bool, String> {
+    crate::blocking::run(move || Ok(canvas_alive(&token))).await
+}
+
+#[tauri::command]
+pub async fn design_canvas_close(token: String) -> Result<(), String> {
+    crate::blocking::run(move || {
+        close(&token);
         Ok(())
     })
     .await
 }
 
 #[tauri::command]
-pub async fn design_canvas_candidates() -> Result<Vec<String>, String> {
-    crate::blocking::run(|| Ok(candidates())).await
+pub async fn design_canvas_candidates(workspace: String) -> Result<Candidates, String> {
+    crate::blocking::run(move || Ok(candidates(&workspace))).await
 }
 
 /// A dev command as the renderer sent it, trimmed — or refused before any
@@ -682,51 +922,55 @@ fn approve_dev_command(store: &std::path::Path, root: &std::path::Path, command:
     crate::agent::approval_store::write_private(store, format!("{text}\n").as_bytes())
 }
 
+/// Start the project's dev command. Only a click reaches this: an agent can open
+/// the pane, never press Run. The first launch of a command also asks in a macOS
+/// dialog the web view cannot draw or answer. `false`: the user said no.
 #[tauri::command]
-pub async fn design_dev_run(app: tauri::AppHandle, workspace: String, command: String) -> Result<(), String> {
+pub async fn design_dev_run(window: tauri::Window, workspace: String, command: String) -> Result<bool, String> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
     let command = validate_dev_command(&command)?.to_string();
     let store = dev_approvals_path().ok_or("No home folder to keep dev-command approvals in")?;
-    let root = std::path::PathBuf::from(&workspace);
+    let root = PathBuf::from(&workspace);
     let known = {
         let (store, root, command) = (store.clone(), root.clone(), command.clone());
         crate::blocking::run(move || Ok(dev_command_is_approved(&store, &root, &command))).await?
     };
     if !known {
         let prompt = format!(
-            "Run this command in\n{workspace}\n\n{command}\n\nDesign mode starts it in a login shell. \
-             Klide remembers this for the project and asks again if the command changes."
+            "{command}\n\nKlide runs it in {workspace}. It remembers your answer for this project \
+             and asks again if the command changes."
         );
-        let dialog_app = app.clone();
         let approved = crate::blocking::run(move || {
-            Ok(dialog_app
+            Ok(window
                 .dialog()
                 .message(prompt)
-                .title("Run Dev Server")
-                .kind(MessageDialogKind::Warning)
+                .parent(&window)
+                .title("Run this project's dev server?")
+                .kind(MessageDialogKind::Info)
                 .buttons(MessageDialogButtons::OkCancelCustom("Run".into(), "Cancel".into()))
                 .blocking_show())
         })
         .await?;
         if !approved {
-            return Err("The dev command was not approved".into());
+            return Ok(false);
         }
         let (store, root, command) = (store.clone(), root.clone(), command.clone());
         crate::blocking::run(move || approve_dev_command(&store, &root, &command)).await?;
     }
-    crate::blocking::run(move || run_dev(&workspace, &command)).await
+    crate::blocking::run(move || run_dev(&workspace, &command)).await?;
+    Ok(true)
 }
 
 #[tauri::command]
-pub async fn design_dev_status() -> Result<DevStatus, String> {
-    crate::blocking::run(|| Ok(dev_status())).await
+pub async fn design_dev_status(workspace: String) -> Result<DevStatus, String> {
+    crate::blocking::run(move || Ok(dev_status(&workspace))).await
 }
 
 #[tauri::command]
-pub async fn design_dev_stop() -> Result<(), String> {
-    crate::blocking::run(|| {
-        stop_dev();
+pub async fn design_dev_stop(workspace: String) -> Result<(), String> {
+    crate::blocking::run(move || {
+        stop_workspace(&workspace);
         Ok(())
     })
     .await
@@ -845,7 +1089,7 @@ mod tests {
                 let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nX-Frame-Options: DENY\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n", body.len());
             }
         });
-        let info = open(&format!("http://localhost:{port}/page")).unwrap();
+        let info = open(&format!("http://localhost:{port}/page"), None).unwrap();
         let get = |path: &str| {
             let mut s = TcpStream::connect(info.origin.trim_start_matches("http://")).unwrap();
             write!(s, "GET {path} HTTP/1.1\r\nHost: {}\r\n\r\n", info.origin.trim_start_matches("http://")).unwrap();
@@ -869,7 +1113,7 @@ mod tests {
         assert!(script.contains(&info.token) && !script.contains("__KLIDE_TOKEN__"));
         let js = get("/app.js");
         assert!(js.contains("console.log(1)") && !js.contains("agent.js"));
-        close();
+        close(&info.token);
     }
 
     #[test]
@@ -892,6 +1136,135 @@ mod tests {
         assert_eq!(local_url("Network: http://192.168.1.4:5173/"), None);
     }
 
+    /// A listener that answers every request with `reply`; empty never answers.
+    fn answering(reply: &'static str) -> u16 {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let mut held = vec![];
+            for client in server.incoming() {
+                let Ok(mut client) = client else { continue };
+                let _ = client.read(&mut [0u8; 1024]);
+                let _ = client.write_all(reply.as_bytes());
+                if reply.is_empty() { held.push(client); }
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn only_a_port_that_serves_a_page_is_the_app() {
+        let on = |ports: &[u16]| page_servers(&ports.iter().map(|port| (*port, 1)).collect::<Vec<_>>());
+        let page = answering("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>hi</p>");
+        let login = answering("HTTP/1.1 307 Temporary Redirect\r\nLocation: /login\r\n\r\n");
+        let express = answering("HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\n\r\nCannot GET /");
+        let api = answering("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{}");
+        let database = answering("NOPE\r\n\r\n");
+        let compiling = answering("");
+        assert_eq!(on(&[api, page, database, login, express, compiling]), [page, login]);
+        // Next.js can take seconds over its first page: it is still the app.
+        assert_eq!(on(&[api, compiling]), [compiling]);
+        // So is an app with a base path, when nothing else shows a page.
+        assert_eq!(on(&[api, express]), [express]);
+        assert!(on(&[api, database]).is_empty());
+    }
+
+    #[test]
+    fn a_server_that_showed_a_page_is_not_visited_again() {
+        let port = answering("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\nhi");
+        assert_eq!(page_servers(&[(port, 7)]), [port]);
+        ANSWERS.lock().unwrap().insert((port, 8), (Answer::No, std::time::Instant::now()));
+        assert!(page_servers(&[(port, 8)]).is_empty(), "the remembered answer is used, not a new visit");
+        assert_eq!(page_servers(&[(port, 9)]), [port], "another process on the same port is asked");
+    }
+
+    #[test]
+    fn a_server_belongs_to_the_nearest_checkout_above_it() {
+        let (_, root) = approvals_scratch("belongs");
+        let app = root.join("apps/web");
+        let worktree = root.join("worktrees/fix");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(worktree.join("web")).unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: elsewhere").unwrap();
+        assert!(belongs_to(&root, &root) && belongs_to(&root, &app));
+        assert!(!belongs_to(&root, &worktree) && !belongs_to(&root, &worktree.join("web")));
+        assert!(belongs_to(&worktree, &worktree.join("web")));
+        assert!(!belongs_to(&app, &root), "a parent folder is not part of the project");
+        assert!(!belongs_to(&root, &root.with_file_name("project-two")));
+    }
+
+    #[test]
+    fn listeners_are_read_per_process_and_agents_are_left_out() {
+        let read = lsof_records("p12\ncnode\nn127.0.0.1:5173\nn[::1]:5173\np40\ncopencode\nn127.0.0.1:4096\n");
+        assert_eq!(read, [
+            (12, "node".to_string(), vec!["127.0.0.1:5173".to_string(), "[::1]:5173".into()]),
+            (40, "opencode".into(), vec!["127.0.0.1:4096".into()]),
+        ]);
+        assert!(is_agent_process("opencode") && is_agent_process("codex") && is_agent_process("klide"));
+        assert!(!is_agent_process("node"));
+    }
+
+    // Run with KLIDE_PREVIEW_TEST_PORT=<port> against Vite in the repo root.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires a running local Vite project"]
+    fn preview_live_vite_project() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_str().unwrap();
+        let port = std::env::var("KLIDE_PREVIEW_TEST_PORT").unwrap().parse::<u16>().unwrap();
+        let base = format!("http://localhost:{port}/");
+        assert!(candidates(root).project.contains(&base), "project port missing: {:?}", project_ports(root));
+        let route = format!("{base}preview/workspace-app.html");
+        assert!(preview_target(env!("CARGO_MANIFEST_DIR"), Some(&route)).is_err());
+        let target = preview_target(root, Some(&route)).unwrap().unwrap();
+        let info = open(&target, None).unwrap();
+        let host = info.origin.trim_start_matches("http://");
+        let mut stream = TcpStream::connect(host).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
+        write!(stream, "GET /preview/workspace-app.html HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").unwrap();
+        let mut html = String::new();
+        stream.read_to_string(&mut html).unwrap();
+        close(&info.token);
+        assert!(html.starts_with("HTTP/1.1 200") && html.contains(AGENT_PATH) && html.contains("workspace-app.tsx"),
+            "unexpected proxy response: {}", html.chars().take(350).collect::<String>());
+    }
+
+    #[test]
+    fn closing_one_canvas_preserves_the_other_and_reuses_its_origin() {
+        let dev = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", dev.local_addr().unwrap());
+        let a = open(&url, None).unwrap();
+        let b = open(&url, None).unwrap();
+        assert_ne!(a.origin, b.origin);
+        assert!(canvas_alive(&a.token));
+        close(&a.token);
+        assert!(!canvas_alive(&a.token));
+        assert!(canvas_alive(&b.token));
+        let again = open(&format!("{url}settings"), Some(&b.token)).unwrap();
+        assert_eq!(again.origin, b.origin);
+        assert!(again.url.ends_with("/settings"));
+        drop(dev);
+        assert!(!canvas_alive(&b.token));
+        close(&b.token);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn two_worktrees_can_run_and_stop_independently() {
+        let (_, first) = approvals_scratch("worktrees");
+        let second = first.parent().unwrap().join("another");
+        std::fs::create_dir_all(&second).unwrap();
+        let (a, b) = (first.to_str().unwrap(), second.to_str().unwrap());
+        run_dev(a, "exec sleep 30").unwrap();
+        run_dev(b, "exec sleep 30").unwrap();
+        assert!(run_dev(&format!("{a}/."), "exec sleep 30").is_err());
+        assert!(dev_status(a).running && dev_status(b).running);
+        stop_workspace(a);
+        assert!(!dev_status(a).running && dev_status(b).running);
+        stop_workspace(b);
+        let _ = std::fs::remove_dir_all(first.parent().unwrap());
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_started_server_reports_its_address_and_stops_with_its_children() {
@@ -902,13 +1275,13 @@ mod tests {
         )
         .unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while dev_status().url.is_none() && std::time::Instant::now() < deadline {
+        while dev_status(dir.to_str().unwrap()).url.is_none() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
-        let status = dev_status();
+        let status = dev_status(dir.to_str().unwrap());
         assert!(status.running, "{}", status.tail);
         assert_eq!(status.url.as_deref(), Some("http://localhost:59999/"));
-        stop_dev();
-        assert!(!dev_status().running);
+        stop_workspace(dir.to_str().unwrap());
+        assert!(!dev_status(dir.to_str().unwrap()).running);
     }
 }
