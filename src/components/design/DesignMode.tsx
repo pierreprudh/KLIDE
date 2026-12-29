@@ -25,6 +25,7 @@ import { listWorkspaceDir, readWorkspaceTextFile } from "../../workspaceFs";
 import { errMessage } from "../../errors";
 import { SETTINGS, useSetting } from "../../settingsStore";
 import { portOf, type PreviewRequest } from "./previewTabs";
+import { glidePreview } from "./previewGlide";
 import { designDockWidth, designTask, devCommand, projectPreviewUrl, sortTokens, type Rect, type ReviewItem, type Facts, type PageTokens } from "./designReview";
 
 type Tool = "select" | "comment" | "use";
@@ -75,6 +76,8 @@ type Props = {
   /** The tab row, when there is more than one page to show. */
   tabs?: ReactNode;
   expanded?: boolean;
+  /** Another conversation's app gives this one its place, or takes it. */
+  swap?: boolean;
   onExpanded?: (expanded: boolean) => void;
   /** The page moved, or got a title. */
   onPage?: (url: string, title: string) => void;
@@ -85,7 +88,7 @@ type Props = {
   onWidth?: (width: number) => void;
 };
 
-export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, onClose, onSend, agent = "Kit", right = 8, availableWidth, preview = false, requestPreview, pinned, behind, tabs, expanded = false, onExpanded, onPreview, onWidth, onPage, onIcon, onServers }: Props) {
+export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, onClose, onSend, agent = "Kit", right = 8, availableWidth, preview = false, requestPreview, pinned, behind, swap, tabs, expanded: wantsExpanded = false, onExpanded, onPreview, onWidth, onPage, onIcon, onServers }: Props) {
   const [address, setAddress] = useState(() => short(readUrl(sessionKey)));
   const [loadedUrl, setLoadedUrl] = useState("");
   const upstream = useRef("");
@@ -118,7 +121,12 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
   const [dragged, setDragged] = useState<number>();
   const [resizing, setResizing] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; fromKeyboard: boolean } | null>(null);
-  const space = availableWidth || windowWidth;
+  // Leaving, the pane keeps the size it had: the conversation takes its room
+  // back at the same time, and would shrink it on the way out.
+  const shape = useRef({ availableWidth, expanded: wantsExpanded });
+  if (open || behind) shape.current = { availableWidth, expanded: wantsExpanded };
+  const { availableWidth: beside, expanded } = shape.current;
+  const space = beside || windowWidth;
   const fitWidth = (width: number) => Math.min(windowWidth - right - 8, Math.max(MIN_PANE, Math.min(space - MIN_CHAT, width)));
   const dockWidth = fitWidth(dragged ?? (savedWidth || designDockWidth(space)));
   useEffect(() => {
@@ -132,7 +140,7 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
   }, []);
   // The page follows a dragged edge directly; it glides for everything else.
   const glide = dragged !== undefined || resizing ? 0 : GLIDE;
-  useEffect(() => { onWidth?.(dockWidth); }, [dockWidth, onWidth]);
+  useLayoutEffect(() => { onWidth?.(dockWidth); }, [dockWidth, onWidth]);
   const frame = useRef<HTMLIFrameElement>(null);
   const addressField = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -457,8 +465,12 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
   const availW = Math.max(200, stageBox.w - (flush ? 0 : 32) - (inspecting ? INSPECTOR : 0));
   const top = BAR + (tabs ? TABS : 0);
   const availH = Math.max(200, stageBox.h - top - (flush ? 0 : preview ? 32 : 124));
-  const pageW = size.w ?? availW, pageH = size.h ?? availH;
-  const scale = size.w ? Math.min(1, availW / pageW, availH / pageH) : 1;
+  const pageH = size.h ?? availH;
+  const scale = size.w ? Math.min(1, availW / size.w, availH / pageH) : 1;
+  // A page without a size of its own follows the pane by CSS alone, so it never
+  // trails an edge that moves.
+  const fill = `calc(100% - ${flush ? 0 : 32}px)`;
+  const pageSize = size.w ? { width: size.w * scale, height: pageH * scale } : { width: fill, height: fill };
 
   function apply(prop: string, value: string, label: string) {
     const p = picked; if (!p) return;
@@ -493,20 +505,21 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
   const stopLabel = `Stop ${runCommand ?? "the dev server"}`;
   return createPortal(
     <aside className="klide-preview-pane" aria-label={preview ? "App preview" : "Design mode"} inert={!open} aria-hidden={!open}
-      data-open={open || behind || undefined} data-behind={behind || undefined} data-tabs={tabs ? "" : undefined} data-under-tabs={availableWidth || expanded ? "" : undefined}
-      style={{ right, width: expanded ? availableWidth || windowWidth - right - 8 : dockWidth, zIndex: behind ? Z.dock - 1 : Z.dock }}>
+      data-open={open || behind || undefined} data-behind={behind || undefined} data-swap={swap || undefined} data-under-tabs={beside || expanded ? "" : undefined}
+      style={{ right, width: expanded ? beside || windowWidth - right - 8 : dockWidth, zIndex: behind ? Z.dock - 1 : Z.dock }}>
       <div ref={stage} style={{ position: "absolute", inset: 0 }}>
         <div hidden={expanded} className="klide-preview-grip" role="separator" tabIndex={0} aria-label="Resize preview" aria-orientation="vertical"
           aria-valuenow={dockWidth} aria-valuemin={MIN_PANE} aria-valuemax={fitWidth(Infinity)} title="Drag to resize, double-click to reset"
           onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setDragged(dockWidth); }}
           onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) setDragged(window.innerWidth - right - e.clientX); }}
           onLostPointerCapture={() => { if (dragged !== undefined) saveWidth(dockWidth); setDragged(undefined); }}
-          onDoubleClick={() => saveWidth(0)}
+          onDoubleClick={() => { glidePreview("width"); saveWidth(0); }}
           onKeyDown={e => {
             const step = { ArrowLeft: 24, ArrowRight: -24 }[e.key];
-            if (step) { e.preventDefault(); saveWidth(fitWidth(dockWidth + step)); }
+            if (step) { e.preventDefault(); glidePreview("width"); saveWidth(fitWidth(dockWidth + step)); }
           }} />
-        {tabs}
+        {/* Kept while the bar slides back over it. */}
+        <div className="klide-preview-tabrow" data-on={tabs ? "" : undefined} inert={!tabs}><Held value={tabs ?? null}>{row => row}</Held></div>
         <div className="klide-preview-bar" style={{ top: top - BAR }}>
           <form className="klide-preview-address" onSubmit={e => { e.preventDefault(); addressField.current?.blur(); void connect(address); }}>
             <input ref={addressField} value={address} onFocus={e => e.currentTarget.select()} onChange={e => setAddress(e.target.value)}
@@ -514,19 +527,19 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
               spellCheck={false} autoComplete="off" aria-label="Address" placeholder="localhost:5173" />
             {canvas && <Soft label="Reload page" onClick={() => void connect(loadedUrl)}><ReplayIcon size={14} /></Soft>}
           </form>
-          {!preview && <div className="klide-preview-tools" role="group" aria-label="Design tools">
+          <Reveal on={!preview}><div className="klide-preview-tools" role="group" aria-label="Design tools">
             <Soft label="Select (V)" on={tool === "select"} onClick={() => setTool("select")}><SelectToolIcon size={16} /></Soft>
             <Soft label="Comment (C)" on={tool === "comment"} onClick={() => setTool("comment")}><CommentToolIcon size={16} /></Soft>
             <Soft label="Use the page (U)" on={tool === "use"} onClick={() => setTool("use")}><UseToolIcon size={16} /></Soft>
-          </div>}
-          {canvas && <SelectMenu label="Viewport" value={size.id}
+          </div></Reveal>
+          <Reveal on={!!canvas}><SelectMenu label="Viewport" value={size.id}
             options={SIZES.map(s => ({ value: s.id, label: s.label, hint: s.w ? `${s.w} × ${s.h}` : "Panel width" }))}
-            onChange={id => setSize(SIZES.find(s => s.id === id) ?? SIZES[0])} />}
-          {onPreview && (canvas || !preview) && <Soft label={preview ? "Design mode: change it by pointing" : "Leave Design mode"} on={!preview} onClick={() => onPreview(!preview)}><DesignIcon size={16} /></Soft>}
-          {(canvas || server !== "idle") && <Soft label="More" onClick={e => {
+            onChange={id => setSize(SIZES.find(s => s.id === id) ?? SIZES[0])} /></Reveal>
+          <Reveal on={!!onPreview && (!!canvas || !preview)}><Soft label={preview ? "Design mode: change it by pointing" : "Leave Design mode"} on={!preview} onClick={() => onPreview?.(!preview)}><DesignIcon size={16} /></Soft></Reveal>
+          <Reveal on={!!canvas || server !== "idle"}><Soft label="More" onClick={e => {
             const at = e.currentTarget.getBoundingClientRect();
             setMenu({ x: at.right, y: at.bottom + 6, fromKeyboard: e.detail === 0 });
-          }}><MoreIcon size={17} /></Soft>}
+          }}><MoreIcon size={17} /></Soft></Reveal>
           <Divider />
           <Soft label={expanded ? "Back beside the conversation" : "Expand"} onClick={() => onExpanded?.(!expanded)}><PaneExpandIcon expanded={expanded} size={16} /></Soft>
           <Soft label="Close preview" onClick={onClose}><CloseIcon size={14} /></Soft>
@@ -547,11 +560,11 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
         </div>}
         {/* canvas */}
         <div className="klide-preview-stage" data-framed={!flush || undefined}
-          style={{ top, paddingBottom: preview ? 0 : 92, paddingRight: inspecting ? INSPECTOR : 0, transition: `padding ${glide}ms ${EASE}` }}>
+          style={{ top, paddingBottom: preview ? 0 : 92, paddingRight: inspecting ? INSPECTOR : 0, transition: `padding ${glide}ms ${EASE}, top ${GLIDE}ms ${EASE}, background-color ${GLIDE}ms ${EASE}` }}>
           {canvas && !shown && <div role="status" className="visual-sr-only">Loading {short(loadedUrl)}</div>}
           {canvas ? (
-            <div style={{ width: pageW * scale, height: pageH * scale, transition: `width ${glide}ms ${EASE}, height ${glide}ms ${EASE}` }}>
-              <div style={{ position: "relative", width: pageW, height: pageH, transform: `scale(${scale})`, transformOrigin: "0 0", transition: `transform ${glide}ms ${EASE}, width ${glide}ms ${EASE}, height ${glide}ms ${EASE}`,
+            <div style={{ ...pageSize, transition: `width ${glide}ms ${EASE}, height ${glide}ms ${EASE}` }}>
+              <div style={{ position: "relative", width: `${100 / scale}%`, height: `${100 / scale}%`, transform: `scale(${scale})`, transformOrigin: "0 0", transition: `transform ${glide}ms ${EASE}, width ${glide}ms ${EASE}, height ${glide}ms ${EASE}, border-radius ${glide}ms ${EASE}, box-shadow ${glide}ms ${EASE}`,
                 boxShadow: flush ? "none" : "0 0 0 .5px var(--panel-border), var(--shadow-raised)", borderRadius: flush ? 0 : "var(--radius-xl)", overflow: "hidden", background: shown ? "var(--bg-panel)" : "transparent" }}>
                 <iframe key={loadId} ref={frame} src={canvas.url} title="Your running app" style={{ width: "100%", height: "100%", border: 0, display: "block", opacity: shown ? 1 : 0, transition: `opacity 200ms ${EASE}`, pointerEvents: dragged === undefined ? undefined : "none" }} />
                 <Ring r={tool !== "use" && hover && !sameBox ? hover : null} dashed instant={instant} />
@@ -583,10 +596,10 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
           <Held value={picked}>{p => <Inspector picked={p} tokens={sorted} apply={apply} close={() => setPicked(null)} />}</Held>
         </div>
 
-        {!preview && <ReviewBar items={items} epoch={epoch} open={reviewOpen} setOpen={setReviewOpen} undo={undo}
+        <div className="klide-preview-review" data-on={!preview || undefined} inert={preview}><ReviewBar items={items} epoch={epoch} open={reviewOpen} setOpen={setReviewOpen} undo={undo}
           resolve={c => setItems(is => is.map(i => (i.id === c.id && i.kind === "comment" ? { ...i, resolved: !i.resolved } : i)))}
           send={send} agent={agent} inspector={inspecting}
-          hint={!canvas ? "Open your app to start" : tool === "use" ? "Using the page. V selects, C comments" : tool === "comment" ? "Click anything to leave a comment" : "Click anything to change it"} />}
+          hint={!canvas ? "Open your app to start" : tool === "use" ? "Using the page. V selects, C comments" : tool === "comment" ? "Click anything to leave a comment" : "Click anything to change it"} /></div>
       </div>
     </aside>,
     document.body,
@@ -762,6 +775,10 @@ function Held<T>({ value, children }: { value: T | null; children: (v: T) => Rea
   const last = useRef<T | null>(null);
   if (value !== null) last.current = value;
   return last.current === null ? null : <>{children(last.current)}</>;
+}
+/** A part of the bar that makes its own room, and gives it back. */
+function Reveal({ on, children }: { on: boolean; children: ReactNode }) {
+  return <div className="klide-preview-reveal" data-on={on || undefined} inert={!on}><div>{children}</div></div>;
 }
 function Soft({ label, on, wide, onClick, children }: { label?: string; on?: boolean; wide?: boolean; onClick: (e: MouseEvent<HTMLButtonElement>) => void; children: ReactNode }) {
   return <button type="button" title={label} aria-label={label} aria-pressed={on} onClick={onClick} className={on ? "klide-design-soft on" : "klide-design-soft"}

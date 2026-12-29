@@ -6,7 +6,8 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
 import { DesignMode } from "../lazySurfaces";
 import { CloseIcon, PreviewIcon } from "../../icons";
-import { useCloseButton } from "../workspace/tabClose";
+import { useCloseButton, useShapeSlide } from "../workspace/tabMotion";
+import { glidePreview } from "./previewGlide";
 import { ask, closeTab, ONE_TAB, portOf, tabLabel, withIcon, withPage, withServers, type PreviewRequest, type PreviewTabs } from "./previewTabs";
 
 type Pane = ComponentProps<typeof DesignMode>;
@@ -35,16 +36,18 @@ export function PreviewHost({ children }: { children: ReactNode }) {
         return !then || then === now ? all : all.map(s => s.key === key ? { ...s, pages: then } : s);
       });
       const open = wanted && !!binding;
+      // From one conversation's app to another's: a swap in place, as a tab is.
+      const swap = sessions.some(s => s.key !== key && s.open && s.binding);
       const row = pages.tabs.length > 1 && <Tabs pages={pages} turn={turn} />;
       return pages.tabs.map(tab => {
         const front = tab.id === pages.active;
         return <DesignMode key={`${key}#${tab.id}`} {...session} sessionKey={tab.pinned ? `${key}#${portOf(tab.pinned)}` : key} agent={binding?.agent}
-          open={open && front} behind={open && !front} pinned={tab.pinned} requestPreview={tab.request} tabs={row || undefined}
+          open={open && front} behind={open && !front} swap={swap} pinned={tab.pinned} requestPreview={tab.request} tabs={row || undefined}
           availableWidth={binding?.availableWidth} onWidth={front ? binding?.onWidth : undefined} onSend={binding?.onSend ?? noop}
           onPage={(url, title) => turn(p => withPage(p, tab.id, url, title))}
           onIcon={icon => turn(p => withIcon(p, tab.id, icon))}
           onServers={urls => turn(p => withServers(p, urls))}
-          onExpanded={expanded => patch({ expanded })}
+          onExpanded={expanded => { glidePreview("width"); patch({ expanded }); }}
           onPreview={preview => patch({ preview })}
           onClose={() => patch(CLOSED)} />;
       });
@@ -58,6 +61,8 @@ const CLOSED = { open: false, expanded: false };
  *  a conversation has its logo, and the × takes its place the same way. */
 function Tabs({ pages, turn }: { pages: PreviewTabs; turn: (next: (pages: PreviewTabs) => PreviewTabs) => void }) {
   const closeButton = useCloseButton();
+  const row = useRef<HTMLDivElement>(null);
+  useShapeSlide(row, String(pages.active));
   const go = (id: number) => turn(p => ({ ...p, active: id }));
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
@@ -70,7 +75,7 @@ function Tabs({ pages, turn }: { pages: PreviewTabs; turn: (next: (pages: Previe
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".klide-preview-pane:not([inert]) [role=tab][aria-selected=true]")?.focus());
   };
   return (
-    <div className="klide-preview-tabs" style={{ "--n": pages.tabs.length } as CSSProperties}>
+    <div ref={row} className="klide-preview-tabs" style={{ "--n": pages.tabs.length } as CSSProperties}>
       <div className="klide-ws-group" role="tablist" aria-label="Pages of this project" onKeyDown={onKeyDown}>
         {pages.tabs.map(tab => {
           const label = tabLabel(tab), on = tab.id === pages.active;

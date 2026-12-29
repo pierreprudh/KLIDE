@@ -148,6 +148,7 @@ import { FileTypeIcon } from "./fileMarks";
 import { DelegateLoginModal, DelegateTerminalSurface, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
 import { createListenerScope, listen } from "../tauriEvents";
 import { PreviewBinding, useConversationPreview } from "./design/PreviewHost";
+import { glidePreview } from "./design/previewGlide";
 import type { PreviewRequest } from "./design/previewTabs";
 import { promoteDesignOpener, registerDesignOpener } from "../designNavigation";
 import { designDockWidth, isInterfaceConversation } from "./design/designReview";
@@ -3661,6 +3662,13 @@ export function AiPanel({
     main.style.setProperty("--preview-gutter", `${(previewWidth ?? designDockWidth(workspaceSpace)) + 8}px`);
     return () => { main.style.removeProperty("--preview-gutter"); };
   }, [workspaceSpace, previewWidth, designOpen]);
+  // The card makes room as the preview comes, and takes it back as it leaves.
+  const besidePreview = designOpen && workspaceSpace > 0;
+  useLayoutEffect(() => {
+    if (!besidePreview) return;
+    glidePreview();
+    return () => glidePreview();
+  }, [besidePreview]);
 
   // The preview takes the right of the canvas; the conversation re-centres in what is left.
   const focusInset = variant === "focus" ? (designOpen && !workspaceSpace ? Math.max(column.inset, (previewWidth ?? designDockWidth(window.innerWidth)) + 16) : column.inset) : 0;

@@ -211,3 +211,27 @@ test("a stopped external server reconnects after verified rediscovery", async ({
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-server-online")));
   await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible({ timeout: 7000 });
 });
+
+test("the preview and the conversation move as one", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(demo);
+  await expect(page.locator(frame)).toBeVisible();
+  const follow = () => page.evaluate(() => new Promise<{ card: number; pane: number }[]>(done => {
+    const seen: { card: number; pane: number }[] = [], from = performance.now();
+    const look = () => {
+      seen.push({ card: document.querySelector(".klide-focus-main")!.getBoundingClientRect().right, pane: document.querySelector(".klide-preview-pane")!.getBoundingClientRect().left });
+      if (performance.now() - from < 700) requestAnimationFrame(look); else done(seen);
+    };
+    document.querySelector<HTMLElement>(".klide-preview-toggle")!.click();
+    requestAnimationFrame(look);
+  }));
+  for (const move of ["leaves", "comes"]) {
+    const seen = await follow();
+    const cards = seen.map(s => Math.round(s.card));
+    expect(new Set(cards).size, `the card glides as the preview ${move}`).toBeGreaterThan(4);
+    const { card, pane } = seen[seen.length - 1];
+    expect(Math.round(pane - card)).toBe(8);
+    // Never over each other, never far apart: at most a frame's travel.
+    for (const s of seen) expect(Math.abs(s.pane - s.card - 8)).toBeLessThan(90);
+  }
+});
