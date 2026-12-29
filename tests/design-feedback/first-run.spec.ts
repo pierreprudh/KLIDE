@@ -31,6 +31,11 @@ test.beforeEach(async ({ page }) => {
           case "github_repositories": return [{ full_name: args.login + "/atlas", private: true }];
           case "ai_subscription_status": return { installed: true, connected: true, detail: "Signed in" };
           case "accounts_list": return { accounts: [{ name: "Office", active: false, identity: { email: "alex@example.com" } }] };
+          case "ai_local_model_options": return args.provider === "ollama"
+            ? { running: true, models: ["model-A", "model-B"] } : { running: false, models: [] };
+          case "ai_test_local_model":
+            if (args.provider !== "ollama" || args.model !== "model-B") throw Error("No response from this model.");
+            return;
           case "ai_provider_models": return ["model-A", "model-B"];
           case "plugin:dialog|open": return "/Code";
           case "project_clone":
@@ -99,13 +104,42 @@ test("a local folder and model need no GitHub account", async ({ page }) => {
   await choose(page, "GitHub account", "Use Mac default");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /Local models/ }).click();
-  await choose(page, "Default model", "model-B");
+  const testModel = page.getByRole("button", { name: "Test model" });
+  await testModel.click();
+  await expect(page.getByRole("alert")).toContainText("No response");
+  await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
+  await page.getByRole("button", { name: /model-B/ }).click();
+  await testModel.click();
+  await expect(page.getByText("model-B is ready to use.")).toBeVisible();
+  await page.getByRole("button", { name: /model-A/ }).click();
+  await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
+  await page.getByRole("button", { name: /model-B/ }).click();
+  await testModel.click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /Choose a folder/ }).click();
   await page.getByRole("button", { name: "Open project" }).click();
   await expect(page).toHaveTitle("Opened /Code");
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("klide.spaces")!));
   expect(saved).toMatchObject([{ github: "", provider: "ollama", model: "model-B", lastRoot: "/Code" }]);
+
+  // Reopen the saved space, try another local model, and discard that edit.
+  await page.reload();
+  await page.getByRole("radio", { name: /Personal/ }).click({ button: "right" });
+  await page.getByText("Edit space…").click();
+  const next = page.getByRole("button", { name: "Continue" });
+  await next.click();
+  const entry = page.getByRole("button", { name: /Local models/ });
+  await expect(entry).toContainText("model-B");
+  await entry.click();
+  await page.getByRole("button", { name: /model-A/ }).click();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(entry).toContainText("model-B");
+  await next.click();
+  await page.getByRole("button", { name: "Open project" }).click();
+  await expect(page).toHaveTitle("Opened /Code");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("klide.spaces")!))).toMatchObject([
+    { provider: "ollama", model: "model-B" },
+  ]);
 });
 
 async function openFirstProject(page: Page) {
@@ -330,4 +364,122 @@ test("changing the project source moves only what is under the tabs", async ({ p
     await page.waitForTimeout(400);
     expect(await tops()).toEqual(before);
   }
+});
+
+for (const running of [true, false]) {
+  test(running ? "local setup prefers a running server to cached MLX weights" : "guided setup waits for consent and verifies the installed model", async ({ page }) => {
+    await page.goto("/preview/welcome.html?first");
+    await page.evaluate(running => {
+      const bridge = (window as any).__TAURI_INTERNALS__;
+      const invoke = bridge.invoke.bind(bridge);
+      const calls: string[] = (window as any).localCalls = [];
+      bridge.invoke = async (cmd: string, args: Record<string, string>) => {
+        switch (cmd) {
+          case "ai_local_model_options":
+            if (args.provider === "lmstudio" && running) return { running: true, models: ["studio"] };
+            if (args.provider === "mlx" && running) return { running: false, models: ["cached"] };
+            return { running: false, models: args.provider === "llamacpp" ? ["recommended"] : [] };
+          case "ai_llamacpp_setup_info":
+            return { recommendedModel: running ? null : "recommended", models: [{ id: "recommended", label: "Recommended model", downloadGb: 4, providerRelease: true }] };
+          case "ai_local_server_start": calls.push("start " + args.model); return true;
+          case "ai_test_local_model": calls.push("test " + args.provider + "/" + args.model); return;
+          default: return invoke(cmd, args);
+        }
+      };
+    }, running);
+    const next = page.getByRole("button", { name: "Continue" });
+    await next.click();
+    await page.getByRole("button", { name: /Local models/ }).click();
+    await page.getByText("Advanced settings").click();
+    await expect(page.getByRole("combobox", { name: "Local server" })).toContainText(running ? "LM Studio" : "llama.cpp");
+    if (!running) await expect(page.getByText(/4 GB/)).toBeVisible();
+    await expect(next).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).localCalls)).toEqual([]);
+    await page.getByRole("button", { name: running ? "Test model" : "Download & test" }).click();
+    await expect(next).toBeEnabled();
+    expect(await page.evaluate(() => (window as any).localCalls)).toEqual(running
+      ? ["test lmstudio/studio"] : ["start recommended", "test llamacpp/recommended"]);
+  });
+}
+
+
+test("local setup morphs within Agents and restores the previous login and model", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/preview/welcome.html?first");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: /Codex/ }).click();
+  await choose(page, "Login", "Office");
+  await choose(page, "Default model", "model-B");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const entry = page.getByRole("button", { name: /Local models/ });
+  const landscape = await page.locator(".art .film").elementHandle();
+  for (const back of ["Back", "Escape", "Your space"]) {
+    await expect(entry).toHaveCSS("view-transition-name", "setup-local-panel");
+    await entry.click();
+    await expect(page.getByRole("region", { name: "Local model settings" })).toHaveCSS("view-transition-name", "setup-local-panel");
+    await expect(page.locator('[aria-current="step"]')).toContainText("Agents");
+    await expect(entry).toHaveCount(0);
+    expect(await landscape?.evaluate(el => el.isConnected)).toBe(true);
+    if (back === "Back") await page.getByRole("button", { name: "Back" }).click();
+    else if (back === "Escape") await page.keyboard.press("Escape");
+    else {
+      await page.getByRole("button", { name: "Browse all" }).click();
+      await expect(page.getByRole("heading", { name: "Choose a model" })).toBeVisible();
+      await page.getByRole("button", { name: /Your space/ }).click();
+      await page.getByRole("button", { name: "Continue" }).click();
+    }
+    await expect(page.getByRole("combobox", { name: "Login" })).toContainText("Office");
+    await expect(page.getByRole("combobox", { name: "Default model" })).toContainText("model-B");
+  }
+});
+
+test("browsing is read-only and the chosen download must reply before continuing", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/preview/welcome.html?first");
+  await page.evaluate(() => {
+    const bridge = (window as any).__TAURI_INTERNALS__;
+    const invoke = bridge.invoke.bind(bridge);
+    const calls: string[] = (window as any).localCalls = [];
+    bridge.invoke = async (cmd: string, args: Record<string, string>) => {
+      switch (cmd) {
+        case "ai_llamacpp_setup_info": return {
+          machine: { chip: "Apple M3 Pro", memoryGb: 18 }, recommendedModel: "qwen", memoryBudgetGb: 11,
+          models: [
+            { id: "qwen", label: "Qwen3 8B", memoryGb: 8, downloadGb: 5, providerRelease: true },
+            { id: "ministral", label: "Ministral 3 3B", memoryGb: 4.5, downloadGb: 2.15, providerRelease: true },
+          ],
+        };
+        case "ai_llamacpp_select_model": calls.push("select " + args.model); return;
+        case "ai_local_server_start":
+          calls.push("start " + args.model);
+          return new Promise(resolve => { (window as any).finishDownload = () => resolve(true); });
+        case "ai_local_setup_progress": return { phase: "model", downloadedBytes: 40, totalBytes: 100 };
+        case "ai_test_local_model": calls.push("test " + args.model); return;
+        default: return invoke(cmd, args);
+      }
+    };
+  });
+  const button = (name: string | RegExp) => page.getByRole("button", { name });
+  await button("Continue").click();
+  await button(/Local models/).click();
+  await expect(page.getByText("Recommended for your Mac")).toBeVisible();
+  await button("Browse all").click();
+  await expect(page.getByText(/Apple M3 Pro/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("region", { name: "Local model settings" })).toContainText("Qwen3 8B");
+  await button("Browse all").click();
+  const name = page.locator(".local-name").filter({ hasText: "Ministral 3 3B" });
+  await expect(name).toBeVisible();
+  const shared = await name.evaluate(el => getComputedStyle(el).viewTransitionName);
+  expect(shared).toMatch(/^local-name-/);
+  await button(/Ministral/).click();
+  await expect(page.getByRole("region").filter({ has: name })).toBeVisible();
+  await expect(name).toHaveCSS("view-transition-name", shared);
+  expect(await page.evaluate(() => (window as any).localCalls)).toEqual([]);
+  await button("Download & test").click();
+  await expect(page.getByRole("status")).toContainText("40%");
+  await expect(button("Continue")).toHaveCount(0);
+  await page.evaluate(() => (window as any).finishDownload());
+  await expect(button("Continue")).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).localCalls)).toEqual(["select ministral", "start ministral", "test ministral"]);
 });
