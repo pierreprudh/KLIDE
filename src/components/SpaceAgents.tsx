@@ -29,6 +29,7 @@ export function SpaceAgents({ space, change, pick, onReady, onLocal, logins = tr
   const [hasKey, setHasKey] = useState<boolean>();
   const [saving, setSaving] = useState(false);
   const apiKey = useRef<HTMLInputElement>(null);
+  const local = provider && providerGroup(provider) === "local";
   const hosted = provider && providerGroup(provider) === "hosted";
   const cli = provider && isDelegateId(provider) ? results[provider] : undefined;
 
@@ -50,7 +51,7 @@ export function SpaceAgents({ space, change, pick, onReady, onLocal, logins = tr
   useEffect(() => {
     let live = true;
     setModels([]); setError(""); setHasKey(undefined);
-    if (!provider) return;
+    if (!provider || local) return;
     void (async () => {
       if (hosted) {
         const status = await readProviderKeyStatus(provider);
@@ -70,9 +71,9 @@ export function SpaceAgents({ space, change, pick, onReady, onLocal, logins = tr
   }, [provider, version]);
 
   useEffect(() => {
-    onReady(!saving && (!provider || (hosted ? !!hasKey && !!model :
+    onReady(!saving && (!provider || (local ? !!model : hosted ? !!hasKey && !!model :
       !!cli?.status.installed && (account ? !!cli.view?.accounts.some(a => a.name === account) : !!cli.status.connected))));
-  }, [provider, cli, account, model, hosted, hasKey, saving, onReady]);
+  }, [provider, cli, account, model, local, hosted, hasKey, saving, onReady]);
 
   function select(id: ProviderId) {
     const view = isDelegateId(id) ? results[id]?.view : undefined;
@@ -124,8 +125,8 @@ export function SpaceAgents({ space, change, pick, onReady, onLocal, logins = tr
       })}
       <button type="button" className="row local-entry" onClick={onLocal}>
         <span className="local-mark"><ThisMacIcon size={22} /></span>
-        <span className="grow">Local models<small>Run a model on this Mac</small></span>
-        Set up
+        <span className="grow">Local models<small>{local && model ? model : "Run a model on this Mac"}</small></span>
+        {local && model ? <SuccessIcon className="ok" /> : "Set up"}
       </button>
       <button type="button" className="row" onClick={() => select("openrouter")}>
         <KeyIcon size={22} /><span className="grow">API key<small>Use a hosted model</small></span>
@@ -159,7 +160,7 @@ export function SpaceAgents({ space, change, pick, onReady, onLocal, logins = tr
       </div>
       <small>Saved to Keychain as the main key for this provider across Klide.</small>
     </div>}
-    {provider && modelOptions.length > 0 && (!hosted || hasKey) && <label className="line model">Default model
+    {provider && !local && modelOptions.length > 0 && (!hosted || hasKey) && <label className="line model">Default model
       <SelectMenu label="Default model" value={model || ""} onChange={next => change({ model: next })} minWidth={260}
         options={modelOptions.map(m => ({ value: m, label: m === CLI_DEFAULT_MODEL ? "CLI default" : m }))} />
     </label>}

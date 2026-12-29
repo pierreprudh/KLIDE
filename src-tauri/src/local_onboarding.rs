@@ -70,7 +70,9 @@ pub(crate) async fn ai_local_model_options(provider: String) -> Result<LocalOpti
         Ok(res) => {
             let value = res
                 .error_for_status()
-                .map_err(|e| e.to_string())?
+                .map_err(|_| {
+                    "The local server could not list its models. Check the server and refresh."
+                })?
                 .json::<Value>()
                 .await
                 .map_err(|_| "Could not read the local model list.")?;

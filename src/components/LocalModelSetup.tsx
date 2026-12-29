@@ -95,22 +95,27 @@ type Change = (fields: Partial<Space>) => void;
 // (including a saved CLI login) the user had before opening this branch.
 export function useLocalChoice(space: Space, change: Change, move: (update: () => void) => void) {
   const [browsing, setBrowsing] = useState(false);
-  const previous = useRef<Pick<Space, "provider" | "model" | "account">>({
-    provider: undefined, model: undefined, account: undefined,
-  });
+  // A saved local default is a selection, not an open picker. Only opening
+  // the picker creates a draft and gives Back a snapshot to restore.
+  const [previous, setPrevious] = useState<Pick<Space, "provider" | "model" | "account">>();
   const { provider, model, account } = space;
+  function leave() {
+    setBrowsing(false);
+    if (previous) change(previous);
+    setPrevious(undefined);
+  }
   return {
     browsing, setBrowsing, title: browsing ? "Choose a model" : "Local models",
-    active: !!provider && providerGroup(provider) === "local",
+    active: !!previous, leave,
     open() {
-      previous.current = { provider, model, account };
-      move(() => change({ provider: "ollama", model: undefined, account: undefined }));
+      move(() => {
+        setPrevious({ provider, model, account });
+        if (!provider || providerGroup(provider) !== "local") {
+          change({ provider: "ollama", model: undefined, account: undefined });
+        }
+      });
     },
-    leave() {
-      setBrowsing(false);
-      change(previous.current);
-    },
-    back() { move(() => browsing ? setBrowsing(false) : change(previous.current)); },
+    back() { move(() => browsing ? setBrowsing(false) : leave()); },
   };
 }
 

@@ -121,6 +121,25 @@ test("a local folder and model need no GitHub account", async ({ page }) => {
   await expect(page).toHaveTitle("Opened /Code");
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("klide.spaces")!));
   expect(saved).toMatchObject([{ github: "", provider: "ollama", model: "model-B", lastRoot: "/Code" }]);
+
+  // Reopen the saved space, try another local model, and discard that edit.
+  await page.reload();
+  await page.getByRole("radio", { name: /Personal/ }).click({ button: "right" });
+  await page.getByText("Edit space…").click();
+  const next = page.getByRole("button", { name: "Continue" });
+  await next.click();
+  const entry = page.getByRole("button", { name: /Local models/ });
+  await expect(entry).toContainText("model-B");
+  await entry.click();
+  await page.getByRole("button", { name: /model-A/ }).click();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(entry).toContainText("model-B");
+  await next.click();
+  await page.getByRole("button", { name: "Open project" }).click();
+  await expect(page).toHaveTitle("Opened /Code");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("klide.spaces")!))).toMatchObject([
+    { provider: "ollama", model: "model-B" },
+  ]);
 });
 
 async function openFirstProject(page: Page) {
