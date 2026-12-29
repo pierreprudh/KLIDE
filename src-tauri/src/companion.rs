@@ -55,8 +55,8 @@ const MAX_ANSWER_BODY: usize = 8192;
 const PAGE: &str = include_str!("../resources/companion/index.html");
 const SCRIPT: &str = include_str!("../resources/companion/companion.js");
 const STYLE: &str = include_str!("../resources/companion/companion.css");
-// Still from the Moonsea scene used by the v1 pairing prototype.
-const MOONSEA: &[u8] = include_bytes!("../resources/companion/moonsea.png");
+// The Signal picture from Welcome, behind the pairing page.
+const SCENE: &[u8] = include_bytes!("../../public/scenes/signal.webp");
 const KLIDE_LIGHT: &[u8] = include_bytes!("../../public/klide-logo-light.svg");
 const KLIDE_DARK: &[u8] = include_bytes!("../../public/klide-logo-dark.svg");
 
@@ -324,7 +324,7 @@ impl Session {
             (&Method::GET, "/companion.css") => {
                 reply(StatusCode::OK, "text/css; charset=utf-8", STYLE)
             }
-            (&Method::GET, "/moonsea.png") => picture("image/png", MOONSEA),
+            (&Method::GET, "/scene.webp") => picture("image/webp", SCENE),
             (&Method::GET, "/klide-light.svg") => {
                 picture("image/svg+xml", KLIDE_LIGHT)
             }
@@ -2788,7 +2788,7 @@ mod tests {
         let server = tokio::spawn(http_server(listener, serving));
         for (path, content_type) in [
             ("/companion.css", "text/css; charset=utf-8"),
-            ("/moonsea.png", "image/png"),
+            ("/scene.webp", "image/webp"),
             ("/klide-light.svg", "image/svg+xml"),
             ("/klide-dark.svg", "image/svg+xml"),
             ("/marks/claude-code", "image/png"),

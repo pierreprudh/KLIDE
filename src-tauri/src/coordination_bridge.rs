@@ -1509,8 +1509,10 @@ mod tests {
         let (waited, _) = rx
             .recv_timeout(Duration::from_secs(20))
             .expect("the wait never returned");
+        // The floor poll falls due about 1.9 s after the accept, so the bound
+        // has to sit well under it to tell the two apart.
         assert!(
-            accepted_at.elapsed() < ops::WAIT_FLOOR,
+            accepted_at.elapsed() < ops::WAIT_FLOOR - Duration::from_millis(500),
             "woke on the floor poll, not the append"
         );
         let value = waited.value.unwrap();
@@ -1798,7 +1800,6 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(state_of("convo-1"), CoordinationRunState::Working);
         assert_eq!(
             state_of("convo-1"),
             CoordinationRunState::Working,

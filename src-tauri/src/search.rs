@@ -288,7 +288,7 @@ mod tests {
     use std::io::Write;
 
     fn temp_workspace(name: &str) -> (PathBuf, Workspace) {
-        let dir = std::env::temp_dir().join(format!("klide-search-test-{name}"));
+        let dir = std::env::temp_dir().join(format!("klide-search-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let ws = Workspace::new(dir.to_str().unwrap()).unwrap();

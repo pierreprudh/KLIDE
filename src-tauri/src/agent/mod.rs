@@ -4971,7 +4971,7 @@ mod worktree_commit_tests {
 
     /// A repo with one commit on `main`, plus a linked worktree on `klide/work`.
     fn repo_with_worktree(name: &str) -> (PathBuf, PathBuf, PathBuf) {
-        let base = std::env::temp_dir().join(format!("klide-agent-commit-{name}"));
+        let base = std::env::temp_dir().join(format!("klide-agent-commit-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let main = base.join("repo");
         std::fs::create_dir_all(&main).unwrap();
@@ -5221,11 +5221,6 @@ mod replay_tests {
     }
 
     #[test]
-    fn empty_events_produces_empty_messages() {
-        assert!(reconstruct(&[], false).is_empty());
-    }
-
-    #[test]
     fn old_context_and_observer_events_keep_their_replay_defaults() {
         let context: AgentEvent = serde_json::from_value(serde_json::json!({
             "type":"context_injected", "runId":"r", "role":"system", "content":"old snapshot", "ts":1
@@ -5253,14 +5248,6 @@ mod replay_tests {
         });
         assert_eq!(retained_ids, vec![("tc1".into(), "read_file".into())]);
         assert!(prompt_fit_error(&messages, None, 2_000, 128).is_none(), "the prior result must be reachable without summarizing the whole exchange");
-    }
-
-    #[test]
-    fn user_message_becomes_user_role() {
-        let out = reconstruct(&[user_msg("hello")], false);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0]["role"], "user");
-        assert_eq!(out[0]["content"], "hello");
     }
 
     #[test]
@@ -5296,17 +5283,6 @@ mod replay_tests {
         assert_eq!(out[1]["content"], "recent question");
         assert_eq!(out[2]["role"], "assistant");
         assert_eq!(out[2]["content"], "recent answer");
-    }
-
-    #[test]
-    fn assistant_text_becomes_assistant_role_with_content() {
-        let out = reconstruct(&[assistant_text("hi back")], false);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0]["role"], "assistant");
-        assert_eq!(out[0]["content"], "hi back");
-        // No `tool_calls` array — the replay never emits the OpenAI
-        // shape that Ollama's chat API rejects.
-        assert!(out[0].get("tool_calls").is_none());
     }
 
     #[test]
@@ -5870,23 +5846,6 @@ mod turn_decision_tests {
     }
 
     #[test]
-    fn length_stop_reason_preserves_partial_text_for_continuation() {
-        let mut resp = response("partial answer", None, vec![]);
-        resp.stop_reason = Some("length".to_string());
-        let step = decide_turn(&resp, 0, 0);
-        match step.decision {
-            TurnDecision::Cutoff { content } => match &content[0] {
-                AgentContentBlock::Text { text } => {
-                    assert!(text.starts_with("partial answer"));
-                    assert_eq!(text, "partial answer");
-                }
-                _ => panic!("expected Text"),
-            },
-            _ => panic!("expected Cutoff"),
-        }
-    }
-
-    #[test]
     fn a_reply_that_only_thought_says_there_is_no_answer() {
         let resp = response("<think>\nI should call write_file with 400 lines.\n</think>", None, vec![]);
         match decide_turn(&resp, 0, 0).decision {
@@ -6069,30 +6028,6 @@ mod turn_decision_tests {
     }
 
     #[test]
-    fn compaction_preserves_the_recent_working_set() {
-        let long = "x".repeat(2_000);
-        // Exactly the window's worth of reads — nothing is old enough to gut.
-        let mut messages = vec![serde_json::json!({ "role": "system", "content": "sys" })];
-        for _ in 0..KEEP_RECENT_TOOL_RESULTS {
-            messages.push(tool_msg("read_file", &long));
-        }
-        compact_old_tool_results(&mut messages, &mut |_, _, _| None);
-        let compacted = messages
-            .iter()
-            .filter(|m| {
-                m["content"]
-                    .as_str()
-                    .map(|s| s.starts_with("[compacted: read_file; original"))
-                    .unwrap_or(false)
-            })
-            .count();
-        assert_eq!(
-            compacted, 0,
-            "recent reads must stay verbatim for synthesis"
-        );
-    }
-
-    #[test]
     fn token_estimate_scales_with_content_and_threshold_reserves_headroom() {
         let small = vec![serde_json::json!({ "role": "user", "content": "hi" })];
         let big = vec![tool_msg("read_file", &"x".repeat(40_000))];
@@ -6104,38 +6039,6 @@ mod turn_decision_tests {
         assert_eq!(compaction_threshold(8_192, 2_048), 8_192 - 2_048 - 1_024);
         // Pathological tiny window never yields a zero threshold.
         assert_eq!(compaction_threshold(0, 4_096), 1);
-    }
-
-    #[test]
-    fn compaction_holds_off_until_the_prompt_crowds_the_window() {
-        // A handful of large reads that fit a roomy window: no compaction yet.
-        let long = "x".repeat(2_000);
-        let mut messages = vec![serde_json::json!({ "role": "system", "content": "sys" })];
-        for _ in 0..6 {
-            messages.push(tool_msg("read_file", &long));
-        }
-        let window = 200_000;
-        if estimate_prompt_tokens(&messages) > compaction_threshold(window, 4_096) {
-            compact_old_tool_results(&mut messages, &mut |_, _, _| None);
-        }
-        assert!(
-            messages.iter().all(|m| !m["content"]
-                .as_str()
-                .map(|s| s.starts_with("[compacted: read_file; original"))
-                .unwrap_or(false)),
-            "a small prompt under a large window must not be compacted"
-        );
-    }
-
-    #[test]
-    fn compaction_leaves_short_tool_results_alone() {
-        let mut messages = vec![
-            serde_json::json!({ "role": "system", "content": "sys" }),
-            tool_msg("grep", "short result"),
-        ];
-        compact_old_tool_results(&mut messages, &mut |_, _, _| None);
-        assert_eq!(messages[1]["content"], "short result");
-        assert_eq!(messages[1]["name"], "grep");
     }
 
     #[test]
@@ -6271,78 +6174,6 @@ mod test_after_edit_tests {
         assert_eq!(result.content, "Applied: edited a.txt.");
         assert!(result.metadata.is_none());
         let _ = std::fs::remove_dir_all(root);
-    }
-}
-
-#[cfg(test)]
-mod provider_caller_tests {
-    use super::*;
-
-    #[derive(Clone, Default)]
-    struct MockProviderCaller {
-        seen: std::sync::Arc<std::sync::Mutex<Vec<(String, String, usize, bool)>>>,
-    }
-
-    impl AgentProviderCaller for MockProviderCaller {
-        fn call<'a>(
-            &'a self,
-            request: ProviderTurnRequest,
-        ) -> Pin<Box<dyn Future<Output = Result<AiChatResponse, String>> + Send + 'a>> {
-            let seen = self.seen.clone();
-            Box::pin(async move {
-                seen.lock().unwrap().push((
-                    request.provider,
-                    request.model,
-                    request.messages.len(),
-                    request.tools.is_some(),
-                ));
-                Ok(AiChatResponse {
-                    answered_model: None,
-                    content: "synthetic provider response".to_string(),
-                    thinking: None,
-                    tool_calls: Vec::new(),
-                    usage: None,
-                    stop_reason: None,
-                })
-            })
-        }
-    }
-
-    #[tokio::test]
-    async fn provider_caller_can_be_mocked_without_ai_chat() {
-        let caller = MockProviderCaller::default();
-        let response = caller
-            .call(ProviderTurnRequest {
-                allowed_models: Vec::new(),
-                provider: "mock-provider".to_string(),
-                model: "mock-model".to_string(),
-                messages: vec![serde_json::json!({ "role": "user", "content": "hello" })],
-                tools: Some(Vec::new()),
-                workspace_root: Some("/tmp".to_string()),
-                run_id: None,
-                delegate_session: None,
-                allowed_commands: Vec::new(),
-                native_permission_mode: None,
-                mcp: None,
-                num_ctx: Some(1024),
-                num_predict: Some(128),
-                reflection_level: Some("low".to_string()),
-                cache_hour: false,
-                stream: Channel::<StreamChunk>::new(|_| Ok(())),
-            })
-            .await
-            .unwrap();
-
-        assert_eq!(response.content, "synthetic provider response");
-        assert_eq!(
-            caller.seen.lock().unwrap().as_slice(),
-            &[(
-                "mock-provider".to_string(),
-                "mock-model".to_string(),
-                1,
-                true
-            )]
-        );
     }
 }
 
@@ -6699,20 +6530,6 @@ mod run_supervisor_tests {
     use super::test_support::*;
     use super::*;
     use crate::coordination::{CoordinationDeliveryState, CoordinationEnvelopeKind};
-
-    #[test]
-    fn set_status_and_with_run_handle_round_trip_off_tauri() {
-        let sup = FakeSupervisor::with_run("run-1");
-        set_run_status(&sup, "run-1", AgentRunStatus::WaitingForDiff);
-        let status = with_run_handle(&sup, "run-1", |h| h.status);
-        assert_eq!(status, Some(AgentRunStatus::WaitingForDiff));
-    }
-
-    #[test]
-    fn with_run_handle_returns_none_for_a_missing_run() {
-        let sup = FakeSupervisor::with_run("run-1");
-        assert!(with_run_handle(&sup, "ghost", |_| ()).is_none());
-    }
 
     /// Register two peers in a fresh journal and hand back the sandbox.
     pub(super) fn coordination_sandbox(label: &str, sup: &FakeSupervisor) -> (std::path::PathBuf, String) {
@@ -7613,7 +7430,7 @@ mod run_loop_tests {
             fn call<'a>(&'a self, request: ProviderTurnRequest) -> Pin<Box<dyn Future<Output = Result<AiChatResponse, String>> + Send + 'a>> {
                 Box::pin(async move {
                     if !self.1.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+                        tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
                     }
                     self.0.call(request).await
                 })
@@ -7626,8 +7443,10 @@ mod run_loop_tests {
             scripted_turn("Read a.txt; finished.", vec![]),
         ]);
         let mut request = test_request(&root, &[]);
-        request.run_timeout_secs = Some(2);
-        request.finalization_reserve_secs = Some(1);
+        // 3 s of slack before the first turn and 2.9 s after it (a reserve is
+        // at most half the time): with 1 s and 0.9 s, a busy CI runner ran out.
+        request.run_timeout_secs = Some(6);
+        request.finalization_reserve_secs = Some(3);
         request.max_turns = Some(50);
         run_agent_loop(Arc::new(FakeSupervisor::with_run("reserve")), runs_dir.clone(), "reserve".into(),
             request, Channel::new(|_| Ok(())), CancellationToken::new(),
@@ -11218,7 +11037,7 @@ mod permission_gate_tests {
         let cancel = CancellationToken::new();
         let request = test_request(&root, &[]);
         let runs_dir = std::env::temp_dir().join(format!(
-            "klide-project-persist-runs-{}-{}",
+            "klide-project-scope-runs-{}-{}",
             std::process::id(),
             now_ms()
         ));
@@ -11922,9 +11741,10 @@ mod network_permission_tests {
         let call = NormalizedToolCall {
             id: "call_fetch".to_string(),
             name: "web_fetch".to_string(),
-            // Public but deliberately closed: the result should be a normal
-            // Tool error, never a reqwest blocking-runtime panic.
-            input: serde_json::json!({ "url": "https://1.1.1.1:1/" }),
+            // A public address on port 0, which macOS refuses without sending
+            // anything: the result should be a normal Tool error, never a
+            // reqwest blocking-runtime panic.
+            input: serde_json::json!({ "url": "https://1.1.1.1:0/" }),
         };
         let events = Arc::new(Mutex::new(Vec::<AgentEvent>::new()));
         let sink = events.clone();

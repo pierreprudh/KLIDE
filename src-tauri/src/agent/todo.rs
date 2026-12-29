@@ -297,7 +297,7 @@ mod tests {
     /// A fresh workspace root per test. Scoped by name so tests can run in
     /// parallel without sharing a store.
     fn root(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("klide-todo-test-{name}"));
+        let dir = std::env::temp_dir().join(format!("klide-todo-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

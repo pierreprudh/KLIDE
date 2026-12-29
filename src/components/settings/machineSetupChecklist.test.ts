@@ -23,6 +23,7 @@ describe("live setup checklist", () => {
   it("counts an API key as credentials without a Claude login", () => {
     const api: MachineStatus = { ...ready, setup: { ...ready.setup, claude: "needsLogin", apiKeys: ["deepseek"], credentials: "ready" } };
     expect(machineSetupChecklist(api, true, null).find((row) => row.step === "signIn")).toMatchObject({ label: "Credentials", caption: "1 API key", state: "done" });
+    expect(machineSetupChecklist({ ...api, setup: { ...api.setup, apiKeys: ["custom:lab", "deepseek"] } }, true, null).find((row) => row.step === "signIn")?.caption).toBe("1 API key · 1 self-hosted model");
     expect(machineSetupChecklist({ ...api, setup: { ...api.setup, apiKeys: [], credentials: "needsLogin" } }, true, null).find((row) => row.step === "signIn")?.state).toBe("needed");
   });
 });

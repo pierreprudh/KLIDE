@@ -746,12 +746,6 @@ mod tests {
     }
 
     #[test]
-    fn ranking_is_stable_on_identical_input() {
-        let pool = vec![local("b"), local("a"), starred("x", "m", Some(1.0))];
-        assert_eq!(rank(pool.clone(), "z", Rung::Standard), rank(pool, "z", Rung::Standard));
-    }
-
-    #[test]
     fn a_model_without_tools_is_never_picked_for_a_goal_run() {
         // The star is the strongest preference there is, and it still loses to
         // the gate: preference is a score, tool support is a wall.

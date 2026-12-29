@@ -9,6 +9,8 @@
   { "provider": "claude-code", "model": "harness-source:not json", "need": "unsupported" },
   { "provider": "openrouter", "model": "anthropic/claude-sonnet-4.5", "need": "kit", "api": "openrouter" },
   { "provider": "deepseek", "model": "deepseek-chat", "need": "kit", "api": "deepseek" },
+  { "provider": "custom:lab", "model": "qwen3.8-27b", "need": "kit", "api": "custom:lab" },
+  { "provider": "custom:../lab", "model": "qwen3.8-27b", "need": "unsupported" },
   { "provider": "ollama", "model": "qwen3", "need": "unsupported" },
   { "provider": "azure", "model": "gpt-4.1", "need": "unsupported" },
   { "provider": "amp", "model": "default", "need": "unsupported" },

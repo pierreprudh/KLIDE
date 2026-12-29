@@ -1,8 +1,11 @@
 import { useEffect, useId, useState, type PointerEvent } from "react";
 import { Key } from "@phosphor-icons/react";
-import { agentInstallActions, machineKeySync, REMOTE_AGENTS, type Machine, type MachineSetupAction, type MachineStatus } from "../../ipc/machines";
+import { agentInstallActions, machineKeySync, machineShareEndpoints, REMOTE_AGENTS, type Machine, type MachineSetupAction, type MachineStatus } from "../../ipc/machines";
 import { delegateLabel, type DelegateId } from "../../delegates";
-import { isBuiltinProviderId, providerLabel } from "../../agent/providerCatalog";
+import { isBuiltinProviderId } from "../../agent/providerCatalog";
+import { isCustomProvider, type CustomProvider } from "../../customProviders";
+import { useCustomProviders } from "../../hooks/useCustomProviders";
+import { sourceLabel } from "../../machineReadiness";
 import { errMessage } from "../../errors";
 import { GhostButton } from "./controls";
 import { ProviderLogo } from "../ai/icons";
@@ -30,6 +33,7 @@ export function MachineCredentials({ machine, status, disabled, onAction, onChec
   onAction: (action: MachineSetupAction) => void; onCheck: () => void;
 }) {
   const unix = status?.target?.os !== "windows";
+  const custom = useCustomProviders();
   const agents = REMOTE_AGENTS.map((id) => {
     const found = status?.setup.agents?.find((agent) => agent.id === id);
     const state = found?.state ?? (found ? !found.version ? "missing" : found.signedIn ? "ready" : "needsLogin"
@@ -60,7 +64,59 @@ export function MachineCredentials({ machine, status, disabled, onAction, onChec
       </div>)}
     </section>
     {!disabled && <KeySync machine={machine} status={status} disabled={disabled} onProtect={() => onAction("protectKeys")} onCheck={onCheck} />}
+    {!disabled && <SelfHosted machine={machine} status={status} custom={custom} onCheck={onCheck} />}
   </div>;
+}
+
+/** Which of this Mac's self-hosted endpoints the machine may use. Separate
+ *  from key sync: a model server often sits on a network of its own, so each
+ *  one is chosen by hand. */
+export function SelfHosted({ machine, status, custom, onCheck }: {
+  machine: Machine; status: MachineStatus | null; custom: readonly CustomProvider[]; onCheck: () => void;
+}) {
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const setup = status?.setup;
+  const name = machine.label ?? machine.sshHost;
+  // A choice just made holds until the next check answers with the stored one.
+  const [picked, setPicked] = useState<string[] | null>(null);
+  useEffect(() => setPicked(null), [status]);
+  const chosen = picked ?? setup?.endpoints ?? Object.keys(machine.endpoints ?? {});
+  const os = status?.target?.os;
+  if (custom.length === 0 || (os !== "linux" && os !== "macos")) return null;
+  const protectedKeys = setup?.wall === "ready";
+  async function share(next: string[]) {
+    setWorking(true); setError("");
+    try { setPicked(await machineShareEndpoints(machine.id, next)); onCheck(); }
+    catch (reason) { setError(errMessage(reason)); }
+    finally { setWorking(false); }
+  }
+  const line = chosen.length === 0 ? "Off" : setup?.endpointSync === "inSync" ? "In sync"
+    : setup?.endpointSync === "unavailable" ? "Helper update needed" : setup?.endpointSync === "pending" ? "Update pending" : "On";
+  return <section className="klide-machine-credential-card" aria-label="Self-hosted models">
+    <div className="klide-machine-credential-heading">
+      <h4>Self-hosted models</h4>
+      <span className="klide-machine-credential-status" data-tone={line === "In sync" ? "ok" : "quiet"}>{line}</span>
+    </div>
+    <div className="klide-machine-key-body">
+      <p>Agents on {name} can use the models you choose, even while your Mac is off. {name} must be able to reach them.</p>
+      {custom.map((endpoint) => {
+        const on = chosen.includes(endpoint.id);
+        return <div className="klide-machine-key-toggle-row" key={endpoint.id}><label className="klide-machine-key-consent">
+          <input type="checkbox" checked={on} disabled={working || (!protectedKeys && !on)}
+            onChange={() => { void share(on ? chosen.filter((id) => id !== endpoint.id) : [...chosen, endpoint.id]); }} />
+          <span className="klide-machine-endpoint"><span>{endpoint.label}</span><span>{endpoint.baseUrl}</span></span>
+        </label></div>;
+      })}
+      {!protectedKeys && <p className="klide-machine-credential-note">Protect this machine’s key storage first. The address and token are kept there.</p>}
+      {setup?.endpointSync === "pending" && chosen.length > 0 && <>
+        <p>An endpoint on this Mac changed since you sent it to {name}.</p>
+        <GhostButton disabled={working} onClick={() => { void share(chosen); }}>Send the update</GhostButton>
+      </>}
+      {working && <p role="status">Trying the model from {name}…</p>}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  </section>;
 }
 
 export function KeySync({ machine, status, disabled, onProtect, onCheck }: {
@@ -83,7 +139,7 @@ export function KeySync({ machine, status, disabled, onProtect, onCheck }: {
   const [toggled, setToggled] = useState<boolean | null>(null);
   useEffect(() => setToggled(null), [setup?.keySync]);
   const syncing = toggled ?? (setup?.keySync ? setup.keySync !== "off" : !!machine.syncKeys);
-  const keys = (setup?.apiKeys ?? []).map((id) => ({ id, label: providerLabel(id) ?? id }));
+  const keys = (setup?.apiKeys ?? []).filter((id) => !isCustomProvider(id)).map((id) => ({ id, label: sourceLabel(id) }));
   const busy = disabled || working;
   async function toggle(enabled: boolean) {
     setWorking(true); setError("");

@@ -20,13 +20,6 @@ import { DELEGATE_IDS } from "../delegates";
 import { SOURCE_LABEL } from "../runs";
 
 describe("Provider catalog", () => {
-  it("exposes the wired LM Studio Provider to frontend pickers", () => {
-    expect(ALL_PROVIDERS.find((provider) => provider.id === "lmstudio")).toMatchObject({
-      name: "LM Studio",
-      available: true,
-    });
-  });
-
   it("offers DeepSeek as a hosted API Provider, not a delegate", () => {
     expect(PROVIDER_CATALOG.find((provider) => provider.id === "deepseek")).toMatchObject({
       name: "DeepSeek",

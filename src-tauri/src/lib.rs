@@ -45,6 +45,7 @@ mod machine_connection;
 mod machine_project;
 mod machine_skills;
 pub mod machine_credentials;
+pub mod machine_endpoints;
 pub mod machine_inference;
 pub mod machine_github;
 pub mod secret_wall;
@@ -90,6 +91,7 @@ mod pty_frame;
 mod pty_wire;
 pub mod pty_daemon;
 mod pty_host;
+mod pty_io;
 mod pty_spawn;
 mod terminal_resume;
 mod lsp;
@@ -1660,6 +1662,7 @@ pub fn run() {
             custom_cli_list,
             machines::machines_list,
             machine_inference::machine_key_sync,
+            machine_endpoints::machine_share_endpoints,
             machine_github::klide_bot_app_settings,
             machine_github::klide_bot_app_choose_key,
             machine_github::klide_bot_app_set_id,

@@ -307,30 +307,26 @@ test("reopening a space resumes its project without a second clone", async ({ pa
   ]);
 });
 
-test("the landscape follows forward, interrupted and reduced-motion navigation", async ({ page }) => {
+test("the picture follows each step, back and forward, with or without motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/preview/welcome.html?first");
-  const film = page.locator(".art canvas");
-  await expect.poll(() => film.evaluate(canvas => (canvas as HTMLCanvasElement).width)).toBeGreaterThan(300);
-  const original = await film.elementHandle();
+  const shows = (scene: string) => expect(page.locator(".art img").last()).toHaveAttribute("src", new RegExp(`/${scene}`));
+  await shows("stones");
   const next = page.getByRole("button", { name: "Continue" });
   const back = page.getByRole("button", { name: "Back" });
   await next.click();
   await back.click();
   await expect(page.getByRole("heading", { name: "Create your space" })).toBeVisible();
+  await shows("stones");
   await next.click();
+  await shows("swell");
   await page.getByRole("button", { name: "Choose later" }).click();
   await expect(page.locator("nav [aria-current=step]")).toContainText("Projects");
-  expect(await original!.evaluate(canvas => canvas.isConnected)).toBe(true);
+  await shows("shoreline");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const frame = () => film.evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL());
-  await expect.poll(() => page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
   await back.click();
-  const agents = await frame();
-  await back.click();
-  expect(await frame() === agents).toBe(false);
-  await next.click();
-  expect(await frame() === agents).toBe(true);
+  await shows("swell");
+  expect(await page.locator(".art img").last().evaluate(img => getComputedStyle(img).animationName)).toBe("none");
 });
 
 test("changing the project source moves only what is under the tabs", async ({ page }) => {

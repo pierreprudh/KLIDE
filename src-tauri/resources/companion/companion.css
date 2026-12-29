@@ -138,8 +138,7 @@ button.round:active { transform: scale(.95); }
 .film {
   flex: 1;
   min-height: 0;
-  background: url("/moonsea.png") center / cover no-repeat;
-  image-rendering: pixelated;
+  background: url("/scene.webp") center / cover no-repeat;
   animation: fade var(--motion-slow) var(--ease-out) both;
 }
 .sheet {

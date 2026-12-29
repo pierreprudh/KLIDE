@@ -858,7 +858,7 @@ fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
         // Keys in memory: only the macOS vault host holds them; anything
         // else — a Linux host behind its wall, the Mac app's own daemon —
         // refuses, so no key reaches a process that would keep it elsewhere.
-        Request::SetKeys { keys } => key_memory(Some(keys)),
+        Request::SetKeys { keys, scope } => key_memory(Some((keys, scope))),
         Request::KeyManifest => key_memory(None),
         // Handled in handle_client before reaching here (they own the
         // connection's lifecycle, not just a response).
@@ -869,17 +869,17 @@ fn handle_request(request: Request, state: &Arc<DaemonState>) -> Response {
 /// Answer a key-memory request — `Some` replaces the held keys, `None`
 /// reads their manifest — when this daemon is the macOS vault host.
 #[cfg(target_os = "macos")]
-fn key_memory(keys: Option<crate::pty_wire::SecretKeys>) -> Response {
+fn key_memory(keys: Option<(crate::pty_wire::SecretKeys, crate::machine_inference::Scope)>) -> Response {
     use crate::secret_wall::vault;
     if !vault::is_host() { return Response::Err { message: KEY_MEMORY_REFUSED.into() }; }
-    match keys.map_or_else(|| Ok(vault::held_manifest()), |keys| vault::set(keys.0)) {
+    match keys.map_or_else(|| Ok(vault::held_manifest()), |(keys, scope)| vault::set(keys.0, scope)) {
         Ok(keys) => Response::KeyManifest { keys },
         Err(message) => Response::Err { message },
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-fn key_memory(_keys: Option<crate::pty_wire::SecretKeys>) -> Response {
+fn key_memory(_keys: Option<(crate::pty_wire::SecretKeys, crate::machine_inference::Scope)>) -> Response {
     Response::Err { message: KEY_MEMORY_REFUSED.into() }
 }
 
@@ -949,7 +949,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("klide-keymem-{}", std::process::id()));
         let state = super::test_state(dir.clone());
         let keys = crate::pty_wire::SecretKeys([("openrouter".to_string(), "sk-or".to_string())].into());
-        for request in [crate::pty_wire::Request::SetKeys { keys }, crate::pty_wire::Request::KeyManifest] {
+        for request in [crate::pty_wire::Request::SetKeys { keys, scope: Default::default() }, crate::pty_wire::Request::KeyManifest] {
             match super::handle_request(request, &state) {
                 crate::pty_wire::Response::Err { message } => assert_eq!(message, super::KEY_MEMORY_REFUSED),
                 other => panic!("expected a refusal, got {other:?}"),
@@ -1245,8 +1245,14 @@ mod tests {
         // A socket file with no listener behind it (daemon was SIGKILLed).
         drop(HostListener::bind(socket_path(&dir)).unwrap());
         assert!(socket_path(&dir).exists());
+        // A process another test starts at this instant holds a copy of the
+        // listener until it execs, so the socket can outlive the drop.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while HostStream::connect(&socket_path(&dir)).is_ok() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         let listener = bind_socket(&dir);
-        assert!(listener.is_ok(), "stale socket is removed and rebound");
+        assert!(listener.is_ok(), "stale socket is removed and rebound: {:?}", listener.err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

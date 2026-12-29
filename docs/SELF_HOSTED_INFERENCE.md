@@ -48,6 +48,8 @@ Existing native and delegate source selection remains in control: this does not
 change your selected agent runtime. Model listing does not establish coding or
 tool compatibility. Run the separate live verification protocol when needed.
 
-The agent and Workspace stay local; only inference requests reach the endpoint.
-Remote agent execution, remote Workspace paths, host installation and machine
-discovery remain separate work. No model or server is started automatically.
+By default the agent and Workspace stay local; only inference requests reach the
+endpoint. To let an agent on another machine use it, choose it for that machine
+in Settings → Machines → Credentials (see
+[Remote machines](REMOTE_MACHINES.md#self-hosted-models)). No model or server is
+started automatically.

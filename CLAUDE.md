@@ -1,6 +1,6 @@
 # CLAUDE.md — Klide
 
-Klide is a small, fast, AI-first code editor: a familiar IDE layout, a calm minimal look, and agents as a first-class surface. Tauri 2 (Rust) + React 19/TypeScript + Monaco + xterm.js.
+Klide is one workspace for your coding agents: a familiar IDE layout, a calm minimal look, and every agent side by side, including Kit, the Klide agent. Tauri 2 (Rust) + React 19/TypeScript + Monaco + xterm.js.
 
 Pierre is new to desktop apps and learning Rust. Explain for a smart beginner, cite docs, prefer fewer moving parts.
 
@@ -12,6 +12,7 @@ Load only what the task touches:
 |---|---|
 | Where a file lives, how a subsystem works | `docs/ARCHITECTURE.md` (repo layout + one section per subsystem) |
 | UI, colours, spacing, themes | `Design.md` + `src/styles/tokens.css` |
+| Logo, names, wording, artwork | `BRAND_GUIDELINES.md` |
 | Names in reviews and docs | `CONTEXT.md` (domain vocabulary) |
 | Harness trust, modes, permissions | `docs/HARNESS_CONTRACT.md` |
 | Run coordination | `docs/AGENT_COORDINATION.md` |

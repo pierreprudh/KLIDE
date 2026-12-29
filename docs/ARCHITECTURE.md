@@ -286,6 +286,7 @@ Klide/
     │   ├── claude_nous_bridge.rs Nous Portal via `hermes proxy start --provider nous` + the env a routed Claude Code gets (base URL, loopback token, model vars, thinking off)
     │   ├── hermes_settings.rs    Hermes's configured default source (~/.klide/hermes.json), the `hermes-source:` selection, source support
     │   ├── custom_cli.rs         User-defined CLI agents via command templates
+    │   ├── machine_endpoints.rs  Self-hosted models a Remote machine may use: chosen per machine, tried from it, address + token kept with its API keys
     │   ├── machines.rs           Remote machines — ~/.klide/machines.json, Remote checkout mapping, SSH readiness probe, the `ssh -t … tmux new-session -A` spawn command
     │   ├── machine_connection.rs Machine connection — the one SSH option policy (batch / attached / setup), the cached host target, one-shot ssh/scp/git/wire calls behind a seam (OpenSsh + test Fake)
     │   ├── models.rs             Model discovery — list models; reads the Codex manifest + OpenAI-wire `/models` listings
@@ -329,6 +330,7 @@ Klide/
     │   ├── pty_client.rs         App-side socket transport to ptyd (stubbed off-unix)
     │   ├── pty_wire.rs           Portable ptyd wire vocabulary — Request/Response/Event
     │   ├── pty_frame.rs          UTF-8 framing for PTY reads — a character split across reads stays whole
+    │   ├── pty_io.rs             The two threads beside every PTY: output gathered to one event a frame, input queued
     │   ├── pty_spawn.rs          Pure Delegate spawn-spec assembly — adapter vs custom CLI, one-shot, Mission link, cwd rules, effort + MCP wiring
     │   ├── coordination/         mod.rs: Run coordination journal — registry, states, envelopes, results; one cross-process writer lock, a fold memoised forward · ops.rs: one core per operation (list/send/wait/cancel/read_result), one schema source, one reply text — the two doors only bind the actor
     │   ├── coordination_bridge.rs Loopback door Delegate CLIs use to reach the journal — actor bound from the PTY session, never the caller
@@ -865,7 +867,10 @@ protocol, `src/lsp/editor.ts` the Monaco side. Three rules:
   blocking pool; edits must arrive in the order typed.
 
 A server starts with the first tab that needs it, stops five minutes after the
-last one closes, and is restarted up to three times if it dies. Without one,
+last one closes, and is restarted up to three times if it dies. One whose open
+files nobody touches for 30 minutes stops too, because it keeps the whole
+project in memory (rust-analyzer: about 2 GB on Klide). The status bar says
+`paused`, the last errors stay, and touching the file starts it again. Without one,
 TypeScript falls back to Monaco's single-file worker and the status bar says
 `basic`, with the reason on hover. rust-analyzer checks into its own folder
 under `target/`, so it never blocks a running `cargo` or `tauri dev`. Rename and

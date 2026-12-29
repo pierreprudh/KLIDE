@@ -145,7 +145,7 @@ mod tests {
             label: None,
             ssh_host: "box".into(),
             checkouts: Default::default(),
-            inference: None, sync_keys: false, github_bot: false, helper_sha256: None, synced_fingerprints: None,
+            inference: None, sync_keys: false, github_bot: false, helper_sha256: None, synced_fingerprints: None, endpoints: Default::default(),
         }
     }
 

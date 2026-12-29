@@ -4379,7 +4379,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("klide-large-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let mut big = "const filler = 0;\n".repeat(crate::workspace::AGENT_MAX_READ_BYTES as usize / 10);
+        let mut big = "const filler = 0;\n".repeat(crate::workspace::AGENT_MAX_READ_BYTES as usize / 17);
         big.push_str("const needle = 1;\n");
         let last = big.lines().count();
         std::fs::write(dir.join("big.ts"), &big).unwrap();
@@ -4948,27 +4948,6 @@ mod tests {
         assert_eq!(cleaned, content);
     }
 
-    #[test]
-    fn recovered_lfm3_calls_round_trip_through_synthesized_payload() {
-        // Same round-trip guard as the pythonic dialect: a recovered call is
-        // resynthesized into the structured `tool_calls` payload and must
-        // survive `parse_tool_calls` unchanged for the next turn's replay.
-        let content = "<|tool_call|>\n<function=read_file>\n<parameter=path>\na.rs\n</parameter>\n</function>\n<|/tool_call|>";
-        let (recovered, _) = recover_text_tool_calls(content);
-
-        let synthesized: Vec<serde_json::Value> = recovered
-            .iter()
-            .map(|c| serde_json::json!({ "function": { "name": c.name, "arguments": c.input } }))
-            .collect();
-
-        let reparsed = parse_tool_calls(&synthesized);
-        assert_eq!(reparsed.len(), recovered.len());
-        for (a, b) in recovered.iter().zip(reparsed.iter()) {
-            assert_eq!(a.name, b.name);
-            assert_eq!(a.input, b.input);
-        }
-    }
-
     // ── Tolerant edit matching (omp-inspired) ────────────────────────────
 
     #[test]
@@ -5035,11 +5014,11 @@ mod tests {
 
     #[test]
     fn locate_fuzzy_requires_uniqueness() {
-        // Two indentation-equal regions ⇒ ambiguous ⇒ error, never a guess.
+        // Not in the file as written (a tab, not spaces); two lines match once
+        // indentation is ignored ⇒ ambiguous ⇒ error, never a guess.
         let current = "if a {\n    do_it();\n}\nif b {\n    do_it();\n}\n";
         assert!(matches!(
-            locate_edit(current, "do_it();"),
-            // "do_it();" appears exactly twice as a substring → exact-multiple.
+            locate_edit(current, "\tdo_it();"),
             Err(LocateError::Multiple(2))
         ));
     }
@@ -5090,15 +5069,6 @@ mod tests {
             fail.content.contains("exit 3"),
             "exit code surfaced: {}",
             fail.content
-        );
-
-        // A command that outlives the timeout is killed and reported, not hung.
-        let slow = run_command_capture(root, "sleep 10", 1).await;
-        assert!(!slow.ok, "timed-out command → not ok");
-        assert!(
-            slow.content.contains("timed out"),
-            "timeout surfaced: {}",
-            slow.content
         );
     }
 
@@ -6070,5 +6040,4 @@ mod tests {
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
-
 }

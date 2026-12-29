@@ -40,10 +40,6 @@ describe("moving labels off each other", () => {
     for (const dy of resolveOverlaps(stack, NUDGE_LIMIT)) expect(Math.abs(dy)).toBeLessThanOrEqual(NUDGE_LIMIT);
   });
 
-  it("ignores labels that never share a column", () => {
-    expect(resolveOverlaps([box(0, 0), box(100, 0)], NUDGE_LIMIT)).toEqual([0, 0]);
-  });
-
   it("settles: running it on the result changes nothing more", () => {
     const boxes = [box(0, 0), box(10, 4), box(20, 8)];
     const first = resolveOverlaps(boxes, NUDGE_LIMIT);

@@ -1,43 +1,43 @@
 ---
 version: alpha
 name: Klide
-description: "A light-grey and white design system: #F5F6F7 chrome, #FFFFFF content, charcoal text and a quiet sage accent. San Francisco for the macOS UI, Inter for the wordmark and Monaspace Neon for code. Rounded groups, generous spacing and soft borders define the interface. No beige or cream UI surfaces."
+description: "A light-grey and white design system: #F5F6F7 chrome, #FFFFFF content, charcoal text and a water-blue accent. San Francisco for the macOS UI, Inter for the wordmark and Monaspace Neon for code. Rounded groups, generous spacing and soft borders define the interface. No beige or cream UI surfaces."
 
 seo:
-  title: "Klide Design System — Light Grey + White + Charcoal + Sage"
-  metaDescription: "Klide uses light-grey chrome, white content, rounded panels and a quiet sage accent throughout the app."
+  title: "Klide Design System — Light Grey + White + Charcoal + Cerulean"
+  metaDescription: "Klide uses light-grey chrome, white content, rounded panels and a quiet water-blue accent throughout the app."
   highlights:
     - "Light-grey chrome (#F5F6F7) and white content (#FFFFFF) throughout all light themes; no beige or cream UI backgrounds"
-    - "Soft sage green accent (#5A7B4C) — quiet, organic, distinct from the AI-tool-default blue"
+    - "Water-blue accent (#2596BE), kept for what is highlighted"
     - "Opacity-driven grays — every tonal shade derives from #1c1c1c at 4%, 40%, 82%, 83% transparency"
     - "Soft cool-grey borders, subtle panel shadows and fine row dividers"
     - "Rounded grouped panels (20px) and controls (12px); pill-shaped switches"
   tags:
     - "AI & LLM Platforms"
     - "Developer Tools & IDEs"
-  lastUpdated: "2026-11-17"
+  lastUpdated: "2026-12-28"
   author:
     name: "Pierre Prudhomme"
   opening: |
     Klide uses a cool light-grey (#F5F6F7) foundation for chrome, rails and sidebars, with white (#FFFFFF) content, editor, terminal and panel surfaces. The palette applies across all light themes, including menus, welcome screens, viewers and Settings. Beige, cream, parchment and warm off-white UI backgrounds are not part of the design system. Dark themes keep their own dark surfaces; user content, artwork, service logos, syntax and status colours keep their meaning.
 
-    Near-black charcoal carries text, San Francisco carries the macOS UI, Inter carries the wordmark, and Monaspace Neon carries code. A quiet sage accent identifies interactive states. Related settings sit in rounded groups with 20px corners, 12px controls, generous row spacing, fine dividers and subtle shadows. Use chevrons when they clarify dropdowns or expandable content; reserve full arrows for directional navigation.
+    Near-black charcoal carries text, San Francisco carries the macOS UI, Inter carries the wordmark, and Monaspace Neon carries code. A water-blue accent identifies interactive states. Related settings sit in rounded groups with 20px corners, 12px controls, generous row spacing, fine dividers and subtle shadows. Use chevrons when they clarify dropdowns or expandable content; reserve full arrows for directional navigation.
 
-    To change the system, update this file and the implementation in `src/styles/tokens.css`, `src/theme.ts` and any native editor or terminal palette. `CONTEXT.md` and `CLAUDE.md` carry the same approved guidelines.
+    To change the system, update this file and the implementation in `src/styles/tokens.css`, `src/theme.ts` and any native editor or terminal palette. Names, logo, wording and artwork live in `BRAND_GUIDELINES.md`.
   related:
     - href: "src/styles/tokens.css"
       title: "The implementation"
       description: "All tokens below are realised as CSS custom properties in tokens.css. Each variable name appears in the Keys column so you can grep the codebase for the exact token."
     - href: "src/theme.ts"
       title: "Theme registry"
-      description: "Theme metadata (name, description, isDark, swatches) and the per-theme overrides. Klide Light is the default; the other themes layer on top of the same token names."
+      description: "Theme metadata (name, description, isDark, swatches) and the per-theme overrides. Cerulean is the main theme (`MAIN_THEME`); the other themes use the same token names."
   questions:
     - id: "primary-color"
       title: "What is Klide's primary brand color?"
-      answer: "Klide uses light-grey chrome (#F5F6F7), white content (#FFFFFF), charcoal text and a soft sage accent (#5A7B4C). Accents identify interaction and semantic information; backgrounds stay neutral."
+      answer: "Klide uses light-grey chrome (#F5F6F7), white content (#FFFFFF), charcoal text and a water-blue accent (#2596BE). Accents identify interaction and semantic information; backgrounds stay neutral."
     - id: "typography"
       title: "What typography does Klide use?"
-      answer: "Klide uses the native system font stack (San Francisco on macOS) for the UI, locally bundled Inter for the wordmark, and Monaspace Neon for code. The type scale runs 12px (xs) → 24px (xxl) in 5 steps. Use regular copy and restrained medium/semibold emphasis while preserving the existing type scale."
+      answer: "Klide uses the native system font stack (San Francisco on macOS) for the UI, locally bundled Inter for the wordmark, and Monaspace Neon for code. The type scale runs 12px (xs) → 24px (xxl) in 6 steps. Use regular copy and restrained medium/semibold emphasis while preserving the existing type scale."
     - id: "opacity-grays"
       title: "Why does Klide derive grays from opacity instead of hex values?"
       answer: "The foundation uses cool light grey (#F5F6F7), white (#FFFFFF) and cool-grey borders (#E4E7EB). Charcoal opacity stops provide coherent hover fills and text hierarchies without beige or cream tints."
@@ -64,19 +64,19 @@ colors:
   charcoal-40:     "rgba(28, 28, 28, 0.40)"   # Interactive borders, button outlines
   charcoal-4:      "rgba(28, 28, 28, 0.04)"   # Subtle hover backgrounds, micro-tints
   muted:           "#5f5f5d"   # Secondary text, descriptions, captions
-  # Accent (soft sage — chosen to avoid the AI-blue convention)
-  accent:         "#5A7B4C"   # Primary interactive accent
-  accent-soft:    "rgba(90, 123, 76, 0.12)"   # Subtle accent tint
-  accent-hover:   "#6B8E5A"   # Accent on hover (slightly brighter). Every theme must set this:
-                              # one that only sets `accent` inherits this sage and flashes green on hover.
+  # Accent (the main theme, Cerulean: water blue)
+  accent:         "#2596BE"   # Primary interactive accent
+  accent-soft:    "rgba(37, 150, 190, 0.12)"   # Subtle accent tint
+  accent-hover:   "#1E80A3"   # Accent on hover. Every theme must set this: `:root` still holds Klide
+                              # Light's sage, so one that only sets `accent` flashes green on hover.
                               # Themes without a hand-tuned value derive it — color-mix(accent 88%, fg-strong).
-  accent-strong:  "#537247"   # Accent as *text* (e.g. the review-mode note) — >=4.5:1 on bg/elevated.
-                              # The raw accent only clears 4.44:1; each theme owns one, `var(--accent)`
+  accent-strong:  "#16719A"   # Accent as *text* (e.g. the review-mode note) — >=4.5:1 on bg/elevated.
+                              # The raw accent only clears 3.14:1; each theme owns one, `var(--accent)`
                               # where the accent already passes (dark themes, github-light).
   # Status
-  success:        "#58794A"   # A hair darker than accent so it also passes 4.5:1 as text
-  warning:        "#916925"   # Warm amber, not red — dark enough for 4.5:1 as text
-  danger:         "#A8514A"   # Muted brick, not bright red
+  success:        "#387E5D"   # Passes 4.5:1 as text
+  warning:        "#946920"   # Warm amber, not red — dark enough for 4.5:1 as text
+  danger:         "#B5524B"   # Muted brick, not bright red
   # Inset shadow signature (for dark CTAs)
   inset-highlight: "rgba(255, 255, 255, 0.20)"   # Top-edge white line
   inset-ring:      "rgba(0, 0, 0, 0.20)"          # Dark ring around the button
@@ -87,7 +87,7 @@ colors:
   #   --bg            → chrome
   #   --bg-elevated   → surface
   #   --bg-hover      → charcoal-4
-  #   --bg-selected   → accent-soft
+  #   --bg-selected   → accent-soft (older rows; new ones use the grey lift, see principles)
   #   --fg-strong     → charcoal
   #   --fg            → charcoal-82
   #   --fg-subtle     → muted
@@ -114,7 +114,7 @@ typography:
   # Preserve existing component weights and hierarchy; avoid excessive emphasis.
 
 rounded:
-  micro:       4px   # Pills, toggles, status dots
+  micro:       4px   # Small marks
   standard:    6px   # Buttons, inputs, navigation
   comfortable: 8px   # Compact cards, dividers
   card:        12px  # Standard cards, image containers
@@ -235,12 +235,22 @@ components:
     border: "1px solid {colors.border}"
 
 # ─────────────────────────────────────────────────────────────────────────────
-# THEMES — Klide Light is the default; light variants share the grey/white
+# THEMES — Cerulean is the main theme; light variants share the grey/white
 # foundation described above. Other themes layer on top of the same token names.
 # To add a theme, add it here AND in src/theme.ts.
 # ─────────────────────────────────────────────────────────────────────────────
 
 themes:
+  - id: cerulean
+    name: "Cerulean"
+    description: "The main theme. White canvas, grey sidebar, water blue only where something is highlighted."
+    isDark: false
+    swatches: ["#F5F6F7", "#FFFFFF", "#2596BE", "#1C1B18"]
+  - id: cerulean-dark
+    name: "Cerulean Dark"
+    description: "Cerulean at night, and the dark default. Soft black surfaces, water blue only where something is highlighted."
+    isDark: true
+    swatches: ["#11110F", "#171715", "#4FB4D8", "#C8C6BE"]
   - id: klide-light
     name: "Klide Light"
     description: "Light-grey chrome, white content and a soft sage accent."
@@ -271,11 +281,6 @@ themes:
     description: "Clean white workspace with crisp blue UI states."
     isDark: false
     swatches: ["#F5F6F7", "#FFFFFF", "#0969DA", "#24292F"]
-  - id: cerulean
-    name: "Cerulean"
-    description: "Light-grey chrome and white content, with blue reserved for highlighted states. Shared neutral surfaces across the app."
-    isDark: false
-    swatches: ["#F5F6F7", "#FFFFFF", "#2596BE", "#1C1B18"]
   - id: solarized-dark
     name: "Solarized Dark"
     description: "Muted blue-green terminal energy for long sessions."
@@ -289,15 +294,16 @@ themes:
 principles:
   - "Page titles stand alone by default. Use subtitles only for useful additional context; place specific explanations beside the controls they clarify."
   - "Light grey and white throughout. Chrome is #F5F6F7; content is #FFFFFF. No beige, cream, parchment or warm off-white UI backgrounds."
-  - "Sage over blue. The accent is a soft sage green (#5A7B4C) — every AI tool defaults to blue; we don't."
+  - "Water blue, rarely. The accent (#2596BE) marks the few things that are highlighted, so it is noticed. Buttons are charcoal, and a page at rest has almost no colour."
   - "Charcoal over black. Text is #1c1c1c, not #000. The slight off-black reads as organic, not digital."
   - "Opacity grays over hex grays. Every gray is the same charcoal at a different transparency. Tonal coherence is automatic."
   - "Soft borders and subtle shadows contain rounded groups. Keep dividers fine and spacing generous."
-  - "Selection is a grey lift, not a colour. Picked rows in lists and menus (Explorer, Git Review files, Where it runs) fill with the text colour at ~10% and hover at ~5%, on 8px corners — never the accent."
+  - "Selection is a grey lift, not a colour. Picked rows in lists and menus (Explorer, Git Review files, Where it runs) fill with the text colour at ~10% and hover at ~5%, on 8px corners — never the accent. The one exception is the rail in Cerulean and Cerulean Dark, where the row you are on is water blue."
   - "The anchored IDE is rounded panes on the chrome: the editor, AI panel and terminal are 14px cards with a fine border and an 8px gutter between them, the Explorer sits straight on the chrome. Open tabs share one soft rounded group and the open file's tab grows into the editor. Code is set at 1.7. The status bar holds state (branch, file, language) and two controls, in one font."
   - "Code intelligence reads as Klide, not Monaco. Suggestions, hovers and signatures are solid paper sheets with 12px corners, a fine border and one soft shadow; rows are inset, with no symbol icons; a match stands out by weight; brackets take the ink of the text; files are named from the open folder; an error is one fine line, not a wave. Errors and warnings use --danger and --warning (EDITOR_SIGNALS in src/theme.ts mirrors the tokens)."
   - "San Francisco for the macOS interface; Inter for the wordmark. Keep the current light and dark themes."
   - "Monaspace over JetBrains. Code gets a different typeface. Same warmth, but mechanical."
+  - "No chips, status dots, side stripes or middle dots. Separate things with space, weight or a quieter ink. The one dot is the rail's mark for a conversation that finished unseen."
   - "Restrained emphasis. Preserve existing component hierarchy and use stronger weights only where useful."
 
 # ─────────────────────────────────────────────────────────────────────────────

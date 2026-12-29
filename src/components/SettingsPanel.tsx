@@ -26,6 +26,7 @@ import { PROVIDER_DOCS } from "../agent/providerResources";
 import { openExternal } from "../externalLink";
 import type { AgentMode, ProviderId } from "../agent/types";
 import { toolCatalog, type ToolCatalogEntry } from "../agent/tools";
+import { KIT_NAME, KIT_ROLE } from "../agent/kit";
 import { PROVIDER_GROUPS, CLI_DEFAULT_MODEL, defaultModelForProvider } from "../agent/providers";
 import { rememberModelForProvider, switchModelForProvider } from "./ai/rememberedModel";
 import { ModelPairControl } from "./ai/ModelPairControl";
@@ -68,7 +69,7 @@ import {
   ThemeSwatch,
   Toggle,
 } from "./settings/controls";
-import { WelcomeFilmCards } from "./settings/welcomeFilm";
+import { WelcomeSceneCards } from "./settings/welcomeScene";
 import { API_KEY_PROVIDERS, ApiKeyIntro, ApiKeyRow, ProviderBalanceBlock } from "./settings/apiKeys";
 import { notify } from "../toast";
 import { playSound } from "../sound";
@@ -225,11 +226,11 @@ const subscriptionProviders: SubscriptionProviderRow[] = DELEGATES.map((d) => ({
   ...DELEGATE_COPY[d.id],
 }));
 
-const sections: { id: SectionId; label: string; icon: ReactNode }[] = [
+const sections: { id: SectionId; label: string; hint?: string; icon: ReactNode }[] = [
   { id: "general", label: "General", icon: <GearIcon /> },
   { id: "appearance", label: "Appearance", icon: <SunIcon /> },
   { id: "layout", label: "Layout", icon: <GridIcon /> },
-  { id: "ai", label: "AI Assistant", icon: <SparkIcon /> },
+  { id: "ai", label: KIT_NAME, hint: KIT_ROLE, icon: <SparkIcon /> },
   { id: "local-ai", label: "Local AI", icon: <ServerIcon /> },
   { id: "api", label: "API", icon: <KeyIcon /> },
   { id: "machines", label: "Machines", icon: <ServerIcon /> },
@@ -421,7 +422,7 @@ export function SettingsPanel({
   const [confirmCloseDirty, onConfirmCloseDirtyChange] = useSetting(SETTINGS.confirmCloseDirty);
   const [showAskerAvatar, onShowAskerAvatarChange] = useSetting(SETTINGS.showAskerAvatar);
   const [pasteLongTextAsFile, onPasteLongTextAsFileChange] = useSetting(SETTINGS.pasteLongTextAsFile);
-  const [welcomeFilm, onWelcomeFilmChange] = useSetting(SETTINGS.welcomeFilm);
+  const [welcomeScene, onWelcomeSceneChange] = useSetting(SETTINGS.welcomeScene);
   const isSectionId = (value: string | null | undefined): value is SectionId =>
     sections.some((section) => section.id === value);
   const toolCatalogs = useToolCatalogs();
@@ -905,7 +906,7 @@ export function SettingsPanel({
                 <span style={{ width: 16, height: 16, display: "grid", placeItems: "center", flexShrink: 0 }}>
                   {section.icon}
                 </span>
-                <span style={{ flex: 1, textAlign: "left" }}>{section.label}</span>
+                <span style={{ flex: 1, textAlign: "left" }}>{section.label}{section.hint && <span style={{ marginLeft: 8, color: "var(--fg-subtle)", fontWeight: 400 }}>{section.hint}</span>}</span>
               </button>
               {SETTINGS_PAGES[section.id] && (
                 <div id={`settings-subpages-${section.id}`}
@@ -1222,7 +1223,7 @@ export function SettingsPanel({
               </SettingBlock>
               <SettingBlock title="Welcome">
                 <Panel>
-                  <WelcomeFilmCards value={welcomeFilm} onChange={onWelcomeFilmChange} />
+                  <WelcomeSceneCards value={welcomeScene} onChange={onWelcomeSceneChange} />
                 </Panel>
               </SettingBlock>
 

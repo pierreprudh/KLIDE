@@ -6,6 +6,13 @@ mode, provider, context, skills, rules, diffs, and history. Avoid always-visible
 dashboards, seeded demos, and telemetry panels unless the user explicitly opens
 them.
 
+## Self-hosted models on machines, 2026-12-28
+
+- [x] Slice 1: a machine uses the self-hosted endpoints chosen for it, for Kit and routed CLI agents.
+- [ ] Dogfood with a real model server and a real machine on the same network.
+- [ ] Slice 2: a local server on the machine itself (Ollama, llama.cpp) found by the check, with no endpoint to type.
+- [ ] The composer lists an endpoint's models from this Mac; ask the machine when this Mac can't reach it.
+
 ## OpenCode Go in key sync, 2026-12-24
 
 - [x] OpenCode Go is a hosted provider, so key sync sends its key to a machine
@@ -162,8 +169,8 @@ bring back to this Mac (#679, #681). Plan: `docs/MACHINE_SWAP.md`.
   none, so Vibe set a repo-local "Mistral Vibe" to commit. Prepared servers
   get this Mac's author (#809); klide-vps set by hand 2026-12-10; still
   unchecked for machines added as a regular account.
-- [ ] Publish each host platform as soon as its own checks pass
-  (`linux-host.yml`). Today `publish` waits for all four: the Linux helper was
+- [x] Publish each host platform as soon as its own checks pass
+  (`host-target.yml`, 2026-12-26). Until then `publish` waited for all: the Linux helper was
   ready 18 min after the #678 merge but published only after macOS Intel ran
   50 min and was cancelled.
 - [ ] A branch dev build fetches the host its PR's CI built for the same

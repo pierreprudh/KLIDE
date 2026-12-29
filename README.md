@@ -1,24 +1,28 @@
 <p align="center">
-  <img src=".github/assets/klide-app-icon.png" width="80" alt="" />
-</p>
-
-<h1 align="center">Klide</h1>
-
-<p align="center">
-  <strong>Bring your own CLI or use Klide’s built-in agent, Kit.</strong>
+  <img src=".github/assets/klide-banner.jpg" width="100%" alt="Klide" />
 </p>
 
 <p align="center">
-  Run Claude Code, Codex, Hermes, Antigravity, OpenCode and Vibe side by side in a local-first macOS workspace.<br />
-  Keep your existing subscriptions, or run Kit with a local model or API key in the app and from your shell.
+  <br />
+  <img src=".github/assets/klide-app-icon.png" width="128" alt="Klide app icon" />
+</p>
+
+<h3 align="center">One workspace for your coding agents.</h3>
+
+<p align="center">
+  Run Claude Code, Codex, OpenCode, Vibe, Hermes and Kit, the Klide agent, side by side on your Mac.<br />
+  See which one needs you, review the changes, and merge.
 </p>
 
 <p align="center">
   <a href="https://github.com/pierreprudh/KLIDE/releases"><strong>Download for Apple Silicon</strong></a>
-  &nbsp; · &nbsp; <a href="#get-started">First task</a>
-  &nbsp; · &nbsp; <a href="#kit-in-your-terminal"><code>klide run</code></a>
-  &nbsp; · &nbsp; <a href="#build-from-source">Build from source</a>
-  &nbsp; · &nbsp; <a href="CHANGELOG.md">What’s new</a>
+</p>
+
+<p align="center">
+  <a href="#get-started">Get started</a>
+  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <a href="#kit-in-your-terminal">Kit in your terminal</a>
+  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <a href="CHANGELOG.md">What’s new</a>
+  <br /><br />
 </p>
 
 <img src=".github/assets/workspace.png" width="100%" alt="Klide Workspace with open projects and conversation tabs, a project sidebar and recent Git commits" />
@@ -27,7 +31,7 @@
 
 ## Two ways to run an agent
 
-**Use Kit.** Choose Kit in the app or start it with [`klide run`](#kit-in-your-terminal) in your repo. Both use Klide’s own tools and permission system. You can work interactively, pass a single task or pipe in a prompt from a script.
+**Use Kit, the Klide agent.** Choose Kit in the app or start it with [`klide run`](#kit-in-your-terminal) in your repo. Both use Klide’s own tools and permission system. You can work interactively, pass a single task or pipe in a prompt from a script.
 
 **Use your favorite CLI.** Sign in with your existing account. For supported subscriptions, the CLI handles authentication so you can work without adding a separate API key to Klide.
 

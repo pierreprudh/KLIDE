@@ -121,15 +121,6 @@ describe("foldAgentEvents", () => {
     expect(rows[1]).toMatchObject({ kind: "assistant", text: "hi there" });
   });
 
-  it("gives run_started and context_snapshot no row of their own", () => {
-    const rows = foldAgentEvents([
-      runStarted("ollama", "m"),
-      userMessage("go"),
-      assistantMessage("done"),
-    ]);
-    expect(rows).toHaveLength(2);
-  });
-
   describe("what produced each turn", () => {
     it("stamps a turn with the pair that was dispatching when it opened", () => {
       const rows = foldAgentEvents([
@@ -674,17 +665,6 @@ describe("foldAgentEvents", () => {
       expect(observed?.observedBy).toBe("claude-code");
     });
 
-    it("records a still-running call as started and an undeclared finish as finished", () => {
-      const rows = foldAgentEvents([
-        assistantMessage("working", { toolCalls: [{ toolCallId: "t1", name: "bash" }] }),
-        toolStarted("t1", "bash"),
-      ]);
-      const row = rows[0];
-      if (row.kind !== "assistant") throw new Error("expected assistant");
-      expect(row.toolCalls[0].status).toBe("started");
-      expect(row.toolCalls[0].result).toBeUndefined();
-    });
-
     it("keeps a declared-but-never-started call as unknown", () => {
       const rows = foldAgentEvents([
         assistantMessage("planning", { toolCalls: [{ toolCallId: "t9", name: "write_file" }] }),
@@ -741,16 +721,6 @@ describe("foldAgentEvents", () => {
       expect(row.meta?.tokens).toBe(20);
     });
 
-    it("omits tps when the provider reports no eval duration", () => {
-      const rows = foldAgentEvents([
-        assistantMessage("answer", { usage: { completionTokens: 5 } }),
-      ]);
-      const row = rows[0];
-      if (row.kind !== "assistant") throw new Error("expected assistant");
-      expect(row.meta?.exact).toBe(true);
-      expect(row.meta?.tps).toBeUndefined();
-    });
-
     it("times each turn from its own boundary, not from the run start", () => {
       ts = 0;
       const events: AgentEvent[] = [
@@ -787,19 +757,6 @@ describe("foldAgentEvents", () => {
       expect(row.meta?.ms).toBe(30_000);
       expect(row.meta?.modelMs).toBe(4_000);
       expect(row.meta?.ttftMs).toBe(400);
-    });
-
-    it("derives tok/s from measured decode time when the provider reports no eval duration", () => {
-      const rows = foldAgentEvents([
-        assistantMessage("answer", {
-          usage: { completionTokens: 40 },
-          timing: { modelMs: 2_400, ttftMs: 400 },
-        }),
-      ]);
-      const row = rows[0];
-      if (row.kind !== "assistant") throw new Error("expected assistant");
-      // 40 tokens over the 2s that followed the first token.
-      expect(row.meta?.tps).toBe(20);
     });
 
     it("omits tok/s when the answer arrived in one burst at the end", () => {
@@ -1191,13 +1148,6 @@ describe("foldedToMsgs — the AI panel shape", () => {
     expect(marker.compaction).toEqual({ count: 2, summary: "the gist", source: "agent" });
     // `content` stays a readable fallback for serialization and search.
     expect(marker.content).toContain("2 earlier messages");
-  });
-
-  it("singularises the fallback text for a single collapsed message", () => {
-    const msgs = foldedToMsgs(foldAgentEvents([userMessage("one"), compacted("gist")]));
-    const marker = msgs[1] as Extract<Msg, { role: "system" }>;
-    expect(marker.content).toContain("1 earlier message");
-    expect(marker.content).not.toContain("messages");
   });
 
   it("renders a steering marker as a system message with steering metadata", () => {

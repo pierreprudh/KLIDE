@@ -276,9 +276,21 @@ export function EditorArea({
             if (selection.isEmpty()) publish();
             else if (!pressed) pause = window.setTimeout(publish, 250);
           });
+          // Monaco closes Find on Esc only while the caret is in the file. From
+          // anywhere else it stayed open, so it closes here too, unless that
+          // place had its own use for the key. The caret stays where it was.
+          const closeFind = (e: KeyboardEvent) => {
+            if (e.key !== "Escape" || e.defaultPrevented) return;
+            if (!editor.getDomNode()?.querySelector(".find-widget.visible")) return;
+            const from = document.activeElement;
+            editor.trigger("escape", "closeFindWidget", null);
+            if (from instanceof HTMLElement && from !== document.body) from.focus();
+          };
+          window.addEventListener("keydown", closeFind);
           editor.onDidDispose(() => {
             window.clearTimeout(pause);
             window.removeEventListener("mouseup", release);
+            window.removeEventListener("keydown", closeFind);
           });
           editor.addAction({
             id: "klide.addToChat",

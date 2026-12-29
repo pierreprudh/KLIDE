@@ -136,6 +136,7 @@ import type {
 } from "../agent/types";
 import { enabledRunSkills, enabledSkillsPrompt, enabledSkillsPromptParts, skillFolderOf, type Skill } from "../skills";
 
+import { KIT_NAME, KIT_ROLE } from "../agent/kit";
 import { KlideMark, ProviderLogo, AssistantPlaceholderLoader, DotGridLoader } from "./ai/icons";
 import { StackSideMenu } from "./ai/StackSideMenu";
 import { ConnectorsMenu } from "./lazySurfaces";
@@ -2310,8 +2311,8 @@ export function AiPanel({
     [workspaceRoot, stopAfterRejection, skills, projectRules, projectRulesFile, harnessSettings],
   );
   const systemPromptForDraft = useMemo(
-    () => systemPromptFor(promptContext, { mode: effectiveMode, provider, model, toolsAvailable: toolsAvailableForDraft, text: input }),
-    [promptContext, effectiveMode, provider, model, toolsAvailableForDraft, input],
+    () => systemPromptFor(promptContext, { mode: effectiveMode, provider, model, toolsAvailable: toolsAvailableForDraft }),
+    [promptContext, effectiveMode, provider, model, toolsAvailableForDraft],
   );
 
   useEffect(() => {
@@ -3676,7 +3677,7 @@ export function AiPanel({
     // The same prompt as the draft estimate, plus the turn's own role.
     const systemPrompt = systemPromptFor(promptContext, {
       mode: turn.mode, provider: turn.provider, model: turn.model,
-      toolsAvailable: turn.modelSupportsTools, text: turn.text,
+      toolsAvailable: turn.modelSupportsTools,
       subagent: turn.subagent ? resolveSubagent(turn.subagent) : undefined,
     });
     const reflectionLevel = turn.modelSupportsReflection ? turn.reflectionLevel : undefined;
@@ -4008,7 +4009,7 @@ export function AiPanel({
     setMsgs(msgsRef.current);
     const childModel = def.model ?? model;
     const systemPrompt = systemPromptFor(promptContext, {
-      mode: def.mode, provider, model: childModel, text: task, subagent: def, background: true,
+      mode: def.mode, provider, model: childModel, subagent: def, background: true,
       toolsAvailable: modelSupportsTools && def.mode !== "chat",
     });
     let report = "";
@@ -4590,7 +4591,7 @@ export function AiPanel({
             <div style={{ width: 38, height: 38, margin: "0 auto 14px", display: "grid", placeItems: "center" }}>
               <KlideMark size={34} />
             </div>
-            <div style={{ color: "var(--fg-strong)", fontSize: 14, fontWeight: 500, marginBottom: 6 }}>{workspaceRoot ? "Ask Kit" : "Open a workspace"}</div>
+            <div style={{ color: "var(--fg-strong)", fontSize: 14, fontWeight: 500, marginBottom: 6 }}>{workspaceRoot ? <>Ask {KIT_NAME}<span style={{ marginLeft: 8, color: "var(--fg-subtle)", fontWeight: 400 }}>{KIT_ROLE}</span></> : "Open a workspace"}</div>
             <div style={{ fontSize: 12 }}>{workspaceRoot ? (providerDelegatesWork ? `Delegate workspace tasks to ${providerName(provider)}.` : `Read, reason, and propose edits with ${providerName(provider)}.`) : "Open a folder to enable local agent mode."}</div>
             {workspaceRoot && !providerDelegatesWork && (
               <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 6 }}>

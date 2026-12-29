@@ -12,10 +12,10 @@
 // objects/arrays as JSON.
 
 import { useCallback, useSyncExternalStore } from "react";
-import { normalizeThemeId, type ThemeId } from "./theme";
+import { MAIN_DARK_THEME, MAIN_THEME, normalizeThemeId, type ThemeId } from "./theme";
 import { providerDefaultModel } from "./agent/providerCatalog";
 import { normalizeNativePermissions } from "./agent/nativePermissions";
-import { isPixelNatureOrder, type PixelNatureOrder } from "./components/pixelNatureScenes";
+import { DEFAULT_SCENE, isWelcomeScene, type WelcomeScene } from "./components/brandScenes";
 
 export type HarnessSettings = {
   chatPrompt?: string;
@@ -271,13 +271,13 @@ export const SETTINGS = {
   } as SettingDef<boolean>,
   lightTheme: {
     key: "klide-light-theme",
-    fallback: () => "klide-light" as ThemeId,
+    fallback: () => MAIN_THEME,
     normalize: (v: ThemeId) => normalizeThemeId(v),
     search: AUTO_THEME_SEARCH,
   } as SettingDef<ThemeId>,
   darkTheme: {
     key: "klide-dark-theme",
-    fallback: () => "cursor-dark" as ThemeId,
+    fallback: () => MAIN_DARK_THEME,
     normalize: (v: ThemeId) => normalizeThemeId(v),
     search: AUTO_THEME_SEARCH,
   } as SettingDef<ThemeId>,
@@ -305,18 +305,17 @@ export const SETTINGS = {
       keywords: "paste pasted long text clipboard attachment file card composer log",
     },
   } as SettingDef<boolean>,
-  /** The Welcome screen's nature film: a fresh deal of the five landscapes
-   *  each launch (default), the authored order, or one landscape pinned. */
-  welcomeFilm: {
-    key: "klide-welcome-film",
-    fallback: () => "shuffle" as PixelNatureOrder,
-    normalize: (v) => (isPixelNatureOrder(v) ? v : "shuffle"),
+  /** The picture beside Welcome: one kept, or all of them in a new order each launch. */
+  welcomeScene: {
+    key: "klide-welcome-scene",
+    fallback: () => DEFAULT_SCENE,
+    normalize: (v) => (isWelcomeScene(v) ? v : DEFAULT_SCENE),
     search: {
-      label: "Welcome film",
+      label: "Welcome picture",
       section: "appearance",
-      keywords: "welcome film nature pixel landscape scene dawn forest lake meadow autumn temple pagoda fuji moonsea torii karst asia shuffle random animation",
+      keywords: "welcome picture photo image scene background shuffle stones water river sea beach garden forest clouds night stars comet moon planet space",
     },
-  } as SettingDef<PixelNatureOrder>,
+  } as SettingDef<WelcomeScene>,
   restoreLastProject: {
     key: "klide-restore-project",
     fallback: () => false,

@@ -128,6 +128,7 @@ import {
 } from "../agent/providers";
 import { isCustomProvider, type CustomProvider } from "../customProviders";
 import { ModelPicker } from "./ai/ModelPicker";
+import { KIT_LABEL } from "../agent/kit";
 import { KlideMark, ProviderLogo } from "./ai/icons";
 import { conversationMark } from "../modelIdentity";
 import {
@@ -2084,7 +2085,7 @@ export function resumeMark(
   // Klide's own mark, worn bare like every other brand logo: the app has a
   // logo, and a thread it drove itself should wear that logo rather than a
   // hand-typed initial in a tile.
-  return { node: <KlideMark size={22} />, label: "Klide", bare: true };
+  return { node: <KlideMark size={22} />, label: KIT_LABEL, bare: true };
 }
 
 export function HomeCard({

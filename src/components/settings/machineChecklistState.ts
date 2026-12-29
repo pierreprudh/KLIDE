@@ -1,3 +1,4 @@
+import { isCustomProvider } from "../../customProviders";
 import type { MachineSetupAction, MachineStatus } from "../../ipc/machines";
 import { machineCredentialsReady } from "./machineSetupSteps";
 import { providerLabel } from "../../agent/providerCatalog";
@@ -34,9 +35,11 @@ export function machineSetupChecklist(status: MachineStatus | null, hasWorkspace
 
 function credentialCaption(setup: MachineStatus["setup"] | undefined, connected: boolean): string {
   if (!connected || !setup) return "Waiting";
-  const keys = setup.apiKeys?.length ?? 0;
+  const selfHosted = setup.apiKeys?.filter(isCustomProvider).length ?? 0;
+  const keys = (setup.apiKeys?.length ?? 0) - selfHosted;
   const agents = setup.agents?.filter((agent) => agent.signedIn).map((agent) => agent.id === "claude-code" ? "Claude" : providerLabel(agent.id) ?? agent.id);
   const signedIn = agents?.length ? `${agents.join(", ")} · signed in` : setup.claude === "ready" ? "Claude · signed in" : "";
   const api = keys ? `${keys} API key${keys === 1 ? "" : "s"}` : "";
-  return [signedIn, api].filter(Boolean).join(" · ") || "Sign in or add an API key";
+  const models = selfHosted ? `${selfHosted} self-hosted model${selfHosted === 1 ? "" : "s"}` : "";
+  return [signedIn, api, models].filter(Boolean).join(" · ") || "Sign in or add an API key";
 }
