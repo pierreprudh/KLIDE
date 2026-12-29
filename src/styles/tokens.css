@@ -12781,6 +12781,11 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-strip::-webkit-scrollbar {
   display: none;
 }
+/* More than fits, that way. */
+.klide-ws-strip[data-more] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
 
 /* The grey is the folder: folded it is just the name, opened it wraps every
    conversation inside — lighter, so the open project reads as the near one. */
@@ -13146,7 +13151,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 /* The conversation on screen keeps a little more of its title. */
 .klide-ws-run.klide-ws-current {
-  max-width: max(34px, min(180px, calc(var(--ws-run-max, 180px) + 40px)));
+  max-width: min(180px, max(132px, calc(var(--ws-run-max, 180px) + 40px)));
 }
 /* No room for its title: a conversation is its logo. */
 .klide-ws-strip:not([data-measuring]) .klide-ws-tab > .klide-ws-run[data-logo]:not(.klide-ws-current) {

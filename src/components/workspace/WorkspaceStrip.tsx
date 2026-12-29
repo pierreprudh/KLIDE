@@ -20,7 +20,7 @@ import { morph } from "../../morph";
 import { SETTINGS, useSetting } from "../../settingsStore";
 import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
 import { setConversationDrag } from "../../conversationDrag";
-import { PreviewToggle } from "../design/PreviewHost";
+import { PreviewToggle, usePreviewBeside } from "../design/PreviewHost";
 import { useCloseButton, useShapeSlide } from "./tabMotion";
 import { CheckIcon, CloseIcon, ErrorIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
 
@@ -107,6 +107,9 @@ const RUN_MIN = 34;
 const RUN_SNAP = 76;
 /** What the open conversation gets on top of the cap (see `.klide-ws-current`). */
 const CURRENT_EXTRA = 40;
+/** What it always gets: beside a preview the strip is narrow, and the names of
+ *  other projects scroll before the open conversation loses its own. */
+const CURRENT_MIN = 132;
 
 /** What the strip holds, measured once: everything that keeps its width, and
  *  each conversation's natural width, first in line for a title first. */
@@ -121,7 +124,7 @@ export function fitRuns({ fixed, runs }: StripContent, room: number): StripFit {
   const open = runs.filter((r) => r.current);
   const total = (cap: number, titled: number) =>
     fixed +
-    open.reduce((sum, r) => sum + Math.max(RUN_MIN, Math.min(r.width, RUN_MAX, cap + CURRENT_EXTRA)), 0) +
+    open.reduce((sum, r) => sum + Math.min(r.width, RUN_MAX, Math.max(CURRENT_MIN, cap + CURRENT_EXTRA)), 0) +
     others.reduce((sum, r, i) => sum + (i < titled ? Math.max(RUN_MIN, Math.min(r.width, cap)) : RUN_MIN), 0);
   let titled = others.length;
   while (titled > 0 && total(RUN_SNAP, titled) > room) titled--;
@@ -245,16 +248,29 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
+    // More to the right than there is room for: the strip fades out there.
+    const edge = () => el.toggleAttribute("data-more", el.scrollWidth - el.clientWidth - el.scrollLeft > 1);
+    edge();
+    el.addEventListener("scroll", edge, { passive: true });
+    el.addEventListener("transitionend", edge);
     let settle = 0;
+    let given: Animation | undefined;
     const ro = new ResizeObserver(() => {
       window.clearTimeout(settle);
-      settle = window.setTimeout(fit, 120);
-      // A sidebar fold was fitted when it began.
-      if (motionOf(el).length === 0) follow();
+      settle = window.setTimeout(() => { fit(); edge(); }, 120);
+      edge();
+      // A sidebar fold was fitted when it began. The preview takes its room, or
+      // gives it back, without a word to the strip: that is fitted here.
+      const giving = el.getAnimations?.().find((a) => a instanceof CSSTransition && a.transitionProperty === "margin-right");
+      if (giving && giving !== given) fit();
+      else if (!giving && motionOf(el).length === 0) follow();
+      given = giving;
     });
     ro.observe(el);
     return () => {
       ro.disconnect();
+      el.removeEventListener("scroll", edge);
+      el.removeEventListener("transitionend", edge);
       window.clearTimeout(settle);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -508,6 +524,7 @@ export function WorkspaceStrip({
   const homeId = homeOpen && !primaryId && active ? `home:${active}` : null;
   const [sliding, settled] = useSliding(groups);
   const closeButton = useCloseButton();
+  const showConversation = usePreviewBeside();
   useFitStrip(
     stripRef,
     // The open tab is wider than the rest, and its project first in line for titles.
@@ -689,8 +706,9 @@ export function WorkspaceStrip({
                       onClick={(e) => {
                         // A tab switch swaps in place, like a browser tab: no
                         // snapshot morph, which would hold input for its whole
-                        // run. The tab you are on is already open.
-                        if (current && !e.metaKey) return;
+                        // run. The tab you are on is already open, at most under an
+                        // expanded preview.
+                        if (current && !e.metaKey) return showConversation();
                         // Count again from here: a double click must not close
                         // what it opened.
                         const tab = e.currentTarget.parentElement;

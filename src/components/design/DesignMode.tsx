@@ -25,7 +25,7 @@ import { listWorkspaceDir, readWorkspaceTextFile } from "../../workspaceFs";
 import { errMessage } from "../../errors";
 import { SETTINGS, useSetting } from "../../settingsStore";
 import { portOf, type PreviewRequest } from "./previewTabs";
-import { glidePreview } from "./previewGlide";
+import { alignPreview, glidePreview } from "./previewGlide";
 import { designDockWidth, designTask, devCommand, projectPreviewUrl, sortTokens, type Rect, type ReviewItem, type Facts, type PageTokens } from "./designReview";
 
 type Tool = "select" | "comment" | "use";
@@ -40,7 +40,6 @@ const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 const GLIDE = 420;
 const INSPECTOR = 294;
 const BAR = 44;
-const TABS = 42;
 /** The narrowest pane that still shows a page, and what the chat keeps. */
 const MIN_PANE = 400, MIN_CHAT = 360;
 const urlKey = (root: string) => `klide.design.url:${root}`;
@@ -141,6 +140,7 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
   // The page follows a dragged edge directly; it glides for everything else.
   const glide = dragged !== undefined || resizing ? 0 : GLIDE;
   useLayoutEffect(() => { onWidth?.(dockWidth); }, [dockWidth, onWidth]);
+  useLayoutEffect(alignPreview, [open]);
   const frame = useRef<HTMLIFrameElement>(null);
   const addressField = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -463,8 +463,7 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
   }, [open]);
   const flush = preview && !size.w;
   const availW = Math.max(200, stageBox.w - (flush ? 0 : 32) - (inspecting ? INSPECTOR : 0));
-  const top = BAR + (tabs ? TABS : 0);
-  const availH = Math.max(200, stageBox.h - top - (flush ? 0 : preview ? 32 : 124));
+  const availH = Math.max(200, stageBox.h - BAR - (flush ? 0 : preview ? 32 : 124));
   const pageH = size.h ?? availH;
   const scale = size.w ? Math.min(1, availW / size.w, availH / pageH) : 1;
   // A page without a size of its own follows the pane by CSS alone, so it never
@@ -507,7 +506,8 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
     <aside className="klide-preview-pane" aria-label={preview ? "App preview" : "Design mode"} inert={!open} aria-hidden={!open}
       data-open={open || behind || undefined} data-behind={behind || undefined} data-swap={swap || undefined} data-under-tabs={beside || expanded ? "" : undefined}
       style={{ right, width: expanded ? beside || windowWidth - right - 8 : dockWidth, zIndex: behind ? Z.dock - 1 : Z.dock }}>
-      <div ref={stage} style={{ position: "absolute", inset: 0 }}>
+      <div className="klide-preview-tabrow" style={{ width: dockWidth }}>{tabs}</div>
+      <div ref={stage} className="klide-preview-card">
         <div hidden={expanded} className="klide-preview-grip" role="separator" tabIndex={0} aria-label="Resize preview" aria-orientation="vertical"
           aria-valuenow={dockWidth} aria-valuemin={MIN_PANE} aria-valuemax={fitWidth(Infinity)} title="Drag to resize, double-click to reset"
           onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setDragged(dockWidth); }}
@@ -518,9 +518,7 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
             const step = { ArrowLeft: 24, ArrowRight: -24 }[e.key];
             if (step) { e.preventDefault(); glidePreview("width"); saveWidth(fitWidth(dockWidth + step)); }
           }} />
-        {/* Kept while the bar slides back over it. */}
-        <div className="klide-preview-tabrow" data-on={tabs ? "" : undefined} inert={!tabs}><Held value={tabs ?? null}>{row => row}</Held></div>
-        <div className="klide-preview-bar" style={{ top: top - BAR }}>
+        <div className="klide-preview-bar">
           <form className="klide-preview-address" onSubmit={e => { e.preventDefault(); addressField.current?.blur(); void connect(address); }}>
             <input ref={addressField} value={address} onFocus={e => e.currentTarget.select()} onChange={e => setAddress(e.target.value)}
               onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); setAddress(short(loadedUrl)); e.currentTarget.blur(); } }}
@@ -540,9 +538,7 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
             const at = e.currentTarget.getBoundingClientRect();
             setMenu({ x: at.right, y: at.bottom + 6, fromKeyboard: e.detail === 0 });
           }}><MoreIcon size={17} /></Soft></Reveal>
-          <Divider />
           <Soft label={expanded ? "Back beside the conversation" : "Expand"} onClick={() => onExpanded?.(!expanded)}><PaneExpandIcon expanded={expanded} size={16} /></Soft>
-          <Soft label="Close preview" onClick={onClose}><CloseIcon size={14} /></Soft>
           <i className="klide-preview-progress" data-on={busy || undefined} aria-hidden />
         </div>
         {menu && <ContextMenu {...menu} align="end" onClose={() => setMenu(null)} items={[
@@ -554,13 +550,13 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
           ...(server !== "idle" ? [{ type: "item" as const, label: stopLabel, onSelect: () => void stopApp() }] : []),
         ]} />}
 
-        {canvas && problem && <div role="alert" className="klide-preview-notice" style={{ top: top + 10 }}>
+        {canvas && problem && <div role="alert" className="klide-preview-notice" style={{ top: BAR + 10 }}>
           <div><b>{problem.title}</b>{problem.detail && <span>{problem.detail}</span>}</div>
           <Soft label="Dismiss" onClick={() => setProblem(null)}><CloseIcon size={13} /></Soft>
         </div>}
         {/* canvas */}
         <div className="klide-preview-stage" data-framed={!flush || undefined}
-          style={{ top, paddingBottom: preview ? 0 : 92, paddingRight: inspecting ? INSPECTOR : 0, transition: `padding ${glide}ms ${EASE}, top ${GLIDE}ms ${EASE}, background-color ${GLIDE}ms ${EASE}` }}>
+          style={{ top: BAR, paddingBottom: preview ? 0 : 92, paddingRight: inspecting ? INSPECTOR : 0, transition: `padding ${glide}ms ${EASE}, background-color ${GLIDE}ms ${EASE}` }}>
           {canvas && !shown && <div role="status" className="visual-sr-only">Loading {short(loadedUrl)}</div>}
           {canvas ? (
             <div style={{ ...pageSize, transition: `width ${glide}ms ${EASE}, height ${glide}ms ${EASE}` }}>
@@ -591,7 +587,7 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
         )}
 
         {/* inspector island */}
-        <div className="menu-glass" style={{ position: "absolute", top: top + 12, right: 12, bottom: 12, width: INSPECTOR - 16, borderRadius: "var(--radius-xl)", overflow: "hidden auto", zIndex: 2,
+        <div className="menu-glass" style={{ position: "absolute", top: BAR + 12, right: 12, bottom: 12, width: INSPECTOR - 16, borderRadius: "var(--radius-xl)", overflow: "hidden auto", zIndex: 2,
           opacity: picked ? 1 : 0, transform: picked ? "none" : "translateX(16px)", pointerEvents: picked ? "auto" : "none", transition: `opacity 260ms ${EASE}, transform ${GLIDE}ms ${EASE}` }}>
           <Held value={picked}>{p => <Inspector picked={p} tokens={sorted} apply={apply} close={() => setPicked(null)} />}</Held>
         </div>
@@ -784,7 +780,6 @@ function Soft({ label, on, wide, onClick, children }: { label?: string; on?: boo
   return <button type="button" title={label} aria-label={label} aria-pressed={on} onClick={onClick} className={on ? "klide-design-soft on" : "klide-design-soft"}
     style={{ ...plain, background: undefined, height: 28, minWidth: 28, padding: wide ? "0 10px" : 0, display: "inline-grid", placeItems: "center", borderRadius: "var(--radius-lg)", color: on ? "var(--fg-strong)" : "var(--fg-muted)", fontSize: "var(--fs-base)", whiteSpace: "nowrap" }}>{children}</button>;
 }
-const Divider = () => <span style={{ width: 1, height: 16, background: "var(--panel-border)", margin: "0 4px", flex: "none" }} />;
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return <section style={{ padding: "10px 14px 14px", borderTop: "var(--hairline-soft)" }}><div style={{ color: "var(--fg-dim)", fontSize: "var(--fs-xs)", marginBottom: 8 }}>{title}</div>{children}</section>;
 }

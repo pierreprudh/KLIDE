@@ -3,12 +3,12 @@
 // live up here, and the conversation on screen only binds to its own: it says
 // how much room there is, who answers, and where a review goes. A project that
 // runs more than its app gets a tab for each server, every one its own pane.
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
 import { DesignMode } from "../lazySurfaces";
 import { CloseIcon, PreviewIcon } from "../../icons";
 import { useCloseButton, useShapeSlide } from "../workspace/tabMotion";
 import { glidePreview } from "./previewGlide";
-import { ask, closeTab, ONE_TAB, portOf, tabLabel, withIcon, withPage, withServers, type PreviewRequest, type PreviewTabs } from "./previewTabs";
+import { ask, closeTab, ONE_TAB, portOf, tabLabel, withApp, withIcon, withPage, withServers, type PreviewRequest, type PreviewTabs } from "./previewTabs";
 
 type Pane = ComponentProps<typeof DesignMode>;
 type Binding = Pick<Pane, "availableWidth" | "onWidth" | "onSend" | "agent">;
@@ -20,14 +20,26 @@ type Session = Pick<Pane, "workspaceRoot" | "open" | "right" | "preview" | "expa
 type Update = Dispatch<SetStateAction<Session[]>>;
 const Sessions = createContext<[Session[], Update] | null>(null);
 const noop = () => {};
+/** Apart from the panes, so asking for it never renders the strip again. */
+const Beside = createContext<() => void>(noop);
+/** Bring an expanded preview back beside its conversation. */
+export const usePreviewBeside = () => useContext(Beside);
 /** Pages kept alive for conversations that are not on screen. */
 const KEPT = 3;
 
 export function PreviewHost({ children }: { children: ReactNode }) {
   const state = useState<Session[]>([]);
   const [sessions, update] = state;
+  const beside = useCallback(() => {
+    if (!("previewWide" in document.documentElement.dataset)) return;
+    glidePreview("width");
+    update(all => all.map(s => s.binding && s.expanded ? { ...s, expanded: false } : s));
+  }, [update]);
+  // Expanded, it has the conversation's place, and the strip shows that.
+  const wide = sessions.some(s => s.open && s.binding && s.expanded);
+  useLayoutEffect(() => { document.documentElement.toggleAttribute("data-preview-wide", wide); }, [wide]);
   return <Sessions.Provider value={state}>
-    {children}
+    <Beside.Provider value={beside}>{children}</Beside.Provider>
     {sessions.flatMap(({ key, binding, pages, open: wanted, ...session }) => {
       const patch = (change: Partial<Session>) => update(all => all.map(s => s.key === key ? { ...s, ...change } : s));
       const turn = (next: (pages: PreviewTabs) => PreviewTabs) => update(all => {
@@ -38,11 +50,11 @@ export function PreviewHost({ children }: { children: ReactNode }) {
       const open = wanted && !!binding;
       // From one conversation's app to another's: a swap in place, as a tab is.
       const swap = sessions.some(s => s.key !== key && s.open && s.binding);
-      const row = pages.tabs.length > 1 && <Tabs pages={pages} turn={turn} />;
+      const row = <Tabs pages={pages} turn={turn} onClose={() => patch(CLOSED)} />;
       return pages.tabs.map(tab => {
         const front = tab.id === pages.active;
         return <DesignMode key={`${key}#${tab.id}`} {...session} sessionKey={tab.pinned ? `${key}#${portOf(tab.pinned)}` : key} agent={binding?.agent}
-          open={open && front} behind={open && !front} swap={swap} pinned={tab.pinned} requestPreview={tab.request} tabs={row || undefined}
+          open={open && front} behind={open && !front} swap={swap} pinned={tab.pinned} requestPreview={tab.request} tabs={row}
           availableWidth={binding?.availableWidth} onWidth={front ? binding?.onWidth : undefined} onSend={binding?.onSend ?? noop}
           onPage={(url, title) => turn(p => withPage(p, tab.id, url, title))}
           onIcon={icon => turn(p => withIcon(p, tab.id, icon))}
@@ -56,10 +68,11 @@ export function PreviewHost({ children }: { children: ReactNode }) {
 }
 const CLOSED = { open: false, expanded: false };
 
-/** One tab per server, only when there is more than one page to show. These are
- *  the Workspace strip's tabs, down to its classes: the page's icon stands where
- *  a conversation has its logo, and the × takes its place the same way. */
-function Tabs({ pages, turn }: { pages: PreviewTabs; turn: (next: (pages: PreviewTabs) => PreviewTabs) => void }) {
+/** The preview's tab stands on its card as a conversation's does, and there is
+ *  one for every server. These are the Workspace strip's tabs, down to its
+ *  classes: the page's icon stands where a conversation has its logo, and the ×
+ *  takes its place the same way. */
+function Tabs({ pages, turn, onClose }: { pages: PreviewTabs; turn: (next: (pages: PreviewTabs) => PreviewTabs) => void; onClose: () => void }) {
   const closeButton = useCloseButton();
   const row = useRef<HTMLDivElement>(null);
   useShapeSlide(row, String(pages.active));
@@ -75,22 +88,22 @@ function Tabs({ pages, turn }: { pages: PreviewTabs; turn: (next: (pages: Previe
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".klide-preview-pane:not([inert]) [role=tab][aria-selected=true]")?.focus());
   };
   return (
-    <div ref={row} className="klide-preview-tabs" style={{ "--n": pages.tabs.length } as CSSProperties}>
+    <div ref={row} className="klide-preview-tabs" data-one={pages.tabs.length === 1 || undefined} data-tauri-drag-region style={{ "--n": pages.tabs.length } as CSSProperties}>
       <div className="klide-ws-group" role="tablist" aria-label="Pages of this project" onKeyDown={onKeyDown}>
         {pages.tabs.map(tab => {
           const label = tabLabel(tab), on = tab.id === pages.active;
-          const close = tab.pinned ? () => turn(p => closeTab(p, tab.id)) : undefined;
+          const close = () => pages.tabs.length > 1 ? turn(p => closeTab(p, tab.id)) : onClose();
           return <div key={tab.id} className="klide-ws-tab" role="presentation" data-current={on || undefined}
-            onPointerEnter={close && (e => closeButton.wait(e.currentTarget))} onPointerLeave={close && (e => closeButton.hide(e.currentTarget))}
-            onAuxClick={close && (e => { if (e.button === 1) { e.preventDefault(); close(); } })}>
+            onPointerEnter={e => closeButton.wait(e.currentTarget)} onPointerLeave={e => closeButton.hide(e.currentTarget)}
+            onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(); } }}>
             <button type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} title={tab.url ?? tab.pinned}
               className={on ? "klide-ws-run klide-ws-current" : "klide-ws-run"} onClick={() => go(tab.id)}
-              onKeyDown={close && (e => { if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); close(); } })}>
+              onKeyDown={e => { if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); close(); } }}>
               <span className="klide-ws-run-mark" aria-hidden>{tab.icon ? <img src={tab.icon} alt="" width={15} height={15} /> : <PreviewIcon size={15} />}</span>
               <span className="klide-ws-run-title">{label}</span>
               {on && <span className="klide-ws-shape" aria-hidden />}
             </button>
-            {close && <button type="button" className="klide-ws-tab-close" aria-label={`Close ${label}`} title="Close tab" onClick={close}><CloseIcon size={10} /></button>}
+            <button type="button" className="klide-ws-tab-close" aria-label={`Close ${label}`} title="Close tab" onClick={close}><CloseIcon size={10} /></button>
           </div>;
         })}
       </div>
@@ -107,7 +120,7 @@ export function useConversationPreview(root: string | null | undefined, conversa
     update?.(all => {
       const before = all.find(s => s.key === key);
       // Opened by hand, it is no longer an agent asking.
-      const pages = before?.pages ?? ONE_TAB;
+      const pages = before ? request ? before.pages : withApp(before.pages) : ONE_TAB;
       const quiet = { ...pages, tabs: pages.tabs.map(({ request: _, ...tab }) => tab) };
       return [...all.filter(s => s.key !== key), {
         ...before, key, workspaceRoot: root, open: true, preview, right, pages: request ? ask(pages, request) : quiet,

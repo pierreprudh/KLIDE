@@ -33,7 +33,7 @@ const added = (tabs: PreviewTab[], tab: Omit<PreviewTab, "id">) => [...tabs, { .
 export function ask(state: PreviewTabs, request: PreviewRequest): PreviewTabs {
   if (!request.url) return edit(state, state.active, { request });
   const port = portOf(request.url);
-  const tab = state.tabs.find(t => shows(t) === port) ?? (state.tabs[0].url ? undefined : state.tabs[0]);
+  const tab = state.tabs.find(t => shows(t) === port) ?? (state.tabs[0].url || state.tabs[0].pinned ? undefined : state.tabs[0]);
   if (tab) return { ...edit(state, tab.id, { request }), active: tab.id };
   const tabs = added(state.tabs, { pinned: request.url, request });
   return { tabs, active: tabs[tabs.length - 1].id, closed: state.closed.filter(p => p !== port) };
@@ -59,20 +59,28 @@ export function withPage(state: PreviewTabs, id: number, url: string, title: str
 export const withIcon = (state: PreviewTabs, id: number, icon: string | undefined): PreviewTabs =>
   state.tabs.find(t => t.id === id)?.icon === icon ? state : edit(state, id, { icon });
 
-/** Close a tab for good: its server does not bring it back, only an agent can. */
+/** Close a tab for good: its server does not bring it back, only an agent can.
+ *  The last one stays: closing it closes the preview. */
 export function closeTab(state: PreviewTabs, id: number): PreviewTabs {
   const at = state.tabs.findIndex(t => t.id === id);
-  if (at < 1) return state;
+  if (at < 0 || state.tabs.length < 2) return state;
   const port = shows(state.tabs[at]);
   return {
     tabs: state.tabs.filter(t => t.id !== id),
-    active: state.active === id ? state.tabs[at - 1].id : state.active,
+    active: state.active === id ? (state.tabs[at - 1] ?? state.tabs[1]).id : state.active,
     closed: port ? [...state.closed, port] : state.closed,
   };
+}
+
+/** Opened by hand, the preview has the app's own tab, closed earlier or not. */
+export function withApp(state: PreviewTabs): PreviewTabs {
+  if (state.tabs.some(t => !t.pinned)) return state;
+  const id = Math.max(...state.tabs.map(t => t.id)) + 1;
+  return { ...state, tabs: [{ id }, ...state.tabs], active: id };
 }
 
 /** The page's own title, or its server until it has one. */
 export function tabLabel(tab: PreviewTab): string {
   const port = shows(tab);
-  return tab.title?.trim() || (port ? `localhost:${port}` : "App");
+  return tab.title?.trim() || (port ? `localhost:${port}` : "Preview");
 }

@@ -3657,10 +3657,10 @@ export function AiPanel({
     return () => observer.disconnect();
   }, [designOpen, variant, focusStyle]);
   useLayoutEffect(() => {
-    const main = conversationRef.current?.closest<HTMLElement>(".klide-focus-main");
-    if (!main || !workspaceSpace || !designOpen) return;
-    main.style.setProperty("--preview-gutter", `${(previewWidth ?? designDockWidth(workspaceSpace)) + 8}px`);
-    return () => { main.style.removeProperty("--preview-gutter"); };
+    const shell = conversationRef.current?.closest<HTMLElement>(".klide-focus-shell");
+    if (!shell || !workspaceSpace || !designOpen) return;
+    shell.style.setProperty("--preview-gutter", `${(previewWidth ?? designDockWidth(workspaceSpace)) + 8}px`);
+    return () => { shell.style.removeProperty("--preview-gutter"); };
   }, [workspaceSpace, previewWidth, designOpen]);
   // The card makes room as the preview comes, and takes it back as it leaves.
   const besidePreview = designOpen && workspaceSpace > 0;

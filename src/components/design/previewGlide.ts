@@ -4,6 +4,7 @@
 // folding rail place both directly, or they would trail behind the pointer.
 
 let timer = 0;
+let frame = 0;
 
 /** Let the next change glide. `width` also moves the pane's own edge. */
 export function glidePreview(what: "card" | "width" = "card") {
@@ -11,4 +12,19 @@ export function glidePreview(what: "card" | "width" = "card") {
   root.dataset.previewGlide = what;
   window.clearTimeout(timer);
   timer = window.setTimeout(() => { delete root.dataset.previewGlide; }, 480);
+  alignPreview();
+}
+
+/** One start for everything that moves: the card, the strip and the pane change
+ *  in different renders, and a frame between them shows as a gap that breathes. */
+export function alignPreview() {
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(() => {
+    const moving = [...document.querySelectorAll(".klide-focus-shell > :is(.klide-focus-main, .klide-ws-strip), .klide-preview-pane")]
+      .flatMap(el => el.getAnimations?.() ?? [])
+      .filter(a => a instanceof CSSTransition && ["margin-right", "transform", "width"].includes(a.transitionProperty));
+    const starts = moving.flatMap(a => typeof a.startTime === "number" ? [a.startTime] : []);
+    const start = starts.length ? Math.min(...starts) : document.timeline.currentTime;
+    for (const a of moving) a.startTime = start;
+  });
 }

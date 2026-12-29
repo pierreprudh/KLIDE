@@ -15,7 +15,7 @@ test("Preview keeps the app mounted across inspection, resizing and close", asyn
   await page.getByRole("combobox", { name: "Viewport" }).click();
   await page.getByRole("option", { name: /Phone/ }).click();
   await expect.poll(() => page.locator(frame).evaluate(el => el.clientWidth)).toBe(390);
-  await page.getByLabel("Close preview").click();
+  await toggle(page).click();
   await expect(toggle(page)).toHaveAttribute("aria-pressed", "false");
   await toggle(page).click();
   await expect(app.getByText("24,108")).toBeVisible();
@@ -132,15 +132,36 @@ test("a second server gets a tab, and each page keeps its state", async ({ page 
   // The × shows once the pointer has rested on the tab, as in the strip above.
   await tabs.nth(1).hover();
   await pane(page).getByRole("button", { name: "Close Storybook" }).click();
-  await expect(tabs).toHaveCount(0);
+  await expect(tabs).toHaveText(["Fieldwork"]);
   await expect(app.getByText("24,108")).toBeVisible();
 });
 
-test("one server has no tab row", async ({ page }) => {
+test("closing the last tab closes the preview, which opens again where it was", async ({ page }) => {
   await page.goto(demo);
-  await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible();
-  await page.waitForTimeout(600);
-  await expect(pane(page).getByRole("tablist")).toHaveCount(0);
+  const app = pane(page).frameLocator(frame), tab = pane(page).getByRole("tab");
+  await app.getByText("Page views").click();
+  await expect(tab).toHaveText(["Fieldwork"]);
+  await tab.press("Delete");
+  await expect(pane(page)).toHaveCount(0);
+  await toggle(page).click();
+  await expect(app.getByText("24,108")).toBeVisible();
+});
+
+test("each card has its tabs above it, and nothing overlaps", async ({ page }) => {
+  await page.goto(demo + "&several=1");
+  await expect(pane(page).getByRole("tab")).toHaveCount(2);
+  const strip = page.getByRole("navigation", { name: "Open projects" });
+  const edges = async () => ({ strip: (await strip.boundingBox())!, card: (await page.locator(".klide-focus-main").boundingBox())!, pane: (await pane(page).boundingBox())! });
+  const { strip: s, card, pane: p } = await edges();
+  expect(Math.round(s.x + s.width)).toBe(Math.round(card.x + card.width));
+  expect((await pane(page).getByRole("tab").first().boundingBox())!.x).toBeGreaterThan(p.x);
+  // The open conversation keeps a readable name, however narrow the strip is.
+  expect((await strip.locator("[aria-current=page]").boundingBox())!.width).toBeGreaterThan(125);
+  // Expanded, the preview is over the conversation: its tab brings it back.
+  await pane(page).getByRole("button", { name: "Expand", exact: true }).click();
+  await expect.poll(async () => (await edges()).pane.width).toBeGreaterThan(p.width + 200);
+  await strip.locator("[aria-current=page]").click();
+  await expect.poll(async () => (await edges()).pane.width).toBe(p.width);
 });
 
 test("Esc leaves the expanded view and never closes the preview", async ({ page }) => {
@@ -231,7 +252,9 @@ test("the preview and the conversation move as one", async ({ page }) => {
     expect(new Set(cards).size, `the card glides as the preview ${move}`).toBeGreaterThan(4);
     const { card, pane } = seen[seen.length - 1];
     expect(Math.round(pane - card)).toBe(8);
-    // Never over each other, never far apart: at most a frame's travel.
-    for (const s of seen) expect(Math.abs(s.pane - s.card - 8)).toBeLessThan(90);
+    // The gap holds on the way, to a few milliseconds of travel, however busy the
+    // machine is: both have one start.
+    const drift = seen.slice(3).map(s => Math.abs(s.pane - s.card - 8));
+    expect(Math.max(...drift)).toBeLessThan(25);
   }
 });

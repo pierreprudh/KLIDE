@@ -1,30 +1,35 @@
-/* The app preview: your running app as a second card beside the conversation. */
+/* The app preview: your running app as a second card beside the conversation,
+   with its own tab on top. The strip keeps to the conversation's width, so each
+   card has its tabs right above it. */
 .klide-focus-shell[data-style="workspace"] > .klide-focus-main {
   margin-right: var(--preview-gutter, 0px);
+}
+.klide-focus-shell[data-style="workspace"]:has(> .klide-preview-toggle) > .klide-ws-strip {
+  /* The strip's button keeps the end of the band to itself. */
+  margin-right: max(36px, var(--preview-gutter, 0px));
 }
 /* The card and the pane share an edge and one beat, the rail's: the pane comes
    in from the window's side exactly as fast as the card makes room. */
 [data-preview-glide] .klide-focus-shell[data-style="workspace"] > .klide-focus-main {
   transition: margin-right var(--rail-fold) var(--rail-fold-ease);
 }
+[data-preview-glide] .klide-focus-shell[data-style="workspace"] > .klide-ws-strip {
+  transition: margin-left var(--rail-fold) var(--rail-fold-ease), margin-right var(--rail-fold) var(--rail-fold-ease);
+}
 .klide-preview-pane {
   position: fixed;
-  top: 8px;
+  top: 0;
   bottom: 8px;
-  overflow: hidden;
-  border-radius: var(--radius-xl);
-  background: var(--bg-elevated);
   color: var(--fg);
   font-family: var(--font-ui);
   font-size: var(--fs-base);
-  /* The conversation card's own edge, so the two read as a pair. */
-  box-shadow: 0 0 0 .5px var(--panel-border), 0 1px 2px rgba(28, 28, 28, .04);
   visibility: hidden;
   pointer-events: none;
   transform: translateX(calc(100% + 8px));
   transition: transform var(--rail-fold) var(--rail-fold-ease), visibility var(--rail-fold);
 }
-.klide-preview-pane[data-open] { visibility: visible; pointer-events: auto; transform: none; }
+.klide-preview-pane[data-open] { visibility: visible; transform: none; }
+.klide-preview-pane[data-open]:not([data-behind]) :is(.klide-preview-card, .klide-preview-tabs) { pointer-events: auto; }
 /* The first time, it is not there yet to come from anywhere. */
 @starting-style {
   .klide-preview-pane[data-open]:not([data-behind]) { transform: translateX(calc(100% + 8px)); }
@@ -33,37 +38,63 @@
   transition: transform var(--rail-fold) var(--rail-fold-ease), visibility var(--rail-fold), width var(--rail-fold) var(--rail-fold-ease);
 }
 .klide-preview-pane.klide-preview-pane[data-swap] { transition: none; }
+/* Outside the Workspace it lies over the window, so it brings its own chrome. */
+.klide-preview-pane:not([data-under-tabs])::before {
+  content: "";
+  position: absolute;
+  inset: 0 -8px -8px;
+  background: var(--bg);
+  box-shadow: -.5px 0 0 var(--panel-border);
+}
+.klide-preview-card {
+  position: absolute;
+  inset: calc(var(--tab-band-h) - 1px) 0 0;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  background: var(--bg-elevated);
+  /* The conversation card's own edge, so the two read as a pair. */
+  box-shadow: 0 0 0 .5px var(--panel-border), 0 1px 2px rgba(28, 28, 28, .04);
+}
 /* Another tab of the same pane: under the one on screen, its page still alive. */
-.klide-preview-pane[data-behind] { pointer-events: none; box-shadow: none; }
-/* Level with the conversation card, and clear of the window buttons. */
-.klide-preview-pane[data-under-tabs] { top: calc(var(--tab-band-h) - 1px); }
+.klide-preview-pane[data-behind] .klide-preview-card { box-shadow: none; }
+.klide-preview-pane[data-behind] .klide-preview-tabrow { visibility: hidden; }
 
-/* More than one page to show: the strip's own tabs, on the same chrome, with the
-   open one flowing into the bar as a conversation's does into its card. The bar
-   slides down off them, and only then do they lie over its top edge. */
+/* The strip's own tabs in the strip's own band. Expanded, the card grows under
+   the band and its tabs stay where they were. */
 .klide-preview-tabrow {
   position: absolute;
-  inset: 0 0 auto;
-  z-index: 2;
-  visibility: hidden;
-  background: linear-gradient(var(--bg) 41.5px, transparent 0);
-  transition: visibility var(--rail-fold);
+  top: 0;
+  right: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  height: var(--tab-band-h);
+  /* The end of the band is the button's: this row takes no clicks, its tabs do. */
+  padding-right: 40px;
 }
-.klide-preview-tabrow[data-on] { z-index: 4; visibility: visible; transition: z-index 0s var(--rail-fold); }
 .klide-preview-tabs {
   box-sizing: border-box;
-  /* Over the bar's top edge by a hairline, like the strip over the card's. */
-  height: 43px;
-  padding: 0 6px;
+  height: 100%;
+  /* The tab's foot needs the straight part of the card's edge. */
+  padding: 0 0 0 15px;
   display: flex;
   align-items: flex-end;
   container-type: inline-size;
 }
 .klide-preview-tabs .klide-ws-group { --ws-run-max: calc((100cqw - 6px) / var(--n) - 2px); }
+/* A tab alone is not a group. */
+.klide-preview-tabs[data-one] .klide-ws-group { background: transparent; }
 /* The strip parts its first tab from the project's name; there is none here. */
 .klide-preview-tabs .klide-ws-tab:first-child::before { content: none; }
+.klide-preview-tabs .klide-ws-tab:not(:first-child) { animation: klide-preview-tab-in var(--rail-fold) var(--rail-fold-ease); }
 .klide-preview-tabs img { display: block; border-radius: 3px; object-fit: contain; }
+@keyframes klide-preview-tab-in { from { max-width: 0; opacity: 0; } to { max-width: 190px; } }
 @keyframes klide-preview-fade { from { opacity: 0; } }
+
+/* Expanded, the conversation is under the preview: its tab is one to go back to. */
+[data-preview-wide] .klide-ws-strip .klide-ws-current > .klide-ws-shape { opacity: 0; }
+[data-preview-wide] .klide-ws-strip .klide-ws-current:hover { color: var(--fg-strong); }
+[data-preview-wide] .klide-ws-strip .klide-ws-current:not(:hover) { color: var(--fg); }
+.klide-ws-strip .klide-ws-shape { transition: opacity 220ms var(--ease-out); }
 
 .klide-preview-bar {
   position: absolute;
@@ -76,9 +107,7 @@
   align-items: center;
   gap: 2px;
   border-bottom: var(--hairline-soft);
-  box-shadow: 0 -.5px 0 var(--panel-border);
   background: var(--bg-elevated);
-  transition: top var(--rail-fold) var(--rail-fold-ease);
 }
 .klide-preview-bar > * { flex: none; }
 /* The bar's parts open like a drawer of the strip, and the address gives way. */
@@ -267,14 +296,12 @@
 @keyframes klide-design-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes klide-design-pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
 
-/* The strip's button keeps the end of the band to itself. */
-.klide-focus-shell[data-style="workspace"]:has(> .klide-preview-toggle) > .klide-ws-strip { margin-right: 36px; }
 .klide-preview-toggle.klide-preview-toggle { position: absolute; z-index: 3; top: calc(var(--tab-band-h) - 36px); right: 8px; }
 .klide-preview-toggle[aria-pressed="true"] { background: var(--row-selected); color: var(--fg-strong); }
 
 @media (prefers-reduced-motion: reduce) {
-  .klide-focus-shell[data-style="workspace"] > .klide-focus-main,
+  .klide-focus-shell[data-style="workspace"] > :is(.klide-focus-main, .klide-ws-strip),
   .klide-preview-pane.klide-preview-pane, .klide-preview-pane *, .klide-preview-pane *::before, .klide-preview-pane *::after { transition: none !important; }
-  .klide-preview-empty, .klide-preview-notice, .klide-design-row { animation: none; }
+  .klide-preview-empty, .klide-preview-notice, .klide-design-row, .klide-preview-tabs .klide-ws-tab { animation: none !important; }
   .klide-preview-progress::after { width: 100%; animation: none; opacity: .5; }
 }
