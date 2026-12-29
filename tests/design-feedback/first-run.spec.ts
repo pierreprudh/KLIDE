@@ -393,7 +393,7 @@ test("local setup morphs within Agents and restores the previous login and model
   await choose(page, "Default model", "model-B");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const entry = page.getByRole("button", { name: /Local models/ });
-  const landscape = await page.locator("canvas.film").elementHandle();
+  const landscape = await page.locator(".art .film").elementHandle();
   for (const back of ["Back", "Escape"]) {
     await expect(entry).toHaveCSS("view-transition-name", "setup-local-panel");
     await entry.click();
