@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // Exercise the shipped token values, not copies of the palette in the test.
@@ -63,9 +63,20 @@ describe("the faintest text", () => {
 
 describe("text size", () => {
   it("never goes under 11px, about 10pt at the default zoom (Apple's minimum on the Mac)", () => {
-    // 7px: the initials inside the 18px profile picture, a mark beside the name.
-    const small = css.match(/font-size: (?:\d|10)(?:\.\d+)?px/g) ?? [];
-    expect(small).toEqual(["font-size: 7px"]);
+    const src = new URL("../", import.meta.url);
+    const small = readdirSync(src, { recursive: true })
+      .filter(file => /\.(css|tsx)$/.test(file) && !/\.test\./.test(file))
+      .flatMap(file => readFileSync(new URL(file, src), "utf8").split("\n")
+        .filter(line => /font-?size: ?"?(?:\d|10)(?:\.\d+)?(?:px|"|,|;| )/i.test(line))
+        .map(() => file));
+    // Marks drawn as text inside a 14-18px circle, beside the words they mark.
+    expect(small.sort()).toEqual([
+      "components/ai/AgentActivity.tsx",
+      "components/ai/askCard.css",
+      "components/ai/ciFailureCard.css",
+      "components/ai/ciFailureCard.css",
+      "styles/tokens.css",
+    ]);
   });
 });
 
