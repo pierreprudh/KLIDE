@@ -5,7 +5,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { setAppZoom } from "./ipc/appZoom";
 import { getSetting, SETTINGS, setSetting, subscribeSetting } from "./settingsStore";
 
-const STEP = 10;
+const STEP = 5;
 
 export function zoomBy(direction: 1 | -1): void {
   setSetting(SETTINGS.appZoom, getSetting(SETTINGS.appZoom) + direction * STEP);
