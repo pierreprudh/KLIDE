@@ -331,10 +331,24 @@ test("the strip scrolls no further than the open tab needs", async ({ page }) =>
   await expect(strip.locator("[aria-current=page]")).toBeVisible();
   await page.waitForTimeout(700); // The widths have settled.
   expect(await scrolled()).toBe(0);
-  // Scrolled away by hand it stays there, until the strip changes size.
+  // Scrolled by hand it stays there, also when the window changes size.
   await strip.evaluate(el => { el.scrollLeft = 100; });
   await page.waitForTimeout(300);
-  expect(await scrolled()).toBe(100);
   await page.setViewportSize({ width: 780, height: 800 });
+  await page.waitForTimeout(800);
+  expect(await scrolled()).toBe(100);
+});
+
+test("closing the preview gives the strip back its place", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.goto("/preview/workspace-app.html?states=1");
+  const strip = page.getByRole("navigation", { name: "Open projects" });
+  const scrolled = () => strip.evaluate(el => el.scrollLeft);
+  await page.locator(".klide-ws-tab > .klide-ws-run").nth(3).click();
+  await toggle(page).click();
+  await expect(pane(page)).toBeVisible();
+  await expect.poll(scrolled).toBeGreaterThan(5);
+  await toggle(page).click();
+  await expect(pane(page)).toHaveCount(0);
   await expect.poll(scrolled).toBe(0);
 });

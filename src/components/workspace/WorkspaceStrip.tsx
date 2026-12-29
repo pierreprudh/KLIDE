@@ -182,6 +182,9 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
   /** Until when a change of widths is easing, and must not be cut short. */
   const easing = useRef(0);
   const gliding = useRef(0);
+  /** Where the strip was last scrolled by hand, and where `reveal` last put it. */
+  const byHand = useRef(0);
+  const placed = useRef(0);
 
   const apply = (el: HTMLElement, next: StripFit) => {
     shown.current = next;
@@ -268,13 +271,15 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     const step = () => {
       const el = ref.current;
       const tab = el?.querySelector(".klide-ws-current")?.getBoundingClientRect();
-      if (!el || !tab) return;
-      const at = el.scrollLeft - el.getBoundingClientRect().left;
-      const least = tab.right + at + 2 * CORNER - el.clientWidth, most = tab.left + at - CORNER;
-      const to = Math.max(0, Math.min(Math.max(from, least), most));
       const t = Math.min(1, (performance.now() - start) / FOLD_MS);
-      el.scrollLeft = still ? to : begin + (to - begin) * (1 - (1 - t) ** 4);
-      if (t < 1) gliding.current = requestAnimationFrame(step);
+      if (el && tab) {
+        const at = el.scrollLeft - el.getBoundingClientRect().left;
+        const least = tab.right + at + 2 * CORNER - el.clientWidth, most = tab.left + at - CORNER;
+        const to = Math.max(0, Math.min(Math.max(from, least), most));
+        el.scrollLeft = still ? to : begin + (to - begin) * (1 - (1 - t) ** 4);
+        placed.current = el.scrollLeft;
+      }
+      gliding.current = t < 1 ? requestAnimationFrame(step) : 0;
     };
     cancelAnimationFrame(gliding.current);
     gliding.current = requestAnimationFrame(step);
@@ -285,19 +290,24 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
   const openTab = layoutKey.split("\n", 1)[0];
   useEffect(() => {
     reveal(ref.current?.scrollLeft ?? 0);
-    return () => cancelAnimationFrame(gliding.current);
+    return () => { cancelAnimationFrame(gliding.current); gliding.current = 0; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openTab]);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    el.addEventListener("scroll", edge, { passive: true });
-    el.addEventListener("transitionend", edge);
     let settle = 0;
+    const scrolled = () => {
+      edge();
+      // Neither `reveal` nor the browser, which pulls the strip back as it widens.
+      if (!gliding.current && !settle && Math.abs(el.scrollLeft - placed.current) > 1) byHand.current = placed.current = el.scrollLeft;
+    };
+    el.addEventListener("scroll", scrolled, { passive: true });
+    el.addEventListener("transitionend", edge);
     let given: Animation | undefined;
     const ro = new ResizeObserver(() => {
       window.clearTimeout(settle);
-      settle = window.setTimeout(() => { fit(); edge(); reveal(0); }, 120);
+      settle = window.setTimeout(() => { settle = 0; fit(); edge(); reveal(byHand.current); }, 120);
       edge();
       // A sidebar fold was fitted when it began. The preview takes its room, or
       // gives it back, without a word to the strip: that is fitted here.
@@ -309,7 +319,7 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     ro.observe(el);
     return () => {
       ro.disconnect();
-      el.removeEventListener("scroll", edge);
+      el.removeEventListener("scroll", scrolled);
       el.removeEventListener("transitionend", edge);
       window.clearTimeout(settle);
     };
