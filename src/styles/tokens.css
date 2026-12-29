@@ -23,6 +23,9 @@
      white on light themes so content sits on a clean sheet; dark themes keep
      their elevated surface. */
   --bg-panel:     #FFFFFF;
+  /* What floats over the page: menus, dialogs, tooltips, message boxes. White
+     in the light themes, the lighter shade in the dark ones. */
+  --bg-float:     #FFFFFF;
   --bg-hover:     rgba(28, 28, 28, 0.04);
   --bg-selected:  rgba(90, 123, 76, 0.12);
 
@@ -373,6 +376,7 @@
   --diff-add-word:   rgba(46, 160, 67, 0.40);
   --diff-remove-word: rgba(248, 81, 73, 0.38);
   --bg-panel:     var(--bg-elevated);
+  --bg-float:     var(--bg);
   --modal-scrim:  rgba(0, 0, 0, 0.55);
 
   --code-comment: #79817A;
@@ -433,6 +437,7 @@
   --diff-add-word:   rgba(46, 160, 67, 0.40);
   --diff-remove-word: rgba(248, 81, 73, 0.38);
   --bg-panel:     var(--bg-elevated);
+  --bg-float:     var(--bg);
   --modal-scrim:  rgba(0, 0, 0, 0.55);
 
   --control-primary-bg: #F0EFE9;
@@ -490,6 +495,7 @@
   --diff-add-word:   rgba(46, 160, 67, 0.40);
   --diff-remove-word: rgba(248, 81, 73, 0.38);
   --bg-panel:     var(--bg-elevated);
+  --bg-float:     var(--bg);
   --modal-scrim:  rgba(0, 0, 0, 0.55);
 
   --control-primary-bg: #FFFFFF;
@@ -658,6 +664,7 @@
   --diff-add-word:   rgba(46, 160, 67, 0.40);
   --diff-remove-word: rgba(248, 81, 73, 0.38);
   --bg-panel:     var(--bg-elevated);
+  --bg-float:     #212120;
   --modal-scrim:  rgba(0, 0, 0, 0.55);
 
   --control-primary-bg: #F0EFE9;
@@ -747,6 +754,7 @@
   --diff-add-word:   rgba(46, 160, 67, 0.40);
   --diff-remove-word: rgba(248, 81, 73, 0.38);
   --bg-panel:     var(--bg-elevated);
+  --bg-float:     var(--bg);
   --modal-scrim:  rgba(0, 0, 0, 0.55);
 
   --control-primary-bg: #FDF6E3;
@@ -2166,7 +2174,7 @@ textarea::placeholder { color: var(--fg-subtle); }
   max-width: 280px;
   padding: 5px 8px;
   border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
+  background: var(--bg-float);
   border: var(--hairline);
   color: var(--fg);
   font-family: var(--font-ui);
@@ -2714,7 +2722,7 @@ textarea::placeholder { color: var(--fg-subtle); }
 :root .monaco-editor .parameter-hints-widget,
 :root .monaco-editor .suggest-details::before,
 :root .monaco-editor .suggest-widget::before {
-  background: var(--bg-panel);
+  background: var(--bg-float);
   border: var(--hairline);
   border-radius: var(--radius-xl);
   box-shadow: var(--code-sheet-shadow);
@@ -5027,7 +5035,7 @@ button:focus-visible .menu-leadout {
   min-width: 220px;
   max-width: 360px;
   padding: 10px 12px;
-  background: var(--bg-elevated);
+  background: var(--bg-float);
   border: var(--line-w) solid var(--border-strong);
   border-radius: var(--radius-md);
   box-shadow:
@@ -9683,7 +9691,7 @@ input.klide-rail-search:focus-visible {
   max-width: none;
   box-sizing: border-box;
   pointer-events: none;
-  background: var(--bg-elevated);
+  background: var(--bg-float);
   box-shadow: var(--panel-shadow);
   will-change: transform, width, height;
 }
@@ -11666,7 +11674,7 @@ button.klide-code-card-body:hover {
   content: attr(data-tooltip); position: absolute; bottom: calc(100% + 8px); left: 50%;
   transform: translate(-50%, 3px); pointer-events: none; opacity: 0;
   padding: 5px 8px; border-radius: 6px; white-space: nowrap;
-  font: 11px/1.4 var(--font-ui); background: var(--bg-elevated); color: var(--fg-strong);
+  font: 11px/1.4 var(--font-ui); background: var(--bg-float); color: var(--fg-strong);
   border: var(--hairline); z-index: 2;
   transition: opacity 120ms ease, transform 120ms ease;
 }
@@ -12978,7 +12986,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   display: grid;
   place-items: center;
   border-radius: 8px;
-  background: var(--bg-elevated);
+  background: var(--bg-float);
   box-shadow: var(--panel-shadow), 0 0 0 0.5px var(--panel-border);
 }
 /* Shown for the pointer over its group, or when the keyboard lands on the
@@ -13002,7 +13010,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   position: fixed;
   min-width: 176px;
   padding: 5px;
-  background: var(--bg-elevated);
+  background: var(--bg-float);
   border-radius: var(--radius-lg);
   box-shadow: var(--panel-shadow), 0 0 0 0.5px var(--panel-border);
   user-select: none;

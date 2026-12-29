@@ -37,7 +37,7 @@
   padding: 5px;
   border-radius: var(--radius-xl);
   /* Solid: it opens over form text, which would read through glass. */
-  background: var(--bg-elevated);
+  background: var(--bg-float);
   backdrop-filter: none;
 }
 .klide-select-menu > [role="option"] {

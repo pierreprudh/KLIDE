@@ -130,7 +130,13 @@ it("keeps the page pure and the chrome grey, in the dark as in the light", () =>
     const t = tokens(theme);
     expect(t["--bg-elevated"], `${theme} page matches the code editor`).toBe(t["--editor-bg"]);
     const page = luminance(color(t["--bg-elevated"])), chrome = luminance(color(t["--bg"]));
-    if (theme.endsWith("-dark")) expect(page, `${theme} page is darker than its chrome`).toBeLessThan(chrome);
+    // Menus, dialogs and message boxes stand out from the page they cover.
+    const float = luminance(color(t["--bg-float"]));
+    if (theme.endsWith("-dark")) {
+      expect(page, `${theme} page is darker than its chrome`).toBeLessThan(chrome);
+      expect(float, `${theme} menus are lighter than the page`).toBeGreaterThanOrEqual(chrome);
+      expect(contrast(color(t["--fg-subtle"]), color(t["--bg-float"])), `${theme} quiet text in a menu`).toBeGreaterThanOrEqual(4.5);
+    }
     else expect(page, `${theme} page is lighter than its chrome`).toBeGreaterThan(chrome);
   }
 });

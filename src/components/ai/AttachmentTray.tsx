@@ -220,7 +220,7 @@ function AttachmentTile({
           padding: 0,
           border: "none",
           borderRadius: "50%",
-          background: "var(--bg-elevated)",
+          background: "var(--bg-float)",
           // A soft lift and a whisper of a ring — it floats over the card
           // rather than being drawn onto it.
           boxShadow: "var(--shadow-raised), 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent)",

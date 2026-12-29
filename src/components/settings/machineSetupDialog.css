@@ -3,7 +3,7 @@
 @keyframes klide-machine-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .klide-machine-spinner { animation: none; border-style: dotted; } }
 
-.klide-add-machine-dialog { width: min(600px, calc(100vw - 40px)); height: min(640px, calc(100dvh - 48px)); max-height: none; box-sizing: border-box; padding: 0; color: var(--fg); background: var(--bg-panel); border: var(--hairline); border-radius: var(--radius-2xl); box-shadow: 0 16px 60px rgb(0 0 0 / 14%); overflow: hidden; animation: klide-machine-dialog-in 140ms ease-out; }
+.klide-add-machine-dialog { width: min(600px, calc(100vw - 40px)); height: min(640px, calc(100dvh - 48px)); max-height: none; box-sizing: border-box; padding: 0; color: var(--fg); background: var(--bg-float); border: var(--hairline); border-radius: var(--radius-2xl); box-shadow: 0 16px 60px rgb(0 0 0 / 14%); overflow: hidden; animation: klide-machine-dialog-in 140ms ease-out; }
 .klide-add-machine-dialog[open] { display: flex; flex-direction: column; }
 .klide-add-machine-dialog::backdrop { background: rgb(0 0 0 / 18%); backdrop-filter: blur(3px); }
 .klide-add-machine-dialog > header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 26px; border-bottom: var(--hairline); }

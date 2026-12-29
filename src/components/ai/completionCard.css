@@ -98,7 +98,7 @@
 .klide-result-arrow { color: var(--fg-subtle); }
 .klide-result-attention-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--warning); }
 .klide-result-scrim { position: fixed; inset: 0; display: flex; justify-content: flex-end; padding: 12px; box-sizing: border-box; background: rgb(0 0 0 / 6%); }
-.klide-result-drawer { display: flex; flex-direction: column; box-sizing: border-box; width: min(360px, 100%); height: 100%; border: var(--hairline); border-radius: var(--radius-lg); background: var(--bg-elevated); color: var(--fg-strong); font-family: var(--font-ui, 'Atkinson Hyperlegible', sans-serif); font-size: 12px; line-height: 1.5; box-shadow: 0 12px 48px rgb(0 0 0 / 8%); overflow: hidden; animation: klide-result-enter 160ms ease-out; }
+.klide-result-drawer { display: flex; flex-direction: column; box-sizing: border-box; width: min(360px, 100%); height: 100%; border: var(--hairline); border-radius: var(--radius-lg); background: var(--bg-float); color: var(--fg-strong); font-family: var(--font-ui, 'Atkinson Hyperlegible', sans-serif); font-size: 12px; line-height: 1.5; box-shadow: 0 12px 48px rgb(0 0 0 / 8%); overflow: hidden; animation: klide-result-enter 160ms ease-out; }
 .klide-result-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 24px 22px 20px; }
 .klide-result-header h2 { margin: 0; font-size: 17px; font-weight: 400; letter-spacing: -.02em; }
 .klide-result-header p { margin: 3px 0 0; color: var(--fg-subtle); font-size: 11px; }
