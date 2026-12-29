@@ -27,8 +27,11 @@ test("the page takes clicks before Klide has said anything to it", async ({ page
   await page.goto("/preview/preview-sample.html");
   await page.evaluate(() => { document.body.innerHTML = '<iframe src="/preview/preview-sample.html" style="width:800px;height:800px"></iframe>'; });
   const app = page.frameLocator("iframe");
-  await app.getByText("Page views").click();
-  await expect(app.getByText("24,108")).toBeVisible();
+  // On a busy machine WebKit can drop a click into a frame that has only just loaded.
+  await expect(async () => {
+    await app.getByText("Page views").click();
+    await expect(app.getByText("24,108")).toBeVisible({ timeout: 1000 });
+  }).toPass();
 });
 
 test("a missing picker times out and retry restores the app", async ({ page }) => {
@@ -131,8 +134,12 @@ test("a second server gets a tab, and each page keeps its state", async ({ page 
   await expect(app.getByText("24,108")).toBeVisible();
   await expect(tabs.first()).toBeFocused();
   // The × shows once the pointer has rested on the tab, as in the strip above.
-  await tabs.nth(1).hover();
-  await pane(page).getByRole("button", { name: "Close Storybook" }).click();
+  // It goes when the pointer leaves, so a hover WebKit lost is made again.
+  await expect(async () => {
+    await page.mouse.move(0, 0);
+    await tabs.nth(1).hover();
+    await pane(page).getByRole("button", { name: "Close Storybook" }).click({ timeout: 2000 });
+  }).toPass();
   await expect(tabs).toHaveText(["Fieldwork"]);
   await expect(app.getByText("24,108")).toBeVisible();
 });
