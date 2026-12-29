@@ -117,3 +117,10 @@ describe("non-text and status contrast", () => {
     });
   }
 });
+
+it("gives the sidebar and the page the same colours with Workspace on or off", () => {
+  const painted = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{};]+)\{([^{}]*)\}/g)]
+    .filter(([, selector]) => /\.klide-focus-(rail|main)(\[[^\]]*\])*\s*(,|\)|$)/.test(selector.trim()))
+    .flatMap(([, selector, body]) => (body.match(/(?<![-\w])background: ([^;]+);/) ?? []).slice(1).map(value => `${selector.trim()} ${value}`));
+  expect(painted.sort()).toEqual([".klide-focus-main var(--bg-elevated)", ".klide-focus-rail var(--bg)"]);
+});
