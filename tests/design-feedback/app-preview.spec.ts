@@ -1,0 +1,237 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const demo = "/preview/workspace-app.html?preview=1&theme=klide-light";
+const frame = 'iframe[title="Your running app"]';
+const toggle = (page: Page) => page.getByRole("button", { name: "App preview" });
+const pane = (page: Page) => page.getByRole("complementary", { name: "App preview" });
+test.use({ viewport: { width: 1440, height: 920 } });
+
+test("Preview keeps the app mounted across inspection, resizing and close", async ({ page }) => {
+  await page.goto(demo);
+  const app = page.frameLocator(frame);
+  await app.getByText("Page views").click();
+  await page.getByRole("button", { name: /^Design mode/ }).click();
+  await page.getByRole("button", { name: "Leave Design mode" }).click();
+  await page.getByRole("combobox", { name: "Viewport" }).click();
+  await page.getByRole("option", { name: /Phone/ }).click();
+  await expect.poll(() => page.locator(frame).evaluate(el => el.clientWidth)).toBe(390);
+  await page.getByLabel("Close preview").click();
+  await expect(toggle(page)).toHaveAttribute("aria-pressed", "false");
+  await toggle(page).click();
+  await expect(app.getByText("24,108")).toBeVisible();
+  await page.getByLabel("Reload page").click();
+  await expect(app.getByText("12,486")).toBeVisible();
+});
+
+test("the page takes clicks before Klide has said anything to it", async ({ page }) => {
+  await page.goto("/preview/preview-sample.html");
+  await page.evaluate(() => { document.body.innerHTML = '<iframe src="/preview/preview-sample.html" style="width:800px;height:800px"></iframe>'; });
+  const app = page.frameLocator("iframe");
+  await app.getByText("Page views").click();
+  await expect(app.getByText("24,108")).toBeVisible();
+});
+
+test("a missing picker times out and retry restores the app", async ({ page }) => {
+  await page.clock.install();
+  await page.route("**/preview/preview-sample.html", route => route.fulfill({
+    contentType: "text/html", body: "<body>Missing picker</body>",
+  }), { times: 1 });
+  await page.goto(demo);
+  await expect(page.getByRole("status").filter({ hasText: /^Loading / })).toHaveCount(1);
+  await page.clock.fastForward(21_000);
+  await expect(page.getByText("The page did not load")).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible();
+});
+
+test("a live native preview_open result opens the pane without clicking Preview", async ({ page }) => {
+  await page.goto("/preview/workspace-app.html?preview=agent&theme=klide-light");
+  await expect(page.locator('[data-agent-fixture="ready"]')).toBeVisible();
+  await expect(page.locator(frame)).toHaveCount(0);
+  await expect(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-preview-request")));
+    await expect(page.locator(frame)).toHaveCount(1, { timeout: 800 });
+  }).toPass({ timeout: 7000 });
+  await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Address" })).toHaveValue(/\?view=traffic$/);
+});
+
+test("returning to a conversation restores its live page and viewport", async ({ page }) => {
+  await page.goto(demo);
+  const app = page.frameLocator(frame);
+  await app.getByText("Page views").click();
+  await page.getByRole("combobox", { name: "Viewport" }).click();
+  await page.getByRole("option", { name: /Phone/ }).click();
+  await page.getByText("Vibe thinking levels", { exact: true }).first().click();
+  await expect(pane(page)).toHaveCount(0);
+  await toggle(page).click();
+  const active = pane(page);
+  await expect(active.frameLocator(frame).getByText("12,486")).toBeVisible();
+  await page.getByRole("navigation", { name: "Open projects" }).getByRole("button", { name: /Claude Code · Anthropic/ }).click();
+  await expect(active).toBeVisible();
+  await expect(active.frameLocator(frame).getByText("24,108")).toBeVisible();
+  await expect.poll(() => active.locator(frame).evaluate(el => el.clientWidth)).toBe(390);
+});
+
+async function agentAsks(page: Page, managed: string) {
+  await page.goto("/preview/workspace-app.html?preview=agent&managed=" + managed);
+  await expect(page.locator('[data-agent-fixture="ready"]')).toBeVisible();
+  await expect(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-preview-request")));
+    await expect(pane(page)).toBeVisible({ timeout: 800 });
+  }).toPass({ timeout: 7000 });
+  await expect(page.getByText("Kit wants to show you the app")).toBeVisible();
+}
+
+test("an agent opens the pane, and only Run starts the server", async ({ page }) => {
+  await agentAsks(page, "approve");
+  await page.waitForTimeout(1500);
+  await expect(page.locator(frame)).toHaveCount(0);
+  await page.getByRole("button", { name: "Run npm run dev" }).click();
+  await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible();
+  await pane(page).getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Stop npm run dev" }).click();
+  await expect(page.locator(frame)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Run npm run dev" })).toBeVisible();
+});
+
+test("saying no in the macOS dialog goes back to Run, without an error", async ({ page }) => {
+  await agentAsks(page, "deny");
+  await page.getByRole("button", { name: "Run npm run dev" }).click();
+  await expect(page.getByRole("button", { name: "Run npm run dev" })).toBeVisible();
+  await expect(pane(page).getByRole("alert")).toHaveCount(0);
+  await expect(page.locator(frame)).toHaveCount(0);
+});
+
+test("a server that crashes shows its last lines and runs again", async ({ page }) => {
+  await page.goto(demo + "&managed=approve");
+  await page.getByRole("button", { name: "Run npm run dev" }).click();
+  await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-server-crash")));
+  await expect(page.getByText(/Port 5173 is already in use/)).toBeVisible({ timeout: 9000 });
+  await page.getByRole("button", { name: "Run again npm run dev" }).click();
+  await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible();
+});
+
+test("a second server gets a tab, and each page keeps its state", async ({ page }) => {
+  await page.goto(demo + "&several=1");
+  const app = pane(page).frameLocator(frame);
+  await expect(app.getByText("12,486")).toBeVisible();
+  const tabs = pane(page).getByRole("tab");
+  await expect(tabs).toHaveText(["Fieldwork", "localhost:6006"]);
+  await expect(tabs.first().locator("img")).toHaveAttribute("src", /^data:image\/svg/);
+  await app.getByText("Page views").click();
+  await tabs.nth(1).click();
+  await expect(app.getByRole("heading", { name: "Components" })).toBeVisible();
+  await expect(tabs).toHaveText(["Fieldwork", "Storybook"]);
+  await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("textbox", { name: "Address" })).toHaveValue(/^localhost:6006/);
+  await tabs.nth(1).press("ArrowLeft");
+  await expect(app.getByText("24,108")).toBeVisible();
+  await expect(tabs.first()).toBeFocused();
+  // The × shows once the pointer has rested on the tab, as in the strip above.
+  await tabs.nth(1).hover();
+  await pane(page).getByRole("button", { name: "Close Storybook" }).click();
+  await expect(tabs).toHaveCount(0);
+  await expect(app.getByText("24,108")).toBeVisible();
+});
+
+test("one server has no tab row", async ({ page }) => {
+  await page.goto(demo);
+  await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible();
+  await page.waitForTimeout(600);
+  await expect(pane(page).getByRole("tablist")).toHaveCount(0);
+});
+
+test("Esc leaves the expanded view and never closes the preview", async ({ page }) => {
+  await page.goto(demo);
+  await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible();
+  const beside = (await pane(page).boundingBox())!;
+  await page.getByRole("button", { name: "Expand", exact: true }).click();
+  await expect.poll(async () => (await pane(page).boundingBox())!.width).toBeGreaterThan(beside.width + 200);
+  // It takes the conversation's place; the sidebar and window buttons stay free.
+  const rail = (await page.getByRole("navigation", { name: "Open projects" }).boundingBox())!;
+  expect((await pane(page).boundingBox())!.x).toBeGreaterThanOrEqual(rail.x - 1);
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await pane(page).boundingBox())!.width).toBe(beside.width);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+  await expect(pane(page)).toBeVisible();
+});
+
+test("the width is remembered, and a double-click resets it", async ({ page }) => {
+  await page.goto(demo);
+  await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible();
+  const width = async () => Math.round((await pane(page).boundingBox())!.width);
+  const start = await width();
+  const grip = page.getByRole("separator", { name: "Resize preview" });
+  const at = (await grip.boundingBox())!;
+  await page.mouse.move(at.x + 4, at.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 124, at.y + 300, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(width).toBeLessThan(start - 80);
+  const dragged = await width();
+  // One width for every conversation, saved with the other panel sizes.
+  await page.getByText("Vibe thinking levels", { exact: true }).first().click();
+  await expect(pane(page)).toHaveCount(0);
+  await toggle(page).click();
+  await expect.poll(width).toBe(dragged);
+  expect(await page.evaluate(() => localStorage.getItem("klide.previewWidth"))).toBe(String(dragged));
+  await pane(page).getByRole("separator", { name: "Resize preview" }).dblclick();
+  await expect.poll(width).toBe(start);
+});
+
+test("the address follows a client-side route", async ({ page }) => {
+  await page.goto(demo);
+  const app = page.frameLocator(frame);
+  await expect(app.getByText("12,486")).toBeVisible();
+  await app.locator("body").evaluate(() => history.pushState(null, "", "?view=route"));
+  await expect(page.getByRole("textbox", { name: "Address" })).toHaveValue(/\?view=route$/);
+});
+
+test("the shortcut shows and hides the preview", async ({ page }) => {
+  await page.goto(demo);
+  await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible();
+  await page.keyboard.press("Meta+Shift+KeyB");
+  await expect(pane(page)).toHaveCount(0);
+  await page.keyboard.press("Meta+Shift+KeyB");
+  await expect(pane(page)).toBeVisible();
+  // It also works while the app itself has the keyboard.
+  await page.frameLocator(frame).getByText("Page views").click();
+  await page.keyboard.press("Meta+Shift+KeyB");
+  await expect(pane(page)).toHaveCount(0);
+});
+
+test("a stopped external server reconnects after verified rediscovery", async ({ page }) => {
+  await page.goto(demo);
+  await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-server-offline")));
+  await expect(page.getByText(/stopped responding/)).toBeVisible({ timeout: 9000 });
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-server-online")));
+  await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible({ timeout: 7000 });
+});
+
+test("the preview and the conversation move as one", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(demo);
+  await expect(page.locator(frame)).toBeVisible();
+  const follow = () => page.evaluate(() => new Promise<{ card: number; pane: number }[]>(done => {
+    const seen: { card: number; pane: number }[] = [], from = performance.now();
+    const look = () => {
+      seen.push({ card: document.querySelector(".klide-focus-main")!.getBoundingClientRect().right, pane: document.querySelector(".klide-preview-pane")!.getBoundingClientRect().left });
+      if (performance.now() - from < 700) requestAnimationFrame(look); else done(seen);
+    };
+    document.querySelector<HTMLElement>(".klide-preview-toggle")!.click();
+    requestAnimationFrame(look);
+  }));
+  for (const move of ["leaves", "comes"]) {
+    const seen = await follow();
+    const cards = seen.map(s => Math.round(s.card));
+    expect(new Set(cards).size, `the card glides as the preview ${move}`).toBeGreaterThan(4);
+    const { card, pane } = seen[seen.length - 1];
+    expect(Math.round(pane - card)).toBe(8);
+    // Never over each other, never far apart: at most a frame's travel.
+    for (const s of seen) expect(Math.abs(s.pane - s.card - 8)).toBeLessThan(90);
+  }
+});

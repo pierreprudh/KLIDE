@@ -14,7 +14,6 @@ const STORED = new Set([
   "components/SpaceAgents.tsx", // the name a saved login already has
   "components/ProjectMarkPicker.tsx", // the seed of a project's colours
   "components/diffView.tsx", // three dots for the lines left out
-  "components/design/DesignMode.tsx", // being reworked
 ]);
 
 it("writes no middle dot in the interface", () => {

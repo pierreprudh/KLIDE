@@ -534,6 +534,14 @@ pub(crate) fn relay_delegate_permission(
     permission_relay::answer(&sup, run_id, workspace_root, ask)
 }
 
+pub(crate) fn relay_delegate_preview(
+    app: &tauri::AppHandle,
+    session: &crate::coordination_bridge::BridgeSession,
+    input: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    permission_relay::preview(&TauriSupervisor::new(app.clone()), session, input, Some(app))
+}
+
 /// Journal calls are file IO behind a cross-process lock, reached from the
 /// async run loop through a sync trait. On the app's multi-thread runtime the
 /// worker hands its other tasks off before blocking, so one Run waiting on the
@@ -9787,6 +9795,24 @@ mod run_loop_tests {
         let seen = caller.seen_messages.lock().unwrap();
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].len(), 2, "local Chat only sends system and user messages");
+    }
+
+    #[tokio::test]
+    async fn preview_open_dispatches_a_live_pane_request_without_a_command() {
+        let (runs_dir, root) = sandbox("preview-open");
+        let id = "preview-open";
+        let caller = ScriptedProviderCaller::new(vec![
+            scripted_turn("", vec![scripted_tool_call("open", "preview_open", serde_json::json!({}))]),
+            scripted_turn("Requested Preview.", vec![]),
+        ]);
+        drive_loop(Arc::new(FakeSupervisor::with_run(id)), &runs_dir, id,
+            test_request(&root, &[]), caller).await;
+        let events = read_events(&runs_dir, id).unwrap();
+        assert!(events.iter().any(|e| matches!(e, AgentEvent::ToolCallStarted {
+            name, capability: Some(cap), .. } if name == "preview_open" && cap == "open_preview")));
+        assert!(events.iter().any(|e| matches!(e, AgentEvent::ToolCallFinished { result, .. }
+            if result.ok && result.metadata.as_ref().and_then(|m| m.get("openPreview")).is_some())));
+        assert_eq!(read_summary(&runs_dir, id).unwrap().status, "done");
     }
 
     /// Ports the scripted-model eval: read → edit → verify → final answer, now

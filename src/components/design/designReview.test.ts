@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { designDockWidth, designTask, devCommand, isInterfaceConversation, sortTokens, type ReviewItem } from "./designReview";
+import { projectPreviewUrl, designDockWidth, designTask, devCommand, isInterfaceConversation, sortTokens, type ReviewItem } from "./designReview";
 
 const base = { epoch: 1, elementId: 3, component: "AiPanel › InlineCommandReview", where: "span “Run the checks.”" };
 const items: ReviewItem[] = [
@@ -72,5 +72,18 @@ describe("devCommand", () => {
   it("offers nothing without a runnable script", () => {
     expect(devCommand(JSON.stringify({ scripts: { build: "tsc" } }), [])).toBeNull();
     expect(devCommand("not json", [])).toBeNull();
+  });
+});
+
+describe("projectPreviewUrl", () => {
+  const local = "http://localhost:5173/";
+  it("only resumes a path on a verified server", () => {
+    expect(projectPreviewUrl([local], "localhost:5173/inbox?view=new")).toBe(local + "inbox?view=new");
+    expect(projectPreviewUrl([], local)).toBeNull();
+    expect(projectPreviewUrl([local], "localhost:4000/old")).toBe(local);
+  });
+  it("opens the first of several servers, or the one it showed last", () => {
+    expect(projectPreviewUrl([local, "http://localhost:6006/"], "")).toBe(local);
+    expect(projectPreviewUrl([local, "http://localhost:6006/"], "localhost:6006/docs")).toBe("http://localhost:6006/docs");
   });
 });

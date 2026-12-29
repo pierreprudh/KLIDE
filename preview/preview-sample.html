@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fieldwork</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23326346'%3E%3Cpath d='M1 22 8 2h4L5 22zm6 0L14 2h4l-7 20zm6 0L20 2h4l-7 20z'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#212622;font:14px -apple-system,system-ui;background:#fff;font-variant-numeric:tabular-nums}
+header,section,summary,li{display:flex;align-items:center;justify-content:space-between}
+header{margin:0 6%;padding:24px 0;border-bottom:1px solid #eceeeb}
+header b{display:flex;gap:8px;align-items:center;letter-spacing:-.6px;font-size:17px}
+main{width:88%;max-width:980px;margin:6% auto}
+h1{font-size:clamp(26px,4.6vw,36px);letter-spacing:-.055em;font-weight:600;margin:0}
+article{margin:32px 0 42px}
+button{color:#787d78;background:none;border:none;font:inherit;padding:0 0 10px;margin-right:20px;cursor:default}
+button[aria-pressed=true]{color:#252923;box-shadow:0 2px #252923;font-weight:500}
+strong{font-size:30px;font-weight:540;letter-spacing:-1px}
+summary{border-top:1px solid #eceeeb;padding:19px 0 20px;justify-content:start;gap:12px}
+summary small{color:#317756}
+small{font-size:12px;color:#777e77}
+article svg{width:100%;display:block;overflow:visible;margin:0 0 12px}
+h3{font-weight:550;letter-spacing:-.4px;margin:0;font-size:17px}
+ol{padding:0;margin:16px 0}
+li{margin:6px 0;padding:11px 12px;isolation:isolate;position:relative;font-size:13px}
+li:before{content:"";position:absolute;inset:0 auto 0 0;border-radius:6px;background:#eff4f0;width:var(--w);z-index:-1}
+li b{font-weight:500}
+</style>
+<script type="module" src="/src-tauri/src/design_agent.js"></script>
+</head>
+<body>
+<header><b><svg width="23" height="23" viewBox="0 0 24 24" fill="#326346"><path d="M1 22 8 2h4L5 22zm6 0L14 2h4l-7 20zm6 0L20 2h4l-7 20z"/></svg>Fieldwork</b><small>fieldwork.studio</small></header>
+<main>
+<section><h1>Overview</h1><small>Last 7 days</small></section>
+<article>
+<button aria-pressed="true">Visitors</button><button aria-pressed="false">Page views</button>
+<summary><strong>12,486</strong><small>↗ 18.4%</small></summary>
+<svg viewBox="0 0 600 190" aria-label="Weekly traffic">
+<path d="M0 10H600M0 70H600M0 130H600M0 190H600" stroke="#e8ece8" stroke-dasharray="4 4"/>
+<path id="area" fill="#e1efe6" fill-opacity=".72"/>
+<path id="line" fill="none" stroke="#33845a" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.4" vector-effect="non-scaling-stroke"/>
+</svg>
+<section><small>Mon</small><small>Tue</small><small>Wed</small><small>Thu</small><small>Fri</small><small>Sat</small><small>Sun</small></section>
+</article>
+<section><h3>Top pages</h3><small>Visitors</small></section>
+<ol><li style="--w:82%">Home <b>6,024</b></li><li style="--w:46%">Journal <b>3,162</b></li><li style="--w:26%">About <b>1,935</b></li><li style="--w:15%">Contact <b>842</b></li></ol>
+</main>
+<script>
+const buttons = document.querySelectorAll("button");
+function show(index) {
+  buttons.forEach((b,i) => b.setAttribute("aria-pressed", String(i === index)));
+  document.querySelector("strong").textContent = index ? "24,108" : "12,486";
+  document.querySelector("summary small").textContent = index ? "↗ 12.6%" : "↗ 18.4%";
+  const values = index ? [124,80,110,66,79,105,46,74,44,66,28,54,24] : [153,123,133,78,94,58,102,115,74,86,35,57,14];
+  const d = values.map((y,i) => i ? 'C'+(i*50-24)+' '+values[i-1]+' '+(i*50-22)+' '+y+' '+i*50+' '+y : 'M0 '+y).join(' ');
+  document.querySelector("#line").setAttribute("d",d);
+  document.querySelector("#area").setAttribute("d",d+"V190H0Z");
+}
+buttons.forEach((button,index) => button.onclick = () => show(index));
+show(0);
+// The project's second server, for the tabs.
+if (location.search.includes("storybook")) { document.title = "Storybook"; document.querySelector("link[rel=icon]").remove(); document.querySelector("h1").textContent = "Components"; }
+</script>
+</body></html>

@@ -39,6 +39,8 @@ import { Copy } from "@phosphor-icons/react/dist/csr/Copy";
 import { Sparkle } from "@phosphor-icons/react/dist/csr/Sparkle";
 import { Check } from "@phosphor-icons/react/dist/csr/Check";
 import { CheckCircle } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { CornersIn } from "@phosphor-icons/react/dist/csr/CornersIn";
+import { CornersOut } from "@phosphor-icons/react/dist/csr/CornersOut";
 import { ArrowsOut } from "@phosphor-icons/react/dist/csr/ArrowsOut";
 import { DownloadSimple } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
@@ -48,7 +50,9 @@ import { LockSimple } from "@phosphor-icons/react/dist/csr/LockSimple";
 import { ShieldCheck } from "@phosphor-icons/react/dist/csr/ShieldCheck";
 import { ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown";
+import { Browser } from "@phosphor-icons/react/dist/csr/Browser";
 import { Browsers } from "@phosphor-icons/react/dist/csr/Browsers";
+import { PencilRuler } from "@phosphor-icons/react/dist/csr/PencilRuler";
 import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
 import { StackSimple } from "@phosphor-icons/react/dist/csr/StackSimple";
 import { BookmarkSimple } from "@phosphor-icons/react/dist/csr/BookmarkSimple";
@@ -496,6 +500,12 @@ export function ShuffleIcon(p: GlyphProps) { return <Icon as={Shuffle} {...p} />
 export function UndoIcon(p: GlyphProps) { return <Icon as={ArrowUUpLeft} {...p} />; }
 
 /** Design mode's three tools: change an element, comment on it, use the page. */
+/** The running app, beside the conversation. */
+export function PreviewIcon(p: GlyphProps) { return <Icon as={Browser} {...p} />; }
+/** A pane that takes its neighbour's place, and gives it back. */
+export function PaneExpandIcon({ expanded = false, ...p }: GlyphProps & { expanded?: boolean }) { return <Icon as={expanded ? CornersIn : CornersOut} {...p} />; }
+/** Design mode: change the running app by pointing at it. */
+export function DesignIcon(p: GlyphProps) { return <Icon as={PencilRuler} {...p} />; }
 export function SelectToolIcon(p: GlyphProps) { return <Icon as={Cursor} {...p} />; }
 export function CommentToolIcon(p: GlyphProps) { return <Icon as={ChatTeardrop} {...p} />; }
 export function UseToolIcon(p: GlyphProps) { return <Icon as={HandPointing} {...p} />; }

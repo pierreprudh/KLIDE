@@ -389,6 +389,7 @@ impl RunHost {
         let cancels = live.clone();
         let operations = live.clone();
         let changes = live.clone();
+        let previews = live.clone();
         let permissions = live.clone();
         let history = live.clone();
         let endpoint = self.data_dir.join("chat-coordination-endpoint.json");
@@ -412,6 +413,10 @@ impl RunHost {
                     )
                     .blocking_recv()
                     .map_err(|_| "Mission request was cancelled".to_string())?
+                })),
+                preview: Some(Box::new(move |session, input| {
+                    let host = previews.upgrade().ok_or("Background host stopped")?;
+                    super::permission_relay::preview(&*host, session, input, None)
                 })),
                 permission: Some(Box::new(move |session, ask| {
                     let host = permissions.upgrade().ok_or("Background host stopped")?;

@@ -67,6 +67,24 @@ import type { Pricing } from "./transcriptReducer";
 import { createTurnDriver, type TurnDriverOptions } from "./turnDriver";
 import { isDelegateId, type DelegateId } from "../../delegates";
 
+/** Pair a native tool result with its audited start. Replayed events only
+ * rebuild pending calls, never trigger navigation. */
+function previewRequests(runId: string, open: (url: string | null) => void, history: AgentEvent[] = []) {
+  const pending = new Set<string>();
+  function consume(event: AgentEvent, live: boolean) {
+    if (event.runId !== runId) return;
+    if (event.type === "tool_call_started" && event.name === "preview_open" && event.capability === "open_preview") {
+      pending.add(event.toolCallId);
+    }
+    if (event.type !== "tool_call_finished" || !pending.delete(event.toolCallId) || !live || !event.result.ok) return;
+    const target = event.result.metadata?.openPreview;
+    if (!target || typeof target !== "object" || !("url" in target)) return;
+    if (target.url === null || typeof target.url === "string") open(target.url);
+  }
+  for (const event of history) consume(event, false);
+  return (event: AgentEvent) => consume(event, true);
+}
+
 /** A Delegate CLI session `open_cli_session` verified, as the Tool reported it. */
 export type CliSessionRef = { provider: DelegateId; session: string; project: string | null; title: string };
 
@@ -275,6 +293,9 @@ export type RunControllerHooks = {
    *  in a new conversation. Fired from the live result only — a replayed
    *  transcript must never reopen it. */
   onOpenCliSession?(session: CliSessionRef): void;
+  /** `preview_open` answered: show the app beside this conversation, at `url`
+   *  or wherever the project's server is. Live results only, like the above. */
+  onOpenPreview?(url: string | null): void;
   /** A turn's Run failed to start or to finish; the failure is on screen. */
   onTurnFailed?(turn: QueuedTurn, error: unknown): void;
   /** A turn never reached a Run, and the panel is on another conversation by
@@ -592,6 +613,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       ...d.driver,
     });
 
+    const preview = previewRequests(conversationId, (url) => deps().hooks.onOpenPreview?.(url));
     const handleEvent = (event: AgentEvent) => {
       // A name for the conversation is the thread's, not this turn's: it may
       // land after the turn settled (a slow namer, a reattached Run), and it
@@ -633,6 +655,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
           commit(next);
         }
       }
+      if (deps().conversationId() === conversationId) preview(event);
       // A Tool result can carry one side effect for the window the Run has
       // none of: `open_cli_session` asks for a new conversation. Read it before
       // the driver folds the row, which consumes the event.
@@ -993,9 +1016,11 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
         if (activeRunId === conversationId) setActiveRun(null);
         dropFollower();
       };
+      const preview = previewRequests(conversationId, (url) => deps().hooks.onOpenPreview?.(url), snapshot.events);
       let lastOpeningSeq = snapshot.len - 1;
       const reattached = await client.reattachAgentRun(conversationId, snapshot.len, (event, seq) => {
         if (deps().conversationId() !== conversationId || activeRunId !== conversationId) return;
+        preview(event);
         if (event.type === "tool_call_finished" && seq > lastOpeningSeq) {
           const open = cliSessionToOpen(event.result);
           if (open) {

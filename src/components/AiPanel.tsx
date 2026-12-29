@@ -145,7 +145,11 @@ import { stampBefore } from "./ai/turnStamps";
 import { WorkingRow } from "./ai/WorkingRow";
 import { AttachIcon, CloseIcon, CompactIcon, CopyIcon, ExpandIcon, MemoryIcon, MissionWorkflowIcon, SparkleIcon, VibeThinkingIcon } from "../icons";
 import { FileTypeIcon } from "./fileMarks";
-import { DelegateLoginModal, DelegateTerminalSurface, DesignMode, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
+import { DelegateLoginModal, DelegateTerminalSurface, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
+import { createListenerScope, listen } from "../tauriEvents";
+import { PreviewBinding, useConversationPreview } from "./design/PreviewHost";
+import { glidePreview } from "./design/previewGlide";
+import type { PreviewRequest } from "./design/previewTabs";
 import { promoteDesignOpener, registerDesignOpener } from "../designNavigation";
 import { designDockWidth, isInterfaceConversation } from "./design/designReview";
 import { PendingInboxRow, delegationThinking, renderMessageBody, CompactionRow, ToolRunRow, ThinkingBlock, extractThinking, RunInterruptedRow, RunFailedRow, MessageMeta, WorkingSince } from "./ai/ChatMessage";
@@ -1310,27 +1314,26 @@ export function AiPanel({
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const lightboxRef = useRef<HTMLDivElement>(null);
   useModalFocus(lightboxRef, !!lightboxImage);
-  // Design mode belongs to this conversation: its review is sent here. Mounted
-  // on first open and then only hidden, so an unsent review survives closing.
-  const [designOpen, setDesignOpen] = useState(false);
-  const [designMounted, setDesignMounted] = useState(false);
-  // Where the dock opens: at the window's right edge, or — when this
-  // conversation is itself a panel docked on the right — just left of it.
-  const [designRight, setDesignRight] = useState(8);
+  const remoteMachine = isRemoteProvider(provider) ? conversationMachine(currentId) : null;
+  const { open: designOpen, show: showPreview, hide: hidePreview, sessionKey } = useConversationPreview(workspaceRoot, currentId, !!remoteMachine);
+  const [previewWidth, setPreviewWidth] = useState<number>();
   const conversationRef = useRef<HTMLElement>(null);
-  const openDesignRef = useRef<() => void>(() => {});
-  openDesignRef.current = () => {
-    if (!workspaceRoot) { notify("Open a project first — Design mode shows its running app."); return; }
-    if (!uiConversationRef.current) { notify("Design mode is for conversations about the interface — say which screen or component you want to work on."); return; }
+  const openDesignRef = useRef<(preview?: boolean, request?: PreviewRequest) => void>(() => {});
+  openDesignRef.current = (asPreview = false, request) => {
+    // Asked for by hand, the preview is a toggle; an agent only ever shows it.
+    if (asPreview && !request && designOpen) { hidePreview(); return; }
+    if (remoteMachine) { notify("The app preview works for projects on this Mac."); return; }
+    if (!workspaceRoot) { notify("Open a project first. The preview shows its running app."); return; }
+    if (!asPreview && !uiConversationRef.current) { notify("Design mode is for conversations about the interface — say which screen or component you want to work on."); return; }
     const r = conversationRef.current?.getBoundingClientRect();
-    setDesignRight(variant !== "focus" && r && r.left > window.innerWidth / 2 ? Math.round(window.innerWidth - r.left + 8) : 8);
-    setDesignMounted(true); setDesignOpen(true);
+    const right = variant !== "focus" && r && r.left > window.innerWidth / 2 ? Math.round(window.innerWidth - r.left + 8) : 8;
+    showPreview(asPreview, right, request);
   };
   // Design mode is offered only on conversations about the interface.
   const uiConversation = useMemo(() => isInterfaceConversation(msgs), [msgs]);
   const uiConversationRef = useRef(uiConversation);
   uiConversationRef.current = uiConversation;
-  const [openDesign] = useState(() => () => openDesignRef.current());
+  const [openDesign] = useState(() => (asPreview = false, request?: PreviewRequest) => openDesignRef.current(asPreview, request));
   useEffect(() => registerDesignOpener(openDesign), [openDesign]);
   // The OS file picker behind the + menu's attach row — for a photo or
   // document that isn't in the workspace, so it can't be reached with `@`.
@@ -1481,7 +1484,6 @@ export function AiPanel({
   useEffect(() => subscribeConversationMachines(() => setMachineTick((t) => t + 1)), []);
   // Rust owns where it runs; opening a conversation re-reads it.
   useEffect(() => { if (currentId) void refreshConversationMachines(); }, [currentId]);
-  const remoteMachine = isRemoteProvider(provider) ? conversationMachine(currentId) : null;
   const nativeRemoteMachine = remoteMachine && conversationMachineIsNative(currentId) ? remoteMachine : null;
   const delegateSession = providerDelegatesWork && (remoteMachine ? !nativeRemoteMachine : variant !== "focus");
   const isLocalProvider = isManagedLocalProvider(provider);
@@ -2224,6 +2226,18 @@ export function AiPanel({
     modelSupportsTools,
     providerDelegatesWork,
   });
+  // A CLI in its own terminal has no Run stream to carry the request, so the
+  // bridge sends it as an event; the conversation it is about picks it up.
+  useEffect(() => {
+    if (!delegateSession || !workspaceRoot || remoteMachine || sideQuestionParent || effectiveMode !== "goal") return;
+    if (disabledToolsFor("goal", harnessSettings?.toolOverrides).includes("preview_open")) return;
+    const scope = createListenerScope();
+    scope.add(listen<PreviewRequest & { runId: string; workspaceRoot: string }>("klide-delegate-preview", ({ payload }) => {
+      if (payload.runId !== currentId || payload.workspaceRoot !== workspaceRoot) return;
+      openDesign(true, { url: payload.url, fromAgent: true });
+    }));
+    return scope.dispose;
+  }, [currentId, delegateSession, workspaceRoot, remoteMachine, sideQuestionParent, effectiveMode, harnessSettings?.toolOverrides, openDesign]);
   // + menu: Goal disabled when the model has no tools. The Goal policy
   // (review / auto-accept / full auto) lives in the foot bar, not here.
   const goalDisabled = !!sideQuestionParent || (!modelSupportsTools && !providerDelegatesWork);
@@ -3631,8 +3645,34 @@ export function AiPanel({
     canvasWidth,
   });
 
-  // The Design dock takes the right of the canvas; the conversation re-centres in what is left.
-  const focusInset = variant === "focus" ? (designOpen ? Math.max(column.inset, designDockWidth(window.innerWidth) + 16) : column.inset) : 0;
+  // Measure the shell, so resizing the chat pane never feeds back into the dock width.
+  const [workspaceSpace, setWorkspaceSpace] = useState(0);
+  const [focusStyle] = useSetting(SETTINGS.focusStyle);
+  useLayoutEffect(() => {
+    const shell = conversationRef.current?.closest<HTMLElement>('.klide-focus-shell[data-style="workspace"]');
+    if (!designOpen || variant !== "focus" || !shell) { setWorkspaceSpace(0); return; }
+    const measure = () => setWorkspaceSpace(shell.clientWidth - 8);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(shell);
+    return () => observer.disconnect();
+  }, [designOpen, variant, focusStyle]);
+  useLayoutEffect(() => {
+    const main = conversationRef.current?.closest<HTMLElement>(".klide-focus-main");
+    if (!main || !workspaceSpace || !designOpen) return;
+    main.style.setProperty("--preview-gutter", `${(previewWidth ?? designDockWidth(workspaceSpace)) + 8}px`);
+    return () => { main.style.removeProperty("--preview-gutter"); };
+  }, [workspaceSpace, previewWidth, designOpen]);
+  // The card makes room as the preview comes, and takes it back as it leaves.
+  const besidePreview = designOpen && workspaceSpace > 0;
+  useLayoutEffect(() => {
+    if (!besidePreview) return;
+    glidePreview();
+    return () => glidePreview();
+  }, [besidePreview]);
+
+  // The preview takes the right of the canvas; the conversation re-centres in what is left.
+  const focusInset = variant === "focus" ? (designOpen && !workspaceSpace ? Math.max(column.inset, (previewWidth ?? designDockWidth(window.innerWidth)) + 16) : column.inset) : 0;
   const focusGutterLeft = `calc(max(20px, (100% - ${760 + focusInset}px) / 2))`;
   const focusGutterRight = `calc(max(20px, (100% - ${760 + focusInset}px) / 2) + ${focusInset}px)`;
   // What a *page* may take back from those gutters. A diagram sits in the
@@ -4209,6 +4249,9 @@ export function AiPanel({
       // a stored thread and falls through.
       onTitled: suggestConversationTitle,
       onOpenCliSession: (session) => onOpenCliSession?.(session),
+      onOpenPreview: (url) => {
+        if (!remoteMachine && workspaceRoot) openDesign(true, { url, fromAgent: true });
+      },
       onFileChanged: (path) => {
         runChangedPathsRef.current.add(path);
         setRevertableFiles(runChangedPathsRef.current.size);
@@ -4341,8 +4384,8 @@ export function AiPanel({
 
   return (
     <div className={`klide-btw-layout${btw?.parentId === currentId ? " has-side" : ""}${sidePanelOpen ? " is-open" : ""}`} style={btw?.parentId === currentId ? { width: "100%", height: "100%", minWidth: 0 } : { display: "contents" }}>
-    {designMounted && workspaceRoot && (
-      <DesignMode workspaceRoot={workspaceRoot} open={designOpen} right={designRight} onClose={() => setDesignOpen(false)}
+    {sessionKey && (
+      <PreviewBinding sessionKey={sessionKey} availableWidth={variant === "focus" ? workspaceSpace || canvasWidth : undefined} onWidth={setPreviewWidth} agent={providerDelegatesWork ? providerName(provider) : KIT_NAME}
         onSend={(task) => { void send({ origin: "card", text: task, mode: goalOrPlan() }); }} />
     )}
     {lightboxImage && createPortal(
