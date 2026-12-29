@@ -182,6 +182,8 @@ import { promoteWorkedFolder, rememberOpenedFolder } from "./recentFolders";
 import { klideBotNotifyOpened } from "./ipc/klideBot";
 import { conversationTitle } from "./conversationView";
 import "./styles/tokens.css";
+// With the app, not with the pane: the preview's button is on screen before it opens.
+import "./components/design/preview.css";
 
 const MissionControl = lazy(() => import("./components/MissionControl").then((m) => ({ default: m.MissionControl })));
 const Scheduled = lazy(() => import("./components/Scheduled").then(m => ({ default: m.Scheduled })));
