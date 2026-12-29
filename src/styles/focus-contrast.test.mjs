@@ -124,3 +124,13 @@ it("gives the sidebar and the page the same colours with Workspace on or off", (
     .flatMap(([, selector, body]) => (body.match(/(?<![-\w])background: ([^;]+);/) ?? []).slice(1).map(value => `${selector.trim()} ${value}`));
   expect(painted.sort()).toEqual([".klide-focus-main var(--bg-elevated)", ".klide-focus-rail var(--bg)"]);
 });
+
+it("keeps the page pure and the chrome grey, in the dark as in the light", () => {
+  for (const theme of ["klide-light", "sage-garden", "github-light", "cerulean", "sage-garden-dark", "cursor-dark", "vscode-dark", "cerulean-dark", "solarized-dark"]) {
+    const t = tokens(theme);
+    expect(t["--bg-elevated"], `${theme} page matches the code editor`).toBe(t["--editor-bg"]);
+    const page = luminance(color(t["--bg-elevated"])), chrome = luminance(color(t["--bg"]));
+    if (theme.endsWith("-dark")) expect(page, `${theme} page is darker than its chrome`).toBeLessThan(chrome);
+    else expect(page, `${theme} page is lighter than its chrome`).toBeGreaterThan(chrome);
+  }
+});

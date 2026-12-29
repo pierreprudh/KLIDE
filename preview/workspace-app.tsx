@@ -4,6 +4,7 @@
 // ?states=1 opens five tabs: one works, one waits on you, one finished and one failed unseen;
 // two have an open pull request, one a merged one.
 // ?readme shows the made-up projects of the README pictures (readmeScene.ts); ?group=projects|agent sorts the sidebar.
+// ?ide opens the editor view.
 import { StrictMode } from "react";
 import ReactDOM from "react-dom/client";
 import { mockIPC } from "@tauri-apps/api/mocks";
@@ -43,7 +44,7 @@ if (readme) { localStorage.setItem("klide.provider", "claude-code"); localStorag
 if (params.has("group")) localStorage.setItem("klide-rail-conversation-view", params.get("group")!);
 localStorage.setItem("klide.lastRoot", KIDE);
 localStorage.setItem("klide-restore-project", "true");
-localStorage.setItem("klide-focus-mode", "true");
+localStorage.setItem("klide-focus-mode", String(!params.has("ide")));
 localStorage.setItem("klide-focus-style", params.get("style") ?? "workspace");
 localStorage.setItem("klide-workspace-projects", JSON.stringify([KIDE, SITE, COMP]));
 if (params.get("theme")) { localStorage.setItem("klide-theme", params.get("theme")!); localStorage.setItem("klide-auto-theme", "false"); }

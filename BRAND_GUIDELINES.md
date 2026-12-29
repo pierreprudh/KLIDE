@@ -53,7 +53,7 @@ The mark is the ring of six stones. The wordmark is "Klide" in Inter SemiBold wi
 
 ## Colour
 
-Cerulean is the main theme: light-grey chrome, white content, charcoal ink, and water blue `#2596BE` only where something is highlighted. Its dark side, Cerulean Dark, puts a lighter water blue `#4FB4D8` on soft black. Public images use Cerulean. The other themes are choices for the person, not faces of the brand. Values and rules are in Design.md.
+Cerulean is the main theme: light-grey chrome, white content, charcoal ink, and water blue `#2596BE` only where something is highlighted. Its dark side, Cerulean Dark, keeps the same order: grey chrome, a black page, and a lighter water blue `#4FB4D8`. Public images use Cerulean. The other themes are choices for the person, not faces of the brand. Values and rules are in Design.md.
 
 ## Artwork
 

@@ -338,8 +338,8 @@
 /* Sage Garden Dark retains its near-black surfaces and lifted sage accent. */
 :root[data-theme="sage-garden-dark"] {
   --settings-sidebar-bg: var(--bg);
-  --bg:           #131512;
-  --bg-elevated:  #191C18;
+  --bg:           #191C18;
+  --bg-elevated:  #131512;
   --editor-bg:    #131512;
   --bg-hover:     #23261F;
   --bg-selected:  rgba(143, 170, 151, 0.16);
@@ -384,7 +384,7 @@
   --terminal-hover:   #23261F;
   --terminal-cursor:  #8FAA97;
 
-  --panel-glass:      color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+  --panel-glass:      color-mix(in srgb, var(--bg) 70%, transparent);
   --panel-border:     color-mix(in srgb, var(--border-strong) 70%, transparent);
   --panel-highlight:  rgba(255, 255, 255, 0.045);
   --panel-shadow:
@@ -397,8 +397,8 @@
 :root[data-theme="cursor-dark"],
 :root[data-theme="dark"] {
   --settings-sidebar-bg: var(--bg);
-  --bg:           #11110F;
-  --bg-elevated:  #171715;
+  --bg:           #171715;
+  --bg-elevated:  #11110F;
   --editor-bg:    #11110F;
   --bg-hover:     #22221F;
   --bg-selected:  #202432;
@@ -445,7 +445,7 @@
   --terminal-hover:   #23211E;
   --terminal-cursor:  #ECEAE1;
 
-  --panel-glass:      color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+  --panel-glass:      color-mix(in srgb, var(--bg) 70%, transparent);
   --panel-border:     color-mix(in srgb, var(--border-strong) 70%, transparent);
   --panel-highlight:  rgba(255, 255, 255, 0.045);
   --panel-shadow:
@@ -457,8 +457,8 @@
 
 :root[data-theme="vscode-dark"] {
   --settings-sidebar-bg: var(--bg);
-  --bg:           #1E1E1E;
-  --bg-elevated:  #252526;
+  --bg:           #252526;
+  --bg-elevated:  #1E1E1E;
   --editor-bg:    #1E1E1E;
   --bg-hover:     #2A2D2E;
   --bg-selected:  #37373D;
@@ -502,7 +502,7 @@
   --terminal-hover:   #2A2D2E;
   --terminal-cursor:  #AEAFAD;
 
-  --panel-glass:      color-mix(in srgb, var(--bg-elevated) 74%, transparent);
+  --panel-glass:      color-mix(in srgb, var(--bg) 74%, transparent);
   --panel-border:     color-mix(in srgb, var(--border-strong) 72%, transparent);
   --panel-highlight:  rgba(255, 255, 255, 0.045);
   --panel-shadow:
@@ -621,12 +621,12 @@
   --composer-glass-hover: #F5F6F7;
 }
 
-/* Cerulean at night: Midnight's surfaces, with the accent lightened so water
-   blue still reads on black. */
+/* Cerulean at night: grey chrome and a black page, the light theme's order,
+   with the accent lightened so water blue still reads on black. */
 :root[data-theme="cerulean-dark"] {
   --settings-sidebar-bg: var(--bg);
-  --bg:           #11110F;
-  --bg-elevated:  #1B1B1A;
+  --bg:           #1B1B1A;
+  --bg-elevated:  #11110F;
   --editor-bg:    #11110F;
   --bg-hover:     #282826;
   --bg-selected:  rgba(79, 180, 216, 0.14);
@@ -670,7 +670,7 @@
   --terminal-hover:   #23211E;
   --terminal-cursor:  #4FB4D8;
 
-  --panel-glass:      color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+  --panel-glass:      color-mix(in srgb, var(--bg) 70%, transparent);
   --panel-border:     #4E4D48;
   --line-w:           0.5px;
   --hairline:         var(--line-w) solid #45433C;
@@ -713,8 +713,8 @@
 
 :root[data-theme="solarized-dark"] {
   --settings-sidebar-bg: var(--bg);
-  --bg:           #002B36;
-  --bg-elevated:  #073642;
+  --bg:           #073642;
+  --bg-elevated:  #002B36;
   --editor-bg:    #002B36;
   --bg-hover:     #0B3F4A;
   --bg-selected:  #164B55;
@@ -759,7 +759,7 @@
   --terminal-hover:   #073642;
   --terminal-cursor:  #B58900;
 
-  --panel-glass:      color-mix(in srgb, var(--bg-elevated) 76%, transparent);
+  --panel-glass:      color-mix(in srgb, var(--bg) 76%, transparent);
   --panel-border:     color-mix(in srgb, var(--border-strong) 72%, transparent);
   --panel-highlight:  rgba(255, 255, 255, 0.055);
   --panel-shadow:
@@ -5187,7 +5187,7 @@ button:focus-visible .menu-leadout {
   flex-direction: column;
   min-height: 0;
   /* The window's own surface, in every theme and in both Focus styles: the
-     page beside it is the lighter of the two (Design.md). */
+     page beside it is pure white, or black in the dark (Design.md). */
   background: var(--bg);
   animation: klide-focus-rail-in 480ms var(--ease-soft) both;
   transition: width var(--rail-fold) var(--rail-fold-ease);
