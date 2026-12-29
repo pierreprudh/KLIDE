@@ -35,7 +35,7 @@ export const THEMES: ThemeMeta[] = [
     name: "Cerulean Dark",
     description: "Cerulean at night: soft black surfaces, water blue only where something is highlighted.",
     isDark: true,
-    swatches: ["#11110F", "#171715", "#4FB4D8", "#DDDBD4"],
+    swatches: ["#11110F", "#1B1B1A", "#4FB4D8", "#DDDBD4"],
   },
   {
     id: "klide-light",
@@ -379,7 +379,7 @@ export const EDITOR_SIGNALS: Record<ThemeId, { danger: string; warning: string; 
   "vscode-dark": { danger: "#DE746C", warning: "#B5832E", accent: "#007ACC" },
   "github-light": { danger: "#A8514A", warning: "#916925", accent: "#0969DA" },
   cerulean: { danger: "#B5524B", warning: "#80591A", accent: "#2596BE" },
-  "cerulean-dark": { danger: "#CA6159", warning: "#C08E38", accent: "#4FB4D8" },
+  "cerulean-dark": { danger: "#D06A62", warning: "#C08E38", accent: "#4FB4D8" },
   "solarized-dark": { danger: "#F4756B", warning: "#C79033", accent: "#B58900" },
 };
 
