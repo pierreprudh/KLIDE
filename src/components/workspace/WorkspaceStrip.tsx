@@ -20,7 +20,7 @@ import { morph } from "../../morph";
 import { SETTINGS, useSetting } from "../../settingsStore";
 import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
 import { setConversationDrag } from "../../conversationDrag";
-import { PreviewToggle } from "../design/PreviewHost";
+import { PreviewToggle, usePreviewBeside } from "../design/PreviewHost";
 import { useCloseButton, useShapeSlide } from "./tabMotion";
 import { CheckIcon, CloseIcon, ErrorIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
 
@@ -107,6 +107,11 @@ const RUN_MIN = 34;
 const RUN_SNAP = 76;
 /** What the open conversation gets on top of the cap (see `.klide-ws-current`). */
 const CURRENT_EXTRA = 40;
+/** What it always gets: beside a preview the strip is narrow, and the names of
+ *  other projects scroll before the open conversation loses its own. */
+const CURRENT_MIN = 132;
+/** The foot of the open tab and the round of the card, side by side. */
+const CORNER = 18;
 
 /** What the strip holds, measured once: everything that keeps its width, and
  *  each conversation's natural width, first in line for a title first. */
@@ -121,7 +126,7 @@ export function fitRuns({ fixed, runs }: StripContent, room: number): StripFit {
   const open = runs.filter((r) => r.current);
   const total = (cap: number, titled: number) =>
     fixed +
-    open.reduce((sum, r) => sum + Math.max(RUN_MIN, Math.min(r.width, RUN_MAX, cap + CURRENT_EXTRA)), 0) +
+    open.reduce((sum, r) => sum + Math.min(r.width, RUN_MAX, Math.max(CURRENT_MIN, cap + CURRENT_EXTRA)), 0) +
     others.reduce((sum, r, i) => sum + (i < titled ? Math.max(RUN_MIN, Math.min(r.width, cap)) : RUN_MIN), 0);
   let titled = others.length;
   while (titled > 0 && total(RUN_SNAP, titled) > room) titled--;
@@ -176,6 +181,10 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
   const shown = useRef<StripFit>({ cap: RUN_MAX, titled: 0 });
   /** Until when a change of widths is easing, and must not be cut short. */
   const easing = useRef(0);
+  const gliding = useRef(0);
+  /** Where the strip was last scrolled by hand, and where `reveal` last put it. */
+  const byHand = useRef(0);
+  const placed = useRef(0);
 
   const apply = (el: HTMLElement, next: StripFit) => {
     shown.current = next;
@@ -240,21 +249,78 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     delete el.dataset.fitting;
   };
 
+  /** Where the strip meets its ends. More to the right than there is room for: it
+   *  fades out there. The open tab at a corner of the card: that corner is square,
+   *  or the tab's foot would hang over the round of it. */
+  const edge = () => {
+    const el = ref.current;
+    if (!el) return;
+    const box = el.getBoundingClientRect(), tab = el.querySelector(".klide-ws-current")?.getBoundingClientRect();
+    const over = (x: number) => !!tab && tab.left - CORNER < x && tab.right + CORNER > x;
+    el.parentElement?.toggleAttribute("data-square-left", over(box.left));
+    el.parentElement?.toggleAttribute("data-square-right", over(box.right));
+    el.toggleAttribute("data-more", el.scrollWidth - el.clientWidth - el.scrollLeft > 1 && !over(box.right));
+  };
+
+  /** Bring the open tab whole into the strip, with the "+" beside it, no further
+   *  from `from` than that takes. The widths ease meanwhile, so the place to
+   *  stop is read again each frame. */
+  const reveal = (from: number) => {
+    const start = performance.now(), begin = ref.current?.scrollLeft ?? 0;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const step = () => {
+      const el = ref.current;
+      const tab = el?.querySelector(".klide-ws-current")?.getBoundingClientRect();
+      const t = Math.min(1, (performance.now() - start) / FOLD_MS);
+      if (el && tab) {
+        const at = el.scrollLeft - el.getBoundingClientRect().left;
+        const least = tab.right + at + 2 * CORNER - el.clientWidth, most = tab.left + at - CORNER;
+        const to = Math.max(0, Math.min(Math.max(from, least), most));
+        el.scrollLeft = still ? to : begin + (to - begin) * (1 - (1 - t) ** 4);
+        placed.current = el.scrollLeft;
+      }
+      gliding.current = t < 1 ? requestAnimationFrame(step) : 0;
+    };
+    cancelAnimationFrame(gliding.current);
+    gliding.current = requestAnimationFrame(step);
+  };
+
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(fit, [layoutKey, railCollapsed]);
+  useLayoutEffect(() => { fit(); edge(); }, [layoutKey, railCollapsed]);
+  const openTab = layoutKey.split("\n", 1)[0];
+  useEffect(() => {
+    reveal(ref.current?.scrollLeft ?? 0);
+    return () => { cancelAnimationFrame(gliding.current); gliding.current = 0; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openTab]);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     let settle = 0;
+    const scrolled = () => {
+      edge();
+      // Neither `reveal` nor the browser, which pulls the strip back as it widens.
+      if (!gliding.current && !settle && Math.abs(el.scrollLeft - placed.current) > 1) byHand.current = placed.current = el.scrollLeft;
+    };
+    el.addEventListener("scroll", scrolled, { passive: true });
+    el.addEventListener("transitionend", edge);
+    let given: Animation | undefined;
     const ro = new ResizeObserver(() => {
       window.clearTimeout(settle);
-      settle = window.setTimeout(fit, 120);
-      // A sidebar fold was fitted when it began.
-      if (motionOf(el).length === 0) follow();
+      settle = window.setTimeout(() => { settle = 0; fit(); edge(); reveal(byHand.current); }, 120);
+      edge();
+      // A sidebar fold was fitted when it began. The preview takes its room, or
+      // gives it back, without a word to the strip: that is fitted here.
+      const giving = el.getAnimations?.().find((a) => a instanceof CSSTransition && a.transitionProperty === "margin-right");
+      if (giving && giving !== given) fit();
+      else if (!giving && motionOf(el).length === 0) follow();
+      given = giving;
     });
     ro.observe(el);
     return () => {
       ro.disconnect();
+      el.removeEventListener("scroll", scrolled);
+      el.removeEventListener("transitionend", edge);
       window.clearTimeout(settle);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -508,6 +574,7 @@ export function WorkspaceStrip({
   const homeId = homeOpen && !primaryId && active ? `home:${active}` : null;
   const [sliding, settled] = useSliding(groups);
   const closeButton = useCloseButton();
+  const showConversation = usePreviewBeside();
   useFitStrip(
     stripRef,
     // The open tab is wider than the rest, and its project first in line for titles.
@@ -689,8 +756,9 @@ export function WorkspaceStrip({
                       onClick={(e) => {
                         // A tab switch swaps in place, like a browser tab: no
                         // snapshot morph, which would hold input for its whole
-                        // run. The tab you are on is already open.
-                        if (current && !e.metaKey) return;
+                        // run. The tab you are on is already open, at most under an
+                        // expanded preview.
+                        if (current && !e.metaKey) return showConversation();
                         // Count again from here: a double click must not close
                         // what it opened.
                         const tab = e.currentTarget.parentElement;

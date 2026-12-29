@@ -105,6 +105,14 @@ describe("fitRuns", () => {
     expect(fit.cap).toBeCloseTo(100, 0);
   });
 
+  it("never squeezes the open conversation to a few letters", () => {
+    const open = { width: 180, current: true };
+    // Its 132px and a logo are more than there is room for: the strip scrolls.
+    expect(fitRuns({ fixed: 100, runs: [open, { width: 180 }] }, 200).titled).toBe(0);
+    // Another title shows only in what those 132px leave.
+    expect(fitRuns({ fixed: 0, runs: [open, { width: 180 }] }, 132 + 80)).toEqual({ cap: expect.closeTo(80, 0), titled: 1 });
+  });
+
   it("keeps the titles there is room for when they do not all fit", () => {
     // Three logos would leave 98px empty; two titles share it, one stays a logo.
     const fit = fitRuns({ fixed: 0, runs: runs(180, 180, 180) }, 200);

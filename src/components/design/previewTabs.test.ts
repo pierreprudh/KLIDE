@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ask, closeTab, ONE_TAB, tabLabel, withIcon, withPage, withServers } from "./previewTabs";
+import { ask, closeTab, ONE_TAB, tabLabel, withApp, withIcon, withPage, withServers } from "./previewTabs";
 
 const APP = "http://localhost:5173/", BOOK = "http://localhost:6006/";
 const open = withPage(ONE_TAB, 0, APP + "inbox", "Fieldwork");
@@ -37,6 +37,19 @@ describe("preview tabs", () => {
     expect(closed).toMatchObject({ active: 0, tabs: [{ id: 0 }], closed: ["6006"] });
     expect(withServers(closed, [APP, BOOK]).tabs).toHaveLength(1);
     expect(ask(closed, { url: BOOK, fromAgent: true })).toMatchObject({ active: 1, closed: [] });
-    expect(closeTab(both, 0)).toBe(both);
+  });
+
+  it("closes the app's own tab too, never the last one, and brings it back by hand", () => {
+    const book = closeTab(both, 0);
+    expect(book).toMatchObject({ active: 1, tabs: [{ id: 1, pinned: BOOK }], closed: ["5173"] });
+    expect(closeTab(book, 1)).toBe(book);
+    expect(withServers(book, [APP, BOOK])).toBe(book);
+    // An agent asking for the app gets its own tab back, so by hand there is no second one.
+    const asked = ask(book, { url: APP, fromAgent: true });
+    expect(asked.tabs.map(tabLabel)).toEqual(["localhost:6006", "localhost:5173"]);
+    expect(withApp(asked)).toBe(asked);
+    expect(withServers(asked, [APP, BOOK])).toBe(asked);
+    expect(withApp(book)).toMatchObject({ active: 2, tabs: [{ id: 2 }, { id: 1 }] });
+    expect(withApp(both)).toBe(both);
   });
 });

@@ -5,19 +5,20 @@ project's running app beside a local conversation. The same button hides it.
 The page works like in a browser: the address field follows it, **Fit** offers
 desktop, tablet and phone sizes, and **⋯** opens it in your browser or stops
 its server. Drag the pane's left edge to resize it (double-click to reset);
-**Expand** gives it the conversation's place; press it again, or Esc, to go
-back.
+**Expand** gives it the conversation's place; press it again, Esc, or the
+conversation's own tab to go back.
 
 ### Finding the app
 
 On macOS, Klide looks for a server whose process runs in this project or
 worktree, down to a package folder like `apps/web`. It must answer with a web
 page, so an API, a debugger or an agent's own server is never taken for the
-app. The app opens by itself. When the project runs more, such as Storybook or
-an admin, each server gets a tab at the top of the pane, named after its page.
-Every tab keeps its page and its own Design review, and a closed tab stays
-closed. With one server there is no tab row. Servers Klide cannot tie to the
-project stay folded under **Other servers on this Mac**. For anything else,
+app. The app opens by itself, in a tab above its card like a conversation's,
+named after its page. When the project runs more, such as Storybook or an admin,
+each server gets a tab there. Every tab keeps its page and its own Design
+review, and a closed tab stays closed; closing the last one hides the preview.
+Servers Klide cannot tie to the project stay folded under **Other servers on
+this Mac**. For anything else,
 such as a container, type the address.
 
 If nothing runs yet, or the server stops, the pane keeps looking and opens the
