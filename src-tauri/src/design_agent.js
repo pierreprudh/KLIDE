@@ -134,5 +134,17 @@
   const ready = () => { setTool(tool); post({ type: "ready", ...page(), tokens: tokens() }); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready, { once: true });
   else ready();
-  window.addEventListener("load", () => post({ type: "tokens", tokens: tokens() }), { once: true });
+  // The page's icon, as data: Klide's own window may not load it from here.
+  async function icon() {
+    let found = null;
+    try {
+      const link = document.querySelector('link[rel~="icon"]');
+      const file = link && await (await fetch(link.href)).blob();
+      if (file && file.type.startsWith("image/") && file.size < 65536) {
+        found = await new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = () => done(null); r.readAsDataURL(file); });
+      }
+    } catch { /* Klide shows its own mark instead. */ }
+    post({ type: "icon", icon: found });
+  }
+  window.addEventListener("load", () => { post({ type: "tokens", tokens: tokens() }); void icon(); }, { once: true });
 })();

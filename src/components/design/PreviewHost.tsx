@@ -3,10 +3,11 @@
 // live up here, and the conversation on screen only binds to its own: it says
 // how much room there is, who answers, and where a review goes. A project that
 // runs more than its app gets a tab for each server, every one its own pane.
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
 import { DesignMode } from "../lazySurfaces";
 import { CloseIcon, PreviewIcon } from "../../icons";
-import { ask, closeTab, ONE_TAB, portOf, tabLabel, withPage, withServers, type PreviewRequest, type PreviewTabs } from "./previewTabs";
+import { useCloseButton } from "../workspace/tabClose";
+import { ask, closeTab, ONE_TAB, portOf, tabLabel, withIcon, withPage, withServers, type PreviewRequest, type PreviewTabs } from "./previewTabs";
 
 type Pane = ComponentProps<typeof DesignMode>;
 type Binding = Pick<Pane, "availableWidth" | "onWidth" | "onSend" | "agent">;
@@ -41,6 +42,7 @@ export function PreviewHost({ children }: { children: ReactNode }) {
           open={open && front} behind={open && !front} pinned={tab.pinned} requestPreview={tab.request} tabs={row || undefined}
           availableWidth={binding?.availableWidth} onWidth={front ? binding?.onWidth : undefined} onSend={binding?.onSend ?? noop}
           onPage={(url, title) => turn(p => withPage(p, tab.id, url, title))}
+          onIcon={icon => turn(p => withIcon(p, tab.id, icon))}
           onServers={urls => turn(p => withServers(p, urls))}
           onExpanded={expanded => patch({ expanded })}
           onPreview={preview => patch({ preview })}
@@ -51,12 +53,15 @@ export function PreviewHost({ children }: { children: ReactNode }) {
 }
 const CLOSED = { open: false, expanded: false };
 
-/** One tab per server, only when there is more than one page to show. */
+/** One tab per server, only when there is more than one page to show. These are
+ *  the Workspace strip's tabs, down to its classes: the page's icon stands where
+ *  a conversation has its logo, and the × takes its place the same way. */
 function Tabs({ pages, turn }: { pages: PreviewTabs; turn: (next: (pages: PreviewTabs) => PreviewTabs) => void }) {
+  const closeButton = useCloseButton();
   const go = (id: number) => turn(p => ({ ...p, active: id }));
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (!step || (e.target as HTMLElement).role !== "tab") return;
+    if (!step || !(e.target as HTMLElement).matches("[role=tab]")) return;
     e.preventDefault();
     const at = pages.tabs.findIndex(t => t.id === pages.active);
     const next = pages.tabs[(at + step + pages.tabs.length) % pages.tabs.length].id;
@@ -65,14 +70,25 @@ function Tabs({ pages, turn }: { pages: PreviewTabs; turn: (next: (pages: Previe
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".klide-preview-pane:not([inert]) [role=tab][aria-selected=true]")?.focus());
   };
   return (
-    <div className="klide-preview-tabs" role="tablist" aria-label="Pages of this project" onKeyDown={onKeyDown}>
-      {pages.tabs.map(tab => {
-        const label = tabLabel(tab), on = tab.id === pages.active;
-        return <div key={tab.id} className="klide-preview-tab" role="presentation" data-on={on || undefined}>
-          <button type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} title={tab.url ?? tab.pinned} onClick={() => go(tab.id)}><span>{label}</span></button>
-          {tab.pinned && <button type="button" className="klide-preview-tab-close" aria-label={`Close ${label}`} title="Close" onClick={() => turn(p => closeTab(p, tab.id))}><CloseIcon size={11} /></button>}
-        </div>;
-      })}
+    <div className="klide-preview-tabs" style={{ "--n": pages.tabs.length } as CSSProperties}>
+      <div className="klide-ws-group" role="tablist" aria-label="Pages of this project" onKeyDown={onKeyDown}>
+        {pages.tabs.map(tab => {
+          const label = tabLabel(tab), on = tab.id === pages.active;
+          const close = tab.pinned ? () => turn(p => closeTab(p, tab.id)) : undefined;
+          return <div key={tab.id} className="klide-ws-tab" role="presentation" data-current={on || undefined}
+            onPointerEnter={close && (e => closeButton.wait(e.currentTarget))} onPointerLeave={close && (e => closeButton.hide(e.currentTarget))}
+            onAuxClick={close && (e => { if (e.button === 1) { e.preventDefault(); close(); } })}>
+            <button type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} title={tab.url ?? tab.pinned}
+              className={on ? "klide-ws-run klide-ws-current" : "klide-ws-run"} onClick={() => go(tab.id)}
+              onKeyDown={close && (e => { if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); close(); } })}>
+              <span className="klide-ws-run-mark" aria-hidden>{tab.icon ? <img src={tab.icon} alt="" width={15} height={15} /> : <PreviewIcon size={15} />}</span>
+              <span className="klide-ws-run-title">{label}</span>
+              {on && <span className="klide-ws-shape" aria-hidden />}
+            </button>
+            {close && <button type="button" className="klide-ws-tab-close" aria-label={`Close ${label}`} title="Close tab" onClick={close}><CloseIcon size={10} /></button>}
+          </div>;
+        })}
+      </div>
     </div>
   );
 }

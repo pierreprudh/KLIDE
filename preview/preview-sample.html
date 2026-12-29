@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Fieldwork</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23326346'%3E%3Cpath d='M1 22 8 2h4L5 22zm6 0L14 2h4l-7 20zm6 0L20 2h4l-7 20z'/%3E%3C/svg%3E">
 <style>
 *{box-sizing:border-box}
 body{margin:0;color:#212622;font:14px -apple-system,system-ui;background:#fff;font-variant-numeric:tabular-nums}
@@ -58,6 +59,6 @@ function show(index) {
 buttons.forEach((button,index) => button.onclick = () => show(index));
 show(0);
 // The project's second server, for the tabs.
-if (location.search.includes("storybook")) { document.title = "Storybook"; document.querySelector("h1").textContent = "Components"; }
+if (location.search.includes("storybook")) { document.title = "Storybook"; document.querySelector("link[rel=icon]").remove(); document.querySelector("h1").textContent = "Components"; }
 </script>
 </body></html>

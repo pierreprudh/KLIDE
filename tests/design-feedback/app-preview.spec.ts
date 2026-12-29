@@ -119,6 +119,7 @@ test("a second server gets a tab, and each page keeps its state", async ({ page 
   await expect(app.getByText("12,486")).toBeVisible();
   const tabs = pane(page).getByRole("tab");
   await expect(tabs).toHaveText(["Fieldwork", "localhost:6006"]);
+  await expect(tabs.first().locator("img")).toHaveAttribute("src", /^data:image\/svg/);
   await app.getByText("Page views").click();
   await tabs.nth(1).click();
   await expect(app.getByRole("heading", { name: "Components" })).toBeVisible();
@@ -128,6 +129,8 @@ test("a second server gets a tab, and each page keeps its state", async ({ page 
   await tabs.nth(1).press("ArrowLeft");
   await expect(app.getByText("24,108")).toBeVisible();
   await expect(tabs.first()).toBeFocused();
+  // The × shows once the pointer has rested on the tab, as in the strip above.
+  await tabs.nth(1).hover();
   await pane(page).getByRole("button", { name: "Close Storybook" }).click();
   await expect(tabs).toHaveCount(0);
   await expect(app.getByText("24,108")).toBeVisible();

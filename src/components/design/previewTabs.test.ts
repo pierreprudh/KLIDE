@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ask, closeTab, ONE_TAB, tabLabel, withPage, withServers } from "./previewTabs";
+import { ask, closeTab, ONE_TAB, tabLabel, withIcon, withPage, withServers } from "./previewTabs";
 
 const APP = "http://localhost:5173/", BOOK = "http://localhost:6006/";
 const open = withPage(ONE_TAB, 0, APP + "inbox", "Fieldwork");
@@ -15,6 +15,13 @@ describe("preview tabs", () => {
   it("drops a tab nobody opened when its server goes, and keeps one that shows a page", () => {
     expect(withServers(both, [APP]).tabs).toHaveLength(1);
     expect(withServers(withPage(both, 1, BOOK, "Storybook"), [APP]).tabs).toHaveLength(2);
+  });
+
+  it("takes the page's icon, and drops it for a page without one", () => {
+    const marked = withIcon(both, 0, "data:image/png;base64,AA");
+    expect(marked.tabs[0].icon).toBe("data:image/png;base64,AA");
+    expect(withIcon(marked, 0, "data:image/png;base64,AA")).toBe(marked);
+    expect(withIcon(marked, 0, undefined).tabs[0].icon).toBeUndefined();
   });
 
   it("shows an agent's page on the tab of its server, or opens one", () => {

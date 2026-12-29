@@ -39,7 +39,7 @@ const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 const GLIDE = 420;
 const INSPECTOR = 294;
 const BAR = 44;
-const TABS = 36;
+const TABS = 42;
 /** The narrowest pane that still shows a page, and what the chat keeps. */
 const MIN_PANE = 400, MIN_CHAT = 360;
 const urlKey = (root: string) => `klide.design.url:${root}`;
@@ -78,13 +78,14 @@ type Props = {
   onExpanded?: (expanded: boolean) => void;
   /** The page moved, or got a title. */
   onPage?: (url: string, title: string) => void;
+  onIcon?: (icon: string | undefined) => void;
   /** Every server of this project that serves a page. */
   onServers?: (urls: string[]) => void;
   onPreview?: (preview: boolean) => void;
   onWidth?: (width: number) => void;
 };
 
-export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, onClose, onSend, agent = "Kit", right = 8, availableWidth, preview = false, requestPreview, pinned, behind, tabs, expanded = false, onExpanded, onPreview, onWidth, onPage, onServers }: Props) {
+export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, onClose, onSend, agent = "Kit", right = 8, availableWidth, preview = false, requestPreview, pinned, behind, tabs, expanded = false, onExpanded, onPreview, onWidth, onPage, onIcon, onServers }: Props) {
   const [address, setAddress] = useState(() => short(readUrl(sessionKey)));
   const [loadedUrl, setLoadedUrl] = useState("");
   const upstream = useRef("");
@@ -398,6 +399,7 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
           break;
         }
         case "tokens": setTokens(m.tokens ?? {}); break;
+        case "icon": onIcon?.(typeof m.icon === "string" && m.icon.startsWith("data:image/") ? m.icon : undefined); break;
         case "hover": setHover(m.rect); break;
         case "scrolling":
           setInstant(true); clearTimeout(scrollTimer.current);
@@ -491,7 +493,7 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
   const stopLabel = `Stop ${runCommand ?? "the dev server"}`;
   return createPortal(
     <aside className="klide-preview-pane" aria-label={preview ? "App preview" : "Design mode"} inert={!open} aria-hidden={!open}
-      data-open={open || behind || undefined} data-behind={behind || undefined} data-under-tabs={availableWidth || expanded ? "" : undefined}
+      data-open={open || behind || undefined} data-behind={behind || undefined} data-tabs={tabs ? "" : undefined} data-under-tabs={availableWidth || expanded ? "" : undefined}
       style={{ right, width: expanded ? availableWidth || windowWidth - right - 8 : dockWidth, zIndex: behind ? Z.dock - 1 : Z.dock }}>
       <div ref={stage} style={{ position: "absolute", inset: 0 }}>
         <div hidden={expanded} className="klide-preview-grip" role="separator" tabIndex={0} aria-label="Resize preview" aria-orientation="vertical"

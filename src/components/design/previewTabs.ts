@@ -10,6 +10,8 @@ export type PreviewTab = {
   /** The page it shows, once one loaded. */
   url?: string;
   title?: string;
+  /** The page's own icon, as a data URL. */
+  icon?: string;
   /** What it was last asked to show. */
   request?: PreviewRequest;
 };
@@ -53,6 +55,9 @@ export function withPage(state: PreviewTabs, id: number, url: string, title: str
   const tab = state.tabs.find(t => t.id === id);
   return !tab || (tab.url === url && tab.title === title) ? state : edit(state, id, { url, title });
 }
+
+export const withIcon = (state: PreviewTabs, id: number, icon: string | undefined): PreviewTabs =>
+  state.tabs.find(t => t.id === id)?.icon === icon ? state : edit(state, id, { icon });
 
 /** Close a tab for good: its server does not bring it back, only an agent can. */
 export function closeTab(state: PreviewTabs, id: number): PreviewTabs {
