@@ -15,7 +15,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { openExternal } from "../../externalLink";
-import "./preview.css";
 import { SelectMenu } from "../SelectMenu";
 import { ContextMenu } from "../ContextMenu";
 import { DesignIcon, MoreIcon, PaneExpandIcon, ReplayIcon, SelectToolIcon, CommentToolIcon, UseToolIcon, CloseIcon, SendIcon, CheckIcon, UndoIcon, ChevronIcon } from "../../icons";

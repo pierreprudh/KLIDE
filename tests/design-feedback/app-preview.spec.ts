@@ -67,7 +67,7 @@ test("returning to a conversation restores its live page and viewport", async ({
   await toggle(page).click();
   const active = pane(page);
   await expect(active.frameLocator(frame).getByText("12,486")).toBeVisible();
-  await page.getByRole("navigation", { name: "Open projects" }).getByRole("button", { name: /Claude Code · Anthropic/ }).click();
+  await page.getByRole("navigation", { name: "Open projects" }).getByRole("button", { name: /Claude Code.*Anthropic/ }).click();
   await expect(active).toBeVisible();
   await expect(active.frameLocator(frame).getByText("24,108")).toBeVisible();
   await expect.poll(() => active.locator(frame).evaluate(el => el.clientWidth)).toBe(390);
@@ -234,4 +234,18 @@ test("the preview and the conversation move as one", async ({ page }) => {
     // Never over each other, never far apart: at most a frame's travel.
     for (const s of seen) expect(Math.abs(s.pane - s.card - 8)).toBeLessThan(90);
   }
+});
+
+test("the preview's button is in the band before the preview was ever opened", async ({ page }) => {
+  await page.goto("/preview/workspace-app.html?states=1");
+  await page.locator(".klide-ws-tab > .klide-ws-run").first().click();
+  await expect(toggle(page)).toBeVisible();
+  await expect(pane(page)).toHaveCount(0);
+  const at = await page.evaluate(() => {
+    const box = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+    return { button: box(".klide-preview-toggle"), strip: box(".klide-ws-strip"), card: box(".klide-focus-main") };
+  });
+  expect(at.button.left).toBeGreaterThanOrEqual(at.strip.right - 1);
+  expect(at.button.bottom).toBeLessThanOrEqual(at.strip.bottom);
+  expect(Math.abs(at.card.top - at.strip.bottom)).toBeLessThanOrEqual(1.5);
 });
