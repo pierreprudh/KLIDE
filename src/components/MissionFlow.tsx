@@ -13,7 +13,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { layoutMission, type GraphTask } from "../agent/missionGraph";
 import type { MissionTaskStatus } from "../agent/missionHarness";
-import { presentMissionCardTone, toneColor } from "../runPresentation";
+import { presentMissionCardTone, sentenceCase, toneColor } from "../runPresentation";
 import { StepMark } from "./TodoStrip";
 import "./todoStrip.css";
 
@@ -278,8 +278,8 @@ export function MissionFlow({ tasks, meta, selected, onSelect, draggable = true 
             }}
           >
             <div style={{ height: PHASE_H - 4, width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <span style={{ fontSize: 11, textTransform: "capitalize", color: "var(--fg-dim)", paddingLeft: 2 }}>
-                {phaseShown.has(node.id) ? m?.phase : ""}
+              <span style={{ fontSize: 11, color: "var(--fg-dim)", paddingLeft: 2 }}>
+                {phaseShown.has(node.id) ? sentenceCase(m?.phase) : ""}
               </span>
 
             </div>

@@ -83,7 +83,8 @@ describe("text size", () => {
     const src = new URL("../", import.meta.url);
     const capitals = readdirSync(src, { recursive: true })
       .filter(file => /\.(css|tsx?)$/.test(file) && !/\.test\./.test(file))
-      .filter(file => /text-?transform: ?"?uppercase|small-caps/i.test(readFileSync(new URL(file, src), "utf8")));
+      .filter(file => readFileSync(new URL(file, src), "utf8").split("\n")
+        .some(line => /text-?transform:\s*"?(uppercase|capitalize)|font-?variant(-?caps)?:\s*"?[a-z-]*small-caps/i.test(line)));
     expect(capitals).toEqual([]);
   });
 });

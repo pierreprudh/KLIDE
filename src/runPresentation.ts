@@ -173,6 +173,11 @@ export function presentValidation(status: ValidationStatus | null | undefined): 
   }
 }
 
+/** A stored lower-case word ("understand", "low") as a label. */
+export function sentenceCase(word = ""): string {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
 /** The Orchestrator board's card states — the MissionTaskStatus vocabulary,
  *  as arbitrated by `agent/missionBoard.ts`. Its words stay lowercase mono — a
  *  deliberately quieter register than the run board's — but the tones come from
