@@ -26,7 +26,7 @@ const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = params.get("theme") ?? "klide-light";
 const KIDE = "/Users/pierre/Documents/Private/KIDE";
 const WEB = "/Users/pierre/Sites/website";
-const DECK = "/Users/pierre/Documents/Ontraak/deck";
+const DECK = "/Users/pierre/Documents/Work/deck";
 const now = Date.now();
 const m = 60e3, h = 60 * m, d = 24 * h;
 const convo = (id: string, title: string, cwd: string, provider: string, model: string, ago: number) =>
