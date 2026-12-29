@@ -208,7 +208,13 @@
      edge (tauri.conf.json: titleBarStyle "Overlay"), so the traffic lights
      float over the app. This is the band every surface that reaches the top
      edge keeps clear for them. */
-  --titlebar-h:        28px;
+  /* The window buttons keep their size and place when the app is zoomed
+     (appZoom.ts), so what lines up with them divides by the zoom. */
+  --window-zoom:       1;
+  --titlebar-h:        calc(28px / var(--window-zoom));
+  /* The tab strips: a 34px group, 4px off the bottom, centred on the window
+     buttons' line. 44px at 100%. */
+  --tab-band-h:        calc(23px / var(--window-zoom) + 21px);
   /* The sidebar's fold. Global because what stands beside the rail (the tabs,
      the canvas's gutter) moves with it. */
   --rail-fold: 420ms;
@@ -5249,8 +5255,8 @@ button:focus-visible .menu-leadout {
   position: fixed;
   /* Centred on the traffic lights' line, which tauri.conf.json's
      trafficLightPosition puts at 23.25pt (#757), not on the 28px band. */
-  top: calc(23.25px - var(--titlebar-h) / 2);
-  left: 98px;
+  top: calc(23.25px / var(--window-zoom) - var(--titlebar-h) / 2);
+  left: calc(98px / var(--window-zoom));
   z-index: 2;
   display: flex;
   gap: 2px;
@@ -5286,12 +5292,12 @@ button:focus-visible .menu-leadout {
 }
 
 .klide-focus-rail[data-collapsed] ~ .klide-shell-col {
-  --anchored-side-top: 44px;
+  --anchored-side-top: var(--tab-band-h);
 }
 
 .klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-ws-strip,
 .klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-anchored-side[data-open="false"] ~ * .klide-etabs-strip {
-  margin-left: 186px;
+  margin-left: calc(98px / var(--window-zoom) + 88px);
 }
 
 /* The rail was the canvas's left margin. Without it the card keeps the same 8px
@@ -10712,7 +10718,7 @@ button.klide-code-card-body:hover {
   flex: none;
   position: relative;
   z-index: 2;
-  height: 44px;
+  height: var(--tab-band-h);
   display: flex;
   align-items: flex-end;
   padding: 0 4px 0 10px;
@@ -12697,7 +12703,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   flex: none;
   position: relative;
   z-index: 2;
-  height: 44px;
+  height: var(--tab-band-h);
   display: flex;
   align-items: flex-end;
   gap: 12px;

@@ -1196,6 +1196,9 @@ const MENU_ITEMS: &[(&str, &str)] = &[
     ("find-in-files", "menu:find-in-files"),
     ("toggle-terminal", "menu:toggle-terminal"),
     ("toggle-search", "menu:toggle-search"),
+    ("zoom-in", "menu:zoom-in"),
+    ("zoom-out", "menu:zoom-out"),
+    ("zoom-reset", "menu:zoom-reset"),
     ("settings", "menu:open-settings"),
     ("close-tab", "menu:close-tab"),
     ("close-window", "menu:close-window"),
@@ -1307,6 +1310,22 @@ fn build_app_menu<R: tauri::Runtime>(
         )
         .item(&MenuItemBuilder::with_id("toggle-search", "Toggle Search Panel").build(handle)?)
         .separator()
+        .item(
+            &MenuItemBuilder::with_id("zoom-reset", "Actual Size")
+                .accelerator("CmdOrCtrl+0")
+                .build(handle)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("zoom-in", "Zoom In")
+                .accelerator("CmdOrCtrl+=")
+                .build(handle)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("zoom-out", "Zoom Out")
+                .accelerator("CmdOrCtrl+-")
+                .build(handle)?,
+        )
+        .separator()
         .item(&PredefinedMenuItem::fullscreen(handle, None)?)
         .build()?;
 
@@ -1351,6 +1370,13 @@ fn menu_sync_projects(
     let menu = build_app_menu(&app, &projects, active.as_deref()).map_err(|e| e.to_string())?;
     app.set_menu(menu).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// Sets the size of the whole interface. The frontend keeps the chosen value
+/// and sends it here at startup and on every change (`src/appZoom.ts`).
+#[tauri::command]
+fn set_app_zoom(window: tauri::WebviewWindow, factor: f64) -> Result<(), String> {
+    window.set_zoom(factor.clamp(0.5, 2.0)).map_err(|e| e.to_string())
 }
 
 fn app_context() -> tauri::Context<tauri::Wry> {
@@ -1631,6 +1657,7 @@ pub fn run() {
             cli_update::cli_update,
             app_user_info,
             menu_sync_projects,
+            set_app_zoom,
             models::ai_model_capabilities,
             models::ai_context_window,
             models::ai_model_supports_tools,
@@ -1978,6 +2005,8 @@ mod blocking_door_tests {
         "accounts_list",
         // lib.rs — hand off to the native menu
         "menu_sync_projects",
+        // lib.rs — one property on the webview, which only the main thread may touch
+        "set_app_zoom",
         // missions.rs — Mission writes are `async fn` now and take the store's
         // write gate inside a blocking closure (ADR-0002); nothing left here.
         // pty.rs — a mutex touch on an in-process session, or a spawn whose

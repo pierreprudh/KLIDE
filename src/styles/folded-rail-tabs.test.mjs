@@ -10,11 +10,11 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 describe("tabs beside a folded sidebar", () => {
   it("are moved clear of the traffic lights", () => {
     const rule = read("./tokens.css").match(
-      /\.klide-focus-rail\[data-collapsed\] ~ \.klide-shell-col \.klide-ws-strip,[^{]*\.klide-etabs-strip \{\s*margin-left: (\d+)px;/,
+      /\.klide-focus-rail\[data-collapsed\] ~ \.klide-shell-col \.klide-ws-strip,[^{]*\.klide-etabs-strip \{\s*margin-left: calc\(98px \/ var\(--window-zoom\) \+ (\d+)px\);/,
     );
     // 98px of traffic lights, then three 28px buttons and their gaps, less the
     // 8px gutter the tabs already sit inside.
-    expect(Number(rule?.[1]) + 8).toBeGreaterThanOrEqual(98 + 3 * 28 + 2 * 2);
+    expect(Number(rule?.[1]) + 8).toBeGreaterThanOrEqual(3 * 28 + 2 * 2);
   });
 
   it("size themselves over the time the sidebar takes", () => {

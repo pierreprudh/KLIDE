@@ -79,6 +79,7 @@ import { fetchCliSessionRun, fetchRunMessages, type Run, type RunMessage as Miss
 import { isDelegateId, type DelegateId } from "./delegates";
 import { getNextThemeId } from "./theme";
 import { SETTINGS, getSetting, setSetting, useSetting } from "./settingsStore";
+import { resetZoom, zoomBy } from "./appZoom";
 import { morph } from "./morph";
 import { WorkspaceStrip } from "./components/workspace/WorkspaceStrip";
 import { ViewModeSwitch, type ViewMode, type ViewModeOption } from "./components/ViewModeSwitch";
@@ -3542,6 +3543,9 @@ function App() {
     listeners.add(listen("menu:toggle-search", () => {
       setSearchVisible((v) => !v);
     }));
+    listeners.add(listen("menu:zoom-in", () => zoomBy(1)));
+    listeners.add(listen("menu:zoom-out", () => zoomBy(-1)));
+    listeners.add(listen("menu:zoom-reset", resetZoom));
     listeners.add(listen("menu:open-settings", () => {
       openOverlay("settings");
     }));

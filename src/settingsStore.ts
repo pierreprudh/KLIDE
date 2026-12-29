@@ -432,6 +432,13 @@ export const SETTINGS = {
       keywords: "editor language server lsp typescript rust rust-analyzer errors hover definition references autocomplete",
     },
   } as SettingDef<boolean>,
+  /** The whole interface's size, in percent. Set from the View menu (⌘=, ⌘−,
+   *  ⌘0), so it carries no Settings row. */
+  appZoom: {
+    key: "klide-app-zoom",
+    fallback: () => 90,
+    normalize: clamp(70, 150),
+  } as SettingDef<number>,
   /** The sidebar's width, in px. Direct manipulation only — you set it by
    *  dragging the rail's inner edge, so it carries no Settings row and no
    *  search entry. The bounds are the same ones the drag clamps to. */
