@@ -1,6 +1,7 @@
 /** Evidence for one completed attempt, captured by the shared transcript fold.
  * Commands are execution evidence, not a claim that tests or the task passed. */
 import { isSpreadsheetPath } from "../spreadsheets/paths";
+import { GAP } from "../gap";
 
 export type RunCompletion = {
   runId: string;
@@ -62,7 +63,7 @@ export function commandStatusSummary(completion: RunCompletion): string {
     counts.passed ? `${counts.passed} passed` : "",
     counts.failed ? `${counts.failed} failed` : "",
     counts.unknown ? `${counts.unknown} without a result` : "",
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join(GAP);
 }
 
 /** Recovery belongs to the view, not the replay-owned transcript. */

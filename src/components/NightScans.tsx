@@ -14,6 +14,7 @@ import { ScanSources, useScanSources } from "./ScanSources";
 import { ScheduleEditor, type ScheduleDefaults } from "./Scheduled";
 import { ScheduleSelect } from "./ScheduleSelect";
 import type { NightShiftProps } from "./NightShift";
+import { GAP } from "../gap";
 
 const icons = { architecture: DiagramIcon, security: ShieldCheckIcon, performance: ClockIcon, quality: ReviewIcon, ux: FocusLayoutIcon };
 const states = { pending: "Scheduled", dispatching: "Starting", running: "Scanning", completed: "Completed", failed: "Failed", paused: "Paused", cancelled: "Cancelled" };
@@ -73,8 +74,8 @@ export function NightScans(props: NightShiftProps) {
             }} />
           <div className="scan-picker">
             <select className="night-shift-picker" aria-label="Choose a scan" value={current?.id ?? ""} onChange={e => select(e.target.value || null)}>
-              <option value="">{props.workspaceRoot ? "New scan" : "Choose a scan"}{scans.length > 0 && ` · ${scans.length} saved`}</option>
-              {scans.map(row => <option key={row.id} value={row.id}>{!scope && `${label(row)} · `}{row.name} · {states[row.status]} · {host(row)}</option>)}
+              <option value="">{props.workspaceRoot ? "New scan" : "Choose a scan"}{scans.length > 0 && `${GAP}${scans.length} saved`}</option>
+              {scans.map(row => <option key={row.id} value={row.id}>{!scope && `${label(row)}${GAP}`}{row.name}{GAP}{states[row.status]}{GAP}{host(row)}</option>)}
             </select>
             <ChevronIcon size={14} />
           </div>
@@ -118,7 +119,7 @@ export function NightScans(props: NightShiftProps) {
               </label>
               <p>{focus.trim() ? "Klide will start with the area you named." : "Leave blank to start with the most frequently changed code."}</p>
               <footer>
-                <span>Read only · One report per run</span>
+                <span>Read only, one report per run</span>
                 <button ref={opener} className="night-shift-action" data-primary type="submit" disabled={!areas.length}>Choose schedule <ArrowRightIcon size={14} /></button>
               </footer>
             </form>
@@ -236,7 +237,7 @@ function ScanResult({ row, host, project, offline, onStart, onOpenRun, onDiscuss
 }
 
 function duration(run: ScheduledRun) {
-  return run.finishedAt == null ? "" : ` · ${formatSpan(run.finishedAt - run.startedAt)}`;
+  return run.finishedAt == null ? "" : `${GAP}${formatSpan(run.finishedAt - run.startedAt)}`;
 }
 
 function RunHistory({ history, latest, selected, running, offline, onSelect }: {

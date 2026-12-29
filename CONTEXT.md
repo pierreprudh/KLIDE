@@ -43,7 +43,7 @@ visual language for new UI and future revisions of existing UI.
   backgrounds, including theme variants, popovers, welcome screens and viewers.
   Keep accents for interaction and semantic information. Preserve the dark
   themes and colours belonging to user content, artwork or service logos.
-- Group related settings in one panel with a 20px corner radius, a theme-aware
+- Group related settings in one panel with a 12px corner radius, a theme-aware
   panel background, a soft border and a subtle shadow. Separate rows with fine
   dividers. Keep section headings outside the panel.
 - Let page titles stand alone by default. Add a subtitle only when it gives
@@ -52,7 +52,7 @@ visual language for new UI and future revisions of existing UI.
 - Give rows generous spacing (about 24px vertically and horizontally). Put the
   setting name and a muted description on the left, and its control on the
   right. Stack controls below the description when space is limited.
-- Use rounded controls (12px corners), readable labels, and restrained status
+- Use rounded controls (8px corners), readable labels, and restrained status
   colours. Keep toggles pill-shaped. Reuse the shared Settings Panel/Row
   primitives and design tokens instead of styling each page independently.
 - Use subtle chevron icons where they clarify a dropdown, submenu, or

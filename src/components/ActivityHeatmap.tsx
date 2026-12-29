@@ -181,7 +181,7 @@ export function ActivityHeatmap<T extends { createdMs: number }>({
               position: "absolute",
               left: col * step,
               color: "var(--fg-subtle)",
-              fontSize: 10,
+              fontSize: 11,
               whiteSpace: "nowrap",
             }}
           >
@@ -208,7 +208,7 @@ export function ActivityHeatmap<T extends { createdMs: number }>({
                 height: cellSize,
                 lineHeight: `${cellSize}px`,
                 color: "var(--fg-subtle)",
-                fontSize: 10,
+                fontSize: 11,
                 textAlign: "right",
                 paddingRight: 4,
                 // Only show Mon, Wed, Fri to reduce clutter.
@@ -248,7 +248,7 @@ export function ActivityHeatmap<T extends { createdMs: number }>({
                     border: key
                       ? key === selectedDay
                         ? "1px solid var(--fg-strong)"
-                        : "1px solid var(--border)"
+                        : "var(--hairline)"
                       : "none",
                     // A quiet ring marks the selected day without resizing the cell.
                     boxShadow:

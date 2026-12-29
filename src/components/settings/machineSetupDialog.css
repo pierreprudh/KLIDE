@@ -3,10 +3,10 @@
 @keyframes klide-machine-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .klide-machine-spinner { animation: none; border-style: dotted; } }
 
-.klide-add-machine-dialog { width: min(600px, calc(100vw - 40px)); height: min(640px, calc(100dvh - 48px)); max-height: none; box-sizing: border-box; padding: 0; color: var(--fg); background: var(--bg-panel); border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 16px 60px rgb(0 0 0 / 14%); overflow: hidden; animation: klide-machine-dialog-in 140ms ease-out; }
+.klide-add-machine-dialog { width: min(600px, calc(100vw - 40px)); height: min(640px, calc(100dvh - 48px)); max-height: none; box-sizing: border-box; padding: 0; color: var(--fg); background: var(--bg-panel); border: var(--hairline); border-radius: var(--radius-2xl); box-shadow: 0 16px 60px rgb(0 0 0 / 14%); overflow: hidden; animation: klide-machine-dialog-in 140ms ease-out; }
 .klide-add-machine-dialog[open] { display: flex; flex-direction: column; }
 .klide-add-machine-dialog::backdrop { background: rgb(0 0 0 / 18%); backdrop-filter: blur(3px); }
-.klide-add-machine-dialog > header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 26px; border-bottom: 1px solid var(--border); }
+.klide-add-machine-dialog > header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 26px; border-bottom: var(--hairline); }
 .klide-add-machine-dialog h2 { margin: 0; font-size: 18px; font-weight: 600; }
 .klide-add-machine-close { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--fg-subtle); cursor: default; }
 .klide-add-machine-close:hover { background: var(--bg-hover); }
@@ -24,17 +24,17 @@
 .klide-machine-checklist-track { position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: var(--border); }
 .klide-machine-step-marker { position: absolute; left: 0; top: 0; width: 3px; border-radius: 3px; background: var(--fg); transition: transform 180ms ease-out, height 180ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .klide-machine-step-marker { transition: none; } }
-.klide-machine-checklist button { display: grid; grid-template-columns: 20px minmax(0, 1fr) 12px; align-items: center; gap: 8px; width: 100%; padding: 10px 7px; border: 0; border-radius: 10px; background: transparent; color: var(--fg); text-align: left; cursor: default; font: inherit; }
+.klide-machine-checklist button { display: grid; grid-template-columns: 20px minmax(0, 1fr) 12px; align-items: center; gap: 8px; width: 100%; padding: 10px 7px; border: 0; border-radius: var(--radius-lg); background: transparent; color: var(--fg); text-align: left; cursor: default; font: inherit; }
 .klide-machine-checklist [aria-current="step"] > button { background: var(--bg-hover); }
 .klide-machine-checklist button:disabled { cursor: default; }
 .klide-machine-checklist-logo { display: grid; place-items: center; }
 .klide-machine-github-logo { display: block; width: 18px; height: 18px; background: currentColor; -webkit-mask: url('/github-invertocat.svg') center / contain no-repeat; mask: url('/github-invertocat.svg') center / contain no-repeat; }
 .klide-machine-checklist-copy { display: grid; gap: 3px; min-width: 0; }
 .klide-machine-checklist-copy strong { font-size: 12px; font-weight: 500; }
-.klide-machine-checklist-copy > span { font-size: 10px; line-height: 1.4; color: var(--fg-subtle); }
+.klide-machine-checklist-copy > span { font-size: 11px; line-height: 1.4; color: var(--fg-subtle); }
 .klide-machine-checklist-state { display: grid; place-items: center; color: var(--success); }
 .klide-machine-checklist .klide-machine-spinner { width: 11px; height: 11px; flex-basis: 11px; }
-.klide-machine-pending-dot { width: 7px; height: 7px; border: 1px solid var(--border); border-radius: 50%; }
+.klide-machine-pending-dot { width: 7px; height: 7px; border: var(--hairline); border-radius: 50%; }
 .klide-machine-checklist [data-state="waiting"] .klide-machine-checklist-copy { opacity: .6; }
 .klide-machine-actions[hidden] { display: none; }
 .klide-machine-setup-copy > .klide-button { justify-self: start; }
@@ -48,7 +48,7 @@
   border-color: transparent;
   color: var(--fg-subtle);
 }
-.klide-machine-setup-footer { flex-shrink: 0; align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--border); }
+.klide-machine-setup-footer { flex-shrink: 0; align-items: center; justify-content: space-between; padding-top: 12px; border-top: var(--hairline); }
 .klide-machine-setup-footer > .klide-button { flex-shrink: 0; height: 32px; }
 .klide-add-machine-dialog .klide-machine-steps { flex-shrink: 0; margin: 0; }
 .klide-add-machine-dialog .klide-machine-setup-copy { display: grid; flex-shrink: 0; gap: 10px; }
@@ -62,9 +62,9 @@
 .klide-add-machine-form p { margin: 0; color: var(--fg-subtle); line-height: 1.7; }
 .klide-add-machine-form label { display: grid; gap: 7px; }
 .klide-add-machine-dialog :is(input, select).klide-field { padding: 10px 14px; }
-.klide-add-machine-form input { width: 100%; min-height: 42px; box-sizing: border-box; border-radius: 12px; }
+.klide-add-machine-form input { width: 100%; min-height: 42px; box-sizing: border-box; border-radius: var(--radius-lg); }
 .klide-add-machine-form footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
-.klide-add-machine-dialog .klide-button { border-radius: 12px; min-height: 36px; }
+.klide-add-machine-dialog .klide-button { border-radius: var(--radius-lg); min-height: 36px; }
 .klide-add-machine-error { color: var(--danger); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 @keyframes klide-machine-dialog-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .klide-add-machine-dialog { animation: none; } }
@@ -74,7 +74,7 @@
 .klide-machine-discovery { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .klide-machine-discovery > p { flex-shrink: 0; color: var(--fg-subtle); margin: 0 0 12px; }
 .klide-machine-methods, .klide-machine-candidates { display: grid; gap: 10px; }
-.klide-machine-methods > button, .klide-machine-candidates > button { display: flex; align-items: center; gap: 16px; width: 100%; padding: 18px; text-align: left; font: inherit; color: var(--fg); background: var(--bg-panel); border: 1px solid var(--border); border-radius: 14px; cursor: default; }
+.klide-machine-methods > button, .klide-machine-candidates > button { display: flex; align-items: center; gap: 16px; width: 100%; padding: 18px; text-align: left; font: inherit; color: var(--fg); background: var(--bg-panel); border: var(--hairline); border-radius: var(--radius-xl); cursor: default; }
 .klide-machine-methods > button:hover, .klide-machine-candidates > button:hover { background: var(--bg-hover); }
 .klide-machine-methods > button > svg, .klide-machine-candidates > button > svg { flex-shrink: 0; color: var(--fg-subtle); }
 .klide-machine-methods > button > span, .klide-machine-candidates > button > span:first-of-type { display: grid; gap: 3px; flex: 1; min-width: 0; }
@@ -93,26 +93,26 @@
 .klide-machine-discovery .klide-machine-pages { flex-shrink: 0; margin-top: auto; }
 .klide-machine-ssh-fields { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; }
 .klide-machine-ssh-fields label { display: grid; gap: 6px; min-width: 0; font-size: 13px; }
-.klide-machine-ssh-fields input.klide-field { width: 100%; box-sizing: border-box; min-width: 0; min-height: 40px; padding: 10px 14px; border-radius: 12px; }
+.klide-machine-ssh-fields input.klide-field { width: 100%; box-sizing: border-box; min-width: 0; min-height: 40px; padding: 10px 14px; border-radius: var(--radius-lg); }
 .klide-machine-session { display: flex; flex-direction: column; flex: 1; gap: 10px; min-height: 0; margin-top: 12px; }
-.klide-machine-session-card { display: grid; align-content: center; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); }
+.klide-machine-session-card { display: grid; align-content: center; gap: 10px; padding: 14px; border: var(--hairline); border-radius: var(--radius-xl); background: var(--bg); }
 .klide-machine-session-card form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
 .klide-machine-session-card label { display: grid; gap: 7px; font-size: 13px; }
-.klide-machine-session-card input { min-width: 0; box-sizing: border-box; padding: 10px 14px; border-radius: 12px; }
+.klide-machine-session-card input { min-width: 0; box-sizing: border-box; padding: 10px 14px; border-radius: var(--radius-lg); }
 .klide-machine-session-card :is(h4, p) { margin: 0; }
 .klide-machine-session-card h4 { font-size: 14px; font-weight: 600; }
 .klide-machine-session-card p { font-size: 12px; line-height: 1.5; color: var(--fg-subtle); }
 .klide-machine-session-card form > button { grid-column: 2; grid-row: 1; }
 .klide-machine-session-card form > p { grid-column: 1 / -1; grid-row: 2; }
 .klide-machine-session-tools { display: flex; justify-content: flex-end; }
-.klide-machine-log { flex: 1; height: 0; min-height: 100px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; margin: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--fg-subtle); font: 11px/1.5 var(--font-mono); }
+.klide-machine-log { flex: 1; height: 0; min-height: 100px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; margin: 0; border: var(--hairline); border-radius: var(--radius-lg); background: var(--bg); color: var(--fg-subtle); font: 11px/1.5 var(--font-mono); }
 .klide-machine-fingerprint { font: 11px/1.5 var(--font-mono); overflow-wrap: anywhere; }
 .klide-machine-browser-signin { display: grid; justify-items: start; gap: 16px; min-width: 0; width: 100%; }
 .klide-remote-folders { display: grid; gap: 10px; min-width: 0; }
 .klide-remote-folder-address { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .klide-remote-folder-address input { flex: 1; width: 0; min-width: 0; font-size: 11px; }
 .klide-remote-folder-address .klide-button { padding-inline: 9px; }
-.klide-remote-folder-list { height: 140px; overflow: auto; border: 1px solid var(--border); border-radius: 12px; padding: 5px; }
+.klide-remote-folder-list { height: 140px; overflow: auto; border: var(--hairline); border-radius: var(--radius-lg); padding: 5px; }
 .klide-remote-folder-list button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 9px; border: 0; background: transparent; color: var(--fg); text-align: left; border-radius: 7px; cursor: default; font: inherit; font-size: 12px; }
 .klide-remote-folder-list button:hover { background: var(--bg-hover); }
 .klide-remote-folder-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -122,13 +122,13 @@
 .klide-remote-folders :is(button, input):focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .klide-repository-access { display: grid; gap: 10px; min-width: 0; }
 .klide-repository-access p { margin: 0; font-size: 12px; line-height: 1.6; }
-.klide-repository-account-warning { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
+.klide-repository-account-warning { display: grid; gap: 8px; padding: 12px; border: var(--hairline); border-radius: var(--radius-lg); }
 .klide-repository-push { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .klide-repository-author { overflow-wrap: anywhere; }
 .klide-machine-code { display: block; position: relative; width: 100%; max-width: 344px; min-width: 0; margin-block: 4px; color: var(--fg); }
 .klide-machine-code-readable { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .klide-machine-code-tiles { display: flex; align-items: center; gap: 5px; font: 500 22px/1 var(--font-mono); user-select: text; }
-.klide-machine-code-character { display: grid; place-items: center; flex: 1 1 0; min-width: 0; height: 46px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-panel); box-sizing: border-box; }
+.klide-machine-code-character { display: grid; place-items: center; flex: 1 1 0; min-width: 0; height: 46px; border: var(--hairline); border-radius: var(--radius-lg); background: var(--bg-panel); box-sizing: border-box; }
 .klide-machine-code-separator { flex: 0 0 8px; text-align: center; color: var(--fg-subtle); font-size: 16px; }
 .klide-machine-code-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .klide-machine-code-actions > .klide-button:last-child:not(:first-child) { background: var(--control-primary-bg); border-color: var(--control-primary-bg); color: var(--control-primary-fg); }
@@ -143,7 +143,7 @@
 .klide-machine-signin-verified > span:last-child { display: grid; gap: 5px; }
 .klide-machine-signin-verified strong { font-size: 14px; font-weight: 500; color: var(--fg); }
 .klide-machine-signin-verified > span > span { font-size: 12px; line-height: 1.5; color: var(--fg-subtle); }
-.klide-machine-signin-panel[data-state="verified"] { border-color: color-mix(in srgb, var(--success) 30%, var(--border)); border-radius: 18px; }
+.klide-machine-signin-panel[data-state="verified"] { border-color: color-mix(in srgb, var(--success) 30%, var(--border)); border-radius: var(--radius-2xl); }
 .klide-machine-signin-panel[data-state="verified"] .klide-machine-signin-content { max-height: 52px; opacity: 0; transform: scale(.96); pointer-events: none; }
 .klide-machine-signin-panel[data-state="verified"] .klide-machine-signin-verified { visibility: visible; opacity: 1; transform: none; transition-delay: 100ms, 0s, 0s; }
 @keyframes klide-signin-fade { from { filter: blur(3px); opacity: 0; } to { filter: blur(0); opacity: 1; } }
@@ -167,7 +167,7 @@
 }
 .klide-machine-server-steps { margin: 0; padding-left: 18px; display: grid; gap: 6px; line-height: 1.45; }
 .klide-machine-server-steps strong { color: var(--fg); font-weight: 500; }
-.klide-machine-private { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; }
+.klide-machine-private { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: var(--hairline); border-radius: var(--radius-lg); }
 .klide-machine-private > span { display: grid; gap: 2px; }
 .klide-machine-private strong { font-weight: 500; }
 .klide-machine-private > span > span { font-size: 12px; color: var(--fg-muted); line-height: 1.4; }

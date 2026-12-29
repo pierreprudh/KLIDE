@@ -236,7 +236,7 @@ export function ConnectorsSection({ workspaceRoot }: { workspaceRoot: string | n
     try {
       const probe = await probeConnector(connector.server, workspaceRoot);
       const tools = probe.tools.length;
-      notify(`${connector.label} connected · ${tools} tool${tools === 1 ? "" : "s"}`, { tone: "success" });
+      notify(`${connector.label} connected, ${tools} tool${tools === 1 ? "" : "s"}`, { tone: "success" });
     } catch (e) {
       notify(`${connector.label}: ${errMessage(e)}`, { tone: "error" });
     }

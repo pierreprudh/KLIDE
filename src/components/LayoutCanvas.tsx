@@ -141,8 +141,8 @@ export function LayoutCanvas({
         }}
       >
         <div style={{ textAlign: "center", padding: 4 }}>
-          <div style={{ color: "var(--accent)", fontSize: 12 }}>{title}</div>
-          <div style={{ color: "var(--fg-subtle)", fontSize: 10, marginTop: 2 }}>
+          <div style={{ color: "var(--accent-strong)", fontSize: 12 }}>{title}</div>
+          <div style={{ color: "var(--fg-subtle)", fontSize: 11, marginTop: 2 }}>
             {sizeLabel(config.size)}
           </div>
         </div>
@@ -191,7 +191,7 @@ export function LayoutCanvas({
           height: 230,
           padding: 8,
           borderRadius: "var(--radius-md)",
-          border: "1px solid var(--border)",
+          border: "var(--hairline)",
           background: "var(--bg)",
         }}
       >
@@ -214,7 +214,7 @@ export function LayoutCanvas({
           <div
             style={{
               borderRadius: "var(--radius-sm)",
-              border: "1px solid var(--border-strong)",
+              border: "var(--line-w) solid var(--border-strong)",
               background: "var(--bg-elevated)",
               display: "grid",
               placeItems: "center",
@@ -246,7 +246,7 @@ export function LayoutCanvas({
           fontFamily: "var(--font-ui)",
         }}
       >
-        Drag a panel's edge to resize · click a dashed strip to add · × to remove
+        Drag a panel's edge to resize, click a dashed strip to add, × to remove
       </div>
     </div>
   );

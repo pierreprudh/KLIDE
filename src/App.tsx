@@ -79,6 +79,7 @@ import { fetchCliSessionRun, fetchRunMessages, type Run, type RunMessage as Miss
 import { isDelegateId, type DelegateId } from "./delegates";
 import { getNextThemeId } from "./theme";
 import { SETTINGS, getSetting, setSetting, useSetting } from "./settingsStore";
+import { resetZoom, zoomBy } from "./appZoom";
 import { morph } from "./morph";
 import { WorkspaceStrip } from "./components/workspace/WorkspaceStrip";
 import { ViewModeSwitch, type ViewMode, type ViewModeOption } from "./components/ViewModeSwitch";
@@ -152,6 +153,7 @@ import {
 } from "./worktrees";
 import { createListenerScope, listen } from "./tauriEvents";
 import { registerSettingsOpener } from "./settingsNavigation";
+import { PreviewHost } from "./components/design/PreviewHost";
 import { openDesignMode } from "./designNavigation";
 import { registerAttachmentOpener } from "./attachmentNavigation";
 import { attachmentsRoot } from "./ipc/pdf";
@@ -228,6 +230,10 @@ function movesCaret(target: EventTarget | null): boolean {
     (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) &&
     target.value !== ""
   );
+}
+
+function toggleAppPreview() {
+  if (!openDesignMode(true)) notify("Open a conversation first. The preview sits beside it.");
 }
 
 function App() {
@@ -3283,11 +3289,11 @@ function App() {
     listeners.add(listen<WorktreeSetupDone>("worktree-setup:done", (e) => {
       const name = worktreeName(e.payload);
       if (e.payload.ok) {
-        notify(`Worktree setup finished · ${name}`);
+        notify(`Worktree setup finished for ${name}`);
       } else {
         const lines = e.payload.output.trim().split("\n");
         const tail = lines[lines.length - 1] ?? "";
-        notify(`Worktree setup failed · ${name}${tail ? ` — ${tail}` : ""}`, { tone: "error" });
+        notify(`Worktree setup failed for ${name}${tail ? ` — ${tail}` : ""}`, { tone: "error" });
       }
     }));
     return listeners.dispose;
@@ -3494,6 +3500,11 @@ function App() {
         return;
       }
       // Physical key, so AZERTY and QWERTY agree.
+      if (mod && e.shiftKey && e.code === "KeyB") {
+        e.preventDefault();
+        toggleAppPreview();
+        return;
+      }
       if (mod && e.shiftKey && e.code === "KeyD") {
         e.preventDefault();
         if (!openDesignMode()) notify("Open a conversation first — Design mode sends its review there.");
@@ -3542,6 +3553,9 @@ function App() {
     listeners.add(listen("menu:toggle-search", () => {
       setSearchVisible((v) => !v);
     }));
+    listeners.add(listen("menu:zoom-in", () => zoomBy(1)));
+    listeners.add(listen("menu:zoom-out", () => zoomBy(-1)));
+    listeners.add(listen("menu:zoom-reset", resetZoom));
     listeners.add(listen("menu:open-settings", () => {
       openOverlay("settings");
     }));
@@ -3750,6 +3764,7 @@ function App() {
     { id: "library-skills", label: "Library: Skills", action: () => { setLibrarySection("skills"); setPaletteOpen(false); } },
     { id: "back-to-workbench", label: "View: Back to Workbench", shortcut: "Esc", action: () => { back(); setPaletteOpen(false); } },
     { id: "git-review", label: "View: Git Review", shortcut: "⌘⇧G", action: () => { toggleOverlay("git-review"); setPaletteOpen(false); } },
+    { id: "app-preview", label: "View: App Preview", shortcut: "⌘⇧B", action: () => { setPaletteOpen(false); toggleAppPreview(); } },
     { id: "design-mode", label: "View: Design Mode", shortcut: "⌘⇧D", action: () => { setPaletteOpen(false); if (!openDesignMode()) notify("Open a conversation first — Design mode sends its review there."); } },
     { id: "create-pr", label: "Git: Create Pull Request…", action: () => { setPaletteOpen(false); void (async () => { try { const pr = await createPr(workspaceRoot, "Klide changes", null); setFileNotice(`PR: ${pr}`); } catch(e) { setFileNotice(`PR failed: ${e}`); } })(); } },
     { id: "worktree", label: "Agent: New Run in Worktree", action: () => { setPaletteOpen(false); void newWorktreeRun(); } },
@@ -3818,6 +3833,7 @@ function App() {
 
   const workspaceStrip = !workspaceStyle ? undefined : (
     <WorkspaceStrip
+      onPreview={toggleAppPreview}
       projects={workspaceProjects}
       activeRoot={workspaceRoot}
       primaryId={focusPrimaryConvoId}
@@ -4525,7 +4541,7 @@ function App() {
                       width: 440,
                       maxHeight: "calc(100% - 16px)",
                       background: "var(--bg-elevated)",
-                      border: "1px solid var(--panel-border)",
+                      border: "var(--hairline-panel)",
                       borderRadius: "var(--radius-md)",
                       boxShadow: "var(--panel-shadow)",
                       zIndex: 20,
@@ -4553,7 +4569,7 @@ function App() {
                       width: "min(900px, calc(100% - 16px))",
                       height: "calc(100% - 16px)",
                       background: "var(--bg-elevated)",
-                      border: "1px solid var(--panel-border)",
+                      border: "var(--hairline-panel)",
                       borderRadius: "var(--radius-md)",
                       boxShadow: "var(--panel-shadow)",
                       zIndex: 21,
@@ -5078,7 +5094,7 @@ function RacePaneHead({
         justifyContent: "center",
         gap: 8,
         padding: "0 16px",
-        borderBottom: "1px solid var(--border)",
+        borderBottom: "var(--hairline)",
       }}
     >
       <span style={{ display: "flex", alignItems: "center", opacity: active ? 1 : 0.7 }}>
@@ -5101,7 +5117,7 @@ function RacePaneHead({
       <span
         style={{
           fontSize: 11.5,
-          color: running ? "var(--accent)" : "var(--fg-dim)",
+          color: running ? "var(--accent-strong)" : "var(--fg-dim)",
           whiteSpace: "nowrap",
         }}
       >
@@ -5111,4 +5127,6 @@ function RacePaneHead({
   );
 }
 
-export default App;
+export default function KlideApp() {
+  return <PreviewHost><App /></PreviewHost>;
+}

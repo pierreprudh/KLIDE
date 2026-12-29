@@ -6,6 +6,7 @@
 
 import type { GitFile } from "./gitTypes";
 import type { PrComment, PrCommit, PullRequest, PullRequestDetails } from "./ipc/git";
+import { GAP } from "./gap";
 
 // ── Derivations ──────────────────────────────────────────────────────────────
 
@@ -299,8 +300,8 @@ export function prCheckSummary(checks: PullRequest["checks"]) {
   const other = total - failed - cancelled - pending - passed;
   const problems = [failed ? `${failed} failed` : "", cancelled ? `${cancelled} cancelled` : "", pending ? `${pending} pending` : ""].filter(Boolean);
   const value = !checks ? "Unavailable" : !total ? "None reported"
-    : [...problems, passed ? `${passed} passed` : "", other ? `${other} other` : ""].filter(Boolean).join(" · ");
-  const summary = !total ? value : problems.length ? problems.join(" · ") : passed === total ? "Passed" : "See results";
+    : [...problems, passed ? `${passed} passed` : "", other ? `${other} other` : ""].filter(Boolean).join(GAP);
+  const summary = !total ? value : problems.length ? problems.join(GAP) : passed === total ? "Passed" : "See results";
   const tone: PrSignalTone = failed || cancelled ? "attention" : total && passed === total ? "success" : pending ? "quiet" : "muted";
   return { passed, total, summary, value, tone };
 }

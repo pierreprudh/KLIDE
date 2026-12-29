@@ -161,7 +161,7 @@ function ToastCard({
         borderRadius: 999,
         border: "none",
         background: WASH,
-        color: button.primary ? "var(--accent)" : "var(--fg-strong)",
+        color: button.primary ? "var(--accent-strong)" : "var(--fg-strong)",
         fontSize: 12,
         transition: "transform 160ms var(--ease-out)",
       }}
@@ -193,7 +193,7 @@ function ToastCard({
         height: place.height,
         overflow: "hidden",
         boxSizing: "border-box",
-        borderRadius: 12,
+        borderRadius: "var(--radius-lg)",
         transformOrigin: "50% 0",
         transform: `translate3d(${x}px, ${y}px, 0) scale(${place.scale})`,
         opacity,
@@ -204,7 +204,7 @@ function ToastCard({
           : "var(--bg-elevated)",
         boxShadow: tucked
           ? `0 0 0 1px ${WASH}`
-          : "0 0 0 1px var(--panel-border), var(--panel-shadow)",
+          : "0 0 0 var(--line-w) var(--panel-border), var(--panel-shadow)",
         transition: leaving
           ? `transform ${ACCELERATE}, opacity ${ACCELERATE}`
           : `transform ${MOVE}, height ${MOVE}, opacity ${FADE}, background-color ${FADE}, box-shadow ${FADE}`,

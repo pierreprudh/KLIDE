@@ -1370,6 +1370,7 @@ fn bridge_hooks(app: &tauri::AppHandle) -> crate::coordination_bridge::BridgeHoo
     let cancel_app = app.clone();
     let recover_app = app.clone();
     let mission_app = app.clone();
+    let preview_app = app.clone();
     let permission_app = app.clone();
     let history_app = app.clone();
     crate::coordination_bridge::BridgeHooks {
@@ -1393,6 +1394,9 @@ fn bridge_hooks(app: &tauri::AppHandle) -> crate::coordination_bridge::BridgeHoo
             tauri::async_runtime::block_on(crate::missions::orchestration::execute(
                 mission_app.clone(), session.workspace_root.clone(), session.run_id.clone(), request,
             ))
+        })),
+        preview: Some(Box::new(move |session, input| {
+            crate::agent::relay_delegate_preview(&preview_app, session, input)
         })),
         permission: Some(Box::new(move |session, ask| {
             crate::agent::relay_delegate_permission(&permission_app, &session.run_id, &session.workspace_root, ask)

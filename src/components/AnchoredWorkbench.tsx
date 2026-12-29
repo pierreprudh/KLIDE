@@ -314,7 +314,7 @@ export function AnchoredWorkbench(props: Props) {
           overflow: "hidden",
         }}
       >
-        <div className="klide-anchored-side" data-open={sideVisible ? "true" : "false"} style={{ paddingTop: `var(--anchored-side-top, ${SIDE_TOP}px)` }} data-tauri-drag-region>
+        <div className="klide-anchored-side" data-open={sideVisible ? "true" : "false"} style={{ paddingTop: `var(--anchored-side-top, ${SIDE_TOP})` }} data-tauri-drag-region>
           {renderSide()}
         </div>
         <div className="klide-anchored-splitter" data-open={sideVisible ? "true" : "false"}>
@@ -405,7 +405,7 @@ export function AnchoredWorkbench(props: Props) {
             width: 460,
             maxHeight: "calc(100% - 28px)",
             background: "var(--bg-elevated)",
-            border: "1px solid var(--panel-border)",
+            border: "var(--hairline-panel)",
             borderRadius: "var(--radius-xl)",
             boxShadow: "var(--panel-shadow)",
             zIndex: 20,
@@ -430,16 +430,16 @@ export function AnchoredWorkbench(props: Props) {
 
 /** Chrome between two panes — wide enough to read as a gap and to grab. */
 const GUTTER = 8;
-/** Where the editor pane's top edge sits: the tab strip's 44px less the 1px
+/** Where the editor pane's top edge sits: the tab strip's height less the 1px
  *  it overlaps the pane by (.klide-etabs-strip). The AI pane starts on the
  *  same line, so every pane shares one top edge and the AI header lines up
  *  with the editor's first row rather than floating above it. */
-const ETAB_STRIP_H = 43;
+const ETAB_STRIP_H = "calc(var(--tab-band-h) - 1px)";
 /** The Explorer and the AI pane run to the window's top, like the rail: the
  *  AI pane one gutter below it, the Explorer's header centred on the tab row
- *  (`.klide-etabs-strip`: 44px, its 34px group 4px off the bottom → centre at
- *  23px; the 36px header from 5px). */
-const SIDE_TOP = 5;
+ *  (`.klide-etabs-strip`: its 34px group sits 4px off the bottom, so the 36px
+ *  header starts 39px above the strip's end). */
+const SIDE_TOP = "calc(var(--tab-band-h) - 39px)";
 
 function ColumnSurface({ children }: { children: ReactNode }) {
   // One pane of the workbench: white content on the chrome, rounded, with a

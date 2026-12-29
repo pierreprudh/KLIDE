@@ -322,7 +322,7 @@ export function ChoiceCards<T extends string>({
               textAlign: "left",
             }}
           >
-            <span style={{ color: active ? "var(--accent)" : "var(--fg-subtle)" }}>
+            <span style={{ color: active ? "var(--accent-strong)" : "var(--fg-subtle)" }}>
               {option.icon}
             </span>
             <span style={{ minWidth: 0 }}>
@@ -385,7 +385,7 @@ export function ThemeSwatch({ colors, size = 26 }: { colors: string[]; size?: nu
         width: size,
         height: size,
         borderRadius: "var(--radius-xs)",
-        border: "1px solid var(--border-strong)",
+        border: "var(--line-w) solid var(--border-strong)",
         overflow: "hidden",
         display: "grid",
         gridTemplateColumns: "1fr 1fr",
@@ -497,7 +497,7 @@ export function Stepper({
         gap: 2,
         padding: 2,
         borderRadius: "var(--radius-md)",
-        border: "1px solid var(--border-strong)",
+        border: "var(--line-w) solid var(--border-strong)",
         background: "color-mix(in srgb, var(--bg-elevated) 88%, transparent)",
       }}
     >
@@ -597,7 +597,7 @@ export function SizePicker({
               borderRadius: "var(--radius-sm)",
               border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
               background: active ? "var(--accent-soft)" : "transparent",
-              color: active ? "var(--accent)" : "var(--fg)",
+              color: active ? "var(--accent-strong)" : "var(--fg)",
               fontSize: 13,
             }}
           >
@@ -765,20 +765,13 @@ export function ModelList({ models, max }: { models: string[]; max?: number }) {
         flexWrap: "wrap",
         justifyContent: "flex-end",
         alignItems: "baseline",
-        columnGap: 6,
+        columnGap: 14,
         rowGap: 2,
         maxWidth: 420,
       }}
     >
-      {shown.map((model, i) => (
-        <span key={model} style={{ display: "inline-flex", alignItems: "baseline", gap: 6 }}>
-          {i > 0 && (
-            <span aria-hidden style={{ color: "var(--fg-dim)" }}>
-              ·
-            </span>
-          )}
-          <CodeText>{model}</CodeText>
-        </span>
+      {shown.map((model) => (
+        <CodeText key={model}>{model}</CodeText>
       ))}
       {hidden > 0 && (
         <span style={{ fontSize: 11, color: "var(--fg-dim)", whiteSpace: "nowrap" }}>
@@ -835,7 +828,7 @@ export function IconButton({
         width: 28,
         height: 28,
         borderRadius: "var(--radius-sm)",
-        border: "1px solid transparent",
+        border: "var(--line-w) solid transparent",
         background: "transparent",
         color: "var(--fg-subtle)",
         cursor: "default",

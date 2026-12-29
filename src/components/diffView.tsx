@@ -238,7 +238,7 @@ const DiffCodeRow = memo(function DiffCodeRow({
     textAlign: "right",
     paddingRight: 8,
     userSelect: "none",
-    fontSize: 10.5,
+    fontSize: 11,
     color: "var(--fg-dim)",
     cursor: onGutterClick ? "default" : undefined,
   };
@@ -255,7 +255,7 @@ const DiffCodeRow = memo(function DiffCodeRow({
     >
       <span aria-hidden style={{ background: marker }} />
       {compact ? (
-        <span style={{ ...gutterStyle, paddingRight: 6, borderRight: "1px solid var(--border)" }} onClick={onGutterClick} title={gutterTitle}>
+        <span style={{ ...gutterStyle, paddingRight: 6, borderRight: "var(--hairline)" }} onClick={onGutterClick} title={gutterTitle}>
           {block.newNo ?? block.oldNo ?? ""}
         </span>
       ) : (
@@ -263,7 +263,7 @@ const DiffCodeRow = memo(function DiffCodeRow({
           <span style={gutterStyle} onClick={onGutterClick} title={gutterTitle}>
             {block.oldNo ?? ""}
           </span>
-          <span style={{ ...gutterStyle, borderRight: "1px solid var(--border)" }} onClick={onGutterClick} title={gutterTitle}>
+          <span style={{ ...gutterStyle, borderRight: "var(--hairline)" }} onClick={onGutterClick} title={gutterTitle}>
             {block.newNo ?? ""}
           </span>
         </>
@@ -316,7 +316,7 @@ export function DiffStat({ additions, deletions }: { additions: number; deletion
             style={{
               width: 8, height: 8, borderRadius: 2,
               background: tone === "add" ? "var(--diff-add)" : tone === "del" ? "var(--diff-remove)" : "var(--bg-hover)",
-              boxShadow: tone === "none" ? "inset 0 0 0 1px var(--border)" : undefined,
+              boxShadow: tone === "none" ? "inset 0 0 0 var(--line-w) var(--border)" : undefined,
             }}
           />
         ))}
@@ -435,9 +435,9 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
       // A card's opening band with no context text (a new file) says nothing.
       if (rows.length === 0 && !block.text) return;
       rows.push(
-        <div key={i} style={{ display: "grid", gridTemplateColumns: compact ? COMPACT_COLUMNS : ROW_COLUMNS, minHeight: 20, lineHeight: "20px", color: "var(--fg-dim)", background: "color-mix(in srgb, var(--bg-hover) 70%, transparent)", fontSize: 10.5 }}>
+        <div key={i} style={{ display: "grid", gridTemplateColumns: compact ? COMPACT_COLUMNS : ROW_COLUMNS, minHeight: 20, lineHeight: "20px", color: "var(--fg-dim)", background: "color-mix(in srgb, var(--bg-hover) 70%, transparent)", fontSize: 11 }}>
           <span />
-          <span style={{ gridColumn: compact ? "span 1" : "span 2", textAlign: "center", userSelect: "none", letterSpacing: "2px", borderRight: "1px solid var(--border)" }}>···</span>
+          <span style={{ gridColumn: compact ? "span 1" : "span 2", textAlign: "center", userSelect: "none", letterSpacing: "2px", borderRight: "var(--hairline)" }}>···</span>
           <span />
           <span style={{ whiteSpace: "pre", overflow: "hidden", textOverflow: "ellipsis" }}>{block.text}</span>
         </div>
@@ -530,7 +530,7 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
           <section
             key={card.key}
             data-diff-path={card.path ?? undefined}
-            style={{ marginTop: flush && cardIndex === 0 ? 0 : 12, border: "1px solid var(--border)", borderRadius: "var(--radius-xl)", background: "var(--bg-elevated)", overflow: sticky ? "visible" : "hidden" }}
+            style={{ marginTop: flush && cardIndex === 0 ? 0 : 12, border: "var(--hairline)", borderRadius: "var(--radius-xl)", background: "var(--bg-elevated)", overflow: sticky ? "visible" : "hidden" }}
           >
             {card.path != null && (
               <div style={sticky ? { position: "sticky", top: 0, zIndex: 1, margin: "-1px -1px 0", background: stickyBackdrop } : undefined}>
@@ -540,8 +540,8 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
                 style={{
                   height: 32, display: "flex", alignItems: "center", gap: 8, padding: "0 12px", cursor: "default", userSelect: "none",
                   ...(sticky
-                    ? { border: "1px solid var(--border)", borderRadius: collapsed ? "var(--radius-xl)" : "var(--radius-xl) var(--radius-xl) 0 0", background: "var(--bg-elevated)" }
-                    : { borderBottom: collapsed ? "none" : "1px solid var(--border)" }),
+                    ? { border: "var(--hairline)", borderRadius: collapsed ? "var(--radius-xl)" : "var(--radius-xl) var(--radius-xl) 0 0", background: "var(--bg-elevated)" }
+                    : { borderBottom: collapsed ? "none" : "var(--hairline)" }),
                 }}
               >
                 <span style={{ display: "inline-flex", flexShrink: 0 }}><FileTypeIcon name={card.path.split("/").pop() ?? card.path} size={14} /></span>
@@ -550,7 +550,7 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
                 </span>
                 <span style={{ flex: 1 }} />
                 {counts && !image && (
-                  <span style={{ fontSize: 10.5, flexShrink: 0 }}>
+                  <span style={{ fontSize: 11, flexShrink: 0 }}>
                     <span style={{ color: "var(--diff-add)" }}>+{counts.additions}</span>{" "}
                     <span style={{ color: "var(--diff-remove)" }}>−{counts.deletions}</span>
                   </span>
@@ -588,7 +588,7 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
           <button
             type="button"
             onClick={() => setShowFullDiff(true)}
-            style={{ border: "none", background: "transparent", color: "var(--accent)", cursor: "default", font: "inherit", padding: 0 }}
+            style={{ border: "none", background: "transparent", color: "var(--accent-strong)", cursor: "default", font: "inherit", padding: 0 }}
           >
             Show full diff
           </button>

@@ -14,13 +14,15 @@ export type DesignCanvas = {
 };
 
 /** Put `url` (a dev server on this machine) on the canvas. */
-export const openDesignCanvas = (url: string) => invoke<DesignCanvas>("design_canvas_open", { url });
+export const openDesignCanvas = (url: string, previous?: string) => invoke<DesignCanvas>("design_canvas_open", { url, previous });
+
+export const designCanvasAlive = (token: string) => invoke<boolean>("design_canvas_alive", { token });
 
 /** Stop the canvas proxy. */
-export const closeDesignCanvas = () => invoke<void>("design_canvas_close");
+export const closeDesignCanvas = (token: string) => invoke<void>("design_canvas_close", { token });
 
-/** Dev-server addresses answering on the usual ports right now. */
-export const designCanvasCandidates = () => invoke<string[]>("design_canvas_candidates");
+/** Only verified project listeners may reconnect automatically. */
+export const designCanvasCandidates = (workspace: string) => invoke<{ project: string[]; other: string[] }>("design_canvas_candidates", { workspace });
 
 /** The project's dev server as Design mode started it. */
 export type DevServerStatus = {
@@ -33,7 +35,8 @@ export type DevServerStatus = {
   exitCode: number | null;
 };
 
-/** Start `command` (the project's dev script) in the project folder. */
-export const runDevServer = (workspace: string, command: string) => invoke<void>("design_dev_run", { workspace, command });
-export const devServerStatus = () => invoke<DevServerStatus>("design_dev_status");
-export const stopDevServer = () => invoke<void>("design_dev_stop");
+/** Start `command` (the project's dev script) in the project folder. The first
+ *  launch asks in a macOS dialog; `false` means the user said no there. */
+export const runDevServer = (workspace: string, command: string) => invoke<boolean>("design_dev_run", { workspace, command });
+export const devServerStatus = (workspace: string) => invoke<DevServerStatus>("design_dev_status", { workspace });
+export const stopDevServer = (workspace: string) => invoke<void>("design_dev_stop", { workspace });

@@ -19,6 +19,7 @@ import { ProviderLogo } from "./icons";
 import { Z } from "../../zLayers";
 import { errMessage } from "../../errors";
 import { openSettingsSection } from "../../settingsNavigation";
+import { GAP as TEXT_GAP } from "../../gap";
 
 const PREFIX = "hermes-source:";
 const CATEGORIES = ["API", "Local", "Self-hosted", "Subscription"];
@@ -77,7 +78,7 @@ function Eyebrow({ label, open, held, quiet, ...rest }: { label: string; open: b
   return <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={open} className="stack-side-heading" {...rest}
     style={{ width: "100%", display: "flex", alignItems: "center", gap: 5, padding: "7px 9px", border: "none", borderRadius: "var(--radius-sm)",
       background: open ? "var(--menu-row-hover)" : "transparent", cursor: "default", textAlign: "left", font: "inherit",
-      fontSize: 9.5, fontWeight: 600, letterSpacing: "0.07em", textTransform: "uppercase",
+      fontSize: 11, fontWeight: 600, letterSpacing: "0.07em", textTransform: "uppercase",
       color: open || held ? "var(--fg-strong)" : "var(--fg-dim)", opacity: quiet ? 0.5 : 1,
       transition: "color var(--motion-med) var(--ease-out), background var(--motion-med) var(--ease-out)" }}>
     <span style={{ flex: 1, minWidth: 0 }}>{label}</span>
@@ -262,7 +263,7 @@ export function HarnessModelPicker({ harness = "hermes", model, onChange, disabl
   }, [models, query, source, favTick]);
   const favoriteCount = source ? filteredModels.filter((id) => isFavModel(source, id)).length : 0;
   const sectioned = !query.trim() && favoriteCount > 0 && favoriteCount < filteredModels.length;
-  const sectionStyle = { padding: "7px 9px 3px", fontSize: 9.5, fontWeight: 600, letterSpacing: "0.07em", textTransform: "uppercase" as const, color: "var(--fg-dim)" };
+  const sectionStyle = { padding: "7px 9px 3px", fontSize: 11, fontWeight: 600, letterSpacing: "0.07em", textTransform: "uppercase" as const, color: "var(--fg-dim)" };
   // The side card's row fill eases at the medium beat, not the fast one.
   const style: CSSProperties = { ...MODEL_ROW_STYLE, transition: `background var(--motion-med) var(--ease-out), color var(--motion-med) var(--ease-out)` };
   const select = (id: string) => {
@@ -289,8 +290,8 @@ export function HarnessModelPicker({ harness = "hermes", model, onChange, disabl
   const heightEase = `height ${GLIDE_MS}ms ${EASE}`;
   return <div style={{ flex: fluid ? 1 : "0 1 112px", minWidth: 64, maxWidth: fluid ? undefined : 138 }}>
     <button type="button" ref={menu.triggerRef} disabled={disabled} aria-haspopup="menu" aria-expanded={menu.open}
-      title={current ? `${current.provider} · ${current.model}` : model} style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: fluid ? "flex-start" : "flex-end", gap: 5,
-        width: "100%", height: 26, padding: "0 22px 0 8px", borderRadius: 12, border: "1px solid transparent",
+      title={current ? `${current.provider}, ${current.model}` : model} style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: fluid ? "flex-start" : "flex-end", gap: 5,
+        width: "100%", height: 26, padding: "0 22px 0 8px", borderRadius: "var(--radius-lg)", border: "var(--line-w) solid transparent",
         background: menu.open && !bareHover ? "var(--bg-hover)" : "transparent", boxShadow: "none", color: menu.open ? "var(--fg-strong)" : "var(--fg-subtle)",
         font: "inherit", fontSize: 11, fontWeight: 500, cursor: "default",
         transition: "background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)" }}
@@ -359,7 +360,7 @@ export function HarnessModelPicker({ harness = "hermes", model, onChange, disabl
               <ProviderLogo id={p.id === NOUS_SOURCE ? "hermes" : p.id as ProviderId} size={16} />
             </span>
             <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", opacity: dimmed ? 0.45 : 1 }}>{p.name}</span>
-            {unsupported ? <span style={{ fontSize: 10, color: "var(--fg-dim)", whiteSpace: "nowrap" }}>{support[p.id] ? "Needs bridge" : "Checking…"}</span>
+            {unsupported ? <span style={{ fontSize: 11, color: "var(--fg-dim)", whiteSpace: "nowrap" }}>{support[p.id] ? "Needs bridge" : "Checking…"}</span>
               : keyless.has(p.id) && <Leadout />}
           </button>;
         })}
@@ -376,7 +377,7 @@ export function HarnessModelPicker({ harness = "hermes", model, onChange, disabl
           title={category === OWN ? ownTitle : sources.find((p) => p.id === source)?.name ?? "Models"}
           caption={category === OWN ? (harness === "hermes" ? (saved ? "Hermes’s configured source" : ownNative ? "Hermes’s own setup" : "Not set up yet") : `${harnessName}’s own models`) : loading ? "Loading models…" : `${models.length} models available`} />
         {category === "Subscription" && <div style={{ padding: 9, fontSize: 11, color: "var(--fg-subtle)" }}>{source === NOUS_SOURCE ? "Uses your Nous Portal allowance. Hermes manages authentication." : harness === "hermes" ? "Uses this subscription through Hermes’s own authentication." : "Uses the harness’s own authentication."}</div>}
-        {!(category === OWN && harness === "hermes" && !saved) && <div style={{ flexShrink: 0, padding: "6px 8px", borderBottom: "1px solid var(--panel-border)" }}>
+        {!(category === OWN && harness === "hermes" && !saved) && <div style={{ flexShrink: 0, padding: "6px 8px", borderBottom: "var(--hairline-panel)" }}>
         <input aria-label="Search or enter model" value={query} placeholder="Filter models…" style={MODEL_FILTER_STYLE}
           onFocus={(e) => { e.currentTarget.style.borderColor = "color-mix(in srgb, var(--accent) 50%, var(--border))"; e.currentTarget.style.background = "var(--bg-elevated)"; }}
           onBlur={(e) => { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.background = "var(--bg)"; }} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && query.trim() && !loading && !error) select(query.trim()); }} />
@@ -387,7 +388,7 @@ export function HarnessModelPicker({ harness = "hermes", model, onChange, disabl
           style={{ ...style, display: "flex", flexDirection: "column", alignItems: "stretch", gap: 2, background: model === "default" ? "var(--menu-row-active)" : undefined }}
           onClick={() => { onChange("default"); menu.close(); menu.triggerRef.current?.focus(); }}>
           <span style={{ display: "flex", alignItems: "center", gap: 8 }}><ProviderLogo id="hermes" size={16} /><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ownNative.model}</span></span>
-          <span style={{ fontSize: 10.5, color: "var(--fg-dim)", whiteSpace: "normal", lineHeight: 1.3 }}>{describeOwnSetup(ownNative)} · change it in Settings</span>
+          <span style={{ fontSize: 11, color: "var(--fg-dim)", whiteSpace: "normal", lineHeight: 1.3 }}>{describeOwnSetup(ownNative)}{TEXT_GAP}change it in Settings</span>
         </button>}
         {category === OWN && harness === "hermes" && !saved && !ownNative && <div style={{ padding: 9, fontSize: 12, color: "var(--fg-subtle)" }}>Hermes isn’t set up yet. Run `hermes setup` in a terminal, or give it a Klide source.<button type="button" style={style} onClick={() => { menu.close(); openSettingsSection("subscription"); }}>Open Settings ↗</button></div>}
         {loading && <div style={{ padding: 9, fontSize: 12 }}>Loading models…</div>}
@@ -417,7 +418,7 @@ export function HarnessModelPicker({ harness = "hermes", model, onChange, disabl
                 opacity: isFavModel(source, id) ? 1 : undefined, transition: "opacity 120ms ease, color 120ms ease" }}>
               <StarIcon filled={isFavModel(source, id)} />
             </span></div>
-          {id.includes("/") && <div style={{ fontSize: 10, color: "var(--fg-dim)", marginLeft: 26, marginTop: 2 }}>{id}</div>}
+          {id.includes("/") && <div style={{ fontSize: 11, color: "var(--fg-dim)", marginLeft: 26, marginTop: 2 }}>{id}</div>}
         </button></Fragment>)}
         {!error && !loading && query.trim() && !models.includes(query.trim()) && <button type="button" role="menuitem" style={style} onClick={() => select(query.trim())}>Use “{query.trim()}”</button>}
         </div>

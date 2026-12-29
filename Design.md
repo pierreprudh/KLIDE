@@ -11,11 +11,11 @@ seo:
     - "Water-blue accent (#2596BE), kept for what is highlighted"
     - "Opacity-driven grays — every tonal shade derives from #1c1c1c at 4%, 40%, 82%, 83% transparency"
     - "Soft cool-grey borders, subtle panel shadows and fine row dividers"
-    - "Rounded grouped panels (20px) and controls (12px); pill-shaped switches"
+    - "Rounded grouped panels (12px) and controls (8px); pill-shaped switches"
   tags:
     - "AI & LLM Platforms"
     - "Developer Tools & IDEs"
-  lastUpdated: "2026-12-28"
+  lastUpdated: "2026-12-29"
   author:
     name: "Pierre Prudhomme"
   opening: |
@@ -40,10 +40,10 @@ seo:
       answer: "Klide uses the native system font stack (San Francisco on macOS) for the UI, locally bundled Inter for the wordmark, and Monaspace Neon for code. The type scale runs 12px (xs) → 24px (xxl) in 6 steps. Use regular copy and restrained medium/semibold emphasis while preserving the existing type scale."
     - id: "opacity-grays"
       title: "Why does Klide derive grays from opacity instead of hex values?"
-      answer: "The foundation uses cool light grey (#F5F6F7), white (#FFFFFF) and cool-grey borders (#E4E7EB). Charcoal opacity stops provide coherent hover fills and text hierarchies without beige or cream tints."
+      answer: "The foundation uses cool light grey (#F5F6F7), white (#FFFFFF) and cool-grey borders (#E4E7EB, #DADEE3 in Cerulean). Charcoal opacity stops provide coherent hover fills and text hierarchies without beige or cream tints."
     - id: "shape-language"
       title: "What is Klide's shape language?"
-      answer: "Related settings use 20px rounded groups and 12px rounded controls, with generous spacing, fine dividers and subtle shadows. Compact utility elements can use the smaller radius tokens. Switches stay pill-shaped. Chevrons are functional dropdown or disclosure affordances; full arrows convey directional navigation."
+      answer: "Corners follow the size of the thing: 12px for windows, dialogs and settings groups, 10px for cards, panes and menus, 8px for buttons and fields, 6px and less for rows and small parts. Nothing is rounder than 12px except the Welcome picture (14px). Switches stay pill-shaped. Chevrons are functional dropdown or disclosure affordances; full arrows convey directional navigation."
     - id: "use-in-project"
       title: "Can I use this DESIGN.md to drive changes in the app?"
       answer: "Yes — this file is the source of truth. To change a color, spacing value, or radius, edit the value here AND in `src/styles/tokens.css`. The tokens.css file is the actual implementation; this file is the human-readable spec. Every variable has a Key in the tokens table below so you can grep for it."
@@ -56,7 +56,7 @@ colors:
   # Foundation — shared across the app's light themes
   chrome:  "#F5F6F7"   # Rails, sidebars and app chrome (--bg)
   surface: "#FFFFFF"   # Content, editor, terminal and panels
-  border:  "#E4E7EB"   # Cool-neutral dividers and outlines
+  border:  "#E4E7EB"   # Cool-neutral dividers and outlines. Cerulean: #DADEE3, Cerulean Dark: #302F2A
   # Tonal axis (every gray is the same charcoal at different transparency)
   charcoal:        "#1c1c1c"   # Primary text, headings, dark CTA fills
   charcoal-83:     "rgba(28, 28, 28, 0.83)"   # Strong secondary text
@@ -64,6 +64,10 @@ colors:
   charcoal-40:     "rgba(28, 28, 28, 0.40)"   # Interactive borders, button outlines
   charcoal-4:      "rgba(28, 28, 28, 0.04)"   # Subtle hover backgrounds, micro-tints
   muted:           "#5f5f5d"   # Secondary text, descriptions, captions
+  # Cerulean, the main theme, is one step sharper (dark side in brackets):
+  cerulean-text:   "rgba(28, 27, 24, 0.93)"   # --fg (#DDDBD4)
+  cerulean-muted:  "#5A5852"                  # --fg-subtle (#A2A098)
+  cerulean-dim:    "rgba(28, 27, 24, 0.64)"   # --fg-dim (#8A8880), the faintest grey that still passes as text
   # Accent (the main theme, Cerulean: water blue)
   accent:         "#2596BE"   # Primary interactive accent
   accent-soft:    "rgba(37, 150, 190, 0.12)"   # Subtle accent tint
@@ -75,7 +79,7 @@ colors:
                               # where the accent already passes (dark themes, github-light).
   # Status
   success:        "#387E5D"   # Passes 4.5:1 as text
-  warning:        "#946920"   # Warm amber, not red — dark enough for 4.5:1 as text
+  warning:        "#80591A"   # Warm amber, not red — dark enough for 4.5:1 as text
   danger:         "#B5524B"   # Muted brick, not bright red
   # Inset shadow signature (for dark CTAs)
   inset-highlight: "rgba(255, 255, 255, 0.20)"   # Top-edge white line
@@ -91,7 +95,8 @@ colors:
   #   --fg-strong     → charcoal
   #   --fg            → charcoal-82
   #   --fg-subtle     → muted
-  #   --fg-dim        → decorative/disabled tint; meaningful secondary text uses --fg-subtle
+  #   --fg-dim        → faintest tint. It passes 4.5:1 only in the two Cerulean themes, so
+  #                     secondary text people need uses --fg-subtle
   #   --border        → border
   #   --border-strong → charcoal-40
   #   --accent        → accent
@@ -117,10 +122,10 @@ rounded:
   micro:       4px   # Small marks
   standard:    6px   # Buttons, inputs, navigation
   comfortable: 8px   # Compact cards, dividers
-  card:        12px  # Standard cards, image containers
-  container:   16px  # Footer sections, large panels (rare)
-  settings-panel:   20px  # Rounded settings groups
-  settings-control: 12px  # Settings buttons, inputs and selects
+  card:        10px  # Cards, panes, the message box, menus (--radius-xl)
+  container:   12px  # Windows, dialogs, settings groups (--radius-2xl)
+  settings-panel:   12px  # Settings groups
+  settings-control: 8px   # Settings buttons, inputs and selects
   full:        9999px  # Pill-shaped switches and icon toggles
 
 spacing:
@@ -250,7 +255,7 @@ themes:
     name: "Cerulean Dark"
     description: "Cerulean at night, and the dark default. Soft black surfaces, water blue only where something is highlighted."
     isDark: true
-    swatches: ["#11110F", "#171715", "#4FB4D8", "#C8C6BE"]
+    swatches: ["#11110F", "#1B1B1A", "#4FB4D8", "#DDDBD4"]
   - id: klide-light
     name: "Klide Light"
     description: "Light-grey chrome, white content and a soft sage accent."
@@ -294,16 +299,20 @@ themes:
 principles:
   - "Page titles stand alone by default. Use subtitles only for useful additional context; place specific explanations beside the controls they clarify."
   - "Light grey and white throughout. Chrome is #F5F6F7; content is #FFFFFF. No beige, cream, parchment or warm off-white UI backgrounds."
-  - "Water blue, rarely. The accent (#2596BE) marks the few things that are highlighted, so it is noticed. Buttons are charcoal, and a page at rest has almost no colour."
+  - "Water blue, rarely. The accent (#2596BE) marks the few things that are highlighted, so it is noticed. Buttons and on/off switches are charcoal (white in dark themes), and a page at rest has almost no colour."
   - "Charcoal over black. Text is #1c1c1c, not #000. The slight off-black reads as organic, not digital."
   - "Opacity grays over hex grays. Every gray is the same charcoal at a different transparency. Tonal coherence is automatic."
-  - "Soft borders and subtle shadows contain rounded groups. Keep dividers fine and spacing generous."
+  - "Crisp edges contain rounded groups: a fine, defined line and one close shadow, never a wide haze. Outlines and dividers use --hairline (or -soft, -panel, -composer), which is one real pixel in the two Cerulean themes; corners use the --radius tokens. No frost behind text that sits on a plain surface. Keep dividers fine and spacing generous."
+  - "The app opens at 95% (`src/appZoom.ts`). The window buttons don't zoom, so anything level with them divides by --window-zoom."
+  - "Readable at that size. No text under 11px (10.4pt; Apple's minimum on the Mac is 10pt), text at 4.5:1 on its surface, and controls that take clicks over at least 20pt: a smaller one adds `.klide-hit`. As text, the accent is --accent-strong. `src/styles/focus-contrast.test.mjs` checks the sizes and the main colours."
+  - "Two surfaces, always told apart. The page is lighter than the chrome (#1B1B1A on #11110F in Cerulean Dark); the code editor stays as dark as the chrome, so there the outline does the work. Either way it is visible on all four sides."
+  - "Navigation recedes. The rail's names sit a step behind the page's text; the open row and the pointer bring them forward."
   - "Selection is a grey lift, not a colour. Picked rows in lists and menus (Explorer, Git Review files, Where it runs) fill with the text colour at ~10% and hover at ~5%, on 8px corners — never the accent. The one exception is the rail in Cerulean and Cerulean Dark, where the row you are on is water blue."
-  - "The anchored IDE is rounded panes on the chrome: the editor, AI panel and terminal are 14px cards with a fine border and an 8px gutter between them, the Explorer sits straight on the chrome. Open tabs share one soft rounded group and the open file's tab grows into the editor. Code is set at 1.7. The status bar holds state (branch, file, language) and two controls, in one font."
-  - "Code intelligence reads as Klide, not Monaco. Suggestions, hovers and signatures are solid paper sheets with 12px corners, a fine border and one soft shadow; rows are inset, with no symbol icons; a match stands out by weight; brackets take the ink of the text; files are named from the open folder; an error is one fine line, not a wave. Errors and warnings use --danger and --warning (EDITOR_SIGNALS in src/theme.ts mirrors the tokens)."
+  - "The anchored IDE is rounded panes on the chrome: the editor, AI panel and terminal are 10px cards with a fine border and an 8px gutter between them, the Explorer sits straight on the chrome. Open tabs share one soft rounded group and the open file's tab grows into the editor. Code is set at 1.7. The status bar holds state (branch, file, language) and two controls, in one font."
+  - "Code intelligence reads as Klide, not Monaco. Suggestions, hovers and signatures are solid paper sheets with 10px corners, a fine border and one soft shadow; rows are inset, with no symbol icons; a match stands out by weight; brackets take the ink of the text; files are named from the open folder; an error is one fine line, not a wave. Errors and warnings use --danger and --warning (EDITOR_SIGNALS in src/theme.ts mirrors the tokens)."
   - "San Francisco for the macOS interface; Inter for the wordmark. Keep the current light and dark themes."
   - "Monaspace over JetBrains. Code gets a different typeface. Same warmth, but mechanical."
-  - "No chips, status dots, side stripes or middle dots. Separate things with space, weight or a quieter ink. The one dot is the rail's mark for a conversation that finished unseen."
+  - "No chips, status dots, side stripes or middle dots. Separate things with space, weight or a quieter ink: `GAP` (`src/gap.ts`) between two facts on a line, a comma in a sentence or a tooltip. The one dot is the rail's mark for a conversation that finished unseen."
   - "Restrained emphasis. Preserve existing component hierarchy and use stronger weights only where useful."
 
 # ─────────────────────────────────────────────────────────────────────────────

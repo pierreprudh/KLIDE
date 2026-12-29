@@ -18,14 +18,14 @@
 /* A framed figure inside the island's gutters, like the rows above it: a
    hairline frame, soft corners, and the drawing scaled to sit inside it with
    a little ground around. The card opens the drawing full size. */
-.klide-visual-thumb { appearance: none; position: relative; display: block; width: 100%; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: inherit; font: inherit; text-align: left; cursor: zoom-in; transition: border-color var(--motion-fast) var(--ease-out), height 160ms var(--ease-soft); }
+.klide-visual-thumb { appearance: none; position: relative; display: block; width: 100%; padding: 0; overflow: hidden; border: var(--hairline); border-radius: var(--radius-lg); background: var(--bg); color: inherit; font: inherit; text-align: left; cursor: zoom-in; transition: border-color var(--motion-fast) var(--ease-out), height 160ms var(--ease-soft); }
 .klide-visual-thumb:hover, .klide-visual-thumb:focus-visible { border-color: var(--border-strong); }
 .klide-visual-thumb:focus-visible { outline: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
 /* Laid out at its natural width in the card's corner, then scaled from there;
    the card's height follows the scaled drawing (set inline). */
 .klide-visual-thumb-drawing { position: absolute; top: 0; left: 0; transform-origin: top left; pointer-events: none; }
 .klide-visual-thumb-drawing > .klide-viz { padding: 0; }
-.klide-visual-thumb-open { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-elevated); color: var(--fg-subtle); opacity: 0; transition: opacity 140ms var(--ease-soft); }
+.klide-visual-thumb-open { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; border: var(--hairline); background: var(--bg-elevated); color: var(--fg-subtle); opacity: 0; transition: opacity 140ms var(--ease-soft); }
 .klide-visual-thumb:hover .klide-visual-thumb-open, .klide-visual-thumb:focus-visible .klide-visual-thumb-open { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .klide-visual-thumb { transition: border-color var(--motion-fast) var(--ease-out); } }
 /* The row's right end is one slot, not two things: the count stands there at

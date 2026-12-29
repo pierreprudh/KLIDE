@@ -188,7 +188,7 @@
   gap: 4px;
   padding: 4px 6px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--fg-dim);
   font: inherit;
@@ -226,7 +226,7 @@
 }
 
 .klide-mission-review-icon[data-accept] {
-  color: var(--accent);
+  color: var(--accent-strong);
 }
 
 .klide-mission-review-icon:hover:not(:disabled) {
@@ -260,7 +260,7 @@
 .klide-mission-review-content {
   margin: 2px 12px 8px 58px;
   padding-left: 10px;
-  border-left: 1px solid var(--border);
+  border-left: var(--hairline);
   color: var(--fg-subtle);
   font-size: 12px;
   overflow-wrap: anywhere;

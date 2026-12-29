@@ -164,7 +164,7 @@ function PeerLinkItem({
           gap: 7,
           height: 22,
           padding: "0 4px",
-          border: "1px solid transparent",
+          border: "var(--line-w) solid transparent",
           borderRadius: 999,
           background: open ? "var(--bg-hover)" : "transparent",
           color: "inherit",
@@ -203,7 +203,7 @@ function PeerLinkItem({
             width: CARD_WIDTH,
             padding: "8px 10px 9px",
             borderRadius: "var(--radius-md)",
-            border: "1px solid var(--border-strong)",
+            border: "var(--line-w) solid var(--border-strong)",
             background: "var(--bg-elevated)",
             boxShadow: "0 10px 26px rgba(38, 38, 32, 0.14)",
             zIndex: Z.popover + 5,
@@ -212,7 +212,7 @@ function PeerLinkItem({
             color: "var(--fg)",
           }}
         >
-          <div style={{ fontSize: 10.5, lineHeight: 1.3, color: "var(--fg-dim)" }}>Agent conversation</div>
+          <div style={{ fontSize: 11, lineHeight: 1.3, color: "var(--fg-dim)" }}>Agent conversation</div>
           {/* This thread first, then the peer. Only the peer is a link — the
               card is already inside this one. */}
           <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, fontSize: 12, lineHeight: 1.35, color: "var(--fg-subtle)" }}>
@@ -229,7 +229,7 @@ function PeerLinkItem({
               onClick={() => void toggleExchange()}
               aria-expanded={false}
               title="Show what was exchanged"
-              style={{ display: "flex", alignItems: "stretch", gap: 9, padding: 0, border: 0, background: "transparent", color: "var(--fg-dim)", font: "inherit", fontSize: 10.5, lineHeight: 1.3, textAlign: "left", cursor: "default", minHeight: 16 }}
+              style={{ display: "flex", alignItems: "stretch", gap: 9, padding: 0, border: 0, background: "transparent", color: "var(--fg-dim)", font: "inherit", fontSize: 11, lineHeight: 1.3, textAlign: "left", cursor: "default", minHeight: 16 }}
               onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-subtle)"; }}
               onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-dim)"; }}
             >

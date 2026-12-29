@@ -225,7 +225,7 @@ export function InlineMenu({
           aria-label={`${label} — ${display}`}
           aria-haspopup="listbox"
           aria-expanded={open}
-          title={`${label} · ${display}`}
+          title={`${label}, ${display}`}
           style={{
             width: 28,
             height: 28,
@@ -235,7 +235,7 @@ export function InlineMenu({
             border: "none",
             borderRadius: "50%",
             background: open || hover ? "var(--bg-hover)" : "transparent",
-            color: "var(--accent)",
+            color: "var(--accent-strong)",
             cursor: "default",
             transition:
               "background var(--motion-fast) var(--ease-out), color var(--motion-med) var(--ease-out)",
@@ -276,10 +276,10 @@ export function InlineMenu({
           alignItems: "center",
           gap: 6,
           height: 26,
-          border: "1px solid transparent",
+          border: "var(--line-w) solid transparent",
           background: open || hover ? "var(--bg-hover)" : "transparent",
           padding: "0 9px 0 8px",
-          borderRadius: 12,
+          borderRadius: "var(--radius-lg)",
           fontSize: 11,
           fontWeight: 500,
           fontFamily: mono ? "var(--font-mono)" : "inherit",
@@ -361,7 +361,7 @@ export function InlineMenu({
               alignItems: "center",
               gap: 9,
               padding: "10px 12px 9px",
-              borderBottom: "1px solid var(--panel-border)",
+              borderBottom: "var(--hairline-panel)",
               background: "color-mix(in srgb, var(--panel-highlight) 30%, transparent)",
             }}
           >
@@ -373,7 +373,7 @@ export function InlineMenu({
                 height: 26,
                 borderRadius: 8,
                 background: "var(--bg-elevated)",
-                border: "1px solid var(--border)",
+                border: "var(--hairline)",
                 color: "var(--fg-subtle)",
                 flexShrink: 0,
               }}
@@ -391,7 +391,7 @@ export function InlineMenu({
               >
                 {header.title}
               </div>
-              <div style={{ fontSize: 10, color: "var(--fg-dim)", marginTop: 1 }}>
+              <div style={{ fontSize: 11, color: "var(--fg-dim)", marginTop: 1 }}>
                 {header.caption}
               </div>
             </div>
@@ -489,7 +489,7 @@ export function InlineMenu({
                       style={{
                         marginTop: 2,
                         marginLeft: hasIcons ? 26 : 0,
-                        fontSize: 10,
+                        fontSize: 11,
                         color: "var(--fg-dim)",
                         overflow: "hidden",
                         textOverflow: "ellipsis",

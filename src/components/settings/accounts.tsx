@@ -13,16 +13,17 @@ import {
 import { Z } from "../../zLayers";
 import { ChevronIcon } from "../../icons";
 import { LinkButton } from "./controls";
+import { GAP, spaced } from "../../gap";
 
 export type { AccountIdentity, AccountRow, AccountsView } from "../../ipc/accounts";
 export { GitHubAccountRow } from "../GitHubAccountRow";
 
-// A short human label for a login: "email · detail" when an email is known,
+// A short human label for a login: "email  detail" when an email is known,
 // "API key ••fingerprint" for key-based logins, else the detail/auth mode.
 export function identityLabel(id: AccountIdentity): string {
-  if (id.email) return id.detail ? `${id.email} · ${id.detail}` : id.email;
+  if (id.email) return id.detail ? `${id.email}${GAP}${spaced(id.detail)}` : id.email;
   if (id.keyFingerprint) return `API key ••${id.keyFingerprint.slice(0, 4)}`;
-  return id.detail || id.authMode || "Unrecognised login";
+  return (id.detail && spaced(id.detail)) || id.authMode || "Unrecognised login";
 }
 
 // A line icon for an account, picked from its name so "work" vs "home/personal"
@@ -304,7 +305,7 @@ export function AccountControl({
                 </span>
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontSize: 12.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {acc.name}
+                    {spaced(acc.name)}
                   </div>
                   <div style={{ fontSize: 11, color: "var(--fg-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {identityLabel(acc.identity)}
@@ -313,13 +314,13 @@ export function AccountControl({
                 {busy === acc.name ? (
                   <span style={{ fontSize: 11, color: "var(--fg-dim)", flexShrink: 0 }}>switching…</span>
                 ) : acc.active ? (
-                  <span style={{ fontSize: 10.5, color: "var(--fg-subtle)", flexShrink: 0 }}>active</span>
+                  <span style={{ fontSize: 11, color: "var(--fg-subtle)", flexShrink: 0 }}>active</span>
                 ) : null}
               </button>
             ))}
 
             {(accounts.length > 0 || unsaved) && (
-              <div style={{ height: 1, background: "var(--border)", margin: "4px 6px" }} />
+              <div style={{ height: 0, borderTop: "var(--hairline-soft)", margin: "4px 6px" }} />
             )}
 
             {draft !== null ? (
@@ -364,7 +365,7 @@ export function AccountControl({
             )}
 
             {claudeNote && draft !== null && (
-              <div style={{ padding: "2px 12px 6px", fontSize: 10.5, color: "var(--fg-subtle)", lineHeight: 1.4 }}>
+              <div style={{ padding: "2px 12px 6px", fontSize: 11, color: "var(--fg-subtle)", lineHeight: 1.4 }}>
                 Reads Claude Code's keychain — you may see a one-time macOS prompt.
               </div>
             )}

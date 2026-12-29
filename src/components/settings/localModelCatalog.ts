@@ -1,3 +1,5 @@
+import { GAP } from "../../gap";
+
 export type CatalogHardware = {
   id: string; name: string; memoryGb: number;
   recipes: {
@@ -14,7 +16,7 @@ export function resolveCatalogHardware(hardware: CatalogHardware[], machine: Cat
   const match = machine ? matchCatalogHardware(hardware, machine.chip, machine.memoryGb) : "";
   const value = choice === THIS_COMPUTER && !machine ? "" : choice || (machine ? THIS_COMPUTER : "");
   const currentLabel = machine
-    ? `This computer · ${machine.chip} · ${machine.memoryGb == null ? "RAM unknown" : `${Math.round(machine.memoryGb)} GB RAM`}`
+    ? `This computer${GAP}${machine.chip}${GAP}${machine.memoryGb == null ? "RAM unknown" : `${Math.round(machine.memoryGb)} GB RAM`}`
     : null;
   let message: string;
   if (value === THIS_COMPUTER && machine) {

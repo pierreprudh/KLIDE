@@ -219,7 +219,7 @@ impl Delegate for Vibe {
                 if plan.is_empty() {
                     "Signed in".to_string()
                 } else {
-                    format!("Signed in · {plan}")
+                    format!("Signed in, {plan}")
                 }
             }
             (_, true, true) => "Signed in with API key".to_string(),

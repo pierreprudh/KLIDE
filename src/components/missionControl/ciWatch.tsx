@@ -30,6 +30,7 @@ import { ProviderModelMark } from "../../modelIdentity";
 import { readAgentRunEvents } from "../../agent/client";
 import { ciDiagnosis, ciVerdict } from "../../agent/ciFix";
 import { canStartCiFix, startCiFix } from "../../ciFixNavigation";
+import { GAP } from "../../gap";
 
 /** The list selection that means "Watch CI", never a schedule id. */
 export const CI_WATCH_ID = "__ci-watch__";
@@ -111,7 +112,7 @@ export function CiWatchListRow({ watch, project, current, onSelect }: { watch: C
   return <button type="button" className="scheduled-list-row" aria-current={current ? "page" : undefined} onClick={onSelect}>
     <ProviderModelMark provider={watch.provider} model={watch.model} size={18} />
     <span className="scheduled-list-row-top"><strong>Watch CI</strong><span data-failed={watch.info?.lastError ? true : undefined}>{ciWatchStatus(watch)}</span></span>
-    <span className="scheduled-list-row-meta">My pull requests<span aria-hidden="true"> · </span>{project}</span>
+    <span className="scheduled-list-row-meta">My pull requests<span aria-hidden="true">{GAP}</span>{project}</span>
   </button>;
 }
 
@@ -192,7 +193,7 @@ export function CiWatchHistory({ watch, onOpenRun }: { watch: CiWatch; onOpenRun
   return <ol className="ci-fires">{fired.map(f => {
     const verdict = f.runId ? verdicts.get(f.runId) : undefined;
     return <li key={f.key}>
-      <button type="button" className="ci-fire" disabled={!f.runId} aria-label={`Open Run · #${f.prNumber} ${f.prTitle}`}
+      <button type="button" className="ci-fire" disabled={!f.runId} aria-label={`Open Run, #${f.prNumber} ${f.prTitle}`}
         onClick={() => f.runId && onOpenRun(f.runId)}>
         <span className="ci-fire-head">
           {f.provider ? <ProviderModelMark provider={f.provider as ProviderId} model={f.model} size={18} /> : null}

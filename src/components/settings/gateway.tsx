@@ -48,7 +48,7 @@ function ActionButton({
         height: 28,
         padding: "0 12px",
         borderRadius: "var(--radius-sm)",
-        border: "1px solid var(--border-strong)",
+        border: "var(--line-w) solid var(--border-strong)",
         background: tone === "primary" ? "var(--accent)" : "var(--bg-hover)",
         color: tone === "primary" ? "var(--control-primary-fg)" : "var(--fg-strong)",
         fontSize: 12,

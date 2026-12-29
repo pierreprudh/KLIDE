@@ -64,6 +64,25 @@ turned off by `disabledTools` on the run request: a Settings toggle arrives as
 Mode. A turned-off Tool is neither advertised nor dispatched — a call to it
 returns a not-ok result.
 
+### Local app preview
+
+`preview_open` carries the `open_preview` capability in a top-level Work
+conversation. It requests a pane in the originating conversation through
+successful Tool result metadata. The controller checks the matching Tool
+start and capability, and ignores completed requests during replay.
+The optional URL must use loopback HTTP and match the project server.
+Without a URL, the pane uses project discovery. The tool never starts a
+process and takes no command: when no server runs, the pane offers **Run** and
+only the user's click there starts the project's script, behind a native
+confirmation the first time. The result says which project server Klide found,
+and carries no page contents or confirmation of rendering.
+
+The per-session MCP bridge shares the native schema and URL validation.
+The authenticated session supplies the workspace and conversation identity.
+Headless delegates use the Work run's permission check and transcript stream.
+Interactive CLI panels receive a desktop event scoped to the matching local
+conversation and workspace. Mission attempts cannot request a preview.
+
 ## Work (`goal`) Mode vs Mission Supervision
 
 `goal` mode — Work, in the picker — is a capability tier: the model may use the full Tool surface, while

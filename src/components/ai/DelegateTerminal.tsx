@@ -19,20 +19,20 @@ export function DelegateConsole({
   const lines = output.trimEnd().split("\n").filter(Boolean);
   return (
     <div style={{
-      border: "1px solid var(--border-strong)", borderRadius: "var(--radius-md)",
+      border: "var(--line-w) solid var(--border-strong)", borderRadius: "var(--radius-md)",
       background: "color-mix(in srgb, var(--bg-elevated) 88%, var(--terminal-bg) 12%)",
       overflow: "hidden",
     }}>
       <div style={{
         height: 34, padding: "0 10px", display: "flex", alignItems: "center",
-        justifyContent: "space-between", gap: 10, borderBottom: "1px solid var(--border)",
+        justifyContent: "space-between", gap: 10, borderBottom: "var(--hairline)",
         color: "var(--fg-subtle)", fontSize: 11,
       }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
           <span style={{ color: "var(--fg-strong)", fontWeight: 600 }}>Delegate Console</span>
           <span>{provider}</span>
         </span>
-        <span style={{ color: active ? "var(--accent)" : "var(--fg-subtle)" }}>{active ? "Working" : "Done"}</span>
+        <span style={{ color: active ? "var(--accent-strong)" : "var(--fg-subtle)" }}>{active ? "Working" : "Done"}</span>
       </div>
       <pre style={{
         margin: 0, minHeight: 96, maxHeight: 260, overflow: "auto", padding: "10px 11px",

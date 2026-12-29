@@ -283,7 +283,7 @@ export function MissionFlow({ tasks, meta, selected, onSelect, draggable = true 
               </span>
 
             </div>
-            {workersOnRight && m?.worker && <div aria-label="Task worker" style={{ position: "absolute", left: "calc(100% + 10px)", top: PHASE_H + 28, transform: "translateY(-50%)", display: "inline-flex", alignItems: "center", background: "var(--bg-elevated)", border: "1px solid var(--border-strong)", borderRadius: 999, padding: "0 3px" }}>
+            {workersOnRight && m?.worker && <div aria-label="Task worker" style={{ position: "absolute", left: "calc(100% + 10px)", top: PHASE_H + 28, transform: "translateY(-50%)", display: "inline-flex", alignItems: "center", background: "var(--bg-elevated)", border: "var(--line-w) solid var(--border-strong)", borderRadius: 999, padding: "0 3px" }}>
               <span aria-hidden="true" style={{ position: "absolute", left: -11, top: "50%", width: 10, height: 1, background: "var(--border-strong)", pointerEvents: "none" }} />
               {m.worker}
             </div>}
@@ -304,7 +304,7 @@ export function MissionFlow({ tasks, meta, selected, onSelect, draggable = true 
                 textAlign: "left",
                 cursor: "default",
                 background: "var(--bg-elevated)",
-                border: "1px solid var(--border)",
+                border: "var(--hairline)",
                 borderRadius: "var(--radius-lg)",
                 boxShadow: active ? "0 0 0 1px var(--accent)" : "none",
                 borderColor: active ? "var(--accent)" : "var(--border)",
@@ -318,16 +318,15 @@ export function MissionFlow({ tasks, meta, selected, onSelect, draggable = true 
                 <span style={{ fontSize: 13, fontWeight: status === "running" || status === "ready" ? 600 : 500, lineHeight: 1.3, color: "var(--fg-strong)", overflow: "hidden", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2 }}>
                   {m?.title ?? node.id}
                 </span>
-                <span style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3, fontSize: 11.5, lineHeight: 1.4, color: "var(--fg-subtle)", overflow: "hidden", whiteSpace: "nowrap", minWidth: 0 }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 3, fontSize: 11.5, lineHeight: 1.4, color: "var(--fg-subtle)", overflow: "hidden", whiteSpace: "nowrap", minWidth: 0 }}>
                   {!quietWord && (
                     <span style={{ fontFamily: "var(--font-mono)", color: toneColor(tone) }}>{status}</span>
                   )}
-                  {!quietWord && m?.caption && <span style={{ color: "var(--fg-dim)" }}> · </span>}
                   {m?.caption}
                 </span>
               </span>
             </button>
-            {!workersOnRight && m?.worker && <div aria-label="Task worker" style={{ position: "relative", alignSelf: "center", marginTop: 6, display: "inline-flex", alignItems: "center", background: "var(--bg-elevated)", border: "1px solid var(--border-strong)", borderRadius: 999, padding: "0 3px" }}>
+            {!workersOnRight && m?.worker && <div aria-label="Task worker" style={{ position: "relative", alignSelf: "center", marginTop: 6, display: "inline-flex", alignItems: "center", background: "var(--bg-elevated)", border: "var(--line-w) solid var(--border-strong)", borderRadius: 999, padding: "0 3px" }}>
               <span aria-hidden="true" style={{ position: "absolute", top: -11, left: "50%", width: 1, height: 10, background: "var(--border-strong)", pointerEvents: "none" }} />
               {m.worker}
             </div>}

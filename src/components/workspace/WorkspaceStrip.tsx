@@ -20,6 +20,8 @@ import { morph } from "../../morph";
 import { SETTINGS, useSetting } from "../../settingsStore";
 import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
 import { setConversationDrag } from "../../conversationDrag";
+import { PreviewToggle } from "../design/PreviewHost";
+import { useCloseButton, useShapeSlide } from "./tabMotion";
 import { CheckIcon, CloseIcon, ErrorIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
 
 /**
@@ -62,6 +64,8 @@ export type WorkspaceStripProps = {
   onCloseSplit: () => void;
   /** "+" at the end of a group: the new-task screen, in that project. */
   onNewTask: (root: string) => void;
+  /** The button at the strip's end: the running app, beside the conversation. */
+  onPreview?: () => void;
   /** The trailing "+": open another project. */
   onOpenProject: () => void;
   /** Remove a project from the strip (history and recents untouched). */
@@ -80,60 +84,6 @@ function transitionName(prefix: string, raw: string): string {
 
 function vt(name: string): CSSProperties {
   return { viewTransitionName: name } as CSSProperties;
-}
-
-/** Where the current tab sits, in the strip's scrolled content. */
-function currentTabBox(strip: HTMLElement): { left: number; right: number } | null {
-  const tab = strip.querySelector<HTMLElement>(".klide-ws-current");
-  if (!tab) return null;
-  const s = strip.getBoundingClientRect();
-  const r = tab.getBoundingClientRect();
-  return { left: r.left - s.left + strip.scrollLeft, right: r.right - s.left + strip.scrollLeft };
-}
-
-/**
- * Switching conversations slides the card's cut-out (`.klide-ws-shape`) from
- * the old tab to the new one, stretching to its width — the titles stay put.
- * A Web Animation on the shape's insets alone: no snapshot, so input is never
- * held, and a quick second switch just starts from wherever it is.
- */
-function useShapeSlide(stripRef: React.RefObject<HTMLElement | null>, currentId: string | null) {
-  const last = useRef<{ id: string | null; box: { left: number; right: number } | null }>({ id: null, box: null });
-  useLayoutEffect(() => {
-    const strip = stripRef.current;
-    if (!strip) return;
-    const box = currentTabBox(strip);
-    const prev = last.current;
-    last.current = { id: currentId, box };
-    if (!box || !prev.box || prev.id === currentId || !prev.id) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const shape = strip.querySelector<HTMLElement>(".klide-ws-current .klide-ws-shape");
-    if (!shape?.animate) return;
-    const left = prev.box.left - box.left;
-    const right = box.right - prev.box.right;
-    if (Math.abs(left) < 1 && Math.abs(right) < 1) return;
-    shape.animate(
-      [
-        { left: `${left}px`, right: `${right}px` },
-        { left: "0px", right: "0px" },
-      ],
-      { duration: 320, easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
-    );
-  });
-  // Keep the remembered box true as the strip refits or scrolls between switches.
-  useEffect(() => {
-    const strip = stripRef.current;
-    if (!strip) return;
-    const remeasure = () => {
-      if (last.current.id === currentId) last.current.box = currentTabBox(strip);
-    };
-    strip.addEventListener("scroll", remeasure, { passive: true });
-    window.addEventListener("resize", remeasure);
-    return () => {
-      strip.removeEventListener("scroll", remeasure);
-      window.removeEventListener("resize", remeasure);
-    };
-  }, [stripRef, currentId]);
 }
 
 function useStoredConversations(): Conversation[] {
@@ -338,25 +288,6 @@ function atMotionEnd<T>(strip: HTMLElement, read: () => T): T {
   }
 }
 
-/** How long the pointer rests on a tab before its × shows. */
-const CLOSE_AFTER_MS = 700;
-
-/** The × of the tab under the pointer. An attribute rather than state: hovering
- *  along the strip should not render it. */
-function useCloseButton() {
-  const timer = useRef(0);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  const hide = (tab: Element) => {
-    window.clearTimeout(timer.current);
-    tab.removeAttribute("data-close-ready");
-  };
-  const wait = (tab: Element) => {
-    hide(tab);
-    timer.current = window.setTimeout(() => tab.setAttribute("data-close-ready", ""), CLOSE_AFTER_MS);
-  };
-  return { wait, hide };
-}
-
 /** Which projects' drawers are on their way open or shut. Set before the first
  *  frame, whatever moved them: a click on the folder, or a conversation opening
  *  in another project. */
@@ -516,6 +447,7 @@ export function WorkspaceStrip({
   onOpenConversation,
   onCloseSplit,
   onNewTask,
+  onPreview,
   onOpenProject,
   onCloseProject,
 }: WorkspaceStripProps) {
@@ -586,6 +518,7 @@ export function WorkspaceStrip({
   useShapeSlide(stripRef, primaryId ?? homeId);
 
   return (
+    <>
     <nav
       ref={stripRef}
       className="klide-ws-strip"
@@ -751,7 +684,7 @@ export function WorkspaceStrip({
                         dragging.current = null;
                         setSlot(null);
                       }}
-                      title={[title, label, ...status].filter(Boolean).join(" · ") + (current ? "" : " — ⌘-click to open beside")}
+                      title={[title, label, ...status].filter(Boolean).join(", ") + (current ? "" : " — ⌘-click to open beside")}
                       style={vt(current ? "ws-current" : transitionName("ws-run", c.id))}
                       onClick={(e) => {
                         // A tab switch swaps in place, like a browser tab: no
@@ -877,5 +810,7 @@ export function WorkspaceStrip({
         <NewTaskIcon size={15} />
       </button>
     </nav>
+    {onPreview && primaryId && <PreviewToggle onToggle={onPreview} />}
+    </>
   );
 }

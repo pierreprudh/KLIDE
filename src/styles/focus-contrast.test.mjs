@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // Exercise the shipped token values, not copies of the palette in the test.
@@ -8,8 +8,10 @@ function declarations(block) {
 }
 const defaults = declarations(css.match(/:root\s*\{([\s\S]*?)\n\}/)[1]);
 function tokens(theme) {
-  const block = css.match(new RegExp(`:root\\[data-theme="${theme}"\\][^{]*\\{([^}]+)\\}`));
-  const merged = { ...defaults, ...declarations(block?.[1] ?? "") };
+  // A theme can have more than one block (Cerulean does): read them all, but
+  // not the rules that only use the theme to reach a component.
+  const blocks = css.matchAll(new RegExp(`:root\\[data-theme="${theme}"\\](?:,[^{]*)?\\s*\\{([^}]+)\\}`, "g"));
+  const merged = { ...defaults, ...declarations([...blocks].map(b => b[1]).join("\n")) };
   // A theme may point one token at another (`--accent-strong: var(--accent)`);
   // resolve one level so contrast checks read the real value.
   for (const [key, value] of Object.entries(merged)) {
@@ -46,6 +48,56 @@ describe("readable rail/tab information", () => {
       expect(contrast(color(t["--fg"]), composite(color(t["--bg-selected"]), bg))).toBeGreaterThanOrEqual(4.5);
     });
   }
+});
+
+describe("the faintest text", () => {
+  for (const theme of ["cerulean", "cerulean-dark"]) {
+    it(`${theme}: --fg-dim passes as text`, () => {
+      const t = tokens(theme), bg = color(t["--bg"]);
+      for (const surface of ["--bg", "--bg-elevated"]) {
+        expect(contrast(color(t["--fg-dim"]), composite(color(t[surface]), bg)), `${theme} ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  }
+});
+
+describe("text size", () => {
+  it("never goes under 11px, over 10pt at the default zoom (Apple's minimum on the Mac)", () => {
+    const src = new URL("../", import.meta.url);
+    const small = readdirSync(src, { recursive: true })
+      .filter(file => /\.(css|tsx)$/.test(file) && !/\.test\./.test(file))
+      .flatMap(file => readFileSync(new URL(file, src), "utf8").split("\n")
+        .filter(line => /font-?size: ?"?(?:\d|10)(?:\.\d+)?(?:px|"|,|;| )/i.test(line))
+        .map(() => file));
+    // Marks drawn as text inside a 14-18px circle, beside the words they mark.
+    expect(small.sort()).toEqual([
+      "components/ai/AgentActivity.tsx",
+      "components/ai/askCard.css",
+      "components/ai/ciFailureCard.css",
+      "components/ai/ciFailureCard.css",
+      "styles/tokens.css",
+    ]);
+  });
+});
+
+// One scale for corners and one set of lines (Design.md), so a theme can make
+// them finer in one place. Design mode is left out: it is being reworked.
+describe("corners and outlines", () => {
+  const files = readdirSync(new URL("../", import.meta.url), { recursive: true })
+    .filter(file => /\.(css|tsx)$/.test(file) && !/\.test\.|DesignMode/.test(file));
+  const hits = pattern => files.flatMap(file => readFileSync(new URL(`../${file}`, import.meta.url), "utf8")
+    .split("\n").filter(line => pattern.test(line)).map(line => `${file}: ${line.trim().slice(0, 80)}`));
+
+  it("a corner of 9px or more comes from a --radius token", () => {
+    expect(hits(/border[A-Za-z-]*radius["']?: ?[^;,}]*(?<![\w.-])(?:9|[1-9]\d)(?:px|\b(?!%|\d))/i)
+      // The Git preview while closed, drawn at about half size.
+      .filter(hit => !hit.endsWith("border-radius: 20px;"))).toEqual([]);
+  });
+
+  it("a plain outline comes from a --hairline token", () => {
+    expect(hits(/(?<!-w: +)1px solid var\(--(?:border|panel-border|composer-border)\)/)
+      .filter(hit => !/--hairline/.test(hit))).toEqual([]);
+  });
 });
 
 describe("non-text and status contrast", () => {

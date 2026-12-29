@@ -145,7 +145,11 @@ import { stampBefore } from "./ai/turnStamps";
 import { WorkingRow } from "./ai/WorkingRow";
 import { AttachIcon, CloseIcon, CompactIcon, CopyIcon, ExpandIcon, MemoryIcon, MissionWorkflowIcon, SparkleIcon, VibeThinkingIcon } from "../icons";
 import { FileTypeIcon } from "./fileMarks";
-import { DelegateLoginModal, DelegateTerminalSurface, DesignMode, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
+import { DelegateLoginModal, DelegateTerminalSurface, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
+import { createListenerScope, listen } from "../tauriEvents";
+import { PreviewBinding, useConversationPreview } from "./design/PreviewHost";
+import { glidePreview } from "./design/previewGlide";
+import type { PreviewRequest } from "./design/previewTabs";
 import { promoteDesignOpener, registerDesignOpener } from "../designNavigation";
 import { designDockWidth, isInterfaceConversation } from "./design/designReview";
 import { PendingInboxRow, delegationThinking, renderMessageBody, CompactionRow, ToolRunRow, ThinkingBlock, extractThinking, RunInterruptedRow, RunFailedRow, MessageMeta, WorkingSince } from "./ai/ChatMessage";
@@ -262,6 +266,7 @@ import { THIS_MAC, isRemoteProvider } from "../ipc/machines";
 import { openSettingsSection } from "../settingsNavigation";
 import { initialsOf, useUserInfo } from "../hooks/useUserInfo";
 import { SETTINGS, useSetting } from "../settingsStore";
+import { GAP } from "../gap";
 
 function LocalServerStartingRow({ providerLabel, centered = false }: { providerLabel: string; centered?: boolean }) {
   const hairline = (
@@ -335,10 +340,10 @@ const AskerMark = memo(function AskerMark({
         display: "grid",
         placeItems: "center",
         background: "var(--bg-hover)",
-        border: "1px solid var(--border)",
+        border: "var(--hairline)",
         color: "var(--fg-subtle)",
         fontFamily: "var(--font-ui)",
-        fontSize: 9,
+        fontSize: 11,
         fontWeight: 600,
         letterSpacing: "0.01em",
         userSelect: "none",
@@ -1309,27 +1314,26 @@ export function AiPanel({
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const lightboxRef = useRef<HTMLDivElement>(null);
   useModalFocus(lightboxRef, !!lightboxImage);
-  // Design mode belongs to this conversation: its review is sent here. Mounted
-  // on first open and then only hidden, so an unsent review survives closing.
-  const [designOpen, setDesignOpen] = useState(false);
-  const [designMounted, setDesignMounted] = useState(false);
-  // Where the dock opens: at the window's right edge, or — when this
-  // conversation is itself a panel docked on the right — just left of it.
-  const [designRight, setDesignRight] = useState(8);
+  const remoteMachine = isRemoteProvider(provider) ? conversationMachine(currentId) : null;
+  const { open: designOpen, show: showPreview, hide: hidePreview, sessionKey } = useConversationPreview(workspaceRoot, currentId, !!remoteMachine);
+  const [previewWidth, setPreviewWidth] = useState<number>();
   const conversationRef = useRef<HTMLElement>(null);
-  const openDesignRef = useRef<() => void>(() => {});
-  openDesignRef.current = () => {
-    if (!workspaceRoot) { notify("Open a project first — Design mode shows its running app."); return; }
-    if (!uiConversationRef.current) { notify("Design mode is for conversations about the interface — say which screen or component you want to work on."); return; }
+  const openDesignRef = useRef<(preview?: boolean, request?: PreviewRequest) => void>(() => {});
+  openDesignRef.current = (asPreview = false, request) => {
+    // Asked for by hand, the preview is a toggle; an agent only ever shows it.
+    if (asPreview && !request && designOpen) { hidePreview(); return; }
+    if (remoteMachine) { notify("The app preview works for projects on this Mac."); return; }
+    if (!workspaceRoot) { notify("Open a project first. The preview shows its running app."); return; }
+    if (!asPreview && !uiConversationRef.current) { notify("Design mode is for conversations about the interface — say which screen or component you want to work on."); return; }
     const r = conversationRef.current?.getBoundingClientRect();
-    setDesignRight(variant !== "focus" && r && r.left > window.innerWidth / 2 ? Math.round(window.innerWidth - r.left + 8) : 8);
-    setDesignMounted(true); setDesignOpen(true);
+    const right = variant !== "focus" && r && r.left > window.innerWidth / 2 ? Math.round(window.innerWidth - r.left + 8) : 8;
+    showPreview(asPreview, right, request);
   };
   // Design mode is offered only on conversations about the interface.
   const uiConversation = useMemo(() => isInterfaceConversation(msgs), [msgs]);
   const uiConversationRef = useRef(uiConversation);
   uiConversationRef.current = uiConversation;
-  const [openDesign] = useState(() => () => openDesignRef.current());
+  const [openDesign] = useState(() => (asPreview = false, request?: PreviewRequest) => openDesignRef.current(asPreview, request));
   useEffect(() => registerDesignOpener(openDesign), [openDesign]);
   // The OS file picker behind the + menu's attach row — for a photo or
   // document that isn't in the workspace, so it can't be reached with `@`.
@@ -1480,7 +1484,6 @@ export function AiPanel({
   useEffect(() => subscribeConversationMachines(() => setMachineTick((t) => t + 1)), []);
   // Rust owns where it runs; opening a conversation re-reads it.
   useEffect(() => { if (currentId) void refreshConversationMachines(); }, [currentId]);
-  const remoteMachine = isRemoteProvider(provider) ? conversationMachine(currentId) : null;
   const nativeRemoteMachine = remoteMachine && conversationMachineIsNative(currentId) ? remoteMachine : null;
   const delegateSession = providerDelegatesWork && (remoteMachine ? !nativeRemoteMachine : variant !== "focus");
   const isLocalProvider = isManagedLocalProvider(provider);
@@ -2223,6 +2226,18 @@ export function AiPanel({
     modelSupportsTools,
     providerDelegatesWork,
   });
+  // A CLI in its own terminal has no Run stream to carry the request, so the
+  // bridge sends it as an event; the conversation it is about picks it up.
+  useEffect(() => {
+    if (!delegateSession || !workspaceRoot || remoteMachine || sideQuestionParent || effectiveMode !== "goal") return;
+    if (disabledToolsFor("goal", harnessSettings?.toolOverrides).includes("preview_open")) return;
+    const scope = createListenerScope();
+    scope.add(listen<PreviewRequest & { runId: string; workspaceRoot: string }>("klide-delegate-preview", ({ payload }) => {
+      if (payload.runId !== currentId || payload.workspaceRoot !== workspaceRoot) return;
+      openDesign(true, { url: payload.url, fromAgent: true });
+    }));
+    return scope.dispose;
+  }, [currentId, delegateSession, workspaceRoot, remoteMachine, sideQuestionParent, effectiveMode, harnessSettings?.toolOverrides, openDesign]);
   // + menu: Goal disabled when the model has no tools. The Goal policy
   // (review / auto-accept / full auto) lives in the foot bar, not here.
   const goalDisabled = !!sideQuestionParent || (!modelSupportsTools && !providerDelegatesWork);
@@ -3630,8 +3645,34 @@ export function AiPanel({
     canvasWidth,
   });
 
-  // The Design dock takes the right of the canvas; the conversation re-centres in what is left.
-  const focusInset = variant === "focus" ? (designOpen ? Math.max(column.inset, designDockWidth(window.innerWidth) + 16) : column.inset) : 0;
+  // Measure the shell, so resizing the chat pane never feeds back into the dock width.
+  const [workspaceSpace, setWorkspaceSpace] = useState(0);
+  const [focusStyle] = useSetting(SETTINGS.focusStyle);
+  useLayoutEffect(() => {
+    const shell = conversationRef.current?.closest<HTMLElement>('.klide-focus-shell[data-style="workspace"]');
+    if (!designOpen || variant !== "focus" || !shell) { setWorkspaceSpace(0); return; }
+    const measure = () => setWorkspaceSpace(shell.clientWidth - 8);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(shell);
+    return () => observer.disconnect();
+  }, [designOpen, variant, focusStyle]);
+  useLayoutEffect(() => {
+    const main = conversationRef.current?.closest<HTMLElement>(".klide-focus-main");
+    if (!main || !workspaceSpace || !designOpen) return;
+    main.style.setProperty("--preview-gutter", `${(previewWidth ?? designDockWidth(workspaceSpace)) + 8}px`);
+    return () => { main.style.removeProperty("--preview-gutter"); };
+  }, [workspaceSpace, previewWidth, designOpen]);
+  // The card makes room as the preview comes, and takes it back as it leaves.
+  const besidePreview = designOpen && workspaceSpace > 0;
+  useLayoutEffect(() => {
+    if (!besidePreview) return;
+    glidePreview();
+    return () => glidePreview();
+  }, [besidePreview]);
+
+  // The preview takes the right of the canvas; the conversation re-centres in what is left.
+  const focusInset = variant === "focus" ? (designOpen && !workspaceSpace ? Math.max(column.inset, (previewWidth ?? designDockWidth(window.innerWidth)) + 16) : column.inset) : 0;
   const focusGutterLeft = `calc(max(20px, (100% - ${760 + focusInset}px) / 2))`;
   const focusGutterRight = `calc(max(20px, (100% - ${760 + focusInset}px) / 2) + ${focusInset}px)`;
   // What a *page* may take back from those gutters. A diagram sits in the
@@ -4208,6 +4249,9 @@ export function AiPanel({
       // a stored thread and falls through.
       onTitled: suggestConversationTitle,
       onOpenCliSession: (session) => onOpenCliSession?.(session),
+      onOpenPreview: (url) => {
+        if (!remoteMachine && workspaceRoot) openDesign(true, { url, fromAgent: true });
+      },
       onFileChanged: (path) => {
         runChangedPathsRef.current.add(path);
         setRevertableFiles(runChangedPathsRef.current.size);
@@ -4303,10 +4347,10 @@ export function AiPanel({
         />
       ) : null}
       <button ref={providerTriggerRef} onClick={() => (providerOpen ? closeProviderMenu() : openProviderMenu())}
-        title={isLocalProvider ? (connected ? `${providerName(provider)} · connected` : `${providerName(provider)} · not reachable`) : isDelegateProvider(provider) ? (connected ? `${providerName(provider)} · CLI available` : `${providerName(provider)} · check CLI install/auth`) : (connected ? `${providerName(provider)} · connected` : `${providerName(provider)} · check API key`)}
+        title={isLocalProvider ? (connected ? `${providerName(provider)}, connected` : `${providerName(provider)}, not reachable`) : isDelegateProvider(provider) ? (connected ? `${providerName(provider)}, CLI available` : `${providerName(provider)}, check CLI install/auth`) : (connected ? `${providerName(provider)}, connected` : `${providerName(provider)}, check API key`)}
         aria-label={`Provider: ${providerName(provider)}`}
         aria-haspopup="menu" aria-expanded={providerOpen}
-        style={{ display: "flex", alignItems: "center", gap: 7, maxWidth: 200, height: 26, padding: "0 9px 0 8px", borderRadius: 12, border: "1px solid transparent", background: providerOpen ? "var(--bg-hover)" : "transparent", color: providerOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: "default", transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)" }}
+        style={{ display: "flex", alignItems: "center", gap: 7, maxWidth: 200, height: 26, padding: "0 9px 0 8px", borderRadius: "var(--radius-lg)", border: "var(--line-w) solid transparent", background: providerOpen ? "var(--bg-hover)" : "transparent", color: providerOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: "default", transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)" }}
         onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
         onMouseLeave={(e) => { if (!providerOpen) { e.currentTarget.style.color = "var(--fg-subtle)"; e.currentTarget.style.background = "transparent"; } }}>
         <ProviderLogo id={provider} size={14} />
@@ -4340,8 +4384,8 @@ export function AiPanel({
 
   return (
     <div className={`klide-btw-layout${btw?.parentId === currentId ? " has-side" : ""}${sidePanelOpen ? " is-open" : ""}`} style={btw?.parentId === currentId ? { width: "100%", height: "100%", minWidth: 0 } : { display: "contents" }}>
-    {designMounted && workspaceRoot && (
-      <DesignMode workspaceRoot={workspaceRoot} open={designOpen} right={designRight} onClose={() => setDesignOpen(false)}
+    {sessionKey && (
+      <PreviewBinding sessionKey={sessionKey} availableWidth={variant === "focus" ? workspaceSpace || canvasWidth : undefined} onWidth={setPreviewWidth} agent={providerDelegatesWork ? providerName(provider) : KIT_NAME}
         onSend={(task) => { void send({ origin: "card", text: task, mode: goalOrPlan() }); }} />
     )}
     {lightboxImage && createPortal(
@@ -4396,12 +4440,12 @@ export function AiPanel({
         panelId={sidePanelId} onOpen={() => openSideQuestion()} />}
       {fileDragOver && canAttachFiles && (
         <div aria-hidden="true" style={{ position: "absolute", inset: 0, zIndex: 45, pointerEvents: "none", display: "grid", placeItems: "center", background: "color-mix(in srgb, var(--accent-soft) 55%, transparent)", border: "2px dashed var(--accent)", borderRadius: "inherit" }}>
-          <div style={{ fontSize: 13, fontWeight: 500, color: "var(--accent)", background: "var(--bg-elevated)", padding: "6px 12px", borderRadius: "var(--radius-md)", border: "1px solid var(--border)" }}>{photoGate.dropHint}</div>
+          <div style={{ fontSize: 13, fontWeight: 500, color: "var(--accent-strong)", background: "var(--bg-elevated)", padding: "6px 12px", borderRadius: "var(--radius-md)", border: "var(--hairline)" }}>{photoGate.dropHint}</div>
         </div>
       )}
       {variant !== "focus" ? (
       <header
-        style={{ padding: "8px 10px", fontSize: 11, color: "var(--fg-subtle)", letterSpacing: "0.06em", textTransform: "uppercase", fontWeight: 500, borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, position: "relative", zIndex: 40 }}
+        style={{ padding: "8px 10px", fontSize: 11, color: "var(--fg-subtle)", letterSpacing: "0.06em", textTransform: "uppercase", fontWeight: 500, borderBottom: "var(--hairline)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, position: "relative", zIndex: 40 }}
       >
         {providerControl}
         {isLocalProvider && (serverError || (!serverStarting && !serverRunning)) ? (
@@ -4412,7 +4456,7 @@ export function AiPanel({
               display: "flex",
               alignItems: "center",
               gap: 5,
-              fontSize: 9.5,
+              fontSize: 11,
               letterSpacing: "0.04em",
               color: serverError ? "var(--danger)" : "var(--fg-dim)",
             }}
@@ -4441,7 +4485,7 @@ export function AiPanel({
                 onMouseEnter={(e) => { if (!opts.disabled) e.currentTarget.style.background = "var(--bg-hover)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
               >
-                <span style={{ ...menuActionIconStyle, color: opts.busy ? "var(--accent)" : "currentColor" }}>{opts.icon}</span>
+                <span style={{ ...menuActionIconStyle, color: opts.busy ? "var(--accent-strong)" : "currentColor" }}>{opts.icon}</span>
                 <span style={{ flex: 1 }}>{opts.label}</span>
               </button>
             );
@@ -4476,7 +4520,7 @@ export function AiPanel({
                       width: ACTIONS_MENU_WIDTH,
                       padding: 5,
                       borderRadius: "var(--radius-md)",
-                      border: "1px solid var(--border-strong)",
+                      border: "var(--line-w) solid var(--border-strong)",
                       background: "var(--bg-elevated)",
                       boxShadow: "0 14px 34px rgba(38, 38, 32, 0.16)",
                       zIndex: Z.popover,
@@ -4609,14 +4653,14 @@ export function AiPanel({
                         if (ta) { ta.focus(); ta.setSelectionRange(p.length, p.length); }
                       });
                     }}
-                    style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--border)", background: "var(--bg-elevated)", color: "var(--fg)", fontSize: 12, lineHeight: 1.4, cursor: "default", transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)" }}
+                    style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 10px", borderRadius: "var(--radius-sm)", border: "var(--hairline)", background: "var(--bg-elevated)", color: "var(--fg)", fontSize: 12, lineHeight: 1.4, cursor: "default", transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)" }}
                     onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; e.currentTarget.style.borderColor = "var(--border-strong)"; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = "var(--bg-elevated)"; e.currentTarget.style.borderColor = "var(--border)"; }}
                   >
                     {p}
                   </button>
                 ))}
-                <div style={{ marginTop: 4, fontSize: 11, color: "var(--fg-subtle)" }}>Type <b style={{ fontWeight: 600 }}>@</b> to attach a file · <b style={{ fontWeight: 600 }}>/</b> for commands</div>
+                <div style={{ marginTop: 4, fontSize: 11, color: "var(--fg-subtle)" }}>Type <b style={{ fontWeight: 600 }}>@</b> to attach a file, <b style={{ fontWeight: 600 }}>/</b> for commands</div>
                 <div
                   style={{
                     display: "flex",
@@ -4642,7 +4686,7 @@ export function AiPanel({
         {!delegateSession && !showSkeleton && transcriptStart > 0 && (
           <div style={{ textAlign: "center", margin: "4px 0 16px" }}>
             <button type="button" onClick={showEarlierMessages}
-              style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--bg-elevated)", color: "var(--fg-subtle)", padding: "6px 12px", fontSize: 12, cursor: "default" }}>
+              style={{ border: "var(--hairline)", borderRadius: "var(--radius-sm)", background: "var(--bg-elevated)", color: "var(--fg-subtle)", padding: "6px 12px", fontSize: 12, cursor: "default" }}>
               Show earlier messages
             </button>
           </div>
@@ -4754,7 +4798,7 @@ export function AiPanel({
                     title="Open image"
                     aria-label={`Open ${a.path || "image"}`}
                     onClick={() => setLightboxImage(a.dataUri ?? null)}
-                    style={{ padding: 0, width: 92, height: 92, border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden", background: "var(--bg-elevated)", cursor: "zoom-in", flexShrink: 0, display: "block" }}
+                    style={{ padding: 0, width: 92, height: 92, border: "var(--hairline)", borderRadius: "var(--radius-lg)", overflow: "hidden", background: "var(--bg-elevated)", cursor: "zoom-in", flexShrink: 0, display: "block" }}
                   >
                     <img src={a.dataUri} alt={a.path || "Attached image"} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
                   </button>
@@ -4767,7 +4811,7 @@ export function AiPanel({
                   <div
                     key={gi}
                     title={`${a.path} — kept in this run's transcript, not in local history`}
-                    style={{ width: 92, height: 92, display: "grid", placeContent: "center", justifyItems: "center", gap: 5, padding: 8, border: "1px solid var(--border)", borderRadius: 10, background: "var(--bg-elevated)", color: "var(--fg-subtle)", fontSize: 10.5, lineHeight: 1.3, textAlign: "center", overflow: "hidden", flexShrink: 0 }}
+                    style={{ width: 92, height: 92, display: "grid", placeContent: "center", justifyItems: "center", gap: 5, padding: 8, border: "var(--hairline)", borderRadius: "var(--radius-lg)", background: "var(--bg-elevated)", color: "var(--fg-subtle)", fontSize: 11, lineHeight: 1.3, textAlign: "center", overflow: "hidden", flexShrink: 0 }}
                   >
                     <FileTypeIcon name={a.path} size={18} />
                     <span style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -4797,7 +4841,7 @@ export function AiPanel({
               )}
               <div className="ai-msg-in" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", margin: "14px 0 12px", opacity: dimmed ? 0.4 : undefined, transition: "opacity var(--motion-med) var(--ease-out)" }}>
                 {m.subagent && (
-                  <div style={{ marginBottom: 4, paddingRight: askerGutter + 2, fontFamily: "var(--font-mono)", fontSize: 11, fontWeight: 500, letterSpacing: "0.01em", color: "var(--accent)", userSelect: "none" }}>
+                  <div style={{ marginBottom: 4, paddingRight: askerGutter + 2, fontFamily: "var(--font-mono)", fontSize: 11, fontWeight: 500, letterSpacing: "0.01em", color: "var(--accent-strong)", userSelect: "none" }}>
                     @{m.subagent}
                   </div>
                 )}
@@ -4813,7 +4857,7 @@ export function AiPanel({
                       }}
                       onBlur={() => commitEdit(i)}
                       rows={Math.max(1, Math.min(10, editingDraft.split("\n").length))}
-                      style={{ maxWidth: "100%", width: "min(440px, 100%)", minWidth: 0, resize: "none", font: "inherit", fontSize: 14, lineHeight: 1.58, padding: "8px 12px", borderRadius: "12px 12px 4px 12px", border: "1px solid color-mix(in srgb, var(--accent) 50%, var(--border))", background: "var(--accent-soft)", color: "var(--fg-strong)", whiteSpace: "pre-wrap", wordBreak: "break-word", boxSizing: "border-box" }}
+                      style={{ maxWidth: "100%", width: "min(440px, 100%)", minWidth: 0, resize: "none", font: "inherit", fontSize: 14, lineHeight: 1.58, padding: "8px 12px", borderRadius: "var(--radius-lg) var(--radius-lg) 4px var(--radius-lg)", border: "1px solid color-mix(in srgb, var(--accent) 50%, var(--border))", background: "var(--accent-soft)", color: "var(--fg-strong)", whiteSpace: "pre-wrap", wordBreak: "break-word", boxSizing: "border-box" }}
                     />,
                   )
                 ) : (
@@ -4831,7 +4875,7 @@ export function AiPanel({
                     ) : hasText ? (
                       beside(
                         <div
-                          style={{ minWidth: 0, background: queued ? "color-mix(in srgb, var(--accent-soft) 48%, var(--bg))" : "var(--accent-soft)", color: queued ? "var(--fg-subtle)" : "var(--fg-strong)", border: (queued || running) ? "1px solid color-mix(in srgb, var(--accent) 36%, var(--border))" : "1px solid transparent", borderRadius: "12px 12px 4px 12px", padding: "8px 12px", fontSize: 14, lineHeight: 1.58, whiteSpace: "pre-wrap", wordBreak: "break-word", opacity: queued ? 0.82 : 1 }}>
+                          style={{ minWidth: 0, background: queued ? "color-mix(in srgb, var(--accent-soft) 48%, var(--bg))" : "var(--accent-soft)", color: queued ? "var(--fg-subtle)" : "var(--fg-strong)", border: (queued || running) ? "var(--line-w) solid color-mix(in srgb, var(--accent) 36%, var(--border))" : "var(--line-w) solid transparent", borderRadius: "var(--radius-lg) var(--radius-lg) 4px var(--radius-lg)", padding: "8px 12px", fontSize: 14, lineHeight: 1.58, whiteSpace: "pre-wrap", wordBreak: "break-word", opacity: queued ? 0.82 : 1 }}>
                           {sideQuestionParent ? renderPlainLinks(m.content) : <SideQuestionText text={m.content} onOpen={() => openSideQuestion()} />}
                         </div>,
                       )
@@ -4879,7 +4923,7 @@ export function AiPanel({
                   <div
                     className="klide-msg-meta"
                     title={m.tokenInfo ? (m.tokenInfo.exact ? "Exact count from the model's tokenizer" : "Estimate — this provider has no tokenizer endpoint") : undefined}
-                    style={{ marginTop: 3, paddingRight: askerGutter, display: "flex", gap: 12, fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--fg-dim)", letterSpacing: "0.02em", userSelect: "none" }}
+                    style={{ marginTop: 3, paddingRight: askerGutter, display: "flex", gap: 12, fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-dim)", letterSpacing: "0.02em", userSelect: "none" }}
                   >
                     {m.ts !== undefined && <span>{formatClock(m.ts)}</span>}
                     {m.tokenInfo && <span>{m.tokenInfo.exact ? "" : "~"}{m.tokenInfo.count.toLocaleString()} tokens</span>}
@@ -5220,7 +5264,7 @@ export function AiPanel({
               gap: 4,
               padding: 4,
               borderRadius: 6,
-              color: streaming ? "var(--accent)" : "var(--fg-subtle)",
+              color: streaming ? "var(--accent-strong)" : "var(--fg-subtle)",
               cursor: "default",
               opacity: 0.7,
               transition: "opacity var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), bottom var(--motion-med) var(--ease-out), left 420ms cubic-bezier(0.32, 0.72, 0, 1)",
@@ -5404,8 +5448,8 @@ export function AiPanel({
                 detail={nativeRemoteMachine
                   ? blocked ?? remoteQuestionHint(provider, agentMode, launch.nativePermissionMode)
                   : delegateSession
-                  ? `${e.kind} · read by this agent when it next calls agent_wait once approved`
-                  : `${e.kind} · read by this conversation at its next turn once approved`}
+                  ? `${e.kind}${GAP}read by this agent when it next calls agent_wait once approved`
+                  : `${e.kind}${GAP}read by this conversation at its next turn once approved`}
                 onReject={() => { void reviewEnvelope(workspaceRoot, currentId, e.id, false).catch((err) => notify(`Couldn't decline the message: ${errMessage(err)}`, { tone: "error" })); }}
                 onApproveOnce={blocked ? undefined : () => {
                   if (e.toRunId !== currentId) {
@@ -5479,7 +5523,7 @@ export function AiPanel({
           {mention !== null && (
             <MentionMenu subagents={subagentMatches} files={mentionMatches} activeIdx={mentionIdx} onHover={setMentionIdx} onAccept={acceptMentionAt} />
           )}
-          <div style={{ overflow: "hidden", borderRadius: 15 }}>
+          <div style={{ overflow: "hidden", borderRadius: "var(--radius-xl)" }}>
           <input
             ref={filePickerRef}
             type="file"
@@ -5588,7 +5632,7 @@ export function AiPanel({
             style={{ width: "100%", minHeight: 40, maxHeight: "max(168px, 40vh)", resize: "none", background: "transparent", border: "none", color: highlighted ? "transparent" : "var(--fg-strong)", caretColor: "var(--fg-strong)", position: "relative", font: "inherit", fontSize: 14, lineHeight: 1.58, padding: "12px 14px 8px", outline: "none", display: "block", textIndent: skillToken ? ledeIndent : undefined }}
           />
           </div>
-          <div className="klide-composer-foot" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: width < 360 ? 4 : 6, padding: "6px 8px", borderTop: "1px solid color-mix(in srgb, var(--border) 30%, transparent)", flexWrap: "nowrap" }}>
+          <div className="klide-composer-foot" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: width < 360 ? 4 : 6, padding: "6px 8px", borderTop: "var(--hairline-soft)", flexWrap: "nowrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: variant === "focus" ? 1 : width < 360 ? 4 : 6, minWidth: 0, flex: "0 0 auto", flexWrap: "nowrap", overflow: "hidden" }}>
               {delegateSession ? (
                 // A live CLI session owns its own mode and context, so the
@@ -5601,7 +5645,7 @@ export function AiPanel({
               ) : (
                 <div style={{ position: "relative", flexShrink: 0 }}>
                   <button ref={modeTriggerRef} type="button" onClick={() => { if (modeOpen) closeModeMenu(); else openModeMenu(); }}
-                    title="Add context · choose mode"
+                    title="Add context, choose mode"
                     aria-haspopup="menu" aria-expanded={modeOpen} aria-label="Add context and choose mode"
                     style={{ display: "grid", placeItems: "center", height: 26, width: 26, flexShrink: 0, padding: 0, border: "none", background: "transparent", color: modeOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: "default", transform: modeOpen ? "rotate(45deg)" : "none", transition: "color var(--motion-fast) var(--ease-out), transform var(--motion-med) var(--ease-out)" }}
                     onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; }}
@@ -5609,7 +5653,7 @@ export function AiPanel({
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                   </button>
                   {modeOpen && modeMenuPos && createPortal(
-                    <div ref={modeMenuRef} role="menu" aria-label="Add context and mode" className="popover-enter" style={{ position: "fixed", left: modeMenuPos.left, bottom: modeMenuPos.bottom, width: 238, maxHeight: `calc(100vh - ${modeMenuPos.bottom + 8}px)`, overflowY: "auto", padding: 5, borderRadius: "var(--radius-md)", border: "1px solid var(--border)", background: "var(--bg-elevated)", boxShadow: "0 18px 44px rgba(0, 0, 0, 0.28)", zIndex: Z.popover }}>
+                    <div ref={modeMenuRef} role="menu" aria-label="Add context and mode" className="popover-enter" style={{ position: "fixed", left: modeMenuPos.left, bottom: modeMenuPos.bottom, width: 238, maxHeight: `calc(100vh - ${modeMenuPos.bottom + 8}px)`, overflowY: "auto", padding: 5, borderRadius: "var(--radius-md)", border: "var(--hairline)", background: "var(--bg-elevated)", boxShadow: "0 18px 44px rgba(0, 0, 0, 0.28)", zIndex: Z.popover }}>
                       <button type="button" role="menuitem" onClick={addFileMention} title="Add a file to the conversation context"
                         style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: "var(--fg)", font: "inherit", fontSize: 13, cursor: "default" }}
                         onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
@@ -5629,7 +5673,7 @@ export function AiPanel({
                         <AttachIcon size={14} />
                       </button>
                       <ConnectorsMenu onNavigate={closeModeMenu} />
-                      <div style={{ height: 1, background: "var(--border)", margin: "4px 8px" }} />
+                      <div style={{ height: 0, borderTop: "var(--hairline-soft)", margin: "4px 8px" }} />
                       <ArtifactOutputRows value={artifactOutput} disabled={goalDisabled} onChange={(value) => { setArtifactOutput(value); if (value) selectMode("goal", false); }} />
                       {MODE_CHOICES.map((rung) => {
                         const disabled = rung.mode === "goal" && goalDisabled;
@@ -5639,7 +5683,7 @@ export function AiPanel({
                         return (
                           <button key={rung.mode} type="button" role="menuitemradio" aria-checked={active} disabled={disabled}
                             onClick={() => { if (!disabled) selectMode(rung.mode); }}
-                            title={disabled ? sideQuestionParent ? "Side questions are read-only." : `${model} cannot use edit tools.` : streaming ? `${rung.description} · from your next message` : rung.description}
+                            title={disabled ? sideQuestionParent ? "Side questions are read-only." : `${model} cannot use edit tools.` : streaming ? `${rung.description}, from your next message` : rung.description}
                             style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", font: "inherit", fontSize: 13, cursor: "default" }}
                             onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "var(--bg-hover)"; }}
                             onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
@@ -5648,7 +5692,7 @@ export function AiPanel({
                           </button>
                         );
                       })}
-                      <div style={{ height: 1, background: "var(--border)", margin: "4px 8px" }} />
+                      <div style={{ height: 0, borderTop: "var(--hairline-soft)", margin: "4px 8px" }} />
                       <button type="button" role="menuitem" onClick={openCommandsMenu} title="Browse slash commands"
                         style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", color: "var(--fg)", font: "inherit", fontSize: 13, cursor: "default" }}
                         onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
@@ -5714,7 +5758,7 @@ export function AiPanel({
                       gap: vibeThinking ? 4 : 0,
                       whiteSpace: "nowrap",
 	                      borderRadius: 999,
-	                      border: "1px solid transparent",
+	                      border: "var(--line-w) solid transparent",
 	                      background: reflectionOpen ? "var(--bg-hover)" : "transparent",
 	                      boxShadow: "none",
                       color: !modelSupportsReflection ? "var(--fg-dim)" : reflectionOpen ? "var(--fg-strong)" : "var(--fg-subtle)",
@@ -5738,7 +5782,7 @@ export function AiPanel({
                     )}
 	                  </button>
                   {reflectionOpen && reflectionMenuPos && createPortal(
-	                    <div ref={reflectionMenuRef} role="menu" aria-label={vibeThinking ? "Thinking" : "Reflection level"} className={vibeThinking ? "popover-enter klide-vibe-thinking-menu" : "popover-enter"} style={{ position: "fixed", left: reflectionMenuPos.left, bottom: reflectionMenuPos.bottom, width: 166, padding: 4, borderRadius: "var(--radius-md)", border: "1px solid var(--border-strong)", background: "var(--bg-elevated)", boxShadow: "0 10px 26px rgba(38, 38, 32, 0.14)", zIndex: Z.popover + 5 }}>
+	                    <div ref={reflectionMenuRef} role="menu" aria-label={vibeThinking ? "Thinking" : "Reflection level"} className={vibeThinking ? "popover-enter klide-vibe-thinking-menu" : "popover-enter"} style={{ position: "fixed", left: reflectionMenuPos.left, bottom: reflectionMenuPos.bottom, width: 166, padding: 4, borderRadius: "var(--radius-md)", border: "var(--line-w) solid var(--border-strong)", background: "var(--bg-elevated)", boxShadow: "0 10px 26px rgba(38, 38, 32, 0.14)", zIndex: Z.popover + 5 }}>
                       {reflectionOptions.map((option) => {
                         const active = option.value === displayedReflectionLevel;
                         return (
@@ -5755,7 +5799,7 @@ export function AiPanel({
 	                              <span style={{ display: "grid", gap: 1, minWidth: 0 }}>
 	                              <span style={{ fontSize: 12, fontWeight: vibeThinking && active ? 600 : 500 }}>{option.label}</span>
 	                              {option.value === undefined && (
-	                                <span style={{ fontSize: 10.5, color: "var(--fg-dim)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{option.desc}</span>
+	                                <span style={{ fontSize: 11, color: "var(--fg-dim)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{option.desc}</span>
 	                              )}
 	                              </span>
 	                            </span>
@@ -5825,7 +5869,7 @@ export function AiPanel({
                     // reaching the ring.
                     onClick={(e) => e.stopPropagation()}
                     onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
-                    style={{ position: "fixed", left: contextTooltipPos.left, bottom: contextTooltipPos.bottom, width: contextTooltipPos.width, maxWidth: "calc(100vw - 16px)", padding: contextTooltipPos.compact ? "10px 10px 9px" : "12px 12px 11px", borderRadius: "var(--radius-lg)", border: "1px solid var(--border-strong)", background: "var(--bg-elevated)", boxShadow: "0 14px 38px rgba(38, 38, 32, 0.18)", color: "var(--fg)", textAlign: "left", cursor: "default", zIndex: Z.tooltip }}>
+                    style={{ position: "fixed", left: contextTooltipPos.left, bottom: contextTooltipPos.bottom, width: contextTooltipPos.width, maxWidth: "calc(100vw - 16px)", padding: contextTooltipPos.compact ? "10px 10px 9px" : "12px 12px 11px", borderRadius: "var(--radius-lg)", border: "var(--line-w) solid var(--border-strong)", background: "var(--bg-elevated)", boxShadow: "0 14px 38px rgba(38, 38, 32, 0.18)", color: "var(--fg)", textAlign: "left", cursor: "default", zIndex: Z.tooltip }}>
                     <div style={{ display: "flex", alignItems: contextTooltipPos.compact ? "start" : "baseline", justifyContent: "space-between", gap: 12, marginBottom: 9 }}>
                       <span style={{ color: "var(--fg-strong)", fontSize: 13, fontWeight: 600 }}>Context window</span>
                       <span style={{ color: "var(--fg-subtle)", fontSize: contextTooltipPos.compact ? 11.5 : 13, fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", textAlign: "right", lineHeight: 1.25 }}><TweenedNumber value={contextUsed} format={formatContextTokens} /> / {formatContextTokens(effectiveContextLimit)} (<TweenedNumber value={contextRatio * 100} format={formatPercentWhole} />%)</span>
@@ -5880,7 +5924,7 @@ export function AiPanel({
                                 {row.details.map((d) => `${d.label}: ${Math.round(d.tokens).toLocaleString()} tokens`).join("; ")}
                               </span>
                             )}
-                            <span style={{ width: 8, height: 8, borderRadius: 2, background: row.color, boxShadow: row.id === "free" ? "inset 0 0 0 1px var(--border)" : undefined }} />
+                            <span style={{ width: 8, height: 8, borderRadius: 2, background: row.color, boxShadow: row.id === "free" ? "inset 0 0 0 var(--line-w) var(--border)" : undefined }} />
                             <span style={{ color: focused ? "var(--fg-strong)" : row.id === "free" ? "var(--fg-dim)" : "var(--fg)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.label}</span>
                             <span style={{ textAlign: "right", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", color: row.id === "free" ? "var(--fg-dim)" : "var(--fg-subtle)", fontSize: contextTooltipPos.compact ? 11 : 12 }}><TweenedNumber value={row.tokens} format={formatContextTokens} /></span>
                             <span style={{ textAlign: "right", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", color: row.id === "free" ? "var(--fg-dim)" : "var(--fg-subtle)" }}><TweenedNumber value={pct} format={formatPercentRow} />%</span>
@@ -5913,8 +5957,8 @@ export function AiPanel({
                         </ContextDetailFlyout>
                       );
                     })()}
-                    <div style={{ height: 1, background: "var(--border)", margin: "10px 0 8px" }} />
-                    <div style={{ display: "grid", gap: 4, color: "var(--fg-dim)", fontSize: 10.5, lineHeight: 1.35 }}>
+                    <div style={{ height: 0, borderTop: "var(--hairline-soft)", margin: "10px 0 8px" }} />
+                    <div style={{ display: "grid", gap: 4, color: "var(--fg-dim)", fontSize: 11, lineHeight: 1.35 }}>
                       <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
                         <span>Prompt + draft</span>
                         <span style={{ fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}><TweenedNumber value={budget.promptUsed} format={formatWholeTokens} /></span>
@@ -5925,7 +5969,7 @@ export function AiPanel({
                           contextLimitNote,
                           effortBudget ? `${effortBudget.toLocaleString()} reply` : "",
                           modelSupportsReflection ? `reflection ${reflectionLevel ?? "auto"}` : "",
-                        ].filter(Boolean).join(" · ")}
+                        ].filter(Boolean).join(GAP)}
                       </div>
                     </div>
                     {/* Compact now — the notifications' pill, always here and
@@ -5949,7 +5993,7 @@ export function AiPanel({
               </button>
             {(streaming || serverStarting) && !sideQuestionDraft ? (
               <button onClick={stopCurrentStream} aria-label="Stop generation" title={serverStarting ? "Cancel (Esc)" : "Stop (Esc)"}
-                style={{ width: 30, height: 30, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: "50%", color: "var(--fg-strong)", background: "var(--bg-elevated)", border: "1px solid var(--border)", cursor: "default", transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)" }}
+                style={{ width: 30, height: 30, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: "50%", color: "var(--fg-strong)", background: "var(--bg-elevated)", border: "var(--hairline)", cursor: "default", transition: "background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)" }}
                 onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; e.currentTarget.style.borderColor = "var(--border-strong)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "var(--bg-elevated)"; e.currentTarget.style.borderColor = "var(--border)"; }}>
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
@@ -5977,7 +6021,7 @@ export function AiPanel({
                       }}
                       title="Send this message to every racer in this race"
                       className="klide-enter-rise"
-                      style={{ whiteSpace: "nowrap", fontSize: 11.5, fontFamily: "inherit", color: "var(--fg-strong)", background: "var(--bg-elevated)", border: "1px solid var(--border-strong)", borderRadius: "var(--radius-sm)", padding: "4px 9px", cursor: "default", transition: "background var(--motion-fast) var(--ease-out)" }}
+                      style={{ whiteSpace: "nowrap", fontSize: 11.5, fontFamily: "inherit", color: "var(--fg-strong)", background: "var(--bg-elevated)", border: "var(--line-w) solid var(--border-strong)", borderRadius: "var(--radius-sm)", padding: "4px 9px", cursor: "default", transition: "background var(--motion-fast) var(--ease-out)" }}
                       onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
                       onMouseLeave={(e) => { e.currentTarget.style.background = "var(--bg-elevated)"; }}
                     >
@@ -5986,7 +6030,7 @@ export function AiPanel({
                   </span>
                 )}
                 <button onClick={() => send()} disabled={!canSend} aria-label="Send message" title={serverStarting ? `Starting ${providerName(provider)}...` : "Send (Enter)"}
-                  style={{ width: 30, height: 30, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: "50%", color: canSend ? "var(--control-primary-fg)" : "var(--fg-dim)", background: canSend ? "var(--accent)" : "var(--bg-elevated)", border: canSend ? "none" : "1px solid var(--border)", cursor: "default", transition: "background var(--motion-med) var(--ease-out), color var(--motion-med) var(--ease-out), filter var(--motion-fast) var(--ease-out)" }}
+                  style={{ width: 30, height: 30, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: "50%", color: canSend ? "var(--control-primary-fg)" : "var(--fg-dim)", background: canSend ? "var(--accent)" : "var(--bg-elevated)", border: canSend ? "none" : "var(--hairline)", cursor: "default", transition: "background var(--motion-med) var(--ease-out), color var(--motion-med) var(--ease-out), filter var(--motion-fast) var(--ease-out)" }}
                   onMouseEnter={(e) => { if (canSend) e.currentTarget.style.filter = "brightness(1.08)"; }}
                   onMouseLeave={(e) => (e.currentTarget.style.filter = "none")}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5" /><path d="M6 11l6-6 6 6" /></svg>

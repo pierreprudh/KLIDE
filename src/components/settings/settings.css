@@ -1,15 +1,15 @@
 /* Klide's rounded Settings language. Source of truth: CONTEXT.md. */
 .klide-settings-content {
-  --settings-panel-radius: 20px;
-  --settings-control-radius: 12px;
+  --settings-panel-radius: var(--radius-2xl);
+  --settings-control-radius: var(--radius-lg);
   container: settings / inline-size;
   background: var(--bg-panel);
 }
 .klide-settings-content .klide-settings-section { margin-bottom: 36px; }
 .klide-settings-content .klide-surface.klide-settings-group,
 .klide-settings-group {
-  border: 1px solid var(--border);
-  border-radius: var(--settings-panel-radius, 20px);
+  border: var(--hairline);
+  border-radius: var(--settings-panel-radius, var(--radius-2xl));
   background: var(--bg-panel);
   box-shadow: 0 2px 5px rgb(0 0 0 / 3%);
   padding-inline: 24px;
@@ -26,7 +26,7 @@
 .klide-settings-content .klide-settings-heading { margin-bottom: 18px; }
 .klide-settings-content :is(.klide-button, .klide-field, .klide-settings-model-choice, .klide-paper),
 .klide-settings-group :is(.klide-button, .klide-field, .klide-settings-model-choice) {
-  border-radius: var(--settings-control-radius, 12px);
+  border-radius: var(--settings-control-radius, var(--radius-lg));
 }
 .klide-settings-content :is(.klide-button, .klide-field) { min-height: 36px; }
 :is(.klide-settings-content, .klide-settings-group) :is(input.klide-field, textarea.klide-field) { padding-inline: 14px; }
@@ -63,8 +63,8 @@
 .klide-settings-group .klide-llama-details > summary {
   display: inline-flex;
   padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: var(--hairline);
+  border-radius: var(--radius-lg);
   background: var(--bg-panel);
 }
 .klide-settings-content .klide-llama-details[open] > summary { background: var(--bg-hover); color: var(--fg-strong); }
@@ -72,14 +72,14 @@
 /* Bespoke pages share the same panel surface without nesting new cards. */
 .klide-settings-content .storage-conversations {
   padding: 24px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
+  border: var(--hairline);
+  border-radius: var(--radius-2xl);
   background: var(--bg-panel);
   box-shadow: 0 2px 5px rgb(0 0 0 / 3%);
 }
 .klide-settings-content .klide-primitive-section { border-bottom: none; padding-bottom: 0; margin-bottom: 36px; }
 .klide-settings-content .klide-connector-row { padding: 22px 0; }
-.klide-settings-content .klide-connector-offer { border-radius: 16px; }
+.klide-settings-content .klide-connector-offer { border-radius: var(--radius-2xl); }
 @container settings (max-width: 580px) {
   .klide-settings-group .klide-settings-row,
   .klide-settings-group .klide-settings-row[data-control-layout="wide"] { grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -89,7 +89,7 @@
 }
 
 .klide-settings-content :is(.klide-llama-card, .klide-settings-theme-preview) {
-  border-radius: var(--settings-control-radius, 12px);
+  border-radius: var(--settings-control-radius, var(--radius-lg));
 }
 
 /* Settings › Trusted folders — one line per folder under the row, Remove on
@@ -105,7 +105,7 @@
   align-items: center;
   gap: 12px;
   min-height: 48px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+  border-top: var(--hairline-soft);
 }
 .klide-trusted-name {
   font-size: 13px;

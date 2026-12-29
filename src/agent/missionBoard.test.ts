@@ -209,17 +209,17 @@ describe("block reasons", () => {
 
   it("reads queued while the mission is live and the task has no run yet", () => {
     const rows = board({ missionLive: true });
-    expect(row(rows, "implement").block).toEqual({ reason: "queued · after inspect", tone: "quiet" });
+    expect(row(rows, "implement").block).toEqual({ reason: "queued, after inspect", tone: "quiet" });
   });
 
   it("blocks on a failed upstream with a danger tone", () => {
     const rows = board({ state: withInspectAttempt("rejected") });
-    expect(row(rows, "implement").block).toEqual({ reason: "blocked · inspect failed", tone: "danger" });
+    expect(row(rows, "implement").block).toEqual({ reason: "blocked, inspect failed", tone: "danger" });
   });
 
   it("blocks on an interrupted upstream with a warning tone, not a failure", () => {
     const rows = board({ state: withInspectAttempt("interrupted") });
-    expect(row(rows, "implement").block).toEqual({ reason: "blocked · inspect interrupted", tone: "warning" });
+    expect(row(rows, "implement").block).toEqual({ reason: "blocked, inspect interrupted", tone: "warning" });
   });
 
   it("names the dependency that actually failed, not just the first one", () => {
@@ -232,7 +232,7 @@ describe("block reasons", () => {
       { taskId: "review", title: "review", dependsOn: ["implement", "inspect"] },
     ];
     const rows = board({ state, plan });
-    expect(row(rows, "review").block).toEqual({ reason: "blocked · inspect failed", tone: "danger" });
+    expect(row(rows, "review").block).toEqual({ reason: "blocked, inspect failed", tone: "danger" });
   });
 
   it("truncates long dependency titles to 24 characters", () => {

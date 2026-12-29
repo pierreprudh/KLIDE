@@ -1,6 +1,6 @@
 /* Setup's agent step in a window of its own: same rows, tighter frame. */
 .klide-connect-scrim { position:fixed; inset:0; display:grid; place-items:center; padding:24px 20px; box-sizing:border-box; background:var(--modal-scrim) }
-.klide-connect-model { display:flex; flex-direction:column; width:min(520px,100%); max-height:100%; box-sizing:border-box; overflow:hidden; color:var(--fg); background:var(--bg-elevated); border:1px solid var(--border); border-radius:20px; outline:none }
+.klide-connect-model { display:flex; flex-direction:column; width:min(520px,100%); max-height:100%; box-sizing:border-box; overflow:hidden; color:var(--fg); background:var(--bg-elevated); border:var(--hairline); border-radius:var(--radius-2xl); outline:none }
 .klide-connect-model > header { display:flex; flex-shrink:0; align-items:center; justify-content:space-between; padding:18px 20px 0 26px }
 .klide-connect-model h2 { margin:0; font-size:18px; font-weight:600; color:var(--fg-strong) }
 .klide-connect-close { display:grid; place-items:center; width:30px; height:30px; padding:0; border:0; border-radius:8px; background:transparent; color:var(--fg-subtle); cursor:default }

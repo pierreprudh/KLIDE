@@ -64,7 +64,7 @@ export function recapSummaryText(recap: Recap): string {
   if (c["no-verdict"]) parts.push(`${c["no-verdict"]} no verdict`);
   if (c.merged) parts.push(`${c.merged} merged`);
   if (c.closed) parts.push(`${c.closed} closed`);
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 export function recapToastText(recap: Recap): string {

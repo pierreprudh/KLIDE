@@ -49,6 +49,7 @@ import { confirmAction } from "../../confirmAction";
 import { notify } from "../../toast";
 import { GhostButton, LinkButton, Panel, Row, SettingBlock } from "./controls";
 import { formatBytes } from "../../bytes";
+import { GAP } from "../../gap";
 
 /** What a webview gives the whole origin. Not readable at runtime — WebKit
  *  reports no quota — so the meter measures against the figure the platform
@@ -306,7 +307,7 @@ export function StorageSection() {
                     <input type="search" aria-label="Search saved conversations" placeholder="Find a conversation…"
                       value={diskQuery} onChange={event => { setDiskQuery(event.target.value); setDiskLimit(6); }} />
                   </label>
-                  <span>{query ? `${filteredRuns.length} result${filteredRuns.length === 1 ? "" : "s"} · ` : ""}Largest first</span>
+                  <span>{query ? `${filteredRuns.length} result${filteredRuns.length === 1 ? "" : "s"}${GAP}` : ""}Largest first</span>
                 </div>
                 <ul className="storage-run-list" aria-label="Saved conversations">
                   {filteredRuns.slice(0, diskLimit).map(run => <li key={run.id} className="storage-run" data-setting={run.title} tabIndex={-1}>
@@ -314,7 +315,7 @@ export function StorageSection() {
                       <div className="storage-run-title" title={run.title || "Untitled conversation"}>{run.title || "Untitled conversation"}</div>
                       <div className="storage-run-detail">
                         <span>{relativeTime(run.updatedMs)}</span>
-                        <span>{formatBytes(run.transcriptBytes)} messages · {formatBytes(run.supportingBytes)} supporting data</span>
+                        <span>{formatBytes(run.transcriptBytes)} messages{GAP}{formatBytes(run.supportingBytes)} supporting data</span>
                       </div>
                     </div>
                     <span className="storage-run-size">{formatBytes(run.bytes)}</span>
@@ -431,7 +432,7 @@ export function StorageSection() {
                     <div className="storage-run-detail">
                       <span>{relativeTime(row.updatedAt)}</span>
                       <span>{row.messages} message{row.messages === 1 ? "" : "s"}
-                        {row.imageBytes > 0 ? ` · ${formatBytes(row.imageBytes)} of photos` : ""}</span>
+                        {row.imageBytes > 0 ? `${GAP}${formatBytes(row.imageBytes)} of photos` : ""}</span>
                     </div>
                   </div>
                   <span className="storage-run-size">{formatBytes(row.bytes)}</span>

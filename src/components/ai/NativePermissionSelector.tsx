@@ -8,6 +8,7 @@ import type { ProviderId } from "../../agent/types";
 import { ProviderLogo } from "./icons";
 import { NativePermissionIcon } from "./NativePermissionIcon";
 import "./NativePermissionSelector.css";
+import { GAP } from "../../gap";
 
 export function NativePermissionSelector({ provider, value, onChange, disabled = false, compact = false }: {
   provider: ProviderId; value?: string; onChange: (mode: string | undefined) => void; disabled?: boolean; compact?: boolean;
@@ -37,11 +38,11 @@ export function NativePermissionSelector({ provider, value, onChange, disabled =
     <button ref={menu.triggerRef} type="button" className={`klide-native-permission-trigger${compact ? " is-compact" : ""}`}
       disabled={disabled} aria-label={`${delegateLabel(provider)} permissions: ${selected.label}`}
       aria-haspopup="menu" aria-expanded={menu.open} aria-controls={menu.open ? menuId : undefined}
-      title={disabled ? "Permissions can be changed after this turn finishes" : `Change ${delegateLabel(provider)} permissions · ${selected.description}`}
+      title={disabled ? "Permissions can be changed after this turn finishes" : `Change ${delegateLabel(provider)} permissions, ${selected.description}`}
       onClick={() => menu.open ? close() : menu.openMenu()}
       onKeyDown={event => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); menu.openMenu(); } }}>
       <NativePermissionIcon provider={provider} mode={selected.id} size={14} />
-      {!compact && <span>{selected.label.replace(/^Default · /, "")}</span>}
+      {!compact && <span>{selected.label.replace(`Default${GAP}`, "")}</span>}
       {!compact && <span aria-hidden="true" className="klide-native-permission-chevron">⌄</span>}
     </button>
     {menu.open && menu.pos && createPortal(
@@ -57,7 +58,7 @@ export function NativePermissionSelector({ provider, value, onChange, disabled =
           items[next]?.focus();
         }}>
         <div className="klide-native-permission-heading"><ProviderLogo id={provider} size={19} /><span>{delegateLabel(provider)} permissions</span></div>
-        <p>Native agent permissions · applies on the next turn</p>
+        <p>Native agent permissions, applied on the next turn</p>
         {modes.map(mode => <button key={mode.id} type="button" role="menuitemradio" aria-checked={mode.id === selected.id}
           className="klide-native-permission-option" onClick={() => { onChange(mode.id || undefined); close(); }}>
           <span className="klide-native-permission-option-content">

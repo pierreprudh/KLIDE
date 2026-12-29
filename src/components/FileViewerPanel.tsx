@@ -34,7 +34,7 @@ export function FileViewerPanel({ filePath, workspaceRoot, onClose }: Props) {
           alignItems: "center",
           justifyContent: "space-between",
           padding: "6px 10px",
-          borderBottom: "1px solid var(--border)",
+          borderBottom: "var(--hairline)",
           fontSize: 12,
           fontFamily: "var(--font-mono)",
           color: "var(--fg-strong)",

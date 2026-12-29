@@ -432,6 +432,13 @@ export const SETTINGS = {
       keywords: "editor language server lsp typescript rust rust-analyzer errors hover definition references autocomplete",
     },
   } as SettingDef<boolean>,
+  /** The whole interface's size, in percent. Set from the View menu (⌘=, ⌘−,
+   *  ⌘0), so it carries no Settings row. */
+  appZoom: {
+    key: "klide-app-zoom",
+    fallback: () => 95,
+    normalize: clamp(70, 150),
+  } as SettingDef<number>,
   /** The sidebar's width, in px. Direct manipulation only — you set it by
    *  dragging the rail's inner edge, so it carries no Settings row and no
    *  search entry. The bounds are the same ones the drag clamps to. */
@@ -466,6 +473,13 @@ export const SETTINGS = {
     fallback: () => "classic",
     normalize: (value: unknown) => (value === "workspace" ? "workspace" : "classic"),
   } as SettingDef<"classic" | "workspace">,
+  /** How wide the app preview is, in px, once its edge was dragged. 0 follows
+   *  the window. One width for every conversation, like any other panel. */
+  previewWidth: {
+    key: "klide.previewWidth",
+    fallback: () => 0,
+    normalize: (value: unknown) => (typeof value === "number" && value >= 320 ? Math.round(value) : 0),
+  } as SettingDef<number>,
   /** The projects open in the Workspace strip, in strip order. The open
    *  project always joins it (App.tsx); closing a group removes it here and
    *  nowhere else — recents and history are untouched. */

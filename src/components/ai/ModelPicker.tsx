@@ -27,6 +27,7 @@ import { resolveModelLogo } from "../../modelIdentity";
 import { Z } from "../../zLayers";
 import { isFavModel, toggleFavModel, subscribeFavModels } from "../../favModels";
 import { useCustomProviders } from "../../hooks/useCustomProviders";
+import { GAP } from "../../gap";
 
 /** Per-model metadata for the picker badges, from `ai_provider_model_meta`.
  *  Only OpenAI-wire aggregators (OpenRouter) populate it; others return []. */
@@ -405,8 +406,8 @@ function StandardModelPicker({
           width: "100%",
           height: 26,
           padding: "0 22px 0 8px",
-          borderRadius: 12,
-          border: "1px solid transparent",
+          borderRadius: "var(--radius-lg)",
+          border: "var(--line-w) solid transparent",
           background: open ? "var(--bg-hover)" : "transparent",
           boxShadow: "none",
           color: open ? "var(--fg-strong)" : "var(--fg-subtle)",
@@ -501,7 +502,7 @@ function StandardModelPicker({
                 gap: 7,
                 height: 32,
                 padding: "0 10px",
-                borderRadius: 12,
+                borderRadius: "var(--radius-lg)",
                 background: "color-mix(in srgb, var(--fg-strong) 5%, transparent)",
                 color: "var(--fg-subtle)",
                 cursor: "text",
@@ -576,7 +577,7 @@ function StandardModelPicker({
                 const noTools = rowMeta?.supportsTools === false;
                 const priceStr =
                   rowMeta?.inputPerMillion != null && rowMeta?.outputPerMillion != null
-                    ? `$${trimPrice(rowMeta.inputPerMillion)} · $${trimPrice(rowMeta.outputPerMillion)}`
+                    ? `$${trimPrice(rowMeta.inputPerMillion)}${GAP}$${trimPrice(rowMeta.outputPerMillion)}`
                     : null;
                 // The vendor-prefixed id is worth showing when the label strips
                 // it ("anthropic/claude-…" → "claude-…"); the metadata cluster
@@ -609,7 +610,7 @@ function StandardModelPicker({
                       minHeight: 34,
                       padding: "6px 8px",
                       border: "none",
-                      borderRadius: 10,
+                      borderRadius: "var(--radius-lg)",
                       background: active ? ROW_ACTIVE : focused ? ROW_HOVER : "transparent",
                       color: "var(--fg-strong)",
                       font: "inherit",
@@ -653,7 +654,7 @@ function StandardModelPicker({
                       {isStored && (
                         <span
                           title="Saved locally but not currently reported by the provider"
-                          style={{ fontSize: 10, color: "var(--warning)", fontWeight: 600, flexShrink: 0 }}
+                          style={{ fontSize: 11, color: "var(--warning)", fontWeight: 600, flexShrink: 0 }}
                         >
                           Stored
                         </span>
@@ -661,7 +662,7 @@ function StandardModelPicker({
                       {noTools && (
                         <span
                           title="No tool calling — chat only (agent/goal mode unavailable)"
-                          style={{ flexShrink: 0, color: "var(--warning)", fontWeight: 600, fontSize: 10 }}
+                          style={{ flexShrink: 0, color: "var(--warning)", fontWeight: 600, fontSize: 11 }}
                         >
                           Chat only
                         </span>
@@ -699,7 +700,7 @@ function StandardModelPicker({
                         width: 22,
                         height: 22,
                         borderRadius: 6,
-                        color: fav ? "var(--accent)" : "var(--fg-dim)",
+                        color: fav ? "var(--accent-strong)" : "var(--fg-dim)",
                         opacity: focused || (fav && !sectioned) ? 1 : 0,
                         transition: "opacity 120ms ease, color 120ms ease",
                       }}
@@ -750,7 +751,7 @@ function ListHeading({ children, columns, withColumns = false }: { children: str
       {withColumns && (
         <>
           <span style={{ gridColumn: 3, textAlign: "center" }}>Context</span>
-          <span style={{ gridColumn: 4, textAlign: "right" }} title="Price per 1M tokens — input · output">$ / 1M in · out</span>
+          <span style={{ gridColumn: 4, textAlign: "right" }} title="Price per 1M tokens — input, output">$ / 1M in{GAP}out</span>
         </>
       )}
     </div>

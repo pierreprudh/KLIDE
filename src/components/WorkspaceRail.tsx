@@ -283,7 +283,7 @@ function RailEdge({
         aria-valuemax={RAIL_MAX_WIDTH}
         aria-valuenow={collapsed ? 0 : width}
         aria-valuetext={collapsed ? "Collapsed" : `${width} pixels`}
-        title={collapsed ? "Drag to show the sidebar" : "Drag to resize · double-click to fold"}
+        title={collapsed ? "Drag to show the sidebar" : "Drag to resize, double-click to fold"}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();

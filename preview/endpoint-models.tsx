@@ -1,6 +1,6 @@
 // Throwaway page for Settings › Self-hosted endpoints: one endpoint row with
-// the model list ontraak-llm-api really served on 2026-10-30, tagged the way
-// its /v1/models now tags rows (bge-m3 embedding, glm-ocr OCR). IPC is faked.
+// a made-up server and its model list, tagged the way /v1/models can tag
+// rows (bge-m3 embedding, glm-ocr OCR). IPC is faked.
 //
 //   http://localhost:1420/preview/endpoint-models.html   (?open=1 opens it)
 //   ?theme=dark | klide-light | …
@@ -14,10 +14,10 @@ const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = params.get("theme") ?? "klide-light";
 
 const MODELS = [
-  "ontraak/lfm3-1.7b-mlx:128k",
+  "lab/lfm3-1.7b-mlx:128k",
   "lfm3:1.7b-mlx-bf16",
-  "ontraak/qwen3.8-27b-mlx:128k",
-  "ontraak/lfm2.5-8b-a1b:128k",
+  "lab/qwen3.8-27b-mlx:128k",
+  "lab/lfm2.5-8b-a1b:128k",
   "qwen3.8:27b-mlx",
   "klide-8b:latest",
   "bge-m3:latest",
@@ -53,10 +53,10 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <div style={{ maxWidth: 720, margin: "0 auto" }}>
       <CustomEndpointRow
         endpoint={{
-          id: "custom:ontraak-prod",
-          label: "Prod",
-          baseUrl: "https://prod.taild41375.ts.net:3004/v1",
-          defaultModel: "ontraak/qwen3.8-27b-mlx:128k",
+          id: "custom:lab",
+          label: "Lab",
+          baseUrl: "https://lab.tail1234.ts.net:3004/v1",
+          defaultModel: "lab/qwen3.8-27b-mlx:128k",
         } as never}
         busy={false}
         onEdit={() => {}}

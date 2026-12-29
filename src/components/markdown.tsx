@@ -118,7 +118,7 @@ function BlockShell({ lang, actions, children }: { lang: string; actions: ReactN
     <div
       style={{
         margin: "8px 0",
-        border: "1px solid var(--border)",
+        border: "var(--hairline)",
         borderRadius: "var(--radius-md)",
         overflow: "hidden",
         maxWidth: "100%",
@@ -133,13 +133,13 @@ function BlockShell({ lang, actions, children }: { lang: string; actions: ReactN
           justifyContent: "space-between",
           gap: 8,
           padding: "4px 6px 4px 10px",
-          borderBottom: "1px solid var(--border)",
+          borderBottom: "var(--hairline)",
           background: "color-mix(in srgb, var(--bg-elevated) 90%, var(--bg))",
         }}
       >
         <span
           style={{
-            fontSize: 9,
+            fontSize: 11,
             fontWeight: 600,
             textTransform: "lowercase",
             color: "var(--fg-dim)",
@@ -170,15 +170,16 @@ function BlockAction({
 }) {
   return (
     <button
+      className="klide-hit"
       onClick={onClick}
       title={title}
       style={{
-        fontSize: 9,
+        fontSize: 11,
         fontWeight: 600,
         letterSpacing: "0.08em",
         textTransform: "uppercase",
         fontFamily: "var(--font-mono)",
-        color: active ? "var(--accent)" : "var(--fg-dim)",
+        color: active ? "var(--accent-strong)" : "var(--fg-dim)",
         padding: "2px 7px",
         borderRadius: "var(--radius-xs)",
         background: "transparent",
@@ -355,7 +356,7 @@ export const VisualSurface = memo(function VisualSurface({ visual, scope, growin
           style={{
             marginTop: 10,
             fontFamily: "var(--font-mono)",
-            fontSize: 9,
+            fontSize: 11,
             letterSpacing: "0.04em",
             color: "var(--fg-dim)",
           }}
@@ -607,7 +608,7 @@ function ExternalLink({
         void openExternal(href);
       }}
       style={{
-        color: "var(--accent)",
+        color: "var(--accent-strong)",
         textDecoration: "underline",
         textDecorationColor: "color-mix(in srgb, var(--accent) 35%, transparent)",
         textUnderlineOffset: 2,
@@ -673,7 +674,7 @@ const INLINE_CODE_STYLE: CSSProperties = {
   fontFamily: "var(--font-mono)",
   fontSize: "0.9em",
   background: "color-mix(in srgb, var(--bg-elevated) 80%, var(--bg))",
-  border: "1px solid var(--border)",
+  border: "var(--hairline)",
   borderRadius: 4,
   padding: "1px 5px",
   color: "var(--fg)",
@@ -914,12 +915,12 @@ function renderProse(text: string, keyBase: string, options?: MarkdownOptions): 
                 borderRadius: 3,
                 border: done
                   ? "1px solid var(--accent)"
-                  : "1px solid var(--border)",
+                  : "var(--hairline)",
                 background: done ? "var(--accent)" : "transparent",
                 display: "grid",
                 placeItems: "center",
                 color: "var(--bg)",
-                fontSize: 9,
+                fontSize: 11,
                 fontWeight: 700,
                 lineHeight: 1,
               }}
@@ -1003,7 +1004,7 @@ function renderProse(text: string, keyBase: string, options?: MarkdownOptions): 
         key={`${keyBase}-table-${k++}`}
         style={{
           margin: "8px 0",
-          border: "1px solid var(--border)",
+          border: "var(--hairline)",
           borderRadius: "var(--radius-md)",
           overflowX: "auto",
         }}
@@ -1016,13 +1017,13 @@ function renderProse(text: string, keyBase: string, options?: MarkdownOptions): 
                   key={ci}
                   style={{
                     ...cellStyle(ci),
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: 600,
                     letterSpacing: "0.07em",
                     textTransform: "uppercase",
                     color: "var(--fg-subtle)",
                     fontFamily: "var(--font-mono)",
-                    borderBottom: "1px solid var(--border)",
+                    borderBottom: "var(--hairline)",
                   }}
                 >
                   {renderInline(cell, `${keyBase}-th${k}-${ci}`)}
@@ -1039,7 +1040,7 @@ function renderProse(text: string, keyBase: string, options?: MarkdownOptions): 
                     style={{
                       ...cellStyle(ci),
                       color: "var(--fg)",
-                      borderTop: ri > 0 ? "1px solid var(--border)" : "none",
+                      borderTop: ri > 0 ? "var(--hairline)" : "none",
                     }}
                   >
                     {renderInline(row[ci] ?? "", `${keyBase}-td${k}-${ri}-${ci}`)}
@@ -1130,7 +1131,7 @@ function renderProse(text: string, keyBase: string, options?: MarkdownOptions): 
           key={`${keyBase}-hr-${k++}`}
           style={{
             border: "none",
-            borderTop: "1px solid var(--border)",
+            borderTop: "var(--hairline)",
             margin: "10px 0",
           }}
         />

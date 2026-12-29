@@ -1,3 +1,5 @@
+import { GAP } from "./gap";
+
 const segment = /^[A-Za-z0-9_.+-]{1,32}$/;
 const states = ["idle", "working", "done", "blocked", "error", "clear"] as const;
 const kinds = ["permission", "question", "auth"] as const;
@@ -111,5 +113,5 @@ export function terminalStatusLabel(records: readonly ProgramStatus[]): string |
   }[selected.state];
   const subject = selected.title || app;
   const progress = selected.progress === undefined ? "" : ` ${selected.progress}%`;
-  return `${subject ? subject + " · " : ""}${stateLabel}${progress}`;
+  return `${subject ? subject + GAP : ""}${stateLabel}${progress}`;
 }

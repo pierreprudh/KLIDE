@@ -39,7 +39,7 @@ export function MissionTaskEditor({ task, tasks, route, busy, onSave, onRoute, o
     return () => { live = false; };
   }, [provider]);
   const graph = tasks.map((other) => ({ id: other.id, dependencies: other.id === task.id ? dependencies : other.dependencies }));
-  const inputStyle = { width: "100%", boxSizing: "border-box" as const, background: "var(--bg)", color: "var(--fg-strong)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", padding: "6px 8px", font: "inherit", fontSize: 12, lineHeight: 1.45 };
+  const inputStyle = { width: "100%", boxSizing: "border-box" as const, background: "var(--bg)", color: "var(--fg-strong)", border: "var(--hairline)", borderRadius: "var(--radius-sm)", padding: "6px 8px", font: "inherit", fontSize: 12, lineHeight: 1.45 };
   return (
     <form className="mission-task-form" style={{ display: "grid", gap: 12, padding: "14px 16px", fontSize: 12 }} onSubmit={(event) => {
       event.preventDefault();
@@ -59,7 +59,7 @@ export function MissionTaskEditor({ task, tasks, route, busy, onSave, onRoute, o
         {tasks.filter((other) => other.id !== task.id).map((other) => {
           const linked = dependencies.includes(other.id);
           const cycle = !linked && wouldCreateCycle(graph, task.id, other.id);
-          return <label key={other.id} className="mission-task-check" style={{ marginTop: 6, opacity: cycle ? 0.5 : 1 }} title={cycle ? "This dependency would create a cycle" : undefined}><input type="checkbox" checked={linked} disabled={cycle} onChange={() => setDependencies((current) => linked ? current.filter((id) => id !== other.id) : [...current, other.id])} /> {other.title}{cycle ? " · cycle" : ""}</label>;
+          return <label key={other.id} className="mission-task-check" style={{ marginTop: 6, opacity: cycle ? 0.5 : 1 }} title={cycle ? "This dependency would create a cycle" : undefined}><input type="checkbox" checked={linked} disabled={cycle} onChange={() => setDependencies((current) => linked ? current.filter((id) => id !== other.id) : [...current, other.id])} /> {other.title}{cycle ? ", cycle" : ""}</label>;
         })}
       </fieldset>
       {route && provider && <>

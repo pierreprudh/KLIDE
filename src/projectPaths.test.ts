@@ -67,7 +67,7 @@ describe("project path ownership", () => {
 
   it("describes nested folders and worktrees relative to their project", () => {
     expect(linkedFolderLabel(`${KIDE}/packages/ui`, KIDE)).toBe("packages/ui");
-    expect(linkedFolderLabel(`${KIDE}-worktrees/race-one`, KIDE)).toBe("Worktree · race-one");
+    expect(linkedFolderLabel(`${KIDE}-worktrees/race-one`, KIDE)).toBe("Worktree\u2003race-one");
     expect(linkedFolderLabel(KIDE, KIDE)).toBeNull();
   });
 

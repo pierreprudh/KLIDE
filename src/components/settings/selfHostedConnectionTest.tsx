@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { testCustomProvider, type CustomProvider, type EndpointConnection } from "../../customProviders";
+import { GAP } from "../../gap";
 
 export function SelfHostedConnectionTest({ provider, onSelectModel }: {
   provider: CustomProvider; onSelectModel: (model: string) => void;
@@ -29,7 +30,7 @@ export function SelfHostedConnectionTest({ provider, onSelectModel }: {
     </button>
     {error && <div role="alert" style={{ color: "var(--danger)" }}>{error}</div>}
     {result && <>
-      <div role="status">Connected · {result.models.length} chat models · {result.elapsedMs} ms</div>
+      <div role="status">Connected{GAP}{result.models.length} chat models{GAP}{result.elapsedMs} ms</div>
       {result.models.length > 0 ? <label>Choose a default model
         <select className="klide-field" style={{ display: "block", width: "100%", marginTop: 6 }} value={result.models.includes(provider.defaultModel) ? provider.defaultModel : ""} onChange={(e) => onSelectModel(e.target.value)}>
           <option value="">Choose a model</option>

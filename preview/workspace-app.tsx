@@ -3,17 +3,19 @@
 // ?style=classic|workspace  ?theme=<id>
 // ?states=1 opens five tabs: one works, one waits on you, one finished and one failed unseen;
 // two have an open pull request, one a merged one.
+import { StrictMode } from "react";
 import ReactDOM from "react-dom/client";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import "@fontsource/monaspace-neon/400.css";
 import "../src/styles/tokens.css";
 
 const params = new URLSearchParams(location.search);
+const agentPreview = params.get("preview") === "agent";
 const HOME = "/Users/pierre.prudhomme/Code";
-const KIDE = `${HOME}/KIDE`, SITE = `${HOME}/klide-site`, COMP = `${HOME}/klide-companion`;
+const KIDE = params.get("preview") === "localhost" ? `${HOME}/Fieldwork` : `${HOME}/KIDE`, SITE = `${HOME}/klide-site`, COMP = `${HOME}/klide-companion`;
 const now = Date.now(), m = 60e3, h = 60 * m;
 const RUNS = [
-  ["k1", KIDE, "Workspace view", "claude-code", "claude-opus-4-6", 1 * m],
+  ["k1", KIDE, "Workspace view", agentPreview ? "anthropic" : "claude-code", "claude-opus-4-6", 1 * m],
   ["k2", KIDE, "Vibe thinking levels", "codex", "gpt-5.4", 4 * m],
   ["k3", KIDE, "Usage stats", "anthropic", "claude-sonnet-4-6", 1 * h],
   ["k4", KIDE, "Release notes", "vibe", "devstral", 6 * m],
@@ -25,7 +27,10 @@ const N = Number(params.get("msgs") ?? 0);
 const body = (i: number, t: string) => i % 2 === 0
   ? `Question ${i}: why does the strip shrink here?`
   : `Answer ${i} in ${t}. The cap is fitted by **bisection**, then eased.\n\n\`\`\`ts\nconst fit = (lo: number, hi: number) => (lo + hi) / 2; // ${i}\nexport function step(i: number) { return i + 1; }\n\`\`\`\n\n- one point\n- another point with \`code\`\n`;
-const msgsFor = (title: string) => N ? Array.from({ length: N }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: i ? body(i, title) : title })) : [{ role: "user", content: title }];
+const msgsFor = (title: string) => params.has("preview") ? [
+  { role: "user", content: "Build a responsive overview for the analytics page." },
+  { role: "assistant", content: "The overview is ready. Try switching the chart between visitors and page views, then check the layout at phone width." },
+] : N ? Array.from({ length: N }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: i ? body(i, title) : title })) : [{ role: "user", content: title }];
 localStorage.clear();
 localStorage.setItem("klide-conversations", JSON.stringify(RUNS.map(([id, cwd, title, provider, model, ago]) => ({
   id, title, cwd, provider, model, msgs: msgsFor(title), createdAt: now - ago - h, updatedAt: now - ago,
@@ -43,7 +48,43 @@ if (states) {
   localStorage.setItem("klide.workspaceStrip.open", JSON.stringify(RUNS.map(([id]) => id)));
 }
 
-mockIPC((command) => {
+const managed = params.has("managed");
+let running = false;
+let online = true;
+let crashed = false;
+window.addEventListener("fixture-server-crash", () => { running = false; crashed = true; });
+const sample = location.origin + "/preview/preview-sample.html";
+window.addEventListener("fixture-server-offline", () => { online = false; });
+window.addEventListener("fixture-server-online", () => { online = true; });
+mockIPC((command, args) => {
+  if (agentPreview && (args as { runId?: string })?.runId === "k1") {
+    if (command === "agent_run_status") return { status: "running", fromSeq: 0 };
+    if (command === "agent_read_run") return [];
+  }
+  if (params.has("preview")) {
+    if (managed && command === "read_text_file" && String((args as { path: string }).path).endsWith("package.json")) return '{"scripts":{"dev":"vite"}}';
+    if (command === "design_dev_run") {
+      if ((args as { command: string }).command !== "npm run dev" || running) throw new Error("Unexpected server launch");
+      // The macOS dialog's answer.
+      running = params.get("managed") !== "deny";
+      crashed = false;
+      return running;
+    }
+    if (command === "design_dev_stop") running = false;
+    if (command === "design_dev_status") return crashed
+      ? { running: false, command: "npm run dev", url: null, tail: "vite v7.3.8\nerror when starting dev server:\nError: Port 5173 is already in use\n    at Server.onError (vite/dist/node/chunks/node.js:23045:18)", exitCode: 1 }
+      : { running, command: running ? "npm run dev" : null, url: running && params.get("managed") !== "slow" ? sample : null, tail: running ? "VITE v7.3.8  building the first page" : "", exitCode: null };
+    if (command === "design_canvas_alive") return online;
+    if (command === "design_canvas_candidates") return {
+      project: params.has("several") ? ["http://localhost:5173/", "http://localhost:6006/"] : online && (!managed || (running && params.get("managed") !== "slow")) ? [sample] : [],
+      other: params.has("others") ? ["http://localhost:8080/", "http://localhost:3001/"] : [],
+    };
+    if (command === "design_canvas_open") {
+      const { url } = args as { url: string };
+      return { origin: location.origin, url: params.has("several") ? sample + (url.includes(":6006") ? "?storybook" : "") : url, token: "__KLIDE_TOKEN__" };
+    }
+  }
+  if (command === "agent_run_document_references" || command === "agent_worker_statuses") return [];
   if (command === "app_user_info") return { username: "Pierre", hostname: "MacBook-Pro" };
   if (states && command === "agent_run_status") return { status: "running" };
   if (states && command === "run_outcomes") {
@@ -53,10 +94,10 @@ mockIPC((command) => {
   if (command.includes("listen")) return 1;
   if (/list|custom|models|skills|search|recent|sessions/.test(command)) return [];
   return null;
-}, { shouldMockEvents: states });
+}, { shouldMockEvents: states || agentPreview });
 
 const { default: App } = await import("../src/App");
-ReactDOM.createRoot(document.getElementById("root")!).render(<App />);
+ReactDOM.createRoot(document.getElementById("root")!).render(agentPreview ? <StrictMode><App /></StrictMode> : <App />);
 
 // The real path for each state: a worker reports, a run asks, a followed run ends.
 if (states) {
@@ -76,4 +117,35 @@ if (states) {
     void emit("agent-run:k2", { seq: 1, event: { type: "run_result", runId: "k2", result: { status: "done" }, ts: Date.now() } });
     void emit("agent-run:k4", { seq: 1, event: { type: "run_error", runId: "k4", error: { code: "provider_unavailable", message: "Unavailable" }, ts: Date.now() } });
   }, 2500);
+}
+
+// Open the example conversation and real preview panel once for design reviews.
+if (params.has("preview")) {
+  let selected = false;
+  const observer = new MutationObserver(() => {
+    const button = document.querySelector<HTMLButtonElement>('[aria-label="App preview"][aria-pressed]');
+    if (button) {
+      observer.disconnect();
+      if (!agentPreview) requestAnimationFrame(() => button.click());
+      else {
+        // The real controller follows a live Run. Never click the Preview button here.
+        button.dataset.agentFixture = "ready";
+        window.addEventListener("fixture-preview-request", async () => {
+          const { emit } = await import("@tauri-apps/api/event");
+          const call = { runId: "k1", toolCallId: "open", ts: Date.now() };
+          await emit("agent-run:k1", { seq: 0, event: {
+            ...call, type: "tool_call_started", name: "preview_open", capability: "open_preview", input: {}, summary: "Open app preview",
+          } });
+          await emit("agent-run:k1", { seq: 1, event: {
+            ...call, type: "tool_call_finished", result: { ok: true, content: "Requested Preview", metadata: { openPreview: { url: managed ? null : sample + "?view=traffic" } } },
+          } });
+        });
+      }
+    } else if (!selected) {
+      const row = Array.from(document.querySelectorAll<HTMLElement>("button, span, div")).find(el => el.childElementCount === 0 && el.textContent === "Workspace view");
+      if (row) { selected = true; row.click(); }
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  setTimeout(() => observer.disconnect(), 10000);
 }

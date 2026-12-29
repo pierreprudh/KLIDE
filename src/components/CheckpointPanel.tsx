@@ -4,6 +4,7 @@ import { listCheckpoints, revertCheckpoint, revertRunCheckpoints } from "../agen
 import type { CheckpointEntry } from "../agent/types";
 import { DiffModal, type PendingEdit } from "./DiffModal";
 import { notify } from "../toast";
+import { GAP } from "../gap";
 
 
 function extractTurn(toolCallId: string): number {
@@ -301,7 +302,7 @@ export function CheckpointPanel({ runId, onOpenFile, onOpenDiff }: Props) {
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 7,
-                fontSize: 10,
+                fontSize: 11,
                 letterSpacing: "0.06em",
                 textTransform: "uppercase",
                 color: "var(--fg-subtle)",
@@ -309,7 +310,7 @@ export function CheckpointPanel({ runId, onOpenFile, onOpenDiff }: Props) {
               }}
             >
               <span className="klide-checkpoint-caret">{CaretGlyph}</span>
-              Turn {turn} · {group.length} file{group.length === 1 ? "" : "s"}
+              Turn {turn}{GAP}{group.length} file{group.length === 1 ? "" : "s"}
             </span>
             {/* Turn-level reverts stay invisible until the group is pointed
                 at (or holds focus) — the header reads as pure label at rest.
@@ -364,8 +365,8 @@ export function CheckpointPanel({ runId, onOpenFile, onOpenDiff }: Props) {
                     minHeight: 30,
                     borderTop:
                       idx === 0
-                        ? "1px solid transparent"
-                        : "1px solid color-mix(in srgb, var(--border) 55%, transparent)",
+                        ? "var(--line-w) solid transparent"
+                        : "var(--hairline-soft)",
                     fontSize: 12,
                     animationDelay: `${Math.min(groupIdx * 3 + idx, 10) * 22}ms`,
                   }}
@@ -414,7 +415,7 @@ export function CheckpointPanel({ runId, onOpenFile, onOpenDiff }: Props) {
                     <span
                       className="klide-checkpoint-time"
                       data-hidden={rowBusy}
-                      style={{ fontSize: 10, color: "var(--fg-dim)", whiteSpace: "nowrap" }}
+                      style={{ fontSize: 11, color: "var(--fg-dim)", whiteSpace: "nowrap" }}
                     >
                       {relativeTime(entry.ts)}
                     </span>

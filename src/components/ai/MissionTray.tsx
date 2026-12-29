@@ -19,6 +19,7 @@ import { formatSpan } from "../../time";
 import { TaskMark, type TaskMarkState } from "./SubagentTray";
 import { childTranscriptRows, subagentActivity, watchSubagentRun } from "./subagentWatch";
 import "./subagentTray.css";
+import { GAP } from "../../gap";
 
 export type MissionTrayRow = {
   taskId: string;
@@ -150,7 +151,7 @@ export function MissionTray({ rows, reviewing, onReview }: {
   return (
     <div
       className="ai-msg-in klide-subagent-tray"
-      style={{ margin: "0 14px -1px", border: "1px solid var(--composer-border)", borderBottom: "none", borderRadius: "12px 12px 0 0", background: "var(--bg-elevated)", minWidth: 0 }}
+      style={{ margin: "0 14px -1px", border: "var(--hairline-composer)", borderBottom: "none", borderRadius: "var(--radius-lg) var(--radius-lg) 0 0", background: "var(--bg-elevated)", minWidth: 0 }}
     >
       <button
         type="button"
@@ -208,7 +209,7 @@ function MissionWorkerLine({ row, reviewing, onReview }: {
     if (gates.permission) detail = "Waiting for command approval";
     else if (gates.diff) detail = "Waiting for edit review";
     else if (gates.question) detail = "Waiting for your answer";
-    else if (step) detail = [step.name, step.detail].filter(Boolean).join(" · ");
+    else if (step) detail = [step.name, step.detail].filter(Boolean).join(GAP);
     else if (events.length === 0) detail = "No worker activity reported yet";
   } else if (row.status === "review") {
     detail = "Waiting for your review";
@@ -337,7 +338,7 @@ function RowTime({ row, state }: { row: MissionTrayRow; state: ReturnType<typeof
   const now = useSecondClock(live !== undefined);
   const style = { fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-dim)", whiteSpace: "nowrap" as const, fontVariantNumeric: "tabular-nums" as const, minWidth: 44, textAlign: "right" as const };
   if (live !== undefined) return <span style={style}>{clock(now - live)}</span>;
-  if (state === "review") return <span style={{ ...style, color: "var(--accent)" }}>Review</span>;
+  if (state === "review") return <span style={{ ...style, color: "var(--accent-strong)" }}>Review</span>;
   if (state === "failed") return <span style={{ ...style, color: "var(--danger)" }}>Stopped</span>;
   if (state === "interrupted") return <span style={{ ...style, color: "var(--danger)" }}>Stopped</span>;
   if (state === "done" && row.startedMs && row.settledMs) return <span style={style}>{formatSpan(row.settledMs - row.startedMs)}</span>;

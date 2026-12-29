@@ -5,6 +5,7 @@ import { Z } from "../zLayers";
 import { documentAppLogo } from "../documentAppLogo";
 import { isSpreadsheetPath } from "../spreadsheets/paths";
 import "./documentViewer.css";
+import { GAP } from "../gap";
 
 export type ViewerDocument = { path: string; bytes: number };
 
@@ -123,7 +124,7 @@ export function DocumentViewer({ documents, path, load, placeholder, onOpenExter
             <span className="klide-doc-name">{fileName(active)}</span>
             <span className="klide-doc-meta">
               {active.slice(0, -fileName(active).length).replace(/\/$/, "") || "."}
-              {current && <> · {formatBytes(current.bytes)}</>}
+              {current && <>{GAP}{formatBytes(current.bytes)}</>}
             </span>
           </div>
           <div className="klide-doc-actions">

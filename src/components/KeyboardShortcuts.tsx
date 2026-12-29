@@ -50,7 +50,7 @@ export function KeyboardShortcuts({ onClose }: { onClose: () => void }) {
           display: "flex",
           flexDirection: "column",
           background: "var(--bg)",
-          border: "1px solid var(--border-strong)",
+          border: "var(--line-w) solid var(--border-strong)",
           borderRadius: "var(--radius-lg)",
           boxShadow: "var(--panel-shadow)",
           overflow: "hidden",
@@ -62,7 +62,7 @@ export function KeyboardShortcuts({ onClose }: { onClose: () => void }) {
             alignItems: "center",
             justifyContent: "space-between",
             padding: "14px 18px",
-            borderBottom: "1px solid var(--border)",
+            borderBottom: "var(--hairline)",
           }}
         >
           <span style={{ fontSize: 14, fontWeight: 600, color: "var(--fg-strong)" }}>
@@ -103,7 +103,7 @@ export function KeyboardShortcuts({ onClose }: { onClose: () => void }) {
             <section key={group.title} style={{ marginTop: 14, minWidth: 0 }}>
               <div
                 style={{
-                  fontSize: 10.5,
+                  fontSize: 11,
                   fontWeight: 600,
                   letterSpacing: "0.08em",
                   textTransform: "uppercase",

@@ -17,6 +17,7 @@ export type ShortcutId =
   | "command-palette"
   | "find-in-files"
   | "git-review"
+  | "app-preview"
   | "design-mode"
   | "back-to-editor"
   | "focus-split"
@@ -31,6 +32,9 @@ export type ShortcutId =
   | "find-in-file"
   | "toggle-terminal"
   | "toggle-sidebar"
+  | "zoom-in"
+  | "zoom-out"
+  | "zoom-reset"
   | "settings"
   | "profile"
   | "cheatsheet"
@@ -46,12 +50,13 @@ export type ShortcutId =
 export type Shortcut = { keys: string[]; label: string };
 
 export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
-  "region-next": { keys: ["⌃", "Tab"], label: "Focus next region (Explorer → Editor → Terminal → AI) · or F6" },
-  "region-prev": { keys: ["⌃", "⇧", "Tab"], label: "Focus previous region · or ⇧F6" },
+  "region-next": { keys: ["⌃", "Tab"], label: "Focus next region (Explorer → Editor → Terminal → AI), or F6" },
+  "region-prev": { keys: ["⌃", "⇧", "Tab"], label: "Focus previous region, or ⇧F6" },
   "go-to-file": { keys: ["⌘", "P"], label: "Go to file" },
   "command-palette": { keys: ["⌘", "⇧", "P"], label: "Command palette" },
   "find-in-files": { keys: ["⌘", "⇧", "F"], label: "Find in files" },
   "git-review": { keys: ["⌘", "⇧", "G"], label: "Git review" },
+  "app-preview": { keys: ["⌘", "⇧", "B"], label: "Show or hide the running app" },
   "design-mode": { keys: ["⌘", "⇧", "D"], label: "Design mode — edit the running UI" },
   "back-to-editor": { keys: ["⌘", "N"], label: "Back to the editor" },
   // Same chord, read the same way — "the other one". Focus has no editor to
@@ -60,8 +65,8 @@ export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
   // ⌘W closes what is in front of you: an editor tab in the workbench, the
   // second conversation in Focus.
   "focus-split-close": { keys: ["⌘", "W"], label: "Close the second conversation (Focus)" },
-  "nav-back": { keys: ["⌘", "←"], label: "Back to where you were · ⌃⌘← while typing" },
-  "nav-forward": { keys: ["⌘", "→"], label: "Forward again · ⌃⌘→ while typing" },
+  "nav-back": { keys: ["⌘", "←"], label: "Back to where you were (⌃⌘← while typing)" },
+  "nav-forward": { keys: ["⌘", "→"], label: "Forward again (⌃⌘→ while typing)" },
   "next-tab": { keys: ["⌘", "Tab"], label: "Next tab" },
   "prev-tab": { keys: ["⌘", "⇧", "Tab"], label: "Previous tab" },
   "save-file": { keys: ["⌘", "S"], label: "Save file" },
@@ -70,6 +75,9 @@ export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
   "find-in-file": { keys: ["⌘", "F"], label: "Find in file (editor)" },
   "toggle-terminal": { keys: ["⌘", "`"], label: "Toggle terminal" },
   "toggle-sidebar": { keys: ["⌘", "B"], label: "Fold / unfold the sidebar" },
+  "zoom-in": { keys: ["⌘", "="], label: "Make everything larger" },
+  "zoom-out": { keys: ["⌘", "−"], label: "Make everything smaller" },
+  "zoom-reset": { keys: ["⌘", "0"], label: "Back to the usual size" },
   settings: { keys: ["⌘", ","], label: "Settings" },
   profile: { keys: ["⌘", "."], label: "Profile" },
   cheatsheet: { keys: ["⌘", "/"], label: "Keyboard shortcuts" },
@@ -113,7 +121,7 @@ export const SHORTCUT_GROUPS: { title: string; ids: ShortcutId[] }[] = [
   },
   {
     title: "Panels & views",
-    ids: ["toggle-sidebar", "toggle-terminal", "settings", "profile", "cheatsheet"],
+    ids: ["toggle-sidebar", "toggle-terminal", "zoom-in", "zoom-out", "zoom-reset", "settings", "profile", "cheatsheet"],
   },
   {
     title: "AI panel",

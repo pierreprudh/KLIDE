@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 
 export const MODEL_FILTER_STYLE: CSSProperties = {
-  width: "100%", height: 26, padding: "0 8px", border: "1px solid var(--border)",
+  width: "100%", height: 26, padding: "0 8px", border: "var(--hairline)",
   borderRadius: "var(--radius-sm)", background: "var(--bg)", color: "var(--fg-strong)",
   font: "inherit", fontSize: 11.5, outline: "none",
   transition: "border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
@@ -14,12 +14,12 @@ export const MODEL_ROW_STYLE: CSSProperties = {
 };
 export function ModelPickerHeader({ icon, title, caption }: { icon?: ReactNode; title: string; caption: string }) {
   return <div style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 9, padding: "10px 12px 9px",
-    borderBottom: "1px solid var(--panel-border)", background: "color-mix(in srgb, var(--panel-highlight) 30%, transparent)" }}>
+    borderBottom: "var(--hairline-panel)", background: "color-mix(in srgb, var(--panel-highlight) 30%, transparent)" }}>
     {icon != null && <span style={{ display: "grid", placeItems: "center", width: 26, height: 26, borderRadius: 8,
-      background: "var(--bg-elevated)", border: "1px solid var(--border)", flexShrink: 0 }}>{icon}</span>}
+      background: "var(--bg-elevated)", border: "var(--hairline)", flexShrink: 0 }}>{icon}</span>}
     <div style={{ flex: 1, minWidth: 0 }}>
       <div style={{ fontSize: 12, fontWeight: 600, color: "var(--fg-strong)", letterSpacing: "-0.005em" }}>{title}</div>
-      <div style={{ fontSize: 10, color: "var(--fg-dim)", marginTop: 1 }}>{caption}</div>
+      <div style={{ fontSize: 11, color: "var(--fg-dim)", marginTop: 1 }}>{caption}</div>
     </div>
   </div>;
 }

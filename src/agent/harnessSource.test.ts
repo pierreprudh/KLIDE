@@ -23,7 +23,7 @@ describe("a routed model string", () => {
   it("is marked by the model inside it, under the CLI that ran it", () => {
     const routed = routedModelString("claude-code", "ollama", LOCAL);
     expect(modelIdentity(routed)?.name).toBe(modelIdentity(LOCAL)?.name);
-    expect(conversationMark(routed, "claude-code")?.label).toBe(`Claude Code · ${modelIdentity(LOCAL)?.name}`);
+    expect(conversationMark(routed, "claude-code")?.label).toBe(`Claude Code\u2003${modelIdentity(LOCAL)?.name}`);
   });
 });
 

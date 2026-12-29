@@ -145,8 +145,8 @@ function AttachmentTile({
         maxWidth: sent ? 320 : 240,
         padding: `0 ${sent ? 16 : 32}px 0 ${(CARD - TILE) / 2}px`,
         boxSizing: "border-box",
-        borderRadius: 16,
-        border: "1px solid var(--border)",
+        borderRadius: "var(--radius-2xl)",
+        border: "var(--hairline)",
         // A step off the composer it sits in, so the card reads as a thing
         // laid on the box, not printed into it.
         background: CARD_FILL,
@@ -163,7 +163,7 @@ function AttachmentTile({
           flexShrink: 0,
           display: "grid",
           placeItems: "center",
-          borderRadius: 10,
+          borderRadius: "var(--radius-lg)",
           overflow: "hidden",
           background: TILE_FILL,
           cursor: onOpen ? (stored ? "default" : "zoom-in") : "default",

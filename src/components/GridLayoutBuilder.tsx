@@ -13,6 +13,7 @@ import {
   type GridLayout,
   type PanelKind,
 } from "../gridLayouts";
+import { GAP } from "../gap";
 
 type DragShape = { w: number; h: number; label: string } | null;
 type Cell = { x: number; y: number } | null;
@@ -223,7 +224,7 @@ export function GridLayoutBuilder() {
               onMouseDown={(e) =>
                 startDrag({ w: shape.w, h: shape.h, label: shape.label }, e)
               }
-              title={`${shape.label} — ${shape.w}×${shape.h} · drag onto the grid`}
+              title={`${shape.label} — ${shape.w}×${shape.h}, drag onto the grid`}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -317,9 +318,9 @@ export function GridLayoutBuilder() {
                   maxWidth: "100%",
                   height: 28,
                   borderRadius: "var(--radius-sm)",
-                  border: "1px solid var(--border)",
+                  border: "var(--hairline)",
                   background: "var(--bg)",
-                  color: area.panel ? "var(--accent)" : "var(--fg-subtle)",
+                  color: area.panel ? "var(--accent-strong)" : "var(--fg-subtle)",
                   font: "inherit",
                   fontSize: 12,
                   padding: "0 8px",
@@ -387,7 +388,7 @@ export function GridLayoutBuilder() {
             borderRadius: "var(--radius-sm)",
             border: "1px solid var(--accent)",
             background: "var(--accent-soft)",
-            color: "var(--accent)",
+            color: "var(--accent-strong)",
             fontSize: 12,
             display: "flex",
             alignItems: "center",
@@ -409,7 +410,7 @@ export function GridLayoutBuilder() {
         }}
       >
         Drag a shape onto the grid, or hold and drag across empty cells to draw any
-        size · pick a panel in each block (AI can repeat) · × to remove
+        size. Pick a panel in each block (AI can repeat), × to remove
       </div>
 
       {/* Builder actions */}
@@ -424,7 +425,7 @@ export function GridLayoutBuilder() {
             minWidth: 160,
             height: 34,
             borderRadius: "var(--radius-sm)",
-            border: "1px solid var(--border)",
+            border: "var(--hairline)",
             background: "var(--bg-hover)",
             color: "var(--fg-strong)",
             font: "inherit",
@@ -438,7 +439,7 @@ export function GridLayoutBuilder() {
             height: 34,
             padding: "0 14px",
             borderRadius: "var(--radius-sm)",
-            border: "1px solid var(--border)",
+            border: "var(--hairline)",
             background: "transparent",
             color: "var(--fg)",
             fontSize: 13,
@@ -477,7 +478,7 @@ export function GridLayoutBuilder() {
                 gap: 12,
                 padding: "10px 14px",
                 borderRadius: "var(--radius-sm)",
-                border: "1px solid var(--border)",
+                border: "var(--hairline)",
                 background: "var(--bg-elevated)",
               }}
             >
@@ -494,7 +495,7 @@ export function GridLayoutBuilder() {
                   }}
                 >
                   {layout.areas.length} block{layout.areas.length === 1 ? "" : "s"}
-                  {" · "}
+                  {GAP}
                   {layout.areas.map((a) => panelLabel(a.panel)).join(", ")}
                 </div>
               </div>
@@ -505,7 +506,7 @@ export function GridLayoutBuilder() {
                   height: 30,
                   padding: "0 12px",
                   borderRadius: "var(--radius-sm)",
-                  border: "1px solid var(--border)",
+                  border: "var(--hairline)",
                   background: "transparent",
                   color: "var(--fg)",
                   fontSize: 13,
@@ -520,7 +521,7 @@ export function GridLayoutBuilder() {
                   height: 30,
                   padding: "0 12px",
                   borderRadius: "var(--radius-sm)",
-                  border: "1px solid var(--border)",
+                  border: "var(--hairline)",
                   background: "transparent",
                   color: "var(--fg)",
                   fontSize: 13,
@@ -572,7 +573,7 @@ function MiniGrid({ layout }: { layout: GridLayout }) {
         gridTemplateColumns: `repeat(${layout.cols}, 1fr)`,
         gridTemplateRows: `repeat(${layout.rows}, 1fr)`,
         gap: 1,
-        border: "1px solid var(--border)",
+        border: "var(--hairline)",
         borderRadius: "var(--radius-xs)",
         padding: 2,
         background: "var(--bg)",

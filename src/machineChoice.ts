@@ -4,6 +4,7 @@ import { isCustomProvider } from "./customProviders";
 import { remoteNeed, remoteRunBlocked, sourceLabel } from "./machineReadiness";
 import { checkAtDispatch } from "./machineStatus";
 import { moveNetworkError } from "./moveNetwork";
+import { GAP, spaced } from "./gap";
 
 /** Snapshot what the user saw. Background checks must never replace a choice. */
 export function machineChoice(status: MachineStatus, root: string | null, provider: string, model?: string | null) {
@@ -26,11 +27,11 @@ export function machinePickerCaption(status: MachineStatus, provider: string, mo
 export function machineSource(status: MachineStatus, provider: string, model?: string | null) {
   const need = remoteNeed(provider, model);
   if (need.kind === "unsupported") return null;
-  if (need.kind !== "agentLogin") return isCustomProvider(need.api) ? `${sourceLabel(need.api)} · Self-hosted` : `${sourceLabel(need.api)} API`;
+  if (need.kind !== "agentLogin") return isCustomProvider(need.api) ? `${sourceLabel(need.api)}${GAP}Self-hosted` : `${sourceLabel(need.api)} API`;
   const agent = status.setup.agents?.find((a) => a.id === need.agent);
-  const source = agent?.accountHint ?? `${providerLabel(provider) ?? provider} · Account unverified`;
+  const source = (agent?.accountHint && spaced(agent.accountHint)) || `${providerLabel(provider) ?? provider}${GAP}Account unverified`;
   return provider === "codex" && model && model !== "default" && !agent?.models?.length
-    ? `${source} · Model unverified` : source;
+    ? `${source}${GAP}Model unverified` : source;
 }
 
 export function machineBlock(status: MachineStatus, provider: string, model?: string | null, move = false) {

@@ -26,12 +26,12 @@ export function DiffViewerPanel({ path, original, modified, language = "plaintex
           alignItems: "center",
           justifyContent: "space-between",
           padding: "6px 10px",
-          borderBottom: "1px solid var(--border)",
+          borderBottom: "var(--hairline)",
           gap: 8,
         }}
       >
         <span style={{ display: "flex", alignItems: "baseline", gap: 7, minWidth: 0 }}>
-          <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--accent)", flexShrink: 0 }}>
+          <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--accent-strong)", flexShrink: 0 }}>
             {isCreate ? "Create" : "Changes"}
           </span>
           <span style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--fg-strong)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={path}>

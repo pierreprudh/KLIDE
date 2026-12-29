@@ -10,6 +10,7 @@ import type { GitStatus } from "../gitTypes";
 import { notify } from "../toast";
 import { errMessage } from "../errors";
 import { languageStatusHint, languageStatusLabel, useLanguageStatus } from "../lsp/status";
+import { GAP } from "../gap";
 
 type Props = {
   path: string | null;
@@ -104,7 +105,7 @@ export function StatusBar({
         // the flex shrink the views above it absorb.
         flexShrink: 0,
         background: "var(--bg)",
-        borderTop: "1px solid var(--border)",
+        borderTop: "var(--hairline)",
         display: "flex",
         alignItems: "center",
         padding: "0 6px 0 12px",
@@ -116,7 +117,7 @@ export function StatusBar({
     >
       {gitStatus && (
         <span
-          title={`${gitStatus.branch} · ${gitStatus.files.length} ${
+          title={`${gitStatus.branch}, ${gitStatus.files.length} ${
             gitStatus.files.length === 1 ? "change" : "changes"
           }`}
           style={{
@@ -178,9 +179,9 @@ export function StatusBar({
             onClick={onOpenRuns}
             aria-label={`${needsYouCount} run${needsYouCount === 1 ? "" : "s"} need${needsYouCount === 1 ? "s" : ""} your attention`}
             className="klide-status-chip-btn"
-            style={{ color: "var(--accent)" }}
+            style={{ color: "var(--accent-strong)" }}
           >
-            Needs you · {needsYouCount}
+            Needs you{GAP}{needsYouCount}
           </button>
         </Tooltip>
       )}
@@ -214,7 +215,7 @@ export function StatusBar({
             className="klide-status-chip-btn"
           >
             {foldedEditor.agentFile && (
-              <span aria-hidden style={{ display: "inline-flex", color: "var(--accent)" }}>
+              <span aria-hidden style={{ display: "inline-flex", color: "var(--accent-strong)" }}>
                 <AgentMark size={10} />
               </span>
             )}
@@ -231,7 +232,7 @@ export function StatusBar({
             }}
           >
             {language}
-            {intelligence && ` · ${intelligence}`}
+            {intelligence && `${GAP}${intelligence}`}
           </span>
         </Tooltip>
       )}

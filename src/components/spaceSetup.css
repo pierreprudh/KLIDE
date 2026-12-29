@@ -62,7 +62,7 @@
 .klide-setup nav button span,.klide-setup .empty { border:1px solid currentColor; border-radius:50%; width:20px; height:20px; display:grid; place-items:center; font-size:11px }
 .klide-setup nav button:not([data-upcoming]) span { color:var(--art-scrim); background:var(--on-art); border-color:var(--on-art) }
 .klide-setup .pane { flex:1; display:flex; flex-direction:column; margin-top:var(--titlebar-h); padding:0 clamp(36px,6vw,112px) 58px; min-width:0 }
-.klide-setup .quiet,.klide-setup .minor,.klide-setup .back { padding:8px 12px; justify-content:center; font-size:14px; border-radius:10px }
+.klide-setup .quiet,.klide-setup .minor,.klide-setup .back { padding:8px 12px; justify-content:center; font-size:14px; border-radius:var(--radius-lg) }
 .klide-setup .quiet { font-size:13px; gap:5px }
 .klide-setup .quiet:hover,.klide-setup .back:hover,.klide-setup .repos button:hover,.klide-setup .field.account:hover:not(:disabled) { background:var(--soft) }
 .klide-setup form { margin:auto; padding-top:18px; width:min(100%,clamp(360px,30vw,480px)); align-self:center; display:flex; flex-direction:column; gap:18px }
@@ -89,14 +89,14 @@
 ::view-transition-old(setup-primary),::view-transition-new(setup-primary) { animation-duration:200ms }
 /* While it changes width the button is one shape, not two overlapping ones. */
 :root:has(.klide-setup[data-solid])::view-transition-image-pair(setup-primary) { background:var(--fg-strong) }
-::view-transition-image-pair(setup-primary) { border-radius:10px; overflow:hidden }
+::view-transition-image-pair(setup-primary) { border-radius:var(--radius-lg); overflow:hidden }
 /* A click during a morph reaches the page: going straight back must work. */
 :root:has(.klide-setup)::view-transition { pointer-events:none }
 .klide-setup header { margin-bottom:6px }
 .klide-setup h1 { font-size:var(--art-title); line-height:1.25; font-weight:600; letter-spacing:-.022em }
 .klide-setup p { margin-top:5px; font-size:var(--text); line-height:1.5 }
 .klide-setup label,.klide-setup .group { font-weight:500; font-size:var(--label) }
-.klide-setup .field,.klide-setup .rows,.klide-setup .back { border:1px solid var(--border); border-radius:10px }
+.klide-setup .field,.klide-setup .rows,.klide-setup .back { border:var(--hairline); border-radius:var(--radius-lg) }
 .klide-setup .field,.klide-setup .author,.klide-setup .repos { margin-top:7px }
 .klide-setup .field { width:100%; height:var(--control); padding:0 13px; gap:10px; font-size:var(--text); font-weight:400 }
 .klide-setup .field:focus-within,.klide-setup .author label:focus-within { box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 24%,transparent); border-color:var(--ring) }
@@ -104,28 +104,28 @@
 .klide-setup .account img { width:18px; height:18px }
 .klide-setup .connected { gap:5px; font-size:13px; font-weight:500 }
 .klide-setup .author label { display:grid; grid-template-columns:62px auto; padding:0 13px; height:var(--control); align-items:center; color:var(--sub); font-weight:400 }
-.klide-setup .author label:first-child { border-radius:9px 9px 0 0 }
-.klide-setup .author label:last-child { border-radius:0 0 9px 9px; border-top:1px solid var(--border) }
+.klide-setup .author label:first-child { border-radius:var(--radius-md) var(--radius-md) 0 0 }
+.klide-setup .author label:last-child { border-radius:0 0 var(--radius-md) var(--radius-md); border-top:var(--hairline) }
 .klide-setup .author input { color:var(--fg); font-size:var(--text) }
 .klide-setup .group>small { margin-top:9px }
 .klide-setup .actions { display:flex; gap:12px; margin-top:9px }
 .klide-setup .primary { background:var(--fg); color:var(--bg); justify-content:center }
-.klide-setup .primary { display:flex; flex:1; min-height:var(--control); border-radius:10px; font-size:var(--text); font-weight:550; gap:8px }
+.klide-setup .primary { display:flex; flex:1; min-height:var(--control); border-radius:var(--radius-lg); font-size:var(--text); font-weight:550; gap:8px }
 .klide-setup .primary:hover:not(:disabled) { opacity:.87 }
 .klide-setup .back { padding:0 16px; font-size:var(--text) }
 .klide-setup .sub { align-self:center; color:var(--sub); font-size:var(--label); margin-top:-6px }
 .klide-setup .sub:hover,.klide-setup .path:hover { color:var(--fg); text-decoration:underline }
-.klide-setup .rows:not(.author) { border-radius:12px; overflow:hidden }
+.klide-setup .rows:not(.author) { border-radius:var(--radius-lg); overflow:hidden }
 .klide-setup .row { width:100%; padding:0 12px 0 14px; min-height:var(--row); text-align:left; gap:10px }
-.klide-setup .row+.row { border-top:1px solid var(--border) }
+.klide-setup .row+.row { border-top:var(--hairline) }
 .klide-setup .pick { gap:10px; align-self:stretch }
 .klide-setup .pick small { margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .klide-setup .minor { background:var(--soft); padding:5px 11px; font-size:12.5px }
-.klide-setup .minor:hover { box-shadow:inset 0 0 0 1px var(--border) }
-.klide-setup .sources { display:flex; position:relative; padding:4px; background:var(--soft); border-radius:10px }
+.klide-setup .minor:hover { box-shadow:inset 0 0 0 var(--line-w) var(--border) }
+.klide-setup .sources { display:flex; position:relative; padding:4px; background:var(--soft); border-radius:var(--radius-lg) }
 .klide-setup .sources::before {
   content:""; position:absolute; top:4px; bottom:4px; left:4px; width:calc((100% - 8px) / 3); box-sizing:border-box;
-  border:1px solid var(--border); border-radius:7px; background:var(--bg); transform:translateX(calc(var(--at) * 100%));
+  border:var(--hairline); border-radius:7px; background:var(--bg); transform:translateX(calc(var(--at) * 100%));
 }
 /* The title and the tabs hold still while the content under them changes: this
    step hangs from a fixed line instead of centring on its own height. */

@@ -76,7 +76,7 @@ export function SearchPanel({ workspaceRoot, visible, onClose, onOpenFile }: Pro
         flexDirection: "column",
         margin: "4px 4px 0 4px",
         overflow: "hidden",
-        borderBottom: "1px solid var(--border)",
+        borderBottom: "var(--hairline)",
       }}
     >
       <div
@@ -85,7 +85,7 @@ export function SearchPanel({ workspaceRoot, visible, onClose, onOpenFile }: Pro
           alignItems: "center",
           gap: 8,
           padding: "6px 10px",
-          borderBottom: "1px solid var(--border)",
+          borderBottom: "var(--hairline)",
         }}
       >
         <svg
@@ -191,7 +191,7 @@ export function SearchPanel({ workspaceRoot, visible, onClose, onOpenFile }: Pro
               >
                 <span
                   style={{
-                    color: "var(--accent)",
+                    color: "var(--accent-strong)",
                     fontWeight: 500,
                     overflow: "hidden",
                     textOverflow: "ellipsis",

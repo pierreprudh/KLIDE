@@ -75,7 +75,7 @@ export function DiffModal({ edit, onApply, onReject }: Props) {
           width: "min(820px, 90vw)",
           maxHeight: "85vh",
           background: "var(--bg)",
-          border: "1px solid var(--border-strong)",
+          border: "var(--line-w) solid var(--border-strong)",
           borderRadius: "var(--radius-lg)",
           boxShadow: "var(--panel-shadow)",
           display: "flex",
@@ -86,7 +86,7 @@ export function DiffModal({ edit, onApply, onReject }: Props) {
         <header
           style={{
             padding: "14px 18px",
-            borderBottom: "1px solid var(--border)",
+            borderBottom: "var(--hairline)",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -95,7 +95,7 @@ export function DiffModal({ edit, onApply, onReject }: Props) {
           <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             <span
               style={{
-                fontSize: 10,
+                fontSize: 11,
                 color: "var(--fg-subtle)",
                 letterSpacing: "0.06em",
                 textTransform: "uppercase",
@@ -131,7 +131,7 @@ export function DiffModal({ edit, onApply, onReject }: Props) {
           <div
             style={{
               padding: "9px 18px",
-              borderBottom: "1px solid var(--border)",
+              borderBottom: "var(--hairline)",
               background: "color-mix(in srgb, var(--warning) 12%, transparent)",
               color: "var(--fg-strong)",
               fontSize: 12,
@@ -193,7 +193,7 @@ export function DiffModal({ edit, onApply, onReject }: Props) {
         <footer
           style={{
             padding: 14,
-            borderTop: "1px solid var(--border)",
+            borderTop: "var(--hairline)",
             background: "var(--bg)",
             display: "flex",
             justifyContent: "flex-end",
@@ -204,7 +204,7 @@ export function DiffModal({ edit, onApply, onReject }: Props) {
             onClick={onReject}
             style={{
               padding: "6px 14px",
-              border: "1px solid var(--border-strong)",
+              border: "var(--line-w) solid var(--border-strong)",
               borderRadius: "var(--radius-sm)",
               color: "var(--fg)",
               background: "var(--bg)",
@@ -221,9 +221,9 @@ export function DiffModal({ edit, onApply, onReject }: Props) {
             onClick={onApply}
             style={{
               padding: "6px 16px",
-              border: "1px solid var(--accent)",
+              border: "1px solid var(--control-primary-bg)",
               borderRadius: "var(--radius-sm)",
-              background: "var(--accent)",
+              background: "var(--control-primary-bg)",
               color: "var(--control-primary-fg)",
               fontWeight: 500,
               fontSize: 13,

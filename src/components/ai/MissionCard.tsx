@@ -55,6 +55,7 @@ import { QuestionCard } from "./QuestionCard";
 import { MissionBranchActions } from "./MissionBranchActions";
 import { providerName } from "../../agent/providers";
 import type { ProviderId } from "../../agent/types";
+import { GAP } from "../../gap";
 
 const POLL_MS = 1200;
 
@@ -132,7 +133,7 @@ export function MissionReportCard({ workspaceRoot, missionId, fallback }: {
         <KlideMark size={18} />
         <div>
           <strong>{bundle.mission.title}</strong>
-          <div className="klide-mission-report-status">Completed{readOnly && " · No file changes reported"}</div>
+          <div className="klide-mission-report-status">Completed{readOnly && ", no file changes reported"}</div>
         </div>
         <span className="klide-mission-report-count">{done} of {rows.length} done</span>
       </header>
@@ -669,7 +670,7 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
           <span key={currentPolicy} className="klide-ai-mode-note-label">{policyChoice.label}</span>
         </button>
       </div>
-      {bundle.report && <section aria-label="Mission report" style={{ borderTop: "1px solid var(--border)", padding: "6px 8px" }}>
+      {bundle.report && <section aria-label="Mission report" style={{ borderTop: "var(--hairline)", padding: "6px 8px" }}>
         <button type="button" className="klide-mission-text-action" aria-expanded={reportOpen} onClick={() => setReportOpen((open) => !open)}>
           Report <ChevronIcon open={reportOpen} size={11} />
         </button>
@@ -693,7 +694,7 @@ function GateRow({ gate, title, inset, onPermission, onDiff, onQuestion }: {
 }) {
   const [answer, setAnswer] = useState("");
   return (
-    <div style={{ padding: inset ? "6px 14px 2px" : "2px 0 0", borderTop: inset ? "1px solid var(--border)" : undefined, display: "grid", gap: 4 }}>
+    <div style={{ padding: inset ? "6px 14px 2px" : "2px 0 0", borderTop: inset ? "var(--hairline)" : undefined, display: "grid", gap: 4 }}>
       <span style={{ fontSize: 11.5, color: "var(--fg-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</span>
       {gate.kind === "question" ? (
         <QuestionCard question={gate.question.question} choices={gate.question.choices} onChoose={onQuestion} answer={answer} onAnswerChange={setAnswer} onSubmit={() => onQuestion(answer)} onSkip={() => onQuestion("")} />
@@ -735,7 +736,7 @@ function RouteMark({ route, size = 16, onOpen, inline = false }: { route: Durabl
   const harnessName = kit ? "Kit" : providerName(provider);
   const harnessLogo = kit ? <KlideMark size={size} /> : <ProviderLogo id={provider} size={size} />;
   const modelLogo = model && (kit || !missionRouteHasSameBrand(provider, model)) ? makerMark(model, provider, size) : null;
-  const routeName = [harnessName, model].filter(Boolean).join(" · ");
+  const routeName = [harnessName, model].filter(Boolean).join(GAP);
   if (inline) {
     return <span role="img" aria-label={routeName} title={routeName} style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
       {harnessLogo}
@@ -753,7 +754,7 @@ function RouteMark({ route, size = 16, onOpen, inline = false }: { route: Durabl
       >{logo}</button>
     </Tooltip>
   );
-  return <span style={{ display: "inline-flex", alignItems: "center", gap: 2, padding: modelLogo ? "1px 2px" : 0, border: modelLogo ? "1px solid var(--border)" : undefined, borderRadius: 999, background: modelLogo ? "var(--bg-elevated)" : "transparent" }}>
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 2, padding: modelLogo ? "1px 2px" : 0, border: modelLogo ? "var(--hairline)" : undefined, borderRadius: 999, background: modelLogo ? "var(--bg-elevated)" : "transparent" }}>
     {mark(modelLogo ? harnessName : routeName, harnessLogo)}
     {modelLogo && <>
       <span aria-hidden="true" style={{ width: 12, height: 1, background: "var(--border-strong)", flexShrink: 0 }} />
@@ -767,7 +768,7 @@ function Frame({ title, children, action, variant = "conversation", draft = fals
   return (
     <section
       aria-label={draft ? "Proposed Mission" : "Mission"}
-      style={{ margin: sidebar ? 0 : "10px 0 6px", border: sidebar ? "1px solid var(--composer-border)" : "1px solid var(--border)", borderRadius: sidebar ? 15 : 20, background: sidebar ? "var(--composer-glass)" : "var(--bg-elevated)", backdropFilter: sidebar ? "var(--composer-blur)" : undefined, WebkitBackdropFilter: sidebar ? "var(--composer-blur)" : undefined, overflow: "hidden", minWidth: 0 }}
+      style={{ margin: sidebar ? 0 : "10px 0 6px", border: sidebar ? "var(--hairline-composer)" : "var(--hairline)", borderRadius: sidebar ? "var(--radius-xl)" : "var(--radius-2xl)", background: sidebar ? "var(--composer-glass)" : "var(--bg-elevated)", backdropFilter: sidebar ? "var(--composer-blur)" : undefined, WebkitBackdropFilter: sidebar ? "var(--composer-blur)" : undefined, overflow: "hidden", minWidth: 0 }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: sidebar ? "10px 14px" : "14px 14px 8px", minWidth: 0 }}>
         {sidebar && <MissionWorkflowIcon size={18} />}

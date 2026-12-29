@@ -11,6 +11,7 @@ import {
 import { BrandImage, ProviderLogo, TwoToneMark, providerChartColor } from "./components/ai/icons";
 import { isDelegateProvider, providerDefinition, providerName } from "./agent/providers";
 import type { ProviderId } from "./agent/types";
+import { GAP } from "./gap";
 
 type LogoProps = { size?: number };
 type LogoComponent = (props: LogoProps) => ReactElement;
@@ -378,7 +379,7 @@ export function conversationMark(
       (routed ? providerName(routed.provider as ProviderId) : house ? providerName(house) : undefined);
     return {
       node: <ProviderModelMark provider={provider} model={model} size={size} />,
-      label: maker ? `${providerName(provider)} · ${maker}` : providerName(provider),
+      label: maker ? `${providerName(provider)}${GAP}${maker}` : providerName(provider),
     };
   }
   const modelLogo = resolveModelLogo(model, size);

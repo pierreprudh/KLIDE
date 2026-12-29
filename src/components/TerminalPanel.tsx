@@ -23,6 +23,7 @@ import {
   subscribeTerminals,
   toggleSplitTerminal,
 } from "../terminals";
+import { GAP } from "../gap";
 
 type Props = {
   visible: boolean;
@@ -213,8 +214,8 @@ function TerminalTabButton({
       {status && (
         <span title={status} style={{
           maxWidth: 190, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-          fontSize: 10, paddingInline: 4, color: "var(--terminal-fg)",
-        }}>· {status}</span>
+          fontSize: 11, paddingInline: 4, color: "var(--terminal-fg)",
+        }}>{GAP}{status}</span>
       )}
       <button
         type="button"
@@ -518,11 +519,11 @@ export function TerminalPanel({
                 ? "color-mix(in srgb, var(--accent) 55%, var(--terminal-border))"
                 : "var(--terminal-border)"
             }`
-          : "1px solid transparent",
-        borderLeft: visible ? "1px solid var(--terminal-border)" : "1px solid transparent",
-        borderRight: visible ? "1px solid var(--terminal-border)" : "1px solid transparent",
+          : "var(--line-w) solid transparent",
+        borderLeft: visible ? "var(--line-w) solid var(--terminal-border)" : "var(--line-w) solid transparent",
+        borderRight: visible ? "var(--line-w) solid var(--terminal-border)" : "var(--line-w) solid transparent",
         borderBottom:
-          inset && visible ? "1px solid var(--terminal-border)" : "1px solid transparent",
+          inset && visible ? "var(--line-w) solid var(--terminal-border)" : "var(--line-w) solid transparent",
         transition:
           "height 240ms var(--ease-soft), opacity 180ms var(--ease-out), border-color 180ms var(--ease-out), background 180ms var(--ease-out)",
         display: "flex",
@@ -597,7 +598,7 @@ export function TerminalPanel({
               <option value="" disabled>Restore Vibe session</option>
               <option value="auto">{autoRestore ? "Disable automatic restore" : "Restore automatically when terminal opens"}</option>
               {availableRestores.map(({ id, sessionId, cwd }) => (
-                <option key={id} value={id}>{cwd.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")} · {sessionId.slice(-8)}</option>
+                <option key={id} value={id}>{cwd.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")}{GAP}{sessionId.slice(-8)}</option>
               ))}
             </select>
           )}

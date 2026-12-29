@@ -605,9 +605,9 @@ export function SkillLedeSection({ skill }: { skill: Skill }) {
       </div>
 
       {/* The sample line — what the composer will draw, at its own size. */}
-      <div style={{ marginTop: 12, border: "1px solid var(--border)", borderRadius: 12, background: "var(--bg)", padding: "13px 15px", display: "flex", alignItems: "center", gap: 7, fontSize: 13.5, minWidth: 0 }}>
+      <div style={{ marginTop: 12, border: "var(--hairline)", borderRadius: "var(--radius-lg)", background: "var(--bg)", padding: "13px 15px", display: "flex", alignItems: "center", gap: 7, fontSize: 13.5, minWidth: 0 }}>
         {current.lede ? (
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--accent)", whiteSpace: "nowrap" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--accent-strong)", whiteSpace: "nowrap" }}>
             {current.label.trim() || defaultLabel(skill.name)}
             {current.mark && <SkillMarkGlyph mark={current.mark} size={14} />}
           </span>
@@ -819,10 +819,11 @@ const CAPABILITY_GROUPS: { capability: string; label: string }[] = [
   { capability: "read_project_memory", label: "Project memory" },
   { capability: "propose_project_memory", label: "Foundations proposals" },
   { capability: "update_plan_state", label: "Plan state" },
-  { capability: "write_workspace", label: "Write · diff review" },
-  { capability: "run_command", label: "Command · approval" },
+  { capability: "write_workspace", label: "Write (diff review)" },
+  { capability: "run_command", label: "Command (approval)" },
+  { capability: "open_preview", label: "App preview" },
   { capability: "manage_background_shell", label: "Background shell" },
-  { capability: "network", label: "Network · approval" },
+  { capability: "network", label: "Network (approval)" },
   { capability: "pause_for_user", label: "Pause" },
   { capability: "coordinate_agents", label: "Coordination" },
 ];
@@ -954,8 +955,7 @@ function ToolsView({
                   <div style={{ fontSize: 13, color: "var(--fg)", lineHeight: 1.8 }}>
                     {usedBy.map((s, i) => (
                       <span key={s.id} style={{ whiteSpace: "nowrap" }}>
-                        {i > 0 && <span style={{ color: "var(--fg-dim)", whiteSpace: "normal" }}>{" · "}</span>}
-                        {s.name}
+                        {s.name}{i < usedBy.length - 1 && <span style={{ whiteSpace: "normal" }}>, </span>}
                       </span>
                     ))}
                   </div>

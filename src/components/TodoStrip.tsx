@@ -152,7 +152,7 @@ function CountLabel({ done, total }: { done: number; total: number }) {
     <span
       style={{
         color: "var(--fg-subtle)",
-        fontSize: 10.5,
+        fontSize: 11,
         fontWeight: 500,
         fontFamily: "var(--font-mono)",
         fontVariantNumeric: "tabular-nums",
@@ -171,7 +171,7 @@ function GoalLine({ goal, size }: { goal: string; size: number }) {
         style={{
           flex: "none",
           color: "var(--fg-dim)",
-          fontSize: 9.5,
+          fontSize: 11,
           fontWeight: 600,
           letterSpacing: "0.09em",
           textTransform: "uppercase",
@@ -396,7 +396,7 @@ function MomentLine({ moment, index, planStart }: { moment: TodoMoment; index: n
       <span
         style={{
           fontFamily: "var(--font-mono)",
-          fontSize: 10.5,
+          fontSize: 11,
           lineHeight: "17px",
           color: "var(--fg-dim)",
           fontVariantNumeric: "tabular-nums",
@@ -509,7 +509,7 @@ function TodoRow({
         <span
           style={{
             fontFamily: "var(--font-mono)",
-            fontSize: 10.5,
+            fontSize: 11,
             color: "var(--fg-dim)",
             fontVariantNumeric: "tabular-nums",
             whiteSpace: "nowrap",
@@ -553,7 +553,7 @@ function TodoRow({
 // webview has a known backdrop-filter bug).
 const glassCard: CSSProperties = {
   background: "var(--bg-elevated)",
-  border: "1px solid color-mix(in srgb, var(--border-strong) 45%, transparent)",
+  border: "var(--line-w) solid color-mix(in srgb, var(--border-strong) 45%, transparent)",
   borderBottom: "none",
 };
 
@@ -578,8 +578,8 @@ const islandWrap: CSSProperties = {
 
 const islandCard: CSSProperties = {
   background: "var(--composer-glass)",
-  border: "1px solid var(--composer-border)",
-  borderRadius: 15,
+  border: "var(--hairline-composer)",
+  borderRadius: "var(--radius-xl)",
   backdropFilter: "var(--composer-blur)",
   WebkitBackdropFilter: "var(--composer-blur)",
 };
@@ -876,7 +876,7 @@ export function TodoStrip({
           display: "grid",
           gridTemplateRows: "auto auto minmax(0, 1fr)",
           overflow: "hidden",
-          borderRadius: island ? 15 : "14px 14px 0 0",
+          borderRadius: island ? "var(--radius-xl)" : "var(--radius-xl) var(--radius-xl) 0 0",
           animation: island ? undefined : "klide-todo-open-in var(--motion-slow) var(--ease-soft)",
         }}
       >

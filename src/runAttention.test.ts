@@ -303,7 +303,7 @@ it("reads a relayed command as it would be typed, and names the agent", () => {
   // Dogfood 2026-12-09: the body was "Approval: The agent asks to run Bash
   // cd /Users/…/KIDE-scope/src-tauri/src && python3 - <<'EOF'", cut mid-path.
   expect(commandLine("The agent asks to run Bash cd /Users/p/Code/KIDE-scope/src-tauri/src && python3 - <<'EOF'\nprint(1)\nEOF"))
-    .toBe("python3 - <<'EOF' · in KIDE-scope/src-tauri/src");
+    .toBe("python3 - <<'EOF'\u2003in KIDE-scope/src-tauri/src");
   expect(commandLine("› npm test")).toBe("npm test");
   expect(commandLine("run_command: $ git status")).toBe("git status");
   expect(commandLine("web_fetch example.com")).toBe("web_fetch example.com");
@@ -311,7 +311,7 @@ it("reads a relayed command as it would be typed, and names the agent", () => {
     .toEqual({
       title: "Claude Code needs your approval",
       subtitle: "rate the hygiene of my harness /6: 1. one worker per scoped…",
-      body: "sed -n 50,80p x.rs · in a/KIDE-card · outside its folder",
+      body: "sed -n 50,80p x.rs\u2003in a/KIDE-card\u2003outside its folder",
     });
   expect(macNotice("question", "codex", "Plan", "Which  branch?", false))
     .toEqual({ title: "Codex has a question", subtitle: "Plan", body: "Which branch?" });

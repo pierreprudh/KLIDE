@@ -13,7 +13,7 @@ export function botActivitySummary(m: Pick<BotMention, "kind" | "body" | "verdic
   if (!m.kind || m.kind === "mention") return clip(mentionAsk(m.body), 140) || "Mentioned @klide-bot";
   if (m.kind === "review_request") {
     const options = m.body.trim().replace(/^\/review\s*/, "");
-    return clip(options ? `by @${m.author} · ${options}` : `by @${m.author}`, 140);
+    return clip(options ? `by @${m.author}, ${options}` : `by @${m.author}`, 140);
   }
   if (m.kind === "review") return reviewSummary(m.body, m.verdict);
   return headline(m.body) || "Open the reply on GitHub.";

@@ -8,7 +8,7 @@ describe("OSC 7501 program status", () => {
     const root = updateProgramStatuses([], "state=idle:app=vibe");
     const child = updateProgramStatuses(root, "state=blocked:id=worker:kind=permission:msg=QXBwcm92ZQ");
     expect(child[1]?.message).toBe("Approve");
-    expect(terminalStatusLabel(child)).toBe("vibe · Needs approval");
+    expect(terminalStatusLabel(child)).toBe("vibe\u2003Needs approval");
     expect(updateProgramStatuses(child, "state=clear:id=worker")).toEqual(root);
   });
 

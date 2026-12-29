@@ -175,6 +175,7 @@ impl GateSubject {
         }
         if self.disabled.contains(name) || (name == super::script::RUN_SCRIPT_TOOL && !self.script_offered)
             || (name == super::read_many::READ_MANY_TOOL && !self.read_many_offered)
+            || (name == tools::PREVIEW_OPEN && self.lineage != RunLineage::Conversation)
             || (name == tools::REQUEST_MOVE_TOOL && !self.move_offered)
             || (name == super::completion::TOOL && !self.contract_offered) {
             return Err(BlockReason::Disabled);
@@ -862,6 +863,23 @@ mod tests {
         request.mode = serde_json::from_value(serde_json::json!(mode)).unwrap();
         request.disabled_tools = disabled.iter().map(|d| d.to_string()).collect();
         request
+    }
+
+    #[test]
+    fn preview_requires_a_live_work_conversation_and_respects_disabled_tools() {
+        let allowed = |r: &StartRunRequest| GateSubject::from_request(r)
+            .permits(tools::PREVIEW_OPEN, Some(ToolKind::Preview)).is_ok();
+        let mut r = subject_request("goal", &[]);
+        assert!(allowed(&r));
+        assert!(!allowed(&subject_request("goal", &["goal.preview_open"])));
+        r.parent_id = Some("parent".into());
+        assert!(!allowed(&r));
+        r.parent_id = None;
+        r.mission_id = Some("mission".into());
+        assert!(!allowed(&r));
+        r.mission_id = None;
+        r.side_question_of = Some("main".into());
+        assert!(!allowed(&r));
     }
 
     #[test]

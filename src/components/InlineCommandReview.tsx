@@ -203,7 +203,7 @@ function WordAction({
   className?: string;
   onClick: () => void;
 }) {
-  const fg = tone === "accent" ? "var(--accent)" : "var(--fg-subtle)";
+  const fg = tone === "accent" ? "var(--accent-strong)" : "var(--fg-subtle)";
   const hoverFg = tone === "accent" ? "var(--accent-hover)" : tone === "danger" ? "var(--diff-remove)" : "var(--fg-strong)";
   return (
     <button
@@ -249,7 +249,7 @@ function ScriptBody({ script }: { script: ScriptCommand }) {
   const extra = script.lines.length - SCRIPT_PREVIEW_LINES;
   const shown = open || extra <= 0 ? script.lines : script.lines.slice(0, SCRIPT_PREVIEW_LINES);
   return (
-    <div style={{ flexBasis: "100%", minWidth: 0, borderTop: "1px solid var(--border)", paddingTop: 6 }}>
+    <div style={{ flexBasis: "100%", minWidth: 0, borderTop: "var(--hairline)", paddingTop: 6 }}>
       <pre
         style={{
           margin: 0,
@@ -355,8 +355,8 @@ export function InlineCommandReview({
         gap: 8,
         rowGap: 6,
         padding: "7px 10px",
-        borderRadius: 10,
-        border: "1px solid var(--border)",
+        borderRadius: "var(--radius-lg)",
+        border: "var(--hairline)",
         background: "color-mix(in srgb, var(--bg-elevated) 90%, transparent)",
         backdropFilter: "blur(8px)",
         WebkitBackdropFilter: "blur(8px)",
@@ -393,17 +393,17 @@ export function InlineCommandReview({
             // connector's name, set apart from the tool by space, not a dot.
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6, verticalAlign: "bottom", marginRight: 7 }}>
               <ConnectorMark connector={connector} size={13} />
-              {connector !== "github" && peer && <span style={{ color: "var(--accent)", fontWeight: 500 }}>{peer}</span>}
+              {connector !== "github" && peer && <span style={{ color: "var(--accent-strong)", fontWeight: 500 }}>{peer}</span>}
             </span>
           )}
           {kind === "message" && peer && (
-            <span style={{ display: "inline-flex", verticalAlign: "bottom", alignItems: "center", gap: 6, marginRight: 7, color: "var(--accent)", fontWeight: 500 }}>
+            <span style={{ display: "inline-flex", verticalAlign: "bottom", alignItems: "center", gap: 6, marginRight: 7, color: "var(--accent-strong)", fontWeight: 500 }}>
               {peer !== "operator" && <span role="img" aria-label={sender.label} title={sender.label} style={{ display: "inline-flex" }}>{sender.node}</span>}
               @{peer}
             </span>
           )}
           {kind === "worker" && peer && (
-            <span style={{ color: "var(--accent)", fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 6, verticalAlign: "bottom" }}>
+            <span style={{ color: "var(--accent-strong)", fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 6, verticalAlign: "bottom" }}>
               {worker && <ProviderLogo id={worker} size={14} />}
               <span>{peer} →</span>
             </span>
@@ -469,7 +469,7 @@ export function InlineCommandReview({
         {hasScopeActions && (
           // A hairline between the options and the decision, the card's one
           // divider.
-          <span aria-hidden="true" className="klide-command-card-scope" style={{ width: 1, height: 14, background: "var(--border)", margin: "0 2px" }} />
+          <span aria-hidden="true" className="klide-command-card-scope" style={{ width: 0, height: 14, borderLeft: "var(--hairline)", margin: "0 2px" }} />
         )}
         {(kind === "command" || kind === "worker") && onFullAuto && (
           <WordAction

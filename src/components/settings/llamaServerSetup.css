@@ -91,7 +91,7 @@
 /* Compact model choices use the same type and hairlines as Settings rows. */
 .klide-llama-model-intro { margin: 0 0 16px; max-width: 65ch; }
 .klide-llama-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
-.klide-llama-card { min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
+.klide-llama-card { min-width: 0; padding: 16px; border: var(--hairline); border-radius: var(--radius-md); background: var(--bg); }
 .klide-llama-card[data-selected="true"] { border-color: var(--border-strong); background: var(--bg-elevated); }
 .klide-llama-card:has(input:not(:disabled)):hover { border-color: var(--border-strong); }
 .klide-llama-card:has(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
@@ -109,8 +109,8 @@
 .klide-llama-card-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 16px; gap: 8px; font-size: 12px; }
 .klide-llama-card-footer a, .klide-community-source { color: var(--fg-subtle); text-underline-offset: 3px; }
 .klide-llama-card-footer a:hover, .klide-community-source:hover { color: var(--fg-strong); }
-.klide-llama-card-selected { display: inline-flex; width: 14px; color: var(--accent); flex-shrink: 0; }
-.klide-llama-recommended { color: var(--accent); }
+.klide-llama-card-selected { display: inline-flex; width: 14px; color: var(--accent-strong); flex-shrink: 0; }
+.klide-llama-recommended { color: var(--accent-strong); }
 .klide-llama-larger { margin-top: 16px; }
 .klide-llama-larger > .klide-llama-card-grid { max-width: none; padding-top: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
 .klide-local-catalog > div { max-width: none; padding-top: 12px; }

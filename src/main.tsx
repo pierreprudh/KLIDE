@@ -18,6 +18,7 @@ import { verifyProviderCatalog } from "./agent/providerCatalog";
 import { listProviders } from "./ipc/aiProviders";
 import { notify } from "./toast";
 import { installTapSound } from "./sound";
+import { followAppZoom } from "./appZoom";
 
 // Dev only: the picker reads the generated Provider catalog mirror at first
 // paint; `cargo test` fails when it is stale, but a `tauri dev` that skipped
@@ -54,6 +55,7 @@ installTapSound();
 // synchronously, so it is loaded before anything renders. A short local read;
 // off-Tauri (or if it fails) the index stays in localStorage.
 async function boot() {
+  await followAppZoom();
   try {
     await hydrateConversationStore();
   } catch {

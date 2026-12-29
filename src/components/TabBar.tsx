@@ -57,7 +57,7 @@ function tabKeyDown(
 function TabMark({ path, filename }: { path: string; filename: string }) {
   const isAgent = isAgentFile(path);
   return (
-    <span aria-hidden="true" style={{ flexShrink: 0, display: "inline-flex", color: isAgent ? "var(--accent)" : undefined }}>
+    <span aria-hidden="true" style={{ flexShrink: 0, display: "inline-flex", color: isAgent ? "var(--accent-strong)" : undefined }}>
       {isAgent ? <AgentMark size={11} /> : <FileTypeIcon name={filename} size={13} />}
     </span>
   );
@@ -68,7 +68,7 @@ function TabState({ tab }: { tab: Tab }) {
     return <span className="klide-etabs-state" title="Changed on disk — review before saving" aria-label="Changed on disk" style={{ color: "var(--warning)" }}>•</span>;
   }
   if (tab.dirty) {
-    return <span className="klide-etabs-state" aria-label="Unsaved" style={{ color: "var(--accent)" }}>•</span>;
+    return <span className="klide-etabs-state" aria-label="Unsaved" style={{ color: "var(--accent-strong)" }}>•</span>;
   }
   return null;
 }
@@ -198,7 +198,7 @@ export function TabBar(props: Props) {
           {separated && (
             <span
               aria-hidden="true"
-              style={{ width: 1, height: 16, marginBottom: 8, flexShrink: 0, background: "var(--border)" }}
+              style={{ width: 0, height: 16, marginBottom: 8, flexShrink: 0, borderLeft: "var(--hairline)" }}
             />
           )}
           <div
@@ -234,7 +234,7 @@ export function TabBar(props: Props) {
               // The active tab is the editor's own surface with no outline —
               // the strip's shade around it draws the shape.
               background: isActive ? "var(--editor-bg)" : "transparent",
-              border: "1px solid transparent",
+              border: "var(--line-w) solid transparent",
               borderRadius: "8px 8px 0 0",
               color: isActive ? "var(--fg-strong)" : "var(--fg-subtle)",
               fontSize: 13,
@@ -269,7 +269,7 @@ export function TabBar(props: Props) {
                 flexShrink: 0,
                 display: "inline-flex",
                 marginRight: -2,
-                color: isAgent ? "var(--accent)" : undefined,
+                color: isAgent ? "var(--accent-strong)" : undefined,
               }}
             >
               {isAgent ? <AgentMark size={11} /> : <FileTypeIcon name={filename} size={13} />}
@@ -298,7 +298,7 @@ export function TabBar(props: Props) {
               </span>
             ) : t.dirty ? (
               <span
-                style={{ color: "var(--accent)", flexShrink: 0, marginLeft: -2 }}
+                style={{ color: "var(--accent-strong)", flexShrink: 0, marginLeft: -2 }}
               >
                 •
               </span>

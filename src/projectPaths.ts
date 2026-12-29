@@ -1,3 +1,5 @@
+import { GAP } from "./gap";
+
 /** Normalize a filesystem path for UI ownership comparisons. */
 export function normalizeProjectPath(path: string | null | undefined): string | null {
   if (!path) return null;
@@ -106,7 +108,7 @@ export function linkedFolderLabel(
 
   const worktreePrefix = `${normalizedRoot}-worktrees/`;
   if (normalizedPath.startsWith(worktreePrefix)) {
-    return `Worktree · ${normalizedPath.slice(worktreePrefix.length)}`;
+    return `Worktree${GAP}${normalizedPath.slice(worktreePrefix.length)}`;
   }
 
   return normalizedPath.split("/").filter(Boolean).pop() ?? normalizedPath;

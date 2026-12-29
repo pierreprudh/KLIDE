@@ -143,8 +143,8 @@ export function renderMarkdown(text: string): ReactNode[] {
 export const fieldStyle: CSSProperties = {
   width: "100%",
   background: "var(--bg-elevated)",
-  border: "1px solid var(--border)",
-  borderRadius: 12,
+  border: "var(--hairline)",
+  borderRadius: "var(--radius-lg)",
   color: "var(--fg-strong)",
   font: "inherit",
   fontSize: 13,
@@ -197,6 +197,7 @@ export function DetailAction({ label, onClick, danger = false, children }: { lab
 export function Toggle({ on, onClick, label, disabled = false }: { on: boolean; onClick: () => void; label: string; disabled?: boolean }) {
   return (
     <button
+      className="klide-hit"
       role="switch"
       aria-checked={on}
       aria-label={label}

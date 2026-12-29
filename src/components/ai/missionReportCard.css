@@ -1,7 +1,7 @@
 .klide-mission-report-card {
   min-width: 0;
-  border: 1px solid var(--composer-border);
-  border-radius: 12px;
+  border: var(--hairline-composer);
+  border-radius: var(--radius-lg);
   background: var(--bg-elevated);
   overflow: hidden;
 }
@@ -32,7 +32,7 @@
 
 .klide-mission-report-workers,
 .klide-mission-report-details {
-  border-top: 1px solid var(--border);
+  border-top: var(--hairline);
   padding: 4px 0;
 }
 
@@ -48,7 +48,7 @@
 .klide-mission-report-evidence {
   margin: 4px 12px 8px 48px;
   padding-left: 10px;
-  border-left: 1px solid var(--border);
+  border-left: var(--hairline);
   overflow-wrap: anywhere;
 }
 

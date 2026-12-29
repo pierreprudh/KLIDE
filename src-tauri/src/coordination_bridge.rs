@@ -134,6 +134,7 @@ pub type SessionMap = Arc<Mutex<HashMap<String, BridgeSession>>>;
 #[serde(tag = "op", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum BridgeRequest {
     RequestMove { machine: String },
+    PreviewOpen { input: serde_json::Value },
     List,
     ReadSkill { command: String },
     SearchConversations { input: serde_json::Value },
@@ -261,7 +262,10 @@ fn execute_history(runs: &std::path::Path, session: &BridgeSession, tool: &str, 
     Ok(serde_json::json!({"text": result.content, "metadata": result.metadata}))
 }
 
+pub type PreviewHook = Box<dyn Fn(&BridgeSession, serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync>;
+
 pub struct BridgeHooks {
+    pub preview: Option<PreviewHook>,
     pub runs_dir: Option<RunsDirHook>,
     pub orchestrate: Option<OrchestrationHook>,
     pub permission: Option<PermissionHook>,
@@ -284,6 +288,7 @@ impl BridgeHooks {
         Self {
             runs_dir: None,
             orchestrate: None,
+            preview: None,
             permission: None,
             on_change: Box::new(|_, _| {}),
             is_live: Box::new(|_| false),
@@ -383,6 +388,10 @@ fn execute_inner(
     };
     let history_tool = if matches!(&request, BridgeRequest::ReadConversation { .. }) { "read_conversation" } else { "search_conversations" };
     let operation = match request {
+        BridgeRequest::PreviewOpen { input } => {
+            if session.terminal { return Err("Mission attempts cannot open a preview.".into()); }
+            return hooks.preview.as_ref().ok_or("Preview requires a local Klide conversation.")?(session, input);
+        }
         BridgeRequest::RequestMove { machine } => {
             if session.terminal { return Err("A Mission attempt cannot move itself.".into()); }
             return crate::mobility::request(crate::mobility::Source::Conversation {
@@ -1292,6 +1301,7 @@ mod tests {
         let hooks = BridgeHooks {
             runs_dir: None,
             orchestrate: None,
+            preview: None,
             permission: None,
             on_change: Box::new(|_, _| {}),
             is_live: Box::new(|id| id == "run_kit"),
@@ -1318,6 +1328,7 @@ mod tests {
         let hooks = BridgeHooks {
             runs_dir: None,
             orchestrate: None,
+            preview: None,
             permission: None,
             on_change: Box::new(move |_, _| *counter.lock().unwrap() += 1),
             is_live: Box::new(|_| false),
@@ -1595,6 +1606,7 @@ mod tests {
             let hooks = BridgeHooks {
                 runs_dir: None,
             orchestrate: None,
+                preview: None,
                 permission: None,
                 on_change: Box::new(move |root, outcome| {
                     let Some(line) = &outcome.appended else {
@@ -1882,6 +1894,7 @@ mod tests {
         let hooks = BridgeHooks {
             runs_dir: None,
             orchestrate: None,
+            preview: None,
             permission: None,
             on_change: Box::new(|_, _| {}),
             is_live: Box::new(|_| false),
@@ -2075,6 +2088,7 @@ mod tests {
         let hooks = BridgeHooks {
             runs_dir: None,
             orchestrate: None,
+            preview: None,
             permission: None,
             on_change: Box::new(|_, _| {}),
             is_live: Box::new(|_| false),
@@ -2126,6 +2140,7 @@ mod tests {
         let hooks = BridgeHooks {
             runs_dir: None,
             orchestrate: None,
+            preview: None,
             permission: None,
             on_change: Box::new(|_, _| {}),
             is_live: Box::new(|_| false),

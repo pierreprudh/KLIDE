@@ -26,7 +26,7 @@ it("shows a reply as its lead sentence", () => {
   const shaped = "<!-- klide-bot -->\n**It makes broken reviews say why.**\n\n<details><summary>Details</summary>\n\nlots\n</details>";
   expect(botActivitySummary({ author: "b", kind: "reply", body: shaped })).toBe("It makes broken reviews say why.");
   expect(botActivitySummary({ kind: "mention", body: "@klide-bot why?", author: "p" })).toBe("why?");
-  expect(botActivitySummary({ kind: "review_request", body: "/review model=x", author: "pierre" })).toBe("by @pierre · model=x");
+  expect(botActivitySummary({ kind: "review_request", body: "/review model=x", author: "pierre" })).toBe("by @pierre, model=x");
 });
 
 it("keeps questions and replies together, with reviews in their own filter", () => {

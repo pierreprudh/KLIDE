@@ -37,6 +37,7 @@ import { SubagentPermissionCard, SubagentWatchBody, SubagentWatchLine, WorkerCan
 import { WorkerBranchActions } from "./WorkerBranchActions";
 import { childTranscriptRows, isWatchable, neverStarted } from "./subagentWatch";
 import { foldAgentEvents, foldedToMsgs } from "../../agent/foldEvents";
+import { GAP } from "../../gap";
 
 // The thinking block: a disclosure line and, under it, the reasoning as one
 // run of quiet prose. Open by default while the message is still streaming
@@ -132,7 +133,7 @@ export function ThinkingBlock({
         style={{
           margin: "8px 0 6px",
           paddingLeft: 12,
-          borderLeft: "1px solid var(--border)",
+          borderLeft: "var(--hairline)",
           fontSize: 12,
           lineHeight: 1.6,
           color: "var(--fg-subtle)",
@@ -279,7 +280,7 @@ function SubagentCallRow({ args, childRunId, settled, receipt, declined, setupFa
         {worker && <span style={{ fontSize: 12, color: "var(--fg-subtle)" }}>{subagent}</span>}
         <WorkerCancelButton key={childRunId} runId={live && !setupFailed && !declined ? childRunId : undefined} active={isWatchable(activity)} />
       </div>
-      <div style={{ margin: "10px 0 0 7px", padding: "1px 0 2px 18px", borderLeft: "1px solid var(--border)", minWidth: 0 }}>
+      <div style={{ margin: "10px 0 0 7px", padding: "1px 0 2px 18px", borderLeft: "var(--hairline)", minWidth: 0 }}>
         {task && <div style={{ fontSize: 13, color: "var(--fg)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: opened ? "normal" : "nowrap", overflowWrap: "anywhere" }}>{task}</div>}
         <SubagentWatchLine
           activity={activity}
@@ -437,10 +438,7 @@ function WorkerReportRow({ report }: { report: NonNullable<Extract<Msg, { role: 
       {report.role && <span style={{ fontFamily: "var(--font-mono)", fontSize: 11.5 }}>{report.role}</span>}
       <span>{report.ok ? "reported" : "failed"}</span>
       {report.commit && (
-        <>
-          <span aria-hidden>·</span>
-          <span style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--fg-subtle)" }}>{report.commit.slice(0, 7)}</span>
-        </>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--fg-subtle)" }}>{report.commit.slice(0, 7)}</span>
       )}
     </button>
   );
@@ -469,11 +467,11 @@ function BackgroundSubagentReport({
   );
   return (
     <div className="klide-worker" style={{ margin: "4px 0 8px" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: "var(--font-mono)", fontSize: 11, fontWeight: 500, letterSpacing: "0.01em", color: "var(--accent)", marginBottom: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: "var(--font-mono)", fontSize: 11, fontWeight: 500, letterSpacing: "0.01em", color: "var(--accent-strong)", marginBottom: 4 }}>
         <span>@{role}</span>
         <WorkerCancelButton key={runId} runId={runId} active={pending && isWatchable(watch.activity)} />
         {/* Without a run id to watch there is still something to say. */}
-        {pending && !runId && <span style={{ color: "var(--fg-dim)", fontWeight: 400 }}> · working…</span>}
+        {pending && !runId && <span style={{ color: "var(--fg-dim)", fontWeight: 400 }}>{GAP}working…</span>}
       </div>
       {runId && ((pending && watch.loaded) || opened) && (
         <SubagentWatchLine
@@ -495,7 +493,7 @@ function BackgroundSubagentReport({
         </SubagentWatchBody>
       )}
       {content.trim() && (
-        <div style={{ marginTop: 4, padding: "8px 11px", fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "1px solid var(--border)", borderLeft: "2px solid var(--accent)", borderRadius: "var(--radius-sm)" }}>
+        <div style={{ marginTop: 4, padding: "8px 11px", fontSize: 12.5, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "var(--hairline)", borderRadius: "var(--radius-sm)" }}>
           {renderMarkdown(content)}
         </div>
       )}
@@ -591,7 +589,7 @@ function CoordinationLine({
         {peer && (
           <span
             title={peerId}
-            style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, maxWidth: "40%", fontFamily: "var(--font-mono)", fontSize: 11.5, fontWeight: 500, color: "var(--accent)" }}
+            style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, maxWidth: "40%", fontFamily: "var(--font-mono)", fontSize: 11.5, fontWeight: 500, color: "var(--accent-strong)" }}
           >
             {mark && <span aria-hidden="true" style={{ display: "inline-flex", flexShrink: 0 }}>{mark.node}</span>}
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>@{peer}</span>
@@ -604,13 +602,13 @@ function CoordinationLine({
         )}
         {count > 1 && (
           <span style={{ fontSize: 12, color: "var(--fg-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }} title={`${count} identical messages`}>
-            · ×{count}
+           ×{count}
           </span>
         )}
         {trailing && <span style={{ ...COMPACT_MONO, color: "var(--fg-dim)", flexShrink: 0 }}>{trailing}</span>}
       </summary>
       {folds && (
-        <div style={{ margin: "3px 0 3px 13px", padding: "6px 10px", fontSize: 12, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", whiteSpace: "pre-wrap" }}>
+        <div style={{ margin: "3px 0 3px 13px", padding: "6px 10px", fontSize: 12, lineHeight: 1.55, color: "var(--fg-subtle)", background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))", border: "var(--hairline)", borderRadius: "var(--radius-sm)", whiteSpace: "pre-wrap" }}>
           {body}
         </div>
       )}
@@ -751,7 +749,7 @@ function sightRow(name: string, args: unknown): { summary: string } | null {
   if (typeof o.eyes === "string" && o.eyes) parts.push(eyesName(o.eyes));
   const cost = formatCost(o.usage?.costUsd);
   if (cost) parts.push(cost);
-  return { summary: parts.join(" · ") };
+  return { summary: parts.join(GAP) };
 }
 
 function ToolCallDisclosure({ name, args }: { name: string; args: unknown }) {
@@ -818,7 +816,7 @@ function ToolCallDisclosure({ name, args }: { name: string; args: unknown }) {
             fontFamily: "var(--font-mono)",
             color: "var(--fg-subtle)",
             background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))",
-            border: "1px solid var(--border)",
+            border: "var(--hairline)",
             borderRadius: "var(--radius-sm)",
             overflowX: "auto",
             // A command is one long line — wrap it. JSON keeps its shape and
@@ -872,7 +870,7 @@ export function ToolRunRow({
         // line matches that mark so the two centre on the same line.
         margin: 0,
         padding: "0 0 6px",
-        borderBottom: "1px solid var(--border)",
+        borderBottom: "var(--hairline)",
       }}
     >
       <button
@@ -1035,12 +1033,12 @@ function ToolResultRow({
           <span
             style={{
               fontFamily: "var(--font-mono)",
-              fontSize: 10.5,
+              fontSize: 11,
               color: "var(--fg-dim)",
               flexShrink: 0,
             }}
           >
-            · {extra}
+           {GAP}{extra}
           </span>
         )}
         {observedBy && (
@@ -1048,13 +1046,13 @@ function ToolResultRow({
             title={`Run by ${providerName(observedBy as ProviderId)} under its own permissions — not reviewed by Klide`}
             style={{
               fontFamily: "var(--font-mono)",
-              fontSize: 10.5,
+              fontSize: 11,
               color: "var(--fg-dim)",
               flexShrink: 0,
               whiteSpace: "nowrap",
             }}
           >
-            · via {providerName(observedBy as ProviderId)}
+           {GAP}via {providerName(observedBy as ProviderId)}
           </span>
         )}
       </summary>
@@ -1067,9 +1065,7 @@ function ToolResultRow({
             lineHeight: 1.55,
             color: "var(--fg-subtle)",
             background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))",
-            border: "1px solid var(--border)",
-            // An accent left-rail marks output that came back from a subagent.
-            ...(isSubagent ? { borderLeft: "2px solid var(--accent)" } : null),
+            border: "var(--hairline)",
             borderRadius: "var(--radius-sm)",
           }}
         >
@@ -1179,7 +1175,7 @@ const COMPACT_MONO = { fontFamily: "var(--font-mono)", fontSize: 11.5 } as const
 
 // A thin hairline used to fill the gutter of the full-width (manual) layout.
 function Hairline() {
-  return <span aria-hidden style={{ flex: 1, height: 1, background: "var(--border)", minWidth: 12 }} />;
+  return <span aria-hidden style={{ flex: 1, height: 0, borderTop: "var(--hairline-soft)", minWidth: 12 }} />;
 }
 
 function compactSummaryCard(summary: string, centered: boolean) {
@@ -1192,7 +1188,7 @@ function compactSummaryCard(summary: string, centered: boolean) {
         lineHeight: 1.55,
         color: "var(--fg-subtle)",
         background: "color-mix(in srgb, var(--bg-elevated) 60%, var(--bg))",
-        border: "1px solid var(--border)",
+        border: "var(--hairline)",
         borderRadius: "var(--radius-sm)",
       }}
     >
@@ -1239,7 +1235,7 @@ export function CompactionRow({
   ) : status === "running" ? (
     <LiveLabel label="Compacting" />
   ) : (
-    `Compacted ${doneDetail}${costUsd !== undefined && costUsd > 0 ? ` · ${formatCost(costUsd)}` : ""}`
+    `Compacted ${doneDetail}${costUsd !== undefined && costUsd > 0 ? `${GAP}${formatCost(costUsd)}` : ""}`
   );
   const tone = failed ? "var(--danger)" : "var(--fg-subtle)";
   const expandable = !failed && status === "done" && !!summary;
@@ -1518,7 +1514,7 @@ export function RunFailedRow({ message, hasOutput = false, onTryAgain, disabled 
   return (
     <div role="status" style={{ display: "flex", flexDirection: "column", gap: 4, width: "100%", fontSize: 12, lineHeight: 1.5 }}>
       <div style={{ color: "var(--danger)", fontWeight: 500 }}>
-        {hasOutput ? "Response received · run ended with an error" : "Run ended with an error"}
+        {hasOutput ? "Response received, run ended with an error" : "Run ended with an error"}
       </div>
       <div style={{ ...COMPACT_MONO, color: "var(--fg-subtle)", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
         {message}

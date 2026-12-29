@@ -13,6 +13,7 @@ import { canConnectSshAddress, withSshHost } from "./machineSshAddress";
 import { GithubBotKey, MachineGithubBot } from "./MachineGithubBot";
 import { githubBotLine } from "./githubBotLine";
 import "./machines.css";
+import { GAP } from "../../gap";
 
 type ConnectionKind = "cloud" | "self-hosted" | "tailscale";
 
@@ -98,7 +99,7 @@ function MachineDetails({ machine, workspaceRoot, onEdit, onRemove, disabled, in
         <p>Klide downloads a matching, checksum-verified native helper and installs it over SSH. Active tasks prevent an update. Advanced: choose a binary for this app revision if you have downloaded it separately.</p>
         <GhostButton disabled={disabled || installing} onClick={() => { void install(true); }}>Choose downloaded host binary…</GhostButton>
 
-        <div className="klide-machine-detail-heading"><span>SSH · Claude Code</span><GhostButton disabled={checking || disabled} onClick={() => { setRevision((r) => r + 1); refreshMachineStatus(machine.id, workspaceRoot, { force: true }); }}>{checking ? "Checking…" : "Check connection"}</GhostButton></div>
+        <div className="klide-machine-detail-heading"><span>SSH{GAP}Claude Code</span><GhostButton disabled={checking || disabled} onClick={() => { setRevision((r) => r + 1); refreshMachineStatus(machine.id, workspaceRoot, { force: true }); }}>{checking ? "Checking…" : "Check connection"}</GhostButton></div>
         {error && <p role="alert">{error}</p>}
         {!checking && !error && status?.facts.map((fact) => <div className="klide-machine-fact" key={fact.label}>
           <span>{fact.label}</span><span data-tone={fact.tone}>{fact.value}</span>
@@ -220,7 +221,7 @@ export function MachinesSection({ workspaceRoot }: { workspaceRoot: string | nul
       </div>
     </SettingBlock>
 
-    <SettingBlock title="Private network · VPN">
+    <SettingBlock title="Private network (VPN)">
       <article className="klide-machine-vpn">
         <div className="klide-machine-tailscale"><TailscaleIcon size={42} /></div>
         <div><h3>Tailscale</h3><p>Reach a cloud or self-hosted machine through your private network. Use its Tailscale IP or machine name as the SSH address.</p></div>

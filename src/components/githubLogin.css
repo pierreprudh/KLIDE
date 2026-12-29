@@ -6,8 +6,8 @@
   padding: 32px clamp(18px, 5vw, 32px) 20px;
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--border);
-  border-radius: 22px;
+  border: var(--hairline);
+  border-radius: var(--radius-2xl);
   background: var(--bg-panel);
   color: var(--fg-strong);
   box-shadow: 0 24px 80px rgb(0 0 0 / 16%), 0 4px 16px rgb(0 0 0 / 5%);
@@ -33,7 +33,7 @@
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--fg-subtle);
   font: inherit;
@@ -83,7 +83,7 @@
   gap: 8px;
   min-height: 42px;
   padding-inline: 8px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   font-size: 14px;
   font-weight: 500;
 }

@@ -106,9 +106,9 @@ pub(crate) fn machine() -> Machine {
             .map(|n| n.get())
             .unwrap_or(1),
         acceleration: if apple {
-            "Metal · unified memory"
+            "Metal, unified memory"
         } else {
-            "CPU · conservative estimate"
+            "CPU, conservative estimate"
         },
     }
 }
@@ -358,7 +358,7 @@ mod tests {
             chip: "Apple M2".into(),
             memory_gb: Some(ram),
             cpu_cores: 8,
-            acceleration: "Metal · unified memory",
+            acceleration: "Metal, unified memory",
         }
     }
     #[test]

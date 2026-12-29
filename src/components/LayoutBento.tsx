@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { panelLabel, type GridLayout } from "../gridLayouts";
 import { Z } from "../zLayers";
+import { GAP } from "../gap";
 
 type Props = {
   gridLayouts: GridLayout[];
@@ -214,7 +215,7 @@ export function LayoutBento({
             padding: 8,
             borderRadius: "var(--radius-md)",
             background: "var(--bg-elevated)",
-            border: "1px solid var(--border)",
+            border: "var(--hairline)",
             boxShadow: "var(--panel-shadow)",
             // Top tier: above floating panels, popovers, and modals — this
             // status-bar picker should never be occluded by app chrome.
@@ -309,7 +310,7 @@ export function LayoutBento({
               style={{
                 marginTop: 12,
                 marginBottom: 6,
-                fontSize: 9,
+                fontSize: 11,
                 letterSpacing: 0.4,
                 textTransform: "uppercase",
                 color: "var(--fg-subtle)",
@@ -366,9 +367,9 @@ export function LayoutBento({
                       }}
                     >
                       {grid.name}
-                      {isActive ? " · active" : ""}
+                      {isActive ? `${GAP}active` : ""}
                     </span>
-                    <span style={{ display: "block", fontSize: 9, color: "var(--fg-subtle)" }}>
+                    <span style={{ display: "block", fontSize: 11, color: "var(--fg-subtle)" }}>
                       {grid.areas.length} block{grid.areas.length === 1 ? "" : "s"}
                     </span>
                   </span>
@@ -381,7 +382,7 @@ export function LayoutBento({
             style={{
               margin: "8px 0 0",
               padding: "8px 10px 2px",
-              borderTop: "1px solid var(--border)",
+              borderTop: "var(--hairline)",
               display: "flex",
               gap: 8,
               fontSize: 12,

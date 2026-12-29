@@ -7,7 +7,7 @@ import type { Subagent } from "../../agent/subagents";
 
 const heading = {
   padding: "4px 8px 2px",
-  fontSize: 10,
+  fontSize: 11,
   fontWeight: 600,
   letterSpacing: "0.04em",
   textTransform: "uppercase",
@@ -56,7 +56,7 @@ export function MentionMenu({
         maxHeight,
         overflowY: "auto",
         background: "var(--bg-elevated)",
-        border: "1px solid var(--border-strong)",
+        border: "var(--line-w) solid var(--border-strong)",
         borderRadius: "var(--radius-md)",
         boxShadow: "0 6px 24px rgba(38, 38, 32, 0.14)",
         padding: 4,

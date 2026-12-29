@@ -32,9 +32,9 @@ export function SubagentTray({ subagents, onOpenRun }: { subagents: TraySubagent
       className="ai-msg-in klide-subagent-tray"
       style={{
         margin: "0 14px -1px",
-        border: "1px solid var(--composer-border)",
+        border: "var(--hairline-composer)",
         borderBottom: "none",
-        borderRadius: "12px 12px 0 0",
+        borderRadius: "var(--radius-lg) var(--radius-lg) 0 0",
         background: "var(--bg-elevated)",
         minWidth: 0,
       }}
@@ -137,7 +137,7 @@ function TrayRow({ subagent: s, showKind, open, onToggle, onOpenRun, trailing }:
       {trailing}
       </div>
       {open && (
-        <div style={{ margin: "2px 12px 8px 36px", padding: "0 0 0 12px", borderLeft: "1px solid var(--border)", minWidth: 0 }}>
+        <div style={{ margin: "2px 12px 8px 36px", padding: "0 0 0 12px", borderLeft: "var(--hairline)", minWidth: 0 }}>
           {onOpenRun && <button type="button" className="klide-button" onClick={onOpenRun}>Open worker</button>}
           {rows.length === 0 && !onOpenRun ? (
             <span style={{ fontSize: 12, color: "var(--fg-dim)" }}>No steps yet.</span>

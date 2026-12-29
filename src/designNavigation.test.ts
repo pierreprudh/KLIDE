@@ -9,11 +9,13 @@ describe("design navigation", () => {
     openDesignMode();
     expect(b).toHaveBeenCalledTimes(1);
     promoteDesignOpener(a);
-    openDesignMode();
+    openDesignMode(true);
+    expect(a).toHaveBeenCalledWith(true);
     expect(a).toHaveBeenCalledTimes(1);
     offA();
     openDesignMode();
     expect(b).toHaveBeenCalledTimes(2);
+    expect(b).toHaveBeenLastCalledWith(false);
     offB();
     expect(openDesignMode()).toBe(false);
   });

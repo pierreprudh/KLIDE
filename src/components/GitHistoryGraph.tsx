@@ -19,6 +19,7 @@ import { parseDiffBlocks, DiffView, FileStatusIcon } from "./diffView";
 import { renderMarkdown } from "./markdown";
 import { ProviderLogo, type BrandKey } from "./ai/icons";
 import type { ProviderId } from "../agent/types";
+import { GAP } from "../gap";
 
 const GRAPH_PAD = 8;
 const MAX_GRAPH_LANES = 10;
@@ -156,7 +157,7 @@ const AuthorAvatar = memo(function AuthorAvatar({ name, email, size }: { name: s
         display: "grid",
         placeItems: "center",
         background: "var(--bg-hover)",
-        border: "1px solid var(--border)",
+        border: "var(--hairline)",
         color: "var(--fg-subtle)",
         fontSize: Math.max(7, size * 0.52),
         fontWeight: 600,
@@ -251,12 +252,12 @@ const RefLabels = memo(function RefLabels({ refs }: { refs: string[] }) {
           title={part.kind === "tag" ? `tag ${part.name}` : part.name}
           style={{
             fontFamily: "var(--font-mono)",
-            fontSize: 10.5,
+            fontSize: 11,
             flexShrink: 0,
             fontWeight: part.kind === "head" ? 700 : 600,
             fontStyle: part.kind === "tag" ? "italic" : undefined,
             color:
-              part.kind === "head" ? "var(--accent)"
+              part.kind === "head" ? "var(--accent-strong)"
               : part.kind === "local" ? "var(--fg-strong)"
               : "var(--fg-subtle)",
           }}
@@ -295,7 +296,7 @@ const HistoryRow = memo(function HistoryRow({
   return (
     <div
       onClick={() => onSelect(c.hash)}
-      title={`${c.shortHash} · ${c.author}\n${c.subject}`}
+      title={`${c.shortHash}, ${c.author}\n${c.subject}`}
       style={{
         height: dims.rowH,
         display: "flex",
@@ -340,11 +341,9 @@ const HistoryRow = memo(function HistoryRow({
 });
 
 const headerCellStyle: React.CSSProperties = {
-  fontSize: 10,
-  fontWeight: 600,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: "var(--fg-dim)",
+  fontSize: 12,
+  fontWeight: 500,
+  color: "var(--fg-subtle)",
 };
 
 const DETAIL_DIFF_LIMIT = 1200;
@@ -465,7 +464,7 @@ const CommitMessage = memo(function CommitMessage({ body }: { body: string }) {
     <div style={{ padding: "4px 16px 10px", fontSize: 13, lineHeight: 1.55 }}>
       {rendered}
       {trailers.length > 0 && (
-        <div style={{ marginTop: text ? 8 : 0, paddingTop: text ? 6 : 0, borderTop: text ? "1px solid var(--border)" : "none" }}>
+        <div style={{ marginTop: text ? 8 : 0, paddingTop: text ? 6 : 0, borderTop: text ? "var(--hairline)" : "none" }}>
           {trailers.map((t) => {
             const provider = trailerProvider(t);
             return (
@@ -497,9 +496,9 @@ const DETAIL_PCT_MAX = 85;
  *  tracked; icons only where they aid scanning). */
 function DetailSection({ icon, label, meta }: { icon: ReactNode; label: string; meta?: ReactNode }) {
   return (
-    <div style={{ height: 28, display: "flex", alignItems: "center", gap: 8, padding: "0 16px", borderTop: "1px solid var(--border)", background: "color-mix(in srgb, var(--bg-hover) 45%, transparent)" }}>
+    <div style={{ height: 28, display: "flex", alignItems: "center", gap: 8, padding: "0 16px", borderTop: "var(--hairline)", background: "color-mix(in srgb, var(--bg-hover) 45%, transparent)" }}>
       <span style={{ display: "inline-flex", color: "var(--fg-dim)", flexShrink: 0 }}>{icon}</span>
-      <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--fg-dim)" }}>{label}</span>
+      <span style={{ fontSize: 12, fontWeight: 600, color: "var(--fg-subtle)" }}>{label}</span>
       <span style={{ flex: 1 }} />
       {meta}
     </div>
@@ -604,7 +603,7 @@ export function CommitDetailPane({
           : "height var(--motion-slow) var(--ease-soft), opacity var(--motion-med) var(--ease-out)",
         flexShrink: 0, display: "flex", flexDirection: "column", minHeight: 0,
         // A card like the panes above it, under the same 10px gutter.
-        margin: entered ? "0 10px 10px" : "0 10px", border: "1px solid var(--border)", borderRadius: "var(--radius-xl)",
+        margin: entered ? "0 10px 10px" : "0 10px", border: "var(--hairline)", borderRadius: "var(--radius-xl)",
         position: "relative", background: "var(--bg-panel)", overflow: "hidden",
         "--bg-elevated": "var(--bg-panel)",
       } as React.CSSProperties}
@@ -613,15 +612,15 @@ export function CommitDetailPane({
         <div
           onPointerDown={startDrag}
           onDoubleClick={() => onResize(DETAIL_PCT_DEFAULT)}
-          title="Drag to resize · double-click to reset"
+          title="Drag to resize, double-click to reset"
           style={{ position: "absolute", top: -3, left: 0, right: 0, height: 7, cursor: "row-resize", zIndex: 1 }}
         />
       )}
-      <div style={{ height: 36, flexShrink: 0, padding: "0 10px 0 16px", display: "flex", alignItems: "center", gap: 10, borderBottom: collapsed ? "none" : "1px solid var(--border)", fontSize: 12 }}>
+      <div style={{ height: 36, flexShrink: 0, padding: "0 10px 0 16px", display: "flex", alignItems: "center", gap: 10, borderBottom: collapsed ? "none" : "var(--hairline)", fontSize: 12 }}>
         <button
           onClick={copyHash}
           title={hashCopied ? "Copied!" : `Copy full hash\n${detail.hash}`}
-          style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0, border: "none", background: "transparent", padding: "2px 4px", margin: "0 0 0 -4px", borderRadius: "var(--radius-xs)", cursor: "default", fontFamily: "var(--font-mono)", fontSize: 11, color: hashCopied ? "var(--accent)" : "var(--fg-subtle)" }}
+          style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0, border: "none", background: "transparent", padding: "2px 4px", margin: "0 0 0 -4px", borderRadius: "var(--radius-xs)", cursor: "default", fontFamily: "var(--font-mono)", fontSize: 11, color: hashCopied ? "var(--accent-strong)" : "var(--fg-subtle)" }}
           onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
           onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
         >
@@ -663,9 +662,7 @@ export function CommitDetailPane({
         <div style={{ padding: "12px 16px 6px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 12, color: "var(--fg-subtle)" }}>
           <AuthorAvatar name={detail.author} email={detail.authorEmail} size={28} />
           <span title={detail.authorEmail} style={{ color: "var(--fg-strong)", fontWeight: 600, fontSize: 15 }}>{detail.author}</span>
-          <span style={{ color: "var(--fg-dim)" }}>·</span>
           <span>{fullDateFmt.format(detail.timestamp * 1000)}</span>
-          {detail.refs.length > 0 && <span style={{ color: "var(--fg-dim)" }}>·</span>}
           <RefLabels refs={detail.refs} />
         </div>
         {detail.body && <CommitMessage body={detail.body} />}
@@ -675,14 +672,14 @@ export function CommitDetailPane({
               <ProviderLogo id={agentCredit.provider} size={12} />
             </span>
             <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-subtle)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              Co-authored with {agentCredit.label} · {agentCredit.branch}
+              Co-authored with {agentCredit.label}{GAP}{agentCredit.branch}
             </span>
           </div>
         )}
         <div style={{ height: detail.body ? 4 : 8 }} />
         <DetailSection
           icon={sectionIcon.files}
-          label={`Files · ${detail.files.length}`}
+          label={`Files${GAP}${detail.files.length}`}
         />
         <div style={{ padding: "6px 16px 10px" }}>
           {detail.files.map((f) => (
@@ -691,7 +688,7 @@ export function CommitDetailPane({
               <span style={{ fontFamily: "var(--font-mono)", color: "var(--fg)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
                 {f.path}
               </span>
-              <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, flexShrink: 0 }}>
+              <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, flexShrink: 0 }}>
                 <span style={{ color: "var(--diff-add)" }}>+{f.additions}</span>{" "}
                 <span style={{ color: "var(--diff-remove)" }}>−{f.deletions}</span>
               </span>
@@ -704,7 +701,7 @@ export function CommitDetailPane({
               icon={sectionIcon.diff}
               label="Diff"
               meta={
-                <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5 }}>
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: 11 }}>
                   <span style={{ color: "var(--diff-add)" }}>+{detail.additions}</span>{" "}
                   <span style={{ color: "var(--diff-remove)" }}>−{detail.deletions}</span>
                 </span>
@@ -834,7 +831,7 @@ const GitHistoryGraphInner = memo(function GitHistoryGraphInner({ workspaceRoot,
       {/* Column headers */}
       <div
         className="pane-inset-top"
-        style={{ height: 28, flexShrink: 0, display: "flex", alignItems: "center", borderBottom: "1px solid var(--border)", padding: "0 8px 0 0" }}
+        style={{ height: 28, flexShrink: 0, display: "flex", alignItems: "center", borderBottom: "var(--hairline)", padding: "0 8px 0 0" }}
       >
         <span style={{ ...headerCellStyle, width: graphW, paddingLeft: GRAPH_PAD }}>Graph</span>
         {dims.author === "avatar" && <span style={{ width: dims.avatar + 14, flexShrink: 0 }} />}

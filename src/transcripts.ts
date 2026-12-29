@@ -14,6 +14,7 @@
 // name should not overstate its reach.
 
 import type { Run, RunMessage, RunToolCall } from "./runs";
+import { GAP } from "./gap";
 
 // One rendered row of a conversation: either a real message (with its structured
 // tool calls) or a collapsed stack of process notes — the model's running
@@ -82,7 +83,7 @@ export function compactConversationMessages(messages: RunMessage[], options?: { 
       }
       if (messageTools.length > 0) {
         flush();
-        items.push({ type: "process", notes: [`Tool activity · ${messageTools.length}`] });
+        items.push({ type: "process", notes: [`Tool activity${GAP}${messageTools.length}`] });
       }
       continue;
     }

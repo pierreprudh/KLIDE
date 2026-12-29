@@ -8,6 +8,7 @@ import { listProviderModels } from "../../ipc/aiProviders";
 import { makerMark } from "../../modelIdentity";
 import { ProviderLogo } from "./icons";
 import { ModelPicker } from "./ModelPicker";
+import { GAP } from "../../gap";
 
 type Props = {
   question: string;
@@ -159,7 +160,7 @@ function DispatchPicker({ choices, onChoose }: { choices: QuestionChoices; onCho
         <span aria-hidden style={{ fontFamily: "var(--font-mono)" }}>‹</span>
         <ProviderLogo id={worker} size={13} />
         <span style={{ color: "var(--fg-strong)" }}>{providerName(worker)}</span>
-        <span>· change</span>
+        <span>{GAP}change</span>
       </button>
       <ChoiceRows
         key={worker}
@@ -330,7 +331,7 @@ function ButtonKeys({ keys }: { keys: string[] }) {
             background: "color-mix(in srgb, var(--control-primary-fg) 14%, transparent)",
             color: "color-mix(in srgb, var(--control-primary-fg) 82%, transparent)",
             fontFamily: "var(--font-mono)",
-            fontSize: 10,
+            fontSize: 11,
             lineHeight: 1,
           }}
         >
@@ -446,7 +447,7 @@ export function QuestionCard({
         // quieter here: the head's tile already says who is waiting.
         background: "var(--bg-elevated)",
         border: "1px solid color-mix(in srgb, var(--accent) 16%, var(--border))",
-        borderRadius: 12,
+        borderRadius: "var(--radius-lg)",
         marginBottom: 8,
         overflow: "hidden",
         display: "flex",
@@ -465,7 +466,7 @@ export function QuestionCard({
             display: "grid",
             placeItems: "center",
             borderRadius: 6,
-            color: "var(--accent)",
+            color: "var(--accent-strong)",
             background: "color-mix(in srgb, var(--accent) 12%, transparent)",
             border: "1px solid color-mix(in srgb, var(--accent) 22%, transparent)",
           }}

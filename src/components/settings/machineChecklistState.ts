@@ -3,6 +3,7 @@ import type { MachineSetupAction, MachineStatus } from "../../ipc/machines";
 import { machineCredentialsReady } from "./machineSetupSteps";
 import { providerLabel } from "../../agent/providerCatalog";
 import type { SetupStep } from "./machineSetupSteps";
+import { GAP } from "../../gap";
 
 export type ChecklistRow = { step: SetupStep; label: string; caption: string; state: "done" | "waiting" | "needed" | "active" };
 export type ChecklistAction = MachineSetupAction | "host";
@@ -19,7 +20,7 @@ export function machineSetupChecklist(status: MachineStatus | null, hasWorkspace
     { step: "connection", label: "SSH connection", caption: connected ? "Connected" : "Connect machine", state: state(!!connected, !!status) },
     { step: "software", label: "Klide helper", caption: setup?.host === "ready" ? "Installed" : setup?.host === "outdated" ? "Update needed" : connected ? "Not installed" : "Waiting", state: state(setup?.host === "ready", !!connected) },
     { step: "signIn", label: "Credentials", caption: credentialCaption(setup, !!connected), state: state(machineCredentialsReady(status), !!connected) },
-    { step: "github", label: "GitHub", caption: setup?.githubScope === "repository" ? github === "ready" ? "Repository key configured" : "Repository access · optional" : github === "ready" ? "Signed in" : github === "needsLogin" ? "Installed · sign in" : github === "missing" ? "Not installed · optional" : "Not checked · optional", state: state(github === "ready", !!connected && github !== "unknown") },
+    { step: "github", label: "GitHub", caption: setup?.githubScope === "repository" ? github === "ready" ? "Repository key configured" : "Repository access, optional" : github === "ready" ? "Signed in" : github === "needsLogin" ? "Installed, sign in" : github === "missing" ? "Not installed, optional" : "Not checked, optional", state: state(github === "ready", !!connected && github !== "unknown") },
     ...(hasWorkspace ? [{ step: "project" as const, label: "Project", caption: setup?.project === "ready" ? "Ready" : connected ? "Choose folder" : "Waiting", state: state(setup?.project === "ready", !!connected) }] : []),
     { step: "ready", label: "Ready to work", caption: status?.ready ? "All set" : "Setup remaining", state: status?.ready ? "done" : "waiting" },
   ];
@@ -38,8 +39,8 @@ function credentialCaption(setup: MachineStatus["setup"] | undefined, connected:
   const selfHosted = setup.apiKeys?.filter(isCustomProvider).length ?? 0;
   const keys = (setup.apiKeys?.length ?? 0) - selfHosted;
   const agents = setup.agents?.filter((agent) => agent.signedIn).map((agent) => agent.id === "claude-code" ? "Claude" : providerLabel(agent.id) ?? agent.id);
-  const signedIn = agents?.length ? `${agents.join(", ")} · signed in` : setup.claude === "ready" ? "Claude · signed in" : "";
+  const signedIn = agents?.length ? `${agents.join(", ")}, signed in` : setup.claude === "ready" ? "Claude, signed in" : "";
   const api = keys ? `${keys} API key${keys === 1 ? "" : "s"}` : "";
   const models = selfHosted ? `${selfHosted} self-hosted model${selfHosted === 1 ? "" : "s"}` : "";
-  return [signedIn, api, models].filter(Boolean).join(" · ") || "Sign in or add an API key";
+  return [signedIn, api, models].filter(Boolean).join(GAP) || "Sign in or add an API key";
 }
