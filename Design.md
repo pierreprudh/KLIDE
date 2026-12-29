@@ -255,7 +255,7 @@ themes:
     name: "Cerulean Dark"
     description: "Cerulean at night, and the dark default. Soft black surfaces, water blue only where something is highlighted."
     isDark: true
-    swatches: ["#11110F", "#171715", "#4FB4D8", "#DDDBD4"]
+    swatches: ["#11110F", "#1B1B1A", "#4FB4D8", "#DDDBD4"]
   - id: klide-light
     name: "Klide Light"
     description: "Light-grey chrome, white content and a soft sage accent."
@@ -305,6 +305,7 @@ principles:
   - "Crisp edges contain rounded groups: a fine, defined line and one close shadow, never a wide haze. Outlines and dividers use --hairline (or -soft, -panel, -composer), which is one real pixel in the two Cerulean themes; corners use the --radius tokens. No frost behind text that sits on a plain surface. Keep dividers fine and spacing generous."
   - "The app opens at 95% (`src/appZoom.ts`). The window buttons don't zoom, so anything level with them divides by --window-zoom."
   - "Readable at that size. No text under 11px (10.4pt; Apple's minimum on the Mac is 10pt), text at 4.5:1 on its surface, and controls that take clicks over at least 20pt: a smaller one adds `.klide-hit`. As text, the accent is --accent-strong. `src/styles/focus-contrast.test.mjs` checks the sizes and the main colours."
+  - "Two surfaces, always told apart. The page is lighter than the chrome (#1B1B1A on #11110F in Cerulean Dark) and its outline is visible on all four sides."
   - "Navigation recedes. The rail's names sit a step behind the page's text; the open row and the pointer bring them forward."
   - "Selection is a grey lift, not a colour. Picked rows in lists and menus (Explorer, Git Review files, Where it runs) fill with the text colour at ~10% and hover at ~5%, on 8px corners — never the accent. The one exception is the rail in Cerulean and Cerulean Dark, where the row you are on is water blue."
   - "The anchored IDE is rounded panes on the chrome: the editor, AI panel and terminal are 10px cards with a fine border and an 8px gutter between them, the Explorer sits straight on the chrome. Open tabs share one soft rounded group and the open file's tab grows into the editor. Code is set at 1.7. The status bar holds state (branch, file, language) and two controls, in one font."

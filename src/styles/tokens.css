@@ -636,9 +636,9 @@
 :root[data-theme="cerulean-dark"] {
   --settings-sidebar-bg: var(--bg);
   --bg:           #11110F;
-  --bg-elevated:  #171715;
+  --bg-elevated:  #1B1B1A;
   --editor-bg:    #11110F;
-  --bg-hover:     #22221F;
+  --bg-hover:     #282826;
   --bg-selected:  rgba(79, 180, 216, 0.14);
 
   --fg-strong:    #F0EFE9;
@@ -657,9 +657,9 @@
   --accent-strong: var(--accent);
 
   --code-comment: #85827A;
-  --success:      #688D57;
+  --success:      #6F955E;
   --warning:      #C08E38;
-  --danger:       #CA6159;
+  --danger:       #D06A62;
 
   --diff-add:     #3FB950;
   --diff-remove:  #F85149;
@@ -681,7 +681,7 @@
   --terminal-cursor:  #4FB4D8;
 
   --panel-glass:      color-mix(in srgb, var(--bg-elevated) 70%, transparent);
-  --panel-border:     #4A4841;
+  --panel-border:     #4E4D48;
   --line-w:           0.5px;
   --hairline:         var(--line-w) solid #45433C;
   --hairline-soft:    var(--line-w) solid #383630;
@@ -692,10 +692,10 @@
   --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.35);
 
   /* The chatbox and everything that opens out of it: neutral, no accent mix. */
-  --composer-glass:       #1B1B18;
+  --composer-glass:       #212120;
   --composer-border:      #56534B;
   --composer-blur:        none;
-  --composer-glass-hover: #22221F;
+  --composer-glass-hover: #282826;
 }
 
 /* Off Retina a pixel is twice as thick, so it takes the lighter colour back. */
@@ -5361,6 +5361,12 @@ button:focus-visible .menu-leadout {
 .klide-focus-shell[data-style="workspace"],
 .klide-anchored-splitter[data-open="false"] + * {
   transition: padding-left var(--rail-fold) var(--rail-fold-ease);
+}
+
+/* The rail paints over what touches it: 1px keeps the editor's left line in
+   view when the Explorer is folded. The Workspace shell has the same below. */
+.klide-anchored-splitter[data-open="false"] + * {
+  padding-left: 1px;
 }
 
 .klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-focus-shell[data-style="workspace"],
@@ -12742,7 +12748,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 
 .klide-focus-shell[data-style="workspace"] {
   flex-direction: column;
-  padding: 0 8px 8px 0;
+  padding: 0 8px 8px 1px;
 }
 .klide-focus-shell[data-style="workspace"] > .klide-focus-main {
   padding-top: 0;
