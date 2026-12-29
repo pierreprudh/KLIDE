@@ -11,11 +11,11 @@ seo:
     - "Water-blue accent (#2596BE), kept for what is highlighted"
     - "Opacity-driven grays — every tonal shade derives from #1c1c1c at 4%, 40%, 82%, 83% transparency"
     - "Soft cool-grey borders, subtle panel shadows and fine row dividers"
-    - "Rounded grouped panels (20px) and controls (12px); pill-shaped switches"
+    - "Rounded grouped panels (12px) and controls (8px); pill-shaped switches"
   tags:
     - "AI & LLM Platforms"
     - "Developer Tools & IDEs"
-  lastUpdated: "2026-12-28"
+  lastUpdated: "2026-12-29"
   author:
     name: "Pierre Prudhomme"
   opening: |
@@ -299,13 +299,13 @@ themes:
 principles:
   - "Page titles stand alone by default. Use subtitles only for useful additional context; place specific explanations beside the controls they clarify."
   - "Light grey and white throughout. Chrome is #F5F6F7; content is #FFFFFF. No beige, cream, parchment or warm off-white UI backgrounds."
-  - "Water blue, rarely. The accent (#2596BE) marks the few things that are highlighted, so it is noticed. Buttons are charcoal, and a page at rest has almost no colour."
+  - "Water blue, rarely. The accent (#2596BE) marks the few things that are highlighted, so it is noticed. Buttons and on/off switches are charcoal (white in dark themes), and a page at rest has almost no colour."
   - "Charcoal over black. Text is #1c1c1c, not #000. The slight off-black reads as organic, not digital."
   - "Opacity grays over hex grays. Every gray is the same charcoal at a different transparency. Tonal coherence is automatic."
   - "Crisp edges contain rounded groups: a fine, defined line and one close shadow, never a wide haze. Outlines and dividers use --hairline (or -soft, -panel, -composer), which is one real pixel in the two Cerulean themes; corners use the --radius tokens. No frost behind text that sits on a plain surface. Keep dividers fine and spacing generous."
   - "The app opens at 95% (`src/appZoom.ts`). The window buttons don't zoom, so anything level with them divides by --window-zoom."
   - "Readable at that size. No text under 11px (10.4pt; Apple's minimum on the Mac is 10pt), text at 4.5:1 on its surface, and controls that take clicks over at least 20pt: a smaller one adds `.klide-hit`. As text, the accent is --accent-strong. `src/styles/focus-contrast.test.mjs` checks the sizes and the main colours."
-  - "Two surfaces, always told apart. The page is lighter than the chrome (#1B1B1A on #11110F in Cerulean Dark) and its outline is visible on all four sides."
+  - "Two surfaces, always told apart. The page is lighter than the chrome (#1B1B1A on #11110F in Cerulean Dark); the code editor stays as dark as the chrome, so there the outline does the work. Either way it is visible on all four sides."
   - "Navigation recedes. The rail's names sit a step behind the page's text; the open row and the pointer bring them forward."
   - "Selection is a grey lift, not a colour. Picked rows in lists and menus (Explorer, Git Review files, Where it runs) fill with the text colour at ~10% and hover at ~5%, on 8px corners — never the accent. The one exception is the rail in Cerulean and Cerulean Dark, where the row you are on is water blue."
   - "The anchored IDE is rounded panes on the chrome: the editor, AI panel and terminal are 10px cards with a fine border and an 8px gutter between them, the Explorer sits straight on the chrome. Open tabs share one soft rounded group and the open file's tab grows into the editor. Code is set at 1.7. The status bar holds state (branch, file, language) and two controls, in one font."

@@ -1856,12 +1856,15 @@ textarea::placeholder { color: var(--fg-subtle); }
   display: flex;
   align-items: center;
   flex: 0 0 auto;
-  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.06);
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out);
 }
 
+/* On is ink, like a main button: the accent is kept for what is selected. */
 .klide-switch[data-checked="true"] {
-  border-color: color-mix(in srgb, var(--accent) 72%, var(--border-strong));
-  background: var(--accent);
+  border-color: var(--control-primary-bg);
+  background: var(--control-primary-bg);
 }
 
 .klide-switch-knob {
@@ -1872,12 +1875,12 @@ textarea::placeholder { color: var(--fg-subtle); }
   display: block;
   transform: translateX(0);
   transition:
-    transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    transform var(--motion-med) var(--ease-out),
     background var(--motion-fast) var(--ease-out);
 }
 
 .klide-switch[data-checked="true"] .klide-switch-knob {
-  background: #fff;
+  background: var(--control-primary-fg);
   transform: translateX(18px);
 }
 
@@ -5060,8 +5063,8 @@ button:focus-visible .menu-leadout {
 }
 
 .klide-popover-divider {
-  height: 1px;
-  background: var(--border);
+  height: 0;
+  border-top: var(--hairline-soft);
   margin: 8px -2px;
 }
 
@@ -5360,13 +5363,10 @@ button:focus-visible .menu-leadout {
    gutter it has on its other sides; the tabs above measure from inside it. */
 .klide-focus-shell[data-style="workspace"],
 .klide-anchored-splitter[data-open="false"] + * {
-  transition: padding-left var(--rail-fold) var(--rail-fold-ease);
-}
-
-/* The rail paints over what touches it: 1px keeps the editor's left line in
-   view when the Explorer is folded. The Workspace shell has the same below. */
-.klide-anchored-splitter[data-open="false"] + * {
+  /* The rail paints over what touches it: 1px keeps the card's left line in
+     view while the rail is open. */
   padding-left: 1px;
+  transition: padding-left var(--rail-fold) var(--rail-fold-ease);
 }
 
 .klide-focus-rail[data-collapsed] ~ .klide-shell-col .klide-focus-shell[data-style="workspace"],
@@ -8052,9 +8052,9 @@ input.klide-rail-search:focus-visible {
 }
 
 .klide-skills-rule {
-  height: 1px;
+  height: 0;
+  border-top: var(--hairline-soft);
   margin: 8px 10px;
-  background: color-mix(in srgb, var(--border) 76%, transparent);
 }
 
 /* A skill row: its name over one line of what it is for, the switch beside. */
@@ -10031,9 +10031,9 @@ button.klide-code-card-body:hover {
 }
 
 .klide-focus-add-menu-divider {
-  height: 1px;
+  height: 0;
+  border-top: var(--hairline-soft);
   margin: 4px 8px;
-  background: var(--border);
 }
 
 .klide-focus-add-menu-header {
@@ -11686,7 +11686,7 @@ button.klide-code-card-body:hover {
 .visual-icon-button:hover::after, .visual-icon-button:focus-visible::after {
   opacity: 1; transform: translate(-50%, 0); transition-delay: 350ms;
 }
-.visual-toolbar-divider { height: 14px; width: 1px; margin: 0 4px; background: var(--border); }
+.visual-toolbar-divider { height: 14px; width: 0; border-left: var(--hairline-soft); margin: 0 4px; }
 .visual-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .visual-export-error { color: var(--danger); font-size: 12px; max-width: 240px; }
 .visual-expand-corner, .visual-expand-arm-v, .visual-expand-arm-h {
@@ -12608,9 +12608,9 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-menu-connectors-foot::before {
   content: "";
   display: block;
-  height: 1px;
+  height: 0;
+  border-top: var(--hairline-soft);
   margin: 0 9px 4px;
-  background: var(--border);
 }
 
 .klide-menu-connectors-item {
@@ -12665,13 +12665,13 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 }
 
 .klide-menu-switch[data-checked] {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--control-primary-bg);
+  border-color: var(--control-primary-bg);
 }
 
 .klide-menu-switch[data-checked] > span {
   transform: translateX(10px);
-  background: #fff;
+  background: var(--control-primary-fg);
 }
 
 @media (prefers-reduced-motion: reduce) {
