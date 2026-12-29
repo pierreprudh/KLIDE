@@ -59,7 +59,7 @@ export function MissionTaskEditor({ task, tasks, route, busy, onSave, onRoute, o
         {tasks.filter((other) => other.id !== task.id).map((other) => {
           const linked = dependencies.includes(other.id);
           const cycle = !linked && wouldCreateCycle(graph, task.id, other.id);
-          return <label key={other.id} className="mission-task-check" style={{ marginTop: 6, opacity: cycle ? 0.5 : 1 }} title={cycle ? "This dependency would create a cycle" : undefined}><input type="checkbox" checked={linked} disabled={cycle} onChange={() => setDependencies((current) => linked ? current.filter((id) => id !== other.id) : [...current, other.id])} /> {other.title}{cycle ? " · cycle" : ""}</label>;
+          return <label key={other.id} className="mission-task-check" style={{ marginTop: 6, opacity: cycle ? 0.5 : 1 }} title={cycle ? "This dependency would create a cycle" : undefined}><input type="checkbox" checked={linked} disabled={cycle} onChange={() => setDependencies((current) => linked ? current.filter((id) => id !== other.id) : [...current, other.id])} /> {other.title}{cycle ? ", cycle" : ""}</label>;
         })}
       </fieldset>
       {route && provider && <>

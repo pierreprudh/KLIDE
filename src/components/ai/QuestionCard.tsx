@@ -8,6 +8,7 @@ import { listProviderModels } from "../../ipc/aiProviders";
 import { makerMark } from "../../modelIdentity";
 import { ProviderLogo } from "./icons";
 import { ModelPicker } from "./ModelPicker";
+import { GAP } from "../../gap";
 
 type Props = {
   question: string;
@@ -159,7 +160,7 @@ function DispatchPicker({ choices, onChoose }: { choices: QuestionChoices; onCho
         <span aria-hidden style={{ fontFamily: "var(--font-mono)" }}>‹</span>
         <ProviderLogo id={worker} size={13} />
         <span style={{ color: "var(--fg-strong)" }}>{providerName(worker)}</span>
-        <span>· change</span>
+        <span>{GAP}change</span>
       </button>
       <ChoiceRows
         key={worker}

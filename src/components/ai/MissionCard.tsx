@@ -55,6 +55,7 @@ import { QuestionCard } from "./QuestionCard";
 import { MissionBranchActions } from "./MissionBranchActions";
 import { providerName } from "../../agent/providers";
 import type { ProviderId } from "../../agent/types";
+import { GAP } from "../../gap";
 
 const POLL_MS = 1200;
 
@@ -132,7 +133,7 @@ export function MissionReportCard({ workspaceRoot, missionId, fallback }: {
         <KlideMark size={18} />
         <div>
           <strong>{bundle.mission.title}</strong>
-          <div className="klide-mission-report-status">Completed{readOnly && " · No file changes reported"}</div>
+          <div className="klide-mission-report-status">Completed{readOnly && ", no file changes reported"}</div>
         </div>
         <span className="klide-mission-report-count">{done} of {rows.length} done</span>
       </header>
@@ -735,7 +736,7 @@ function RouteMark({ route, size = 16, onOpen, inline = false }: { route: Durabl
   const harnessName = kit ? "Kit" : providerName(provider);
   const harnessLogo = kit ? <KlideMark size={size} /> : <ProviderLogo id={provider} size={size} />;
   const modelLogo = model && (kit || !missionRouteHasSameBrand(provider, model)) ? makerMark(model, provider, size) : null;
-  const routeName = [harnessName, model].filter(Boolean).join(" · ");
+  const routeName = [harnessName, model].filter(Boolean).join(GAP);
   if (inline) {
     return <span role="img" aria-label={routeName} title={routeName} style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
       {harnessLogo}

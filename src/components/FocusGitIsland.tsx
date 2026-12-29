@@ -352,7 +352,7 @@ export const FocusGitIsland = memo(function FocusGitIsland({
           ) : unavailable || sideRows.length === 0 ? (
             <div className="klide-focus-git-preview-empty">{unavailable ? "Not a Git repository" : "No commits yet"}</div>
           ) : sideRows.map((row) => (
-            <div className="klide-focus-git-preview-row" key={row.commit.hash} title={`${row.commit.shortHash} · ${row.commit.author}\n${row.commit.subject}`}>
+            <div className="klide-focus-git-preview-row" key={row.commit.hash} title={`${row.commit.shortHash}, ${row.commit.author}\n${row.commit.subject}`}>
               <PreviewGraphCell row={row} width={graphWidth} isHead={row.commit.hash === headHash} rowHeight={PREVIEW_ROW_HEIGHT} />
               <div className="klide-focus-git-preview-copy">
                 <span>{row.commit.subject}</span>

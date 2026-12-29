@@ -160,6 +160,7 @@ import {
   RunDetailSkeleton,
   TranscriptSkeleton,
 } from "./MissionControlSkeleton";
+import { GAP } from "../gap";
 
 const ArtifactInspector = lazy(() =>
   import("./ArtifactInspector").then((module) => ({ default: module.ArtifactInspector }))
@@ -865,7 +866,7 @@ function RaceCompareTable({
       label: "Commands",
       value: (e) =>
         e?.validation && e.validation.commandsRun > 0
-          ? `${e.validation.commandsRun}${e.validation.commandsFailed ? ` · ${e.validation.commandsFailed} failed` : ""}`
+          ? `${e.validation.commandsRun}${e.validation.commandsFailed ? `${GAP}${e.validation.commandsFailed} failed` : ""}`
           : e?.validation
           ? "0"
           : null,
@@ -1024,7 +1025,7 @@ function RunEvidenceStrip({ run, hasMemory, outcomes = [] }: { run: Run; hasMemo
       <EvidenceMeta
         key="forked"
         label="Forked"
-        value={`${run.forkedFrom.mode === "worktree" ? "Worktree" : "Chat"} · #${run.forkedFrom.messageIndex + 1}`}
+        value={`${run.forkedFrom.mode === "worktree" ? "Worktree" : "Chat"}${GAP}#${run.forkedFrom.messageIndex + 1}`}
         title={`Forked from ${run.forkedFrom.title}`}
       />,
     );
@@ -1378,7 +1379,7 @@ function ConversationView({ run, preloaded }: { run: Run; preloaded?: RunMessage
                       ))}
                     </div>
                   )}
-                  {!item.text && !m.images?.length && <span style={{ color: "var(--fg-subtle)", fontSize: 12 }}>Tool activity · {item.tools.length}</span>}
+                  {!item.text && !m.images?.length && <span style={{ color: "var(--fg-subtle)", fontSize: 12 }}>Tool activity{GAP}{item.tools.length}</span>}
                   {item.text &&
                     renderMarkdown(item.text, {
                       renderTool: (name, summary) => <ToolCard name={name} summary={summary} />,
@@ -1540,7 +1541,7 @@ function ProcessNoteStack({ notes, defaultOpen }: { notes: string[]; defaultOpen
             textAlign: "center",
           }}
         >
-          Working notes · {notes.length}
+          Working notes{GAP}{notes.length}
         </summary>
         <div
           style={{
@@ -2088,7 +2089,7 @@ function RaceComposer({
       if (watchLive && group.members.length > 0) onWatch?.(group);
     } catch (err) {
       if (err instanceof PartialRaceError) {
-        notify(`Race started, but not fully: ${err.failures.join(" · ")}`, { tone: "warn" });
+        notify(`Race started, but not fully: ${err.failures.join("; ")}`, { tone: "warn" });
         setPrompt("");
         setEditing(false);
         if (err.group.members[0]) onStarted(err.group.members[0].runId);
@@ -2420,7 +2421,7 @@ function ModelSelect({
                           size={12}
                         />
                         <span>
-                          opencode · {provider === "opencode-go" ? "paid" : "free"}
+                          opencode{GAP}{provider === "opencode-go" ? "paid" : "free"}
                         </span>
                       </>
                     ) : (
@@ -3000,7 +3001,7 @@ function RunDetail({
                 onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-dim)"; }}
               >
-                Watch · split view
+                Watch{GAP}split view
               </button>
             )}
           </div>
@@ -3688,7 +3689,7 @@ function LiveSessionsStrip({
         onClick={reattach}
         disabled={!canReattach}
         className={`klide-enter-rise live-row${canReattach ? " has-act" : ""}`}
-        title={canReattach ? `Reattach · ${title} · ${statusText}` : `${title} · ${statusText}`}
+        title={canReattach ? `Reattach, ${title}, ${statusText}` : `${title}, ${statusText}`}
         style={{
           display: "flex",
           alignItems: "center",
@@ -3888,7 +3889,7 @@ function LiveSessionsStrip({
                 className={`live-row${canReopen ? " has-act" : ""}`}
                 title={
                   canReopen
-                    ? `Reopen · ${title}${s.resumeSessionId ? " · resumes the CLI session" : " · history only"}`
+                    ? `Reopen, ${title}${s.resumeSessionId ? ", resumes the CLI session" : ", history only"}`
                     : title
                 }
                 style={{
@@ -3964,7 +3965,7 @@ function TerminalProgramActivity() {
       {reportingTabs.map(({ id, number, title, status }) => (
         <span key={id} className="mc-chip" style={{ flexShrink: 0, maxWidth: 360 }} title={status}>
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            Terminal {number} ({title}) · {status}
+            Terminal {number} ({title}){GAP}{status}
           </span>
         </span>
       ))}

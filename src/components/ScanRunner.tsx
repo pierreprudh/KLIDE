@@ -13,6 +13,7 @@ import { KlideMark, ProviderLogo } from "./ai/icons";
 import { ModelPicker } from "./ai/ModelPicker";
 import { ScheduleSelect, type ScheduleSelectOption } from "./ScheduleSelect";
 import "./scanRunner.css";
+import { GAP, spaced } from "../gap";
 
 function scanBlock(status: MachineStatus, provider: string, model: string) {
   const { setup } = status;
@@ -85,7 +86,7 @@ export function ScanRunner({ runOn, machines, fixed, root, machine, provider, mo
   const needsUpdate = setup?.connection === "connected" && status?.target?.os === "linux" && !setup.scheduleReports;
   const controls = { compact: true, disabled: busy || updating, portalContainer: dialog };
   const hint = !remote ? "Keep this Mac awake and logged in. Klide can be closed."
-    : cli ? [selected?.accountHint, "Uses the machine’s CLI login while this Mac sleeps."].filter(Boolean).join(" · ")
+    : cli ? [selected?.accountHint && spaced(selected.accountHint), "Uses the machine’s CLI login while this Mac sleeps."].filter(Boolean).join(GAP)
     : "Uses the machine’s API key while this Mac sleeps.";
   return <section className="scan-execution" aria-label="Scan execution">
     <div className="scan-runner">
@@ -141,6 +142,6 @@ export function ScanRunnerMark({ provider }: { provider: ProviderId }) {
 
 export function scanRunnerLabel(provider: ProviderId, model: string) {
   const name = providerName(provider);
-  if (!isDelegateProvider(provider)) return `Kit · ${name} · ${model}`;
-  return model === CLI_DEFAULT_MODEL ? `${name} CLI` : `${name} CLI · ${routedSelection(model)?.model ?? model}`;
+  if (!isDelegateProvider(provider)) return `Kit${GAP}${name}${GAP}${model}`;
+  return model === CLI_DEFAULT_MODEL ? `${name} CLI` : `${name} CLI${GAP}${routedSelection(model)?.model ?? model}`;
 }

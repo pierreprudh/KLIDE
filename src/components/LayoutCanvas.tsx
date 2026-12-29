@@ -246,7 +246,7 @@ export function LayoutCanvas({
           fontFamily: "var(--font-ui)",
         }}
       >
-        Drag a panel's edge to resize · click a dashed strip to add · × to remove
+        Drag a panel's edge to resize, click a dashed strip to add, × to remove
       </div>
     </div>
   );

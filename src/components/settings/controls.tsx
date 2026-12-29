@@ -765,20 +765,13 @@ export function ModelList({ models, max }: { models: string[]; max?: number }) {
         flexWrap: "wrap",
         justifyContent: "flex-end",
         alignItems: "baseline",
-        columnGap: 6,
+        columnGap: 14,
         rowGap: 2,
         maxWidth: 420,
       }}
     >
-      {shown.map((model, i) => (
-        <span key={model} style={{ display: "inline-flex", alignItems: "baseline", gap: 6 }}>
-          {i > 0 && (
-            <span aria-hidden style={{ color: "var(--fg-dim)" }}>
-              ·
-            </span>
-          )}
-          <CodeText>{model}</CodeText>
-        </span>
+      {shown.map((model) => (
+        <CodeText key={model}>{model}</CodeText>
       ))}
       {hidden > 0 && (
         <span style={{ fontSize: 11, color: "var(--fg-dim)", whiteSpace: "nowrap" }}>

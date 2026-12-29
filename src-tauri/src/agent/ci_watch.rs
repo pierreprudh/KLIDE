@@ -550,7 +550,7 @@ async fn fire(
         Err(e) => Err(e),
     };
     let project = Path::new(&watch.workspace_root).file_name().and_then(|n| n.to_str()).unwrap_or("project");
-    let title = format!("CI failed · {project}");
+    let title = format!("CI failed in {project}");
     let subtitle = format!("#{} {}", fired.pr_number, fired.pr_title);
     let body = match &started {
         Ok(()) => format!("{} — Kit is looking into it.", fired.checks.join(", ")),
@@ -610,7 +610,7 @@ fn notify_native(app: &tauri::AppHandle, f: &Fired) {
         (Some(_), _) => format!("{} — Kit is looking into it.", f.checks.join(", ")),
         (None, e) => format!("Couldn't start a Run: {}", e.as_deref().unwrap_or("unknown error")),
     };
-    let title = format!("CI failed · {project}");
+    let title = format!("CI failed in {project}");
     let subtitle = format!("#{} {}", f.pr_number, f.pr_title);
     // On macOS the plugin never asks for permission, so its notifications are
     // filed silently. Klide's helper asks, and posts under Klide's name and

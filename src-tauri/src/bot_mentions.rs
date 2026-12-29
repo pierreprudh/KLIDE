@@ -415,8 +415,8 @@ impl BotMention {
             format!("@{} asked klide-bot", self.author)
         };
         let subtitle = match &self.pr_title {
-            Some(t) => format!("#{} · {}", self.pr_number, clip(without_commit_prefix(t.trim()), 70)),
-            None => format!("#{} · {}", self.pr_number, self.repo.rsplit('/').next().unwrap_or(&self.repo)),
+            Some(t) => format!("#{} {}", self.pr_number, clip(without_commit_prefix(t.trim()), 70)),
+            None => format!("#{} {}", self.pr_number, self.repo.rsplit('/').next().unwrap_or(&self.repo)),
         };
         (title, subtitle, headline(&self.body))
     }
@@ -849,9 +849,9 @@ mod tests {
     #[test]
     fn a_notice_names_the_pr_and_quotes_the_comment() {
         let mut m = mention("/w", "o/r", &comment(7)).unwrap();
-        assert_eq!(m.notice(), ("@pierre asked klide-bot".into(), "#603 · r".into(), "@klide-bot why?".into()));
+        assert_eq!(m.notice(), ("@pierre asked klide-bot".into(), "#603 r".into(), "@klide-bot why?".into()));
         m.pr_title = Some("klide-bot: live activity history".into());
-        assert_eq!(m.notice().1, "#603 · klide-bot: live activity history", "a prefix that is not a commit type stays");
+        assert_eq!(m.notice().1, "#603 klide-bot: live activity history", "a prefix that is not a commit type stays");
         assert_eq!(without_commit_prefix("feat(antigravity): Antigravity as a Delegate"), "Antigravity as a Delegate");
         assert_eq!(without_commit_prefix("fix!: drop it"), "drop it");
         assert_eq!(without_commit_prefix("Improve remote setup"), "Improve remote setup");

@@ -30,7 +30,7 @@ export function ArtifactOutputRows({ value, onChange, disabled = false }: {
     {ARTIFACT_OUTPUTS.map((item, index) => {
       return <button ref={index === 0 ? firstChoice : undefined} key={item.id} type="button" role="menuitemcheckbox" aria-checked={value === item.id}
         disabled={disabled} className="klide-focus-add-menu-row"
-        title={disabled ? "Choose a model with tools to create files" : `Create ${item.extension} · click again to clear`}
+        title={disabled ? "Choose a model with tools to create files" : `Create ${item.extension}, click again to clear`}
         onClick={() => onChange(value === item.id ? null : item.id)}>
         <span style={{ display: "flex", alignItems: "center", gap: 9 }}><DocumentAppMark path={`output${item.extension}`} size={20} />{item.label}</span>
         {value === item.id ? <span className="klide-focus-add-menu-meta">✓</span> : null}
@@ -45,7 +45,7 @@ export function ArtifactOutputSelection({ value, onClear }: { value: ArtifactOut
   if (!value) return null;
   const item = ARTIFACT_OUTPUTS.find((item) => item.id === value)!;
   return <button type="button" className="artifact-output-selection" onClick={onClear} aria-label={`Clear ${item.label} output`}
-    title={`Create ${item.extension} · click to clear`}
+    title={`Create ${item.extension}, click to clear`}
     style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "transparent", border: 0, color: "var(--accent-strong)", font: "inherit", fontSize: 12, cursor: "default", whiteSpace: "nowrap" }}>
     <DocumentAppMark path={`output${item.extension}`} size={18} />{item.label}<span className="artifact-output-clear" aria-hidden="true">×</span>
   </button>;

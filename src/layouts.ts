@@ -1,3 +1,5 @@
+import { GAP } from "./gap";
+
 // Layout presets — a saved arrangement of the workbench grid.
 //
 // Klide's frame is fixed (VS Code-style): Files + AI are vertical strips that
@@ -116,7 +118,7 @@ export function summarizePreset(preset: LayoutPreset): string {
   if (preset.files.on) parts.push(`Files ${sizeLabel(preset.files.size)}`);
   if (preset.terminal.on) parts.push(`Terminal ${sizeLabel(preset.terminal.size)}`);
   if (preset.ai.on) parts.push(`AI ${sizeLabel(preset.ai.size)}`);
-  return parts.length ? parts.join(" · ") : "Editor only";
+  return parts.length ? parts.join(GAP) : "Editor only";
 }
 
 export const BUILTIN_PRESETS: LayoutPreset[] = [

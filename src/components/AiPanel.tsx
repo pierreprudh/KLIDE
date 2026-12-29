@@ -262,6 +262,7 @@ import { THIS_MAC, isRemoteProvider } from "../ipc/machines";
 import { openSettingsSection } from "../settingsNavigation";
 import { initialsOf, useUserInfo } from "../hooks/useUserInfo";
 import { SETTINGS, useSetting } from "../settingsStore";
+import { GAP } from "../gap";
 
 function LocalServerStartingRow({ providerLabel, centered = false }: { providerLabel: string; centered?: boolean }) {
   const hairline = (
@@ -4303,7 +4304,7 @@ export function AiPanel({
         />
       ) : null}
       <button ref={providerTriggerRef} onClick={() => (providerOpen ? closeProviderMenu() : openProviderMenu())}
-        title={isLocalProvider ? (connected ? `${providerName(provider)} · connected` : `${providerName(provider)} · not reachable`) : isDelegateProvider(provider) ? (connected ? `${providerName(provider)} · CLI available` : `${providerName(provider)} · check CLI install/auth`) : (connected ? `${providerName(provider)} · connected` : `${providerName(provider)} · check API key`)}
+        title={isLocalProvider ? (connected ? `${providerName(provider)}, connected` : `${providerName(provider)}, not reachable`) : isDelegateProvider(provider) ? (connected ? `${providerName(provider)}, CLI available` : `${providerName(provider)}, check CLI install/auth`) : (connected ? `${providerName(provider)}, connected` : `${providerName(provider)}, check API key`)}
         aria-label={`Provider: ${providerName(provider)}`}
         aria-haspopup="menu" aria-expanded={providerOpen}
         style={{ display: "flex", alignItems: "center", gap: 7, maxWidth: 200, height: 26, padding: "0 9px 0 8px", borderRadius: "var(--radius-lg)", border: "var(--line-w) solid transparent", background: providerOpen ? "var(--bg-hover)" : "transparent", color: providerOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: "default", transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)" }}
@@ -4616,7 +4617,7 @@ export function AiPanel({
                     {p}
                   </button>
                 ))}
-                <div style={{ marginTop: 4, fontSize: 11, color: "var(--fg-subtle)" }}>Type <b style={{ fontWeight: 600 }}>@</b> to attach a file · <b style={{ fontWeight: 600 }}>/</b> for commands</div>
+                <div style={{ marginTop: 4, fontSize: 11, color: "var(--fg-subtle)" }}>Type <b style={{ fontWeight: 600 }}>@</b> to attach a file, <b style={{ fontWeight: 600 }}>/</b> for commands</div>
                 <div
                   style={{
                     display: "flex",
@@ -5404,8 +5405,8 @@ export function AiPanel({
                 detail={nativeRemoteMachine
                   ? blocked ?? remoteQuestionHint(provider, agentMode, launch.nativePermissionMode)
                   : delegateSession
-                  ? `${e.kind} · read by this agent when it next calls agent_wait once approved`
-                  : `${e.kind} · read by this conversation at its next turn once approved`}
+                  ? `${e.kind}${GAP}read by this agent when it next calls agent_wait once approved`
+                  : `${e.kind}${GAP}read by this conversation at its next turn once approved`}
                 onReject={() => { void reviewEnvelope(workspaceRoot, currentId, e.id, false).catch((err) => notify(`Couldn't decline the message: ${errMessage(err)}`, { tone: "error" })); }}
                 onApproveOnce={blocked ? undefined : () => {
                   if (e.toRunId !== currentId) {
@@ -5601,7 +5602,7 @@ export function AiPanel({
               ) : (
                 <div style={{ position: "relative", flexShrink: 0 }}>
                   <button ref={modeTriggerRef} type="button" onClick={() => { if (modeOpen) closeModeMenu(); else openModeMenu(); }}
-                    title="Add context · choose mode"
+                    title="Add context, choose mode"
                     aria-haspopup="menu" aria-expanded={modeOpen} aria-label="Add context and choose mode"
                     style={{ display: "grid", placeItems: "center", height: 26, width: 26, flexShrink: 0, padding: 0, border: "none", background: "transparent", color: modeOpen ? "var(--fg-strong)" : "var(--fg-subtle)", cursor: "default", transform: modeOpen ? "rotate(45deg)" : "none", transition: "color var(--motion-fast) var(--ease-out), transform var(--motion-med) var(--ease-out)" }}
                     onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; }}
@@ -5639,7 +5640,7 @@ export function AiPanel({
                         return (
                           <button key={rung.mode} type="button" role="menuitemradio" aria-checked={active} disabled={disabled}
                             onClick={() => { if (!disabled) selectMode(rung.mode); }}
-                            title={disabled ? sideQuestionParent ? "Side questions are read-only." : `${model} cannot use edit tools.` : streaming ? `${rung.description} · from your next message` : rung.description}
+                            title={disabled ? sideQuestionParent ? "Side questions are read-only." : `${model} cannot use edit tools.` : streaming ? `${rung.description}, from your next message` : rung.description}
                             style={{ width: "100%", display: "flex", alignItems: "center", height: 32, padding: "0 10px", border: "none", borderRadius: "var(--radius-sm)", background: "transparent", font: "inherit", fontSize: 13, cursor: "default" }}
                             onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "var(--bg-hover)"; }}
                             onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
@@ -5925,7 +5926,7 @@ export function AiPanel({
                           contextLimitNote,
                           effortBudget ? `${effortBudget.toLocaleString()} reply` : "",
                           modelSupportsReflection ? `reflection ${reflectionLevel ?? "auto"}` : "",
-                        ].filter(Boolean).join(" · ")}
+                        ].filter(Boolean).join(GAP)}
                       </div>
                     </div>
                     {/* Compact now — the notifications' pill, always here and

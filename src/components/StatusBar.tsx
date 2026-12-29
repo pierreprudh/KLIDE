@@ -10,6 +10,7 @@ import type { GitStatus } from "../gitTypes";
 import { notify } from "../toast";
 import { errMessage } from "../errors";
 import { languageStatusHint, languageStatusLabel, useLanguageStatus } from "../lsp/status";
+import { GAP } from "../gap";
 
 type Props = {
   path: string | null;
@@ -116,7 +117,7 @@ export function StatusBar({
     >
       {gitStatus && (
         <span
-          title={`${gitStatus.branch} · ${gitStatus.files.length} ${
+          title={`${gitStatus.branch}, ${gitStatus.files.length} ${
             gitStatus.files.length === 1 ? "change" : "changes"
           }`}
           style={{
@@ -180,7 +181,7 @@ export function StatusBar({
             className="klide-status-chip-btn"
             style={{ color: "var(--accent-strong)" }}
           >
-            Needs you · {needsYouCount}
+            Needs you{GAP}{needsYouCount}
           </button>
         </Tooltip>
       )}
@@ -231,7 +232,7 @@ export function StatusBar({
             }}
           >
             {language}
-            {intelligence && ` · ${intelligence}`}
+            {intelligence && `${GAP}${intelligence}`}
           </span>
         </Tooltip>
       )}

@@ -27,6 +27,7 @@ import { agentSourceLabel, useAgentOptions } from "./agentOptions";
 import { scheduledRunInput } from "../agent/scheduledRunInput";
 import { ProviderModelMark } from "../modelIdentity";
 import "./scheduled.css";
+import { GAP } from "../gap";
 
 export type ScheduleDefaults = {
   workspaceRoot: string | null; defaultProvider: ProviderId; defaultModel: string;
@@ -129,7 +130,7 @@ export function Scheduled(props: Props) {
             onClick={() => { setSelectedId(row.id); setCreating(false); setEditing(false); setError(null); setMenu(null); }}>
             <ProviderModelMark provider={row.provider as ProviderId} model={row.model} size={18} />
             <span className="scheduled-list-row-top"><strong>{row.name}</strong><span data-failed={row.status === "failed" || undefined}>{statusName(row.status)}</span></span>
-            <span className="scheduled-list-row-meta">{cadence(row.intervalMs)}<span aria-hidden="true"> · </span>{workspaceName(row.workspaceRoot)}{owner !== null && <><span aria-hidden="true"> · </span>{machineName(owner)}</>}</span>
+            <span className="scheduled-list-row-meta">{cadence(row.intervalMs)}<span aria-hidden="true">{GAP}</span>{workspaceName(row.workspaceRoot)}{owner !== null && <><span aria-hidden="true">{GAP}</span>{machineName(owner)}</>}</span>
           </button>; })}
           <div className="scheduled-pane-heading scheduled-subheading"><h2>Triggers</h2></div>
           <CiWatchListRow watch={ciWatch} project={props.workspaceRoot ? workspaceName(props.workspaceRoot) : "No project"} current={ciSelected}
@@ -138,7 +139,7 @@ export function Scheduled(props: Props) {
             onSelect={() => { setSelectedId(KLIDE_BOT_ID); setCreating(false); setEditing(false); setError(null); setMenu(null); }} />}
         </div>
         <div className="scheduled-local" title={service?.error ?? "The local service works with Klide closed. Your Mac must be awake and you must be logged in. Permissions wait until you reopen Klide."}>
-          <ClockIcon size={12} /><span>{!service ? "Checking local service…" : service.installed && service.running && service.compatible ? "This Mac · service running" : service.error ? "Local service needs attention" : "Local service not enabled"}</span>
+          <ClockIcon size={12} /><span>{!service ? "Checking local service…" : service.installed && service.running && service.compatible ? "This Mac, service running" : service.error ? "Local service needs attention" : "Local service not enabled"}</span>
           {service?.supported && (!service.installed || !service.running || !service.compatible) && <button type="button" className="scheduled-service-enable" disabled={busy} onClick={() => {
             setBusy(true); void enableScheduleService().then(setService).catch(e => setError(errMessage(e))).finally(() => setBusy(false));
           }}>{service.error ? "Retry" : "Enable"}</button>}
@@ -186,9 +187,9 @@ export function Scheduled(props: Props) {
         <div className="scheduled-pane-heading"><h2>{botSelected ? "Bot activity" : "Run history"}</h2>{botSelected ? (klideBot.mentions.items.length ? <span>{klideBot.mentions.items.length}</span> : null) : ciSelected ? (ciWatch.info?.fired.length ? <span>{ciWatch.info.fired.length}</span> : null) : history.length > 0 && <span>{history.length}</span>}</div>
         <div className="scheduled-history-scroll klide-scroll-slim">
           {ciSelected ? <CiWatchHistory watch={ciWatch} onOpenRun={props.onOpenRun} /> : botSelected ? <KlideBotMentions bot={klideBot} /> : !history.length ? <p className="scheduled-pane-empty">{selected ? "No runs yet." : "Select a schedule to see its runs."}</p> : <ol>{[...history].reverse().map(run => <li key={run.runId}>
-            <button type="button" aria-label={`Open Run · ${shortWhen(run.startedAt)} · ${statusName(run.status)}`}
+            <button type="button" aria-label={`Open Run, ${shortWhen(run.startedAt)}, ${statusName(run.status)}`}
               disabled={run.target.kind === "remote"}
-              title={`Scheduled ${when(run.scheduledAt)}${run.finishedAt ? ` · Finished ${when(run.finishedAt)}` : ""}${run.target.kind === "remote" ? `\nRan on ${machineName(run.target.machine_id)}` : ""}`} onClick={() => props.onOpenRun(run.runId)}>
+              title={`Scheduled ${when(run.scheduledAt)}${run.finishedAt ? `, finished ${when(run.finishedAt)}` : ""}${run.target.kind === "remote" ? `\nRan on ${machineName(run.target.machine_id)}` : ""}`} onClick={() => props.onOpenRun(run.runId)}>
               <span className="scheduled-history-top"><time dateTime={new Date(run.startedAt).toISOString()}>{shortWhen(run.startedAt)}</time><span data-failed={run.status === "failed" || undefined}>{statusName(run.status)}</span></span>
               <span className="scheduled-history-bottom"><span>{run.finishedAt ? formatSpan(Math.max(0, run.finishedAt - run.startedAt)) : "In progress"}</span><OpenInEditorIcon size={12} /></span>
               {run.error && <span className="scheduled-history-error">{run.error}</span>}
@@ -290,7 +291,7 @@ export function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFo
   }
   return createPortal(<dialog ref={setDialog} className="scheduled-dialog" data-scan={!!scan || undefined} aria-labelledby={`${fieldId}-title`} onCancel={e => { e.preventDefault(); if (!busy) onCancel(); }}>
     <form className="scheduled-task-form" onSubmit={e => { e.preventDefault(); void save(); }}>
-      <header className="scheduled-dialog-header"><div className="scheduled-dialog-heading"><h2 id={`${fieldId}-title`}><ClockIcon size={15} />{scan ? name || "Schedule scan" : schedule ? "Edit scheduled task" : "Schedule a task"}</h2><p title={root}>{root ? workspaceName(root) : "Choose a workspace"}<span aria-hidden="true"> · </span>{runOnLabel}</p></div><button type="button" className="klide-cmd-esc" aria-label="Close schedule" disabled={busy} onClick={onCancel}>Esc</button></header>
+      <header className="scheduled-dialog-header"><div className="scheduled-dialog-heading"><h2 id={`${fieldId}-title`}><ClockIcon size={15} />{scan ? name || "Schedule scan" : schedule ? "Edit scheduled task" : "Schedule a task"}</h2><p title={root}>{root ? workspaceName(root) : "Choose a workspace"}<span aria-hidden="true">{GAP}</span>{runOnLabel}</p></div><button type="button" className="klide-cmd-esc" aria-label="Close schedule" disabled={busy} onClick={onCancel}>Esc</button></header>
       <div className="scheduled-dialog-scroll klide-scroll-slim">
         {scan ? <>
           <div className="scheduled-task-prompt-heading">
@@ -306,7 +307,7 @@ export function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFo
         <div className="scheduled-task-composer">
           <textarea id={`${fieldId}-instructions`} className="scheduled-task-instructions" aria-label="Instructions" required autoFocus rows={5} placeholder="What should the agent do each time?" value={text} onChange={e => setText(e.target.value)} disabled={busy} />
           <div className="scheduled-task-composer-toolbar">
-            <div className="scheduled-task-agent" title={`${sourceLabel} · ${providerName(provider)}`}><ScheduleSelect label="Subscription / provider" value={provider} options={agentOptions} searchable compact disabled={busy} portalContainer={dialog} onChange={next => chooseProvider(next as ProviderId)} /><span className="scheduled-task-source">{sourceLabel}</span></div>
+            <div className="scheduled-task-agent" title={`${sourceLabel}, ${providerName(provider)}`}><ScheduleSelect label="Subscription / provider" value={provider} options={agentOptions} searchable compact disabled={busy} portalContainer={dialog} onChange={next => chooseProvider(next as ProviderId)} /><span className="scheduled-task-source">{sourceLabel}</span></div>
             <div className="scheduled-task-model" role="group" aria-label="Model"><ModelPicker provider={provider} model={model} availableModels={models} onChange={setModel} direction="down" fluid bareHover disabled={busy} portalContainer={dialog} /></div>
           </div>
         </div>
@@ -327,7 +328,7 @@ export function ScheduleEditor({ schedule, machines, onSaved, onCancel, returnFo
             <label>{interval === "0" ? "Date" : "Start date"}<input type="date" required value={due.split("T")[0]} onChange={e => setDue(`${e.target.value}T${due.split("T")[1] || "09:00"}`)} /></label>
             <label>Time<input type="time" required value={due.split("T")[1] ?? ""} onChange={e => setDue(`${due.split("T")[0]}T${e.target.value}`)} /></label>
           </div>
-          <p id={`${fieldId}-time-zone`} className="scheduled-task-time-zone">{timezone} · local time</p>
+          <p id={`${fieldId}-time-zone`} className="scheduled-task-time-zone">{timezone}{GAP}local time</p>
         </fieldset>
         <details className="scheduled-task-advanced" open={!root || undefined}>
           <summary>Advanced<ChevronIcon size={12} /></summary>

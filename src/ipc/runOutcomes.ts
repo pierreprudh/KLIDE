@@ -4,6 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import { GAP } from "../gap";
 
 export type RunOutcome = {
   prNumber: number;
@@ -22,7 +23,7 @@ export function readRunOutcomes(runs: OutcomeQuery[]): Promise<Record<string, Ru
 
 /** "PR #822 · merged" — the value Mission Control shows. */
 export function runOutcomeLabel(outcome: RunOutcome): string {
-  return `PR #${outcome.prNumber} · ${outcome.state === "closed" ? "closed unmerged" : outcome.state}`;
+  return `PR #${outcome.prNumber}${GAP}${outcome.state === "closed" ? "closed unmerged" : outcome.state}`;
 }
 
 /** Every PR of a Run in one line: "3 PRs · 2 merged, 1 open". */
@@ -31,7 +32,7 @@ export function runOutcomesLabel(outcomes: RunOutcome[]): string {
   const counts = (["open", "merged", "closed"] as const)
     .map(state => [outcomes.filter(o => o.state === state).length, state === "closed" ? "closed unmerged" : state] as const)
     .filter(([count]) => count > 0);
-  return `${outcomes.length} PRs · ${counts.map(([count, state]) => `${count} ${state}`).join(", ")}`;
+  return `${outcomes.length} PRs${GAP}${counts.map(([count, state]) => `${count} ${state}`).join(", ")}`;
 }
 
 /** One line per PR, for the tooltip. */

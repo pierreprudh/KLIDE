@@ -27,7 +27,7 @@ describe("terminal status observer", () => {
     const label = () => terminalStatusLabel(getTerminals().tabs.find((tab) => tab.id === source)?.programStatuses ?? []);
     write("\x1b]75");
     write("01;?\x1b\\\x1b]7501;state=blocked:app=vibe:kind=permission\x07");
-    await vi.waitFor(() => expect(label()).toBe("vibe · Needs approval"));
+    await vi.waitFor(() => expect(label()).toBe("vibe\u2003Needs approval"));
     expect(invoke).toHaveBeenCalledExactlyOnceWith("pty_write", { id: source, data: PROGRAM_STATUS_REPLY });
     expect(getTerminals().tabs.find((tab) => tab.id === other)?.programStatuses).toBeUndefined();
 

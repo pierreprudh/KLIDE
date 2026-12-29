@@ -12,6 +12,7 @@ import { ConfirmButton } from "../ConfirmButton";
 import { formatBytes } from "../../bytes";
 import { Z } from "../../zLayers";
 import "./completionCard.css";
+import { GAP } from "../../gap";
 
 /** Where the entry sits. `inline` is the row under the turn that produced it;
  *  `island` is the Focus canvas' right column, under the plan — the run's
@@ -310,7 +311,7 @@ export function CompletionCard({ completion, disabled, onReview, onOpenArtifact,
   // What the compact mark cannot say, its name says.
   const documentCount = completionDocumentCount(completion);
   const spoken = [label, files, history ? commandStatusSummary(completion) : "", documentCount > 0 ? `${documentCount} document${documentCount === 1 ? "" : "s"}` : "", attention > 0 ? `${attention} item${attention === 1 ? "" : "s"} to review` : ""]
-    .filter(Boolean).join(" · ");
+    .filter(Boolean).join(GAP);
 
   // The run's mark is what it made: the documents' app marks as a stack — one
   // disc for one document, two overlapping for two, three for three or more,
@@ -368,7 +369,7 @@ export function CompletionCard({ completion, disabled, onReview, onOpenArtifact,
       history ? `${completion.commands.length} command${completion.commands.length === 1 ? "" : "s"}` : "",
       completion.stopped && changed > 0 ? `${changed} change${changed === 1 ? "" : "s"}` : "",
       documentCount > 0 ? `${documentCount} document${documentCount === 1 ? "" : "s"}` : "",
-    ].filter(Boolean).join(" · ");
+    ].filter(Boolean).join(GAP);
     return (
       <div className="klide-result-entry" data-variant="island" data-open="1">
         <section className="klide-result-island" data-open="1" aria-label={title}>

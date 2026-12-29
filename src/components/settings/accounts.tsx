@@ -13,16 +13,17 @@ import {
 import { Z } from "../../zLayers";
 import { ChevronIcon } from "../../icons";
 import { LinkButton } from "./controls";
+import { GAP, spaced } from "../../gap";
 
 export type { AccountIdentity, AccountRow, AccountsView } from "../../ipc/accounts";
 export { GitHubAccountRow } from "../GitHubAccountRow";
 
-// A short human label for a login: "email · detail" when an email is known,
+// A short human label for a login: "email  detail" when an email is known,
 // "API key ••fingerprint" for key-based logins, else the detail/auth mode.
 export function identityLabel(id: AccountIdentity): string {
-  if (id.email) return id.detail ? `${id.email} · ${id.detail}` : id.email;
+  if (id.email) return id.detail ? `${id.email}${GAP}${spaced(id.detail)}` : id.email;
   if (id.keyFingerprint) return `API key ••${id.keyFingerprint.slice(0, 4)}`;
-  return id.detail || id.authMode || "Unrecognised login";
+  return (id.detail && spaced(id.detail)) || id.authMode || "Unrecognised login";
 }
 
 // A line icon for an account, picked from its name so "work" vs "home/personal"
@@ -304,7 +305,7 @@ export function AccountControl({
                 </span>
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontSize: 12.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {acc.name}
+                    {spaced(acc.name)}
                   </div>
                   <div style={{ fontSize: 11, color: "var(--fg-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {identityLabel(acc.identity)}

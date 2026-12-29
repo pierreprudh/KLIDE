@@ -3,18 +3,18 @@ import { openPr, runOutcomeLabel, runOutcomesLabel } from "./runOutcomes";
 
 describe("runOutcomeLabel", () => {
   it("says what became of the run's PR", () => {
-    expect(runOutcomeLabel({ prNumber: 822, prUrl: "u", state: "merged", settledMs: 1 })).toBe("PR #822 · merged");
-    expect(runOutcomeLabel({ prNumber: 9, prUrl: "u", state: "open" })).toBe("PR #9 · open");
-    expect(runOutcomeLabel({ prNumber: 8, prUrl: "u", state: "closed", settledMs: 1 })).toBe("PR #8 · closed unmerged");
+    expect(runOutcomeLabel({ prNumber: 822, prUrl: "u", state: "merged", settledMs: 1 })).toBe("PR #822\u2003merged");
+    expect(runOutcomeLabel({ prNumber: 9, prUrl: "u", state: "open" })).toBe("PR #9\u2003open");
+    expect(runOutcomeLabel({ prNumber: 8, prUrl: "u", state: "closed", settledMs: 1 })).toBe("PR #8\u2003closed unmerged");
   });
 });
 
 describe("runOutcomesLabel", () => {
   const pr = (prNumber: number, state: "open" | "merged" | "closed") => ({ prNumber, prUrl: "u", state });
   it("names a single PR and counts several", () => {
-    expect(runOutcomesLabel([pr(9, "open")])).toBe("PR #9 · open");
-    expect(runOutcomesLabel([pr(9, "merged"), pr(8, "open"), pr(7, "merged")])).toBe("3 PRs · 1 open, 2 merged");
-    expect(runOutcomesLabel([pr(9, "closed"), pr(8, "merged")])).toBe("2 PRs · 1 merged, 1 closed unmerged");
+    expect(runOutcomesLabel([pr(9, "open")])).toBe("PR #9\u2003open");
+    expect(runOutcomesLabel([pr(9, "merged"), pr(8, "open"), pr(7, "merged")])).toBe("3 PRs\u20031 open, 2 merged");
+    expect(runOutcomesLabel([pr(9, "closed"), pr(8, "merged")])).toBe("2 PRs\u20031 merged, 1 closed unmerged");
   });
 });
 

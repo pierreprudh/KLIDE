@@ -11,5 +11,5 @@ export function describeOwnSetup(setup: HermesOwnSetup): string {
   if (setup.provider) parts.push(`via ${HERMES_PROVIDER_NAMES[setup.provider] ?? setup.provider}`);
   if (setup.keys.length) parts.push(`${setup.keys.join(", ")} in ${setup.envPath ?? "its .env"}`);
   else parts.push("no key in its .env");
-  return parts.join(" · ");
+  return parts.join(", ");
 }

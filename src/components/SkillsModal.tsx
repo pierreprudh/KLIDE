@@ -819,10 +819,10 @@ const CAPABILITY_GROUPS: { capability: string; label: string }[] = [
   { capability: "read_project_memory", label: "Project memory" },
   { capability: "propose_project_memory", label: "Foundations proposals" },
   { capability: "update_plan_state", label: "Plan state" },
-  { capability: "write_workspace", label: "Write · diff review" },
-  { capability: "run_command", label: "Command · approval" },
+  { capability: "write_workspace", label: "Write (diff review)" },
+  { capability: "run_command", label: "Command (approval)" },
   { capability: "manage_background_shell", label: "Background shell" },
-  { capability: "network", label: "Network · approval" },
+  { capability: "network", label: "Network (approval)" },
   { capability: "pause_for_user", label: "Pause" },
   { capability: "coordinate_agents", label: "Coordination" },
 ];
@@ -954,8 +954,7 @@ function ToolsView({
                   <div style={{ fontSize: 13, color: "var(--fg)", lineHeight: 1.8 }}>
                     {usedBy.map((s, i) => (
                       <span key={s.id} style={{ whiteSpace: "nowrap" }}>
-                        {i > 0 && <span style={{ color: "var(--fg-dim)", whiteSpace: "normal" }}>{" · "}</span>}
-                        {s.name}
+                        {s.name}{i < usedBy.length - 1 && <span style={{ whiteSpace: "normal" }}>, </span>}
                       </span>
                     ))}
                   </div>

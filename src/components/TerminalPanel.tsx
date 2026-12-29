@@ -23,6 +23,7 @@ import {
   subscribeTerminals,
   toggleSplitTerminal,
 } from "../terminals";
+import { GAP } from "../gap";
 
 type Props = {
   visible: boolean;
@@ -214,7 +215,7 @@ function TerminalTabButton({
         <span title={status} style={{
           maxWidth: 190, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
           fontSize: 11, paddingInline: 4, color: "var(--terminal-fg)",
-        }}>· {status}</span>
+        }}>{GAP}{status}</span>
       )}
       <button
         type="button"
@@ -597,7 +598,7 @@ export function TerminalPanel({
               <option value="" disabled>Restore Vibe session</option>
               <option value="auto">{autoRestore ? "Disable automatic restore" : "Restore automatically when terminal opens"}</option>
               {availableRestores.map(({ id, sessionId, cwd }) => (
-                <option key={id} value={id}>{cwd.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")} · {sessionId.slice(-8)}</option>
+                <option key={id} value={id}>{cwd.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")}{GAP}{sessionId.slice(-8)}</option>
               ))}
             </select>
           )}

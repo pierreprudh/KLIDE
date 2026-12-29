@@ -3,6 +3,7 @@ import { HuggingFaceLogo, LiquidAiLogo, LlamaLogo, MistralLogo, QwenLogo } from 
 import type { LlamaSetupInfo } from "../../ipc/aiProviders";
 import { useId } from "react";
 import { localModelSuggestions } from "./localModelSuggestions";
+import { GAP } from "../../gap";
 
 type Props = {
   info: LlamaSetupInfo;
@@ -26,15 +27,15 @@ export function LlamaModelCards({ info, value, disabled, onChange }: Props) {
           <span className="klide-llama-card-title">{model.label}</span>
           <span className="klide-llama-card-selected" aria-hidden="true">{selected && <CheckIcon />}</span>
         </div>
-        <span className="klide-llama-hint">{model.providerRelease ? `Published by ${model.publisher} · Provider release` : model.maker === "klide" ? "Published by Klide · Klide model" : `Published by ${model.publisher ?? "unknown publisher"} · Community conversion`}</span>
+        <span className="klide-llama-hint">{model.providerRelease ? `Published by ${model.publisher}${GAP}Provider release` : model.maker === "klide" ? `Published by Klide${GAP}Klide model` : `Published by ${model.publisher ?? "unknown publisher"}${GAP}Community conversion`}</span>
         <span className="klide-llama-card-description">{model.description}</span>
         <dl className="klide-llama-card-stats">
           <div><dt>Memory estimate</dt><dd>{model.memoryGb.toFixed(1)} GiB</dd></div>
           <div><dt>Download</dt><dd>{model.downloadGb.toFixed(2)} GB</dd></div>
         </dl>
-        <span className="klide-llama-card-fit">{fits === null ? "Memory fit unknown" : fits ? "Estimated to fit" : "Above this computer’s memory budget"} · {model.quantization}</span>
+        <span className="klide-llama-card-fit">{fits === null ? "Memory fit unknown" : fits ? "Estimated to fit" : "Above this computer’s memory budget"}{GAP}{model.quantization}</span>
       </label>
-      {model.registrySource && <p className="klide-llama-hint">Registry candidate · 16k estimate · not tested on this Mac. <a className="klide-community-source" href={model.registrySource} target="_blank" rel="noreferrer">Source recipe</a></p>}
+      {model.registrySource && <p className="klide-llama-hint">Registry candidate, 16k estimate, not tested on this Mac. <a className="klide-community-source" href={model.registrySource} target="_blank" rel="noreferrer">Source recipe</a></p>}
       <div className="klide-llama-card-footer">
         <a href={model.url} target="_blank" rel="noreferrer">Model details</a>
         {model.id === info.recommendedModel && <span className="klide-llama-recommended">Recommended</span>}

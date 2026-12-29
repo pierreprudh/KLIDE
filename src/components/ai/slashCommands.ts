@@ -134,11 +134,11 @@ export function currentModeText(opts: {
   requireDiffReview: boolean;
   autoApproveCommands: boolean;
 }): string {
-  if (opts.effectiveMode === "chat") return "no tools · this model can't call any";
-  if (opts.effectiveMode === "plan") return "plan mode · read-only";
+  if (opts.effectiveMode === "chat") return "no tools, this model can't call any";
+  if (opts.effectiveMode === "plan") return "plan mode, read-only";
   if (opts.requireDiffReview) return "reviewing every edit";
   return opts.autoApproveCommands
-    ? "full auto · commands run without asking"
+    ? "full auto, commands run without asking"
     : "auto-accept edits on";
 }
 

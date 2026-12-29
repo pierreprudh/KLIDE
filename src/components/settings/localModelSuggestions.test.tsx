@@ -40,8 +40,8 @@ describe("useful local suggestions without community evidence", () => {
     expect(suggestions.other).not.toContain(community);
     const selected = { ...info, models: [...info.models, community], selectedModel: community.id };
     const html = renderToStaticMarkup(<LlamaModelCards info={selected} value={community.id} disabled={false} onChange={() => {}} />);
-    expect(html).toContain("Published by unsloth · Community conversion");
-    expect(html.indexOf("Published by qwen · Provider release")).toBeLessThan(html.indexOf("Community conversion"));
+    expect(html).toContain("Published by unsloth\u2003Community conversion");
+    expect(html.indexOf("Published by qwen\u2003Provider release")).toBeLessThan(html.indexOf("Community conversion"));
   });
   it("does not invent fit when RAM is unknown", () => {
     const unknown = { ...info, memoryBudgetGb: null };
@@ -70,7 +70,7 @@ describe("useful local suggestions without community evidence", () => {
       machine={info.machine} hardware="" onHardwareChange={() => {}} />);
     expect(html).toContain("No tested configuration");
     expect(html).toContain("memory estimates");
-    expect(html).toContain("Apple M5 · 16 GB RAM");
+    expect(html).toContain("Apple M5\u200316 GB RAM");
     expect(html).not.toContain("Catalog revision");
   });
 });

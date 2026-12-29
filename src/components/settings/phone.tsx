@@ -20,6 +20,7 @@ import { openExternal } from "../../externalLink";
 import { notify } from "../../toast";
 import { GhostButton, LinkButton, Panel, Row, SettingBlock } from "./controls";
 import { QrCode } from "../QrCode";
+import { GAP } from "../../gap";
 
 const OFFER_MINUTES = 5;
 
@@ -192,7 +193,7 @@ export function PhoneSection() {
                   <li key={device.id} className="klide-trusted-row">
                     <div style={{ minWidth: 0 }}>
                       <div className="klide-trusted-name">iPhone</div>
-                      <div className="klide-trusted-path">Until {expiry(device.expiresAt)} · {device.id.slice(0, 6)}</div>
+                      <div className="klide-trusted-path">Until {expiry(device.expiresAt)}{GAP}{device.id.slice(0, 6)}</div>
                     </div>
                     <GhostButton onClick={() => void revoke(device.id)} disabled={busy !== null}>
                       {busy === device.id ? "Removing…" : "Remove"}

@@ -256,19 +256,19 @@ describe("before-merge evidence", () => {
   });
   it("keeps failures, pending work, and skipped/unknown checks visible beside successes", () => {
     const checks = ["SUCCESS", "FAILURE", "IN_PROGRESS", "SKIPPED", "NEW_STATE"].map(state => ({ name: state, state }));
-    expect(prReadinessSignals({ ...base, checks })[0]).toEqual({ label: "Checks", value: "1 failed · 1 pending · 1 passed · 2 other", tone: "attention" });
+    expect(prReadinessSignals({ ...base, checks })[0]).toEqual({ label: "Checks", value: "1 failed\u20031 pending\u20031 passed\u20032 other", tone: "attention" });
   });
   it.each(["ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"])("surfaces %s as needing attention", state => {
     expect(prReadinessSignals({ ...base, checks: [{ name: "test", state }] })[0].tone).toBe("attention");
   });
   it("labels PR 429's cancelled check without reporting a failure", () => {
     const checks = ["SUCCESS", "SUCCESS", "CANCELLED", "SUCCESS", "SUCCESS"].map(state => ({ name: "CI", state }));
-    expect(prCheckSummary(checks)).toEqual({ passed: 4, total: 5, summary: "1 cancelled", value: "1 cancelled · 4 passed", tone: "attention" });
-    expect(prReadinessSignals({ ...base, checks })[0].value).toBe("1 cancelled · 4 passed");
+    expect(prCheckSummary(checks)).toEqual({ passed: 4, total: 5, summary: "1 cancelled", value: "1 cancelled\u20034 passed", tone: "attention" });
+    expect(prReadinessSignals({ ...base, checks })[0].value).toBe("1 cancelled\u20034 passed");
   });
   it("keeps failures and cancellations distinct when both are reported", () => {
     const checks = ["FAILURE", "CANCELLED", "IN_PROGRESS"].map(state => ({ name: "CI", state }));
-    expect(prCheckSummary(checks).summary).toBe("1 failed · 1 cancelled · 1 pending");
+    expect(prCheckSummary(checks).summary).toBe("1 failed\u20031 cancelled\u20031 pending");
   });
   it("preserves unavailable, empty, passed, and unknown rollups", () => {
     expect(prCheckSummary(null).summary).toBe("Unavailable");
