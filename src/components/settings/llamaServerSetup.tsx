@@ -8,6 +8,7 @@ import { ProviderLogo } from "../ai/icons";
 import "./llamaServerSetup.css";
 import { LlamaModelCards } from "./llamaModelCards";
 import { LocalModelCatalogBrowser } from "./localModelCatalogBrowser";
+import { GAP } from "../../gap";
 
 export function LlamaServerSetup() {
   const [info, setInfo] = useState<LlamaSetupInfo | null>(null);
@@ -84,7 +85,7 @@ export function LlamaServerSetup() {
   const fits = chosen && info?.memoryBudgetGb != null ? chosen.memoryGb <= info.memoryBudgetGb : null;
   return <div className="klide-llama-setup">
     <Row leading={<ProviderLogo id="llamacpp" size={24} />} title="llama.cpp" description={info
-      ? `${info.machine.chip} · ${info.machine.memoryGb == null ? "RAM unknown" : `${Math.round(info.machine.memoryGb)} GB RAM`}`
+      ? `${info.machine.chip}${GAP}${info.machine.memoryGb == null ? "RAM unknown" : `${Math.round(info.machine.memoryGb)} GB RAM`}`
       : "Checking this machine…"}
       control={<StatusText tone={running ? "ok" : owned ? "warn" : "idle"}>{running ? "Running" : owned ? "Not ready" : info?.runtimeInstalled ? "Installed" : "Not installed"}</StatusText>} />
     {info && <div className="klide-llama-body">
@@ -106,7 +107,7 @@ export function LlamaServerSetup() {
       <details className="klide-llama-details">
         <summary>About this recommendation</summary>
         <div>
-          {info.machine.cpuCores} CPU cores · {info.machine.acceleration}.
+          {info.machine.cpuCores} CPU cores{GAP}{info.machine.acceleration}.
           {info.memoryBudgetGb != null && ` Estimated model budget: ${info.memoryBudgetGb.toFixed(1)} GB, with room left for other apps.`}
           {" Memory estimates use a 16k context. Smaller models favour speed; larger models favour quality. Actual speed depends on your workload and has not been benchmarked."}
         </div>

@@ -26,7 +26,7 @@ describe("CompletionCard", () => {
     ] };
     const card = renderIsland(history);
     expect(card).toContain("Command history");
-    expect(card).toContain("2 passed · 1 failed");
+    expect(card).toContain("2 passed\u20031 failed");
     expect(card).not.toContain('data-attention="1"');
     expect(card).not.toContain("klide-result-attention-dot");
     expect(render(history)).toContain("Review commands");
@@ -256,7 +256,7 @@ describe("ResultEvidence", () => {
       { id: "2", label: "npm run lint", status: "failed" },
     ] });
     expect(html).toContain("Checks");
-    expect(html).toContain("1 passed · 1 failed");
+    expect(html).toContain("1 passed\u20031 failed");
     expect(html).not.toContain("klide-result-command-summary");
     expect(html).not.toContain(">Passed<");
     expect(html).toContain(">Failed<");

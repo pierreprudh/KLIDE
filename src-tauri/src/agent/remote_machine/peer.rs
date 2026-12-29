@@ -55,7 +55,7 @@ pub(super) fn advertise(app: &tauri::AppHandle, root: &str, id: &str, provider: 
         root,
         register(
             id,
-            &format!("{provider} · remote · questions only"),
+            &format!("{provider}, remote, questions only"),
             Worker::Delegate,
         ),
     ) {
@@ -147,7 +147,7 @@ pub(crate) fn on_host(
         // Never take a local actor ID, permission or tool command from the wire.
         host.coordination_apply(
             root,
-            register(&peer, "Kit · remote question", Worker::Harness),
+            register(&peer, "Kit, remote question", Worker::Harness),
         )?;
         snapshot = host
             .coordination_apply(root, message(&peer, id, key, body, None))?

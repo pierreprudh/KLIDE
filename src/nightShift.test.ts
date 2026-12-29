@@ -49,8 +49,8 @@ describe("morning toast", () => {
     ]);
     const counts = recapCounts(r);
     expect(Object.values(counts).reduce((a, b) => a + b)).toBe(r.prs.length);
-    expect(recapToastText(r)).toBe("Night shift: 6 PRs · 1 needs a fix · 1 passed · 1 reviewing · 1 no verdict · 1 merged · 1 closed");
-    expect(recapToastText(recap(9, 0, [pr(1, { verdict: "fail" })]))).toBe("Night shift: 1 PR · 1 needs a fix");
+    expect(recapToastText(r)).toBe("Night shift: 6 PRs, 1 needs a fix, 1 passed, 1 reviewing, 1 no verdict, 1 merged, 1 closed");
+    expect(recapToastText(recap(9, 0, [pr(1, { verdict: "fail" })]))).toBe("Night shift: 1 PR, 1 needs a fix");
   });
 });
 

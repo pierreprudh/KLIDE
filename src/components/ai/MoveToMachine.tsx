@@ -16,6 +16,7 @@ import { machineBlock, machineChoice, machineSource, verifyMachineChoice, type M
 // Its own row styles: before any conversation runs on a machine,
 // RemoteRunChanges (the other importer) never loads, and This Mac sat left.
 import "./remoteRunControls.css";
+import { GAP } from "../../gap";
 
 
 /** Why `provider` (on `model`) can't continue on the machine right now, or
@@ -168,7 +169,7 @@ export function MoveToMachine({
               label: `Move to ${machineLabel(m)}`,
               value: m.id,
               icon: <MachineIcon size={14} />,
-              caption: why ?? [status?.checkout, source].filter(Boolean).join(" · "),
+              caption: why ?? [status?.checkout, source].filter(Boolean).join(GAP),
               disabled: checking,
               dimmed: why !== null,
             };

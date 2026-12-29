@@ -28,6 +28,7 @@ import { ProviderWordmark } from "./providerWordmarks";
 import { fetchAgentRunsCached, peekAgentRunsCache, type Run } from "../../runs";
 import { GhostButton, LinkButton, Panel, PencilIcon, Row, StatusText } from "./controls";
 import { DonutChart, UsageHistogram, formatUsd, runCost } from "./stats";
+import { GAP } from "../../gap";
 
 // API providers whose keys live in the OS keychain (managed from the API tab):
 // the registry's hosted rows, each carrying the env var its key may also come
@@ -270,7 +271,7 @@ export function ApiKeyRow({
     ? `No key saved — each request asks \`${keyCommand}\` for a token.`
     : saved.keys.length > 1
     ? mainKey
-      ? `Using ${mainKey.label} · ${others} more saved`
+      ? `Using ${mainKey.label}${GAP}${others} more saved`
       : `${saved.keys.length} keys saved, none in use`
     : "";
 
@@ -1021,7 +1022,7 @@ export function ProviderBalanceBlock() {
                   {formatUsd(usedByProvider[selProvider.id] ?? 0)} used
                   {budgets[selProvider.id] != null && (
                     <>
-                      {" · "}
+                      {GAP}
                       <span
                         style={{
                           color:
@@ -1034,12 +1035,12 @@ export function ProviderBalanceBlock() {
                       </span>
                     </>
                   )}
-                  {live[selProvider.id] != null && <> · {formatUsd(live[selProvider.id])} live</>}
+                  {live[selProvider.id] != null && <>{GAP}{formatUsd(live[selProvider.id])} live</>}
                 </span>
               </span>
             ) : (
               <span style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--fg-subtle)" }}>
-                {formatUsd(totalUsed)} used · click a provider for its breakdown
+                {formatUsd(totalUsed)} used. Click a provider for its breakdown
               </span>
             )}
           </div>

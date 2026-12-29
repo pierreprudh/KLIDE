@@ -87,7 +87,7 @@ export function SkillTokenLede({
       onMouseDown={(e) => { e.preventDefault(); onRemove(); }}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
-      title={`${token.label} skill · click to remove`}
+      title={`${token.label} skill, click to remove`}
       aria-label={`${token.label} skill — click to remove`}
       style={{
         position: "absolute",

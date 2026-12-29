@@ -37,6 +37,7 @@ import { SubagentPermissionCard, SubagentWatchBody, SubagentWatchLine, WorkerCan
 import { WorkerBranchActions } from "./WorkerBranchActions";
 import { childTranscriptRows, isWatchable, neverStarted } from "./subagentWatch";
 import { foldAgentEvents, foldedToMsgs } from "../../agent/foldEvents";
+import { GAP } from "../../gap";
 
 // The thinking block: a disclosure line and, under it, the reasoning as one
 // run of quiet prose. Open by default while the message is still streaming
@@ -437,10 +438,7 @@ function WorkerReportRow({ report }: { report: NonNullable<Extract<Msg, { role: 
       {report.role && <span style={{ fontFamily: "var(--font-mono)", fontSize: 11.5 }}>{report.role}</span>}
       <span>{report.ok ? "reported" : "failed"}</span>
       {report.commit && (
-        <>
-          <span aria-hidden>·</span>
-          <span style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--fg-subtle)" }}>{report.commit.slice(0, 7)}</span>
-        </>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--fg-subtle)" }}>{report.commit.slice(0, 7)}</span>
       )}
     </button>
   );
@@ -473,7 +471,7 @@ function BackgroundSubagentReport({
         <span>@{role}</span>
         <WorkerCancelButton key={runId} runId={runId} active={pending && isWatchable(watch.activity)} />
         {/* Without a run id to watch there is still something to say. */}
-        {pending && !runId && <span style={{ color: "var(--fg-dim)", fontWeight: 400 }}> · working…</span>}
+        {pending && !runId && <span style={{ color: "var(--fg-dim)", fontWeight: 400 }}>{GAP}working…</span>}
       </div>
       {runId && ((pending && watch.loaded) || opened) && (
         <SubagentWatchLine
@@ -604,7 +602,7 @@ function CoordinationLine({
         )}
         {count > 1 && (
           <span style={{ fontSize: 12, color: "var(--fg-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }} title={`${count} identical messages`}>
-            · ×{count}
+           ×{count}
           </span>
         )}
         {trailing && <span style={{ ...COMPACT_MONO, color: "var(--fg-dim)", flexShrink: 0 }}>{trailing}</span>}
@@ -751,7 +749,7 @@ function sightRow(name: string, args: unknown): { summary: string } | null {
   if (typeof o.eyes === "string" && o.eyes) parts.push(eyesName(o.eyes));
   const cost = formatCost(o.usage?.costUsd);
   if (cost) parts.push(cost);
-  return { summary: parts.join(" · ") };
+  return { summary: parts.join(GAP) };
 }
 
 function ToolCallDisclosure({ name, args }: { name: string; args: unknown }) {
@@ -1040,7 +1038,7 @@ function ToolResultRow({
               flexShrink: 0,
             }}
           >
-            · {extra}
+           {GAP}{extra}
           </span>
         )}
         {observedBy && (
@@ -1054,7 +1052,7 @@ function ToolResultRow({
               whiteSpace: "nowrap",
             }}
           >
-            · via {providerName(observedBy as ProviderId)}
+           {GAP}via {providerName(observedBy as ProviderId)}
           </span>
         )}
       </summary>
@@ -1237,7 +1235,7 @@ export function CompactionRow({
   ) : status === "running" ? (
     <LiveLabel label="Compacting" />
   ) : (
-    `Compacted ${doneDetail}${costUsd !== undefined && costUsd > 0 ? ` · ${formatCost(costUsd)}` : ""}`
+    `Compacted ${doneDetail}${costUsd !== undefined && costUsd > 0 ? `${GAP}${formatCost(costUsd)}` : ""}`
   );
   const tone = failed ? "var(--danger)" : "var(--fg-subtle)";
   const expandable = !failed && status === "done" && !!summary;
@@ -1516,7 +1514,7 @@ export function RunFailedRow({ message, hasOutput = false, onTryAgain, disabled 
   return (
     <div role="status" style={{ display: "flex", flexDirection: "column", gap: 4, width: "100%", fontSize: 12, lineHeight: 1.5 }}>
       <div style={{ color: "var(--danger)", fontWeight: 500 }}>
-        {hasOutput ? "Response received · run ended with an error" : "Run ended with an error"}
+        {hasOutput ? "Response received, run ended with an error" : "Run ended with an error"}
       </div>
       <div style={{ ...COMPACT_MONO, color: "var(--fg-subtle)", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
         {message}

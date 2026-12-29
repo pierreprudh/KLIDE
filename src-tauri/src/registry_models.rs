@@ -185,9 +185,9 @@ fn sources(cat: &Value) -> Result<Vec<Source>, String> {
                 key: key.clone(),
                 label: model["name"].as_str().unwrap_or(repo).into(),
                 about: if model["reasoning"] == true {
-                    "Reasoning model · adapted to Klide’s 16k context."
+                    "Reasoning model, adapted to Klide’s 16k context."
                 } else {
-                    "Chat model · adapted to Klide’s 16k context."
+                    "Chat model, adapted to Klide’s 16k context."
                 }
                 .into(),
                 repo: repo.into(),

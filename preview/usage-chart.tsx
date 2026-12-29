@@ -45,7 +45,7 @@ for (let d = 0; d < 180; d++) {
 }
 const groups = kinds.map((k) => ({
   key: k.source === "klide" ? `klide:${k.provider}` : k.source,
-  label: k.source === "klide" ? `Klide · ${k.provider}` : k.source,
+  label: k.source === "klide" ? `Klide\u2003${k.provider}` : k.source,
   source: k.source,
   provider: k.provider,
 })) as unknown as ProviderGroup[];

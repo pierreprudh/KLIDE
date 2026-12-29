@@ -140,7 +140,7 @@ fn tailscale_peers(value: &serde_json::Value, saved: &[Machine]) -> Result<Vec<C
                     detail: if !os.is_empty() && !matches!(os.to_ascii_lowercase().as_str(), "linux" | "macos" | "windows") {
                         "No native SSH helper for this operating system".into()
                     } else {
-                        "Tailscale · SSH check required".into()
+                        "Tailscale, SSH check required".into()
                     },
                     machine: existing,
                 },

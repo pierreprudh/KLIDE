@@ -24,6 +24,7 @@ import { delegateLabel } from "../../delegates";
 import { errMessage } from "../../errors";
 import { notify } from "../../toast";
 import { CenteredLoader, LinkButton, Panel, SettingBlock } from "./controls";
+import { GAP } from "../../gap";
 
 /**
  * An installer's output through a PTY carries escape sequences and progress
@@ -70,9 +71,9 @@ function VersionLine({ row }: { row: CliVersion }) {
           <span style={{ fontFamily: "var(--font-ui)" }}> available</span>
         </>
       ) : row.latestError ? (
-        <span style={{ fontFamily: "var(--font-ui)", opacity: 0.8 }}> · {row.latestError}</span>
+        <span style={{ fontFamily: "var(--font-ui)", opacity: 0.8 }}>{GAP}{row.latestError}</span>
       ) : row.latest ? (
-        <span style={{ fontFamily: "var(--font-ui)", opacity: 0.8 }}> · latest</span>
+        <span style={{ fontFamily: "var(--font-ui)", opacity: 0.8 }}>{GAP}latest</span>
       ) : null}
     </span>
   );

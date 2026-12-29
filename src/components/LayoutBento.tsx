@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { panelLabel, type GridLayout } from "../gridLayouts";
 import { Z } from "../zLayers";
+import { GAP } from "../gap";
 
 type Props = {
   gridLayouts: GridLayout[];
@@ -366,7 +367,7 @@ export function LayoutBento({
                       }}
                     >
                       {grid.name}
-                      {isActive ? " · active" : ""}
+                      {isActive ? `${GAP}active` : ""}
                     </span>
                     <span style={{ display: "block", fontSize: 11, color: "var(--fg-subtle)" }}>
                       {grid.areas.length} block{grid.areas.length === 1 ? "" : "s"}

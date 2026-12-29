@@ -50,8 +50,8 @@ export type ShortcutId =
 export type Shortcut = { keys: string[]; label: string };
 
 export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
-  "region-next": { keys: ["⌃", "Tab"], label: "Focus next region (Explorer → Editor → Terminal → AI) · or F6" },
-  "region-prev": { keys: ["⌃", "⇧", "Tab"], label: "Focus previous region · or ⇧F6" },
+  "region-next": { keys: ["⌃", "Tab"], label: "Focus next region (Explorer → Editor → Terminal → AI), or F6" },
+  "region-prev": { keys: ["⌃", "⇧", "Tab"], label: "Focus previous region, or ⇧F6" },
   "go-to-file": { keys: ["⌘", "P"], label: "Go to file" },
   "command-palette": { keys: ["⌘", "⇧", "P"], label: "Command palette" },
   "find-in-files": { keys: ["⌘", "⇧", "F"], label: "Find in files" },
@@ -65,8 +65,8 @@ export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
   // ⌘W closes what is in front of you: an editor tab in the workbench, the
   // second conversation in Focus.
   "focus-split-close": { keys: ["⌘", "W"], label: "Close the second conversation (Focus)" },
-  "nav-back": { keys: ["⌘", "←"], label: "Back to where you were · ⌃⌘← while typing" },
-  "nav-forward": { keys: ["⌘", "→"], label: "Forward again · ⌃⌘→ while typing" },
+  "nav-back": { keys: ["⌘", "←"], label: "Back to where you were (⌃⌘← while typing)" },
+  "nav-forward": { keys: ["⌘", "→"], label: "Forward again (⌃⌘→ while typing)" },
   "next-tab": { keys: ["⌘", "Tab"], label: "Next tab" },
   "prev-tab": { keys: ["⌘", "⇧", "Tab"], label: "Previous tab" },
   "save-file": { keys: ["⌘", "S"], label: "Save file" },

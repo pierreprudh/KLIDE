@@ -4,6 +4,7 @@ import { githubBotChooseKey, githubBotRemoveKey, githubBotSetAppId, githubBotSet
 import { errMessage } from "../../errors";
 import { GhostButton } from "./controls";
 import { githubBotLine, parseAppId } from "./githubBotLine";
+import { GAP } from "../../gap";
 
 /** This Mac's copy of the klide-bot App: its private key (Keychain, never
  *  shown) and App id. Machines get it from here when their switch is on. */
@@ -93,7 +94,7 @@ export function MachineGithubBot({ machine, status, workspaceRoot, disabled, onC
 /** The card's own status: its heading already says GitHub and its switch says
  *  what it does, so the line only says how it stands. */
 function cardLine(state: GithubBotState | undefined, repo?: string): string | null {
-  if (state === "ready") return repo ? `Ready · ${repo}` : "Ready";
+  if (state === "ready") return repo ? `Ready${GAP}${repo}` : "Ready";
   if (state === "unverified") return "Open a GitHub project to verify";
   return githubBotLine(state, repo)?.replace(/^GitHub: /, "") ?? null;
 }

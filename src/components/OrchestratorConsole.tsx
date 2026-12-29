@@ -54,6 +54,7 @@ import { notify } from "../toast";
 import { isFavModel, toggleFavModel, subscribeFavModels } from "../favModels";
 import { useCustomProviders } from "../hooks/useCustomProviders";
 import { Z } from "../zLayers";
+import { GAP } from "../gap";
 
 // ── Budget / privacy modes ──────────────────────────────────────────────────
 type ModeKey = "local-first" | "balanced" | "max";
@@ -78,7 +79,7 @@ const MODES: Record<ModeKey, { label: string; policy: RoutingPolicy; preset: Exc
 // Tiers carry NO hue — only a label, a role, and a 1–4 strength level rendered
 // as a monochrome meter. Level encodes escalating capability/cost.
 const TIER_META: Record<ModelTier, { label: string; role: string; level: 1 | 2 | 3 | 4 }> = {
-  local: { label: "Local", role: "On-device · $0", level: 1 },
+  local: { label: "Local", role: "On-device, $0", level: 1 },
   cheap: { label: "Cheap API", role: "Low-cost API", level: 2 },
   strong: { label: "Strong API", role: "High-capability API", level: 3 },
   specialist: { label: "Specialist", role: "Delegate CLI", level: 4 },
@@ -161,9 +162,9 @@ function activityFromEvent(prev: LiveCard, ev: AgentEvent): LiveCard {
     case "assistant_delta":
       return prev.activity === "thinking…" ? prev : { ...prev, activity: "thinking…" };
     case "diff_proposed":
-      return { ...prev, activity: `review edit · ${ev.proposal.path.split("/").pop()}` };
+      return { ...prev, activity: `review edit${GAP}${ev.proposal.path.split("/").pop()}` };
     case "permission_requested":
-      return { ...prev, activity: `awaiting permission · ${ev.request.toolName}` };
+      return { ...prev, activity: `awaiting permission${GAP}${ev.request.toolName}` };
     case "run_result":
       return { status: "done", activity: ev.result.message?.slice(0, 80) || "done" };
     case "run_error":
@@ -772,7 +773,7 @@ function DelegateReviewChanges({ workspaceRoot }: { workspaceRoot: string | null
   return (
     <div style={{ width: 248, flexShrink: 0, borderRight: "var(--hairline)", display: "flex", flexDirection: "column", minHeight: 0 }}>
       <div style={{ ...eyebrow, padding: "12px 14px 8px" }}>
-        Changed files{files ? ` · ${files.length}` : ""}
+        Changed files{files ? `${GAP}${files.length}` : ""}
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0 6px 10px" }}>
         {error ? (
@@ -843,7 +844,7 @@ function DelegateReviewModal({
             <div style={{ ...eyebrow, marginBottom: 5 }}>Delegate review</div>
             <div style={{ fontSize: "var(--fs-md)", fontWeight: 600, color: "var(--fg-strong)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{target.taskTitle}</div>
             <div style={{ marginTop: 4, fontSize: 11, color: target.exitCode === 0 && !target.signal ? "var(--fg-subtle)" : "var(--warning)", fontFamily: "var(--font-mono)" }}>
-              {target.provider} · {target.model} · {exit}
+              {target.provider}{GAP}{target.model}{GAP}{exit}
             </div>
           </div>
           <button className="klide-button klide-button-ghost" onClick={onClose} disabled={busy} style={{ marginLeft: "auto" }}>Close</button>
@@ -1308,7 +1309,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
             <Kpi label="Estimated time" value={<DurationValue ms={totalMs} />} />
             {liveWorkers && (
               <Kpi
-                label={liveWorkers.queued > 0 ? `API workers · ${liveWorkers.queued} waiting` : "API workers running"}
+                label={liveWorkers.queued > 0 ? `API workers${GAP}${liveWorkers.queued} waiting` : "API workers running"}
                 value={`${liveWorkers.running}/${liveWorkers.limit}`}
               />
             )}
@@ -1448,7 +1449,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
                             <span style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
                               <span style={eyebrow}>{t.phase}</span>
                               <span style={{ ...eyebrow, color: t.risk === "high" ? "var(--danger)" : t.risk === "medium" ? "var(--warning)" : "var(--fg-dim)" }}>
-                                ·{RISK_LABEL[t.risk]}
+                               {GAP}{RISK_LABEL[t.risk]}
                               </span>
                               <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center" }}>
                                 <StatusBadge status={status} />
@@ -1520,7 +1521,7 @@ export function OrchestratorConsole({ workspaceRoot = null }: { workspaceRoot?: 
                             <div className="klide-orch-activity" style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: "var(--fs-xs)", marginBottom: 4 }}>
                               <span style={{ color: "var(--fg-dim)" }}>Estimated</span>
                               <span style={{ fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", color: "var(--fg-subtle)" }}>
-                                <span style={{ color: estCost > 0 ? "var(--fg-strong)" : "var(--fg-subtle)" }}>{fmtUsd(estCost)}</span> · ~{fmtMin(estMs)}
+                                <span style={{ color: estCost > 0 ? "var(--fg-strong)" : "var(--fg-subtle)" }}>{fmtUsd(estCost)}</span>{GAP}~{fmtMin(estMs)}
                               </span>
                             </div>
                           )}

@@ -40,7 +40,9 @@ let tab = "all";                          // the Chats tab: "all" or "waiting"
 const messages = new Map(); // message id → { element, text }
 const cards = new Map();    // card id → card controller
 let turn = null;            // the turn being written to
-let context = "";           // "WORKSPACE · Mode"
+// The space between two facts on one line. Same as src/gap.ts.
+const GAP = "\u2003";
+let context = "";           // "WORKSPACE" + GAP + "Mode"
 let cursor = 0;
 let reading = false;
 let connected = true;
@@ -217,7 +219,7 @@ function showWork(current) {
   const last = [...current.tools.values()].at(-1);
   current.worked.hidden = false;
   current.worked.dataset.live = "";
-  current.label.textContent = last ? `Working · ${last.text}` : "Working";
+  current.label.textContent = last ? `Working${GAP}${last.text}` : "Working";
 }
 
 function copyAction(owner) {
@@ -254,7 +256,7 @@ function endTurn(current, event) {
   const spent = current.started && event.ts ? `Worked for ${duration(event.ts - current.started)}` : "Worked";
   const parts = [failed ? event.text : spent];
   if (steps) parts.push(`${steps} ${steps === 1 ? "step" : "steps"}`);
-  current.label.textContent = parts.join(" · ");
+  current.label.textContent = parts.join(GAP);
   current.worked.hidden = false;
   current.worked.querySelector(".chevron").toggleAttribute("hidden", !steps);
   for (const card of cards.values()) {
@@ -472,7 +474,7 @@ function render(event) {
     case "status":
       if (event.mode) {
         newTurn(event.ts);
-        context = [event.workspace, event.mode].filter(Boolean).join(" · ");
+        context = [event.workspace, event.mode].filter(Boolean).join(GAP);
       } else if (event.ended) {
         endTurn(currentTurn(), event);
       }
@@ -783,7 +785,7 @@ function fileView(file) {
 function drawChanges() {
   if (!changes) return;
   $("#changes-title").textContent = changes.project ? `Changes in ${changes.project}` : "Changes";
-  $("#changes-sub").textContent = [changes.branch, where.name].filter(Boolean).join(" · ");
+  $("#changes-sub").textContent = [changes.branch, where.name].filter(Boolean).join(GAP);
   $("#changes-count").textContent = plural(changes.total, "file");
   $("#changes-stat").replaceChildren(...stat(changes.add, changes.remove).childNodes);
   files.replaceChildren(...stagger(changes.files.map(fileView)));
@@ -861,7 +863,7 @@ newButton.addEventListener("click", () => openDraft());
 
 function showStatus() {
   if (draft) {
-    status.textContent = [`On ${where.name}`, draft.project].join(" · ");
+    status.textContent = [`On ${where.name}`, draft.project].join(GAP);
     if (projects().length > 1) {
       const more = glyph("M4 6l4 4 4-4", 10);
       more.classList.add("pick");
@@ -871,7 +873,7 @@ function showStatus() {
   }
   if (!connected) status.textContent = `Reconnecting to ${place()}…`;
   // "On klide-personal-vps · KIDE": where it runs, then its project.
-  else status.textContent = [`On ${where.name}`, context.split(" · ")[0]].filter(Boolean).join(" · ");
+  else status.textContent = [`On ${where.name}`, context.split(GAP)[0]].filter(Boolean).join(GAP);
 }
 
 /* ── scrolling ───────────────────────────────────────────────────────── */
@@ -1037,7 +1039,7 @@ function chatRow(item) {
   const state = make("span", "", item.waiting ? "Needs you" : item.working ? "Working" : item.agent.name);
   if (item.waiting) state.dataset.waiting = "";
   else if (item.working) state.className = "live";
-  meta.append(state, make("span", "", ` · ${where.name}`));
+  meta.append(state, make("span", "", GAP + where.name));
   text.append(top, meta);
   row.append(mark, text);
   row.addEventListener("click", () => openConversation(item.id));
@@ -1084,7 +1086,7 @@ function drawChats() {
   if (live) {
     $("#running-title").textContent = live.title || live.agent.name;
     showMark($("#running-mark"), live.agent, 18);
-    $("#running-where").textContent = ` · ${where.name}`;
+    $("#running-where").textContent = GAP + where.name;
     $("#running-state").textContent = live.waiting ? "Needs you" : "Working";
     $("#running-state").toggleAttribute("data-waiting", live.waiting);
     running.onclick = () => openConversation(live.id);
@@ -1231,7 +1233,7 @@ function confirmLine() {
 function cap(text) { return text.charAt(0).toUpperCase() + text.slice(1); }
 
 function showWhere() {
-  $("#chats-where").textContent = where.machine ? `On ${where.name} · keeps working while your Mac sleeps` : `On ${where.name}`;
+  $("#chats-where").textContent = where.machine ? `On ${where.name}, keeps working while your Mac sleeps` : `On ${where.name}`;
   $("#empty-hint").textContent = where.machine
     ? `Move a conversation to ${where.name} in Klide, then pick Continue on phone.`
     : "Start a conversation in Klide on your Mac. It shows up here.";

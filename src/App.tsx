@@ -3289,11 +3289,11 @@ function App() {
     listeners.add(listen<WorktreeSetupDone>("worktree-setup:done", (e) => {
       const name = worktreeName(e.payload);
       if (e.payload.ok) {
-        notify(`Worktree setup finished · ${name}`);
+        notify(`Worktree setup finished for ${name}`);
       } else {
         const lines = e.payload.output.trim().split("\n");
         const tail = lines[lines.length - 1] ?? "";
-        notify(`Worktree setup failed · ${name}${tail ? ` — ${tail}` : ""}`, { tone: "error" });
+        notify(`Worktree setup failed for ${name}${tail ? ` — ${tail}` : ""}`, { tone: "error" });
       }
     }));
     return listeners.dispose;

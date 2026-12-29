@@ -13,6 +13,7 @@ import {
   type GridLayout,
   type PanelKind,
 } from "../gridLayouts";
+import { GAP } from "../gap";
 
 type DragShape = { w: number; h: number; label: string } | null;
 type Cell = { x: number; y: number } | null;
@@ -223,7 +224,7 @@ export function GridLayoutBuilder() {
               onMouseDown={(e) =>
                 startDrag({ w: shape.w, h: shape.h, label: shape.label }, e)
               }
-              title={`${shape.label} — ${shape.w}×${shape.h} · drag onto the grid`}
+              title={`${shape.label} — ${shape.w}×${shape.h}, drag onto the grid`}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -409,7 +410,7 @@ export function GridLayoutBuilder() {
         }}
       >
         Drag a shape onto the grid, or hold and drag across empty cells to draw any
-        size · pick a panel in each block (AI can repeat) · × to remove
+        size. Pick a panel in each block (AI can repeat), × to remove
       </div>
 
       {/* Builder actions */}
@@ -494,7 +495,7 @@ export function GridLayoutBuilder() {
                   }}
                 >
                   {layout.areas.length} block{layout.areas.length === 1 ? "" : "s"}
-                  {" · "}
+                  {GAP}
                   {layout.areas.map((a) => panelLabel(a.panel)).join(", ")}
                 </div>
               </div>

@@ -87,7 +87,7 @@ export async function dispatchRace(opts: {
   }
 
   if (members.length === 0) {
-    throw new Error(`Race failed — no run started. ${failures.join(" · ")}`);
+    throw new Error(`Race failed — no run started. ${failures.join("; ")}`);
   }
 
   const group: RaceGroup = {
@@ -113,7 +113,7 @@ export class PartialRaceError extends Error {
   readonly failures: string[];
 
   constructor(group: RaceGroup, failures: string[]) {
-    super(`Race partially failed: ${failures.join(" · ")}`);
+    super(`Race partially failed: ${failures.join("; ")}`);
     this.name = "PartialRaceError";
     this.group = group;
     this.failures = failures;

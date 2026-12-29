@@ -19,7 +19,7 @@ describe("detected computer in the catalog browser", () => {
   it("shows this M5 16 GB computer even without an exact tested configuration", () => {
     const view = resolveCatalogHardware(hardware, { chip: "Apple M5", memoryGb: 16 }, "");
     expect(view.value).toBe(THIS_COMPUTER);
-    expect(view.currentLabel).toContain("Apple M5 · 16 GB RAM");
+    expect(view.currentLabel).toContain("Apple M5\u200316 GB RAM");
     expect(view.selected).toBeUndefined();
     expect(view.message).toContain("No tested configuration");
     expect(view.message).not.toContain("Could not detect");

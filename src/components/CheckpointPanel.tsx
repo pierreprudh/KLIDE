@@ -4,6 +4,7 @@ import { listCheckpoints, revertCheckpoint, revertRunCheckpoints } from "../agen
 import type { CheckpointEntry } from "../agent/types";
 import { DiffModal, type PendingEdit } from "./DiffModal";
 import { notify } from "../toast";
+import { GAP } from "../gap";
 
 
 function extractTurn(toolCallId: string): number {
@@ -309,7 +310,7 @@ export function CheckpointPanel({ runId, onOpenFile, onOpenDiff }: Props) {
               }}
             >
               <span className="klide-checkpoint-caret">{CaretGlyph}</span>
-              Turn {turn} · {group.length} file{group.length === 1 ? "" : "s"}
+              Turn {turn}{GAP}{group.length} file{group.length === 1 ? "" : "s"}
             </span>
             {/* Turn-level reverts stay invisible until the group is pointed
                 at (or holds focus) — the header reads as pure label at rest.

@@ -304,7 +304,7 @@ where
     (pool.len() >= ROUTER_MIN_CHOICES).then(|| Resolved {
         provider: "openrouter".to_string(),
         model: OPENROUTER_ROUTER.to_string(),
-        reason: format!("starred · OpenRouter's router among {} of your models · tools", pool.len()),
+        reason: format!("starred, OpenRouter's router among {} of your models, tools", pool.len()),
         skipped,
         pool,
     })
@@ -399,7 +399,7 @@ pub fn judge(candidate: &Candidate, facts: Result<Facts, Rejection>, needs: Need
         parts.push("tools".to_string());
     }
     parts.push(format!("{}k window", facts.context_window / 1000));
-    Ok(parts.join(" · "))
+    Ok(parts.join(", "))
 }
 
 /// Walk a ranked pool, asking `facts_of` about each Candidate in order, and
@@ -777,7 +777,7 @@ mod tests {
         let ranked = rank(vec![starred("anthropic", "chatty", Some(1.0))], "llama3.1:8b", CHAT.rung);
         let picked = pick(&ranked, CHAT, |_| ok(false, 128_000)).unwrap();
         assert_eq!(picked.model, "chatty");
-        assert_eq!(picked.reason, "starred · $1.00/M blended · 128k window");
+        assert_eq!(picked.reason, "starred, $1.00/M blended, 128k window");
     }
 
     #[test]
@@ -795,7 +795,7 @@ mod tests {
         );
         let picked = pick(&ranked, GOAL, |_| ok(true, 200_000)).unwrap();
         assert_eq!(picked.model, "claude-sonnet-4-6");
-        assert_eq!(picked.reason, "starred · $3.00/M blended · tools · 200k window");
+        assert_eq!(picked.reason, "starred, $3.00/M blended, tools, 200k window");
         assert!(picked.skipped.is_empty());
     }
 
@@ -879,7 +879,7 @@ anthropic claude-sonnet-4-6: no API key; ollama llama3.1:8b: server not running.
         assert_eq!(order(Rung::Strong), ["claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5"]);
         let picked = pick(&rank(ladder(), "llama3.1:8b", GOAL.rung), GOAL, |_| ok(true, 200_000)).unwrap();
         assert_eq!(picked.model, "claude-sonnet-4-6");
-        assert_eq!(picked.reason, "cheapest · standard rung · $3.00/M blended · tools · 200k window");
+        assert_eq!(picked.reason, "cheapest, standard rung, $3.00/M blended, tools, 200k window");
     }
 
     #[test]
@@ -896,7 +896,7 @@ anthropic claude-sonnet-4-6: no API key; ollama llama3.1:8b: server not running.
         let ranked = rank(vec![local("llama3.1:8b")], "llama3.1:8b", Rung::Standard);
         let picked = pick(&ranked, GOAL, |_| ok(true, 128_000)).unwrap();
         assert_eq!(picked.model, "llama3.1:8b");
-        assert_eq!(picked.reason, "local · light rung for a standard job · free · tools · 128k window");
+        assert_eq!(picked.reason, "local, light rung for a standard job, free, tools, 128k window");
     }
 
     #[test]

@@ -843,17 +843,17 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
     }
     if status.checkout.is_some() { status.setup.project = if got("checkout") == Some("yes") { "ready" } else { "missing" }.into(); }
     match helper {
-        HelperVerdict::Current | HelperVerdict::Behind => status.facts.push(fact("Run host", if helper == HelperVerdict::Behind { "Installed · an update is ready" } else { "Installed · compatible with this app" }, "ok", None)),
+        HelperVerdict::Current | HelperVerdict::Behind => status.facts.push(fact("Run host", if helper == HelperVerdict::Behind { "Installed, an update is ready" } else { "Installed, compatible with this app" }, "ok", None)),
         HelperVerdict::Outdated => {
             problems.push("Run host needs updating in Settings → Machines");
-            status.facts.push(fact("Run host", format!("{} · update required", got("host").unwrap_or_default()), "warn", None));
+            status.facts.push(fact("Run host", format!("{}, update required", got("host").unwrap_or_default()), "warn", None));
         }
         HelperVerdict::Missing => {
             problems.push("Install Run host in Settings → Machines");
             status.facts.push(fact("Run host", "Not installed or prerequisites missing", "warn", None));
         }
     }
-    let synced = |word: &str| if word == "inSync" { " · in sync with this Mac" } else { "" };
+    let synced = |word: &str| if word == "inSync" { ", in sync with this Mac" } else { "" };
     let keys: Vec<&str> = status.setup.api_keys.iter().filter_map(|id| crate::providers::lookup(id).map(|e| e.short_label.unwrap_or(e.label))).collect();
     let models: Vec<&str> = status.setup.api_keys.iter().filter_map(|id| id.strip_prefix(crate::custom_providers::CUSTOM_ID_PREFIX)).collect();
     if !keys.is_empty() { status.facts.push(fact("API keys", format!("{}{}", keys.join(", "), synced(&status.setup.key_sync)), "ok", None)); }
@@ -869,27 +869,27 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
         }
     }
     match (got("claude"), got("login")) {
-        (Some(v), Some("true")) => status.facts.push(fact("Claude Code", format!("{v} · logged in"), "ok", None)),
+        (Some(v), Some("true")) => status.facts.push(fact("Claude Code", format!("{v}, logged in"), "ok", None)),
         // An API key is enough for Kit, and for Claude Code routed to it.
-        (None, _) if !keys.is_empty() => status.facts.push(fact("Claude Code", "not installed · Kit runs on the API keys", "quiet", None)),
-        (Some(v), _) if !keys.is_empty() => status.facts.push(fact("Claude Code", format!("{v} · not logged in · runs on the API keys"), "quiet", Some(format!("ssh -t {} claude", machine.ssh_host)))),
-        (None, _) if any_agent => status.facts.push(fact("Claude Code", "Not installed · another agent is signed in", "quiet", None)),
-        (Some(v), _) if any_agent => status.facts.push(fact("Claude Code", format!("{v} · another agent is signed in"), "quiet", None)),
+        (None, _) if !keys.is_empty() => status.facts.push(fact("Claude Code", "not installed, Kit runs on the API keys", "quiet", None)),
+        (Some(v), _) if !keys.is_empty() => status.facts.push(fact("Claude Code", format!("{v}, not logged in, runs on the API keys"), "quiet", Some(format!("ssh -t {} claude", machine.ssh_host)))),
+        (None, _) if any_agent => status.facts.push(fact("Claude Code", "Not installed, another agent is signed in", "quiet", None)),
+        (Some(v), _) if any_agent => status.facts.push(fact("Claude Code", format!("{v}, another agent is signed in"), "quiet", None)),
         (None, _) => {
             problems.push("Claude Code missing");
             status.facts.push(fact("Claude Code", "not installed", "bad", None));
         }
         (Some(v), _) => {
             problems.push("Claude Code not logged in");
-            status.facts.push(fact("Claude Code", format!("{v} · not logged in"), "warn", Some(format!("ssh -t {} claude", machine.ssh_host))));
+            status.facts.push(fact("Claude Code", format!("{v}, not logged in"), "warn", Some(format!("ssh -t {} claude", machine.ssh_host))));
         }
     }
     if status.setup.github_scope == "repository" {
-        status.facts.push(fact("GitHub", if got("repositoryAccess") == Some("ready") { "Repository-only key · access previously verified" } else { "Connect access for this repository only" }, "quiet", None));
+        status.facts.push(fact("GitHub", if got("repositoryAccess") == Some("ready") { "Repository-only key, access previously verified" } else { "Connect access for this repository only" }, "quiet", None));
         if got("gh").is_some() { status.facts.push(fact("Personal GitHub login", "An account is still signed in on this shared remote OS account. Disconnect it in repository access.", "warn", None)); }
     } else { match got("gh") {
-        Some(account) => status.facts.push(fact("GitHub", format!("gh · {account}"), "ok", None)),
-        None => status.facts.push(fact("GitHub", got("ghVersion").map(|version| format!("{version} · not signed in")).unwrap_or_else(|| "GitHub CLI not installed".into()), "quiet", Some(format!("ssh -t {} 'gh auth login && gh auth setup-git'", machine.ssh_host)))),
+        Some(account) => status.facts.push(fact("GitHub", format!("gh, {account}"), "ok", None)),
+        None => status.facts.push(fact("GitHub", got("ghVersion").map(|version| format!("{version}, not signed in")).unwrap_or_else(|| "GitHub CLI not installed".into()), "quiet", Some(format!("ssh -t {} 'gh auth login && gh auth setup-git'", machine.ssh_host)))),
     } }
     if machine.github_bot {
         github_bot_fact(&mut status, seen, bot_repo);
@@ -899,7 +899,7 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
             let branch = got("branch").unwrap_or("detached");
             let dirty: usize = got("dirty").and_then(|d| d.parse().ok()).unwrap_or(0);
             let state = if dirty == 0 { "clean".to_string() } else { format!("{dirty} changed") };
-            status.facts.push(fact("Checkout", format!("{path} · {branch} · {state}"), "ok", None));
+            status.facts.push(fact("Checkout", format!("{path}, {branch}, {state}"), "ok", None));
         } else {
             problems.push("no checkout of this project");
             // The origin URL comes from the repository's own config, so it is
@@ -915,7 +915,7 @@ fn interpret(mut status: MachineStatus, machine: &Machine, bot_repo: Option<&cra
     status.caption = if status.ready {
         "Keeps going when this Mac sleeps".into()
     } else {
-        capitalize(&problems.join(" · "))
+        capitalize(&problems.join(", "))
     };
     status
 }
@@ -932,7 +932,7 @@ fn github_bot_fact(status: &mut MachineStatus, seen: &Seen, repo: Option<&crate:
     let repo = status.setup.github_bot_repo.clone().unwrap_or_else(|| "this repository".into());
     let (value, tone) = match status.setup.github_bot.as_str() {
         "ready" => ("Opens PRs as klide-bot".to_string(), "ok"),
-        "unverified" => ("Opens PRs as klide-bot · open a GitHub project to verify".into(), "quiet"),
+        "unverified" => ("Opens PRs as klide-bot. Open a GitHub project to verify".into(), "quiet"),
         "notInstalled" => (format!("klide-bot isn't installed on {repo}"), "warn"),
         "keyMissing" => ("Key missing on the machine".into(), "warn"),
         "macKeyMissing" => ("Add the klide-bot key on this Mac".into(), "warn"),
@@ -1345,7 +1345,7 @@ mod tests {
         assert_eq!(status.caption, "Keeps going when this Mac sleeps");
         let status = read("claude=2.1\nlogin=false\ncheckout=no");
         assert!(!status.ready);
-        assert_eq!(status.caption, "Install Run host in Settings → Machines · Claude Code not logged in · no checkout of this project");
+        assert_eq!(status.caption, "Install Run host in Settings → Machines, Claude Code not logged in, no checkout of this project");
         assert!(!status.project_only, "other problems besides the checkout");
         assert!(!read(&healthy()).project_only);
         let status = read(&healthy().replace("checkout=yes", "checkout=no"));
@@ -1403,7 +1403,7 @@ mod tests {
         assert_eq!(status.setup.api_keys, ["custom:lab", "openrouter"]);
         assert_eq!(status.setup.credentials, "ready");
         let line = |label: &str| status.facts.iter().find(|f| f.label == label).map(|f| f.value.as_str());
-        assert_eq!(line("Self-hosted models"), Some("lab · in sync with this Mac"));
+        assert_eq!(line("Self-hosted models"), Some("lab, in sync with this Mac"));
         assert!(!line("API keys").unwrap().contains("lab"));
         // Its address changed on this Mac: only the endpoint waits.
         facts.local_endpoints = Some(Ok([("custom:lab".to_string(), lab.replace("lab.example", "new.example"))].into()));

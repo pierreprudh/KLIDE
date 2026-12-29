@@ -312,7 +312,7 @@ principles:
   - "Code intelligence reads as Klide, not Monaco. Suggestions, hovers and signatures are solid paper sheets with 10px corners, a fine border and one soft shadow; rows are inset, with no symbol icons; a match stands out by weight; brackets take the ink of the text; files are named from the open folder; an error is one fine line, not a wave. Errors and warnings use --danger and --warning (EDITOR_SIGNALS in src/theme.ts mirrors the tokens)."
   - "San Francisco for the macOS interface; Inter for the wordmark. Keep the current light and dark themes."
   - "Monaspace over JetBrains. Code gets a different typeface. Same warmth, but mechanical."
-  - "No chips, status dots, side stripes or middle dots. Separate things with space, weight or a quieter ink. The one dot is the rail's mark for a conversation that finished unseen."
+  - "No chips, status dots, side stripes or middle dots. Separate things with space, weight or a quieter ink: `GAP` (`src/gap.ts`) between two facts on a line, a comma in a sentence or a tooltip. The one dot is the rail's mark for a conversation that finished unseen."
   - "Restrained emphasis. Preserve existing component hierarchy and use stronger weights only where useful."
 
 # ─────────────────────────────────────────────────────────────────────────────

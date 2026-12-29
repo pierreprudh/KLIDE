@@ -15,6 +15,7 @@ import { NightScans } from "./NightScans";
 import type { ScheduleDefaults } from "./Scheduled";
 import "./scheduled.css";
 import "./nightShift.css";
+import { GAP } from "../gap";
 
 const outcomeIcons = {
   fail: ErrorIcon, pass: SuccessIcon, "no-verdict": InfoIcon,
@@ -159,14 +160,14 @@ function Recaps(props: NightShiftProps & { onScan: () => void }) {
         <select className="night-shift-picker" aria-label="Choose a recap" value={recap?.number ?? ""}
           onChange={event => selectRecap(Number(event.target.value))}>
           {!recap && <option value="" disabled>Choose a recap</option>}
-          {list.recaps.map(r => <option key={r.number} value={r.number}>#{r.number} · {recapName(r)}</option>)}
+          {list.recaps.map(r => <option key={r.number} value={r.number}>#{r.number}{GAP}{recapName(r)}</option>)}
         </select>
         <div className="scheduled-list-scroll klide-scroll-slim">
           {list.recaps.map(r => <button type="button" key={r.number} className="scheduled-list-row"
             aria-current={r.number === recap?.number ? "page" : undefined} onClick={() => selectRecap(r.number)}>
             <strong>{recapName(r)}</strong>
             <span className="scheduled-list-row-meta">
-              <span>#{r.number} · {r.error ? <span data-failed>Unreadable</span> : `${r.prs.length} ${r.prs.length === 1 ? "PR" : "PRs"}`}</span>
+              <span>#{r.number}{GAP}{r.error ? <span data-failed>Unreadable</span> : `${r.prs.length} ${r.prs.length === 1 ? "PR" : "PRs"}`}</span>
               <time dateTime={new Date(r.createdAtMs).toISOString()} title={new Date(r.createdAtMs).toLocaleString()}>{relativeTime(r.createdAtMs)}</time>
             </span>
           </button>)}

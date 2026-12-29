@@ -170,7 +170,7 @@ export function MoveCard({ provider, title, project, general, onToggleGeneral, m
         {(kind === "review" || kind === "failed") && (onToggleGeneral ? (
           <button type="button" className="klide-move-scope" role="switch" aria-checked={!general}
             onClick={onToggleGeneral}><span className="klide-move-scope-label" title={project}>Include files from {folder}</span><span aria-hidden="true" /></button>
-        ) : general && <p className="klide-move-history">Conversation only · No project files</p>)}
+        ) : general && <p className="klide-move-history">Conversation only, no project files</p>)}
         {kind === "already" && <p className="klide-move-history" role="status">Already on {machine}</p>}
         {kind === "offer" && <p className="klide-move-history" role="status">{state.label} isn’t installed on {machine}.</p>}
         {kind === "failed" && <p key={state.error} className="klide-move-error" role="alert" title={state.error}>{firstSentence(state.error)}</p>}

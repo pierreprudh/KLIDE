@@ -250,7 +250,7 @@ export function eventsToConversation(
   if (meta) {
     msgs.unshift({
       role: "system",
-      content: `Run: ${meta.mode} · ${meta.provider}/${meta.model}`,
+      content: `Run: ${meta.mode}, ${meta.provider}/${meta.model}`,
     });
   }
 

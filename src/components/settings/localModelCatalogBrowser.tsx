@@ -3,6 +3,7 @@ import { readLlamaSetupInfo } from "../../ipc/aiProviders";
 import { readLocalModelCatalog } from "../../ipc/localModelCatalog";
 import { Row } from "./controls";
 import { resolveCatalogHardware, THIS_COMPUTER, type CatalogMachine, type LocalModelCatalog } from "./localModelCatalog";
+import { GAP } from "../../gap";
 
 /** Optional upstream evidence; the managed suggestions above work without it. */
 export function LocalModelCatalogBrowser({ machine: detectedMachine }: { machine?: CatalogMachine } = {}) {
@@ -50,20 +51,20 @@ export function CommunityModelConfigurations({ catalog, machine, hardware, onHar
 }) {
   const view = resolveCatalogHardware(catalog.hardware, machine, hardware);
   return <div className="klide-community-configurations">
-    <Row title="Hardware" description={machine ? `${machine.chip} · ${machine.memoryGb == null ? "RAM unknown" : `${Math.round(machine.memoryGb)} GB RAM`} detected` : "Hardware could not be detected"}
+    <Row title="Hardware" description={machine ? `${machine.chip}${GAP}${machine.memoryGb == null ? "RAM unknown" : `${Math.round(machine.memoryGb)} GB RAM`} detected` : "Hardware could not be detected"}
       control={<select className="klide-field klide-settings-select" aria-label="Benchmark hardware" value={view.value} onChange={(e) => onHardwareChange(e.target.value)}>
         {view.currentLabel ? <option value={THIS_COMPUTER}>This computer</option> : <option value="">Choose hardware</option>}
-        <optgroup label="Tested hardware">{catalog.hardware.map((h) => <option key={h.id} value={h.id}>{h.name} · {h.memoryGb} GB</option>)}</optgroup>
+        <optgroup label="Tested hardware">{catalog.hardware.map((h) => <option key={h.id} value={h.id}>{h.name}{GAP}{h.memoryGb} GB</option>)}</optgroup>
       </select>} />
     <p role="status" className="klide-llama-hint">{view.message}</p>
-    {view.selected?.recipes.map((r) => <Row key={r.id} title={r.model} description={`${r.engine.split("@")[0]} · ${r.context?.toLocaleString() ?? "Unknown"} context tokens`}
+    {view.selected?.recipes.map((r) => <Row key={r.id} title={r.model} description={`${r.engine.split("@")[0]}${GAP}${r.context?.toLocaleString() ?? "Unknown"} context tokens`}
       control={<a className="klide-button klide-button-subtle" href={r.source} target="_blank" rel="noreferrer">Evidence</a>}
       footer={<>
         <dl className="klide-community-metrics">
           <div><dt>Generation</dt><dd>{r.decodeTps == null ? "—" : `${r.decodeTps} tok/s`}</dd></div>
           <div><dt>Prompt processing</dt><dd>{r.prefillTps == null ? "—" : `${r.prefillTps} tok/s`}</dd></div>
         </dl>
-        <div className="klide-llama-hint">{r.evidence}{r.date ? ` · ${r.date}` : ""}. Not verified in Klide.</div>
+        <div className="klide-llama-hint">{r.evidence}{r.date ? `${GAP}${r.date}` : ""}. Not verified in Klide.</div>
         {r.needs && Object.keys(r.needs).length > 0 && <details className="klide-llama-details"><summary>Requirements</summary>
           <dl className="klide-community-metrics">{Object.entries(r.needs).map(([key, value]) => <div key={key}><dt>{key.replace(/_/g, " ")}</dt><dd>{typeof value === "object" ? JSON.stringify(value) : String(value)}</dd></div>)}</dl>
         </details>}

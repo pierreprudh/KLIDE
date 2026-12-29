@@ -29,7 +29,7 @@ describe("HermesOwnSetupRow", () => {
   it("shows Hermes's own model and key as what a conversation runs on by default", () => {
     const html = renderToStaticMarkup(<HermesOwnSetupRow setup={setup} klideConfigured={false} onSetModel={() => {}} />);
     expect(html).toContain("deepseek/deepseek-v4.1-flash");
-    expect(html).toContain("via OpenRouter · OPENROUTER_API_KEY in ~/.hermes/.env");
+    expect(html).toContain("via OpenRouter, OPENROUTER_API_KEY in ~/.hermes/.env");
     expect(html).toContain("unless its picker chooses a Klide source");
     expect(html).toContain("Set model");
   });

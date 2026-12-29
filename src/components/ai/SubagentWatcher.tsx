@@ -25,6 +25,7 @@ import { CloseIcon } from "../../icons";
 import { Tooltip } from "../Tooltip";
 import "./workerCancel.css";
 import type { AgentEvent, PermissionDecision, PermissionRequest } from "../../agent/types";
+import { GAP } from "../../gap";
 
 export type SubagentWatchState = {
   activity: SubagentActivity;
@@ -189,7 +190,7 @@ export function SubagentWatchLine({
       <span style={{ flex: 1 }} />
       {open && counts.length > 0 && (
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
-          {counts.join(" · ")}
+          {counts.join(GAP)}
         </span>
       )}
       {working && (

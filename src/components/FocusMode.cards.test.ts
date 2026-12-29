@@ -13,12 +13,12 @@ describe("resume card mark", () => {
     // and the maker is still knowable when it does, because Claude Code runs
     // nothing but Anthropic's models. Drawing the pair only for the turns that
     // happened to pin an id made one agent wear two different marks.
-    expect(resumeMark("default", "claude-code").label).toBe("Claude Code · Anthropic");
+    expect(resumeMark("default", "claude-code").label).toBe("Claude Code\u2003Anthropic");
     // When the id does name a maker, the CLI no longer erases it: OpenCode
     // drives ~30 other makers' models, so "an OpenCode conversation" alone
     // leaves out what actually replied.
-    expect(resumeMark("claude-sonnet-4-6", "claude-code").label).toBe("Claude Code · Anthropic");
-    expect(resumeMark("opencode-go/kimi-k3", "opencode").label).toBe("OpenCode · Kimi");
+    expect(resumeMark("claude-sonnet-4-6", "claude-code").label).toBe("Claude Code\u2003Anthropic");
+    expect(resumeMark("opencode-go/kimi-k3", "opencode").label).toBe("OpenCode\u2003Kimi");
   });
 
   it("brands a hosted conversation by the model's maker", () => {

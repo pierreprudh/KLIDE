@@ -62,7 +62,7 @@ export function SideQuestionResize({ panelId, open }: { panelId: string; open: b
     aria-orientation={bounds.stacked ? "horizontal" : "vertical"}
     aria-valuemin={Math.round(bounds.minimum)} aria-valuemax={Math.round(bounds.maximum)}
     aria-valuenow={Math.round(size)} aria-valuetext={`${Math.round(size)}% side question`}
-    title="Drag to resize · double-click to reset"
+    title="Drag to resize, double-click to reset"
     onDoubleClick={() => update(DEFAULT_SIZE)}
     onKeyDown={event => {
       const decrease = bounds.stacked ? "ArrowDown" : "ArrowRight";

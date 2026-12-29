@@ -64,7 +64,7 @@ describe("eventsToConversation", () => {
     );
     expect(convo.msgs[0]).toEqual({
       role: "system",
-      content: "Run: goal · anthropic/claude-sonnet-4-6",
+      content: "Run: goal, anthropic/claude-sonnet-4-6",
     });
     expect(convo.id).toBe("r1");
     expect(convo.title).toBe("Fix the tests");

@@ -14,7 +14,7 @@ describe("inline run failure", () => {
     const html = renderToStaticMarkup(<RunFailedRow message="OpenCode exited with exit status: 1" hasOutput={hasOutput} onTryAgain={() => {}} />);
     expect(html).toContain("OpenCode exited with exit status: 1");
     expect(html).toContain("Try again");
-    expect(html).toContain(hasOutput ? "Response received · run ended with an error" : "Run ended with an error");
+    expect(html).toContain(hasOutput ? "Response received, run ended with an error" : "Run ended with an error");
     expect(html).not.toContain("<details");
     expect(html).not.toContain("Run failed");
   });
@@ -83,7 +83,7 @@ describe("response cost footer", () => {
     ]));
     const restored: Msg = JSON.parse(JSON.stringify(msgs[0]));
     const html = renderToStaticMarkup(renderMessageBody(restored));
-    expect(html).toContain("Compacted 0 earlier turns · $0.31");
+    expect(html).toContain("Compacted 0 earlier turns\u2003$0.31");
   });
 
   it("does not invent a price for old compaction markers without recorded usage", () => {

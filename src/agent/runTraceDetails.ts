@@ -1,5 +1,6 @@
 import type { AgentEvent, AgentUsage } from "./types";
 import { timelineRuns } from "./runTimeline";
+import { GAP } from "../gap";
 
 export type ContextSource = { kind: "Attachment" | "Project context" | "Foundations" | "Omitted"; label: string; detail: string };
 export type ContextTraceItem = {
@@ -41,7 +42,7 @@ export function buildContextTrace(events: AgentEvent[]): ContextTraceItem[] {
         break;
       }
       case "context_injected":
-        items.push({ ...common, kind: "injection", label: `Context added · ${event.role}`, sources: [], detail: event.content });
+        items.push({ ...common, kind: "injection", label: `Context added${GAP}${event.role}`, sources: [], detail: event.content });
         break;
       case "context_compacted":
         items.push({ ...common, kind: "compaction", label: event.manual ? "Manual compaction" : "Automatic compaction", size: recordedNumber(event.contextTokens), estimated: true, sources: [], detail: `${event.kept !== undefined ? `${event.kept} recent events retained.\n\n` : ""}${event.summary}` });
@@ -49,7 +50,7 @@ export function buildContextTrace(events: AgentEvent[]): ContextTraceItem[] {
       case "assistant_message": {
         response += 1;
         const size = recordedNumber(event.usage?.promptTokens);
-        if (size !== undefined) items.push({ ...common, kind: "input", label: `Model input · response ${response}`, size, window: recordedNumber(event.usage?.contextWindow), sources: [], detail: "Input tokens reported for this response, including conversation history and tool results. Recorded when the response completed." });
+        if (size !== undefined) items.push({ ...common, kind: "input", label: `Model input${GAP}response ${response}`, size, window: recordedNumber(event.usage?.contextWindow), sources: [], detail: "Input tokens reported for this response, including conversation history and tool results. Recorded when the response completed." });
         break;
       }
     }
@@ -99,7 +100,7 @@ export function buildUsageTrace(events: AgentEvent[]) {
         rows.push({ id: `usage:${index}`, ts: event.ts, kind: "compaction", label: "Compaction", cost: recordedNumber(event.costUsd) });
         break;
       case "sight_resolved":
-        for (const [imageIndex, image] of event.described.entries()) add({ id: `usage:${index}:${imageIndex}`, ts: event.ts, kind: "vision", label: `Image · ${image.path}`, model: event.model, provider: event.provider }, image.usage);
+        for (const [imageIndex, image] of event.described.entries()) add({ id: `usage:${index}:${imageIndex}`, ts: event.ts, kind: "vision", label: `Image${GAP}${image.path}`, model: event.model, provider: event.provider }, image.usage);
         break;
     }
   }

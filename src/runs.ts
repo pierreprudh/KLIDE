@@ -20,6 +20,7 @@ import {
   type RecordedValidation,
   type RecordedValidationCheck,
 } from "./agent/validationContracts";
+import { GAP } from "./gap";
 
 export type RunSource = DelegateId | "klide";
 export type RunStatus = "running" | "waiting" | "queued" | "done" | "cancelled" | "error";
@@ -859,5 +860,5 @@ export function formatValidationTitle(validation: RunValidationSummary | null | 
   if (validation.warnings.length > 0) {
     parts.push(validation.warnings[0]);
   }
-  return parts.join(" · ");
+  return parts.join(GAP);
 }

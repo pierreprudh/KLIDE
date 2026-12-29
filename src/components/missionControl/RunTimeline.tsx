@@ -11,6 +11,7 @@ import type { Run } from "../../runs";
 import { buildUsageTrace } from "../../agent/runTraceDetails";
 import { RunContextTrace, RunUsageTrace } from "./RunTraceDetails";
 import "./runTimeline.css";
+import { GAP } from "../../gap";
 
 function durationLabel(ms: number) {
   return ms < 1000 ? `${Math.round(ms)}ms` : ms < 60_000 ? `${parseFloat((ms / 1000).toFixed(1))}s` : formatSpan(ms);
@@ -46,7 +47,7 @@ function SpanBar({ span, start, scale, cursor, aggregate = false }: { span: Time
   return <>
     <button className={`trace-bar is-${span.kind} is-${status}${aggregate ? " is-aggregate" : ""}`}
       style={{ left: `${left}%`, width: `${width}%`, ...(color ? { "--trace-span-color": color, "--trace-span-ink": color === "var(--fg-strong)" ? "var(--bg)" : "#fff" } : {}) } as CSSProperties}
-      aria-label={`Details for ${span.label}`} popoverTarget={popoverId} onClick={place} title={`${span.label} · ${durationLabel(elapsed)} · ${statusLabel}`}>
+      aria-label={`Details for ${span.label}`} popoverTarget={popoverId} onClick={place} title={`${span.label}, ${durationLabel(elapsed)}, ${statusLabel}`}>
       {status === "error" ? <CloseIcon size={12} /> : running ? <span className="trace-running-mark" /> : null}
     </button>
     <div ref={popover} id={popoverId} popover="auto" className="trace-popover" role="dialog" aria-label={span.label}>
@@ -62,7 +63,7 @@ function SpanBar({ span, start, scale, cursor, aggregate = false }: { span: Time
       <p className="trace-popover-caption">{span.observed ? "Observed delegate activity" : span.kind === "worker" ? "Dispatch to report, including delivery time" : span.kind === "model" ? "Measured provider response" : "Recorded activity"}</p>
       <pre>{span.detail || "No additional details recorded."}</pre>
     </div>
-    {!aggregate && <span className="trace-span-caption" style={{ left: `calc(${left + width}% + 8px)` }}>{durationLabel(elapsed)}{completed && span.cost !== undefined ? ` · ${costLabel(span.cost)}` : ""}</span>}
+    {!aggregate && <span className="trace-span-caption" style={{ left: `calc(${left + width}% + 8px)` }}>{durationLabel(elapsed)}{completed && span.cost !== undefined ? `${GAP}${costLabel(span.cost)}` : ""}</span>}
   </>;
 }
 
@@ -171,8 +172,8 @@ export function RunTimeline({ run, view = "timeline" }: { run: Run; view?: "time
   const modelColor = modelBrandColor(identity?.model ?? run.model, identity?.provider ?? run.provider);
   return <section className="run-timeline" style={{ "--trace-model-color": modelColor, "--trace-model-ink": modelColor === "var(--fg-strong)" ? "var(--bg)" : "#fff" } as CSSProperties} aria-label={view === "context" ? "Run context trace" : view === "usage" ? "Run tokens and cost" : "Run timeline"} onKeyDown={event => { if (view === "timeline" && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") { event.preventDefault(); search.current?.focus(); } }}>
     <header className="trace-header"><div className="trace-run-heading"><strong>{view === "context" ? "Context" : view === "usage" ? "Tokens & cost" : "Trace"}</strong>{runs.length > 1 && <select aria-label="Recorded run" value={selectedRunId ?? "latest"} onChange={event => setSelectedRunId(event.target.value === "latest" ? null : Number(event.target.value))}>
-      <option value="latest">Latest run · {runs.length}</option>
-      {runs.slice(0, -1).map((recorded, index) => <option key={recorded.id} value={recorded.id}>Run {index + 1} · {new Date(recorded.startedAt).toLocaleString()}</option>)}
+      <option value="latest">Latest run{GAP}{runs.length}</option>
+      {runs.slice(0, -1).map((recorded, index) => <option key={recorded.id} value={recorded.id}>Run {index + 1}{GAP}{new Date(recorded.startedAt).toLocaleString()}</option>)}
     </select>}</div>{view === "timeline" && <label className="trace-search"><SearchIcon size={14} /><input ref={search} type="search" aria-label="Search timeline steps" placeholder="Search" value={query} onChange={e => setQuery(e.target.value)} /><kbd>⌘F</kbd></label>}</header>
     {error && <p role="status" className="run-timeline-note">Refresh failed. Showing the last recorded activity.</p>}
     {view === "context" ? <RunContextTrace events={selected?.events ?? []} start={trace.start} /> : view === "usage" ? <RunUsageTrace events={selected?.events ?? []} start={trace.start} /> : <>
@@ -184,7 +185,7 @@ export function RunTimeline({ run, view = "timeline" }: { run: Run; view?: "time
           <li>
             <div className="trace-row trace-root">
               <div className="trace-row-label"><button className="trace-icon-button trace-disclosure" aria-label={`${collapsed.has("root") && !needle ? "Expand" : "Collapse"} Orchestrator`} aria-expanded={!collapsed.has("root") || !!needle} onClick={() => toggle("root")}><ChevronIcon size={11} style={{ transform: collapsed.has("root") && !needle ? "rotate(-90deg)" : "none" }} /></button><StepIcon kind="model" label="Orchestrator" model={identity?.model ?? run.model ?? undefined} provider={identity?.provider ?? run.provider ?? undefined} /><strong className="trace-step-name">Orchestrator</strong></div>
-              <div className="trace-row-track"><div className="trace-clock">{visible.map(span => <SpanBar key={span.id} span={span} start={trace.start} scale={scale} cursor={cursor} aggregate />)}<span className="trace-span-caption" style={{ left: `calc(${(replay ?? duration) / scale * 100}% + 8px)` }}>{durationLabel(replay ?? duration)}{recordedCost !== undefined ? ` · ${costLabel(recordedCost)}` : ""}</span></div></div>
+              <div className="trace-row-track"><div className="trace-clock">{visible.map(span => <SpanBar key={span.id} span={span} start={trace.start} scale={scale} cursor={cursor} aggregate />)}<span className="trace-span-caption" style={{ left: `calc(${(replay ?? duration) / scale * 100}% + 8px)` }}>{durationLabel(replay ?? duration)}{recordedCost !== undefined ? `${GAP}${costLabel(recordedCost)}` : ""}</span></div></div>
             </div>
             {(!collapsed.has("root") || needle) && <ul className="trace-children" style={{ "--trace-depth": 1 } as CSSProperties}>{rows.filter(span => !span.parentId || !rowIds.has(span.parentId)).map(span => renderRow(span, 1))}</ul>}
           </li>
