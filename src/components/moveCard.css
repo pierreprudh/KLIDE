@@ -28,7 +28,7 @@
 button.klide-move-scope, .klide-move-history { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 0; padding: 0; border: 0; background: none; color: var(--fg-muted); font: inherit; }
 .klide-move-scope-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 button.klide-move-scope:hover { background: none; color: var(--fg-strong); }
-.klide-move-scope span[aria-hidden] { display: flex; flex-shrink: 0; width: 30px; height: 18px; border-radius: var(--radius-lg); background: var(--fg-subtle); transition: background 150ms ease; }
+.klide-move-scope span[aria-hidden] { display: flex; flex-shrink: 0; width: 30px; height: 18px; border-radius: 999px; background: var(--fg-subtle); transition: background 150ms ease; }
 .klide-move-scope span[aria-hidden]::before { content: ""; margin: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg-panel); transition: transform 150ms ease; }
 .klide-move-scope[aria-checked=true] span[aria-hidden] { background: var(--fg-strong); }
 .klide-move-scope[aria-checked=true] span[aria-hidden]::before { transform: translateX(12px); }

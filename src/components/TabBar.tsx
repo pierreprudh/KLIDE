@@ -198,7 +198,7 @@ export function TabBar(props: Props) {
           {separated && (
             <span
               aria-hidden="true"
-              style={{ width: 1, height: 16, marginBottom: 8, flexShrink: 0, background: "var(--border)" }}
+              style={{ width: 0, height: 16, marginBottom: 8, flexShrink: 0, borderLeft: "var(--hairline)" }}
             />
           )}
           <div

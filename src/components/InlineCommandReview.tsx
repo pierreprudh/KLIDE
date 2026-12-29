@@ -469,7 +469,7 @@ export function InlineCommandReview({
         {hasScopeActions && (
           // A hairline between the options and the decision, the card's one
           // divider.
-          <span aria-hidden="true" className="klide-command-card-scope" style={{ width: 1, height: 14, background: "var(--border)", margin: "0 2px" }} />
+          <span aria-hidden="true" className="klide-command-card-scope" style={{ width: 0, height: 14, borderLeft: "var(--hairline)", margin: "0 2px" }} />
         )}
         {(kind === "command" || kind === "worker") && onFullAuto && (
           <WordAction
