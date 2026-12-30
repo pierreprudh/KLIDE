@@ -3,10 +3,13 @@
 
 [advisories]
 ignore = [
-  # zbus < 6.9.0 (medium, 2026-12-26): a malformed D-Bus message can cut a
-  # program off from D-Bus. Linux only: the Mac app does not contain zbus. No
-  # update reaches us yet: `keyring` 3, `tauri-plugin-notification` and
-  # `tauri-plugin-opener` still ask for zbus 4 and 5.
-  # Remove once `cargo tree -i zbus --target all` shows only 6.9.0 or later.
+  # zbus 4.4.0 and zvariant 4.2.0 (medium): a malformed D-Bus message can use
+  # up memory or cut a program off from D-Bus. No Klide build contains them:
+  # they are in Cargo.lock through an optional part of `keyring` 3 that we do
+  # not turn on (`cargo tree -i zbus@4.4.0 --target all --all-features` is
+  # empty). The zbus 5 that Linux builds do contain is updated past all three.
+  # Remove once `keyring` no longer brings zbus 4 into Cargo.lock.
   "RUSTSEC-2026-0724",
+  "RUSTSEC-2026-0740",
+  "RUSTSEC-2026-0741",
 ]

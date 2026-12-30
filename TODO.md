@@ -69,8 +69,8 @@ nobody works blind and you never play messenger. Plan: `docs/WORKSPACE_FEED.md`.
 
 ## Dependency audit follow-up, 2026-11-18
 
-- [ ] Remove the RUSTSEC-2026-0724 exception in `.cargo/audit.toml` once `keyring`
-  and the Tauri notification and opener plugins use zbus 6.9.0 or later (Linux only).
+- [ ] Drop the zbus and zvariant exceptions in `.cargo/audit.toml` once `keyring` no
+  longer brings zbus 4 into `Cargo.lock` (no Klide build contains it).
 - [x] Removed the dev-only picomatch advisory exception (2026-11-24): GitHub
   withdrew GHSA-fc5q-39xc-vjpf on 2026-11-18. The audit now blocks every
   high/critical advisory with no exceptions. See `docs/DEPENDENCY_AUDIT.md`.
