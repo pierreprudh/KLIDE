@@ -35,8 +35,8 @@ describe("canvas column geometry", () => {
     expect(folded.inset).toBe(76);
   });
 
-  // The preview's mark is in every conversation, so on its own it must not
-  // push them all off centre: 64px beside 760px of prose is free from 888px.
+  // The preview's mark comes and goes with the app, so on its own it must not
+  // push the text about: 64px beside 760px of prose is free from 888px.
   it("moves the text for the preview's mark only where the text would reach it", () => {
     const at = (canvasWidth: number) => columnGeometry({ ...roomy, previewMark: true, canvasWidth }).inset;
     expect(at(1210)).toBe(0);

@@ -60,7 +60,8 @@ if (states) {
 
 const managed = params.has("managed");
 let running = false;
-let online = true;
+// ?server=1 has the project's app running, ?server=0 starts without it.
+let online = params.get("server") !== "0";
 let crashed = false;
 window.addEventListener("fixture-server-crash", () => { running = false; crashed = true; });
 const sample = location.origin + "/preview/preview-sample.html";
@@ -73,7 +74,7 @@ mockIPC((command, args) => {
     if (command === "agent_run_status") return { status: "running", fromSeq: 0 };
     if (command === "agent_read_run") return [];
   }
-  if (params.has("preview")) {
+  if (params.has("preview") || params.has("server")) {
     if (managed && command === "read_text_file" && String((args as { path: string }).path).endsWith("package.json")) return '{"scripts":{"dev":"vite"}}';
     if (command === "design_dev_run") {
       if ((args as { command: string }).command !== "npm run dev" || running) throw new Error("Unexpected server launch");

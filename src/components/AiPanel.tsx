@@ -148,6 +148,7 @@ import { FileTypeIcon } from "./fileMarks";
 import { DelegateLoginModal, DelegateTerminalSurface, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
 import { createListenerScope, listen } from "../tauriEvents";
 import { PreviewBinding, PreviewMark, useConversationPreview } from "./design/PreviewHost";
+import { useAppRunning } from "./design/appRunning";
 import { glidePreview } from "./design/previewGlide";
 import type { PreviewRequest } from "./design/previewTabs";
 import { promoteDesignOpener, registerDesignOpener } from "../designNavigation";
@@ -1315,7 +1316,7 @@ export function AiPanel({
   const lightboxRef = useRef<HTMLDivElement>(null);
   useModalFocus(lightboxRef, !!lightboxImage);
   const remoteMachine = isRemoteProvider(provider) ? conversationMachine(currentId) : null;
-  const { open: designOpen, onScreen: previewOnScreen, show: showPreview, hide: hidePreview, sessionKey } = useConversationPreview(workspaceRoot, currentId, !!remoteMachine);
+  const { open: designOpen, onScreen: previewOnScreen, opened: previewed, show: showPreview, hide: hidePreview, sessionKey } = useConversationPreview(workspaceRoot, currentId, !!remoteMachine);
   const [previewWidth, setPreviewWidth] = useState<number>();
   const conversationRef = useRef<HTMLElement>(null);
   const openDesignRef = useRef<(preview?: boolean, request?: PreviewRequest) => void>(() => {});
@@ -3682,13 +3683,15 @@ export function AiPanel({
   // A race is several of these side by side, and a side question sits in the
   // conversation that has the mark.
   const canPreview = variant === "focus" && !!workspaceRoot && !remoteMachine && !onSendToRace && !sideQuestion;
+  const appRunning = useAppRunning(workspaceRoot, canPreview && !designOpen && (!!fill || visible), previewed, streaming);
+  const previewMark = canPreview && appRunning && !designOpen;
   const column = columnGeometry({
     planSlot,
     resultUp: latestCompletion !== undefined,
     visualUp: latestVisuals !== null,
     observerUp: githubPresence.runId === currentId && githubPresence.present,
     missionUp: missionPresent,
-    previewMark: canPreview && !designOpen,
+    previewMark,
     hidden: sidePanelHidden || columnYields,
     canvasWidth,
   });
@@ -5367,7 +5370,7 @@ export function AiPanel({
               mounted so both directions animate (tokens.css owns the curve and
               the reduced-motion guard). */}
           <div className="klide-island-head">
-            {canPreview && <PreviewMark shown={!designOpen} onOpen={() => openDesign(true)} />}
+            {canPreview && <PreviewMark shown={previewMark} onOpen={() => openDesign(true)} />}
             <div className="klide-island-close-slot" data-shown={column.showClose ? "1" : undefined}>
               <button
                 tabIndex={column.showClose ? undefined : -1}
