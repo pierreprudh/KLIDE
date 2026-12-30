@@ -70,6 +70,7 @@ mod models;
 mod attachment_store;
 mod pdf_text;
 mod preview;
+mod preview_snapshot;
 mod spreadsheet;
 mod run_documents;
 mod pricing;
@@ -1601,6 +1602,7 @@ pub fn run() {
             design_canvas::design_canvas_open,
             design_canvas::design_canvas_close,
             design_canvas::design_canvas_alive,
+            preview_snapshot::preview_snapshot,
             design_canvas::design_canvas_candidates,
             design_canvas::design_dev_run,
             design_canvas::design_dev_status,
@@ -1795,6 +1797,9 @@ pub fn run() {
             agent::worker_slots::agent_worker_capacity,
             agent::agent_resolve_diff,
             agent::agent_resolve_question,
+            agent::preview_inspect::agent_preview_asking,
+            agent::preview_inspect::agent_preview_claim,
+            agent::preview_inspect::agent_preview_reply,
             agent::agent_compact_conversation,
             agent::agent_abort_run,
             agent::agent_run_status,

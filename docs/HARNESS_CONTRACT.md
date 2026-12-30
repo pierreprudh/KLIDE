@@ -83,6 +83,36 @@ Headless delegates use the Work run's permission check and transcript stream.
 Interactive CLI panels receive a desktop event scoped to the matching local
 conversation and workspace. Mission attempts cannot request a preview.
 
+`preview_inspect` (`inspect_preview`) and `preview_act` (`act_preview`) follow
+the same scope: top-level Work conversations on this machine. Turning off
+`preview_inspect` turns off `preview_act`, and so does a read-only CLI session.
+
+- **The window answers, the Run waits.** The Tool emits a progress event with a
+  random nonce. The pane of that conversation answers it once. A replayed event
+  does nothing, and a Run has one request open at a time.
+- **Every look needs a sharing grant, every action its own yes.** Full auto does
+  not skip either. An action is claimed once, by nonce, right before it is
+  dispatched, so a late yes or a second click does nothing.
+- **Waiting.** While a question is on screen the window says so every few
+  seconds and the Run keeps waiting, up to an hour. If no question ever shows the
+  request ends after 40 seconds, and within five minutes if the window goes away
+  with one open. Klide tells Claude Code and Codex to allow the hour;
+  another CLI may give up sooner.
+- **Results.** A picture goes to Kit as an image message after the tool replies,
+  and to a CLI as an MCP image block. Kit's transcript keeps the picture once; a
+  CLI's keeps none. Both keep the small before/after pair of an explicit
+  comparison. Kit's model gets no picture
+  when Klide does not know that it can read one.
+- **Page content is untrusted.** The result says so to the model. Targets are
+  random references from the last look, and never selectors.
+- **Comparison.** One baseline per sharing grant. `attempt` counts the explicit
+  comparisons since the last clean one, and the third that still finds something
+  tells the agent to stop. What one click or fill changed has attempt 0 and is
+  never counted.
+- **Codex.** A headless turn cannot show an MCP prompt, so Klide approves
+  `preview_act` for that one process and asks in the pane instead. The user's
+  Codex configuration is not changed.
+
 ## Work (`goal`) Mode vs Mission Supervision
 
 `goal` mode — Work, in the picker — is a capability tier: the model may use the full Tool surface, while

@@ -283,6 +283,21 @@
   line-height: 1.45;
   animation: klide-preview-fade 220ms var(--ease-out);
 }
+/* An agent's question, where the pane says things. */
+.klide-preview-ask {
+  top: 54px;
+  width: min(400px, calc(100% - 32px));
+  max-height: 65vh;
+  padding: 16px;
+  display: block;
+  overflow-y: auto;
+}
+.klide-preview-ask p { margin: 4px 0 0; color: var(--fg-subtle); }
+.klide-preview-ask .klide-preview-step { max-height: 22vh; margin: 8px 0; overflow: auto; color: var(--fg-strong); white-space: pre-wrap; overflow-wrap: anywhere; }
+.klide-preview-ask > div { margin-top: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.klide-preview-ask .klide-button { box-shadow: none; }
+.klide-preview-sharing { height: 28px; padding: 0 8px; display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: var(--radius-lg); color: var(--accent-strong); font: inherit; font-size: var(--fs-base); white-space: nowrap; }
+
 .klide-preview-notice b { display: block; font-weight: 500; color: var(--fg-strong); }
 .klide-preview-notice span { color: var(--fg-subtle); overflow-wrap: anywhere; }
 

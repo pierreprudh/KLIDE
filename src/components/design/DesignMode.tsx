@@ -25,6 +25,7 @@ import { errMessage } from "../../errors";
 import { SETTINGS, useSetting } from "../../settingsStore";
 import { portOf, type PreviewRequest } from "./previewTabs";
 import { alignPreview, glidePreview } from "./previewGlide";
+import { InspectionSharing } from "./InspectionSharing";
 import { designDockWidth, designTask, devCommand, projectPreviewUrl, sortTokens, type Rect, type ReviewItem, type Facts, type PageTokens } from "./designReview";
 
 type Tool = "select" | "comment" | "use";
@@ -65,6 +66,8 @@ type Props = {
   availableWidth?: number;
   preview?: boolean;
   sessionKey?: string;
+  /** The conversation whose agent may ask to see this page: every tab's own. */
+  conversation?: string;
   /** Asked to show `url`, or the project's server, by the user or an agent. */
   requestPreview?: PreviewRequest;
   /** The one server this pane is for. Without it, the project's app. */
@@ -86,7 +89,7 @@ type Props = {
   onWidth?: (width: number) => void;
 };
 
-export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, onClose, onSend, agent = "Kit", right = 8, availableWidth, preview = false, requestPreview, pinned, behind, swap, tabs, expanded: wantsExpanded = false, onExpanded, onPreview, onWidth, onPage, onIcon, onServers }: Props) {
+export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, conversation, open, onClose, onSend, agent = "Kit", right = 8, availableWidth, preview = false, requestPreview, pinned, behind, swap, tabs, expanded: wantsExpanded = false, onExpanded, onPreview, onWidth, onPage, onIcon, onServers }: Props) {
   const [address, setAddress] = useState(() => short(readUrl(sessionKey)));
   const [loadedUrl, setLoadedUrl] = useState("");
   const upstream = useRef("");
@@ -529,6 +532,14 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, open, on
             <Soft label="Comment (C)" on={tool === "comment"} onClick={() => setTool("comment")}><CommentToolIcon size={16} /></Soft>
             <Soft label="Use the page (U)" on={tool === "use"} onClick={() => setTool("use")}><UseToolIcon size={16} /></Soft>
           </div></Reveal>
+          {open && conversation && <InspectionSharing conversation={conversation} agent={agent} canvas={canvas} frame={frame} epoch={epoch}
+            ready={shown && !!canvas && !connecting} problem={problem && !canvas && !connecting && !approving && server !== "starting" ? problem.title : undefined}
+            selection={picked?.id ?? draft?.id} interactive={tool === "use"}
+            resize={to => {
+              const id = to === "desktop" ? "wide" : to === "tablet" ? "compact" : to;
+              setSize(SIZES.find(s => s.id === id) ?? SIZES[0]);
+              return new Promise(resolve => window.setTimeout(resolve, GLIDE + 80));
+            }} />}
           <Reveal on={!!canvas}><SelectMenu label="Viewport" value={size.id}
             options={SIZES.map(s => ({ value: s.id, label: s.label, hint: s.w ? `${s.w} × ${s.h}` : "Panel width" }))}
             onChange={id => setSize(SIZES.find(s => s.id === id) ?? SIZES[0])} /></Reveal>

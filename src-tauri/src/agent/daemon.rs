@@ -137,7 +137,13 @@ impl RunHost {
         let handle = runs
             .get(id)
             .ok_or_else(|| format!("No known run with id {id}"))?;
-        run_host::answer(handle, control)
+        let live = !handle.cancel.is_cancelled();
+        match control {
+            ChatControl::PreviewAsking { request_id } => Ok(live && super::preview_inspect::asking(id, &request_id)),
+            ChatControl::PreviewClaim { request_id } => Ok(live && super::preview_inspect::claim(id, &request_id)),
+            ChatControl::PreviewReply { request_id, answer } => Ok(live && super::preview_inspect::deliver(id, &request_id, &answer)),
+            control => run_host::answer(handle, control),
+        }
     }
 
     pub fn companion_answer(
@@ -414,9 +420,9 @@ impl RunHost {
                     .blocking_recv()
                     .map_err(|_| "Mission request was cancelled".to_string())?
                 })),
-                preview: Some(Box::new(move |session, input| {
+                preview: Some(Box::new(move |session, operation, input| {
                     let host = previews.upgrade().ok_or("Background host stopped")?;
-                    super::permission_relay::preview(&*host, session, input, None)
+                    super::permission_relay::preview(&*host, session, operation, input, None)
                 })),
                 permission: Some(Box::new(move |session, ask| {
                     let host = permissions.upgrade().ok_or("Background host stopped")?;

@@ -330,3 +330,12 @@ describe("touchesInterface", () => {
     expect(touchesInterface(["src-tauri/src/lib.rs", "notes.md"])).toBe(false);
   });
 });
+
+it("shows a visual check even when no files were changed", () => {
+  const html = renderIsland({...completion,preview:{
+    status:"review", width:390, height:844, path:"/list", attempt:1,
+    issues:["New clipping"], changes:[],resolved:[],changedPercent:1.75,
+    images:["data:image/jpeg;base64,/9j/2Q==","data:image/jpeg;base64,/9j/2Q=="],
+  }});
+  for (const text of ["In the app","New clipping","Before","After","1.75%"]) expect(html).toContain(text);
+});

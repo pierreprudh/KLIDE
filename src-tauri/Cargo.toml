@@ -94,10 +94,26 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 # provides, so nothing else in the crate changes with the target.
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
+# A picture of the app preview's own rectangle, from the window's WKWebView.
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSDictionary", "NSData", "NSValue"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSView"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKWebView", "WKSnapshotConfiguration", "block2", "objc2-core-foundation", "objc2-app-kit"] }
+
+# WebView2 and WebKitGTK hand back the whole surface, so it is cropped here.
+# A dev-dependency too: the Mac tests run the same crop.
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 # Windows Credential Manager.
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+webview2-com = "0.38"
+windows = { version = "0.61", features = ["Win32_System_Com_StructuredStorage"] }
 uds_windows = "1.2.1"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
 
@@ -107,6 +123,8 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 # a Tauri Linux build environment already pulls in beside webkit2gtk.
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+webkit2gtk = "2"
+cairo-rs = "0.18"
 
 # Release hardening: strip keeps debug-symbol weight out of user bundles,
 # thin LTO and one codegen unit buy startup time and steady-state speed at

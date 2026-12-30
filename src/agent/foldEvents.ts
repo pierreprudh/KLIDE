@@ -24,6 +24,7 @@ import type { RunMessage, RunToolCall } from "../runs";
 import { estimateTokens } from "../components/ai/utils";
 import { standingEvents } from "./past";
 import { OPENROUTER_ROUTER } from "./providers";
+import { readPreviewEvidence } from "./previewEvidence";
 import type { RunCompletion } from "./completion";
 
 /** The name the describing step wears in the thread. Not a Tool the model
@@ -264,6 +265,14 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
   const producedFiles = new Map<string, { path: string; bytes: number; created: boolean }>();
   const commands = new Map<string, RunCompletion["commands"][number]>();
   const completionWarnings = new Set<string>();
+  const comparisons = new Set<string>();
+  let preview: RunCompletion["preview"];
+  let previewChanged = false;
+  const previewField = () => preview ? { preview } : {};
+  const reviewWarnings = () => [
+    ...completionWarnings,
+    ...(previewChanged && preview ? ["Files changed after the last comparison in the preview."] : []),
+  ];
 
   // A path that also came through a write tool belongs to Changes, not here:
   // that one has a checkpoint behind it, so it can be diffed and reverted.
@@ -439,6 +448,9 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
       producedFiles.clear();
       commands.clear();
       completionWarnings.clear();
+      comparisons.clear();
+      preview = undefined;
+      previewChanged = false;
       dispatch = { provider: event.provider, model: event.model };
       // The live path seeds an open placeholder *before* the run starts, so the
       // row that will carry this turn already exists and has to be stamped
@@ -613,6 +625,9 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
     }
 
     if (event.type === "tool_call_started") {
+      if (event.name === "preview_inspect" && event.capability === "inspect_preview") {
+        if ((event.input as { verification?: unknown } | null)?.verification === "compare") comparisons.add(event.toolCallId);
+      }
       if (event.capability === "run_command" || (!event.capability && event.name === "run_command")) {
         const input = event.input as { command?: unknown } | null;
         commands.set(event.toolCallId, {
@@ -634,6 +649,13 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
     }
 
     if (event.type === "tool_call_finished") {
+      if (comparisons.delete(event.toolCallId)) {
+        const evidence = event.result.ok && readPreviewEvidence(event.result.metadata?.previewComparison);
+        if (evidence) {
+          preview = evidence;
+          previewChanged = false;
+        }
+      }
       const command = commands.get(event.toolCallId);
       if (command) {
         command.status = event.result.ok ? "passed" : "failed";
@@ -716,6 +738,9 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
       producedFiles.clear();
       commands.clear();
       completionWarnings.clear();
+      comparisons.clear();
+      preview = undefined;
+      previewChanged = false;
       rows.push({
         kind: "workerReport",
         childRunId: event.requestId,
@@ -788,6 +813,7 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
     }
 
     if (event.type === "file_changed") {
+      if (preview) previewChanged = true;
       changedFiles.add(event.path);
       return { changed: [] };
     }
@@ -820,7 +846,8 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
         ...reviewedField(),
         artifacts: producedArtifacts(),
         commands: [...commands.values()].map((command) => ({ ...command })),
-        warnings: [...completionWarnings],
+        ...previewField(),
+        warnings: reviewWarnings(),
       } });
       return { changed: [rows.length - 1] };
     }
@@ -836,7 +863,7 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
         (event.type === "run_result" && event.result.status !== "done")) &&
       completionMode === "goal" &&
       !completed &&
-      (changedFiles.size > 0 || commands.size > 0)
+      (changedFiles.size > 0 || commands.size > 0 || !!preview)
     ) {
       completed = true;
       splitRow();
@@ -857,9 +884,10 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
           ...reviewedField(),
           artifacts: producedArtifacts(),
           commands: [...commands.values()].map((command) => ({ ...command })),
+          ...previewField(),
           warnings: [
             "The run stopped before finishing — this work is partial.",
-            ...completionWarnings,
+            ...reviewWarnings(),
           ],
           stopped: true,
         },
@@ -910,6 +938,9 @@ export function createFold(opts: FoldOptions = {}): FoldHandle {
       producedFiles.clear();
       commands.clear();
       completionWarnings.clear();
+      comparisons.clear();
+      preview = undefined;
+      previewChanged = false;
       rows.push({ kind: "observer", shellId: event.shellId, ts: event.ts });
       return { changed: [rows.length - 1] };
     }

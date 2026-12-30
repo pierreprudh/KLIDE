@@ -1,5 +1,6 @@
 /** Evidence for one completed attempt, captured by the shared transcript fold.
  * Commands are execution evidence, not a claim that tests or the task passed. */
+import type { PreviewEvidence } from "./previewEvidence";
 import { isSpreadsheetPath } from "../spreadsheets/paths";
 import { GAP } from "../gap";
 
@@ -10,6 +11,7 @@ export type RunCompletion = {
   files: string[];
   commands: { id: string; label: string; status: "passed" | "failed" | "unknown"; output?: string }[];
   warnings: string[];
+  preview?: PreviewEvidence;
   /** Files a command left behind — a deck, a PDF, a generated report. Kept
    *  apart from `files` on purpose: these went through no diff review and have
    *  no checkpoint, so they can be opened and read but never reverted, and
@@ -43,7 +45,7 @@ export function completionDocuments(completion: RunCompletion) {
 }
 
 export function hasCompletionReview(completion: RunCompletion): boolean {
-  return completion.files.length > 0 || completion.warnings.length > 0 ||
+  return !!completion.preview || completion.files.length > 0 || completion.warnings.length > 0 ||
     (completion.artifacts?.length ?? 0) > 0 || (completion.references?.length ?? 0) > 0 ||
     completion.commands.some((command) => command.status !== "passed");
 }
@@ -51,7 +53,7 @@ export function hasCompletionReview(completion: RunCompletion): boolean {
 /** Completed command history is not a deliverable or an assessment of success.
  * Keep failures intact; a later, different command is not proof of recovery. */
 export function isCommandHistory(completion: RunCompletion): boolean {
-  return !completion.stopped && completion.files.length === 0 &&
+  return !completion.preview && !completion.stopped && completion.files.length === 0 &&
     completionDocuments(completion).length === 0 && completion.warnings.length === 0 &&
     completion.commands.length > 0;
 }

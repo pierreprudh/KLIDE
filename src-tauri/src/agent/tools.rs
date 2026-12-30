@@ -201,6 +201,10 @@ pub enum ToolKind {
     BackgroundShell,
     // Requests a local UI action without running a command or reading a page.
     Preview,
+    // Looks at the app preview, or does one thing in it. The window does both,
+    // after the user's yes there (`preview_inspect.rs`). Goal-only.
+    InspectPreview,
+    ActPreview,
     // A connector (an MCP server the user enabled) tool the server marks
     // read-only, or the local lookup of what a connector offers. Runs without
     // a prompt in Plan and Goal, like a workspace read. Never a registry entry:
@@ -225,6 +229,8 @@ pub enum ToolCapability {
     Network,
     ManageBackgroundShell,
     OpenPreview,
+    InspectPreview,
+    ActPreview,
     ReadConnector,
     UseConnector,
 }
@@ -243,6 +249,8 @@ impl ToolKind {
             ToolKind::Pause => ToolCapability::PauseForUser,
             ToolKind::Coordination => ToolCapability::CoordinateAgents,
             ToolKind::Preview => ToolCapability::OpenPreview,
+            ToolKind::InspectPreview => ToolCapability::InspectPreview,
+            ToolKind::ActPreview => ToolCapability::ActPreview,
             ToolKind::BackgroundShell => ToolCapability::ManageBackgroundShell,
             ToolKind::ConnectorRead => ToolCapability::ReadConnector,
             ToolKind::Connector => ToolCapability::UseConnector,
@@ -288,6 +296,8 @@ pub fn tool_capability_label(capability: ToolCapability) -> &'static str {
         ToolCapability::CoordinateAgents => "coordinate agents",
         ToolCapability::Network => "network",
         ToolCapability::OpenPreview => "open app preview",
+        ToolCapability::InspectPreview => "look at app preview",
+        ToolCapability::ActPreview => "use app preview",
         ToolCapability::ManageBackgroundShell => "manage background shell",
         ToolCapability::ReadConnector => "read connector",
         ToolCapability::UseConnector => "use connector",
@@ -312,6 +322,8 @@ impl ToolCapability {
             ToolCapability::CoordinateAgents => "coordinate_agents",
             ToolCapability::Network => "network",
             ToolCapability::OpenPreview => "open_preview",
+            ToolCapability::InspectPreview => "inspect_preview",
+            ToolCapability::ActPreview => "act_preview",
             ToolCapability::ManageBackgroundShell => "manage_background_shell",
             ToolCapability::ReadConnector => "read_connector",
             ToolCapability::UseConnector => "use_connector",
@@ -505,6 +517,8 @@ fn iso_date(ms: i64) -> String {
 }
 
 pub const PREVIEW_OPEN: &str = "preview_open";
+pub const PREVIEW_INSPECT: &str = "preview_inspect";
+pub const PREVIEW_ACT: &str = "preview_act";
 
 fn run_preview_open(ws: &Workspace, input: &serde_json::Value, _: &str, _: Option<&Path>) -> ToolResult {
     let Some(args) = input.as_object() else { return err("preview_open expects an object.".into()) };
@@ -527,7 +541,7 @@ fn run_preview_open(ws: &Workspace, input: &serde_json::Value, _: &str, _: Optio
     };
     ToolResult {
         ok: true,
-        content: format!("Opened the app preview beside this conversation. {state} You cannot see the page from here, so do not claim how it looks."),
+        content: format!("Opened the app preview beside this conversation. {state} You have not seen the page: call preview_inspect before you say how it looks."),
         metadata: Some(serde_json::json!({ "openPreview": { "url": url } })),
     }
 }
@@ -1424,11 +1438,37 @@ fn build_registry() -> Vec<ToolEntry> {
         },
         ToolEntry {
             kind: ToolKind::Preview,
-            schema: schema(PREVIEW_OPEN, "Show this project's running web app in Klide, beside the conversation. Use it when the user asks to see, open or preview the app, and after a visible change they will want to check. {} shows the project's dev server; url opens one page of it. If no server is running, the pane offers the user a Run button. This opens a pane for the user: it does not start anything, and you do not get to see the page.",
+            schema: schema(PREVIEW_OPEN, "Show this project's running web app in Klide, beside the conversation. Use it when the user asks to see, open or preview the app, and after a visible change they will want to check. {} shows the project's dev server; url opens one page of it. If no server is running, the pane offers the user a Run button. It does not start anything, and it does not show you the page: preview_inspect does.",
                 serde_json::json!({ "url": { "type": "string", "description": "A page on the project's own running server, for example http://localhost:5173/settings." } }), &[]),
             run_read: Some(run_preview_open),
             run_write_preview: None,
             summary: |_| "Open app preview".to_string(),
+        },
+        ToolEntry {
+            kind: ToolKind::InspectPreview,
+            schema: schema(PREVIEW_INSPECT, "Look at the app preview the user has open: screenshot, visible elements with their targets, layout, recent errors. The user is asked first. To check a visual change, call it with baseline before editing and compare after.",
+                serde_json::json!({
+                    "screenshot": { "type": "boolean", "description": "False for measurements only." },
+                    "verification": { "type": "string", "enum": ["baseline", "compare"] }
+                }), &[]),
+            run_read: None,
+            run_write_preview: None,
+            summary: |_| "Look at the app preview".into(),
+        },
+        ToolEntry {
+            kind: ToolKind::ActPreview,
+            schema: schema(PREVIEW_ACT, "Do one thing in the app preview; the user approves each. click and fill take a target from the last preview_inspect. Never fill in secrets.",
+                serde_json::json!({
+                    "action": { "type": "string", "enum": ["click", "fill", "scroll", "navigate", "viewport"] },
+                    "target": { "type": "string" },
+                    "value": { "type": "string", "description": "Text for fill." },
+                    "deltaY": { "type": "integer", "description": "Pixels to scroll." },
+                    "path": { "type": "string", "description": "Where to navigate, from /." },
+                    "size": { "type": "string", "enum": ["phone", "tablet", "desktop", "fit"] }
+                }), &["action"]),
+            run_read: None,
+            run_write_preview: None,
+            summary: |_| "Use the app preview".into(),
         },
         // `run_command` does not execute here — the loop dispatches on
         // `kind == ToolKind::Command`, emits a permission request, and only
@@ -6004,6 +6044,8 @@ mod tests {
             ToolCapability::Network,
             ToolCapability::ManageBackgroundShell,
             ToolCapability::OpenPreview,
+            ToolCapability::InspectPreview,
+            ToolCapability::ActPreview,
         ];
         let mut wires: Vec<&str> = all.iter().map(|c| c.wire()).collect();
         wires.sort_unstable();
@@ -6029,11 +6071,12 @@ mod tests {
     }
 
     #[test]
-    fn preview_open_is_a_work_only_ui_request() {
+    fn the_preview_tools_are_work_only_and_opening_takes_only_a_local_page() {
         assert_eq!(find_builtin_tool_kind(PREVIEW_OPEN), Some(ToolKind::Preview));
         for mode in [AgentMode::Chat, AgentMode::Plan, AgentMode::Goal] {
-            assert_eq!(tool_catalog(&mode).iter().any(|e| e.name == PREVIEW_OPEN && e.capability == "open_preview"),
-                mode == AgentMode::Goal);
+            for (name, capability) in [(PREVIEW_OPEN, "open_preview"), (PREVIEW_INSPECT, "inspect_preview"), (PREVIEW_ACT, "act_preview")] {
+                assert_eq!(tool_catalog(&mode).iter().any(|e| e.name == name && e.capability == capability), mode == AgentMode::Goal);
+            }
         }
         let ws = Workspace::new(std::env::temp_dir().to_str().unwrap()).unwrap();
         let run = |input| run_preview_open(&ws, &input, "run", None);

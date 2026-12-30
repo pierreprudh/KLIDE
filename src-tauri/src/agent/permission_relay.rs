@@ -37,7 +37,9 @@ use tauri::ipc::Channel;
 
 use super::permission::{Capability, FULL_AUTO_DECISION};
 use super::transcripts::now_ms;
+use super::preview_inspect::{self, Inspection};
 use super::types::{AgentEvent, PermissionRequest, QuestionChoices};
+use crate::coordination_bridge::PreviewOp;
 use super::{AgentRunHandle, AgentRunStatus, CardAnswer, PendingReply, RunSupervisor};
 
 /// The MCP tool's name on Klide's server. Claude Code addresses it as
@@ -93,35 +95,65 @@ impl OutOfBandPort {
 pub(crate) fn preview(
     sup: &dyn RunSupervisor,
     session: &crate::coordination_bridge::BridgeSession,
+    operation: PreviewOp,
     input: Value,
     desktop: Option<&tauri::AppHandle>,
 ) -> Result<Value, String> {
-    use super::tools::{self, ToolKind, PREVIEW_OPEN};
+    use super::tools::{self, ToolKind, PREVIEW_ACT, PREVIEW_INSPECT, PREVIEW_OPEN};
     use tauri::Emitter;
 
+    let (name, kind, summary) = match operation {
+        PreviewOp::Open => (PREVIEW_OPEN, ToolKind::Preview, "Open app preview"),
+        PreviewOp::Inspect => (PREVIEW_INSPECT, ToolKind::InspectPreview, "Look at the app preview"),
+        PreviewOp::Act => (PREVIEW_ACT, ToolKind::ActPreview, "Use the app preview"),
+    };
     let id = &session.run_id;
     let port = super::with_run_handle(sup, id, |handle| {
-        if handle.cancel.is_cancelled() || handle.subject.permits(PREVIEW_OPEN, Some(ToolKind::Preview)).is_err() {
+        if handle.cancel.is_cancelled() || handle.subject.permits(name, Some(kind)).is_err() {
             return Err("Preview is disabled for this run.");
         }
         handle.out_of_band.lock().ok().and_then(|p| p.clone()).ok_or("No live delegate turn.")
     }).transpose()?;
     if port.is_none() && desktop.is_none() { return Err("No active conversation.".into()); }
 
-    let call = tools::NormalizedToolCall {
-        id: delegate_card_id("preview")?, name: PREVIEW_OPEN.into(), input,
+    let call_id = delegate_card_id("preview")?;
+    let started = |input: Value| AgentEvent::ToolCallStarted {
+        run_id: id.clone(), tool_call_id: call_id.clone(), name: name.into(), input,
+        summary: summary.into(), capability: Some(kind.capability().wire().into()), ts: now_ms(),
     };
+    let finished = |result: super::types::ToolResult| AgentEvent::ToolCallFinished {
+        run_id: id.clone(), tool_call_id: call_id.clone(), result, ts: now_ms(),
+    };
+    let ended = || port.as_ref().is_some_and(|port| super::with_run_handle(sup, id, |h|
+        !h.cancel.is_cancelled() && port.still_installed(h)) != Some(true));
+
+    if operation != PreviewOp::Open {
+        // The CLI gives the picture to its own model, which it knows and Klide does not.
+        let pending = if operation == PreviewOp::Act { Inspection::act(id, &input)? } else { Inspection::look(id, &input, true)? };
+        if let Some(port) = &port {
+            port.emit(sup, id, started(input))?;
+            port.emit(sup, id, pending.progress(&session.workspace_root, &call_id))?;
+        } else if let Some(app) = desktop {
+            app.emit("klide-delegate-inspect", json!({
+                "runId": id, "inspection": pending.request(&session.workspace_root),
+            })).map_err(|e| e.to_string())?;
+        }
+        let result = pending.wait(ended).unwrap_or_else(preview_inspect::failed);
+        if ended() { return Err("Delegate turn ended.".into()); }
+        if let Some(port) = &port {
+            let mut kept = result.clone();
+            preview_inspect::retain_evidence(&mut kept);
+            port.emit(sup, id, finished(kept))?;
+        }
+        return preview_inspect::mcp_result(result);
+    }
+
+    let call = tools::NormalizedToolCall { id: call_id.clone(), name: name.into(), input };
     let result = tools::execute_read_only_tool(&session.workspace_root, &call, id);
-    if let Some(port) = port {
-        let live = super::with_run_handle(sup, id, |h| !h.cancel.is_cancelled() && port.still_installed(h));
-        if live != Some(true) { return Err("Delegate turn ended.".into()); }
-        port.emit(sup, id, AgentEvent::ToolCallStarted {
-            run_id: id.clone(), tool_call_id: call.id.clone(), name: call.name, input: call.input,
-            summary: "Open app preview".into(), capability: Some(ToolKind::Preview.capability().wire().into()), ts: now_ms(),
-        })?;
-        port.emit(sup, id, AgentEvent::ToolCallFinished {
-            run_id: id.clone(), tool_call_id: call.id, result: result.clone(), ts: now_ms(),
-        })?;
+    if let Some(port) = &port {
+        if ended() { return Err("Delegate turn ended.".into()); }
+        port.emit(sup, id, started(call.input))?;
+        port.emit(sup, id, finished(result.clone()))?;
     } else if let Some(app) = desktop.filter(|_| result.ok) {
         let preview = &result.metadata.as_ref().ok_or("Missing preview request")?["openPreview"];
         app.emit("klide-delegate-preview", json!({

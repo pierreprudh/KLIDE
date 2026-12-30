@@ -201,6 +201,9 @@ jobs:
       # there once that list is worked down.
       - if: runner.os == 'Windows'
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib --bins --tests --no-run
+      # The picture of the app preview has its own code there.
+      - if: runner.os == 'Windows'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- preview_snapshot
       # Ubuntu's AppArmor refuses unprivileged user namespaces by default;
       # lift it so the secret wall test proves the wall (secret_wall.rs).
       - if: runner.os == 'Linux'

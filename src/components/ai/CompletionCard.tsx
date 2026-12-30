@@ -132,6 +132,38 @@ function InlineDiff({ blocks }: { blocks: DiffBlock[] }) {
   );
 }
 
+/** The app before and after the change, as the agent compared it. */
+function PreviewComparison({ preview }: { preview: NonNullable<RunCompletion["preview"]> }) {
+  const [detail, setDetail] = useState<0 | 1 | null>(null);
+  const title = preview.status === "incomparable" ? "Two different views" :
+    preview.status === "review" ? "Worth a look" : "Nothing new looks broken";
+  return (
+    <section className="klide-visual-check" aria-label="In the app">
+      <div className="klide-visual-heading"><h3>In the app</h3>
+        <span data-review={preview.status !== "clear"}>{title}</span>
+      </div>
+      <div className="klide-visual-context">
+        <bdi>{preview.path}</bdi><span>{preview.width} × {preview.height}</span>
+        <span>{preview.changedPercent == null ? "Measured without a picture" : `${preview.changedPercent}% of the picture changed`}</span>
+      </div>
+      {preview.images && <div className="klide-visual-pair" data-expanded={detail !== null}>
+        {preview.images.map((image, index) => {
+          const label = index ? "After" : "Before";
+          return <button type="button" key={label} aria-pressed={detail === index}
+            onClick={() => setDetail(detail === index ? null : index ? 1 : 0)}>
+            {detail === null && <img alt="" loading="lazy" src={image} />}{label}
+          </button>;
+        })}
+        {detail !== null && <img alt={detail ? "After" : "Before"} src={preview.images[detail]} />}
+      </div>}
+      {preview.issues.map(issue => <p key={issue} className="klide-visual-issue">{issue}</p>)}
+      {preview.resolved.map(item => <p key={item}>Gone since the last check: {item}</p>)}
+      {preview.changes.length > 0 && <details><summary>Layout changes ({preview.changes.length})</summary>
+        {preview.changes.map(item => <p key={item}>{item}</p>)}</details>}
+    </section>
+  );
+}
+
 export function ResultEvidence({ completion, disabled, onReview, onOpenArtifact, onPreviewArtifact, onOpenDesign, onDone, loadChanges, revert, checkpointsVersion, diffs: given }: EvidenceProps) {
   const history = isCommandHistory(completion);
   const failed = completion.commands.filter((command) => command.status !== "passed").length;
@@ -243,6 +275,7 @@ export function ResultEvidence({ completion, disabled, onReview, onOpenArtifact,
           </details>)}
           </Fold>
         </section>}
+        {completion.preview && <PreviewComparison preview={completion.preview} />}
         {completion.warnings.length > 0 && <section className="klide-result-notes" aria-label="Review notes"><h3>Worth a look</h3>{completion.warnings.map((warning) => <p key={warning}>{warning}</p>)}</section>}
       </div>
       {!history && completion.files.length > 0 && <footer className="klide-result-footer">
@@ -301,8 +334,8 @@ export function CompletionCard({ completion, disabled, onReview, onOpenArtifact,
 
   const failed = completion.commands.filter((command) => command.status !== "passed").length;
   const history = isCommandHistory(completion);
-  const attention = history ? 0 : failed + completion.warnings.length;
-  const label = completion.stopped ? "Review partial work" : history ? "Review commands" : "Review result";
+  const attention = history ? 0 : failed + completion.warnings.length + (completion.preview && completion.preview.status !== "clear" ? 1 : 0);
+  const label = completion.stopped ? "Review partial work" : history ? "Review commands" : completion.preview && !completion.files.length ? "Review preview" : "Review result";
   const title = completion.stopped ? "Partial work" : history ? "Command history" : "Result";
   const files = completion.files.length > 0
     ? `${completion.files.length} file${completion.files.length === 1 ? "" : "s"}`

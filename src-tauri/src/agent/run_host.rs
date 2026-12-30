@@ -284,6 +284,9 @@ pub(super) async fn finish_unstarted(sup: &dyn RunSupervisor, runs_dir: &Path, i
 /// `Ok(true)` when a pending card was answered.
 pub(super) fn answer(handle: &AgentRunHandle, control: ChatControl) -> Result<bool, String> {
     let (pending, request_id, reply, missing) = match control {
+        ChatControl::PreviewAsking { .. } | ChatControl::PreviewClaim { .. } | ChatControl::PreviewReply { .. } => {
+            return Err("The app preview answers its own requests.".into());
+        }
         ChatControl::Stop => {
             handle.cancel.cancel();
             return Ok(false);

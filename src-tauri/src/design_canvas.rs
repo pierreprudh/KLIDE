@@ -49,6 +49,11 @@ struct Canvas {
 // A mounted view owns one token. A delayed cleanup can only close its own proxy.
 static CANVASES: LazyLock<Mutex<HashMap<String, Canvas>>> = LazyLock::new(Default::default);
 
+/// Whether this page is still being served; a picture is only taken of one that is.
+pub(crate) fn has_canvas(token: &str) -> bool {
+    CANVASES.lock().is_ok_and(|all| all.contains_key(token))
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CanvasInfo {

@@ -101,6 +101,9 @@ impl Delegate for Codex {
             format!("mcp_servers.klide.command={}", toml_str(&spec.command)),
             format!("mcp_servers.klide.args=[{args}]"),
             format!("mcp_servers.klide.env={env}"),
+            // Codex drops a call after a minute by default. Ours may wait for
+            // a person (a preview question) or a peer (`agent_wait`).
+            format!("mcp_servers.klide.tool_timeout_sec={}", crate::mcp_server::PERMISSION_WAIT_SECONDS),
         ];
         if let Some(connector_args) = spec.connectors_args() {
             let server = crate::connector_relay::SERVER_NAME;

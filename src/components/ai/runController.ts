@@ -65,21 +65,35 @@ import {
 import { nextBusyWait } from "./runBusyRetry";
 import type { Pricing } from "./transcriptReducer";
 import { createTurnDriver, type TurnDriverOptions } from "./turnDriver";
+import type { PreviewInspection } from "../../ipc/design";
 import { isDelegateId, type DelegateId } from "../../delegates";
 
-/** Pair a native tool result with its audited start. Replayed events only
- * rebuild pending calls, never trigger navigation. */
-function previewRequests(runId: string, open: (url: string | null) => void, history: AgentEvent[] = []) {
+/** Pair what a preview Tool asks of the window with its audited start.
+ * Replayed events only rebuild pending calls, never trigger anything. */
+function previewRequests(runId: string, hooks: () => RunControllerHooks, history: AgentEvent[] = []) {
   const pending = new Set<string>();
+  const asking = new Map<string, "look" | "act">();
   function consume(event: AgentEvent, live: boolean) {
     if (event.runId !== runId) return;
+    if (event.type === "tool_call_started") {
+      if (event.name === "preview_inspect" && event.capability === "inspect_preview") asking.set(event.toolCallId, "look");
+      if (event.name === "preview_act" && event.capability === "act_preview") asking.set(event.toolCallId, "act");
+    }
+    if (event.type === "tool_progress" && event.previewInspection) {
+      // A Tool that may only look can never carry an action.
+      const kind = event.previewInspection.action ? "act" : "look";
+      const expected = asking.get(event.toolCallId);
+      asking.delete(event.toolCallId);
+      if (live && expected === kind) hooks().onInspectPreview?.(event.previewInspection);
+    }
+    if (event.type === "tool_call_finished") asking.delete(event.toolCallId);
     if (event.type === "tool_call_started" && event.name === "preview_open" && event.capability === "open_preview") {
       pending.add(event.toolCallId);
     }
     if (event.type !== "tool_call_finished" || !pending.delete(event.toolCallId) || !live || !event.result.ok) return;
     const target = event.result.metadata?.openPreview;
     if (!target || typeof target !== "object" || !("url" in target)) return;
-    if (target.url === null || typeof target.url === "string") open(target.url);
+    if (target.url === null || typeof target.url === "string") hooks().onOpenPreview?.(target.url);
   }
   for (const event of history) consume(event, false);
   return (event: AgentEvent) => consume(event, true);
@@ -296,6 +310,9 @@ export type RunControllerHooks = {
   /** `preview_open` answered: show the app beside this conversation, at `url`
    *  or wherever the project's server is. Live results only, like the above. */
   onOpenPreview?(url: string | null): void;
+  /** `preview_inspect` or `preview_act` waits for the app beside this
+   *  conversation. Live events only: a replay must never look or act. */
+  onInspectPreview?(request: PreviewInspection): void;
   /** A turn's Run failed to start or to finish; the failure is on screen. */
   onTurnFailed?(turn: QueuedTurn, error: unknown): void;
   /** A turn never reached a Run, and the panel is on another conversation by
@@ -613,7 +630,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
       ...d.driver,
     });
 
-    const preview = previewRequests(conversationId, (url) => deps().hooks.onOpenPreview?.(url));
+    const preview = previewRequests(conversationId, () => deps().hooks);
     const handleEvent = (event: AgentEvent) => {
       // A name for the conversation is the thread's, not this turn's: it may
       // land after the turn settled (a slow namer, a reattached Run), and it
@@ -1016,7 +1033,7 @@ export function createRunController(deps: () => RunControllerDeps): RunControlle
         if (activeRunId === conversationId) setActiveRun(null);
         dropFollower();
       };
-      const preview = previewRequests(conversationId, (url) => deps().hooks.onOpenPreview?.(url), snapshot.events);
+      const preview = previewRequests(conversationId, () => deps().hooks, snapshot.events);
       let lastOpeningSeq = snapshot.len - 1;
       const reattached = await client.reattachAgentRun(conversationId, snapshot.len, (event, seq) => {
         if (deps().conversationId() !== conversationId || activeRunId !== conversationId) return;

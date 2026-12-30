@@ -311,7 +311,15 @@ export type AgentEvent =
       capability?: string;
       ts: number;
     }
-  | { type: "tool_progress"; runId: string; toolCallId: string; message: string; ts: number }
+  | {
+      type: "tool_progress";
+      runId: string;
+      toolCallId: string;
+      message: string;
+      ts: number;
+      /** What the app preview is asked for. Only the live event acts. */
+      previewInspection?: import("../ipc/design").PreviewInspection;
+    }
   | { type: "tool_call_finished"; runId: string; toolCallId: string; result: ToolResult; ts: number }
   /** A tool the *delegate CLI* ran on its own, lifted from its structured
    *  output stream. Deliberately not a `tool_call_started`: Klide neither

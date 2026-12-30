@@ -251,6 +251,11 @@ pub enum ChatControl {
     /// The edit half of the Goal policy. A host older than this variant
     /// answers "bad request"; the client treats that as nothing applied.
     EditPolicy { auto_apply: bool },
+    /// The window's side of an app-preview request (`agent/preview_inspect.rs`):
+    /// its question is on screen, the user said yes, or here is the answer.
+    PreviewAsking { request_id: String },
+    PreviewClaim { request_id: String },
+    PreviewReply { request_id: String, answer: String },
 }
 
 /// Choices a paired device can make on a single, live delegate card.

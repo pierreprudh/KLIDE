@@ -508,7 +508,7 @@ mod tests {
         let spec = spawn_spec_for(req).unwrap();
         assert_eq!(
             spec.command,
-            "codex resume 'sess-9' -c 'mcp_servers.klide.command=\"/Applications/Klide.app/Contents/MacOS/klide\"' -c 'mcp_servers.klide.args=[\"mcp\",\"coordination\"]' -c 'mcp_servers.klide.env={KLIDE_COORD_ENDPOINT=\"/data/klide/coordination-endpoint.json\",KLIDE_COORD_SESSION=\"convo-1:x\",KLIDE_COORD_SECRET_FILE=\"/tmp/klide-mcp/convo-1-x.secret\"}'"
+            "codex resume 'sess-9' -c 'mcp_servers.klide.command=\"/Applications/Klide.app/Contents/MacOS/klide\"' -c 'mcp_servers.klide.args=[\"mcp\",\"coordination\"]' -c 'mcp_servers.klide.env={KLIDE_COORD_ENDPOINT=\"/data/klide/coordination-endpoint.json\",KLIDE_COORD_SESSION=\"convo-1:x\",KLIDE_COORD_SECRET_FILE=\"/tmp/klide-mcp/convo-1-x.secret\"}' -c 'mcp_servers.klide.tool_timeout_sec=3600'"
         );
         assert!(spec.env.is_empty());
     }

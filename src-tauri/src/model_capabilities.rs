@@ -676,6 +676,10 @@ pub async fn capabilities(
     model: &str,
     allow_activation_probe: bool,
 ) -> Result<ModelCapabilities, String> {
+    #[cfg(test)]
+    if let Some(caps) = PRETEND.lock().unwrap().get(&(provider.to_string(), model.to_string())) {
+        return Ok(caps.clone());
+    }
     if providers::is_subscription_provider(provider) {
         if let Some(source) = crate::harness_source::intelligence(model)? {
             let metadata_provider = if source.provider == crate::harness_source::NOUS { provider } else { &source.provider };
@@ -702,6 +706,19 @@ pub async fn capabilities(
         }
     }
     resolve_with(&OllamaHttp, provider, model, allow_activation_probe).await
+}
+
+/// Models a test gave facts to, apart from the memo that other tests clear.
+#[cfg(test)]
+static PRETEND: LazyLock<Mutex<HashMap<(String, String), ModelCapabilities>>> = LazyLock::new(Default::default);
+
+/// Say what one model can see, so a test asks no server.
+#[cfg(test)]
+pub(crate) fn pretend_vision(provider: &str, model: &str, supports_vision: bool) {
+    PRETEND.lock().unwrap().insert((provider.into(), model.into()), ModelCapabilities {
+        context_window: None, max_output_tokens: None, supports_tools: true, supports_chat: true, supports_vision,
+        reasoning_levels: Vec::new(), default_reasoning_level: None, price_class: price_class(provider, model), maker: None,
+    });
 }
 
 /// `capabilities` with the local probe supplied — the seam tests use.
