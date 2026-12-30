@@ -24,8 +24,8 @@ const COLUMN_MARGINS = 36;
 /** A folded corner still needs a lane of its own, or marks sit over the text. */
 const MARK_LANE = 76;
 
-/** What the preview's mark needs beside the prose: it is there in every
- *  conversation, so it moves the text only where the text would reach it. */
+/** What the preview's mark needs beside the prose. It comes and goes with the
+ *  app, so it moves the text only where the text would reach it. */
 const PREVIEW_ROOM = 64;
 const PROSE_WIDTH = 760;
 const PROSE_GUTTER = 20;
@@ -49,8 +49,8 @@ export type ColumnInput = {
   /** A conversation-owned GitHub observer remains reachable as chat scrolls. */
   observerUp?: boolean;
   missionUp?: boolean;
-  /** The app preview is closed and can be opened from here. Its mark is always
-   *  a mark: open, the preview is a card of its own beside the conversation. */
+  /** The project's app is running and its preview is closed. This is always a
+   *  mark: open, the preview is a card of its own beside the conversation. */
   previewMark?: boolean;
   /** The reader closed the column. */
   hidden: boolean;

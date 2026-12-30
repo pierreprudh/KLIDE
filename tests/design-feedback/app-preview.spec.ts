@@ -65,7 +65,7 @@ test("a live native preview_open result opens the pane without clicking Preview"
 test("returning to a conversation restores its live page and viewport", async ({ page }) => {
   await page.goto(demo);
   const app = page.frameLocator(frame);
-  await app.getByText("Page views").click();
+  await showViews(app);
   await page.getByRole("combobox", { name: "Viewport" }).click();
   await page.getByRole("option", { name: /Phone/ }).click();
   await expect.poll(() => pane(page).locator(frame).evaluate(el => el.clientWidth), "the size was chosen").toBe(390);
@@ -82,7 +82,8 @@ test("returning to a conversation restores its live page and viewport", async ({
 
 async function agentAsks(page: Page, managed: string) {
   await page.goto("/preview/workspace-app.html?preview=agent&managed=" + managed);
-  await expect(page.locator('[data-agent-fixture="ready"]')).toBeVisible();
+  // Nothing runs yet, so the mark it is set on is not shown.
+  await expect(page.locator('[data-agent-fixture="ready"]')).toBeAttached();
   await expect(async () => {
     await page.evaluate(() => window.dispatchEvent(new Event("fixture-preview-request")));
     await expect(pane(page)).toBeVisible({ timeout: 800 });
@@ -197,12 +198,15 @@ test("the width is remembered, and a double-click resets it", async ({ page }) =
   const width = async () => Math.round((await pane(page).boundingBox())!.width);
   const start = await width();
   const grip = page.getByRole("separator", { name: "Resize preview" });
-  const at = (await grip.boundingBox())!;
-  await page.mouse.move(at.x + 4, at.y + 300);
-  await page.mouse.down();
-  await page.mouse.move(at.x + 124, at.y + 300, { steps: 6 });
-  await page.mouse.up();
-  await expect.poll(width).toBeLessThan(start - 80);
+  // The grip moves with the pane while it slides in, and a drag can miss it.
+  await expect(async () => {
+    const at = (await grip.boundingBox())!;
+    await page.mouse.move(at.x + 4, at.y + 300);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 124, at.y + 300, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(width, { timeout: 1000 }).toBeLessThan(start - 80);
+  }).toPass();
   const dragged = await width();
   // One width for every conversation, saved with the other panel sizes.
   await page.getByText("Vibe thinking levels", { exact: true }).first().click();
@@ -210,8 +214,10 @@ test("the width is remembered, and a double-click resets it", async ({ page }) =
   await mark(page).click();
   await expect.poll(width).toBe(dragged);
   expect(await page.evaluate(() => localStorage.getItem("klide.previewWidth"))).toBe(String(dragged));
-  await pane(page).getByRole("separator", { name: "Resize preview" }).dblclick();
-  await expect.poll(width).toBe(start);
+  await expect(async () => {
+    await grip.dblclick();
+    await expect.poll(width, { timeout: 1000 }).toBe(start);
+  }).toPass();
 });
 
 test("the address follows a client-side route", async ({ page }) => {
@@ -329,7 +335,7 @@ test("the open tab is always whole in the strip", async ({ page }) => {
 
 test("the strip scrolls no further than the open tab needs", async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 800 });
-  await page.goto("/preview/workspace-app.html?states=1");
+  await page.goto("/preview/workspace-app.html?states=1&server=1");
   const strip = page.getByRole("navigation", { name: "Open projects" });
   const scrolled = () => strip.evaluate(el => el.scrollLeft);
   await expect(strip.locator("[aria-current=page]")).toBeVisible();
@@ -345,7 +351,7 @@ test("the strip scrolls no further than the open tab needs", async ({ page }) =>
 
 test("closing the preview gives the strip back its place", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 800 });
-  await page.goto("/preview/workspace-app.html?states=1");
+  await page.goto("/preview/workspace-app.html?states=1&server=1");
   const strip = page.getByRole("navigation", { name: "Open projects" });
   const scrolled = () => strip.evaluate(el => el.scrollLeft);
   await page.locator(".klide-ws-tab > .klide-ws-run").nth(3).click();
@@ -363,7 +369,7 @@ const corner = (page: Page) => page.evaluate(() => {
 });
 
 test("the preview's mark is in the conversation's corner before it was ever opened", async ({ page }) => {
-  await page.goto("/preview/workspace-app.html?states=1");
+  await page.goto("/preview/workspace-app.html?states=1&server=1");
   await page.locator(".klide-ws-tab > .klide-ws-run").first().click();
   await expect(mark(page)).toBeVisible();
   await expect(pane(page)).toHaveCount(0);
@@ -375,12 +381,12 @@ test("the preview's mark is in the conversation's corner before it was ever open
 });
 
 test("the mark lines up with the result's, and never sits on the text", async ({ page }) => {
-  await page.goto("/preview/workspace-app.html?result=1");
+  await page.goto("/preview/workspace-app.html?result=1&server=1");
   await page.getByText("Workspace view", { exact: true }).first().click();
   await page.getByRole("button", { name: "Close the side panel" }).click();
   await expect.poll(async () => { const at = await corner(page); return at.result && [at.mark.right - at.result.right, at.result.top - at.mark.bottom].map(Math.round); }).toEqual([0, 10]);
   // Alone in the corner, it moves the text only where the text would reach it.
-  await page.goto("/preview/workspace-app.html");
+  await page.goto("/preview/workspace-app.html?server=1");
   await page.getByText("Workspace view", { exact: true }).first().click();
   await expect(mark(page)).toBeVisible();
   for (const width of [1440, 1100, 1000, 820]) {
@@ -430,7 +436,7 @@ test("with room for both, the side panel stays open beside the preview", async (
 // with or without a preview: the panels come back all the same.
 for (const width of [1800, 1440, 1200]) test(`in a split ${width}px wide, both side panels make room for one preview`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
-  await page.goto("/preview/workspace-app.html?states=1&result=1");
+  await page.goto("/preview/workspace-app.html?states=1&result=1&server=1");
   const tabs = page.locator(".klide-ws-tab > .klide-ws-run");
   await tabs.nth(0).click();
   await expect(mark(page)).toHaveCount(1);
@@ -454,4 +460,25 @@ for (const width of [1800, 1440, 1200]) test(`in a split ${width}px wide, both s
   await shut(page).click();
   await expect(panels).toHaveCount(2);
   await expect(folded).toHaveCount(0);
+});
+
+test("the mark is there only while the app runs", async ({ page }) => {
+  await page.goto("/preview/workspace-app.html?server=0");
+  await page.getByText("Workspace view", { exact: true }).first().click();
+  await expect(page.locator("textarea")).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(mark(page)).toHaveCount(0);
+  // The shortcut still opens the pane, which waits for the app.
+  await page.keyboard.press("Meta+Shift+KeyB");
+  await expect(page.getByText("Your app is not running")).toBeVisible();
+  await shut(page).click();
+  await expect(pane(page)).toHaveCount(0);
+  await expect(mark(page)).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-server-online")));
+  await expect(mark(page)).toBeVisible({ timeout: 8000 });
+  // Known for the project, so the next conversation has it at once.
+  await page.getByText("Usage stats", { exact: true }).first().click();
+  await expect(mark(page)).toBeVisible({ timeout: 1000 });
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-server-offline")));
+  await expect(mark(page)).toHaveCount(0, { timeout: 9000 });
 });

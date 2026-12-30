@@ -136,11 +136,13 @@ export function useConversationPreview(root: string | null | undefined, conversa
   // There is one place for a preview: in a split it may be the other half's.
   const onScreen = sessions?.some(s => s.open && s.binding) ?? false;
   const hide = () => update?.(all => all.map(s => s.key === key || s.binding ? { ...s, ...CLOSED } : s));
-  return { show, hide, open: !!session?.open, onScreen, sessionKey: session && key };
+  const opened = session?.pages.tabs.map(tab => tab.url) ?? [];
+  return { show, hide, open: !!session?.open, onScreen, opened, sessionKey: session && key };
 }
 
 /** The preview's mark in the conversation's corner, with the plan's and the
- *  result's: open, it is a card, and the mark is gone until the card closes. */
+ *  result's, while the project has an app running. Open, the preview is a card,
+ *  and the mark is gone until the card closes. */
 export function PreviewMark({ shown, onOpen }: { shown: boolean; onOpen: () => void }) {
   return (
     <div className="klide-preview-mark" data-shown={shown || undefined}>

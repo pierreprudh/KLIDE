@@ -205,10 +205,12 @@ fn belongs_to(root: &Path, dir: &Path) -> bool {
 }
 
 /// Agents work in the project folder and some of them listen there too
-/// (OpenCode serves its own web page). None of them is the project's app.
+/// (OpenCode serves its own web page). None of them is the project's app. Claude
+/// Code runs from a file named after its version, so that is its name here.
 #[cfg(any(target_os = "macos", test))]
 fn is_agent_process(command: &str) -> bool {
-    command == "klide" || crate::delegate::catalog().iter().any(|d| d.binary == command)
+    let version = command.contains('.') && command.chars().all(|c| c == '.' || c.is_ascii_digit());
+    command == "klide" || version || crate::delegate::catalog().iter().any(|d| d.binary == command)
 }
 
 /// One process as `lsof -F` prints it: `p` opens it, `c` names its command and
@@ -1207,7 +1209,8 @@ mod tests {
             (40, "opencode".into(), vec!["127.0.0.1:4096".into()]),
         ]);
         assert!(is_agent_process("opencode") && is_agent_process("codex") && is_agent_process("klide"));
-        assert!(!is_agent_process("node"));
+        assert!(is_agent_process("2.1.357"));
+        assert!(!is_agent_process("node") && !is_agent_process("python3.12"));
     }
 
     // Run with KLIDE_PREVIEW_TEST_PORT=<port> against Vite in the repo root.
