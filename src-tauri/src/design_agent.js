@@ -80,7 +80,7 @@
   const PROBLEMS = 24;
   const problems = new Map();
   let moreProblems = false;
-  const clean = (text) => String(text).slice(0, 400)
+  const clean = (text) => String(text).slice(0, 400).replace(/\s+/g, " ")
     .replace(/https?:\/\/[^\s]+/gi, "[url]")
     .replace(/(bearer\s+|(?:password|token|key|secret)\s*[:=]\s*)\S+/gi, "$1[redacted]")
     .replace(/[\w-]{32,}/g, "[redacted]").slice(0, 160);

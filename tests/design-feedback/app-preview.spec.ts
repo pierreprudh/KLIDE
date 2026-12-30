@@ -559,6 +559,18 @@ test("an agent sees the page only after a yes, without what is private", async (
   expect((await look(page)).error).toContain("covers");
   await page.locator("#cover").evaluate(el => el.remove());
 
+  // Behind another window nothing is drawn: it says so instead of waiting for a frame.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    (window as unknown as { raf: unknown }).raf = window.requestAnimationFrame;
+    window.requestAnimationFrame = () => 0;
+  });
+  expect((await look(page)).error).toContain("hidden behind another");
+  await page.evaluate(() => {
+    delete (document as { hidden?: boolean }).hidden;
+    window.requestAnimationFrame = (window as unknown as { raf: typeof requestAnimationFrame }).raf;
+  });
+
   await stopSharing(page).click();
   await send(page);
   await ask(page).getByRole("button", { name: "Without pictures" }).click();

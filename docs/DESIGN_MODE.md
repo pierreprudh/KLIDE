@@ -67,7 +67,8 @@ already seen stays in the conversation and has gone to its model.
 It never gets the text typed in a field, a request or response body, a query
 string, or anything marked `data-klide-private`. While a password, card or
 marked private field is on screen there is no picture at all. The page has to be
-visible, with nothing of Klide's on top of it. For Kit, a model that cannot read
+visible: Klide's window not hidden behind another one, and nothing of Klide's on
+top of the page. For Kit, a model that cannot read
 images gets the measurements only. Page text can still hold private things, so
 look at the page before you share it.
 

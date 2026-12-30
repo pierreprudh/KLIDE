@@ -31,7 +31,11 @@ const PAGE = 30_000, SETTLE = 6_000, REPLY = 4_000;
 /** How often the question says that it is still on screen. */
 const ASKING = 5_000;
 
-const paint = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+/** The next frame. A window behind another one draws none, so not forever. */
+const paint = () => new Promise<void>(resolve => {
+  const timer = setTimeout(resolve, 500);
+  requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
+});
 
 /** Where the page is, if nothing covers it: a picture is of the window, so it
  *  would take whatever lies on top along. */
@@ -181,6 +185,7 @@ export function InspectionSharing({ conversation, agent, canvas, frame, ready, p
       if (request.verification === "compare" && !repair.current) return { error: "There is no baseline yet. Take one before the change." };
       // The question itself has to leave first.
       const rect = await settled(page, on);
+      if (!rect && document.hidden) return { error: "Klide's window is hidden behind another one, so its page is not drawn. Ask the user to bring it to the front, then try again." };
       if (!rect) return { error: "Something covers the preview, or it is moving. Try again in a moment." };
       const report = (await askPage(page, canvas, { type: "look", selection }))?.report;
       if (!isReport(report) || JSON.stringify(report).length > 26_000) return { error: "The page did not answer. It may be busy or still loading." };
