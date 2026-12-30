@@ -20,7 +20,7 @@ import { morph } from "../../morph";
 import { SETTINGS, useSetting } from "../../settingsStore";
 import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
 import { setConversationDrag } from "../../conversationDrag";
-import { PreviewToggle, usePreviewBeside } from "../design/PreviewHost";
+import { usePreviewBeside } from "../design/PreviewHost";
 import { useCloseButton, useShapeSlide } from "./tabMotion";
 import { CheckIcon, CloseIcon, ErrorIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
 
@@ -64,8 +64,6 @@ export type WorkspaceStripProps = {
   onCloseSplit: () => void;
   /** "+" at the end of a group: the new-task screen, in that project. */
   onNewTask: (root: string) => void;
-  /** The button at the strip's end: the running app, beside the conversation. */
-  onPreview?: () => void;
   /** The trailing "+": open another project. */
   onOpenProject: () => void;
   /** Remove a project from the strip (history and recents untouched). */
@@ -513,7 +511,6 @@ export function WorkspaceStrip({
   onOpenConversation,
   onCloseSplit,
   onNewTask,
-  onPreview,
   onOpenProject,
   onCloseProject,
 }: WorkspaceStripProps) {
@@ -585,7 +582,6 @@ export function WorkspaceStrip({
   useShapeSlide(stripRef, primaryId ?? homeId);
 
   return (
-    <>
     <nav
       ref={stripRef}
       className="klide-ws-strip"
@@ -878,7 +874,5 @@ export function WorkspaceStrip({
         <NewTaskIcon size={15} />
       </button>
     </nav>
-    {onPreview && primaryId && <PreviewToggle onToggle={onPreview} />}
-    </>
   );
 }

@@ -93,7 +93,7 @@ import { disabledToolsFor, toolsForMode } from "../agent/tools";
 import { readWorkspaceTextFile, workspacePathExists } from "../workspaceFs";
 import { listWorkspaceFiles } from "./ai/workspaceFiles";
 import { TodoStrip, type TodoStripSlot } from "./TodoStrip";
-import { columnGeometry, showsVisuals } from "./ai/canvasColumn";
+import { columnGeometry, fitsColumn, showsVisuals } from "./ai/canvasColumn";
 
 /** The documents a completion produced, as the viewer's rail wants them. */
 // The slice of the harness client the run controller drives. One object at
@@ -147,7 +147,7 @@ import { AttachIcon, CloseIcon, CompactIcon, CopyIcon, ExpandIcon, MemoryIcon, M
 import { FileTypeIcon } from "./fileMarks";
 import { DelegateLoginModal, DelegateTerminalSurface, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
 import { createListenerScope, listen } from "../tauriEvents";
-import { PreviewBinding, useConversationPreview } from "./design/PreviewHost";
+import { PreviewBinding, PreviewMark, useConversationPreview } from "./design/PreviewHost";
 import { glidePreview } from "./design/previewGlide";
 import type { PreviewRequest } from "./design/previewTabs";
 import { promoteDesignOpener, registerDesignOpener } from "../designNavigation";
@@ -1315,7 +1315,7 @@ export function AiPanel({
   const lightboxRef = useRef<HTMLDivElement>(null);
   useModalFocus(lightboxRef, !!lightboxImage);
   const remoteMachine = isRemoteProvider(provider) ? conversationMachine(currentId) : null;
-  const { open: designOpen, show: showPreview, hide: hidePreview, sessionKey } = useConversationPreview(workspaceRoot, currentId, !!remoteMachine);
+  const { open: designOpen, onScreen: previewOnScreen, show: showPreview, hide: hidePreview, sessionKey } = useConversationPreview(workspaceRoot, currentId, !!remoteMachine);
   const [previewWidth, setPreviewWidth] = useState<number>();
   const conversationRef = useRef<HTMLElement>(null);
   const openDesignRef = useRef<(preview?: boolean, request?: PreviewRequest) => void>(() => {});
@@ -3635,18 +3635,9 @@ export function AiPanel({
     return null;
   }, [variant, msgs, currentId, canvasWidth]);
 
-  const column = columnGeometry({
-    planSlot,
-    resultUp: latestCompletion !== undefined,
-    visualUp: latestVisuals !== null,
-    observerUp: githubPresence.runId === currentId && githubPresence.present,
-    missionUp: missionPresent,
-    hidden: sidePanelHidden,
-    canvasWidth,
-  });
-
   // Measure the shell, so resizing the chat pane never feeds back into the dock width.
   const [workspaceSpace, setWorkspaceSpace] = useState(0);
+  const previewDock = previewWidth ?? designDockWidth(workspaceSpace);
   const [focusStyle] = useSetting(SETTINGS.focusStyle);
   useLayoutEffect(() => {
     const shell = conversationRef.current?.closest<HTMLElement>('.klide-focus-shell[data-style="workspace"]');
@@ -3660,9 +3651,9 @@ export function AiPanel({
   useLayoutEffect(() => {
     const shell = conversationRef.current?.closest<HTMLElement>(".klide-focus-shell");
     if (!shell || !workspaceSpace || !designOpen) return;
-    shell.style.setProperty("--preview-gutter", `${(previewWidth ?? designDockWidth(workspaceSpace)) + 8}px`);
+    shell.style.setProperty("--preview-gutter", `${previewDock + 8}px`);
     return () => { shell.style.removeProperty("--preview-gutter"); };
-  }, [workspaceSpace, previewWidth, designOpen]);
+  }, [workspaceSpace, previewDock, designOpen]);
   // The card makes room as the preview comes, and takes it back as it leaves.
   const besidePreview = designOpen && workspaceSpace > 0;
   useLayoutEffect(() => {
@@ -3670,6 +3661,37 @@ export function AiPanel({
     glidePreview();
     return () => glidePreview();
   }, [besidePreview]);
+  // The preview stands where the column does. With no room for both, the column
+  // waits as its marks, and comes back once the card has its width again. In a
+  // split, the other conversation's column makes room as well.
+  const crowded = previewOnScreen && (!fitsColumn(canvasWidth) || (workspaceSpace > 0 && !fitsColumn(workspaceSpace - previewDock - 8)));
+  const [columnYields, setColumnYields] = useState(false);
+  useLayoutEffect(() => {
+    if (crowded) { setColumnYields(true); return; }
+    // There is one card, also in a split: both halves are inside it. Whole, it
+    // fills the shell but for its 8px gutter, however narrow each half is.
+    const card = conversationRef.current?.closest(".klide-focus-main");
+    const whole = !card?.parentElement || card.clientWidth > card.parentElement.clientWidth - 18;
+    if (previewOnScreen || whole || fitsColumn(canvasWidth)) setColumnYields(false);
+  }, [crowded, previewOnScreen, canvasWidth]);
+  const openSidePanel = () => {
+    setSidePanelHidden(false);
+    if (crowded) hidePreview(); else setColumnYields(false);
+  };
+
+  // A race is several of these side by side, and a side question sits in the
+  // conversation that has the mark.
+  const canPreview = variant === "focus" && !!workspaceRoot && !remoteMachine && !onSendToRace && !sideQuestion;
+  const column = columnGeometry({
+    planSlot,
+    resultUp: latestCompletion !== undefined,
+    visualUp: latestVisuals !== null,
+    observerUp: githubPresence.runId === currentId && githubPresence.present,
+    missionUp: missionPresent,
+    previewMark: canPreview && !designOpen,
+    hidden: sidePanelHidden || columnYields,
+    canvasWidth,
+  });
 
   // The preview takes the right of the canvas; the conversation re-centres in what is left.
   const focusInset = variant === "focus" ? (designOpen && !workspaceSpace ? Math.max(column.inset, (previewWidth ?? designDockWidth(window.innerWidth)) + 16) : column.inset) : 0;
@@ -5123,7 +5145,7 @@ export function AiPanel({
         </div>}
         <ConversationObservers key={currentId} runId={currentId} msgs={msgs} messageRoot={scrollRef.current}
           onGithubPresence={onGithubPresence}
-          sidebar={variant === "focus" ? { target: observerSidebarTarget, folded: column.planFolded, onUnfold: () => setSidePanelHidden(false) } : undefined}
+          sidebar={variant === "focus" ? { target: observerSidebarTarget, folded: column.planFolded, onUnfold: openSidePanel } : undefined}
           onFollowup={() => {
           if (runView.processing || runView.following) return false;
           controller.attach({ conversationId: currentId, provider });
@@ -5344,8 +5366,9 @@ export function AiPanel({
               row that pops takes the whole stack with it. Its slot stays
               mounted so both directions animate (tokens.css owns the curve and
               the reduced-motion guard). */}
-          <div className="klide-island-close-slot" data-shown={column.showClose ? "1" : undefined}>
-            <div style={{ display: "flex", justifyContent: "flex-end", flexShrink: 0 }}>
+          <div className="klide-island-head">
+            {canPreview && <PreviewMark shown={!designOpen} onOpen={() => openDesign(true)} />}
+            <div className="klide-island-close-slot" data-shown={column.showClose ? "1" : undefined}>
               <button
                 tabIndex={column.showClose ? undefined : -1}
                 aria-hidden={column.showClose ? undefined : true}
@@ -5382,14 +5405,14 @@ export function AiPanel({
             running={streaming}
             variant="island"
             folded={column.planFolded}
-            onUnfold={() => setSidePanelHidden(false)}
+            onUnfold={openSidePanel}
             onDockHeightChange={setTodoDockHeight}
             onPresenceChange={setPlanSlot}
           />
           )}
           {missionPresent && <div style={{ pointerEvents: "auto", flexShrink: 0, alignSelf: column.planFolded ? "flex-end" : "stretch" }}>
             {column.planFolded
-              ? <button type="button" className="github-observer-mark" aria-label="Show Mission" title="Mission" onClick={() => setSidePanelHidden(false)}><MissionWorkflowIcon size={22} /></button>
+              ? <button type="button" className="github-observer-mark" aria-label="Show Mission" title="Mission" onClick={openSidePanel}><MissionWorkflowIcon size={22} /></button>
               : <MissionLibrary workspaceRoot={workspaceRoot ?? null} coordinatorRunId={currentId} onOpenRun={onOpenRunInMissionControl} />}
           </div>}
           {/* The result lives in the corner whether the column is open or
@@ -5403,7 +5426,7 @@ export function AiPanel({
               variant="island"
               onOpenDesign={workspaceRoot ? openDesign : undefined}
               folded={column.planFolded}
-              onUnfold={() => setSidePanelHidden(false)}
+              onUnfold={openSidePanel}
               completion={latestCompletion}
               disabled={streaming}
               onReview={!remoteMachine && onReviewChanges ? (path) => onReviewChanges({ runId: latestCompletion.runId, title: "Run changes", path }) : undefined}
@@ -5419,7 +5442,7 @@ export function AiPanel({
               visuals={latestVisuals.visuals}
               sourceKey={latestVisuals.sourceKey}
               folded={column.planFolded}
-              onUnfold={() => setSidePanelHidden(false)}
+              onUnfold={openSidePanel}
             />
           )}
         </div>

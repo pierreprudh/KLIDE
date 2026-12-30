@@ -53,7 +53,10 @@ export function PreviewHost({ children }: { children: ReactNode }) {
       const open = wanted && !!binding;
       // From one conversation's app to another's: a swap in place, as a tab is.
       const swap = sessions.some(s => s.key !== key && s.open && s.binding);
-      const row = <Tabs pages={pages} turn={turn} onClose={() => patch(CLOSED)} />;
+      const row = <>
+        <Tabs pages={pages} turn={turn} onClose={() => patch(CLOSED)} />
+        <button type="button" className="klide-ws-icon klide-preview-close" aria-label="Close the preview" title="Close the preview (⌘⇧B)" onClick={() => patch(CLOSED)}><CloseIcon size={14} /></button>
+      </>;
       return pages.tabs.map(tab => {
         const front = tab.id === pages.active;
         return <DesignMode key={`${key}#${tab.id}`} {...session} sessionKey={tab.pinned ? `${key}#${portOf(tab.pinned)}` : key} agent={binding?.agent}
@@ -125,24 +128,26 @@ export function useConversationPreview(root: string | null | undefined, conversa
       // Opened by hand, it is no longer an agent asking.
       const pages = before ? request ? before.pages : withApp(before.pages) : ONE_TAB;
       const quiet = { ...pages, tabs: pages.tabs.map(({ request: _, ...tab }) => tab) };
-      return [...all.filter(s => s.key !== key), {
+      return [...all.filter(s => s.key !== key).map(s => s.binding && s.open ? { ...s, ...CLOSED } : s), {
         ...before, key, workspaceRoot: root, open: true, preview, right, pages: request ? ask(pages, request) : quiet,
       }];
     });
   }
-  const hide = () => update?.(all => all.map(s => s.key === key ? { ...s, ...CLOSED } : s));
-  return { show, hide, open: !!session?.open, sessionKey: session && key };
+  // There is one place for a preview: in a split it may be the other half's.
+  const onScreen = sessions?.some(s => s.open && s.binding) ?? false;
+  const hide = () => update?.(all => all.map(s => s.key === key || s.binding ? { ...s, ...CLOSED } : s));
+  return { show, hide, open: !!session?.open, onScreen, sessionKey: session && key };
 }
 
-/** The strip's button, pressed while a conversation on screen shows its app. It
- *  reads the panes itself, so resizing one never renders the whole app again. */
-export function PreviewToggle({ onToggle }: { onToggle: () => void }) {
-  const open = useContext(Sessions)?.[0].some(s => s.binding && s.open) ?? false;
+/** The preview's mark in the conversation's corner, with the plan's and the
+ *  result's: open, it is a card, and the mark is gone until the card closes. */
+export function PreviewMark({ shown, onOpen }: { shown: boolean; onOpen: () => void }) {
   return (
-    <button type="button" className="klide-ws-icon klide-preview-toggle" aria-pressed={open} aria-label="App preview"
-      title={`${open ? "Hide" : "Show"} the running app (⌘⇧B)`} onClick={onToggle}>
-      <PreviewIcon size={17} />
-    </button>
+    <div className="klide-preview-mark" data-shown={shown || undefined}>
+      <button type="button" className="klide-result-mark" aria-label="App preview" title="Show the running app (⌘⇧B)" onClick={onOpen}>
+        <PreviewIcon size={15} />
+      </button>
+    </div>
   );
 }
 

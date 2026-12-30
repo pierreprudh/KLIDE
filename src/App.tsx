@@ -3835,7 +3835,6 @@ function App() {
 
   const workspaceStrip = !workspaceStyle ? undefined : (
     <WorkspaceStrip
-      onPreview={toggleAppPreview}
       projects={workspaceProjects}
       activeRoot={workspaceRoot}
       primaryId={focusPrimaryConvoId}

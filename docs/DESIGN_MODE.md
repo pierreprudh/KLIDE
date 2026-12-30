@@ -1,7 +1,9 @@
 # App preview and Design mode
 
-Press **⌘⇧B**, or the window button at the end of the tab strip, to show the
-project's running app beside a local conversation. The same button hides it.
+Press **⌘⇧B**, or the window button in the conversation's top right corner, to
+show the project's running app beside a local conversation. The × at the end of
+its tabs hides it. The preview stands where the side panel does: with no room for
+both, the panel waits as its marks and comes back when the preview closes.
 The page works like in a browser: the address field follows it, **Fit** offers
 desktop, tablet and phone sizes, and **⋯** opens it in your browser or stops
 its server. Drag the pane's left edge to resize it (double-click to reset);

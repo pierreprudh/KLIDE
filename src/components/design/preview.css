@@ -8,10 +8,7 @@
 /* The open tab stands on a corner of the card (WorkspaceStrip). */
 .klide-focus-shell[data-square-left] > .klide-focus-main { border-top-left-radius: 0; }
 .klide-focus-shell[data-square-right] > .klide-focus-main { border-top-right-radius: 0; }
-.klide-focus-shell[data-style="workspace"]:has(> .klide-preview-toggle) > .klide-ws-strip {
-  /* The strip's button keeps the end of the band to itself. */
-  margin-right: max(36px, var(--preview-gutter, 0px));
-}
+.klide-focus-shell[data-style="workspace"] > .klide-ws-strip { margin-right: var(--preview-gutter, 0px); }
 /* The card and the pane share an edge and one beat, the rail's: the pane comes
    in from the window's side exactly as fast as the card makes room. */
 [data-preview-glide] .klide-focus-shell[data-style="workspace"] > .klide-focus-main {
@@ -33,7 +30,7 @@
   transition: transform var(--rail-fold) var(--rail-fold-ease), visibility var(--rail-fold);
 }
 .klide-preview-pane[data-open] { visibility: visible; transform: none; }
-.klide-preview-pane[data-open]:not([data-behind]) :is(.klide-preview-card, .klide-preview-tabs) { pointer-events: auto; }
+.klide-preview-pane[data-open]:not([data-behind]) :is(.klide-preview-card, .klide-preview-tabs, .klide-preview-close) { pointer-events: auto; }
 /* The first time, it is not there yet to come from anywhere. */
 @starting-style {
   .klide-preview-pane[data-open]:not([data-behind]) { transform: translateX(calc(100% + 8px)); }
@@ -72,7 +69,7 @@
   z-index: 1;
   box-sizing: border-box;
   height: var(--tab-band-h);
-  /* The end of the band is the button's: this row takes no clicks, its tabs do. */
+  /* The end of the band is the close button's: this row takes no clicks, its parts do. */
   padding-right: 40px;
 }
 .klide-preview-tabs {
@@ -300,12 +297,30 @@
 @keyframes klide-design-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes klide-design-pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
 
-.klide-preview-toggle.klide-preview-toggle { position: absolute; z-index: 3; top: calc(var(--tab-band-h) - 36px); right: 8px; }
-.klide-preview-toggle[aria-pressed="true"] { background: var(--row-selected); color: var(--fg-strong); }
+.klide-preview-close.klide-preview-close { position: absolute; top: calc(var(--tab-band-h) - 36px); right: 6px; }
+/* The mark leaves as its card comes, and what is under it moves up on one beat.
+   Its box closes around it, so nothing clips its focus ring. */
+.klide-preview-mark {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(.88);
+  transform-origin: right top;
+  transition: width 260ms var(--ease-soft), height 260ms var(--ease-soft), opacity 160ms var(--ease-out), transform 260ms var(--ease-soft), visibility 260ms;
+}
+.klide-preview-mark[data-shown] { width: 36px; height: 30px; opacity: 1; visibility: visible; transform: none; }
+.klide-preview-mark > button { transition: color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), background var(--motion-med) var(--ease-out); }
+/* At the head of an open column it is a plain control, like the × next to it. */
+.klide-preview-mark:has(+ [data-shown]) > button { border-color: transparent; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.klide-preview-mark:has(+ [data-shown]) > button:hover { background: var(--bg-hover); }
 
 @media (prefers-reduced-motion: reduce) {
   .klide-focus-shell[data-style="workspace"] > :is(.klide-focus-main, .klide-ws-strip),
-  .klide-preview-pane.klide-preview-pane, .klide-preview-pane *, .klide-preview-pane *::before, .klide-preview-pane *::after { transition: none !important; }
+  .klide-preview-mark, .klide-preview-mark > button, .klide-preview-pane.klide-preview-pane, .klide-preview-pane *, .klide-preview-pane *::before, .klide-preview-pane *::after { transition: none !important; }
   .klide-preview-empty, .klide-preview-notice, .klide-design-row, .klide-preview-tabs .klide-ws-tab { animation: none !important; }
   .klide-preview-progress::after { width: 100%; animation: none; opacity: .5; }
 }

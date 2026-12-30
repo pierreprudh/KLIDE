@@ -24,6 +24,16 @@ const COLUMN_MARGINS = 36;
 /** A folded corner still needs a lane of its own, or marks sit over the text. */
 const MARK_LANE = 76;
 
+/** What the preview's mark needs beside the prose: it is there in every
+ *  conversation, so it moves the text only where the text would reach it. */
+const PREVIEW_ROOM = 64;
+const PROSE_WIDTH = 760;
+const PROSE_GUTTER = 20;
+function previewLane(canvasWidth: number): number {
+  if (canvasWidth === 0) return 0;
+  return Math.max(0, Math.min(PREVIEW_ROOM - PROSE_GUTTER, PROSE_WIDTH + 2 * PREVIEW_ROOM - canvasWidth));
+}
+
 export type ColumnInput = {
   /** What the plan is showing (TodoStrip reports it). */
   planSlot: TodoStripSlot;
@@ -39,6 +49,9 @@ export type ColumnInput = {
   /** A conversation-owned GitHub observer remains reachable as chat scrolls. */
   observerUp?: boolean;
   missionUp?: boolean;
+  /** The app preview is closed and can be opened from here. Its mark is always
+   *  a mark: open, the preview is a card of its own beside the conversation. */
+  previewMark?: boolean;
   /** The reader closed the column. */
   hidden: boolean;
   /** Measured canvas width; 0 means "not measured yet", so assume roomy. */
@@ -70,7 +83,13 @@ export function showsVisuals(canvasWidth: number): boolean {
   return canvasWidth === 0 || canvasWidth - PROSE_MIN - COLUMN_MARGINS >= COLUMN_MAX;
 }
 
-export function columnGeometry({ planSlot, resultUp, visualUp = false, observerUp = false, missionUp = false, hidden, canvasWidth }: ColumnInput): ColumnGeometry {
+/** Whether the column's cards and readable prose fit side by side in a canvas
+ *  this wide. The app preview asks before it shares the canvas with them. */
+export function fitsColumn(canvasWidth: number): boolean {
+  return canvasWidth === 0 || canvasWidth >= PROSE_MIN + COLUMN_MIN + COLUMN_MARGINS;
+}
+
+export function columnGeometry({ planSlot, resultUp, visualUp = false, observerUp = false, missionUp = false, previewMark = false, hidden, canvasWidth }: ColumnInput): ColumnGeometry {
   const closed = hidden;
   const maxWidth = missionUp && planSlot === "none" && !resultUp && !visualUp && !observerUp ? 280 : COLUMN_MAX;
   const width = canvasWidth === 0
@@ -88,7 +107,7 @@ export function columnGeometry({ planSlot, resultUp, visualUp = false, observerU
     width,
     cardsUp,
     marksUp,
-    inset: cardsUp ? width + COLUMN_MARGINS : marksUp ? MARK_LANE : 0,
+    inset: cardsUp ? width + COLUMN_MARGINS : marksUp ? MARK_LANE : previewMark ? previewLane(canvasWidth) : 0,
     showClose: cardsUp,
     planFolded: closed,
   };
