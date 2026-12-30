@@ -3668,6 +3668,8 @@ export function AiPanel({
   const [columnYields, setColumnYields] = useState(false);
   useLayoutEffect(() => {
     if (crowded) { setColumnYields(true); return; }
+    // There is one card, also in a split: both halves are inside it. Whole, it
+    // fills the shell but for its 8px gutter, however narrow each half is.
     const card = conversationRef.current?.closest(".klide-focus-main");
     const whole = !card?.parentElement || card.clientWidth > card.parentElement.clientWidth - 18;
     if (previewOnScreen || whole || fitsColumn(canvasWidth)) setColumnYields(false);

@@ -302,6 +302,7 @@ test("the open tab joins the card cleanly at its corners", async ({ page }) => {
   const strip = page.getByRole("navigation", { name: "Open projects" });
   const corners = () => page.locator(".klide-focus-main").evaluate(el => [getComputedStyle(el).borderTopLeftRadius, getComputedStyle(el).borderTopRightRadius]);
   await expect.poll(corners).toEqual(["10px", "10px"]);
+  await page.waitForTimeout(900); // The strip has settled in its new width.
   // Scrolled until the open tab stands on the corner, the corner is square.
   await strip.evaluate(el => { el.scrollLeft += el.querySelector("[aria-current=page]")!.getBoundingClientRect().left - el.getBoundingClientRect().left - 2; });
   await expect.poll(corners).toEqual(["0px", "10px"]);
@@ -425,8 +426,10 @@ test("with room for both, the side panel stays open beside the preview", async (
   await expect(page.getByRole("button", { name: "Close the side panel" })).toBeVisible();
 });
 
-test("in a split, both side panels make room for one preview", async ({ page }) => {
-  await page.setViewportSize({ width: 1800, height: 900 });
+// At 1440 and 1200 neither half has room for its panel beside 560px of text,
+// with or without a preview: the panels come back all the same.
+for (const width of [1800, 1440, 1200]) test(`in a split ${width}px wide, both side panels make room for one preview`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
   await page.goto("/preview/workspace-app.html?states=1&result=1");
   const tabs = page.locator(".klide-ws-tab > .klide-ws-run");
   await tabs.nth(0).click();
@@ -445,4 +448,10 @@ test("in a split, both side panels make room for one preview", async ({ page }) 
   await folded.last().click();
   await expect(pane(page)).toHaveCount(0);
   await expect(panels).toHaveCount(2);
+  // So does closing the preview itself.
+  await mark(page).first().click();
+  await expect(folded).toHaveCount(2);
+  await shut(page).click();
+  await expect(panels).toHaveCount(2);
+  await expect(folded).toHaveCount(0);
 });
