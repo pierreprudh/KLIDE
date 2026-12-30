@@ -35,9 +35,13 @@ const msgsFor = (title: string) => params.has("preview") ? [
   { role: "user", content: "Build a responsive overview for the analytics page." },
   { role: "assistant", content: "The overview is ready. Try switching the chart between visitors and page views, then check the layout at phone width." },
 ] : N ? Array.from({ length: N }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: i ? body(i, title) : title })) : [{ role: "user", content: title }];
+// ?result=1 ends every conversation with a run's result, for the corner it goes to.
+const result = params.has("result") ? [{ role: "system", content: "", completion: {
+  runId: "r1", completedAt: now, outcome: "Done", files: ["src/App.tsx", "src/chart.css"], commands: [{ id: "t", label: "npm test", status: "passed" }], warnings: [],
+} }] : [];
 localStorage.clear();
 localStorage.setItem("klide-conversations", JSON.stringify(RUNS.map(([id, cwd, title, provider, model, ago]) => ({
-  id, title, cwd, provider, model, msgs: msgsFor(title), createdAt: now - ago - h, updatedAt: now - ago,
+  id, title, cwd, provider, model, msgs: [...msgsFor(title), ...result], createdAt: now - ago - h, updatedAt: now - ago,
 }))));
 localStorage.setItem("klide.recentFolders", JSON.stringify([KIDE, SITE, COMP]));
 if (readme) { localStorage.setItem("klide.provider", "claude-code"); localStorage.setItem("klide.model.claude-code", "claude-opus-5-5"); }
@@ -131,7 +135,7 @@ if (states) {
 if (params.has("preview")) {
   let selected = false;
   const observer = new MutationObserver(() => {
-    const button = document.querySelector<HTMLButtonElement>('[aria-label="App preview"][aria-pressed]');
+    const button = document.querySelector<HTMLButtonElement>('button[aria-label="App preview"]');
     if (button) {
       observer.disconnect();
       if (!agentPreview) requestAnimationFrame(() => button.click());

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { columnGeometry, showsVisuals, COLUMN_MAX, COLUMN_MIN } from "./canvasColumn";
+import { columnGeometry, fitsColumn, showsVisuals, COLUMN_MAX, COLUMN_MIN } from "./canvasColumn";
 
 const roomy = { planSlot: "none", resultUp: false, hidden: false, canvasWidth: 1210 } as const;
 
@@ -33,6 +33,27 @@ describe("canvas column geometry", () => {
     const folded = columnGeometry({ ...roomy, missionUp: true, hidden: true });
     expect(folded.marksUp).toBe(true);
     expect(folded.inset).toBe(76);
+  });
+
+  // The preview's mark is in every conversation, so on its own it must not
+  // push them all off centre: 64px beside 760px of prose is free from 888px.
+  it("moves the text for the preview's mark only where the text would reach it", () => {
+    const at = (canvasWidth: number) => columnGeometry({ ...roomy, previewMark: true, canvasWidth }).inset;
+    expect(at(1210)).toBe(0);
+    expect(at(888)).toBe(0);
+    expect(at(870)).toBe(18);
+    expect(at(600)).toBe(44);
+    expect(at(0)).toBe(0);
+    // Beside another mark or a card, their own room is enough.
+    expect(columnGeometry({ ...roomy, previewMark: true, planSlot: "mark" }).inset).toBe(76);
+    expect(columnGeometry({ ...roomy, previewMark: true, planSlot: "card" }).inset).toBe(COLUMN_MAX + 36);
+    expect(columnGeometry({ ...roomy, previewMark: true }).showClose).toBe(false);
+  });
+
+  it("says when its cards and the prose fit side by side", () => {
+    expect(fitsColumn(828)).toBe(true);
+    expect(fitsColumn(827)).toBe(false);
+    expect(fitsColumn(0)).toBe(true);
   });
 
   it("takes the column's width for a card", () => {
