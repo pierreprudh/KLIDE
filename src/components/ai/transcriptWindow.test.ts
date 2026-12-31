@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Msg } from "./types";
-import { transcriptWindowStart, transcriptWindowEnd, TRANSCRIPT_PAGE_TURNS } from "./transcriptWindow";
+import { transcriptTailStart, transcriptWindowStart, transcriptWindowEnd, TRANSCRIPT_PAGE_TURNS } from "./transcriptWindow";
 
 function exchanges(count: number): Msg[] {
   return Array.from({ length: count }, (_, i): Msg[] => [
@@ -65,5 +65,28 @@ describe("transcript rendering window", () => {
     expect(transcriptWindowStart(exchanges(3))).toBe(0);
     const messages: Msg[] = [{ role: "user", content: "Work" }, ...Array.from({ length: 200 }, (): Msg => ({ role: "assistant", content: "Step" }))];
     expect(transcriptWindowStart(messages)).toBe(0);
+  });
+});
+
+describe("the tail a switch draws first", () => {
+  it("fills a tall window with whole exchanges and no more", () => {
+    const messages = exchanges(100);
+    const from = transcriptWindowStart(messages, 60);
+    const start = transcriptTailStart(messages, from);
+    expect(start).toBeGreaterThan(from);
+    expect(messages[start].role).toBe("user");
+    // Three lines an exchange; tool rows are folded and count for nothing.
+    expect((messages.length - start) / 4).toBe(30);
+  });
+
+  it("draws one long answer with its question", () => {
+    const messages: Msg[] = [...exchanges(10), { role: "user", content: "Explain" }, { role: "assistant", content: "word ".repeat(4000) }];
+    expect(transcriptTailStart(messages, 0)).toBe(40);
+  });
+
+  it("never starts before the window, and takes a short thread whole", () => {
+    expect(transcriptTailStart(exchanges(3), 0)).toBe(0);
+    expect(transcriptTailStart(exchanges(12), 8 * 4)).toBe(8 * 4);
+    expect(transcriptTailStart([], 0)).toBe(0);
   });
 });

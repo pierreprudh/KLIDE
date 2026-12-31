@@ -1,5 +1,6 @@
 // How a tab moves, for the Workspace strip and the preview's own row of tabs.
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { SWITCH_EASE, SWITCH_MS } from "./tabSwitchMotion";
 
 /** How long the pointer rests on a tab before its × shows. */
 const CLOSE_AFTER_MS = 700;
@@ -55,7 +56,7 @@ export function useShapeSlide(stripRef: React.RefObject<HTMLElement | null>, cur
         { left: `${left}px`, right: `${right}px` },
         { left: "0px", right: "0px" },
       ],
-      { duration: 320, easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
+      { duration: SWITCH_MS, easing: SWITCH_EASE },
     );
   });
   // Keep the remembered box true as the strip refits or scrolls between switches.
