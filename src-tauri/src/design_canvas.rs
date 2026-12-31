@@ -1257,6 +1257,12 @@ mod tests {
         assert_eq!(again.origin, b.origin);
         assert!(again.url.ends_with("/settings"));
         drop(dev);
+        // A process another test is starting holds a copy of the socket until
+        // its program loads, so the port can answer a little longer.
+        let closed_by = std::time::Instant::now() + Duration::from_secs(5);
+        while canvas_alive(&b.token) && std::time::Instant::now() < closed_by {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert!(!canvas_alive(&b.token));
         close(&b.token);
     }
