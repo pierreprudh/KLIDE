@@ -6,11 +6,15 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 export const SWITCH_MS = 150;
 
 /** Put everything on its way in `within` where it is going. For a conversation
- *  that opens: its cards and labels were there before, they do not arrive. */
+ *  that opens: its cards and labels were there before, they do not arrive. A
+ *  message that comes in meanwhile does, and is left to. */
 export function settle(within: Element | null | undefined): void {
   for (const animation of within?.getAnimations?.({ subtree: true }) ?? []) {
+    const { effect } = animation;
     // One that never ends is a sign of work, not an entrance.
-    if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
+    if (!effect || effect.getComputedTiming().endTime === Infinity) continue;
+    if ((effect as KeyframeEffect).target?.closest("[data-conversation-message]:not([data-settled])")) continue;
+    animation.finish();
   }
 }
 

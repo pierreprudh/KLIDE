@@ -85,6 +85,27 @@ test("a conversation opens where it was left", async ({ page }) => {
   expect((await reading(page)).left).toBeLessThan(5);
 });
 
+for (const [way, end] of [
+  ["Jump to latest", (page: Page) => page.getByRole("button", { name: "Jump to latest message" }).click()],
+  ["its row in the sidebar", (page: Page) => page.locator(".klide-focus-rail .klide-focus-convo-open", { hasText: "Workspace view" }).click()],
+] as const) {
+  test(`going back to its end by ${way} forgets the place`, async ({ page }) => {
+    await open(page);
+    await readUp(page, 2600);
+    await switchTo(page, "Usage stats");
+    await switchTo(page, "Workspace view");
+    await expect(rows(page)).toHaveCount(48);
+    expect((await reading(page)).left).toBeGreaterThan(1000);
+    await end(page);
+    await expect.poll(async () => (await reading(page)).left).toBeLessThan(5);
+    await switchTo(page, "Usage stats");
+    await expect(rows(page)).toHaveCount(48);
+    await switchTo(page, "Workspace view");
+    await expect(rows(page)).toHaveCount(48);
+    expect((await reading(page)).left).toBeLessThan(5);
+  });
+}
+
 test("its side panel and text are in place at once too", async ({ page }) => {
   await open(page, "&result=1");
   const text = () => transcript(page).evaluate((el) => Math.round(el.querySelector("pre")!.getBoundingClientRect().left));

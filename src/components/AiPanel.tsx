@@ -2748,6 +2748,7 @@ export function AiPanel({
   };
   /** How far down the whole thread it stands, wherever that is scrolled to. */
   const placeInThread = (row: HTMLElement) => belowTop(row) + scrollRef.current!.scrollTop;
+  // Left at its end, the place kept before is forgotten.
   keepPlace.current = () => {
     const el = scrollRef.current;
     if (!el || delegateSession || showSkeleton) return;
