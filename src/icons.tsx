@@ -45,6 +45,7 @@ import { ArrowsOut } from "@phosphor-icons/react/dist/csr/ArrowsOut";
 import { DownloadSimple } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
 import { GitFork } from "@phosphor-icons/react/dist/csr/GitFork";
+import { GitPullRequest } from "@phosphor-icons/react/dist/csr/GitPullRequest";
 import { Key } from "@phosphor-icons/react/dist/csr/Key";
 import { LockSimple } from "@phosphor-icons/react/dist/csr/LockSimple";
 import { ShieldCheck } from "@phosphor-icons/react/dist/csr/ShieldCheck";
@@ -522,6 +523,8 @@ export function ArrowDownIcon(p: GlyphProps) { return <Icon as={ArrowDown} {...p
 
 export function ArrowLeftIcon(p: GlyphProps) { return <Icon as={ArrowLeft} {...p} />; }
 export function GitForkIcon(p: GlyphProps) { return <Icon as={GitFork} {...p} />; }
+/** A pull request, beside the conversation or in its corner. */
+export function PullRequestIcon(p: GlyphProps) { return <Icon as={GitPullRequest} {...p} />; }
 export function KeyIcon(p: GlyphProps) { return <Icon as={Key} {...p} />; }
 export function LockIcon(p: GlyphProps) { return <Icon as={LockSimple} {...p} />; }
 export function ShieldCheckIcon(p: GlyphProps) { return <Icon as={ShieldCheck} {...p} />; }

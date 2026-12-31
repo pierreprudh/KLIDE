@@ -50,6 +50,12 @@ describe("canvas column geometry", () => {
     expect(columnGeometry({ ...roomy, previewMark: true }).showClose).toBe(false);
   });
 
+  it("gives the pull request's mark the same room, and more to the two of them", () => {
+    const at = (canvasWidth: number, previewMark: boolean) => columnGeometry({ ...roomy, previewMark, pullRequestMark: true, canvasWidth }).inset;
+    expect([at(1210, false), at(870, false), at(600, false)]).toEqual([0, 18, 44]);
+    expect([at(1210, true), at(870, true), at(600, true)]).toEqual([0, 80, 80]);
+  });
+
   it("says when its cards and the prose fit side by side", () => {
     expect(fitsColumn(828)).toBe(true);
     expect(fitsColumn(827)).toBe(false);

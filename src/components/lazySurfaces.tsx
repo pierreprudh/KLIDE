@@ -101,6 +101,12 @@ export function DesignMode(props: ComponentProps<typeof DesignModeImpl>) {
   return <Suspense fallback={null}><DesignModeImpl {...props} /></Suspense>;
 }
 
+const PrPaneImpl = lazy(() => import("./pr/PrPane").then((m) => ({ default: m.PrPane })));
+/** A pull request beside a conversation — loaded the first time one is opened. */
+export function PrPane(props: ComponentProps<typeof PrPaneImpl>) {
+  return <Suspense fallback={null}><PrPaneImpl {...props} /></Suspense>;
+}
+
 // The command palette only mounts when opened; keep its search UI off startup.
 const CommandPaletteImpl = lazy(() => import("./CommandPalette").then((m) => ({ default: m.CommandPalette })));
 export function CommandPalette(props: ComponentProps<typeof CommandPaletteImpl>) {

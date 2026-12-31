@@ -138,7 +138,8 @@ Klide/
 │   │   ├── useMemoryReviewCount.ts How many Memory notes wait for review — the Library row's "3 to review"
 │   │   └── useFailedScheduleCount.ts How many schedules failed — Mission Control's row and Scheduled tab ("1 failed")
 │   ├── components/
-│   │   ├── design/              App preview + Design mode — DesignMode.tsx (the pane: page, inspector, comments, review bar), PreviewHost.tsx (keeps the pages alive above conversation switches, one tab per server) + previewTabs.ts (which server gets which tab) + InspectionSharing.tsx (an agent asks to see or use the page) + previewComparison.ts (before/after) + designReview.ts (review → Kit task, page tokens → scales)
+│   │   ├── design/              App preview + Design mode — DesignMode.tsx (the pane: page, inspector, comments, review bar), PreviewHost.tsx (keeps the pages alive above conversation switches, one tab per server or pull request) + previewTabs.ts (which one gets which tab) + PaneFrame.tsx (the card itself: width, expand, slide) + InspectionSharing.tsx (an agent asks to see or use the page) + previewComparison.ts (before/after) + designReview.ts (review → Kit task, page tokens → scales)
+│   │   ├── pr/                  A pull request — PrPane.tsx (its tab beside the conversation) + prParts.tsx (checks, timeline, shared with GitReview) + GithubMarkdown.tsx; what the agent is asked lives in src/pullRequest.ts
 │   │   ├── WorkspaceRail.tsx    The app's one sidebar — folder card, actions, conversations (Sections / Agent), one-line foot; shared by Focus + workbench
 │   │   ├── WhereItRuns.tsx      "Where it runs" — the logic behind Focus's InlineMenu over the start composer: This Mac or a Remote machine (Claude Code in tmux over SSH)
 │   │   ├── ActivityHeatmap.tsx  52-week run activity grid

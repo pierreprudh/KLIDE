@@ -91,6 +91,15 @@ describe("PR timeline merge", () => {
     expect(events.filter((e) => e.kind === "comment").map((e) => e.comment)).toEqual(thread);
   });
 
+  it("puts reviews and line comments where they were said", () => {
+    const events = mergePrTimeline({
+      commits: [commit(10, "first"), commit(40, "after the review")], commentThread: [],
+      reviews: [{ author: "octocat", state: "CHANGES_REQUESTED", body: "One thing", createdAtMs: 30 }],
+      threads: [{ path: "a.ts", line: 3, resolved: false, comments: [comment(20, "why?"), comment(50, "because")] }],
+    });
+    expect(events.map((e) => [e.kind, e.at])).toEqual([["commit", 10], ["thread", 20], ["review", 30], ["commit", 40]]);
+  });
+
   it("handles an empty conversation", () => {
     expect(mergePrTimeline({ commits: [], commentThread: [] })).toEqual([]);
   });

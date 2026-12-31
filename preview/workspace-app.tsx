@@ -5,12 +5,14 @@
 // two have an open pull request, one a merged one.
 // ?readme shows the made-up projects of the README pictures (readmeScene.ts); ?group=projects|agent sorts the sidebar.
 // ?ide opens the editor view.
+// ?pr=draft|open|conflict|merged|error gives the first conversation a pull request (pullRequestScene.ts).
 import { StrictMode } from "react";
 import ReactDOM from "react-dom/client";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import "@fontsource/monaspace-neon/400.css";
 import "../src/styles/tokens.css";
 import { COMPANION, KLIDE, README_RUNS, readmeCommand, SITE as README_SITE } from "./readmeScene";
+import { PR_URL, pullRequestCommand } from "./pullRequestScene";
 
 const params = new URLSearchParams(location.search);
 const agentPreview = params.get("preview") === "agent";
@@ -31,7 +33,13 @@ const N = Number(params.get("msgs") ?? 0);
 const body = (i: number, t: string) => i % 2 === 0
   ? `Question ${i}: why does the strip shrink here?`
   : `Answer ${i} in ${t}. The cap is fitted by **bisection**, then eased.\n\n\`\`\`ts\nconst fit = (lo: number, hi: number) => (lo + hi) / 2; // ${i}\nexport function step(i: number) { return i + 1; }\n\`\`\`\n\n- one point\n- another point with \`code\`\n`;
-const msgsFor = (title: string) => params.has("preview") ? [
+const pr = params.get("pr");
+const msgsFor = (title: string) => pr && title === "Workspace view" ? [
+  { role: "user", content: "Fix the analytics chart on phones. I want to see the whole week without scrolling." },
+  { role: "assistant", content: "The chart had a fixed minimum width of 600 pixels, so a phone cut off the last three days. It now scales with the page, and the weekday labels keep their size." },
+  { role: "user", content: "Looks good, open the PR." },
+  { role: "assistant", content: `[PR #936, Fit the weekly chart on small screens](${PR_URL}) is open.\n\n- Two commits, three files changed\n- One layout check is still running` },
+] : params.has("preview") ? [
   { role: "user", content: "Build a responsive overview for the analytics page." },
   { role: "assistant", content: "The overview is ready. Try switching the chart between visitors and page views, then check the layout at phone width." },
 ] : N ? Array.from({ length: N }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: i ? body(i, title) : title })) : [{ role: "user", content: title }];
@@ -72,6 +80,8 @@ window.addEventListener("fixture-server-online", () => { online = true; });
 mockIPC((command, args) => {
   const scene = readme ? readmeCommand(command, args as Record<string, unknown>) : undefined;
   if (scene !== undefined) return scene;
+  const pull = pr ? pullRequestCommand(pr, command, (args ?? {}) as Record<string, unknown>) : undefined;
+  if (pull !== undefined) return pull;
   if (agentPreview && (args as { runId?: string })?.runId === "k1") {
     if (command === "agent_run_status") return { status: "running", fromSeq: 0 };
     if (command === "agent_read_run") return [];

@@ -157,8 +157,11 @@ export type PullRequest = {
   badge: "open" | "merged" | "closed" | "draft";
   isCurrentBranch: boolean;
   /** null = unavailable; [] = no reported checks. Current PR head only. */
-  checks: { name: string; state: string }[] | null;
+  checks: PrCheck[] | null;
 };
+
+/** Mirrors `PrCheck`. `url` is the check's own page, empty when unknown. */
+export type PrCheck = { name: string; state: string; url?: string };
 
 /** Mirrors `PrComment`. */
 export type PrComment = {
@@ -177,6 +180,31 @@ export type PrCommit = {
   createdAtMs: number;
 };
 
+/** Mirrors `PrReview`: a submitted review with a verdict or something to say. */
+export type PrReview = {
+  author: string;
+  state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED" | "DISMISSED";
+  body: string;
+  /** Unix millis. */
+  createdAtMs: number;
+};
+
+/** Mirrors `PrThread`: comments on one place in the diff. */
+export type PrThread = {
+  path: string;
+  line: number | null;
+  resolved: boolean;
+  comments: PrComment[];
+};
+
+/** Mirrors `PrExtras`: what `gh pr view` leaves out. */
+export type PrExtras = {
+  threads: PrThread[];
+  canMerge: boolean;
+  canUpdate: boolean;
+  mergeMethod: PrMergeMethod;
+};
+
 /** Mirrors `PullRequestDetails`. Rust repeats the `PullRequest` fields; the
  *  intersection keeps that relationship visible instead of restating them. */
 export type PullRequestDetails = PullRequest & {
@@ -187,6 +215,12 @@ export type PullRequestDetails = PullRequest & {
   requestedReviewers: string[] | null;
   /** Authors of submitted reviews, retained after a request is fulfilled. */
   reviewedBy: string[];
+  /** Submitted reviews, oldest first. */
+  reviews: PrReview[];
+  /** GitHub's `mergeStateStatus`: CLEAN, BLOCKED, BEHIND, DIRTY, UNKNOWN… */
+  mergeState: string;
+  /** The commit all of this describes. */
+  headSha: string;
   commentThread: PrComment[];
   commits: PrCommit[];
   /** Unix millis. */
@@ -341,8 +375,26 @@ export function gitPrList(workspaceRoot: string): Promise<PullRequest[]> {
   return invoke<PullRequest[]>("git_pr_list", { workspaceRoot });
 }
 
-export function gitPrView(workspaceRoot: string, number: number): Promise<PullRequestDetails> {
-  return invoke<PullRequestDetails>("git_pr_view", { workspaceRoot, number });
+/** `repo` ("owner/name") names a pull request by its link; without it, the
+ *  number belongs to the workspace's own repository. */
+export function gitPrView(workspaceRoot: string, number: number, repo?: string): Promise<PullRequestDetails> {
+  return invoke<PullRequestDetails>("git_pr_view", { workspaceRoot, number, repo: repo ?? null });
+}
+
+export function gitPrDiff(workspaceRoot: string, number: number, repo: string): Promise<string> {
+  return invoke<string>("git_pr_diff", { workspaceRoot, number, repo });
+}
+
+export function gitPrExtras(workspaceRoot: string, number: number, repo: string): Promise<PrExtras> {
+  return invoke<PrExtras>("git_pr_extras", { workspaceRoot, number, repo });
+}
+
+export function gitPrReady(workspaceRoot: string, number: number, repo: string): Promise<void> {
+  return invoke("git_pr_ready", { workspaceRoot, number, repo });
+}
+
+export function gitPrComment(workspaceRoot: string, number: number, repo: string, body: string): Promise<void> {
+  return invoke("git_pr_comment", { workspaceRoot, number, repo, body });
 }
 
 export function gitPrCheckout(workspaceRoot: string, number: number): Promise<string> {
@@ -353,8 +405,11 @@ export function gitPrMerge(
   workspaceRoot: string,
   number: number,
   method: PrMergeMethod = "merge",
+  /** The pull request by its link, and the commit that was on screen: GitHub
+   *  refuses the merge when something was pushed since. */
+  pinned?: { repo: string; head: string },
 ): Promise<string> {
-  return invoke<string>("git_pr_merge", { workspaceRoot, number, method });
+  return invoke<string>("git_pr_merge", { workspaceRoot, number, method, repo: pinned?.repo ?? null, head: pinned?.head ?? null });
 }
 
 export function gitPrOpen(workspaceRoot: string, number: number): Promise<string> {

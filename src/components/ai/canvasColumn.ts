@@ -29,9 +29,12 @@ const MARK_LANE = 76;
 const PREVIEW_ROOM = 64;
 const PROSE_WIDTH = 760;
 const PROSE_GUTTER = 20;
-function previewLane(canvasWidth: number): number {
+/** The pull request's mark stands beside the preview's, as wide. */
+const SECOND_MARK = 36;
+function previewLane(canvasWidth: number, both: boolean): number {
   if (canvasWidth === 0) return 0;
-  return Math.max(0, Math.min(PREVIEW_ROOM - PROSE_GUTTER, PROSE_WIDTH + 2 * PREVIEW_ROOM - canvasWidth));
+  const room = PREVIEW_ROOM + (both ? SECOND_MARK : 0);
+  return Math.max(0, Math.min(room - PROSE_GUTTER, PROSE_WIDTH + 2 * room - canvasWidth));
 }
 
 export type ColumnInput = {
@@ -52,6 +55,8 @@ export type ColumnInput = {
   /** The project's app is running and its preview is closed. This is always a
    *  mark: open, the preview is a card of its own beside the conversation. */
   previewMark?: boolean;
+  /** The conversation has an open pull request that is not on screen. */
+  pullRequestMark?: boolean;
   /** The reader closed the column. */
   hidden: boolean;
   /** Measured canvas width; 0 means "not measured yet", so assume roomy. */
@@ -89,7 +94,7 @@ export function fitsColumn(canvasWidth: number): boolean {
   return canvasWidth === 0 || canvasWidth >= PROSE_MIN + COLUMN_MIN + COLUMN_MARGINS;
 }
 
-export function columnGeometry({ planSlot, resultUp, visualUp = false, observerUp = false, missionUp = false, previewMark = false, hidden, canvasWidth }: ColumnInput): ColumnGeometry {
+export function columnGeometry({ planSlot, resultUp, visualUp = false, observerUp = false, missionUp = false, previewMark = false, pullRequestMark = false, hidden, canvasWidth }: ColumnInput): ColumnGeometry {
   const closed = hidden;
   const maxWidth = missionUp && planSlot === "none" && !resultUp && !visualUp && !observerUp ? 280 : COLUMN_MAX;
   const width = canvasWidth === 0
@@ -107,7 +112,7 @@ export function columnGeometry({ planSlot, resultUp, visualUp = false, observerU
     width,
     cardsUp,
     marksUp,
-    inset: cardsUp ? width + COLUMN_MARGINS : marksUp ? MARK_LANE : previewMark ? previewLane(canvasWidth) : 0,
+    inset: cardsUp ? width + COLUMN_MARGINS : marksUp ? MARK_LANE : previewMark || pullRequestMark ? previewLane(canvasWidth, previewMark && pullRequestMark) : 0,
     showClose: cardsUp,
     planFolded: closed,
   };

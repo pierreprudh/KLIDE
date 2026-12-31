@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useId, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { memo, useContext, useLayoutEffect, useRef, useId, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { prepareVisual, type VisualHtml } from "./visualHtml";
 import { growVisual, hasDrawingRoot, settledMarkup } from "./visualStream";
 import { typesetVisual } from "./visualTypeset";
@@ -9,6 +9,7 @@ import { fitVisualCanvases, fitViewerCanvas } from "./visualLayout";
 import { saveVisualPng } from "./visualExport";
 import { BARE_URL_RE, openExternal, safeLinkHref, splitUrlTail } from "../externalLink";
 import { linkIdentity } from "../linkIdentity";
+import { PullRequestLinks, pullRequestOf } from "../pullRequest";
 import { SiteIcon } from "./siteIcon";
 import { pathFromCodeSpan, pathLabel } from "../filePaths";
 import { openWrittenPath } from "../revealPath";
@@ -591,18 +592,22 @@ function ExternalLink({
    *  question: the site's own icon, or the drawing Klide already has. */
   mark?: boolean;
   /** Let the words break across lines. A name Klide supplied is short enough to
-   *  keep whole; an address someone pasted into their own message is not, and
-   *  keeping that whole would push it out of the bubble. */
+   *  keep whole; an address someone pasted, or a title an agent wrote out, is
+   *  not, and keeping that whole would push it out of the bubble. */
   wrap?: boolean;
   children: ReactNode;
 }) {
+  // In a conversation, a pull request opens beside it; ⌘-click goes to GitHub.
+  const beside = useContext(PullRequestLinks);
+  const pr = beside && pullRequestOf(href);
   return (
     <a
       href={href}
-      title={title ?? href}
+      title={title ?? (pr ? `${href}\n⌘-click opens it on GitHub` : href)}
       onClick={(e) => {
         e.preventDefault();
-        void openExternal(href);
+        if (pr && !e.metaKey && !e.ctrlKey) beside(pr);
+        else void openExternal(href);
       }}
       style={{
         color: "var(--accent-strong)",
@@ -783,6 +788,7 @@ function renderInline(text: string, keyBase: string): MdNode[] {
           href={href}
           title={m[8]}
           mark={brand !== null}
+          wrap
         >
           {m[6]}
         </ExternalLink>
@@ -1142,6 +1148,7 @@ function renderProse(text: string, keyBase: string, options?: MarkdownOptions): 
       blocks.push(
         <div
           key={`${keyBase}-h-${k++}`}
+          className="klide-md-heading"
           style={{
             fontWeight: weight,
             fontSize: size,

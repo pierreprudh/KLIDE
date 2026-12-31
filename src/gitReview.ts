@@ -5,7 +5,7 @@
 // view: it calls the ipc wrapper, then applies the returned outcome.
 
 import type { GitFile } from "./gitTypes";
-import type { PrComment, PrCommit, PullRequest, PullRequestDetails } from "./ipc/git";
+import type { PrComment, PrCommit, PrReview, PrThread, PullRequest, PullRequestDetails } from "./ipc/git";
 import { GAP } from "./gap";
 
 // ── Derivations ──────────────────────────────────────────────────────────────
@@ -51,18 +51,22 @@ export function totalAdditions(files: GitFile[]): number {
   return changedFiles.length + stagedFiles.length;
 }
 
-/** One entry of the PR conversation timeline: commits and comments
+/** One entry of the PR conversation timeline: commits, comments and reviews
  *  interleaved in time, after the opening description. */
 export type PrTimelineEvent =
   | { kind: "commit"; at: number; commit: PrCommit }
-  | { kind: "comment"; at: number; comment: PrComment };
+  | { kind: "comment"; at: number; comment: PrComment }
+  | { kind: "review"; at: number; review: PrReview }
+  | { kind: "thread"; at: number; thread: PrThread };
 
 export function mergePrTimeline(
-  detail: Pick<PullRequestDetails, "commits" | "commentThread">
+  detail: Pick<PullRequestDetails, "commits" | "commentThread"> & { reviews?: PrReview[]; threads?: PrThread[] }
 ): PrTimelineEvent[] {
   const events: PrTimelineEvent[] = [
     ...detail.commits.map((c) => ({ kind: "commit" as const, at: c.createdAtMs, commit: c })),
     ...detail.commentThread.map((c) => ({ kind: "comment" as const, at: c.createdAtMs, comment: c })),
+    ...(detail.reviews ?? []).map((r) => ({ kind: "review" as const, at: r.createdAtMs, review: r })),
+    ...(detail.threads ?? []).map((t) => ({ kind: "thread" as const, at: t.comments[0]?.createdAtMs ?? 0, thread: t })),
   ];
   // Stable sort: a commit and a comment with the same timestamp keep
   // commits-first order, matching the input concatenation above.

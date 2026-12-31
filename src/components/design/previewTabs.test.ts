@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ask, closeTab, ONE_TAB, tabLabel, withApp, withIcon, withPage, withServers } from "./previewTabs";
+import { ask, askPullRequest, closeTab, ONE_TAB, showsApp, showsPullRequest, tabLabel, withApp, withIcon, withPage, withServers, withTitle } from "./previewTabs";
 
 const APP = "http://localhost:5173/", BOOK = "http://localhost:6006/";
 const open = withPage(ONE_TAB, 0, APP + "inbox", "Fieldwork");
@@ -51,5 +51,30 @@ describe("preview tabs", () => {
     expect(withServers(asked, [APP, BOOK])).toBe(asked);
     expect(withApp(book)).toMatchObject({ active: 2, tabs: [{ id: 2 }, { id: 1 }] });
     expect(withApp(both)).toBe(both);
+  });
+
+  it("gives a pull request one tab, beside the app's or alone", () => {
+    const pr = { repo: "o/r", number: 7 };
+    const alone = askPullRequest(undefined, pr);
+    expect(alone).toMatchObject({ active: 0, tabs: [{ pr }] });
+    expect([showsApp(alone), showsPullRequest(alone), tabLabel(alone.tabs[0])]).toEqual([false, pr, "#7"]);
+    const beside = askPullRequest(both, pr);
+    expect(beside).toMatchObject({ active: 2, tabs: [{}, {}, { pr }] });
+    expect(tabLabel(withTitle(beside, 2, "Fit the chart").tabs[2])).toBe("Fit the chart");
+    expect(askPullRequest({ ...beside, active: 0 }, { repo: "O/R", number: 7 })).toMatchObject({ active: 2, tabs: { length: 3 } });
+    expect(askPullRequest(beside, { repo: "o/r", number: 8 }).tabs).toHaveLength(4);
+  });
+
+  it("never shows a page on a pull request's tab", () => {
+    const alone = askPullRequest(undefined, { repo: "o/r", number: 7 });
+    expect(withApp(alone)).toMatchObject({ active: 1, tabs: [{ id: 1 }, { id: 0 }] });
+    for (const url of [null, APP]) {
+      const asked = ask(alone, { url, fromAgent: true });
+      expect(asked).toMatchObject({ active: 1, tabs: [{ id: 1, request: { url } }, { id: 0 }] });
+      expect(asked.tabs[0].pinned).toBeUndefined();
+    }
+    // Closed, it says nothing about a server.
+    const closed = closeTab(askPullRequest(open, { repo: "o/r", number: 7 }), 1);
+    expect(closed).toMatchObject({ active: 0, tabs: [{ id: 0 }], closed: [] });
   });
 });
