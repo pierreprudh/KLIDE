@@ -2353,6 +2353,16 @@ textarea::placeholder { color: var(--fg-subtle); }
   animation: ai-msg-in var(--motion-slow) var(--ease-soft);
 }
 
+/* What a conversation came with was already said: only new rows arrive. */
+[data-settled] > .ai-msg-in,
+[data-settled] .ai-msg-actions {
+  animation: none;
+}
+/* The copy of a conversation on its way out (tabSwitchMotion.ts) is a still. */
+[data-leaving] * {
+  animation: none !important;
+}
+
 @keyframes ai-msg-in {
   from {
     opacity: 0;
@@ -13182,7 +13192,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 /* In the Workspace card the current conversation's tab flows into the card's
    top edge, so the transcript fades out under it instead of running a message
    bubble straight into the tab. Keeps the bottom fade AiPanel sets. */
-.klide-focus-shell[data-style="workspace"] [data-transcript-scroller]:not([data-delegate]) {
+.klide-focus-shell[data-style="workspace"] :is([data-transcript-scroller], [data-leaving]):not([data-delegate]) {
   -webkit-mask-image: linear-gradient(to bottom, transparent var(--transcript-band), #000 calc(var(--transcript-band) + 24px), #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
   mask-image: linear-gradient(to bottom, transparent var(--transcript-band), #000 calc(var(--transcript-band) + 24px), #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
 }
